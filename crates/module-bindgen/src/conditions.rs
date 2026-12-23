@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use rustdoc_types::{Function, GenericBound, GenericParamDefKind, Generics, Impl, WherePredicate};
 use serde_json::Value;
 
-use crate::json::{has_field, json, meaning_of_self, with_meanings};
+use crate::json::{has_field, meaning_of_self, to_json, with_meanings};
 
 pub struct Conditions {
     /// `'static`, and the lifetime parameters that must last as long, as `'a` in `'a: 'static` and in
@@ -61,7 +61,7 @@ fn demands(generics: &Generics, itself: &HashMap<String, Value>) -> Vec<Demand> 
                 _ => None,
             });
             Some(Demand {
-                lifetimes: lifetimes(&with_meanings(json(type_), itself)),
+                lifetimes: lifetimes(&with_meanings(to_json(type_), itself)),
                 others: others.collect(),
             })
         }
@@ -76,7 +76,7 @@ fn is_uncertain(predicate: &WherePredicate, itself: &HashMap<String, Value>) -> 
     };
     let mut bounds = bounds.iter();
     let is_about_a_trait = bounds.any(|bound| matches!(bound, GenericBound::TraitBound { .. }));
-    let predicate = with_meanings(json(predicate), itself);
+    let predicate = with_meanings(to_json(predicate), itself);
     let has_parameter = has_field(&predicate, &[], &|name, _| name == "generic");
     is_about_a_trait && !has_parameter && has_unknown_lifetime(&predicate)
 }

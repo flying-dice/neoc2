@@ -164,6 +164,13 @@ pub mod offered {
     pub struct HTTPParseError;
     implement_error!(HTTPParseError);
 
+    pub type Parsed<T, E = HTTPParseError> = Result<T, E>;
+
+    /// Its `E` is another one than that of the alias.
+    pub fn open_beside_a_default<E>(_: E) -> Parsed<u32> {
+        Ok(0)
+    }
+
     #[derive(Debug)]
     pub struct KindAsText;
     implement_error!(KindAsText);
@@ -694,6 +701,12 @@ pub mod not_yet {
         N
     }
 
+    pub type Row<T, const N: usize> = (T, Grid<N>);
+
+    pub fn row_length<const M: usize>(_: Row<u32, M>) -> usize {
+        M
+    }
+
     pub enum Choice {
         Unit,
         Holds(u32),
@@ -1045,6 +1058,17 @@ pub mod unresolved {
 pub mod renamed_primitives {
     pub use base::primitive::never as not_never;
     pub use bool as flag;
+    pub use names::yes_or_no as through_a_module;
+    pub use self::names::inside::still as through_two_modules;
+    pub use crate::renamed_primitives::names::inside::still as from_the_root;
+
+    mod names {
+        pub use bool as yes_or_no;
+
+        pub mod inside {
+            pub use super::yes_or_no as still;
+        }
+    }
 }
 
 /// Nobody can say which of the two versions of `prices` a name means: rustdoc only tells the name of

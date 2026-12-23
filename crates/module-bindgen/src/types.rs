@@ -139,8 +139,8 @@ pub fn is_private(crates: &Crates, of: &Type) -> bool {
     let is_private = |inner: &Type| is_private(crates, inner);
     match of {
         Type::Named(named) => {
-            let is_public = |place| crates.item(place).visibility == Visibility::Public;
-            !named.place.is_none_or(is_public) || named.arguments.iter().any(is_private)
+            let is_hidden = |place| crates.item(place).visibility != Visibility::Public;
+            named.place.is_some_and(is_hidden) || named.arguments.iter().any(is_private)
         }
         Type::Reference { to: inner, .. } | Type::List(inner) => is_private(inner),
         Type::Tuple(inner) => inner.iter().any(is_private),

@@ -8,7 +8,7 @@ use serde::Deserialize;
 use crate::{
     crates::{Crates, Place},
     functions,
-    json::{has_field, json},
+    json::{has_field, to_json},
     plan::{Answer, Item, Missing, Never, Offer, Plan},
     public::{Found, Route, public_items},
 };
@@ -130,7 +130,7 @@ fn is_written_for_a_trait(
         let place = crates.resolve(crates.root().krate, id);
         place.is_some_and(|place| place.krate == crates.root().krate && !found.contains_key(&place))
     };
-    let named = json(&(of_trait, &implementation.for_));
+    let named = to_json(&(of_trait, &implementation.for_));
     let names_private = has_field(&named, &[], &|name, value| {
         name == "id" && Id::deserialize(value).is_ok_and(is_private)
     });

@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::{
     crates::Crates,
-    json::{has_field, json, meaning_of_self, with_meanings, without_aliases},
+    json::{has_field, meaning_of_self, to_json, with_meanings, without_aliases},
     types::is_callable,
 };
 
@@ -40,21 +40,21 @@ pub fn choices<'a>(
     function: &'a Function,
     implementation: Option<&'a Impl>,
 ) -> Vec<(&'a str, Choice)> {
-    let search = Search {
+    let context = GenericContext {
         crates,
         krate,
         itself: meaning_of_self(implementation),
         parameters: parameters(function, implementation),
         bounds: bounds(function),
     };
-    let inputs = search.read(&function.sig.inputs);
-    let output = search.read(&function.sig.output);
+    let inputs = context.read(&function.sig.inputs);
+    let output = context.read(&function.sig.output);
 
-    let by_arguments = search.decided(|parameter| {
+    let by_arguments = context.decided(|parameter| {
         is_synthetic(parameter) || mentions(&inputs, name_of(parameter), NOT_DECIDING)
     });
     // What the caller does with the result can tell its type too.
-    let by_call = search.decided(|parameter| {
+    let by_call = context.decided(|parameter| {
         by_arguments.contains(name_of(parameter))
             || mentions(&output, name_of(parameter), &["qualified_path"])
     });
@@ -67,17 +67,17 @@ pub fn choices<'a>(
             } else {
                 Choice::ConstantMustBeNamed
             }
-        } else if is_passed && search.is_callback(name) {
+        } else if is_passed && context.is_callback(name) {
             Choice::Function
         } else if is_passed && !mentions(&output, name, &[]) {
             Choice::Open
-        } else if by_call.contains(name) || search.is_loosely_tied(name, &by_call) {
+        } else if by_call.contains(name) || context.is_loosely_tied(name, &by_call) {
             Choice::AnyValue
         } else {
             Choice::TypeMustBeNamed
         }
     };
-    let parameters = search.parameters.iter();
+    let parameters = context.parameters.iter();
     parameters
         .filter(|parameter| !is_synthetic(parameter) && !is_lifetime(parameter))
         .map(|parameter| (name_of(parameter), choose(parameter)))
@@ -87,7 +87,8 @@ pub fn choices<'a>(
 /// `T::Item` does not tell what `T` is, and neither does `impl Into<T>`.
 const NOT_DECIDING: &[&str] = &["qualified_path", "impl_trait"];
 
-struct Search<'a> {
+/// What the signature of a function says about its parameters.
+struct GenericContext<'a> {
     crates: &'a Crates,
     krate: usize,
     /// What `Self` means.
@@ -98,10 +99,10 @@ struct Search<'a> {
     bounds: Vec<(SourceType, &'a [GenericBound])>,
 }
 
-impl Search<'_> {
+impl GenericContext<'_> {
     /// As JSON, with what they stand for in the place of `Self` and aliases.
     fn read(&self, part: &impl Serialize) -> Value {
-        let part = with_meanings(json(part), &self.itself);
+        let part = with_meanings(to_json(part), &self.itself);
         without_aliases(self.crates, self.krate, part)
     }
 

@@ -7,6 +7,7 @@ use std::{
 };
 
 use cucumber::{World as _, gherkin::Step, given, then, when, writer::Stats as _};
+use serde_json::Value;
 use tempfile::TempDir;
 
 const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/features");
@@ -29,6 +30,13 @@ impl World {
     /// Where rustdoc writes what it knows about a crate.
     fn json(&self, name: &str) -> PathBuf {
         self.dir.path().join(name).with_extension("json")
+    }
+
+    fn change_json(&self, name: &str, change: impl FnOnce(&mut Value)) {
+        let json = self.json(name);
+        let mut description = serde_json::from_slice(&fs::read(&json).unwrap()).unwrap();
+        change(&mut description);
+        fs::write(json, description.to_string()).unwrap();
     }
 
     fn output(&self) -> &Output {
@@ -59,23 +67,19 @@ fn a_crate(world: &mut World, name: String, step: &Step) {
 
 #[given(regex = "^rustdoc's file for `(.+)` has format version ([0-9]+)$")]
 fn a_format_version(world: &mut World, name: String, version: u32) {
-    let json = world.json(&name);
-    let mut description: serde_json::Value =
-        serde_json::from_slice(&fs::read(&json).unwrap()).unwrap();
-    description["format_version"] = version.into();
-    fs::write(json, description.to_string()).unwrap();
+    world.change_json(&name, |description| {
+        description["format_version"] = version.into();
+    });
 }
 
 #[given(regex = "^rustdoc's file for `(.+)` has lost the description of `(.+)`$")]
 fn a_lost_description(world: &mut World, name: String, lost: String) {
-    let json = world.json(&name);
-    let mut description: serde_json::Value =
-        serde_json::from_slice(&fs::read(&json).unwrap()).unwrap();
-    let index = description["index"].as_object_mut().unwrap();
-    let before = index.len();
-    index.retain(|_, item| item["name"] != lost.as_str());
-    assert!(index.len() < before, "there is no `{lost}`");
-    fs::write(json, description.to_string()).unwrap();
+    world.change_json(&name, |description| {
+        let index = description["index"].as_object_mut().unwrap();
+        let before = index.len();
+        index.retain(|_, item| item["name"] != lost.as_str());
+        assert!(index.len() < before, "there is no `{lost}`");
+    });
 }
 
 #[when(regex = "^I ask for the report of `(.+)`$")]

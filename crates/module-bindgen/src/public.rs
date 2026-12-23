@@ -8,7 +8,7 @@ use std::{
 use rustdoc_types::{Item, ItemEnum, ItemKind, StructKind, VariantKind, Visibility};
 
 use crate::{
-    crates::{Crates, Place, conditions, members, unstable_feature},
+    crates::{Crates, Place, cfg_conditions, members, unstable_feature},
     plan::{Location, Missing},
 };
 
@@ -113,7 +113,7 @@ struct Search<'a> {
     taken_over: Vec<(Place, Names)>,
 }
 
-impl<'a> Search<'a> {
+impl Search<'_> {
     /// Marks the paths that lead to more than one item, and puts the best route of each item first.
     ///
     /// Two `*` can bring items of one name, and then Rust refuses the name and all that is behind
@@ -195,12 +195,13 @@ impl<'a> Search<'a> {
             {
                 globs.push(Glob {
                     reexport: place,
-                    target: self.crates.reexported(module.krate, reexport),
+                    target: self.crates.leads_to(place),
                 });
             }
-            let Some((name, target)) = self.named_by(place) else {
+            let Some(name) = self.crates.name(place) else {
                 continue;
             };
+            let target = self.crates.leads_to(place).unwrap_or(place);
             let target_item = self.crates.item(target);
             let own = namespaces(self.crates, target);
             let full_names: Vec<_> = own
@@ -210,16 +211,17 @@ impl<'a> Search<'a> {
             // What a `use` leads to can be unknown. Then any of its names may be the only one.
             let decisive = if own == UNKNOWN { own.len() } else { 1 };
             let is_hidden = full_names.iter().take(decisive).any(|n| taken.contains(n));
-            if !is_hidden && !is_public(item) && self.is_brought_inside(item, module) {
-                self.only_inside
-                    .push((route.step(name, &[]).segments, target));
-            }
-            if !is_hidden && is_public(item) {
+            if is_hidden {
+                // Its name still hides what a `*` of this module brings.
+            } else if is_public(item) {
                 let route = match item.inner {
                     ItemEnum::Primitive(_) => route.listed(name, &[item, target_item]),
                     _ => route.step(name, &[item, target_item]),
                 };
                 self.add(target, route, Owner::Other);
+            } else if self.is_brought_inside(item, module) {
+                let path = route.step(name, &[]).segments;
+                self.only_inside.push((path, target));
             }
             declared.extend(full_names);
         }
@@ -229,6 +231,7 @@ impl<'a> Search<'a> {
     /// Whether the crate itself can use an item of `module`, which is not public, where the current path
     /// leads. A `*` only brings what is visible where it is written.
     fn is_brought_inside(&self, item: &Item, module: Place) -> bool {
+        // The last one is `module` itself. Those before it have a `*` that led here.
         let Some((_, importers)) = self.taken_over.split_last() else {
             return false;
         };
@@ -257,28 +260,6 @@ impl<'a> Search<'a> {
         }
     }
 
-    /// The name that an item gives in its module, and what it stands for: the item itself, if no file
-    /// tells what that is. An `impl`, a `*` and `_` give no name.
-    fn named_by(&self, place: Place) -> Option<(&'a str, Place)> {
-        let item = self.crates.item(place);
-        let (name, target) = match &item.inner {
-            ItemEnum::Use(reexport) if reexport.is_glob || reexport.name == "_" => return None,
-            ItemEnum::Use(reexport) => (
-                &reexport.name,
-                self.crates.reexported(place.krate, reexport),
-            ),
-            ItemEnum::ExternCrate { name, rename } => (
-                name,
-                self.crates.imported(place.krate, name, rename.as_deref()),
-            ),
-            ItemEnum::Primitive(primitive) => {
-                (&primitive.name, self.crates.primitive(&primitive.name))
-            }
-            _ => (item.name.as_ref()?, None),
-        };
-        Some((name, target.unwrap_or(place)))
-    }
-
     /// Whether a `*` that leads here can bring names that no file tells. If another `*` brings one of
     /// them too, Rust refuses it.
     fn has_unknown_names(&self, target: Option<Place>, seen: &mut HashSet<Place>) -> bool {
@@ -290,11 +271,12 @@ impl<'a> Search<'a> {
         };
         seen.insert(target)
             && module.items.iter().any(|&id| {
-                let item = self.crates.item(Place { id, ..target });
+                let place = Place { id, ..target };
+                let item = self.crates.item(place);
                 matches!(&item.inner, ItemEnum::Use(reexport)
                     if reexport.is_glob
                         && is_public(item)
-                        && self.has_unknown_names(self.crates.reexported(target.krate, reexport), seen))
+                        && self.has_unknown_names(self.crates.leads_to(place), seen))
             })
     }
 
@@ -411,7 +393,7 @@ impl Route {
         if self.unstable.is_none() {
             self.unstable = unstable_feature(item).map(str::to_owned);
         }
-        for condition in conditions(item) {
+        for condition in cfg_conditions(item) {
             if !self.only_on.iter().any(|known| known == condition) {
                 self.only_on.push(condition.to_owned());
             }

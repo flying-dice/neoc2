@@ -3,6 +3,8 @@
 //! Ids count within one file. What they stand for has a path and a kind, and with these it is
 //! found in the file of the crate that defines it.
 
+mod reexports;
+
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     error::Error,
@@ -12,7 +14,7 @@ use std::{
 
 use rustdoc_types::{
     Attribute, Crate, FORMAT_VERSION, Id, Item, ItemEnum, ItemKind, ItemSummary, StabilityLevel,
-    StructKind, Use, VariantKind,
+    StructKind, VariantKind,
 };
 use serde_json::Value;
 
@@ -28,6 +30,8 @@ pub struct Crates {
     /// The first is the one to make a module of.
     crates: Vec<Crate>,
     by_path: HashMap<(String, ItemKind), Place>,
+    /// The module that an item is written in.
+    parents: HashMap<Place, Place>,
     /// The names that more than one crate has, such as two versions of one. The JSON of a crate that
     /// uses them tells them apart, but no file says which of them it is itself.
     ambiguous: HashSet<String>,
@@ -54,6 +58,7 @@ impl Crates {
         crates[1..].sort_by(|a, b| name_of(a).cmp(name_of(b)));
         let ambiguous = ambiguous_names(&crates);
         let mut by_path = HashMap::new();
+        let mut parents = HashMap::new();
         let mut primitives: BTreeMap<String, Vec<Place>> = BTreeMap::new();
         for (krate, description) in crates.iter().enumerate() {
             let is_ambiguous = ambiguous.contains(name_of(description));
@@ -64,6 +69,10 @@ impl Crates {
                     continue;
                 }
                 let place = Place { krate, id };
+                if let ItemEnum::Module(module) = &item.inner {
+                    let inside = module.items.iter().map(|&id| Place { krate, id });
+                    parents.extend(inside.map(|inside| (inside, place)));
+                }
                 if let ItemEnum::Primitive(primitive) = &item.inner {
                     // Of the first crate, everybody knows which one is meant.
                     if is_ambiguous && krate != 0 {
@@ -86,6 +95,7 @@ impl Crates {
         Self {
             crates,
             by_path,
+            parents,
             ambiguous,
             primitives,
         }
@@ -135,36 +145,6 @@ impl Crates {
         self.by_path.get(&key).copied()
     }
 
-    /// What a `use` in this crate leads to. rustdoc gives no id for a primitive type.
-    pub fn reexported(&self, krate: usize, reexport: &Use) -> Option<Place> {
-        match reexport.id {
-            Some(id) => self.resolve(krate, id),
-            None => self.reexported_primitive(&reexport.source),
-        }
-    }
-
-    /// The primitive type that a `use` of this path leads to. The path can go through another `use`
-    /// that gives the type a new name, even that of another primitive type.
-    fn reexported_primitive(&self, path: &str) -> Option<Place> {
-        let (module, name) = match path.rsplit_once("::") {
-            None => return self.primitive(path),
-            Some(("core::primitive" | "std::primitive", name)) => return self.primitive(name),
-            Some(path) => path,
-        };
-        let key = (module.to_owned(), ItemKind::Module);
-        let module = *self.by_path.get(&key)?;
-        let ItemEnum::Module(contents) = &self.item(module).inner else {
-            return None;
-        };
-        let mut items = contents.items.iter();
-        items.find_map(|&id| match &self.item(Place { id, ..module }).inner {
-            ItemEnum::Use(reexport) if reexport.name == name && reexport.id.is_none() => {
-                self.reexported_primitive(&reexport.source)
-            }
-            _ => None,
-        })
-    }
-
     /// The first place of a primitive type, which stands for all of them.
     pub fn primitive(&self, name: &str) -> Option<Place> {
         self.primitives.get(name)?.first().copied()
@@ -179,17 +159,6 @@ impl Crates {
         let mut named = (0..self.crates.len()).filter(|&krate| self.crate_name(krate) == name);
         let krate = named.next().filter(|_| !self.ambiguous.contains(name))?;
         Some(self.root_of(krate))
-    }
-
-    /// The root of the crate that an `extern crate` offers. `rustdoc-types` says that `name` is that
-    /// crate and `rename` its new name, but for `extern crate base as other` rustdoc writes the name
-    /// `other` and the rename `base`. For `extern crate self as other` the rename is `self`, which is
-    /// `krate` itself.
-    pub fn imported(&self, krate: usize, name: &str, rename: Option<&str>) -> Option<Place> {
-        match rename {
-            Some("self") => Some(self.root_of(krate)),
-            _ => self.named(rename.unwrap_or(name)),
-        }
     }
 
     /// Whether to take a method of a primitive type from the file of `krate`. Each file repeats the
@@ -295,7 +264,7 @@ pub fn members(item: &ItemEnum) -> Members<'_> {
 }
 
 /// The conditions of `#[doc(cfg(..))]`, all of which must hold for an item to exist.
-pub fn conditions(item: &Item) -> impl Iterator<Item = &str> {
+pub fn cfg_conditions(item: &Item) -> impl Iterator<Item = &str> {
     item.attrs.iter().filter_map(|attribute| match attribute {
         Attribute::Other(text) => text.strip_prefix("#[doc(cfg(")?.strip_suffix("))]"),
         _ => None,
