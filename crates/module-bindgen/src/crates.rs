@@ -11,7 +11,8 @@ use std::{
 };
 
 use rustdoc_types::{
-    Crate, FORMAT_VERSION, Id, Item, ItemEnum, ItemKind, ItemSummary, StabilityLevel, Use,
+    Attribute, Crate, FORMAT_VERSION, Id, Item, ItemEnum, ItemKind, ItemSummary, StabilityLevel,
+    Use,
 };
 use serde_json::Value;
 
@@ -26,6 +27,9 @@ pub struct Crates {
     /// The first is the one to make a module of.
     crates: Vec<Crate>,
     by_path: HashMap<(String, ItemKind), Place>,
+    /// The names that more than one crate has, such as two versions of one. The JSON of a crate that
+    /// uses them tells them apart, but no file says which of them it is itself.
+    ambiguous: HashSet<String>,
     /// Several crates can add methods to a primitive type: `f64` has some from core and some from
     /// std.
     primitives: BTreeMap<String, Vec<Place>>,
@@ -44,10 +48,14 @@ impl Crates {
         Ok(Self::join(crates))
     }
 
-    fn join(crates: Vec<Crate>) -> Self {
+    fn join(mut crates: Vec<Crate>) -> Self {
+        // So that the order in which they were given does not matter.
+        crates[1..].sort_by(|a, b| name_of(a).cmp(name_of(b)));
+        let ambiguous = ambiguous_names(&crates);
         let mut by_path = HashMap::new();
         let mut primitives: BTreeMap<String, Vec<Place>> = BTreeMap::new();
         for (krate, description) in crates.iter().enumerate() {
+            let is_ambiguous = ambiguous.contains(name_of(description));
             // Methods of primitive types are listed as if they were functions of a module.
             let methods: HashSet<Id> = description
                 .index
@@ -65,9 +73,12 @@ impl Crates {
                 }
                 let place = Place { krate, id };
                 if let ItemEnum::Primitive(primitive) = &item.inner {
+                    if is_ambiguous && krate != 0 {
+                        continue;
+                    }
                     let places = primitives.entry(primitive.name.clone()).or_default();
                     places.push(place);
-                } else if let Some(summary) = description.paths.get(&id) {
+                } else if !is_ambiguous && let Some(summary) = description.paths.get(&id) {
                     let known = by_path
                         .entry((summary.path.join("::"), summary.kind))
                         .or_insert(place);
@@ -82,15 +93,18 @@ impl Crates {
         Self {
             crates,
             by_path,
+            ambiguous,
             primitives,
         }
     }
 
     pub fn root(&self) -> Place {
-        Place {
-            krate: 0,
-            id: self.crates[0].root,
-        }
+        self.root_of(0)
+    }
+
+    fn root_of(&self, krate: usize) -> Place {
+        let id = self.crates[krate].root;
+        Place { krate, id }
     }
 
     pub fn item(&self, place: Place) -> &Item {
@@ -144,25 +158,38 @@ impl Crates {
         self.primitives.get(name)?.first().copied()
     }
 
-    /// The root of the crate with this name, if its file was given.
+    fn crate_name(&self, krate: usize) -> &str {
+        name_of(&self.crates[krate])
+    }
+
+    /// The root of the crate with this name, if its file was given and is the only one.
     fn named(&self, name: &str) -> Option<Place> {
-        let roots = self
-            .crates
-            .iter()
-            .enumerate()
-            .map(|(krate, description)| Place {
-                krate,
-                id: description.root,
-            });
-        let mut roots = roots.filter(|&root| self.item(root).name.as_deref() == Some(name));
-        roots.next()
+        let mut named = (0..self.crates.len()).filter(|&krate| self.crate_name(krate) == name);
+        let krate = named.next().filter(|_| !self.ambiguous.contains(name))?;
+        Some(self.root_of(krate))
     }
 
     /// The root of the crate that an `extern crate` offers. `rustdoc-types` says that `name` is that
     /// crate and `rename` its new name, but for `extern crate base as other` rustdoc writes the name
-    /// `other` and the rename `base`.
-    pub fn imported(&self, name: &str, rename: Option<&str>) -> Option<Place> {
-        self.named(rename.unwrap_or(name))
+    /// `other` and the rename `base`. For `extern crate self as other` the rename is `self`, which is
+    /// `krate` itself.
+    pub fn imported(&self, krate: usize, name: &str, rename: Option<&str>) -> Option<Place> {
+        match rename {
+            Some("self") => Some(self.root_of(krate)),
+            _ => self.named(rename.unwrap_or(name)),
+        }
+    }
+
+    /// Whether an item in the file of `krate`, inside a primitive type, is to be read there. Each file
+    /// repeats what other crates add to the type. That is only needed if the other crate's own file
+    /// is not given, or does not have the type: then what it adds is missing there.
+    pub fn is_told_by(&self, krate: usize, primitive: &str, item: &Item) -> bool {
+        let Some(other) = self.crates[krate].external_crates.get(&item.crate_id) else {
+            return true; // It is this crate's own.
+        };
+        let places = self.primitives.get(primitive).into_iter().flatten();
+        let mut names = places.map(|place| self.crate_name(place.krate));
+        !names.any(|name| name == other.name)
     }
 
     /// Every place that describes the same item as this one.
@@ -174,10 +201,46 @@ impl Crates {
     }
 }
 
+fn name_of(description: &Crate) -> &str {
+    let root = description.index.get(&description.root);
+    root.and_then(|root| root.name.as_deref())
+        .unwrap_or_default()
+}
+
+/// The names that two of the given files have, or that a file has for two crates that it knows.
+fn ambiguous_names(crates: &[Crate]) -> HashSet<String> {
+    let given: Vec<&str> = crates.iter().map(name_of).collect();
+    let known = crates.iter().map(|description| {
+        let others = description.external_crates.values();
+        // `std` brings crates that only it can use, in the folder where `core` is too.
+        let core = others.clone().find(|other| other.name == "core");
+        let toolchain = core.and_then(|core| core.path.parent());
+        let others = others
+            .filter(|other| toolchain.is_none() || other.path.parent() != toolchain)
+            .map(|other| other.name.as_str());
+        others.chain([name_of(description)]).collect()
+    });
+    let mut ambiguous = HashSet::new();
+    for names in known.chain([given]) {
+        let mut seen = HashSet::new();
+        let twice = names.into_iter().filter(|&name| !seen.insert(name));
+        ambiguous.extend(twice.map(str::to_owned));
+    }
+    ambiguous
+}
+
 /// The feature that an item needs, if it is not in stable Rust.
 pub fn unstable_feature(item: &Item) -> Option<&str> {
     let stability = item.stability.as_ref()?;
     matches!(stability.level, StabilityLevel::Unstable).then_some(&stability.feature)
+}
+
+/// The features of a processor that a function needs.
+pub fn processor_features(item: &Item) -> Option<Vec<String>> {
+    item.attrs.iter().find_map(|attribute| match attribute {
+        Attribute::TargetFeature { enable } => Some(enable.clone()),
+        _ => None,
+    })
 }
 
 fn read(file: &Path) -> Result<Crate, Box<dyn Error>> {

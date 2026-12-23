@@ -21,7 +21,7 @@ test:
     - cargo test --workspace
     - cargo test --package luau-vm --lib --config "target.'cfg(unix)'.runner = '$VALGRIND'"
 
-# Every public item of Rust's own library has an answer. Slow, so only when the rules or Rust change.
+# `module-bindgen` says for every public item of Rust's own library whether scripts get it. Slow, so only when the rules or Rust change.
 standard-library:
   extends: .rust
   rules:

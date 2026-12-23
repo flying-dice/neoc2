@@ -3,12 +3,12 @@
 use std::collections::HashSet;
 
 use rustdoc_types::{
-    Function, GenericArg, GenericArgs, GenericBound, GenericParamDef, GenericParamDefKind, Impl,
-    Item, ItemEnum, Path, TraitBoundModifier, Type as Source, Visibility,
+    Function, GenericArg, GenericArgs, GenericBound, GenericParamDef, GenericParamDefKind,
+    Generics, Impl, Item, ItemEnum, Path, TraitBoundModifier, Type as Source, Visibility,
 };
 
 use crate::{
-    crates::{Crates, Place, unstable_feature},
+    crates::{Crates, Place, processor_features, unstable_feature},
     plan::{ErrorCode, Missing},
     public::members,
     types::{self, Meanings, Named, OwnValue, Type},
@@ -66,11 +66,13 @@ fn as_kind_method(item: &Item) -> Option<&Function> {
     let is_callable = item.name.as_deref() == Some("kind")
         && item.visibility == Visibility::Public
         && unstable_feature(item).is_none()
+        && processor_features(item).is_none()
         && !function.header.is_unsafe
         && !function.header.is_async
         && function.generics.params.is_empty()
         && function.generics.where_predicates.is_empty()
-        && matches!(function.sig.inputs.as_slice(), [(_, parameter)] if is_itself(parameter));
+        && matches!(function.sig.inputs.as_slice(), [(name, parameter)]
+            if name == "self" && is_itself(parameter));
     is_callable.then_some(function)
 }
 
@@ -124,7 +126,7 @@ fn is_unconditional(implementation: &Impl, of_type: &ItemEnum) -> bool {
     generics.where_predicates.is_empty()
         && !generics.params.iter().any(has_condition)
         && matches!(&implementation.for_, Source::ResolvedPath(path)
-            if count_free_types(path) == Some(count_types_and_constants(of_type)))
+            if count_free_arguments(path, generics) == Some(count_types_and_constants(of_type)))
 }
 
 /// `?Sized`, which allows more instead of less.
@@ -138,20 +140,24 @@ fn is_maybe_sized(bound: &GenericBound) -> bool {
     )
 }
 
-/// How many type arguments are written, if they can be anything: each is another parameter, and
+/// How many types and constants are written, if they can be anything: each is another parameter, and
 /// no lifetime is fixed or used twice.
-fn count_free_types(path: &Path) -> Option<usize> {
+fn count_free_arguments(path: &Path, generics: &Generics) -> Option<usize> {
     let Some(GenericArgs::AngleBracketed { args, .. }) = path.args.as_deref() else {
         return Some(0);
     };
     let mut lifetimes = HashSet::new();
-    let mut types = HashSet::new();
+    let mut others = HashSet::new();
+    let is_parameter = |name: &str| generics.params.iter().any(|other| other.name == name);
     let are_free = args.iter().all(|argument| match argument {
         GenericArg::Lifetime(name) => name == "'_" || name != "'static" && lifetimes.insert(name),
-        GenericArg::Type(Source::Generic(name)) => types.insert(name),
+        GenericArg::Type(Source::Generic(name)) => others.insert(name),
+        GenericArg::Const(constant) => {
+            is_parameter(&constant.expr) && others.insert(&constant.expr)
+        }
         _ => false,
     });
-    are_free.then_some(types.len())
+    are_free.then_some(others.len())
 }
 
 /// Those that have a default count too: `Wrapper` can stand for `Wrapper<u8>`.

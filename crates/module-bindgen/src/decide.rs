@@ -1,13 +1,16 @@
 //! Gives every public item its answer.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use rustdoc_types::{Item as Source, ItemEnum, ItemKind};
+use rustdoc_types::{Id, Item as Source, ItemEnum, ItemKind};
+use serde::Deserialize;
+use serde_json::Value;
 
 use crate::{
+    choices::json,
     crates::{Crates, Place},
     functions,
-    plan::{Answer, Item, Location, Missing, Never, Offer, Plan},
+    plan::{Answer, Item, Missing, Never, Offer, Plan},
     public::{Found, Route, public_items},
 };
 
@@ -20,14 +23,13 @@ pub fn plan(crates: &Crates) -> Plan {
     // The kind tells a module from a macro of the same name.
     items.sort_by(|a, b| (&a.location.path, a.kind as u8).cmp(&(&b.location.path, b.kind as u8)));
     offer_types_with_functions(&mut items);
-    refuse_shared_names(&mut items);
 
     Plan {
         crate_name: crates.item(crates.root()).name.clone().unwrap_or_default(),
         items,
         implementations: crates
             .described()
-            .filter(|(_, item)| is_written_for_a_trait(item))
+            .filter(|(_, item)| is_written_for_a_trait(crates, &found, item))
             .count(),
     }
 }
@@ -37,7 +39,7 @@ fn item(crates: &Crates, place: Place, found: &Found) -> Item {
         unreachable!("an item is found by a route")
     };
     let source = crates.item(place);
-    let answer = match &route.unstable {
+    let mut answer = match &route.unstable {
         Some(feature) => Answer::Never(Never::Unstable {
             feature: feature.clone(),
         }),
@@ -46,6 +48,15 @@ fn item(crates: &Crates, place: Place, found: &Found) -> Item {
             other => decide_without_signature(other),
         },
     };
+    if let Some(reason) = route.unclear {
+        match &mut answer {
+            Answer::Offered(_) => answer = Answer::NotYet(BTreeSet::from([reason])),
+            Answer::NotYet(missing) => {
+                missing.insert(reason);
+            }
+            Answer::Never(_) => {}
+        }
+    }
     Item {
         location: route.location(),
         also: others
@@ -101,40 +112,33 @@ fn offer_types_with_functions(items: &mut [Item]) {
     }
 }
 
-/// Rust tells a function from a module or a type of the same name, but a Luau table cannot. Two
-/// functions have one path if two `*` lead to it, and then not even Rust can tell them apart,
-/// whether or not both are offered.
-fn refuse_shared_names(items: &mut [Item]) {
-    let is_function = |item: &&Item| item.kind == ItemKind::Function;
-    let is_offered = |item: &&Item| matches!(item.answer, Answer::Offered(_));
-    let functions = items.iter().filter(is_function);
-    let ambiguous =
-        shared_paths(functions.flat_map(|item| [&item.location].into_iter().chain(&item.also)));
-    let shared = shared_paths(items.iter().filter(is_offered).map(|item| &item.location));
-    for item in items {
-        if let Answer::Offered(Offer::Function(_)) = item.answer {
-            let path = &item.location.path;
-            if ambiguous.contains(path) || shared.contains(path) {
-                item.answer = Answer::NotYet(BTreeSet::from([Missing::SharedName]));
-            }
-            item.also.retain(|other| !ambiguous.contains(&other.path));
-        }
+/// Without what rustdoc adds itself, such as `Send`, what every type gets, and what names something
+/// private in its header: the trait with its arguments, and the type it is for.
+fn is_written_for_a_trait(crates: &Crates, found: &BTreeMap<Place, Found>, item: &Source) -> bool {
+    let ItemEnum::Impl(implementation) = &item.inner else {
+        return false;
+    };
+    let Some(of_trait) = &implementation.trait_ else {
+        return false;
+    };
+    let is_private = |id: Id| {
+        let place = crates.resolve(crates.root().krate, id);
+        place.is_some_and(|place| place.krate == crates.root().krate && !found.contains_key(&place))
+    };
+    !implementation.is_synthetic
+        && !implementation.is_negative
+        && implementation.blanket_impl.is_none()
+        && !names_private(&json(&(of_trait, &implementation.for_)), &is_private)
+}
+
+/// Whether this part of rustdoc's JSON names, at any depth, an item that `is_private`.
+fn names_private(json: &Value, is_private: &impl Fn(Id) -> bool) -> bool {
+    match json {
+        Value::Object(fields) => fields.iter().any(|(name, value)| {
+            (name == "id" && Id::deserialize(value).is_ok_and(is_private))
+                || names_private(value, is_private)
+        }),
+        Value::Array(values) => values.iter().any(|value| names_private(value, is_private)),
+        _ => false,
     }
-}
-
-fn shared_paths<'a>(locations: impl Iterator<Item = &'a Location>) -> HashSet<String> {
-    let mut seen = HashSet::new();
-    locations
-        .filter(|location| !seen.insert(&location.path))
-        .map(|location| location.path.clone())
-        .collect()
-}
-
-/// Without what rustdoc adds itself, such as `Send`, and what every type gets.
-fn is_written_for_a_trait(item: &Source) -> bool {
-    matches!(&item.inner, ItemEnum::Impl(implementation)
-        if implementation.trait_.is_some()
-            && !implementation.is_synthetic
-            && !implementation.is_negative
-            && implementation.blanket_impl.is_none())
 }

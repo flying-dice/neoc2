@@ -15,7 +15,8 @@ use crate::types::is_callable;
 pub enum Choice {
     /// What the caller passes is a function.
     Function,
-    /// The arguments decide it, and nothing else uses it: any type that fits.
+    /// The arguments decide it, and the result does not have it: any type that fits its bounds and
+    /// those of the others.
     Open,
     /// The result has it, with or without an argument that decides it, or an argument only fits
     /// together with it. So one type has to stand for everything that a script can have.
@@ -72,7 +73,7 @@ fn is_callback(parameter: &str, bounds: &[(&str, &[GenericBound])]) -> bool {
 /// types, and those that a bound on such a type ties to it, as `T` in `I: Iterator<Item = T>`.
 fn inferred<'a>(function: &'a Function, bounds: &[(&'a str, &[GenericBound])]) -> HashSet<&'a str> {
     // `T::Item` does not tell what `T` is, and neither does `impl Into<T>`.
-    let open = ["qualified_path", "impl_trait"];
+    let not_deciding = ["qualified_path", "impl_trait"];
     let inputs = json(&function.sig.inputs);
     let mut inferred = HashSet::new();
     for parameter in &function.generics.params {
@@ -84,7 +85,7 @@ fn inferred<'a>(function: &'a Function, bounds: &[(&'a str, &[GenericBound])]) -
                 ..
             }
         );
-        if is_synthetic || mentions(&inputs, &parameter.name, &open) {
+        if is_synthetic || mentions(&inputs, &parameter.name, &not_deciding) {
             inferred.insert(parameter.name.as_str());
         }
     }
@@ -94,7 +95,7 @@ fn inferred<'a>(function: &'a Function, bounds: &[(&'a str, &[GenericBound])]) -
             if inferred.contains(name) {
                 let tied = json(&own.iter().filter_map(tied_types).collect::<Vec<_>>());
                 let names = bounds.iter().map(|&(name, _)| name);
-                inferred.extend(names.filter(|name| mentions(&tied, name, &open)));
+                inferred.extend(names.filter(|name| mentions(&tied, name, &not_deciding)));
             }
         }
         if inferred.len() == known {
@@ -164,6 +165,6 @@ fn mentions(json: &Value, parameter: &str, below: &[&str]) -> bool {
     }
 }
 
-fn json(part: &impl Serialize) -> Value {
+pub fn json(part: &impl Serialize) -> Value {
     serde_json::to_value(part).expect("it was JSON before")
 }

@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, fmt};
 
 use rustdoc_types::ItemKind;
 
-use crate::plan::{Answer, Item, Missing, Offer, Plan, Takes};
+use crate::plan::{Answer, Item, Location, Missing, Offer, Plan, Takes};
 
 impl fmt::Display for Plan {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -60,6 +60,12 @@ impl Plan {
             "{} implementations of traits are not listed. What they give to a type is not \
              available yet.",
             self.implementations
+        )?;
+        writeln!(
+            f,
+            "Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, methods \
+             in `impl dyn Trait`, and what a crate adds to slices, arrays, references and raw \
+             pointers of another one."
         )
     }
 
@@ -112,9 +118,18 @@ impl fmt::Display for Item {
                 write!(f, ": not available yet: {}", reasons.join(", and "))
             }
         }?;
-        self.also
-            .iter()
-            .try_for_each(|other| write!(f, "; also {other}"))
+        let is_offered = matches!(self.answer, Answer::Offered(_));
+        let write_name = |f: &mut fmt::Formatter<'_>, location: &Location| {
+            if is_offered && !location.is_luau_name() {
+                write!(f, ", which a script writes as `[\"{}\"]`", location.name())?;
+            }
+            Ok(())
+        };
+        write_name(f, &self.location)?;
+        self.also.iter().try_for_each(|other| {
+            write!(f, "; also {other}")?;
+            write_name(f, other)
+        })
     }
 }
 

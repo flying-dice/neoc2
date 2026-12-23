@@ -4,22 +4,24 @@
 #![allow(internal_features)]
 #![stable(feature = "base", since = "1.0.0")]
 
-#[rustc_doc_primitive = "u32"]
+extern crate lower;
+
+#[rustc_doc_primitive = "bool"]
 /// The primitive type.
 const _: () = ();
 
-impl u32 {
+impl bool {
     #[rustc_allow_incoherent_impl]
     #[stable(feature = "base", since = "1.0.0")]
-    pub fn doubled(self) -> u32 {
-        self * 2
+    pub fn count() -> u32 {
+        2
     }
 }
 
 #[stable(feature = "base", since = "1.0.0")]
 pub mod primitive {
     #[stable(feature = "base", since = "1.0.0")]
-    pub use u32;
+    pub use bool;
 }
 
 #[stable(feature = "base", since = "1.0.0")]
