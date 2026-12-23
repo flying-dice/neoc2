@@ -3,6 +3,8 @@ Feature: Keep scripts apart
   I want to run one script after another in the same VM
   So that each finds everything as it should be, whatever the last one did
 
+  One thing is shared: Luau has one random generator for the whole VM, so `math.randomseed` counts for the next script too.
+
   Background:
     Given a Rust function `add` that adds two numbers
 

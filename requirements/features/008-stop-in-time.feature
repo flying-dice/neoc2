@@ -19,7 +19,7 @@ Feature: Stop in time
       local all = {}
       while true do table.insert(all, string.rep("x", 1000000) .. #all) end
       """
-    And the operating system gives a program at most 100 MB
+    And the operating system refuses a program more than 100 MB
     When I run `neoc main.luau`
     Then it exits with status 1
     And stderr contains "not enough memory"
