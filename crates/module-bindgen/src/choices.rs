@@ -165,6 +165,6 @@ fn mentions(json: &Value, parameter: &str, below: &[&str]) -> bool {
     }
 }
 
-fn json(part: &impl Serialize) -> Value {
+pub fn json(part: &impl Serialize) -> Value {
     serde_json::to_value(part).expect("it was JSON before")
 }

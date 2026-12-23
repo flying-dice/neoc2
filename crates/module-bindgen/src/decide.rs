@@ -2,9 +2,12 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use rustdoc_types::{Item as Source, ItemEnum, ItemKind, Path, Type};
+use rustdoc_types::{Id, Item as Source, ItemEnum, ItemKind};
+use serde::Deserialize;
+use serde_json::Value;
 
 use crate::{
+    choices::json,
     crates::{Crates, Place},
     functions,
     plan::{Answer, Item, Missing, Never, Offer, Plan},
@@ -109,7 +112,8 @@ fn offer_types_with_functions(items: &mut [Item]) {
     }
 }
 
-/// Without what rustdoc adds itself, such as `Send`, what every type gets, and what is private.
+/// Without what rustdoc adds itself, such as `Send`, what every type gets, and what names something
+/// private in its header: the trait with its arguments, and the type it is for.
 fn is_written_for_a_trait(crates: &Crates, found: &BTreeMap<Place, Found>, item: &Source) -> bool {
     let ItemEnum::Impl(implementation) = &item.inner else {
         return false;
@@ -117,13 +121,24 @@ fn is_written_for_a_trait(crates: &Crates, found: &BTreeMap<Place, Found>, item:
     let Some(of_trait) = &implementation.trait_ else {
         return false;
     };
-    let is_private = |path: &Path| {
-        let place = crates.resolve(crates.root().krate, path.id);
+    let is_private = |id: Id| {
+        let place = crates.resolve(crates.root().krate, id);
         place.is_some_and(|place| place.krate == crates.root().krate && !found.contains_key(&place))
     };
     !implementation.is_synthetic
         && !implementation.is_negative
         && implementation.blanket_impl.is_none()
-        && !is_private(of_trait)
-        && !matches!(&implementation.for_, Type::ResolvedPath(path) if is_private(path))
+        && !names_private(&json(&(of_trait, &implementation.for_)), &is_private)
+}
+
+/// Whether this part of rustdoc's JSON names, at any depth, an item that `is_private`.
+fn names_private(json: &Value, is_private: &impl Fn(Id) -> bool) -> bool {
+    match json {
+        Value::Object(fields) => fields.iter().any(|(name, value)| {
+            (name == "id" && Id::deserialize(value).is_ok_and(is_private))
+                || names_private(value, is_private)
+        }),
+        Value::Array(values) => values.iter().any(|value| names_private(value, is_private)),
+        _ => false,
+    }
 }

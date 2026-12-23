@@ -549,6 +549,50 @@ pub mod not_yet {
     }
 }
 
+/// An implementation is counted unless its header, so the trait or what it is for, names something
+/// private.
+pub mod implementations {
+    use self::private::{Alias, Hidden, HiddenTrait};
+
+    pub trait Trait<T = ()> {}
+    pub struct Public;
+
+    mod private {
+        pub struct Hidden;
+        pub trait HiddenTrait {}
+        pub type Alias = super::Public;
+    }
+
+    // These six are counted.
+    impl Trait for Public {}
+    impl Trait for String {}
+    impl<T> Trait for Vec<T> {}
+    impl<T: HiddenTrait> Trait for Option<T> {}
+    impl Trait<u8> for Alias {}
+    impl Iterator for Public {
+        type Item = Hidden;
+        fn next(&mut self) -> Option<Hidden> {
+            None
+        }
+    }
+
+    // These are not.
+    impl Trait for Hidden {}
+    impl Trait for &Hidden {}
+    impl Trait for [Hidden; 2] {}
+    impl Trait for (Hidden, u8) {}
+    impl Trait for Box<Hidden> {}
+    impl Trait for fn(Hidden) {}
+    impl Trait for Box<dyn HiddenTrait> {}
+    impl Trait<&Hidden> for Public {}
+    impl From<Hidden> for Public {
+        fn from(_: Hidden) -> Self {
+            Self
+        }
+    }
+    impl HiddenTrait for Public {}
+}
+
 #[macro_export]
 macro_rules! nothing {
     () => {};

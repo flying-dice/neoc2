@@ -2,7 +2,7 @@
 
 | public items | offered | not yet | never |
 |---|---|---|---|
-| all | 142 | 139 | 14 |
+| all | 143 | 141 | 14 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
@@ -11,18 +11,18 @@
 | field | 0 | 7 | 0 |
 | function | 81 | 69 | 11 |
 | macro | 0 | 0 | 1 |
-| module | 55 | 0 | 1 |
+| module | 56 | 0 | 1 |
 | primitive type | 1 | 0 | 0 |
 | re-export | 0 | 6 | 0 |
 | static | 0 | 1 | 1 |
-| struct | 5 | 26 | 0 |
-| trait | 0 | 1 | 0 |
+| struct | 5 | 27 | 0 |
+| trait | 0 | 2 | 0 |
 | type alias | 0 | 7 | 0 |
 | union | 0 | 1 | 0 |
 | variant | 0 | 10 | 0 |
 
 For 2 of the offered functions, rustc still has to say which types fit.
-40 implementations of traits are not listed. What they give to a type is not available yet.
+46 implementations of traits are not listed. What they give to a type is not available yet.
 Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, methods in `impl dyn Trait`, and what a crate adds to slices, arrays, references and raw pointers of another one.
 
 | never, because | items |
@@ -37,7 +37,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not yet, because | items | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 60 | 58 |
+| it is or uses a Rust object | 61 | 59 |
 | it fails with a type that does not always implement `Error` | 11 | 9 |
 | rustdoc's JSON, as it was given, says too little about it | 10 | 10 |
 | it holds or returns a value of any type | 9 | 4 |
@@ -45,8 +45,8 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | it takes or returns a function | 7 | 4 |
 | it uses a `bool` | 7 | 2 |
 | it is another name for a type | 7 | 7 |
+| it is or uses a trait | 6 | 6 |
 | it uses a generic type for one type of value, as in `Vec<u8>` | 5 | 2 |
-| it is or uses a trait | 5 | 5 |
 | it uses a reference to a plain value, or one that can change it | 4 | 2 |
 | it uses an `Option` | 4 | 1 |
 | it takes a text that must never go away (`&'static str`) | 4 | 4 |
@@ -122,6 +122,9 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - module `sample::hidden_import`: offered
 - function `sample::hidden_import::declared`: offered as `(u8) -> ()`
 - function `sample::hidden_only_outside`: offered as `() -> ()`
+- module `sample::implementations`: offered
+- struct `sample::implementations::Public`: not available yet: it is or uses a Rust object
+- trait `sample::implementations::Trait`: not available yet: it is or uses a trait
 - module `sample::inner`: offered; also `sample::inner::inner`
 - function `sample::inner::hidden_only_outside`: offered as `() -> u32`
 - module `sample::insides`: not available: it is not in stable Rust (`insides`); also `sample::whole_crate::insides`; also `sample::crates::used_crate::insides`
