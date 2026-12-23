@@ -3,7 +3,10 @@ use std::{
     path::{MAIN_SEPARATOR, Path},
 };
 
-use luau_vm::Files;
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
+
+use luau_vm::{Files, is_virtual};
 
 /// The paths and sources of Lute's library, in the order of the paths.
 const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"));
@@ -66,11 +69,36 @@ impl Files for FilesAndLibrary {
             _ => None,
         }
     }
+
+    /// The path with each name in lower case that leads to the same place that way. One disk can be in a
+    /// folder of another, so that only some names do.
+    fn identity(&self, path: &str) -> String {
+        if is_virtual(path) {
+            return path.to_owned();
+        }
+        let mut identity = String::new();
+        for name in path.split_inclusive('/') {
+            let spelled = format!("{identity}{name}");
+            let lower_case = format!("{identity}{}", name.to_lowercase());
+            let is_same = spelled == lower_case || is_same_file(&spelled, &lower_case);
+            identity = if is_same { lower_case } else { spelled };
+        }
+        identity
+    }
 }
 
-/// Whether the path is one for the library. That says nothing about whether the library has it.
-fn is_virtual(path: &str) -> bool {
-    path.starts_with('@')
+/// Whether two paths that differ only in upper and lower case lead to one file, or one link.
+#[cfg(unix)]
+fn is_same_file(a: &str, b: &str) -> bool {
+    // Not `canonicalize`, which can keep the spelling that it gets.
+    let place = |path| fs::symlink_metadata(path).map(|file| (file.dev(), file.ino()));
+    matches!((place(a), place(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+#[cfg(not(unix))]
+fn is_same_file(a: &str, b: &str) -> bool {
+    // On Windows this gives the spelling on the disk.
+    matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 fn source(path: &str) -> Option<&'static str> {

@@ -20,7 +20,7 @@ mod tests;
 mod typed;
 mod vm;
 
-pub use require::{Files, Module};
+pub use require::{Files, Module, is_virtual};
 pub use state::{Returned, State, flush_output};
 pub use typed::ErrorCode;
 pub use vm::{Error, Offer, Vm};

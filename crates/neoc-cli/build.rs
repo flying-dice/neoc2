@@ -1,5 +1,7 @@
 use std::{
-    env, fs,
+    env,
+    ffi::OsStr,
+    fs,
     path::{Path, PathBuf},
 };
 
@@ -50,10 +52,16 @@ fn add_files(name: &str, folder: &Path, files: &mut Vec<(String, PathBuf)>) {
         fs::read_dir(folder).unwrap_or_else(|error| panic!("{}: {error}", folder.display()));
     for entry in entries {
         let path = entry.unwrap().path();
-        let name = format!("{name}/{}", path.file_name().unwrap().to_str().unwrap());
-        if path.is_dir() {
+        let is_folder = path.is_dir();
+        if !is_folder && path.extension() != Some("luau".as_ref()) {
+            continue;
+        }
+        let file_name = path.file_name().and_then(OsStr::to_str);
+        let file_name = file_name.unwrap_or_else(|| panic!("{path:?} is not UTF-8"));
+        let name = format!("{name}/{file_name}");
+        if is_folder {
             add_files(&name, &path, files);
-        } else if name.ends_with(".luau") {
+        } else {
             files.push((name, path));
         }
     }

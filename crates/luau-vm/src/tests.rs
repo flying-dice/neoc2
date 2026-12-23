@@ -9,6 +9,7 @@ use std::{
     panic::panic_any,
     ptr,
     sync::atomic::{AtomicBool, Ordering},
+    thread,
 };
 
 use luau_sys::lua_newstate;
@@ -1100,6 +1101,117 @@ fn a_path_from_the_root_does_not_start_in_a_folder_that_is_not_on_a_disk() {
     vm.add_require(files, &[]).unwrap();
     vm.run(c"@/shop/main.luau", b"assert(require('./pears') == 3)")
         .unwrap();
+}
+
+/// A disk where `PEARS` and `pears` are the same name, as on Windows and most Macs.
+struct AnyCase(Memory);
+
+impl Files for AnyCase {
+    fn current_directory(&self) -> Option<&str> {
+        self.0.current_directory()
+    }
+
+    fn is_file(&self, path: &str) -> bool {
+        self.0.is_file(&path.to_lowercase())
+    }
+
+    fn is_directory(&self, path: &str) -> bool {
+        self.0.is_directory(&path.to_lowercase())
+    }
+
+    fn read(&self, path: &str) -> io::Result<Vec<u8>> {
+        self.0.read(&path.to_lowercase())
+    }
+
+    fn alias(&self, _: &str, _: &str) -> Option<String> {
+        None
+    }
+
+    fn identity(&self, path: &str) -> String {
+        path.to_lowercase()
+    }
+}
+
+#[test]
+fn a_file_is_one_module_in_upper_and_lower_case() {
+    let files = AnyCase(Memory(&[
+        ("/home/shop/pears.luau", "return {}"),
+        ("/home/shop/fruit/init.luau", "return {}"),
+        ("/home/shop/fruit/.config.luau", "return {}"),
+    ]));
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[]).unwrap();
+    let source = b"assert(require('./pears') == require('./PEARS'))
+        assert(require('./fruit') == require('./Fruit'))
+        assert(not pcall(require, './fruit/INIT'))
+        assert(not pcall(require, './fruit/.CONFIG'))";
+    vm.run(c"@main.luau", source).unwrap();
+    // The file of a folder looks next to the folder.
+    vm.run(c"@fruit/INIT.luau", b"require('./pears')").unwrap();
+
+    // Elsewhere these are names like any other.
+    let files = Memory(&[
+        ("/home/shop/INIT.luau", "return 3"),
+        ("/home/shop/init.luau", "return 5"),
+    ]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[]).unwrap();
+    vm.run(c"@main.luau", b"assert(require('./INIT') == 3)")
+        .unwrap();
+}
+
+/// Each file loads the next one, up to a last one that is nested as deeply as Luau allows.
+struct Chain;
+
+impl Chain {
+    const FILES: usize = 190;
+
+    fn place(path: &str) -> Option<usize> {
+        let name = path.strip_prefix("/home/")?.strip_suffix(".luau")?;
+        name.parse().ok().filter(|place| *place < Self::FILES)
+    }
+}
+
+impl Files for Chain {
+    fn current_directory(&self) -> Option<&str> {
+        Some("/home")
+    }
+
+    fn is_file(&self, path: &str) -> bool {
+        Self::place(path).is_some()
+    }
+
+    fn is_directory(&self, path: &str) -> bool {
+        path == "/home"
+    }
+
+    fn read(&self, path: &str) -> io::Result<Vec<u8>> {
+        let next = Self::place(path).unwrap() + 1;
+        Ok(if next < Self::FILES {
+            format!("return require('./{next}')").into()
+        } else {
+            "local function f() ".repeat(2000).into()
+        })
+    }
+
+    fn alias(&self, _: &str, _: &str) -> Option<String> {
+        None
+    }
+}
+
+/// The stack that `Vm::run` asks for after `add_require`.
+const STACK: usize = 3 << 20;
+
+#[test]
+fn deep_source_at_the_end_of_many_files_fits_the_stack() {
+    let run = || {
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(Chain, &[]).unwrap();
+        vm.run(c"@main.luau", b"require('./0')").unwrap_err()
+    };
+    let thread = thread::Builder::new().stack_size(STACK);
+    let error = thread.spawn(run).unwrap().join().unwrap();
+    assert!(error.contains("189.luau:1:"), "{error}");
 }
 
 #[test]

@@ -53,29 +53,39 @@ fn run(file: &Path) -> Result<(), Box<dyn Error>> {
 /// - except on Windows, with a `..` after a name, up to the last `..`. Links after that stay.
 /// - on Windows, relative to the current directory of a drive, such as `C:main.luau`.
 fn resolve_script_path_for_require(file: &Path) -> io::Result<PathBuf> {
-    let parts: Vec<Component> = file.components().collect();
     let resolved = if cfg!(windows) {
-        // Windows resolves `..` from the text too.
-        if !matches!(parts[..], [Component::Prefix(_), ..]) || file.has_root() {
-            return Ok(file.into());
-        }
-        path::absolute(file)?
+        resolve_drive(file)?
     } else {
-        let last_dots = parts.iter().rposition(|part| *part == Component::ParentDir);
-        let Some(last_dots) = last_dots else {
-            return Ok(file.into());
-        };
-        let (to_resolve, rest) = parts.split_at(last_dots + 1);
-        let is_name = |part: &Component| matches!(part, Component::Normal(_));
-        if !to_resolve.iter().any(is_name) {
-            return Ok(file.into());
-        }
-        let folder: PathBuf = to_resolve.iter().collect();
-        folder
-            .canonicalize()?
-            .join(rest.iter().collect::<PathBuf>())
+        resolve_dots(file)?
+    };
+    let Some(resolved) = resolved else {
+        return Ok(file.into());
     };
     let current_directory = env::current_dir().unwrap_or_default();
     let shorter = resolved.strip_prefix(current_directory).map(Path::to_owned);
     Ok(shorter.unwrap_or(resolved))
+}
+
+/// For Windows, which resolves `..` from the text too. `None` if there is nothing to resolve.
+fn resolve_drive(file: &Path) -> io::Result<Option<PathBuf>> {
+    let has_drive = matches!(file.components().next(), Some(Component::Prefix(_)));
+    if !has_drive || file.has_root() {
+        return Ok(None);
+    }
+    path::absolute(file).map(Some)
+}
+
+/// For other systems, where a `..` after a link leads out of the folder behind it. `None` if there is
+/// nothing to resolve.
+fn resolve_dots(file: &Path) -> io::Result<Option<PathBuf>> {
+    let parts: Vec<Component> = file.components().collect();
+    let last_dots = parts.iter().rposition(|part| *part == Component::ParentDir);
+    let (to_resolve, rest) = parts.split_at(last_dots.map_or(0, |last| last + 1));
+    let is_name = |part: &Component| matches!(part, Component::Normal(_));
+    if !to_resolve.iter().any(is_name) {
+        return Ok(None);
+    }
+    let folder: PathBuf = to_resolve.iter().collect();
+    let rest: PathBuf = rest.iter().collect();
+    Ok(Some(folder.canonicalize()?.join(rest)))
 }

@@ -145,6 +145,7 @@ Feature: Run my Lute project
       """
       print(require("@lute/process").run)
       print(pcall(require, "@lute/fs") == false)
+      print(type(require("@std/process").run))
       print(pcall(require("@std/process").run, { "ls" }) == false)
       """
     When I run `neoc main.luau`
@@ -152,5 +153,6 @@ Feature: Run my Lute project
       """
       nil
       true
+      function
       true
       """

@@ -26,7 +26,7 @@ pub fn architecture() -> String {
     name.to_owned()
 }
 
-/// How many threads can run at once, or 1 if the system does not say.
+/// About how many threads can run at once, as the system estimates it, or 1 if it does not say.
 pub fn thread_count() -> u32 {
     let count = thread::available_parallelism().map_or(1, usize::from);
     count.try_into().unwrap_or(u32::MAX)

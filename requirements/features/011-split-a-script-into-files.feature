@@ -153,6 +153,7 @@ Feature: Split a script into files
     Given a file `@std/main.luau` containing:
       """
       print(require("./json"))
+      return "closed"
       """
     And a file `@std/json.luau` containing:
       """
@@ -163,12 +164,13 @@ Feature: Split a script into files
       require("./@std/main")
       """
     When I run `neoc <file>`
-    Then <result>
+    Then stdout is "mine"
+    And it exits with status 0
 
     Examples:
-      | file           | result                             |
-      | @std/main.luau | stdout is "mine"                   |
-      | main.luau      | it prints a line containing "mine" |
+      | file           |
+      | @std/main.luau |
+      | main.luau      |
 
   # Windows has no such names. There this only loads a file from a folder in a folder.
   Scenario: A `\` in the name of a folder leads to no other folder
@@ -194,6 +196,20 @@ Feature: Split a script into files
       """
     When I run `neoc "the shop/main.luau"`
     Then stdout is "mine"
+
+  # On Windows and most Macs both names are one file. On other systems there is no `PEARS`.
+  Scenario: A file is one module in upper and lower case
+    Given a file `main.luau` containing:
+      """
+      local found, pears = pcall(require, "./PEARS")
+      print(not found or pears == require("./pears"))
+      """
+    And a file `pears.luau` containing:
+      """
+      return {}
+      """
+    When I run `neoc main.luau`
+    Then stdout is "true"
 
   Scenario: A name that fits two files is an error
     Given a file `main.luau` containing:

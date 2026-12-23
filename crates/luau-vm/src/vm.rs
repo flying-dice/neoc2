@@ -164,7 +164,7 @@ impl Vm {
         modules: &'static [Module],
     ) -> Result<(), Error> {
         if !self.navigator.is_null() {
-            return Err("the VM has `require` already".into());
+            return Err("`add_require` was called before, and works once for each VM".into());
         }
         self.navigator = Box::into_raw(Box::new(Navigator::new(Box::new(files), modules)));
         let navigator = self.navigator;
@@ -181,9 +181,9 @@ impl Vm {
     ///
     /// Luau shows a `name` that starts with `=` or `@` as it is, without that sign.
     ///
-    /// Give the thread 2 MB of stack, as Rust gives a new one. Source as deeply nested as Luau
-    /// allows takes 1.7 MB on Windows and 1.2 MB on Linux, and an overflow ends the process.
-    /// Modules that load each other take up to 0.4 MB more.
+    /// Give the thread 2 MB of stack, as Rust gives a new one, or 3 MB after [`Self::add_require`].
+    /// Source as deeply nested as Luau allows takes 1.7 MB on Windows and 1.2 MB on Linux, and an
+    /// overflow ends the process. Modules that load each other take up to 0.4 MB more.
     ///
     /// Returns an error if the thread is panicking.
     pub fn run(&mut self, name: &CStr, source: &[u8]) -> Result<(), Error> {
