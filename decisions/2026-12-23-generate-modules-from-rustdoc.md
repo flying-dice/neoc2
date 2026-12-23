@@ -20,7 +20,7 @@ needs](../.journal/2026-12-23-std-from-rustdoc.md): what is unsafe, unstable, fo
 The bindgen reads rustdoc's JSON, made by the compiler that builds the module and from the sources that belong to it. For each public item:
 
 1. General rules offer it, or refuse it with a reason. None of them names a crate or a type. Only what becomes a Luau value of its own is a fixed
-   list: numbers, booleans, texts and paths, `Option` and `Result`.
+   list: numbers, 64-bit integers, booleans, texts and paths, `Option` and `Result`.
 2. Where Rust lets the caller choose a type, rustc says which of the types that Luau has fit.
 3. rustc checks the generated source. Each error points at the item it belongs to, which is then refused with rustc's reason.
 4. The module must also build: some errors only come then. A compiler that fails without naming an item stops everything.
