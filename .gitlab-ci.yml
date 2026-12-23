@@ -25,3 +25,32 @@ cost:
   extends: .rust
   script:
     - bash bench/check.sh
+
+.runtimes:
+  extends: .rust
+  variables:
+    BENCH_TOOLS: $CI_PROJECT_DIR/.bench-tools
+  cache:
+    key:
+      files: [bench/runtimes/pins.txt]
+    paths: [.bench-tools]
+  before_script:
+    - rustup toolchain install --no-self-update
+    - bash bench/runtimes/setup.sh --guard
+    - cargo build --release -p neoc-cli
+
+runtimes:
+  extends: .runtimes
+  script:
+    - python3 bench/runtimes/guard.py
+
+# Measures guard.json on the runner that checks it. Commit the file it leaves as bench/runtimes/guard.json.
+runtimes-baseline:
+  extends: .runtimes
+  when: manual
+  allow_failure: true
+  script:
+    - rm -f bench/runtimes/guard.json
+    - for pass in 1 2 3; do python3 bench/runtimes/guard.py --baseline; done
+  artifacts:
+    paths: [bench/runtimes/guard.json]
