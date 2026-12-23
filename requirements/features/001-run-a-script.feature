@@ -1,0 +1,46 @@
+Feature: Run a script
+  As a script author
+  I want to run a Luau script from the command line
+  So that I see what it prints, or why it failed
+
+  Scenario: A script prints
+    Given a file `main.luau` containing:
+      """
+      print("hello")
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 0
+    And stdout is "hello"
+
+  Scenario: A failing script says what went wrong, and where
+    Given a file `main.luau` containing:
+      """
+      local function read()
+        error("no data")
+      end
+      read()
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stderr contains "main.luau:2: no data"
+
+  Scenario: A script that is not valid Luau does not run
+    Given a file `main.luau` containing:
+      """
+      print("started")
+      local = 1
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stdout is empty
+    And stderr contains "main.luau:2:"
+
+  Scenario: Endless recursion is an error, not a crash
+    Given a file `main.luau` containing:
+      """
+      local function again() return 1 + again() end
+      again()
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stderr contains "stack overflow"
