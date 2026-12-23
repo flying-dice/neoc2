@@ -26,12 +26,13 @@ to offer functions of their own puts them into a crate, and it goes the same way
 
 ## Now
 
-The design. These decisions are proposed: [how it decides](../decisions/2026-12-23-generate-modules-from-rustdoc.md), [objects and what they
+The design. It follows these decisions: [how it decides](../decisions/2026-12-23-generate-modules-from-rustdoc.md), [objects and what they
 lend](../decisions/2026-12-23-let-use-of-an-object-end-its-loans.md), [containers
 and keys](../decisions/2026-12-23-compile-containers-for-one-type-of-value.md), [64-bit
 integers](../decisions/2026-12-23-give-64-bit-integers-types-of-their-own.md), [error
 codes](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md), [generated
-source](../decisions/2026-12-23-commit-the-generated-std-module.md) and [Luau types](../decisions/2026-12-23-ship-luau-types-as-a-file-that-require-finds.md).
+source](../decisions/2026-12-23-commit-the-generated-std-module.md) and [packages with
+their types](../decisions/2026-12-23-install-modules-as-packages.md).
 
 ## Next
 
@@ -39,12 +40,12 @@ source](../decisions/2026-12-23-commit-the-generated-std-module.md) and [Luau ty
 
 1. `std.fs.read_to_string`: text in, text or an error out. Brings the plan, and all that is printed from it.
 2. What a script cannot use says so.
-3. The checker and editors find the types.
+3. The types: Luau's checker finds a mistake before the script runs.
 4. Objects, first those without type parameters, such as `Duration`, then `BTreeMap`.
 
 ## Later
 
-- Other crates, a developer's own included
+- Other crates, a developer's own included, which scripts get as [packages](features/009-install-packages.feature)
 - Functions that take a function, such as `BTreeMap::retain`
 - Containers that hold tables, functions and objects
 - 128-bit integers

@@ -101,7 +101,7 @@ Feature: Use Rust's standard library
     And stderr contains "transmute is not available: it is unsafe"
 
   Scenario: A mistake is found before the script runs
-    Given I ran `neoc setup` in the folder of the script
+    Given the Luau types of `@rust/std` are installed in my project
     And a file `main.luau` containing:
       """
       --!strict

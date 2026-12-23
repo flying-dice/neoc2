@@ -20,4 +20,5 @@ Being added: [ordinary Rust functions](features/007-offer-ordinary-rust-function
 ## Later
 
 - Modules and Luau types for any Rust crate, your own included, from the same [bindgen](MODULE-BINDGEN.md)
+- [Packages](features/009-install-packages.feature), installed as with Node.js: the native module for your system, and its Luau types
 - Async and many threads

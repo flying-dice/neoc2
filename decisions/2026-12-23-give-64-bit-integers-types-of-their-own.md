@@ -4,7 +4,7 @@ Date: 2026-12-23
 
 ## Status
 
-Proposed
+Accepted
 
 ## Context
 
@@ -37,7 +37,7 @@ They are Luau's tagged light userdata: no memory is allocated.
 ## Consequences
 
 - `count == 5` is false in silence, and Luau offers no way to change that. Its checker reports it, [in strict
-  mode](2026-12-23-ship-luau-types-as-a-file-that-require-finds.md).
+  mode](2026-12-23-install-modules-as-packages.md).
 - `count > 5` stops the script with an error. Both need `count:tonumber()`.
 - As keys of a Luau table, `5` and `u64` 5 differ.
 - A call that takes and returns one took 16% longer than with a number. Kept in memory of its own, it took 89% longer than with a number.
