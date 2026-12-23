@@ -4,7 +4,7 @@ Feature: Offer ordinary Rust functions
   I want to give scripts my functions as they are
   So that I write no code in between, and scripts are told what they got wrong
 
-  How errors and bugs reach a script follows two proposed decisions, "Offer Rust through typed functions" and "Turn a panic into a script error".
+  How errors and bugs reach a script follows two decisions, "Offer Rust through typed functions" and "Turn a panic into a script error".
 
   Background:
     Given the Rust function `fn copies(text: &str, count: u32) -> String`
