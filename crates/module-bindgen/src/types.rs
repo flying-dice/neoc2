@@ -28,7 +28,7 @@ pub enum Type {
     Implementor,
     /// `dyn Trait`
     TraitObject,
-    /// Such as `I::Item`.
+    /// Such as `I::Item`, or `_`: something else decides the type.
     Associated,
     /// The `3` in `Grid<3>`.
     Constant,

@@ -26,8 +26,8 @@ to offer functions of their own puts them into a crate, and it goes the same way
 
 ## Now
 
-The plan and [the report](features/010-see-what-scripts-get-of-a-crate.feature). `module-bindgen CRATE.json OTHER.json` prints the report of the
-first crate, from what rustdoc wrote about it. The others are the crates that it takes items from, or whose types it uses.
+The plan and [the report](features/010-see-what-scripts-get-of-a-crate.feature). `module-bindgen CRATE.json [OTHER.json ..]` prints the report
+of the first crate, from what rustdoc wrote about it. The others are the crates that it takes items from, or whose types it uses.
 
 - **offered**: a script can call it with what `luau-vm` takes and gives today. Where the caller chooses a type, rustc has the last word.
 - **not available yet**: it says what neoc has to learn first, as far as the signature shows. The types inside an object and the signatures of a
@@ -36,6 +36,10 @@ first crate, from what rustdoc wrote about it. The others are the crates that it
 
 A function can fail with a type that implements `Error`: a script gets a code and a message, and the message comes from there. It has to
 implement it for all of its values, not only for some type arguments.
+
+An item is offered under a path that leads to nothing else, in Rust and in a Luau table. If a function and a module or a type share a path, the
+function needs another one. After a `pub use other::*` whose file was not given, a name from a second `*` may be there twice, so it needs another
+path or that file. Private items can hide or clash with a name too, but only `rustdoc --document-private-items` tells about them.
 
 What rustdoc leaves out is not in the report: hidden items, and the methods in `impl dyn Trait`.
 

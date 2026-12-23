@@ -15,7 +15,8 @@ use crate::types::is_callable;
 pub enum Choice {
     /// What the caller passes is a function.
     Function,
-    /// The arguments decide it, and nothing else uses it: any type that fits.
+    /// The arguments decide it, and the result does not have it: any type that fits its bounds and
+    /// those of the others.
     Open,
     /// The result has it, with or without an argument that decides it, or an argument only fits
     /// together with it. So one type has to stand for everything that a script can have.

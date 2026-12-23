@@ -403,7 +403,8 @@ pub mod private_loop {
     pub use crate::private::looks_back;
 }
 
-/// Not even Rust knows which one `twice::ambiguous` is.
+/// Not even Rust knows which one `twice::ambiguous` is. Here and below, functions that share a name
+/// differ in what they take or give, so that rustc notices a path to the wrong one.
 pub mod twice {
     pub use self::{first::*, second::*};
 
@@ -412,8 +413,228 @@ pub mod twice {
         pub fn ambiguous_with_a_missing_one() {}
     }
     pub mod second {
-        pub fn ambiguous() {}
+        pub fn ambiguous() -> u32 {
+            0
+        }
         pub fn ambiguous_with_a_missing_one(_: bool) {}
+    }
+}
+
+/// Modules and types of one name, which make what is in them ambiguous too.
+pub mod twice_around {
+    pub use self::{first::*, second::*};
+
+    pub mod first {
+        pub mod module {
+            pub fn in_first() {}
+            pub fn in_both() {}
+            pub mod deeper {
+                pub fn deep() {}
+            }
+        }
+        pub struct Type;
+        impl Type {
+            pub fn in_first() {}
+        }
+    }
+    pub mod second {
+        pub mod module {
+            pub fn in_second() {}
+            pub fn in_both() -> u32 {
+                0
+            }
+        }
+        pub struct Type;
+        impl Type {
+            pub fn in_second() {}
+        }
+        /// Only the way through `twice_around` is ambiguous.
+        pub use self::module as renamed;
+    }
+}
+
+/// Two ways to one item are no clash.
+pub mod one_item_twice {
+    pub use self::{first::*, second::*};
+
+    pub mod first {
+        pub fn same() {}
+    }
+    pub mod second {
+        pub use super::first::same;
+    }
+}
+
+/// Rust knows a function from a module, but a Luau table does not.
+pub mod function_and_table {
+    pub mod function {
+        pub fn name() {}
+        pub fn name_of_a_type() {}
+    }
+    pub mod table {
+        pub mod name {
+            pub fn inside() {}
+        }
+        #[expect(non_camel_case_types)]
+        pub struct name_of_a_type {}
+        pub use super::function::{name, name_of_a_type};
+    }
+}
+
+/// A unit struct and a variant are values too.
+pub mod function_and_value {
+    pub use self::{function::*, value::*};
+
+    pub mod function {
+        #[expect(non_snake_case)]
+        pub fn Unit() {}
+    }
+    pub mod value {
+        pub struct Unit;
+    }
+    pub enum Either {
+        Variant,
+    }
+    impl Either {
+        #[expect(non_snake_case)]
+        pub fn Variant() {}
+    }
+}
+
+/// What a module declares hides what `*` brings: here constructors of structs and variants.
+#[allow(non_snake_case)]
+pub mod constructors {
+    pub use self::{Shape::*, functions::*};
+    pub use self::Kind::{Listed, ListedWithNames};
+
+    pub mod functions {
+        pub fn Unit() {}
+        pub fn Tuple() {}
+        pub fn Private() {}
+        pub fn WithNames() {}
+        pub fn UnitVariant() {}
+        pub fn VariantWithNames() {}
+        pub fn Listed() {}
+        pub fn ListedWithNames() {}
+    }
+    pub struct Unit;
+    pub struct Tuple(pub u32);
+    pub struct Private(#[expect(dead_code)] u32);
+    pub struct WithNames {}
+    pub enum Shape {
+        UnitVariant,
+        VariantWithNames {},
+    }
+    pub enum Kind {
+        Listed(u32),
+        ListedWithNames {},
+    }
+}
+
+/// `as _` gives no name.
+pub mod nameless {
+    pub use self::inner::function as _;
+
+    pub mod inner {
+        pub fn function() {}
+        pub use super::super::not_yet::Trait as _;
+    }
+}
+
+/// `sample` offers these modules only by `*`, so nothing else leads to what is ambiguous.
+mod ambiguous {
+    pub mod first {
+        pub fn only_ambiguous(_: u8) {}
+    }
+    pub mod second {
+        pub fn only_ambiguous(_: i8) {}
+    }
+}
+pub use ambiguous::{first::*, second::*};
+
+pub mod hidden_by_private {
+    pub use self::functions::*;
+
+    pub mod functions {
+        pub fn private() {}
+        pub fn only_for_the_crate() {}
+        pub fn private_type() {}
+    }
+    #[expect(dead_code)]
+    fn private() {}
+    #[expect(dead_code)]
+    pub(crate) fn only_for_the_crate() {}
+    #[expect(dead_code, non_camel_case_types)]
+    struct private_type;
+}
+
+/// `inner` takes over what is around it.
+pub mod glob_back {
+    pub mod inner {
+        mod functions {
+            pub fn in_both(_: u8) {}
+        }
+        pub use self::functions::*;
+        pub use super::*;
+    }
+    pub fn in_both(_: i8) {}
+}
+
+/// A module hides the struct, which must not hide what is in the module.
+pub mod module_over_struct {
+    pub mod name {
+        pub fn inside() {}
+    }
+    mod structs {
+        #[expect(non_camel_case_types)]
+        pub struct name;
+    }
+    pub use self::structs::*;
+}
+
+/// What is declared hides a `use` that comes with `*`, also one whose target rustdoc leaves out.
+pub mod hidden_import {
+    pub fn declared(_: u8) {}
+    mod imports {
+        mod functions {
+            pub fn declared(_: i8) {}
+        }
+        pub use self::functions::declared;
+    }
+    pub use self::imports::*;
+}
+
+/// The file of `std` is not given to the bindgen.
+pub mod unresolved {
+    /// What a name leads to is known to be a function, a module or neither.
+    pub mod name {
+        pub use self::local::*;
+        pub use std::{fs, mem::swap};
+
+        pub mod local {
+            pub fn swap() {}
+            pub fn fs() {}
+            pub mod fs {
+                pub fn inside() {}
+            }
+            pub fn other() {}
+        }
+    }
+    /// What `*` leads to could have any name.
+    pub mod glob {
+        pub use self::{local::*, more::*};
+
+        pub mod local {
+            pub fn align_of() {}
+            pub mod module {
+                pub fn inside() {}
+            }
+        }
+        pub mod more {
+            pub use std::mem::*;
+            pub fn declared() {}
+        }
+        pub fn declared_around() {}
     }
 }
 

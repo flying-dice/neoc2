@@ -2,24 +2,24 @@
 
 | public items | offered | not yet | never |
 |---|---|---|---|
-| all | 44 | 90 | 12 |
+| all | 118 | 111 | 12 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
 | crate | 0 | 1 | 0 |
-| enum | 0 | 3 | 0 |
-| field | 0 | 5 | 0 |
-| function | 26 | 52 | 9 |
+| enum | 0 | 6 | 0 |
+| field | 0 | 7 | 0 |
+| function | 63 | 54 | 9 |
 | macro | 0 | 0 | 1 |
-| module | 16 | 0 | 1 |
+| module | 51 | 0 | 1 |
 | primitive type | 1 | 0 | 0 |
-| re-export | 0 | 1 | 0 |
+| re-export | 0 | 4 | 0 |
 | static | 0 | 1 | 1 |
-| struct | 1 | 13 | 0 |
+| struct | 3 | 19 | 0 |
 | trait | 0 | 1 | 0 |
 | type alias | 0 | 4 | 0 |
 | union | 0 | 1 | 0 |
-| variant | 0 | 5 | 0 |
+| variant | 0 | 10 | 0 |
 
 For 2 of the offered functions, rustc still has to say which types fit.
 19 implementations of traits are not listed. What they give to a type is not available yet.
@@ -36,18 +36,18 @@ For 2 of the offered functions, rustc still has to say which types fit.
 
 | not yet, because | items | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 34 | 33 |
+| it is or uses a Rust object | 50 | 49 |
 | it fails with a type that does not always implement `Error` | 6 | 6 |
+| another item has the same path | 6 | 6 |
+| rustdoc's JSON, as it was given, says too little about it | 6 | 6 |
 | it holds or returns a value of any type | 5 | 4 |
 | it is or uses a trait | 5 | 5 |
 | it takes or returns a function | 4 | 3 |
 | it takes a text that must never go away (`&'static str`) | 4 | 4 |
 | it is another name for a type | 4 | 4 |
-| another item has the same path | 4 | 4 |
 | it uses a generic type for one type of value, as in `Vec<u8>` | 3 | 2 |
 | it uses a reference to a plain value, or one that can change it | 3 | 2 |
 | it is a constant or a static | 3 | 3 |
-| rustdoc's JSON, as it was given, says too little about it | 3 | 3 |
 | it uses an `Option` | 2 | 1 |
 | it uses a `bool` | 2 | 2 |
 | it can take more than 8 arguments | 2 | 2 |
@@ -67,15 +67,70 @@ For 2 of the offered functions, rustc still has to say which types fit.
 - module `sample`: offered
 - enum `sample::Direction`: not available yet: it is or uses a Rust object
 - variant `sample::Direction::Up`: not available yet: it is or uses a Rust object; also `sample::directions::Up`
+- module `sample::constructors`: offered
+- enum `sample::constructors::Kind`: not available yet: it is or uses a Rust object
+- variant `sample::constructors::Listed`: not available yet: it is or uses a Rust object; also `sample::constructors::Kind::Listed`
+- field `sample::constructors::Listed::0`: not available yet: it is or uses a Rust object; also `sample::constructors::Kind::Listed::0`
+- variant `sample::constructors::ListedWithNames`: not available yet: it is or uses a Rust object; also `sample::constructors::Kind::ListedWithNames`
+- struct `sample::constructors::Private`: not available yet: it is or uses a Rust object
+- enum `sample::constructors::Shape`: not available yet: it is or uses a Rust object
+- struct `sample::constructors::Tuple`: not available yet: it is or uses a Rust object
+- field `sample::constructors::Tuple::0`: not available yet: it is or uses a Rust object
+- struct `sample::constructors::Unit`: not available yet: it is or uses a Rust object
+- variant `sample::constructors::UnitVariant`: not available yet: it is or uses a Rust object; also `sample::constructors::Shape::UnitVariant`
+- variant `sample::constructors::VariantWithNames`: not available yet: it is or uses a Rust object; also `sample::constructors::Shape::VariantWithNames`
+- struct `sample::constructors::WithNames`: not available yet: it is or uses a Rust object
+- module `sample::constructors::functions`: offered
+- function `sample::constructors::functions::Listed`: offered as `() -> ()`
+- function `sample::constructors::functions::ListedWithNames`: offered as `() -> ()`
+- function `sample::constructors::functions::Private`: offered as `() -> ()`
+- function `sample::constructors::functions::Tuple`: offered as `() -> ()`
+- function `sample::constructors::functions::Unit`: offered as `() -> ()`
+- function `sample::constructors::functions::UnitVariant`: offered as `() -> ()`
+- function `sample::constructors::functions::VariantWithNames`: offered as `() -> ()`
+- function `sample::constructors::functions::WithNames`: offered as `() -> ()`
 - crate `sample::core`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - module `sample::directions`: offered
+- module `sample::function_and_table`: offered
+- module `sample::function_and_table::function`: offered
+- function `sample::function_and_table::function::name`: offered as `() -> ()`
+- function `sample::function_and_table::function::name_of_a_type`: offered as `() -> ()`
+- module `sample::function_and_table::table`: offered
+- module `sample::function_and_table::table::name`: offered
+- function `sample::function_and_table::table::name::inside`: offered as `() -> ()`
+- struct `sample::function_and_table::table::name_of_a_type`: not available yet: it is or uses a Rust object
+- module `sample::function_and_value`: offered
+- enum `sample::function_and_value::Either`: not available yet: it is or uses a Rust object
+- variant `sample::function_and_value::Either::Variant`: not available yet: it is or uses a Rust object
+- function `sample::function_and_value::Either::Variant`: not available yet: another item has the same path
+- struct `sample::function_and_value::Unit`: not available yet: it is or uses a Rust object; also `sample::function_and_value::value::Unit`
+- module `sample::function_and_value::function`: offered
+- function `sample::function_and_value::function::Unit`: offered as `() -> ()`
+- module `sample::function_and_value::value`: offered
+- module `sample::glob_back`: offered
+- function `sample::glob_back::in_both`: offered as `(i8) -> ()`
+- module `sample::glob_back::inner`: offered; also `sample::glob_back::inner::inner`
+- function `sample::glob_back::inner::in_both`: not available yet: another item has the same path
+- module `sample::hidden_by_private`: offered
+- module `sample::hidden_by_private::functions`: offered
+- function `sample::hidden_by_private::functions::only_for_the_crate`: offered as `() -> ()`
+- function `sample::hidden_by_private::functions::private`: offered as `() -> ()`
+- function `sample::hidden_by_private::functions::private_type`: offered as `() -> ()`
 - function `sample::hidden_by_the_other`: offered as `() -> ()`
+- module `sample::hidden_import`: offered
+- function `sample::hidden_import::declared`: offered as `(u8) -> ()`
 - function `sample::hidden_only_outside`: offered as `() -> ()`
 - module `sample::inner`: offered; also `sample::inner::inner`
 - function `sample::inner::hidden_only_outside`: offered as `() -> u32`
 - module `sample::insides`: not available: it is not in stable Rust (`insides`); also `sample::whole_crate::insides`
 - function `sample::insides::hidden_away`: not available: it is not in stable Rust (`insides`); also `sample::whole_crate::insides::hidden_away`
 - module `sample::looks_back`: offered; also `sample::private_loop::looks_back`; also `sample::looks_back::private_loop::looks_back`
+- module `sample::module_over_struct`: offered
+- module `sample::module_over_struct::name`: offered
+- function `sample::module_over_struct::name::inside`: offered as `() -> ()`
+- module `sample::nameless`: offered
+- module `sample::nameless::inner`: offered
+- function `sample::nameless::inner::function`: offered as `() -> ()`
 - module `sample::never`: offered
 - static `sample::never::CHANGES`: not available: it is unsafe
 - function `sample::never::names_a_constant`: not available: its caller must choose a constant when it is compiled
@@ -187,6 +242,12 @@ For 2 of the offered functions, rustc still has to say which types fit.
 - function `sample::offered::with_a_kind_that_is_no_name`: offered as `() -> (), or the error 'kind_as_number'`; also `sample::looks_back::offered::with_a_kind_that_is_no_name`; also `sample::private_loop::looks_back::offered::with_a_kind_that_is_no_name`
 - function `sample::offered::with_a_kind_through_an_alias`: offered as `() -> (), or an error by its kind`; also `sample::looks_back::offered::with_a_kind_through_an_alias`; also `sample::private_loop::looks_back::offered::with_a_kind_through_an_alias`
 - function `sample::offered::with_an_error_that_borrows`: offered as `(&str) -> &str, or the error 'unreadable'`; also `sample::looks_back::offered::with_an_error_that_borrows`; also `sample::private_loop::looks_back::offered::with_an_error_that_borrows`
+- module `sample::one_item_twice`: offered
+- module `sample::one_item_twice::first`: offered
+- function `sample::one_item_twice::same`: offered as `() -> ()`; also `sample::one_item_twice::first::same`; also `sample::one_item_twice::second::same`
+- module `sample::one_item_twice::second`: offered
+- function `sample::only_ambiguous`: not available yet: another item has the same path
+- function `sample::only_ambiguous`: not available yet: another item has the same path
 - module `sample::primitive`: offered; also `sample::whole_crate::primitive`
 - primitive type `sample::primitive::u32`: offered; also `sample::whole_crate::primitive::u32`
 - function `sample::primitive::u32::doubled`: offered as `(u32) -> u32`
@@ -198,12 +259,46 @@ For 2 of the offered functions, rustc still has to say which types fit.
 - function `sample::text::shout`: offered as `(&str) -> String`; also `sample::whole_crate::text::shout`
 - function `sample::text::whisper`: not available: it is not in stable Rust (`whisper`); also `sample::whole_crate::text::whisper`
 - module `sample::twice`: offered
-- function `sample::twice::ambiguous`: not available yet: another item has the same path; also `sample::twice::first::ambiguous`
-- function `sample::twice::ambiguous`: not available yet: another item has the same path; also `sample::twice::second::ambiguous`
-- function `sample::twice::ambiguous_with_a_missing_one`: not available yet: another item has the same path; also `sample::twice::first::ambiguous_with_a_missing_one`
-- function `sample::twice::ambiguous_with_a_missing_one`: not available yet: it uses a `bool`; also `sample::twice::second::ambiguous_with_a_missing_one`
 - module `sample::twice::first`: offered
+- function `sample::twice::first::ambiguous`: offered as `() -> ()`
+- function `sample::twice::first::ambiguous_with_a_missing_one`: offered as `() -> ()`
 - module `sample::twice::second`: offered
+- function `sample::twice::second::ambiguous`: offered as `() -> u32`
+- function `sample::twice::second::ambiguous_with_a_missing_one`: not available yet: it uses a `bool`
+- module `sample::twice_around`: offered
+- module `sample::twice_around::first`: offered
+- struct `sample::twice_around::first::Type`: offered
+- function `sample::twice_around::first::Type::in_first`: offered as `() -> ()`
+- module `sample::twice_around::first::module`: offered
+- module `sample::twice_around::first::module::deeper`: offered
+- function `sample::twice_around::first::module::deeper::deep`: offered as `() -> ()`
+- function `sample::twice_around::first::module::in_both`: offered as `() -> ()`
+- function `sample::twice_around::first::module::in_first`: offered as `() -> ()`
+- module `sample::twice_around::renamed`: offered; also `sample::twice_around::second::module`; also `sample::twice_around::second::renamed`
+- function `sample::twice_around::renamed::in_both`: offered as `() -> u32`; also `sample::twice_around::second::module::in_both`; also `sample::twice_around::second::renamed::in_both`
+- function `sample::twice_around::renamed::in_second`: offered as `() -> ()`; also `sample::twice_around::second::module::in_second`; also `sample::twice_around::second::renamed::in_second`
+- module `sample::twice_around::second`: offered
+- struct `sample::twice_around::second::Type`: offered
+- function `sample::twice_around::second::Type::in_second`: offered as `() -> ()`
+- module `sample::unresolved`: offered
+- module `sample::unresolved::glob`: offered
+- re-export `sample::unresolved::glob::*`: not available yet: rustdoc's JSON, as it was given, says too little about it; also `sample::unresolved::glob::more::*`
+- function `sample::unresolved::glob::declared`: offered as `() -> ()`; also `sample::unresolved::glob::more::declared`
+- function `sample::unresolved::glob::declared_around`: offered as `() -> ()`
+- module `sample::unresolved::glob::local`: offered
+- function `sample::unresolved::glob::local::align_of`: offered as `() -> ()`
+- module `sample::unresolved::glob::local::module`: offered
+- function `sample::unresolved::glob::local::module::inside`: offered as `() -> ()`
+- module `sample::unresolved::glob::more`: offered
+- module `sample::unresolved::name`: offered
+- re-export `sample::unresolved::name::fs`: not available yet: rustdoc's JSON, as it was given, says too little about it
+- function `sample::unresolved::name::fs`: not available yet: another item has the same path; also `sample::unresolved::name::local::fs`
+- module `sample::unresolved::name::local`: offered
+- module `sample::unresolved::name::local::fs`: offered
+- function `sample::unresolved::name::local::fs::inside`: offered as `() -> ()`
+- function `sample::unresolved::name::local::swap`: offered as `() -> ()`
+- function `sample::unresolved::name::other`: offered as `() -> ()`; also `sample::unresolved::name::local::other`
+- re-export `sample::unresolved::name::swap`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - module `sample::whole_crate`: offered
 - struct `sample::whole_crate::Failure`: not available yet: it is or uses a Rust object
 - function `sample::whole_crate::Failure::kind`: not available yet: it is or uses a Rust object

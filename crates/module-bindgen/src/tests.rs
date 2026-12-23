@@ -7,14 +7,14 @@ use std::{
     process::Command,
 };
 
-use rustdoc_types::{Id, ItemEnum, Visibility};
+use rustdoc_types::{Id, Item, ItemEnum};
 use tempfile::TempDir;
 
 use crate::{
     crates::{Crates, Place},
     decide,
     plan::{Answer, Binding, ErrorCode, Gives, Offer, Plan, Takes},
-    public::{Found, members, public_items},
+    public::{Found, is_public, members, public_items},
 };
 
 const SAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sample");
@@ -90,7 +90,9 @@ fn sample() -> Crates {
 fn describe_sample(dir: &Path) -> Crates {
     let describe = |name: &str| {
         let mut command = compiler("rustdoc", dir, &source(name));
-        command.args(["-Zunstable-options", "--output-format", "json", "-o", "."]);
+        command
+            .args(["-Zunstable-options", "--output-format", "json", "-o", "."])
+            .arg("--document-private-items");
         command
     };
     run(compiler("rustc", dir, &source("base")).args(["--emit", "metadata"]));
@@ -188,6 +190,7 @@ fn describe_std() -> [PathBuf; 3] {
         }
         run(command
             .args(["--", "-Zunstable-options", "--output-format", "json"])
+            .arg("--document-private-items")
             .current_dir(&library)
             .env("CARGO_TARGET_DIR", &target)
             .env("RUSTC_BOOTSTRAP", "1"));
@@ -253,13 +256,7 @@ fn without_answer(crates: &Crates) -> Vec<String> {
 fn contents(crates: &Crates, container: Place) -> Vec<Id> {
     let item = |id| crates.item(Place { id, ..container });
     let (mut ids, implementations) = match &crates.item(container).inner {
-        ItemEnum::Module(module) => {
-            let public = |id: &Id| item(*id).visibility == Visibility::Public;
-            (
-                module.items.iter().copied().filter(public).collect(),
-                &[][..],
-            )
-        }
+        ItemEnum::Module(module) => (module.items.clone(), &[][..]),
         other => members(other),
     };
     for &id in implementations {
@@ -270,7 +267,12 @@ fn contents(crates: &Crates, container: Place) -> Vec<Id> {
             ids.extend(&implementation.items);
         }
     }
+    ids.retain(|&id| is_public(item(id)) && !is_nameless(item(id)));
     ids
+}
+
+fn is_nameless(item: &Item) -> bool {
+    matches!(&item.inner, ItemEnum::Use(reexport) if reexport.name == "_")
 }
 
 /// Whether an item can be hidden by another one. This only compares names, not modules, so an item
