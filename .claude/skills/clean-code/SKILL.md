@@ -57,8 +57,8 @@ molecule, a state without a story, an interactive element without a test id, a t
 ## Report and tag
 
 Report each finding with file, line range, principle, description and a severity from 0 to 1. A score above 0.5
-means that the finding is likely to mislead a reader or to cause a mistake later. With 0.5 or less, the code is
-clear and right, and could only be a little nicer. For findings above 0.5, fix the violations this change introduced
+means that the code is likely to mislead a reader or to cause a mistake later. With 0.5 or less, the code is
+clear and right, and changing it is optional. For findings above 0.5, fix the violations this change introduced
 now, and tag the remaining ones at the violation site in the language's comment syntax:
 
 ```
