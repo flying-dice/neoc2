@@ -8,7 +8,7 @@ use rustdoc_types::{
 };
 
 use crate::{
-    crates::{Crates, Place, unstable_feature},
+    crates::{Crates, Place, processor_features, unstable_feature},
     plan::{ErrorCode, Missing},
     public::members,
     types::{self, Meanings, Named, OwnValue, Type},
@@ -66,6 +66,7 @@ fn as_kind_method(item: &Item) -> Option<&Function> {
     let is_callable = item.name.as_deref() == Some("kind")
         && item.visibility == Visibility::Public
         && unstable_feature(item).is_none()
+        && processor_features(item).is_none()
         && !function.header.is_unsafe
         && !function.header.is_async
         && function.generics.params.is_empty()

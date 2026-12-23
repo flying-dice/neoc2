@@ -68,6 +68,10 @@ pub mod offered {
         Err(KindOfABox)
     }
 
+    pub fn with_a_kind_for_a_processor() -> Result<(), KindForProcessor> {
+        Err(KindForProcessor)
+    }
+
     pub fn with_a_kind_that_changes_it() -> Result<(), KindThatChanges> {
         Err(KindThatChanges)
     }
@@ -178,6 +182,18 @@ pub mod offered {
 
     impl KindOfABox {
         pub fn kind(self: Box<Self>) -> &'static str {
+            "Broken"
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindForProcessor;
+    implement_error!(KindForProcessor);
+
+    impl KindForProcessor {
+        #[cfg(doc)]
+        #[target_feature(enable = "avx2")]
+        pub fn kind(&self) -> &'static str {
             "Broken"
         }
     }
@@ -811,6 +827,9 @@ pub mod versions {
         true
     }
     pub extern crate old as old_version;
+
+    /// `std` has a crate of this name for itself, which no signature can mean.
+    pub use hashbrown::price as other_price;
 }
 
 mod around {
@@ -837,4 +856,5 @@ pub mod crates {
 
 pub mod renamed {
     pub use crate::offered::nothing as nought;
+    pub use crate::offered::nothing as end;
 }

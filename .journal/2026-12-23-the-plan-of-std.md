@@ -16,5 +16,5 @@ What tripped the bindgen's first part, on Rust 1.100.0.
   `size_of::<T>` needs a name.
 - **For `extern crate base as other`, rustdoc writes `name: other, rename: base`**, the reverse of what `rustdoc-types` documents.
 - **Not in the JSON at all:** `impl dyn Trait { .. }`, and what alloc adds to slices. What it adds to `str` is only in std's file. Private names, which
-  can hide others, need `--document-private-items`. Two versions of one crate look the same.
+  can hide others, need `--document-private-items`. No file tells its own version.
 - **Reviews missed faults that std does not show**, such as a `&'static str` argument. Now rustc compiles a call under each path. Random crates found more.

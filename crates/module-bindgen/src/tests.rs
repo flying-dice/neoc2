@@ -93,56 +93,46 @@ fn sample() -> Crates {
 }
 
 /// What the sample needs to find the crates that it uses.
-const DEPENDENCIES: [&str; 6] = [
+const DEPENDENCIES: [&str; 7] = [
     "-Lold",
     "-Lnew",
     "-L.",
     "--extern=base=libbase.rmeta",
+    "--extern=hashbrown=libhashbrown.rmeta",
     "--extern=old=old/libprices.rmeta",
     "--extern=new=new/libprices.rmeta",
 ];
 
 /// Compiles the sample and the crates below it, and gives their descriptions.
-fn describe_sample(dir: &Path) -> [PathBuf; 5] {
-    let crates: [(&str, &str, &[&str]); 5] = [
-        ("lower", "lower", &[]),
-        ("base", "base", &["--extern=lower=liblower.rmeta"]),
-        (
-            "prices",
-            "old/prices",
-            &[
-                "--crate-name=prices",
-                "--cfg=old",
-                "-Cmetadata=old",
-                "--out-dir=old",
-            ],
-        ),
-        (
-            "prices",
-            "new/prices",
-            &[
-                "--crate-name=prices",
-                "--cfg=new",
-                "-Cmetadata=new",
-                "--out-dir=new",
-            ],
-        ),
-        ("sample", "sample", &DEPENDENCIES),
+fn describe_sample(dir: &Path) -> [PathBuf; 6] {
+    // The source, the name and the folder of each.
+    let crates: [(&str, &str, &str, &[&str]); 6] = [
+        ("lower", "lower", ".", &[]),
+        ("base", "base", ".", &["--extern=lower=liblower.rmeta"]),
+        ("prices", "prices", "old", &["--cfg=old", "-Cmetadata=old"]),
+        ("prices", "prices", "new", &["--cfg=new", "-Cmetadata=new"]),
+        ("prices", "hashbrown", ".", &[]),
+        ("sample", "sample", ".", &DEPENDENCIES),
     ];
-    let mut files = crates.map(|(name, output, arguments)| {
-        run(compiler("rustc", dir, &source(name))
-            .args(["--emit", "metadata", "--cap-lints", "allow"])
-            .args(arguments));
-        run(compiler("rustdoc", dir, &source(name))
-            .args(["-Zunstable-options", "--output-format", "json"])
-            .args(["--document-private-items", "--cap-lints", "allow"])
-            .args(arguments));
-        let output = if output == name {
-            format!("doc/{name}")
-        } else {
-            output.to_owned()
+    let mut files = crates.map(|(from, name, folder, arguments)| {
+        let compile = |program: &str, output: &[&str]| {
+            run(compiler(program, dir, &source(from))
+                .args(["--crate-name", name, "--out-dir", folder])
+                .args(["--cap-lints", "allow"])
+                .args(output)
+                .args(arguments));
         };
-        dir.join(output).with_extension("json")
+        compile("rustc", &["--emit", "metadata"]);
+        compile(
+            "rustdoc",
+            &[
+                "-Zunstable-options",
+                "--output-format",
+                "json",
+                "--document-private-items",
+            ],
+        );
+        dir.join(folder).join(name).with_extension("json")
     });
     files.reverse();
     files

@@ -2,27 +2,27 @@
 
 | public items | offered | not yet | never |
 |---|---|---|---|
-| all | 140 | 138 | 13 |
+| all | 142 | 139 | 14 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 0 | 6 | 0 |
 | field | 0 | 7 | 0 |
-| function | 79 | 69 | 10 |
+| function | 81 | 69 | 11 |
 | macro | 0 | 0 | 1 |
 | module | 55 | 0 | 1 |
 | primitive type | 1 | 0 | 0 |
 | re-export | 0 | 6 | 0 |
 | static | 0 | 1 | 1 |
-| struct | 5 | 25 | 0 |
+| struct | 5 | 26 | 0 |
 | trait | 0 | 1 | 0 |
 | type alias | 0 | 7 | 0 |
 | union | 0 | 1 | 0 |
 | variant | 0 | 10 | 0 |
 
 For 2 of the offered functions, rustc still has to say which types fit.
-37 implementations of traits are not listed. What they give to a type is not available yet.
+40 implementations of traits are not listed. What they give to a type is not available yet.
 Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, methods in `impl dyn Trait`, and what a crate adds to slices, arrays, references and raw pointers of another one.
 
 | never, because | items |
@@ -30,14 +30,14 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | it is not in stable Rust | 3 |
 | its caller must name a Rust type | 3 |
 | it is unsafe | 2 |
+| it needs a processor with special features | 2 |
 | its caller must choose a constant when it is compiled | 2 |
 | it is a macro, which only Rust source can use | 1 |
-| it needs a processor with special features | 1 |
 | it uses a raw pointer, which only unsafe code can follow | 1 |
 
 | not yet, because | items | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 59 | 57 |
+| it is or uses a Rust object | 60 | 58 |
 | it fails with a type that does not always implement `Error` | 11 | 9 |
 | rustdoc's JSON, as it was given, says too little about it | 10 | 10 |
 | it holds or returns a value of any type | 9 | 4 |
@@ -233,6 +233,8 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::offered::KindAsNumber::kind`: not available yet: it is or uses a Rust object
 - struct `sample::offered::KindAsText`: not available yet: it is or uses a Rust object; also `sample::looks_back::offered::KindAsText`; also `sample::private_loop::looks_back::offered::KindAsText`
 - function `sample::offered::KindAsText::kind`: not available yet: it is or uses a Rust object
+- struct `sample::offered::KindForProcessor`: not available yet: it is or uses a Rust object; also `sample::looks_back::offered::KindForProcessor`; also `sample::private_loop::looks_back::offered::KindForProcessor`
+- function `sample::offered::KindForProcessor::kind`: not available: it needs a processor with avx2
 - struct `sample::offered::KindOfABox`: not available yet: it is or uses a Rust object; also `sample::looks_back::offered::KindOfABox`; also `sample::private_loop::looks_back::offered::KindOfABox`
 - function `sample::offered::KindOfABox::kind`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
 - struct `sample::offered::KindOfAnother`: offered; also `sample::looks_back::offered::KindOfAnother`; also `sample::private_loop::looks_back::offered::KindOfAnother`
@@ -256,14 +258,14 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::offered::ends`: offered as `() -> ()`; also `sample::looks_back::offered::ends`; also `sample::private_loop::looks_back::offered::ends`
 - function `sample::offered::like_c`: offered as `(i32) -> i32`; also `sample::looks_back::offered::like_c`; also `sample::private_loop::looks_back::offered::like_c`
 - module `sample::offered::names`: offered; also `sample::looks_back::offered::names`; also `sample::private_loop::looks_back::offered::names`
-- function `sample::offered::names::end`: offered as `() -> ()`, which a script writes as `["end"]`; also `sample::looks_back::offered::names::end`; also `sample::private_loop::looks_back::offered::names::end`
+- function `sample::offered::names::end`: offered as `() -> ()`, which a script writes as `["end"]`; also `sample::looks_back::offered::names::end`, which a script writes as `["end"]`; also `sample::private_loop::looks_back::offered::names::end`, which a script writes as `["end"]`
 - function `sample::offered::names::gen`: offered as `() -> ()`; also `sample::looks_back::offered::names::gen`; also `sample::private_loop::looks_back::offered::names::gen`
-- function `sample::offered::names::grüße`: offered as `() -> ()`, which a script writes as `["grüße"]`; also `sample::looks_back::offered::names::grüße`; also `sample::private_loop::looks_back::offered::names::grüße`
+- function `sample::offered::names::grüße`: offered as `() -> ()`, which a script writes as `["grüße"]`; also `sample::looks_back::offered::names::grüße`, which a script writes as `["grüße"]`; also `sample::private_loop::looks_back::offered::names::grüße`, which a script writes as `["grüße"]`
 - function `sample::offered::names::loop`: offered as `() -> ()`; also `sample::looks_back::offered::names::loop`; also `sample::private_loop::looks_back::offered::names::loop`
-- function `sample::offered::names::repeat`: offered as `() -> ()`, which a script writes as `["repeat"]`; also `sample::looks_back::offered::names::repeat`; also `sample::private_loop::looks_back::offered::names::repeat`
+- function `sample::offered::names::repeat`: offered as `() -> ()`, which a script writes as `["repeat"]`; also `sample::looks_back::offered::names::repeat`, which a script writes as `["repeat"]`; also `sample::private_loop::looks_back::offered::names::repeat`, which a script writes as `["repeat"]`
 - module `sample::offered::names::type`: offered; also `sample::looks_back::offered::names::type`; also `sample::private_loop::looks_back::offered::names::type`
 - function `sample::offered::names::type::plain`: offered as `() -> ()`; also `sample::looks_back::offered::names::type::plain`; also `sample::private_loop::looks_back::offered::names::type::plain`
-- function `sample::offered::nothing`: offered as `() -> ()`; also `sample::renamed::nought`; also `sample::looks_back::offered::nothing`; also `sample::private_loop::looks_back::offered::nothing`
+- function `sample::offered::nothing`: offered as `() -> ()`; also `sample::renamed::end`, which a script writes as `["end"]`; also `sample::renamed::nought`; also `sample::looks_back::offered::nothing`; also `sample::private_loop::looks_back::offered::nothing`
 - function `sample::offered::numbers`: offered as `(u8, u64, usize, f64) -> i64`; also `sample::looks_back::offered::numbers`; also `sample::private_loop::looks_back::offered::numbers`
 - function `sample::offered::one_text_outlives_the_other`: offered as `(&'a str, &'b str) -> &'b str`; also `sample::looks_back::offered::one_text_outlives_the_other`; also `sample::private_loop::looks_back::offered::one_text_outlives_the_other`
 - function `sample::offered::only_on_windows` (only on `windows`): offered as `() -> ()`; also `sample::looks_back::offered::only_on_windows` (only on `windows`); also `sample::private_loop::looks_back::offered::only_on_windows` (only on `windows`)
@@ -273,6 +275,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::offered::with_a_condition_that_always_holds`: offered as `(&str) -> ()`; also `sample::looks_back::offered::with_a_condition_that_always_holds`; also `sample::private_loop::looks_back::offered::with_a_condition_that_always_holds`
 - function `sample::offered::with_a_fixed_code`: offered as `(&str) -> u32, or the error 'http_parse_error'`; also `sample::looks_back::offered::with_a_fixed_code`; also `sample::private_loop::looks_back::offered::with_a_fixed_code`
 - function `sample::offered::with_a_kind_as_text`: offered as `() -> (), or an error by its kind`; also `sample::looks_back::offered::with_a_kind_as_text`; also `sample::private_loop::looks_back::offered::with_a_kind_as_text`
+- function `sample::offered::with_a_kind_for_a_processor`: offered as `() -> (), or the error 'kind_for_processor'`; also `sample::looks_back::offered::with_a_kind_for_a_processor`; also `sample::private_loop::looks_back::offered::with_a_kind_for_a_processor`
 - function `sample::offered::with_a_kind_that_changes_it`: offered as `() -> (), or an error by its kind`; also `sample::looks_back::offered::with_a_kind_that_changes_it`; also `sample::private_loop::looks_back::offered::with_a_kind_that_changes_it`
 - function `sample::offered::with_a_kind_that_is_no_method`: offered as `() -> (), or the error 'kind_of_another'`; also `sample::looks_back::offered::with_a_kind_that_is_no_method`; also `sample::private_loop::looks_back::offered::with_a_kind_that_is_no_method`
 - function `sample::offered::with_a_kind_that_is_no_name`: offered as `() -> (), or the error 'kind_as_number'`; also `sample::looks_back::offered::with_a_kind_that_is_no_name`; also `sample::private_loop::looks_back::offered::with_a_kind_that_is_no_name`
@@ -349,6 +352,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - re-export `sample::versions::new_price`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - re-export `sample::versions::old_price`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - crate `sample::versions::old_version`: not available yet: rustdoc's JSON, as it was given, says too little about it
+- function `sample::versions::other_price`: offered as `() -> u32`
 - function `sample::versions::sum`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - module `sample::whole_crate`: offered; also `sample::crates::used_crate`
 - struct `sample::whole_crate::Failure`: not available yet: it is or uses a Rust object; also `sample::crates::used_crate::Failure`

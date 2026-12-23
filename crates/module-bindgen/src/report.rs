@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, fmt};
 
 use rustdoc_types::ItemKind;
 
-use crate::plan::{Answer, Item, Missing, Offer, Plan, Takes};
+use crate::plan::{Answer, Item, Location, Missing, Offer, Plan, Takes};
 
 impl fmt::Display for Plan {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -118,13 +118,18 @@ impl fmt::Display for Item {
                 write!(f, ": not available yet: {}", reasons.join(", and "))
             }
         }?;
-        if matches!(self.answer, Answer::Offered(_)) && !self.location.is_luau_name() {
-            let name = self.location.name();
-            write!(f, ", which a script writes as `[\"{name}\"]`")?;
-        }
-        self.also
-            .iter()
-            .try_for_each(|other| write!(f, "; also {other}"))
+        let is_offered = matches!(self.answer, Answer::Offered(_));
+        let write_name = |f: &mut fmt::Formatter<'_>, location: &Location| {
+            if is_offered && !location.is_luau_name() {
+                write!(f, ", which a script writes as `[\"{}\"]`", location.name())?;
+            }
+            Ok(())
+        };
+        write_name(f, &self.location)?;
+        self.also.iter().try_for_each(|other| {
+            write!(f, "; also {other}")?;
+            write_name(f, other)
+        })
     }
 }
 

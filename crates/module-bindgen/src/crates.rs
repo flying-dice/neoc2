@@ -11,7 +11,8 @@ use std::{
 };
 
 use rustdoc_types::{
-    Crate, FORMAT_VERSION, Id, Item, ItemEnum, ItemKind, ItemSummary, StabilityLevel, Use,
+    Attribute, Crate, FORMAT_VERSION, Id, Item, ItemEnum, ItemKind, ItemSummary, StabilityLevel,
+    Use,
 };
 use serde_json::Value;
 
@@ -26,8 +27,8 @@ pub struct Crates {
     /// The first is the one to make a module of.
     crates: Vec<Crate>,
     by_path: HashMap<(String, ItemKind), Place>,
-    /// The names that more than one crate has, such as two versions of one. Nothing in the JSON says
-    /// which of them an item is from.
+    /// The names that more than one crate has, such as two versions of one. The JSON of a crate that
+    /// uses them tells them apart, but no file says which of them it is itself.
     ambiguous: HashSet<String>,
     /// Several crates can add methods to a primitive type: `f64` has some from core and some from
     /// std.
@@ -54,9 +55,7 @@ impl Crates {
         let mut by_path = HashMap::new();
         let mut primitives: BTreeMap<String, Vec<Place>> = BTreeMap::new();
         for (krate, description) in crates.iter().enumerate() {
-            if ambiguous.contains(name_of(description)) {
-                continue;
-            }
+            let is_ambiguous = ambiguous.contains(name_of(description));
             // Methods of primitive types are listed as if they were functions of a module.
             let methods: HashSet<Id> = description
                 .index
@@ -74,9 +73,12 @@ impl Crates {
                 }
                 let place = Place { krate, id };
                 if let ItemEnum::Primitive(primitive) = &item.inner {
+                    if is_ambiguous && krate != 0 {
+                        continue;
+                    }
                     let places = primitives.entry(primitive.name.clone()).or_default();
                     places.push(place);
-                } else if let Some(summary) = description.paths.get(&id) {
+                } else if !is_ambiguous && let Some(summary) = description.paths.get(&id) {
                     let known = by_path
                         .entry((summary.path.join("::"), summary.kind))
                         .or_insert(place);
@@ -156,11 +158,11 @@ impl Crates {
         self.primitives.get(name)?.first().copied()
     }
 
-    /// The root of the crate with this name, if its file was given.
     fn crate_name(&self, krate: usize) -> &str {
         name_of(&self.crates[krate])
     }
 
+    /// The root of the crate with this name, if its file was given and is the only one.
     fn named(&self, name: &str) -> Option<Place> {
         let mut named = (0..self.crates.len()).filter(|&krate| self.crate_name(krate) == name);
         let krate = named.next().filter(|_| !self.ambiguous.contains(name))?;
@@ -209,7 +211,12 @@ fn ambiguous_names(crates: &[Crate]) -> HashSet<String> {
     let given: Vec<&str> = crates.iter().map(name_of).collect();
     let known = crates.iter().map(|description| {
         let others = description.external_crates.values();
-        let others = others.map(|other| other.name.as_str());
+        // `std` brings crates that only it can use, in the folder where `core` is too.
+        let core = others.clone().find(|other| other.name == "core");
+        let toolchain = core.and_then(|core| core.path.parent());
+        let others = others
+            .filter(|other| toolchain.is_none() || other.path.parent() != toolchain)
+            .map(|other| other.name.as_str());
         others.chain([name_of(description)]).collect()
     });
     let mut ambiguous = HashSet::new();
@@ -225,6 +232,14 @@ fn ambiguous_names(crates: &[Crate]) -> HashSet<String> {
 pub fn unstable_feature(item: &Item) -> Option<&str> {
     let stability = item.stability.as_ref()?;
     matches!(stability.level, StabilityLevel::Unstable).then_some(&stability.feature)
+}
+
+/// The features of a processor that a function needs.
+pub fn processor_features(item: &Item) -> Option<Vec<String>> {
+    item.attrs.iter().find_map(|attribute| match attribute {
+        Attribute::TargetFeature { enable } => Some(enable.clone()),
+        _ => None,
+    })
 }
 
 fn read(file: &Path) -> Result<Crate, Box<dyn Error>> {

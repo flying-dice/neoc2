@@ -3,13 +3,13 @@
 use std::collections::{BTreeSet, HashSet};
 
 use rustdoc_types::{
-    Attribute, Function, GenericParamDef, GenericParamDefKind, Generics, Item, ItemEnum,
-    Type as Source, WherePredicate,
+    Function, GenericParamDef, GenericParamDefKind, Generics, ItemEnum, Type as Source,
+    WherePredicate,
 };
 
 use crate::{
     choices::{Choice, choices},
-    crates::{Crates, Place},
+    crates::{Crates, Place, processor_features},
     errors,
     plan::{Answer, Binding, ErrorCode, Gives, MOST_PARAMETERS, Missing, Never, Offer, Takes},
     public::Owner,
@@ -54,13 +54,6 @@ pub fn decide(crates: &Crates, place: Place, function: &Function, owner: Owner) 
         Some(binding) if signature.missing.is_empty() => Answer::Offered(Offer::Function(binding)),
         _ => Answer::NotYet(signature.missing),
     }
-}
-
-fn processor_features(item: &Item) -> Option<Vec<String>> {
-    item.attrs.iter().find_map(|attribute| match attribute {
-        Attribute::TargetFeature { enable } => Some(enable.clone()),
-        _ => None,
-    })
 }
 
 /// What is known about a signature so far. The checks go on after the first reason, to find one
