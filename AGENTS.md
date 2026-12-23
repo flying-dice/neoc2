@@ -10,3 +10,18 @@
   change. No hook does it for you. When you hand work to an agent that commits, tell it to do the same.
 - **Learnings** go in `.journal/`, not in the requirements.
 - **Everything goes in as a merge request** that Barricade has approved.
+- **Comments in GitLab say where they come from**, because all sessions write as the owner. Start each one on a merge request or ticket with this
+  header and an empty line. Leave out what you do not have.
+
+  ```markdown
+  > **From:** TOOL session [TITLE](LINK) (`SHORT ID`) · MODEL\
+  > **Host:** COMPUTER, local session\
+  > **Workstream:** WHAT YOU WORK ON, `BRANCH`, !MR
+  ```
+
+  `LINK` opens the session, and `SHORT ID` is the start of its ID:
+
+  | `TOOL` | `LINK` | `SHORT ID` |
+  |---|---|---|
+  | Claude Code | `claude://claude.ai/epitaxy/local_1a2b3c4d-…`, from the desktop app's tool `get_session` with `self` | `local_1a2b3c4d` |
+  | Codex | `codex://threads/1a2b3c4d-…`, with the ID of the thread | `1a2b3c4d` |
