@@ -1,5 +1,7 @@
 include:
-  - component: $CI_SERVER_FQDN/flying-dice/barricade/barricade@2.5.0
+  - component: $CI_SERVER_FQDN/flying-dice/barricade/barricade@2.6.0
+    inputs:
+      profile: claude-codex
 
 .rust:
   image: rust:1.100.0-bookworm
