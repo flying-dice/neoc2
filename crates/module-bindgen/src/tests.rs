@@ -287,7 +287,7 @@ fn without_answer(crates: &Crates) -> Vec<String> {
         for id in contents(crates, container) {
             let place = Place { id, ..container };
             let item = crates.item(place);
-            let target = leads_to(crates, place).unwrap_or(place);
+            let target = crates.leads_to(place).unwrap_or(place);
             if target != place && matches!(&item.inner, ItemEnum::Use(reexport) if reexport.is_glob)
             {
                 // What is in there is public too, unless another item of its name hides it.
@@ -316,18 +316,6 @@ fn without_answer(crates: &Crates) -> Vec<String> {
         }
     }
     missed
-}
-
-/// What an item stands for, if it is not that itself and a file tells.
-fn leads_to(crates: &Crates, place: Place) -> Option<Place> {
-    match &crates.item(place).inner {
-        ItemEnum::Use(reexport) => crates.reexported(place.krate, reexport),
-        ItemEnum::ExternCrate { name, rename } => {
-            crates.imported(place.krate, name, rename.as_deref())
-        }
-        ItemEnum::Primitive(primitive) => crates.primitive(&primitive.name),
-        _ => None,
-    }
 }
 
 /// The public items that are written in this one, and those of its `impl` blocks, whichever crate

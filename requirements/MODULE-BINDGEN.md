@@ -39,8 +39,8 @@ In a crate's folder, this makes its file, `target/doc/CRATE.json`. It needs the 
   The types inside an object and the signatures of a trait's methods are not looked at. Two reasons are for you: "another item has the same path"
   needs a path of its own, and "rustdoc's JSON, as it was given, says too little about it" mostly needs the file of the crate that it comes from.
 - **not available**: no version of neoc can offer it with this version of Rust, which forbids it to scripts or has it only as unstable. In two rare
-  cases that is not quite true. A type parameter that only one implementation of a trait fits is one that Rust finds and the bindgen does not. And
-  `[u8; N]` counts as a list whose length the caller must name.
+  cases that is not quite true. "Its caller must name a Rust type" is also said of `fn area<T>() where Meter: Unit<T>`, although Rust finds `T`
+  itself if `Meter` implements `Unit` only once. And `[u8; N]` counts as a list whose length the caller must name.
 
 A function can fail with a type that implements `Error`: a script gets a code and a message. The message comes from the type's `Error`
 implementation, which must cover every choice of the type's own arguments, not only some.

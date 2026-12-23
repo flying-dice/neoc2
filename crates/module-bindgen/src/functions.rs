@@ -136,6 +136,7 @@ impl<'a> Signature<'a> {
         })
     }
 
+    /// What a type in the signature is. If it is private, this refuses the function.
     fn read(&mut self, source: &SourceType) -> Type {
         let of = types::read(self.crates, self.krate, &self.meanings, source);
         if is_private(self.crates, &of) {
@@ -215,7 +216,7 @@ impl<'a> Signature<'a> {
                 _ => self.miss(Missing::Objects),
             },
             Type::Named(named) => self.miss_named(named),
-            // So is a type that the caller chooses.
+            // Such a type is only here inside another type, and that type is what is missing.
             Type::Parameter(name) if self.open.contains(&name.as_str()) => {}
             Type::Parameter(_) => self.miss(Missing::AnyValue),
             Type::Reference { is_mutable, to, .. } => {
@@ -237,7 +238,7 @@ impl<'a> Signature<'a> {
             Type::Implementor | Type::TraitObject => self.miss(Missing::Traits),
             Type::Associated => self.miss(Missing::AssociatedTypes),
             Type::Undescribed => self.miss(Missing::Description),
-            // A constant too: it is an argument of a generic type.
+            // It is an argument of a generic type, and that type is what is missing.
             Type::Constant => {}
         }
     }

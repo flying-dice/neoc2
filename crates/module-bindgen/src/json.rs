@@ -5,11 +5,11 @@ use std::collections::HashMap;
 
 use rustdoc_types::{GenericParamDefKind, Id, Impl, ItemEnum, TypeAlias};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::crates::Crates;
 
-pub fn json(part: &impl Serialize) -> Value {
+pub fn to_json(part: &impl Serialize) -> Value {
     serde_json::to_value(part).expect("it was JSON before")
 }
 
@@ -27,15 +27,15 @@ pub fn has_field(json: &Value, below: &[&str], is_it: &impl Fn(&str, &Value) -> 
 
 /// What `Self` stands for in this `impl` block, for [`with_meanings`].
 pub fn meaning_of_self(implementation: Option<&Impl>) -> HashMap<String, Value> {
-    let itself = implementation.map(|block| ("Self".to_owned(), json(&block.for_)));
+    let itself = implementation.map(|block| ("Self".to_owned(), to_json(&block.for_)));
     itself.into_iter().collect()
 }
 
-/// Puts types in the place of the type parameters that stand for them.
+/// Puts types and constants in the place of the parameters that stand for them.
 pub fn with_meanings(json: Value, meanings: &HashMap<String, Value>) -> Value {
-    if let Some(name) = json["generic"].as_str()
-        && let Some(meaning) = meanings.get(name)
-    {
+    let name = json["generic"].as_str();
+    let name = name.or_else(|| json["const"]["expr"].as_str());
+    if let Some(meaning) = name.and_then(|name| meanings.get(name)) {
         return meaning.clone();
     }
     map_inside(json, |inside| with_meanings(inside, meanings))
@@ -53,21 +53,38 @@ pub fn without_aliases(crates: &Crates, krate: usize, json: Value) -> Value {
     let ItemEnum::TypeAlias(alias) = &crates.item(place).inner else {
         return json;
     };
-    let meanings = meanings_in_alias(alias, &path["args"]["angle_bracketed"]["args"]);
-    let type_ = without_aliases(crates, place.krate, self::json(&alias.type_));
+    let arguments = &path["args"]["angle_bracketed"]["args"];
+    let meanings = meanings_in_alias(crates, place.krate, alias, arguments);
+    let type_ = without_aliases(crates, place.krate, to_json(&alias.type_));
     with_meanings(type_, &meanings)
 }
 
-/// What the type parameters of an alias stand for. One with a default need not be written, and then no
-/// parameter of a function is behind it.
-fn meanings_in_alias(alias: &TypeAlias, arguments: &Value) -> HashMap<String, Value> {
-    let parameters = alias.generics.params.iter().filter_map(|parameter| {
-        let is_type = matches!(parameter.kind, GenericParamDefKind::Type { .. });
-        is_type.then(|| parameter.name.clone())
-    });
+/// What the parameters of an alias stand for: what is written, or their defaults.
+fn meanings_in_alias(
+    crates: &Crates,
+    krate: usize,
+    alias: &TypeAlias,
+    arguments: &Value,
+) -> HashMap<String, Value> {
     let arguments = arguments.as_array().into_iter().flatten();
-    let types = arguments.filter_map(|argument| argument.get("type").cloned());
-    parameters.zip(types).collect()
+    let mut arguments = arguments.filter_map(|argument| match argument.get("type") {
+        Some(type_) => Some(type_.clone()),
+        None => argument.get("const").map(|_| argument.clone()),
+    });
+    let mut meanings = HashMap::new();
+    for parameter in &alias.generics.params {
+        let default = match &parameter.kind {
+            GenericParamDefKind::Lifetime { .. } => continue,
+            GenericParamDefKind::Type { default, .. } => to_json(default),
+            GenericParamDefKind::Const { default, .. } => json!({ "const": { "expr": default } }),
+        };
+        let meaning = arguments.next().unwrap_or_else(|| {
+            // It can name a parameter before it.
+            with_meanings(without_aliases(crates, krate, default), &meanings)
+        });
+        meanings.insert(parameter.name.clone(), meaning);
+    }
+    meanings
 }
 
 fn map_inside(json: Value, change: impl Fn(Value) -> Value) -> Value {
