@@ -97,16 +97,16 @@ pub fn read(
     meanings: &Meanings,
     source: &rustdoc_types::Type,
 ) -> Type {
-    use rustdoc_types::Type as Source;
-    let read = |inner: &Source| read(crates, krate, meanings, inner);
+    use rustdoc_types::Type as SourceType;
+    let read = |inner: &SourceType| read(crates, krate, meanings, inner);
     match source {
-        Source::ResolvedPath(path) => read_path(crates, krate, meanings, path),
-        Source::Generic(name) => match meanings.types.get(name) {
+        SourceType::ResolvedPath(path) => read_path(crates, krate, meanings, path),
+        SourceType::Generic(name) => match meanings.types.get(name) {
             Some(meaning) => meaning.clone(),
             None => Type::Parameter(name.clone()),
         },
-        Source::Primitive(name) => Type::Primitive(name.clone()),
-        Source::BorrowedRef {
+        SourceType::Primitive(name) => Type::Primitive(name.clone()),
+        SourceType::BorrowedRef {
             lifetime,
             is_mutable,
             type_,
@@ -117,20 +117,22 @@ pub fn read(
             is_mutable: *is_mutable,
             to: Box::new(read(type_)),
         },
-        Source::Tuple(inner) => Type::Tuple(inner.iter().map(read).collect()),
-        Source::Slice(inner) | Source::Array { type_: inner, .. } => {
+        SourceType::Tuple(inner) => Type::Tuple(inner.iter().map(read).collect()),
+        SourceType::Slice(inner) | SourceType::Array { type_: inner, .. } => {
             Type::List(Box::new(read(inner)))
         }
-        Source::Pat { type_, .. } => read(type_),
-        Source::RawPointer { .. } => Type::RawPointer,
-        Source::FunctionPointer(_) => Type::Function,
-        Source::ImplTrait(bounds) if is_callable(bounds) => Type::Function,
-        Source::ImplTrait(_) => Type::Implementor,
-        Source::DynTrait(object) if object.traits.iter().any(|t| is_callable_trait(&t.trait_)) => {
+        SourceType::Pat { type_, .. } => read(type_),
+        SourceType::RawPointer { .. } => Type::RawPointer,
+        SourceType::FunctionPointer(_) => Type::Function,
+        SourceType::ImplTrait(bounds) if is_callable(bounds) => Type::Function,
+        SourceType::ImplTrait(_) => Type::Implementor,
+        SourceType::DynTrait(object)
+            if object.traits.iter().any(|t| is_callable_trait(&t.trait_)) =>
+        {
             Type::Function
         }
-        Source::DynTrait(_) => Type::TraitObject,
-        Source::QualifiedPath { .. } | Source::Infer => Type::Associated,
+        SourceType::DynTrait(_) => Type::TraitObject,
+        SourceType::QualifiedPath { .. } | SourceType::Infer => Type::Associated,
     }
 }
 

@@ -35,8 +35,8 @@ in any order. No file says which version of a crate it describes: what comes fro
   trait's methods are not looked at. The report counts what one more thing would bring.
 - **not available**: no version of neoc can offer it with this version of Rust, which forbids it to scripts or has it only as unstable.
 
-A function can fail with a type that implements `Error`: a script gets a code and a message, and the message comes from there. It has to
-implement it for all of its values, not only for some type arguments.
+A function can fail with a type that implements `Error`: a script gets a code and a message. The message comes from the type's `Error`
+implementation, which must cover every choice of the type's own arguments, not only some.
 
 An item is offered under a path that leads to nothing else, in Rust and in a Luau table. If a function and a module or a type share a path, the
 function needs another one. After a `pub use other::*` whose file was not given, a name from a second `*` may be there twice, so it needs another

@@ -28,10 +28,10 @@ pub struct Route {
 /// What a public item is in.
 #[derive(Clone, Copy)]
 pub enum Owner {
-    Module,
-    Type,
-    Implementation(Place),
     Trait,
+    Implementation(Place),
+    /// A module, or the type of a field or a variant.
+    Other,
 }
 
 pub struct Found {
@@ -71,7 +71,7 @@ pub fn public_items(crates: &Crates) -> BTreeMap<Place, Found> {
     };
     let item = crates.item(root);
     let name = item.name.as_deref().unwrap_or_default();
-    search.add(root, start.step(name, &[item]), Owner::Module);
+    search.add(root, start.step(name, &[item]), Owner::Other);
 
     search.judge_routes();
     let best = |(&place, found): (&Place, &Found)| (place, found.routes[0].clone());
@@ -175,38 +175,20 @@ impl Search<'_> {
                 id,
             };
             let item = self.crates.item(place);
-            let (name, target) = match &item.inner {
-                ItemEnum::Use(reexport) => {
-                    let target = self.crates.reexported(module.krate, reexport);
-                    if reexport.name == "_" {
-                        continue; // It gives no name.
-                    }
-                    if reexport.is_glob {
-                        if is_public(item) {
-                            globs.push((place, target));
-                        }
-                        continue;
-                    }
-                    (&reexport.name, target.unwrap_or(place))
-                }
-                ItemEnum::ExternCrate { name, rename } => {
-                    let target = self.crates.imported(module.krate, name, rename.as_deref());
-                    (name, target.unwrap_or(place))
-                }
-                ItemEnum::Primitive(primitive) => {
-                    let first = self.crates.primitive(&primitive.name);
-                    (&primitive.name, first.unwrap_or(place))
-                }
-                _ => match &item.name {
-                    Some(name) => (name, place),
-                    None => continue, // An `impl` has no name.
-                },
+            if let ItemEnum::Use(reexport) = &item.inner
+                && reexport.is_glob
+                && is_public(item)
+            {
+                globs.push((place, self.crates.reexported(module.krate, reexport)));
+            }
+            let Some((name, target)) = self.named_by(place) else {
+                continue;
             };
             let target_item = self.crates.item(target);
             let own = namespaces(self.crates, target);
             let full_names: Vec<_> = own
                 .iter()
-                .map(|&namespace| (name.clone(), namespace))
+                .map(|&namespace| (name.to_owned(), namespace))
                 .collect();
             // What a `use` leads to can be unknown. Then any of its names may be the only one.
             let is_hidden = if own == UNKNOWN {
@@ -216,10 +198,10 @@ impl Search<'_> {
             };
             if is_public(item) && !is_hidden {
                 let route = match item.inner {
-                    ItemEnum::Primitive(_) => route.listed(name),
+                    ItemEnum::Primitive(_) => route.listed(name, &[item, target_item]),
                     _ => route.step(name, &[item, target_item]),
                 };
-                self.add(target, route, Owner::Module);
+                self.add(target, route, Owner::Other);
             }
             declared.extend(full_names);
         }
@@ -231,6 +213,28 @@ impl Search<'_> {
             }
             self.add_glob(reexport, target, &route, &declared);
         }
+    }
+
+    /// The name that an item gives in its module, and what it stands for: the item itself, if no file
+    /// tells what that is. An `impl`, a `*` and `_` give no name.
+    fn named_by(&self, place: Place) -> Option<(&str, Place)> {
+        let item = self.crates.item(place);
+        let (name, target) = match &item.inner {
+            ItemEnum::Use(reexport) if reexport.is_glob || reexport.name == "_" => return None,
+            ItemEnum::Use(reexport) => (
+                &reexport.name,
+                self.crates.reexported(place.krate, reexport),
+            ),
+            ItemEnum::ExternCrate { name, rename } => (
+                name,
+                self.crates.imported(place.krate, name, rename.as_deref()),
+            ),
+            ItemEnum::Primitive(primitive) => {
+                (&primitive.name, self.crates.primitive(&primitive.name))
+            }
+            _ => (item.name.as_ref()?, None),
+        };
+        Some((name, target.unwrap_or(place)))
     }
 
     /// Whether a `*` that leads here can bring names that no file tells. If another `*` brings one of
@@ -255,7 +259,7 @@ impl Search<'_> {
     fn add_glob(&mut self, reexport: Place, target: Option<Place>, route: &Route, taken: &Names) {
         let item = self.crates.item(reexport);
         let Some(target) = target else {
-            return self.add(reexport, route.step("*", &[item]), Owner::Module);
+            return self.add(reexport, route.step("*", &[item]), Owner::Other);
         };
         let mut route = route.clone();
         route.pass(item);
@@ -268,7 +272,7 @@ impl Search<'_> {
                 let item = self.crates.item(variant);
                 let name = item.name.clone().unwrap_or_default();
                 if !taken.contains(&(name.clone(), Namespace::Types)) {
-                    self.add(variant, route.step(&name, &[item]), Owner::Type);
+                    self.add(variant, route.step(&name, &[item]), Owner::Other);
                 }
             }
         } else {
@@ -280,22 +284,23 @@ impl Search<'_> {
     fn add_members(&mut self, container: Place, route: &Route) {
         let owner = match self.crates.item(container).inner {
             ItemEnum::Trait(_) => Owner::Trait,
-            _ => Owner::Type,
+            _ => Owner::Other,
         };
-        // Only a primitive type gets anything from other crates.
-        let primitive = self.crates.item(container).name.as_deref();
-        let primitive = primitive.unwrap_or_default();
-        for Place { krate, id } in self.crates.every_place(container) {
-            let (members, implementations) = members(&self.crates.item(Place { krate, id }).inner);
-            for id in members {
-                self.add_member(Place { krate, id }, route, &[], owner);
+        let container_name = self.crates.item(container).name.as_deref();
+        let container_name = container_name.unwrap_or_default();
+        for described in self.crates.every_place(container) {
+            let krate = described.krate;
+            let (members, implementations) = members(&self.crates.item(described).inner);
+            for member in members {
+                self.add_member(Place { krate, id: member }, route, &[], owner);
             }
-            for &id in implementations {
-                let block = Place { krate, id };
+            for &block in implementations {
+                let block = Place { krate, id: block };
                 let item = self.crates.item(block);
+                // Only a primitive type has `impl` blocks in more than one crate.
                 if let ItemEnum::Impl(implementation) = &item.inner
                     && implementation.trait_.is_none()
-                    && self.crates.is_told_by(krate, primitive, item)
+                    && self.crates.is_told_by(krate, container_name, item)
                 {
                     let owner = Owner::Implementation(block);
                     for &member in &implementation.items {
@@ -379,11 +384,11 @@ impl Route {
         route
     }
 
-    fn listed(&self, name: &str) -> Self {
+    fn listed(&self, name: &str, through: &[&Item]) -> Self {
         Self {
             segments: vec![name.to_owned()],
             listed_only: true,
-            ..self.clone()
+            ..self.step(name, through)
         }
     }
 

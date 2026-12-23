@@ -73,14 +73,15 @@ fn every_public_item_of_std_has_an_answer() {
     for files in [vec![&core], vec![&alloc, &core], vec![&std, &core, &alloc]] {
         let crates = Crates::read(&files).unwrap();
         assert_eq!(without_answer(&crates), <[String; 0]>::default());
-        let report = decide::plan(&crates).to_string();
+        let plan = decide::plan(&crates);
+        let report = plan.to_string();
         assert_eq!(
             report,
             decide::plan(&Crates::read(&files).unwrap()).to_string()
         );
         if files[0] == &std {
             let dir = TempDir::new().unwrap();
-            compile_calls(&decide::plan(&crates), dir.path(), &[]);
+            compile_calls(&plan, dir.path(), &[]);
         }
         fs::write(files[0].with_extension("md"), report).unwrap();
         println!("{}", files[0].with_extension("md").display());
@@ -105,19 +106,44 @@ const DEPENDENCIES: [&str; 7] = [
 
 /// Compiles the sample and the crates below it, and gives their descriptions, the sample's first.
 fn describe_sample(dir: &Path) -> [PathBuf; 6] {
-    // The source, the name, the folder and the compiler's other arguments of each. A crate comes
-    // after those it uses, so the sample is the last.
-    let crates: [(&str, &str, &str, &[&str]); 6] = [
-        ("lower", "lower", ".", &[]),
-        ("base", "base", ".", &["--extern=lower=liblower.rmeta"]),
-        ("prices", "prices", "old", &["-Cmetadata=old"]),
-        ("prices", "prices", "new", &["--cfg=new", "-Cmetadata=new"]),
-        ("prices", "hashbrown", ".", &[]),
-        ("sample", "sample", ".", &DEPENDENCIES),
+    /// The file is built as the crate `name`, into `folder`.
+    struct Build {
+        file: &'static str,
+        name: &'static str,
+        folder: &'static str,
+        arguments: &'static [&'static str],
+    }
+    let simple = |name, arguments| Build {
+        file: name,
+        name,
+        folder: ".",
+        arguments,
+    };
+    let version = |folder, arguments| Build {
+        folder,
+        ..simple("prices", arguments)
+    };
+    // A crate comes after those it uses, so the sample is the last.
+    let builds = [
+        simple("lower", &[]),
+        simple("base", &["--extern=lower=liblower.rmeta"]),
+        version("old", &["-Cmetadata=old"]),
+        version("new", &["--cfg=new", "-Cmetadata=new"]),
+        Build {
+            name: "hashbrown",
+            ..simple("prices", &[])
+        },
+        simple("sample", &DEPENDENCIES),
     ];
-    let mut files = crates.map(|(from, name, folder, arguments)| {
+    let mut files = builds.map(|build| {
+        let Build {
+            file,
+            name,
+            folder,
+            arguments,
+        } = build;
         let compile = |program: &str, output: &[&str]| {
-            run(compiler(program, dir, &source(from))
+            run(compiler(program, dir, &source(file))
                 .args(["--crate-name", name, "--out-dir", folder])
                 .args(["--cap-lints", "allow"])
                 .args(output)
