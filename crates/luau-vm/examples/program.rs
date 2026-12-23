@@ -35,7 +35,11 @@ fn run() -> Outcome {
 fn offer_ordinary(vm: &mut Vm) -> Result<(), luau_vm::Error> {
     vm.offer(c"copies", copies)?;
     vm.offer(c"load", load)?;
-    vm.offer(c"broken", broken)
+    vm.offer(c"broken", broken)?;
+    vm.offer(c"largest", || u64::MAX)?;
+    vm.offer(c"smallest", || i64::MIN)?;
+    vm.offer(c"half", |count: u64| count / 2)?;
+    vm.offer(c"last_position", || usize::MAX)
 }
 
 fn copies(text: &str, count: u32) -> String {

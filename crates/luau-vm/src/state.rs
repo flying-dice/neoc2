@@ -1,9 +1,17 @@
 use std::{
-    ffi::c_int, marker::PhantomData, mem, process, ptr::NonNull, slice, sync::mpsc, thread,
+    ffi::{CStr, c_int},
+    marker::PhantomData,
+    mem, process,
+    ptr::{self, NonNull},
+    slice,
+    sync::mpsc,
+    thread,
     time::Duration,
 };
 
 use luau_sys::*;
+
+use crate::integer::{Integer, Kind};
 
 /// One call from a script to a Rust function.
 ///
@@ -58,10 +66,85 @@ impl<'call> State<'call> {
         }
     }
 
+    /// Nothing if it is something else. Unlike `number`, it does not take a text for a number.
+    #[inline]
+    pub(crate) fn number_only(&self, argument: c_int) -> Option<f64> {
+        check_index(argument);
+        // SAFETY: as in `number`.
+        let is_number = unsafe { lua_type(self.0, argument) } == LUA_TNUMBER;
+        is_number.then(|| self.number(argument))
+    }
+
+    /// Nothing if it is something else.
+    pub(crate) fn integer(&self, argument: c_int) -> Option<Integer> {
+        Kind::ALL
+            .into_iter()
+            .find_map(|kind| self.integer_of(kind, argument))
+    }
+
+    /// Nothing if it is something else, an integer of the other kind too.
+    #[inline]
+    pub(crate) fn integer_of(&self, kind: Kind, argument: c_int) -> Option<Integer> {
+        check_index(argument);
+        // SAFETY: as in `number`.
+        let bits = unsafe {
+            if lua_lightuserdatatag(self.0, argument) != kind as c_int {
+                return None;
+            }
+            lua_tolightuserdata(self.0, argument)
+        };
+        Some(Integer::from_bits(kind, bits.addr() as u64))
+    }
+
+    /// The type of an argument as `typeof` gives it, or "no value" if it is missing.
+    pub(crate) fn type_name(&self, argument: c_int) -> String {
+        check_index(argument);
+        // SAFETY: as in `number`. The name is a text that ends in 0, and is copied at once.
+        let name = unsafe { CStr::from_ptr(luaL_typename(self.0, argument)) };
+        name.to_string_lossy().into_owned()
+    }
+
     #[inline]
     pub fn return_number(self, number: f64) -> Returned<'call> {
         // SAFETY: the call is running, and has room for this one value.
         unsafe { lua_pushnumber(self.0, number) };
+        Returned(1, PhantomData)
+    }
+
+    /// The VM must know the types: see `integer::add_types`.
+    #[inline]
+    pub(crate) fn return_integer(self, integer: Integer) -> Returned<'call> {
+        const { assert!(size_of::<usize>() == size_of::<u64>()) };
+        let bits = ptr::without_provenance_mut(integer.bits() as usize);
+        // SAFETY: as in `return_number`. Luau never follows this pointer.
+        unsafe { lua_pushlightuserdatatagged(self.0, bits, integer.kind() as c_int) };
+        Returned(1, PhantomData)
+    }
+
+    pub(crate) fn return_boolean(self, boolean: bool) -> Returned<'call> {
+        // SAFETY: as in `return_number`.
+        unsafe { lua_pushboolean(self.0, boolean.into()) };
+        Returned(1, PhantomData)
+    }
+
+    /// The texts of the first two arguments as one. Raises an error, as Luau does, if one is not a
+    /// text, a number or an [`Integer`].
+    pub(crate) fn return_joined(self) -> Returned<'call> {
+        for argument in [1, 2] {
+            // SAFETY: as in `number`.
+            let luau_type = unsafe { lua_type(self.0, argument) };
+            if ![LUA_TSTRING, LUA_TNUMBER].contains(&luau_type) && self.integer(argument).is_none()
+            {
+                let (a, b) = (self.type_name(1), self.type_name(2));
+                self.raise(&format!("attempt to concatenate {a} with {b}"))
+            }
+        }
+        // SAFETY: the call is running, and has room for these two values. Both arguments are there.
+        unsafe {
+            luaL_tolstring(self.0, 1, ptr::null_mut());
+            luaL_tolstring(self.0, 2, ptr::null_mut());
+            lua_concat(self.0, 2);
+        }
         Returned(1, PhantomData)
     }
 
@@ -92,6 +175,13 @@ impl<'call> State<'call> {
         self.raise(&format!(
             "invalid argument #{argument} to '{name}' ({expected})"
         ))
+    }
+
+    /// Raises an error that says which type an argument should have, in Luau's own words.
+    pub(crate) fn refuse_type(&self, argument: c_int, expected: &CStr) -> ! {
+        check_index(argument);
+        // SAFETY: the call is running, and the index is one Luau allows. Luau copies the text.
+        unsafe { luaL_typeerrorL(self.0, argument, expected.as_ptr()) }
     }
 
     /// Raises a table with the code and the message, which shows as the message at the line of the
@@ -126,7 +216,7 @@ impl<'call> State<'call> {
 
     /// The name that this function was registered with.
     pub(crate) fn function_name(&self) -> String {
-        // SAFETY: the call is running, and `Vm::register` gave its function this upvalue, a text.
+        // SAFETY: the call is running, and `set_function` gave its function this upvalue, a text.
         unsafe { text_at(self.0, FIRST_UPVALUE) }
     }
 }
@@ -162,11 +252,54 @@ fn check_index(argument: c_int) {
     );
 }
 
+/// Makes a Rust function one that Luau can call. It must be set with [`set_function`].
+///
+/// It cannot capture anything, so that a call to it goes straight to its code.
+pub(crate) fn c_function<F>(function: F) -> lua_CFunction
+where
+    F: for<'call> Fn(State<'call>) -> Returned<'call> + 'static,
+{
+    const {
+        assert!(
+            size_of::<F>() == 0,
+            "a registered function cannot capture anything"
+        );
+        assert!(
+            !mem::needs_drop::<F>(),
+            "what a registered function captures would never be dropped"
+        );
+    };
+    // `call` finds its `F` forgotten here.
+    mem::forget(function);
+    call::<F>
+}
+
+/// Sets a function in a table. The function keeps its name as its first upvalue, for
+/// [`State::function_name`]. The index of the table counts with the function on top, so -2 is what
+/// is on top now.
+///
+/// # Safety
+/// `l` must be running a protected call, with room for two values. There must be a table at the
+/// index, and `function` must be sound to call from any script.
+pub(crate) unsafe fn set_function(
+    l: *mut lua_State,
+    table: c_int,
+    name: &CStr,
+    function: lua_CFunction,
+) {
+    // SAFETY: as above. Luau copies the name.
+    unsafe {
+        lua_pushstring(l, name.as_ptr());
+        lua_pushcclosurek(l, Some(function), name.as_ptr(), 1, None);
+        lua_setfield(l, table, name.as_ptr());
+    }
+}
+
 /// What Luau calls for a registered `F`.
 ///
 /// # Safety
 /// `F` must have no size, and a value of it must have been forgotten.
-pub(crate) unsafe extern "C-unwind" fn call<F>(l: *mut lua_State) -> c_int
+unsafe extern "C-unwind" fn call<F>(l: *mut lua_State) -> c_int
 where
     F: for<'call> Fn(State<'call>) -> Returned<'call>,
 {

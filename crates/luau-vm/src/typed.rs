@@ -13,7 +13,10 @@ use std::{
     str,
 };
 
-use crate::state::{Returned, State};
+use crate::{
+    integer::{Kind, whole},
+    state::{Returned, State},
+};
 
 /// An error with a code, so that scripts need not match its text to know what failed.
 ///
@@ -27,13 +30,15 @@ pub trait ErrorCode: Display {
 /// `'call`. One that is a `Function` for every such lifetime cannot keep what it borrows.
 #[diagnostic::on_unimplemented(
     message = "scripts cannot call `{Self}` as it is",
-    note = "it can take up to 8 arguments: `f64`, `&str`, and whole numbers of up to 32 bits",
+    note = "it can take up to 8 arguments: `f64`, `&str`, and whole numbers of up to 64 bits",
     note = "it can return `()`, `f64`, `String`, a `&str` from its arguments, whole numbers of up \
-            to 32 bits, or a `Result` of one of these and an error with a `luau_vm::ErrorCode`",
-    note = "whole numbers of 64 bits, `usize` too, would lose digits: Luau's numbers are `f64`",
+            to 64 bits, or a `Result` of one of these and an error with a `luau_vm::ErrorCode`",
     note = "a closure must name the types of its arguments, and cannot return a `&str`: only a `fn` can"
 )]
 pub trait Function<'call, Arguments, R> {
+    /// The `IS_INTEGER` of the [`Value`] it returns.
+    const RETURNS_INTEGER: bool;
+
     fn call(&self, state: State<'call>) -> Returned<'call>;
 }
 
@@ -51,6 +56,9 @@ pub trait Value {
     /// The same type, borrowed from the arguments of one call. Dropping it must not panic, because
     /// that happens outside `catch_unwind`.
     type During<'call>;
+
+    /// Whether the VM must know `u64` and `i64`, because `give` returns one.
+    const IS_INTEGER: bool = false;
 
     fn give<'call>(value: Self::During<'call>, state: State<'call>) -> Returned<'call>;
 }
@@ -79,6 +87,8 @@ where
     F: Fn() -> R,
     R: Outcome<During<'call> = R>,
 {
+    const RETURNS_INTEGER: bool = R::Value::IS_INTEGER;
+
     #[inline]
     fn call(&self, state: State<'call>) -> Returned<'call> {
         return_or_raise::<R>(state, self)
@@ -94,6 +104,8 @@ macro_rules! function {
             $($Argument: Argument,)*
             R: Outcome,
         {
+            const RETURNS_INTEGER: bool = R::Value::IS_INTEGER;
+
             #[inline]
             #[allow(non_snake_case)]
             fn call(&self, state: State<'call>) -> Returned<'call> {
@@ -197,7 +209,7 @@ impl Value for () {
 }
 
 #[cold]
-fn refuse_number(state: &State<'_>, argument: c_int, min: f64, max: f64) -> ! {
+fn refuse_number(state: &State<'_>, argument: c_int, min: i128, max: i128) -> ! {
     let expected = format!("whole number from {min} to {max} expected");
     state.refuse(argument, &expected)
 }
@@ -231,6 +243,88 @@ macro_rules! whole_number {
 }
 
 whole_number!(i8 i16 i32 u8 u16 u32);
+
+/// Whole numbers that have types of their own in scripts.
+macro_rules! integer {
+    ($($Number:ident $kind:expr),*) => {$(
+        impl Argument for $Number {
+            type During<'call> = $Number;
+
+            #[inline]
+            fn read(state: &State<'_>, argument: c_int) -> $Number {
+                let value = match state.integer_of($kind, argument) {
+                    Some(integer) => integer.value(),
+                    None => read_number_as($kind, state, argument),
+                };
+                // Both are in range.
+                value as $Number
+            }
+        }
+
+        impl Value for $Number {
+            type During<'call> = $Number;
+            const IS_INTEGER: bool = true;
+
+            #[inline]
+            fn give(value: $Number, state: State<'_>) -> Returned<'_> {
+                state.return_integer(value.into())
+            }
+        }
+    )*};
+}
+
+integer!(i64 Kind::I64, u64 Kind::U64);
+
+/// Takes a whole number for an integer, if it is in range. Inlined, it would make every
+/// call with an integer slower.
+#[inline(never)]
+fn read_number_as(kind: Kind, state: &State<'_>, argument: c_int) -> i128 {
+    let Some(number) = state.number_only(argument) else {
+        state.refuse_type(argument, kind.name())
+    };
+    whole(number)
+        .filter(|value| kind.range().contains(value))
+        .unwrap_or_else(|| {
+            let (min, max) = kind.range().into_inner();
+            refuse_number(state, argument, min, max)
+        })
+}
+
+/// Up to here, an `f64` holds every whole number.
+const LARGEST_EXACT: i128 = 1 << 53;
+
+/// Lengths and positions, which are numbers in scripts as well.
+macro_rules! position {
+    ($($Number:ident)*) => {$(
+        impl Argument for $Number {
+            type During<'call> = $Number;
+
+            #[inline]
+            fn read(state: &State<'_>, argument: c_int) -> $Number {
+                let min = ($Number::MIN as i128).max(-LARGEST_EXACT);
+                whole(state.number(argument))
+                    .filter(|value| (min..=LARGEST_EXACT).contains(value))
+                    .and_then(|value| value.try_into().ok())
+                    .unwrap_or_else(|| refuse_number(state, argument, min, LARGEST_EXACT))
+            }
+        }
+
+        impl Value for $Number {
+            type During<'call> = $Number;
+
+            #[inline]
+            fn give(value: $Number, state: State<'_>) -> Returned<'_> {
+                if !(-LARGEST_EXACT..=LARGEST_EXACT).contains(&(value as i128)) {
+                    let name = state.function_name();
+                    state.raise(&format!("result of '{name}' is beyond 2^53: {value}"))
+                }
+                state.return_number(value as f64)
+            }
+        }
+    )*};
+}
+
+position!(isize usize);
 
 impl<T: Value> Outcome for T {
     type During<'call> = T::During<'call>;
