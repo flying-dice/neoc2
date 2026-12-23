@@ -21,6 +21,8 @@ languages raise errors as exceptions; Go returns them.
 Typed functions become the main way to offer Rust. Arguments are converted before the function runs. An `Err` becomes the script's error after it has
 returned, with a message and a code. The handle stays as the low-level layer.
 
+What it means for a script is in [the feature](../requirements/features/007-offer-ordinary-rust-functions.feature).
+
 ## Consequences
 
 - Bindings and Luau types can be made from the same signature.

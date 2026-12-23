@@ -20,6 +20,8 @@ and [Luau, for C++ exceptions](https://github.com/luau-lang/luau/blob/master/VM/
 In a typed function, a panic becomes an ordinary script error that names the function. `pcall` catches it like any other. In the low-level layer, a panic
 still ends the program.
 
+What it means for a script is in [the feature](../requirements/features/007-offer-ordinary-rust-functions.feature).
+
 ## Consequences
 
 - A bug in one crate no longer takes every script with it.

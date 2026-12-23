@@ -43,3 +43,12 @@ Feature: Use Rust's standard library
     When I run `neoc main.luau`
     Then it exits with status 1
     And stderr contains "transmute is not available: it is unsafe"
+
+  Scenario: A mistake is found before the script runs
+    Given a file `main.luau` containing:
+      """
+      local std = require("@rust/std")
+      std.collections.BTreeMap.new():push("pears", 3)
+      """
+    When I check `main.luau` with Luau's type checker
+    Then it reports line 2, because a `BTreeMap` has no `push`

@@ -16,6 +16,8 @@ Lute uses `require`, with types in separate files that are written by hand. They
 
 Scripts load Rust modules with `require`, as in `require("@rust/std")`. The Luau types are generated from the same Rust signatures as the module.
 
+What it means for a script is in [the feature](../requirements/features/005-use-rusts-standard-library.feature).
+
 ## Consequences
 
 - Editors can check a script against the real functions.
