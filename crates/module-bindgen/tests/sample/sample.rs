@@ -549,8 +549,8 @@ pub mod not_yet {
     }
 }
 
-/// An implementation is counted unless its header, so the trait or what it is for, names something
-/// private.
+/// An implementation is counted unless its trait, with the arguments, or the type it is for names
+/// something private. Bounds, and what is inside, do not matter.
 pub mod implementations {
     use self::private::{Alias, Hidden, HiddenTrait};
 

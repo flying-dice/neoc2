@@ -14,6 +14,7 @@ use rustdoc_types::{
     Attribute, Crate, FORMAT_VERSION, Id, Item, ItemEnum, ItemKind, ItemSummary, StabilityLevel,
     Use,
 };
+use serde::Serialize;
 use serde_json::Value;
 
 /// The crate that defines an item, by its position in [`Crates`], and the item's id there.
@@ -241,6 +242,11 @@ pub fn processor_features(item: &Item) -> Option<Vec<String>> {
         Attribute::TargetFeature { enable } => Some(enable.clone()),
         _ => None,
     })
+}
+
+/// A part of a description as JSON again, to search it at any depth.
+pub fn json(part: &impl Serialize) -> Value {
+    serde_json::to_value(part).expect("it was JSON before")
 }
 
 fn read(file: &Path) -> Result<Crate, Box<dyn Error>> {

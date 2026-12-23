@@ -10,7 +10,8 @@ pub struct Plan {
     pub crate_name: String,
     /// Sorted by path.
     pub items: Vec<Item>,
-    /// Implementations of traits that the crate writes. They have no name, so no answer.
+    /// Implementations of traits that the crate writes, without negative ones and those whose trait or
+    /// type names something private. They have no name, so no answer.
     pub implementations: usize,
 }
 
