@@ -13,6 +13,9 @@ the body, and Rust crates fail with `Result`.
 
 All six consultants advised typed functions. PyO3, napi-rs and Deno's `op2` make the glue from the Rust signature.
 
+The old neoc chose otherwise for errors: only wrong usage raised one, and what can fail in normal use returned `nil, err`. Most of the consultants'
+languages raise errors as exceptions; Go returns them.
+
 ## Decision
 
 Typed functions become the main way to offer Rust. Arguments are converted before the function runs. An `Err` becomes the script's error after it has
