@@ -29,17 +29,6 @@ fn an_error_runs_the_destructors_of_the_rust_function() {
 }
 
 #[test]
-fn an_error_leaves_the_vm_usable() {
-    let mut vm = Vm::new().unwrap();
-    let error = vm.run(c"=test", b"error('no')").unwrap_err();
-    assert_eq!(error, "test:1: no");
-
-    vm.register(c"one", |state| state.return_number(1.0))
-        .unwrap();
-    vm.run(c"=test", b"assert(one() == 1)").unwrap();
-}
-
-#[test]
 fn an_error_that_cannot_be_shown_is_still_an_error() {
     let mut vm = Vm::new().unwrap();
     let source = b"error(setmetatable({}, { __tostring = function() error({}) end }))";
@@ -84,15 +73,18 @@ fn text_is_any_bytes() {
 }
 
 #[test]
-fn a_script_changes_nothing_for_the_next() {
-    let mut vm = Vm::new().unwrap();
-    vm.register(c"one", |state| state.return_number(1.0))
-        .unwrap();
-    vm.run(c"=test", b"own = 1; assert(own == 1)").unwrap();
-    vm.run(c"=test", b"assert(own == nil)").unwrap();
-    vm.run(c"=test", b"math.abs = 1").unwrap_err();
-    vm.run(c"=test", b"getmetatable(getfenv()).__index.own = 1")
-        .unwrap_err();
+fn a_function_registered_after_a_hostile_script_works() {
+    let hostile: [&[u8]; 2] = [
+        b"setfenv(0, {})",
+        b"error(setmetatable({}, { __tostring = function() setfenv(0, {}) return 'x' end }))",
+    ];
+    for source in hostile {
+        let mut vm = Vm::new().unwrap();
+        let _ = vm.run(c"=test", source);
+        vm.register(c"one", |state| state.return_number(1.0))
+            .unwrap();
+        vm.run(c"=test", b"assert(pcall(one))").unwrap();
+    }
 }
 
 #[test]

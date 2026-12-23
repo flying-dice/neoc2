@@ -33,7 +33,6 @@ CHECK(lua_settop, void (*)(lua_State*, int));
 CHECK(lua_tolstring, const char* (*)(lua_State*, int, size_t*));
 CHECK(lua_touserdata, void* (*)(lua_State*, int));
 CHECK(lua_type, int (*)(lua_State*, int));
-CHECK(lua_xmove, void (*)(lua_State*, lua_State*, int));
 
 CHECK(luaL_checklstring, const char* (*)(lua_State*, int, size_t*));
 CHECK(luaL_checknumber, double (*)(lua_State*, int));

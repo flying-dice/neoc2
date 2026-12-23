@@ -24,6 +24,15 @@ Feature: Run a script
     Then it exits with status 1
     And stderr contains "main.luau:2: no data"
 
+  Scenario: An error can be an object with its own text
+    Given a file `main.luau` containing:
+      """
+      error(setmetatable({ code = 7 }, { __tostring = function() return "out of stock" end }))
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stderr contains "out of stock"
+
   Scenario: A script that is not valid Luau does not run
     Given a file `main.luau` containing:
       """

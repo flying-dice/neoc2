@@ -1,9 +1,6 @@
 use std::{
-    ffi::c_int,
-    marker::PhantomData,
-    mem, process,
-    ptr::{self, NonNull},
-    slice, thread,
+    ffi::c_int, marker::PhantomData, mem, process, ptr::NonNull, slice, sync::mpsc, thread,
+    time::Duration,
 };
 
 use luau_sys::*;
@@ -88,9 +85,7 @@ pub(crate) fn abort_on_panic<R>(rust: impl FnOnce() -> R) -> R {
     impl Drop for Guard {
         fn drop(&mut self) {
             if thread::panicking() {
-                // SAFETY: null means every stream. C holds what scripts have printed.
-                unsafe { fflush(ptr::null_mut()) };
-                process::abort();
+                flush_and_abort();
             }
         }
     }
@@ -99,4 +94,19 @@ pub(crate) fn abort_on_panic<R>(rust: impl FnOnce() -> R) -> R {
     let result = rust();
     mem::forget(guard);
     result
+}
+
+/// Ends the process, and gives what scripts have printed 5 seconds to get out.
+#[cold]
+fn flush_and_abort() -> ! {
+    let (sender, flushed) = mpsc::channel();
+    // On its own thread, because this never ends while another thread is stuck in `stdout`, or
+    // nobody reads what is written to it.
+    let _ = thread::Builder::new().spawn(move || {
+        // SAFETY: needs nothing.
+        unsafe { flush_stdout() };
+        sender.send(())
+    });
+    let _ = flushed.recv_timeout(Duration::from_secs(5));
+    process::abort()
 }

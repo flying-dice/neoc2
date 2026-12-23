@@ -35,6 +35,8 @@ fn main() {
         }
     }
 
-    println!("cargo::rerun-if-changed=src/check.cpp");
-    build.file("src/check.cpp").compile("luau");
+    println!("cargo::rerun-if-changed=src");
+    build
+        .files(["src/check.cpp", "src/stdout.cpp"])
+        .compile("luau");
 }

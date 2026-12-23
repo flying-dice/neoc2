@@ -17,6 +17,7 @@ Feature: Call Rust from a script
       | script               | result |
       | print(add(2, 3))     | 5      |
       | print(size("héllo")) | 6      |
+      | print(size("a\\0b")) | 3      |
 
   Scenario Outline: A script can catch the error of a Rust function
     When a script runs `<script>`

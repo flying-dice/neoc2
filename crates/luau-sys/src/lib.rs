@@ -41,7 +41,6 @@ unsafe extern "C-unwind" {
     pub fn lua_tolstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;
     pub fn lua_touserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
     pub fn lua_type(l: *mut lua_State, index: c_int) -> c_int;
-    pub fn lua_xmove(from: *mut lua_State, to: *mut lua_State, n: c_int);
 
     pub fn luaL_checklstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;
     pub fn luaL_checknumber(l: *mut lua_State, index: c_int) -> f64;
@@ -68,8 +67,8 @@ unsafe extern "C-unwind" {
 }
 
 unsafe extern "C" {
-    /// From C, for what Luau prints. The stream is a `FILE`.
-    pub fn fflush(stream: *mut c_void) -> c_int;
+    /// From `stdout.cpp`: writes out what C still holds of what Luau printed.
+    pub fn flush_stdout();
     /// From C, for what `luau_compile` returns.
     pub fn free(memory: *mut c_void);
 }

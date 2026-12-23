@@ -1,0 +1,27 @@
+Feature: Keep scripts apart
+  As a Rust developer
+  I want to run one script after another in the same VM
+  So that each finds everything as it should be, whatever the last one did
+
+  Background:
+    Given a Rust function `add` that adds two numbers
+
+  Scenario Outline: What a script did is gone for the next
+    Given a script that ran `<script>`
+    When the same VM runs `assert(own == nil) print(add(2, 3))`
+    Then it prints "5"
+
+    Examples:
+      | script                                                                              |
+      | own = 1                                                                             |
+      | setfenv(0, {})                                                                      |
+      | error(setmetatable({}, { __tostring = function() setfenv(0, {}) return "no" end })) |
+
+  Scenario Outline: A script cannot change what all scripts share
+    When a script runs `<script>`
+    Then it fails with "readonly"
+
+    Examples:
+      | script                                      |
+      | math.abs = nil                              |
+      | getmetatable(getfenv()).__index.print = nil |

@@ -83,9 +83,15 @@ fn a_nested_file(world: &mut World, file: String, depth: usize) {
 #[given("a Rust function `broken` that panics with \"a bug\"")]
 fn a_rust_function(_: &mut World) {}
 
+/// It runs when the same VM runs the next one.
+#[given(regex = "^a script that ran `(.+)`$")]
+fn a_script_that_ran(world: &mut World, script: String) {
+    world.write("first.luau", &script);
+}
+
 #[given(regex = "^a script that ran `(.+)` and ended with \"(.+)\"$")]
 fn a_script_that_ended(world: &mut World, script: String, error: String) {
-    world.write("first.luau", &script);
+    a_script_that_ran(world, script);
     world.run("examples/program", &["first.luau"]);
     stderr_contains(world, error);
 }
@@ -115,6 +121,12 @@ fn the_same_vm_runs(world: &mut World, script: String) {
 #[then(regex = "^it exits with status ([0-9]+)$")]
 fn exits_with(world: &mut World, status: i32) {
     assert_eq!(world.output().status.code(), Some(status), "{world:?}");
+}
+
+#[then(regex = "^it fails with \"(.+)\"$")]
+fn fails_with(world: &mut World, error: String) {
+    exits_with(world, 1);
+    stderr_contains(world, error);
 }
 
 #[then("the program aborts")]
