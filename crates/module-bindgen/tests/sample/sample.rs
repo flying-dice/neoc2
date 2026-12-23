@@ -134,6 +134,21 @@ pub mod offered {
 
     pub fn ties_one_type_to_another<I: Iterator<Item = T>, T>(_: I) {}
 
+    pub fn ties_through_an_item<I, T>(_: I)
+    where
+        I: IntoIterator,
+        I::Item: IntoIterator<Item = T>,
+    {
+    }
+
+    pub fn ties_through_a_nested_item<I: IntoIterator<Item: IntoIterator<Item = T>>, T>(_: I) {}
+
+    pub fn ties_through_a_reference<L, T: 'static>(_: L)
+    where
+        for<'a> &'a L: IntoIterator<Item = &'a T>,
+    {
+    }
+
     pub fn open<P: AsRef<str>, Q>(_: P, _: P, _: Q, _: impl Copy) {}
 
     #[doc(cfg(windows))]
@@ -288,6 +303,12 @@ pub mod not_yet {
     pub fn any_type_that_fits<T: Into<U>, U>(_: T) {}
 
     pub fn any_type_that_an_item_becomes<I: Iterator<Item: Into<T>>, T>(_: I) {}
+
+    pub fn any_type_that_an_item_becomes_after_where<I: Iterator, T>(_: I)
+    where
+        I::Item: Into<T>,
+    {
+    }
 
     pub fn fixed_generic(_: Vec<u8>) {}
 

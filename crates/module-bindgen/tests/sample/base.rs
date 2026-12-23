@@ -10,6 +10,11 @@ extern crate lower;
 /// The primitive type.
 const _: () = ();
 
+#[rustc_doc_primitive = "never"]
+/// A primitive type that is not in stable Rust.
+#[unstable(feature = "never", issue = "none")]
+const _: () = ();
+
 impl bool {
     #[rustc_allow_incoherent_impl]
     #[stable(feature = "base", since = "1.0.0")]

@@ -2,17 +2,17 @@
 
 | public items | offered | not yet | never |
 |---|---|---|---|
-| all | 144 | 141 | 14 |
+| all | 147 | 142 | 15 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 0 | 6 | 0 |
 | field | 0 | 7 | 0 |
-| function | 82 | 69 | 11 |
+| function | 85 | 70 | 11 |
 | macro | 0 | 0 | 1 |
 | module | 56 | 0 | 1 |
-| primitive type | 1 | 0 | 0 |
+| primitive type | 1 | 0 | 1 |
 | re-export | 0 | 6 | 0 |
 | static | 0 | 1 | 1 |
 | struct | 5 | 27 | 0 |
@@ -21,13 +21,13 @@
 | union | 0 | 1 | 0 |
 | variant | 0 | 10 | 0 |
 
-For 2 of the offered functions, rustc still has to say which types fit.
+For 5 of the offered functions, rustc still has to say which types fit.
 46 implementations of traits are not listed. What they give to a type is not available yet.
 Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, methods in `impl dyn Trait`, and what a crate adds to slices, arrays, references and raw pointers of another one.
 
 | never, because | items |
 |---|---|
-| it is not in stable Rust | 3 |
+| it is not in stable Rust | 4 |
 | its caller must name a Rust type | 3 |
 | it is unsafe | 2 |
 | it needs a processor with special features | 2 |
@@ -39,8 +39,8 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 |---|---|---|
 | it is or uses a Rust object | 61 | 59 |
 | it fails with a type that does not always implement `Error` | 11 | 9 |
+| it holds or returns a value of any type | 10 | 5 |
 | rustdoc's JSON, as it was given, says too little about it | 10 | 10 |
-| it holds or returns a value of any type | 9 | 4 |
 | another item has the same path | 8 | 7 |
 | it takes or returns a function | 7 | 4 |
 | it uses a `bool` | 7 | 2 |
@@ -65,6 +65,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 ## Every public item
 
+- primitive type `never`: not available: it is not in stable Rust (`never`)
 - module `sample`: offered; also `sample::itself`
 - enum `sample::Direction`: not available yet: it is or uses a Rust object
 - variant `sample::Direction::Up`: not available yet: it is or uses a Rust object; also `sample::directions::Up`
@@ -189,6 +190,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::Trait::method`: not available yet: it is or uses a trait
 - function `sample::not_yet::any_number_of_arguments`: not available yet: it can take more than 8 arguments
 - function `sample::not_yet::any_type_that_an_item_becomes`: not available yet: it holds or returns a value of any type
+- function `sample::not_yet::any_type_that_an_item_becomes_after_where`: not available yet: it holds or returns a value of any type
 - function `sample::not_yet::any_type_that_fits`: not available yet: it holds or returns a value of any type
 - function `sample::not_yet::any_value`: not available yet: it holds or returns a value of any type
 - function `sample::not_yet::associated`: not available yet: it holds or returns a value of any type, and it uses a type that depends on another one, as in `I::Item`, and it uses an `Option`
@@ -276,6 +278,9 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::offered::open`: offered as `(P, P, Q, impl) -> ()`; also `sample::looks_back::offered::open`; also `sample::private_loop::looks_back::offered::open`
 - function `sample::offered::text_for_ever`: offered as `(&str) -> &'static str`; also `sample::looks_back::offered::text_for_ever`; also `sample::private_loop::looks_back::offered::text_for_ever`
 - function `sample::offered::ties_one_type_to_another`: offered as `(I) -> ()`; also `sample::looks_back::offered::ties_one_type_to_another`; also `sample::private_loop::looks_back::offered::ties_one_type_to_another`
+- function `sample::offered::ties_through_a_nested_item`: offered as `(I) -> ()`; also `sample::looks_back::offered::ties_through_a_nested_item`; also `sample::private_loop::looks_back::offered::ties_through_a_nested_item`
+- function `sample::offered::ties_through_a_reference`: offered as `(L) -> ()`; also `sample::looks_back::offered::ties_through_a_reference`; also `sample::private_loop::looks_back::offered::ties_through_a_reference`
+- function `sample::offered::ties_through_an_item`: offered as `(I) -> ()`; also `sample::looks_back::offered::ties_through_an_item`; also `sample::private_loop::looks_back::offered::ties_through_an_item`
 - function `sample::offered::with_a_condition_that_always_holds`: offered as `(&str) -> ()`; also `sample::looks_back::offered::with_a_condition_that_always_holds`; also `sample::private_loop::looks_back::offered::with_a_condition_that_always_holds`
 - function `sample::offered::with_a_fixed_code`: offered as `(&str) -> u32, or the error 'http_parse_error'`; also `sample::looks_back::offered::with_a_fixed_code`; also `sample::private_loop::looks_back::offered::with_a_fixed_code`
 - function `sample::offered::with_a_kind_as_text`: offered as `() -> (), or an error by its kind`; also `sample::looks_back::offered::with_a_kind_as_text`; also `sample::private_loop::looks_back::offered::with_a_kind_as_text`
