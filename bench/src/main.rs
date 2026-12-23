@@ -1,0 +1,57 @@
+//! `bench SIDE CASE N` prints the nanoseconds per operation of neoc (`rust`) or its twin (`cpp`).
+
+use neoc::Vm;
+use std::{env, time::Instant};
+
+// `twin.cpp`. Its errors end the process there, so nothing unwinds out of it.
+unsafe extern "C" {
+    fn twin_script(source: *const u8, size: usize);
+    fn twin_start(times: u64);
+}
+
+fn script(source: &str) -> Result<(), neoc::Error> {
+    let mut vm = Vm::new()?;
+    vm.register(c"one", |state| state.return_number(1.0))?;
+    vm.register(c"add", |state| {
+        let sum = state.number(1) + state.number(2);
+        state.return_number(sum)
+    })?;
+    vm.register(c"size", |state| {
+        let size = state.text(1).len();
+        state.return_number(size as f64)
+    })?;
+    vm.run(c"=bench", source.as_bytes())
+}
+
+fn main() -> Result<(), neoc::Error> {
+    let args: Vec<String> = env::args().collect();
+    let [_, side, case, n] = &args[..] else {
+        panic!("usage: bench rust|cpp one|add|size|loop|start N");
+    };
+    let n: u64 = n.parse().expect("N is a number");
+    assert!(side == "rust" || side == "cpp", "no side {side}");
+    let (step, sum) = match case.as_str() {
+        "one" => ("one()", n),
+        "add" => ("add(i, 1)", n * (n + 1) / 2 + n),
+        "size" => ("size(\"hello world\")", 11 * n),
+        "loop" => ("1", n),
+        "start" => ("", 0),
+        _ => panic!("no case {case}"),
+    };
+    // One text for both sides. It checks its own result.
+    let source =
+        format!("local sum = 0\nfor i = 1, {n} do sum += {step} end\nassert(sum == {sum})");
+
+    let start = Instant::now();
+    match (side.as_str(), case.as_str()) {
+        ("rust", "start") => (0..n).try_for_each(|_| Vm::new().map(drop))?,
+        ("rust", _) => script(&source)?,
+        // SAFETY: needs nothing.
+        (_, "start") => unsafe { twin_start(n) },
+        // SAFETY: the pointer and size are of one text, which outlives the call.
+        _ => unsafe { twin_script(source.as_ptr(), source.len()) },
+    }
+    let ns = start.elapsed().as_nanos() as f64 / n as f64;
+    println!("{side} {case} ns/op {ns:.4}");
+    Ok(())
+}
