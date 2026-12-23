@@ -285,13 +285,14 @@ impl Search<'_> {
         // Only a primitive type gets anything from other crates.
         let primitive = self.crates.item(container).name.as_deref();
         let primitive = primitive.unwrap_or_default();
-        for Place { krate, id } in self.crates.every_place(container) {
-            let (members, implementations) = members(&self.crates.item(Place { krate, id }).inner);
-            for id in members {
-                self.add_member(Place { krate, id }, route, &[], owner);
+        for described in self.crates.every_place(container) {
+            let krate = described.krate;
+            let (members, implementations) = members(&self.crates.item(described).inner);
+            for member in members {
+                self.add_member(Place { krate, id: member }, route, &[], owner);
             }
-            for &id in implementations {
-                let block = Place { krate, id };
+            for &block in implementations {
+                let block = Place { krate, id: block };
                 let item = self.crates.item(block);
                 if let ItemEnum::Impl(implementation) = &item.inner
                     && implementation.trait_.is_none()
