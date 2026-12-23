@@ -1,7 +1,9 @@
 use std::{fs, path::Path};
 
-/// The parts of Luau that run scripts: the VM, the compiler, and what the compiler needs.
-const PARTS: [&str; 5] = ["Common", "Ast", "Bytecode", "Compiler", "VM"];
+/// The parts of Luau that run scripts: the VM, the compiler, `require`, and what these need.
+const PARTS: [&str; 7] = [
+    "Common", "Ast", "Bytecode", "Compiler", "VM", "Config", "Require",
+];
 
 fn main() {
     let luau = Path::new("../../vendor/luau");

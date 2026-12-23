@@ -10,6 +10,8 @@ Every addition is small, tested, and shows what it costs. The spec is in [featur
 One Luau VM on one thread, without mlua. Scripts start at once, and can call Rust in a loop without slowing down.
 They call [ordinary Rust functions](features/007-offer-ordinary-rust-functions.feature) at no extra cost.
 
+Scripts can be [split into files](features/011-split-a-script-into-files.feature). The first parts of [Lute's library](features/012-run-my-lute-project.feature) work, measured by Lute's own tests.
+
 ## Next
 
 - Whole numbers of 64 bits that keep every digit, the open scenarios of [ordinary Rust functions](features/007-offer-ordinary-rust-functions.feature)
@@ -17,6 +19,7 @@ They call [ordinary Rust functions](features/007-offer-ordinary-rust-functions.f
 - [Stop in time](features/008-stop-in-time.feature), when nobody reads the output or memory runs out
 - What a script leaves for its end, the last scenario of [Run a script](features/001-run-a-script.feature)
 - Native code for busy scripts
+- The rest of [Lute's library](features/012-run-my-lute-project.feature), in the order of its `@next` examples
 
 ## Later
 

@@ -1,0 +1,36 @@
+use std::{env, thread};
+
+/// The system's name for itself, as `uname` gives it.
+pub fn operating_system() -> String {
+    let name = match env::consts::OS {
+        "linux" => "Linux",
+        "macos" => "Darwin",
+        "windows" => "Windows_NT",
+        other => other,
+    };
+    name.to_owned()
+}
+
+/// The system's name for its processors, as `uname` gives it on Linux and macOS.
+pub fn architecture() -> String {
+    let name = match (env::consts::OS, env::consts::ARCH) {
+        ("macos", "aarch64") => "arm64",
+        (_, other) => other,
+    };
+    name.to_owned()
+}
+
+/// How many threads can run at once, or 1 if the system does not say.
+pub fn thread_count() -> u32 {
+    let count = thread::available_parallelism().map_or(1, usize::from);
+    count.try_into().unwrap_or(u32::MAX)
+}
+
+/// Without a `/` at its end.
+pub fn temporary_directory() -> String {
+    let path = env::temp_dir().to_string_lossy().into_owned();
+    match path.strip_suffix(['/', '\\']) {
+        Some(shorter) if !shorter.is_empty() => shorter.to_owned(),
+        _ => path,
+    }
+}

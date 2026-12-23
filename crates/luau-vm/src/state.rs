@@ -80,10 +80,7 @@ impl<'call> State<'call> {
     /// Raises an error in the script, at the line of the call.
     pub fn raise(&self, message: &str) -> ! {
         // SAFETY: the call is running, and has room for these two values.
-        unsafe {
-            push_with_place(self.0, message);
-            lua_error(self.0)
-        }
+        unsafe { raise(self.0, message) }
     }
 
     /// Raises an error that says which argument is wrong, in the words of Luau's own.
@@ -128,6 +125,18 @@ impl<'call> State<'call> {
     pub(crate) fn function_name(&self) -> String {
         // SAFETY: the call is running, and `Vm::register` gave its function this upvalue, a text.
         unsafe { text_at(self.0, FIRST_UPVALUE) }
+    }
+}
+
+/// Raises an error at the line of the script that made the running call.
+///
+/// # Safety
+/// `l` must be running a call, with room for two values.
+pub(crate) unsafe fn raise(l: *mut lua_State, message: &str) -> ! {
+    // SAFETY: as above.
+    unsafe {
+        push_with_place(l, message);
+        lua_error(l)
     }
 }
 
@@ -193,6 +202,14 @@ pub(crate) fn abort_on_panic<R>(rust: impl FnOnce() -> R) -> R {
     result
 }
 
+/// Writes out what C still holds of what scripts have printed.
+///
+/// Needed before `std::process::exit`, which on Windows ends the process without that.
+pub fn flush_output() {
+    // SAFETY: needs nothing.
+    unsafe { flush_stdout() };
+}
+
 /// Ends the process, and gives what scripts have printed 5 seconds to get out.
 #[cold]
 fn flush_and_abort() -> ! {
@@ -200,8 +217,7 @@ fn flush_and_abort() -> ! {
     // On its own thread, because this never ends while another thread is stuck in `stdout`, or
     // nobody reads what is written to it.
     let _ = thread::Builder::new().spawn(move || {
-        // SAFETY: needs nothing.
-        unsafe { flush_stdout() };
+        flush_output();
         sender.send(())
     });
     let _ = flushed.recv_timeout(Duration::from_secs(5));

@@ -5,7 +5,7 @@ Runs Luau scripts that call Rust functions, with Luau built in and as little as 
 - [What it does now, next and later](requirements/NEOC-CLI.md), and the [spec](requirements/features/) that its tests run
 - [What we decided, and why](decisions/), and [what we learned](.journal/)
 
-Needs [rustup](https://rustup.rs) and a C++17 compiler. Luau is a submodule:
+Needs [rustup](https://rustup.rs) and a C++17 compiler. Luau and Lute are submodules:
 
 ```sh
 git clone --recurse-submodules https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2.git
@@ -18,3 +18,4 @@ target/release/neoc main.luau
 To give scripts functions of your own, use the `luau-vm` library as in [this example](crates/luau-vm/examples/program.rs).
 
 `crates/luau-vm` runs scripts, `crates/neoc-cli` is the `neoc` program on it, and `crates/luau-sys` builds and binds Luau.
+`crates/lute` has what the library of [Lute](https://github.com/luau-lang/lute) needs from the system.

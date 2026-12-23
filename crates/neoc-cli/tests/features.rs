@@ -39,13 +39,20 @@ impl World {
     }
 
     fn write(&self, file: &str, text: &str) {
-        fs::write(self.dir.path().join(file), text).unwrap();
+        let path = self.dir.path().join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
     }
 
     fn run(&mut self, program: &str, arguments: &[&str]) {
+        let folder = self.dir.path().to_path_buf();
+        self.run_in(&folder, program, arguments);
+    }
+
+    fn run_in(&mut self, folder: &Path, program: &str, arguments: &[&str]) {
         let program = Path::new(TARGET).join("release").join(program);
         self.command = Command::new(program.with_extension(env::consts::EXE_EXTENSION));
-        self.command.args(arguments).current_dir(self.dir.path());
+        self.command.args(arguments).current_dir(folder);
         self.output = Some(self.command.output().unwrap());
     }
 
@@ -71,10 +78,14 @@ impl World {
 
 #[given(regex = "^a file `(.+)` containing:$")]
 fn a_file(world: &mut World, file: String, step: &Step) {
+    world.write(&file, text_of(step));
+}
+
+fn text_of(step: &Step) -> &str {
     let text = step.docstring().expect("the step has no text");
     // The parser keeps the line ending after the opening quotes.
     let text = text.strip_prefix("\r\n").or(text.strip_prefix('\n'));
-    world.write(&file, text.unwrap());
+    text.unwrap()
 }
 
 #[given(regex = "^a file `(.+)` with ([0-9]+) functions inside each other$")]
@@ -118,9 +129,34 @@ fn a_script_that_ended(world: &mut World, script: String, error: String) {
     stderr_contains(world, error);
 }
 
-#[when(regex = "^I run `neoc (.+)`$")]
+#[when(regex = "^I run `neoc ([^`]+)`$")]
 fn run_neoc(world: &mut World, file: String) {
     world.run("neoc", &[&file]);
+}
+
+#[when(regex = "^I run `neoc ([^`]+)` in the folder `([^`]+)`$")]
+fn run_neoc_in(world: &mut World, arguments: String, folder: String) {
+    let folder = world.dir.path().join(folder);
+    let arguments: Vec<&str> = arguments.split(' ').collect();
+    world.run_in(&folder, "neoc", &arguments);
+}
+
+/// The file registers its tests with `@std/test`, and `lute-test.luau` runs them.
+#[when(regex = "^I run Lute's test file `(.+)`$")]
+fn run_lutes_tests(world: &mut World, file: String) {
+    let lute = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/lute");
+    let lute = lute.canonicalize().unwrap();
+    let tests = lute.join("tests").display().to_string();
+    let tests = tests.trim_start_matches(r"\\?\").replace('\\', "/");
+    world.write(
+        ".luaurc",
+        &format!(r#"{{ "aliases": {{ "tests": "{tests}" }} }}"#),
+    );
+    let module = file.strip_suffix(".luau").unwrap();
+    let runner = include_str!("lute-test.luau").replace("FILE", module);
+    world.write("lute-test.luau", &runner);
+    let runner = world.dir.path().join("lute-test.luau");
+    world.run_in(&lute, "neoc", &[runner.to_str().unwrap()]);
 }
 
 #[when("I run the script")]
@@ -164,6 +200,12 @@ fn the_program_aborts(world: &mut World) {
 #[then(regex = "^(?:stdout is|it prints) \"(.*)\"$")]
 fn stdout_is(world: &mut World, text: String) {
     assert_eq!(world.stdout(), text, "{world:?}");
+}
+
+#[then("stdout is:")]
+fn stdout_is_text(world: &mut World, step: &Step) {
+    let text = text_of(step).replace("\r\n", "\n");
+    stdout_is(world, text.trim_end_matches('\n').to_owned());
 }
 
 #[then("stdout is empty")]

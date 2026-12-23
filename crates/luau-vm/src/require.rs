@@ -1,0 +1,539 @@
+//! `require`, on Luau's own library for it. That one knows the rules for paths and aliases. This
+//! says which file belongs to which module, and runs it.
+
+use std::{
+    ffi::{CStr, c_char, c_int, c_void},
+    io, ptr,
+};
+
+use luau_sys::*;
+
+use crate::{
+    state::{abort_on_panic, raise},
+    vm::{Offer, load_source, push_function},
+};
+
+const SUFFIXES: [&str; 2] = [".luau", ".lua"];
+/// For the file that a folder has for itself.
+const FOLDER_SUFFIXES: [&str; 2] = ["/init.luau", "/init.lua"];
+
+/// Where [`Vm::add_require`](crate::Vm::add_require) finds the files that scripts `require`.
+///
+/// Every path is absolute, with `/` between its parts. It starts with `/`, with a drive such as
+/// `C:`, or with `@` for what is not on a disk.
+pub trait Files {
+    /// Where paths start that are not absolute, such as the name of a script. Never changes, and
+    /// does not end with a `/`.
+    fn current_directory(&self) -> &str;
+
+    fn is_file(&self, path: &str) -> bool;
+
+    fn is_directory(&self, path: &str) -> bool;
+
+    fn read(&self, path: &str) -> io::Result<Vec<u8>>;
+
+    /// The path behind an alias, which is in lower case and without its `@`, for a file or folder
+    /// that is at `from`. It comes before what a `.luaurc` says.
+    fn alias(&self, name: &str, from: &str) -> Option<String>;
+}
+
+/// Rust functions that scripts load together, as in `require("@rust/std")`.
+///
+/// ```
+/// # struct NoFiles;
+/// # impl luau_vm::Files for NoFiles {
+/// #     fn current_directory(&self) -> &str { "" }
+/// #     fn is_file(&self, _: &str) -> bool { false }
+/// #     fn is_directory(&self, _: &str) -> bool { false }
+/// #     fn read(&self, _: &str) -> std::io::Result<Vec<u8>> { unreachable!() }
+/// #     fn alias(&self, _: &str, _: &str) -> Option<String> { None }
+/// # }
+/// use luau_vm::{Module, Offer};
+///
+/// const NUMBERS: Module = Module {
+///     name: "@rust/numbers",
+///     functions: || vec![Offer::new(c"double", |number: f64| number * 2.0)],
+/// };
+///
+/// let mut vm = luau_vm::Vm::new()?;
+/// # let files = NoFiles;
+/// vm.add_require(files, &[NUMBERS])?;
+/// vm.run(c"@example", br#"assert(require("@rust/numbers").double(4) == 8)"#)?;
+/// # Ok::<(), luau_vm::Error>(())
+/// ```
+pub struct Module {
+    /// Starts with an `@`. Its first part is in lower case.
+    pub name: &'static str,
+    /// Only called once a script asks for the module, so that others do not pay for it.
+    pub functions: fn() -> Vec<Offer>,
+}
+
+/// The module that Luau's library is looking at on its way through the files.
+pub(crate) struct Navigator {
+    files: Box<dyn Files>,
+    modules: &'static [Module],
+    /// Its path, without the suffix of its file.
+    module: String,
+    found: Found,
+}
+
+/// What there is at the path of a module.
+enum Found {
+    Nothing,
+    Folder,
+    File(String),
+    Several,
+}
+
+impl Navigator {
+    pub(crate) fn new(files: Box<dyn Files>, modules: &'static [Module]) -> Self {
+        Self {
+            files,
+            modules,
+            module: String::new(),
+            found: Found::Nothing,
+        }
+    }
+
+    fn start_at_script(&mut self, script: &str) {
+        let path = absolute(self.files.current_directory(), script);
+        let without_suffix = FOLDER_SUFFIXES
+            .iter()
+            .chain(&SUFFIXES)
+            .find_map(|suffix| path.strip_suffix(suffix));
+        self.module = without_suffix.unwrap_or(&path).to_owned();
+        // The script is running, so its file need not be looked for.
+        self.found = Found::Nothing;
+    }
+
+    fn go_to(&mut self, module: String) -> NavigateResult {
+        self.found = self.find(&module);
+        self.module = module;
+        match self.found {
+            Found::Nothing => NAVIGATE_NOT_FOUND,
+            Found::Several => NAVIGATE_AMBIGUOUS,
+            Found::Folder | Found::File(_) => NAVIGATE_SUCCESS,
+        }
+    }
+
+    fn go_to_alias(&mut self, name: &str) -> NavigateResult {
+        let rust_path = format!("@{name}");
+        let path = if self.is_rust_folder(&rust_path) {
+            Some(rust_path)
+        } else {
+            self.files.alias(name, &self.module)
+        };
+        path.map_or(NAVIGATE_NOT_FOUND, |path| self.go_to(path))
+    }
+
+    fn is_rust_folder(&self, path: &str) -> bool {
+        let is_inside = |module: &Module| {
+            let rest = module.name.strip_prefix(path);
+            rest.is_some_and(|rest| rest.starts_with('/'))
+        };
+        self.modules.iter().any(is_inside)
+    }
+
+    fn rust_module(&self, path: &str) -> Option<&'static Module> {
+        self.modules.iter().find(|module| module.name == path)
+    }
+
+    fn go_to_parent(&mut self) -> NavigateResult {
+        match self.module.rsplit_once('/') {
+            // The root of a disk is not a module, as in Luau's own programs.
+            None | Some(("", _)) => NAVIGATE_NOT_FOUND,
+            Some((drive, _)) if drive.ends_with(':') => NAVIGATE_NOT_FOUND,
+            // On the way up it does not matter which file a folder has for itself.
+            Some((parent, _)) => match self.go_to(parent.to_owned()) {
+                NAVIGATE_AMBIGUOUS => NAVIGATE_SUCCESS,
+                result => result,
+            },
+        }
+    }
+
+    fn go_to_child(&mut self, name: &str) -> NavigateResult {
+        // The configuration in `.config.luau` is not a module.
+        if name == ".config" {
+            return NAVIGATE_NOT_FOUND;
+        }
+        self.go_to(format!("{}/{name}", self.module))
+    }
+
+    fn find(&self, module: &str) -> Found {
+        if self.rust_module(module).is_some() {
+            return Found::File(module.to_owned());
+        }
+        if self.is_rust_folder(module) {
+            return Found::Folder;
+        }
+
+        let existing = |suffixes: [&str; 2]| {
+            let paths = suffixes.map(|suffix| format!("{module}{suffix}"));
+            paths.into_iter().filter(|path| self.files.is_file(path))
+        };
+
+        let is_folder = self.files.is_directory(module);
+        let mut files: Vec<String> = Vec::new();
+        // `init` is the file of its folder, and no module of its own.
+        if !module.ends_with("/init") {
+            files.extend(existing(SUFFIXES));
+        }
+        if is_folder {
+            if !files.is_empty() {
+                return Found::Several;
+            }
+            files.extend(existing(FOLDER_SUFFIXES));
+        }
+        match (files.pop(), files.is_empty()) {
+            (Some(file), true) => Found::File(file),
+            (Some(_), false) => Found::Several,
+            (None, _) if is_folder => Found::Folder,
+            (None, _) => Found::Nothing,
+        }
+    }
+
+    fn file(&self) -> Option<&str> {
+        match &self.found {
+            Found::File(path) => Some(path),
+            _ => None,
+        }
+    }
+
+    /// How errors show the file, which is also how `start_at_script` gets it back.
+    fn chunk_name(&self) -> Option<String> {
+        let path = self.file()?;
+        let in_current_directory = path
+            .strip_prefix(self.files.current_directory())
+            .and_then(|path| path.strip_prefix('/'))
+            // A folder here can have a name that looks like the start of another path.
+            .filter(|path| !is_absolute(path));
+        Some(format!("@{}", in_current_directory.unwrap_or(path)))
+    }
+
+    fn configuration(&self) -> (ConfigStatus, String) {
+        let json = format!("{}/.luaurc", self.module);
+        let luau = format!("{}/.config.luau", self.module);
+        match (self.files.is_file(&json), self.files.is_file(&luau)) {
+            (true, true) => (CONFIG_AMBIGUOUS, json),
+            (true, false) => (CONFIG_PRESENT_JSON, json),
+            (false, true) => (CONFIG_PRESENT_LUAU, luau),
+            (false, false) => (CONFIG_ABSENT, json),
+        }
+    }
+}
+
+/// Resolves `.` and `..`, which never lead above the root.
+fn absolute(current_directory: &str, path: &str) -> String {
+    let path = path.replace('\\', "/");
+    let path = if is_absolute(&path) {
+        path
+    } else {
+        format!("{current_directory}/{path}")
+    };
+
+    let mut parts = path.split('/');
+    let mut absolute: Vec<&str> = parts.next().into_iter().collect();
+    for part in parts {
+        match part {
+            "" | "." => {}
+            ".." => absolute.truncate(absolute.len().saturating_sub(1).max(1)),
+            _ => absolute.push(part),
+        }
+    }
+    absolute.join("/")
+}
+
+fn is_absolute(path: &str) -> bool {
+    path.starts_with(['/', '@']) || path.as_bytes().get(1) == Some(&b':')
+}
+
+/// Pushes a `require` that looks for files with the navigator.
+///
+/// # Safety
+/// `l` must be running a protected call, and the navigator must live as long as the VM.
+pub(crate) unsafe fn push_require(l: *mut lua_State, navigator: *mut Navigator) {
+    // SAFETY: as above. `configure` fills in what the functions below need.
+    unsafe { luarequire_pushrequire(l, configure, navigator.cast()) };
+}
+
+/// # Safety
+/// Only for Luau, which passes a configuration to fill in.
+unsafe extern "C-unwind" fn configure(configuration: *mut luarequire_Configuration) {
+    // SAFETY: as above.
+    unsafe {
+        ptr::write(
+            configuration,
+            luarequire_Configuration {
+                is_require_allowed: Some(is_require_allowed),
+                reset: Some(reset),
+                jump_to_alias: Some(jump_to_alias),
+                to_alias_override: Some(to_alias_override),
+                to_alias_fallback: None,
+                to_parent: Some(to_parent),
+                to_child: Some(to_child),
+                is_module_present: Some(is_module_present),
+                get_chunkname: Some(get_chunkname),
+                get_loadname: Some(get_path),
+                get_cache_key: Some(get_path),
+                get_config_status: Some(get_config_status),
+                get_alias: None,
+                get_config: Some(get_config),
+                get_luau_config_timeout: None,
+                load: Some(load),
+            },
+        );
+    }
+}
+
+// Luau's library calls everything from here on, with the navigator as the context and with texts
+// that end with a zero. None of it but `load` runs a script, so none but `load` is running twice.
+
+/// # Safety
+/// `context` must come from `push_require`, and nothing else may be using the navigator.
+unsafe fn with_navigator<R>(context: *mut c_void, ask: impl FnOnce(&mut Navigator) -> R) -> R {
+    // SAFETY: as above.
+    abort_on_panic(|| ask(unsafe { &mut *context.cast::<Navigator>() }))
+}
+
+/// Paths that are not UTF-8 are not found.
+///
+/// # Safety
+/// `text` must end with a zero, and must stay as it is while the result is in use.
+unsafe fn text<'a>(text: *const c_char) -> &'a str {
+    // SAFETY: as above.
+    unsafe { CStr::from_ptr(text) }
+        .to_str()
+        .unwrap_or("\u{fffd}")
+}
+
+/// Only files have a place from where to look. Their names start with `@`.
+unsafe extern "C-unwind" fn is_require_allowed(
+    _: *mut lua_State,
+    _: *mut c_void,
+    script: *const c_char,
+) -> bool {
+    // SAFETY: called by Luau's library.
+    unsafe { text(script) }.starts_with('@')
+}
+
+unsafe extern "C-unwind" fn reset(
+    _: *mut lua_State,
+    context: *mut c_void,
+    script: *const c_char,
+) -> NavigateResult {
+    // SAFETY: called by Luau's library.
+    unsafe {
+        let Some(script) = text(script).strip_prefix('@') else {
+            return NAVIGATE_NOT_FOUND;
+        };
+        with_navigator(context, |navigator| navigator.start_at_script(script));
+    }
+    NAVIGATE_SUCCESS
+}
+
+unsafe extern "C-unwind" fn jump_to_alias(
+    _: *mut lua_State,
+    context: *mut c_void,
+    path: *const c_char,
+) -> NavigateResult {
+    // SAFETY: called by Luau's library.
+    unsafe {
+        let path = text(path);
+        if !is_absolute(path) {
+            return NAVIGATE_NOT_FOUND;
+        }
+        with_navigator(context, |navigator| navigator.go_to(absolute("", path)))
+    }
+}
+
+unsafe extern "C-unwind" fn to_alias_override(
+    _: *mut lua_State,
+    context: *mut c_void,
+    name: *const c_char,
+) -> NavigateResult {
+    // SAFETY: called by Luau's library.
+    unsafe {
+        let name = text(name);
+        with_navigator(context, |navigator| navigator.go_to_alias(name))
+    }
+}
+
+unsafe extern "C-unwind" fn to_parent(_: *mut lua_State, context: *mut c_void) -> NavigateResult {
+    // SAFETY: called by Luau's library.
+    unsafe { with_navigator(context, Navigator::go_to_parent) }
+}
+
+unsafe extern "C-unwind" fn to_child(
+    _: *mut lua_State,
+    context: *mut c_void,
+    name: *const c_char,
+) -> NavigateResult {
+    // SAFETY: called by Luau's library.
+    unsafe {
+        let name = text(name);
+        with_navigator(context, |navigator| navigator.go_to_child(name))
+    }
+}
+
+unsafe extern "C-unwind" fn is_module_present(_: *mut lua_State, context: *mut c_void) -> bool {
+    // SAFETY: called by Luau's library.
+    unsafe { with_navigator(context, |navigator| navigator.file().is_some()) }
+}
+
+unsafe extern "C-unwind" fn get_chunkname(
+    _: *mut lua_State,
+    context: *mut c_void,
+    buffer: *mut c_char,
+    buffer_size: usize,
+    size: *mut usize,
+) -> WriteResult {
+    // SAFETY: called by Luau's library.
+    unsafe {
+        let name = with_navigator(context, |navigator| navigator.chunk_name());
+        write(
+            name.as_deref().map(str::as_bytes),
+            buffer,
+            buffer_size,
+            size,
+        )
+    }
+}
+
+unsafe extern "C-unwind" fn get_path(
+    _: *mut lua_State,
+    context: *mut c_void,
+    buffer: *mut c_char,
+    buffer_size: usize,
+    size: *mut usize,
+) -> WriteResult {
+    // SAFETY: called by Luau's library.
+    unsafe {
+        with_navigator(context, |navigator| {
+            let path = navigator.file().map(str::as_bytes);
+            write(path, buffer, buffer_size, size)
+        })
+    }
+}
+
+unsafe extern "C-unwind" fn get_config_status(
+    _: *mut lua_State,
+    context: *mut c_void,
+) -> ConfigStatus {
+    // SAFETY: called by Luau's library.
+    unsafe { with_navigator(context, |navigator| navigator.configuration().0) }
+}
+
+unsafe extern "C-unwind" fn get_config(
+    _: *mut lua_State,
+    context: *mut c_void,
+    buffer: *mut c_char,
+    buffer_size: usize,
+    size: *mut usize,
+) -> WriteResult {
+    // SAFETY: called by Luau's library.
+    unsafe {
+        let content = with_navigator(context, |navigator| {
+            navigator.files.read(&navigator.configuration().1)
+        });
+        write(content.as_deref().ok(), buffer, buffer_size, size)
+    }
+}
+
+/// Luau's library asks again with a larger buffer if this one is too small.
+///
+/// # Safety
+/// `buffer` must have room for `buffer_size` bytes, and `size` for one number.
+unsafe fn write(
+    bytes: Option<&[u8]>,
+    buffer: *mut c_char,
+    buffer_size: usize,
+    size: *mut usize,
+) -> WriteResult {
+    let Some(bytes) = bytes else {
+        return WRITE_FAILURE;
+    };
+    // SAFETY: as above, and the bytes are only copied if they fit.
+    unsafe {
+        size.write(bytes.len());
+        if bytes.len() > buffer_size {
+            return WRITE_BUFFER_TOO_SMALL;
+        }
+        buffer.copy_from_nonoverlapping(bytes.as_ptr().cast(), bytes.len());
+    }
+    WRITE_SUCCESS
+}
+
+/// Leaves the module on top of `l`: its Rust functions, or what its file returns.
+unsafe extern "C-unwind" fn load(
+    l: *mut lua_State,
+    context: *mut c_void,
+    _: *const c_char,
+    chunk_name: *const c_char,
+    path: *const c_char,
+) -> c_int {
+    // SAFETY: called by Luau's library, in a call with room for the few values pushed here. The
+    // navigator is free again before the file runs, and may use `require` itself.
+    unsafe {
+        let path = text(path);
+        let rust_module = with_navigator(context, |navigator| navigator.rust_module(path));
+        if let Some(module) = rust_module {
+            push_module(l, module);
+            return 1;
+        }
+
+        match with_navigator(context, |navigator| navigator.files.read(path)) {
+            Ok(source) => abort_on_panic(|| run_file(l, CStr::from_ptr(chunk_name), &source)),
+            Err(error) => raise(l, &format!("could not read '{path}': {error}")),
+        }
+    }
+    1
+}
+
+/// Runs the source in a state with globals of its own, and leaves its result on top of `l`.
+///
+/// # Safety
+/// `l` must be running a call, with room for a few values.
+unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: &[u8]) {
+    // SAFETY: as above. The stack of `l` keeps `module` alive. A failed run leaves its error on top
+    // of `module`.
+    unsafe {
+        // Made from the main state, so that it does not get the globals of `l`.
+        let main = lua_mainthread(l);
+        let module = lua_newthread(main);
+        lua_xmove(main, l, 1);
+        luaL_sandboxthread(module);
+
+        if load_source(module, chunk_name, source) {
+            match lua_resume(module, l, 0) {
+                LUA_OK if lua_gettop(module) == 1 => {
+                    lua_xmove(module, l, 1);
+                    lua_remove(l, -2);
+                    return;
+                }
+                LUA_OK => raise(l, "module must return a single value"),
+                LUA_YIELD => raise(l, "module can not yield"),
+                _ => {}
+            }
+        }
+        if lua_type(module, -1) != LUA_TSTRING {
+            raise(l, "unknown error while running module");
+        }
+        lua_xmove(module, l, 1);
+        lua_error(l)
+    }
+}
+
+/// # Safety
+/// `l` must be running a call, with room for a few values.
+unsafe fn push_module(l: *mut lua_State, module: &Module) {
+    let functions = abort_on_panic(module.functions);
+    // SAFETY: as above. Luau copies the names.
+    unsafe {
+        lua_createtable(l, 0, functions.len().try_into().unwrap_or(0));
+        for offer in functions {
+            push_function(l, offer.name, offer.function);
+            lua_setfield(l, -2, offer.name.as_ptr());
+        }
+        lua_setreadonly(l, -1, 1);
+    }
+}

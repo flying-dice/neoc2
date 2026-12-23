@@ -4,7 +4,7 @@ use std::{
     alloc::{Layout, alloc, dealloc, realloc},
     cell::Cell,
     ffi::{CString, c_void},
-    fmt,
+    fmt, io,
     num::ParseFloatError,
     panic::panic_any,
     ptr,
@@ -14,7 +14,7 @@ use std::{
 use luau_sys::lua_newstate;
 
 use crate::{
-    ErrorCode, Vm,
+    ErrorCode, Files, Module, Offer, Vm,
     state::{Returned, State},
     typed::Value,
 };
@@ -439,4 +439,89 @@ fn running_out_of_memory_is_an_error_wherever_it_happens() {
         end
     "#;
     vm.run(c"=test", source).unwrap();
+}
+
+/// Files that are only in memory, of which each has its path and content.
+struct Memory(&'static [(&'static str, &'static str)]);
+
+impl Files for Memory {
+    fn current_directory(&self) -> &str {
+        "/home/shop"
+    }
+
+    fn is_file(&self, path: &str) -> bool {
+        self.0.iter().any(|(file, _)| *file == path)
+    }
+
+    fn is_directory(&self, path: &str) -> bool {
+        let folder = format!("{path}/");
+        self.0.iter().any(|(file, _)| file.starts_with(&folder))
+    }
+
+    fn read(&self, path: &str) -> io::Result<Vec<u8>> {
+        let file = self.0.iter().find(|(file, _)| *file == path);
+        match file.ok_or(io::ErrorKind::NotFound)?.1 {
+            "unreadable" => Err(io::ErrorKind::PermissionDenied.into()),
+            content => Ok(content.into()),
+        }
+    }
+
+    fn alias(&self, _: &str, _: &str) -> Option<String> {
+        None
+    }
+}
+
+#[test]
+fn require_loads_files_and_rust_and_survives_every_error() {
+    const MODULES: &[Module] = &[Module {
+        name: "@rust/shop",
+        functions: || vec![Offer::new(c"double", |number: f64| number * 2.0)],
+    }];
+    let files = Memory(&[
+        // Longer than the buffer that Luau's library tries first.
+        (
+            "/home/.luaurc",
+            r#"{ "aliases": {
+                "stock": "/stock",
+                "a-longer-name-for-the-same-thing": "/stock",
+                "a-much-longer-name-for-the-same-thing": "/stock",
+                "a-very-much-longer-name-for-the-same-thing-to-fill-a-buffer": "/stock"
+            } }"#,
+        ),
+        ("/home/shop/failing.luau", "error('no data')"),
+        ("/home/shop/invalid.luau", "local = 1"),
+        ("/home/shop/unreadable.luau", "unreadable"),
+        ("/home/shop/yielding.luau", "coroutine.yield()"),
+        (
+            "/stock/pears.luau",
+            "return require('@rust/shop').double(4)",
+        ),
+    ]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, MODULES).unwrap();
+
+    let source = b"assert(require('@stock/pears') == 8)
+        for _, name in { 'failing', 'invalid', 'missing', 'unreadable', 'yielding' } do
+            assert(not pcall(require, './' .. name))
+        end
+        assert(not pcall(function() require('@rust/shop').double = nil end))";
+    vm.run(c"@main.luau", source).unwrap();
+    vm.run(c"@main.luau", source).unwrap();
+}
+
+#[test]
+fn only_a_script_from_a_file_can_require() {
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory(&[("/home/shop/pears.luau", "return 3")]), &[])
+        .unwrap();
+    vm.run(c"@main.luau", b"require('./pears')").unwrap();
+    let error = vm.run(c"=stdin", b"require('./pears')").unwrap_err();
+    assert!(error.contains("not supported"), "{error}");
+}
+
+#[test]
+fn a_vm_gets_require_once() {
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory(&[]), &[]).unwrap();
+    assert!(vm.add_require(Memory(&[]), &[]).is_err());
 }

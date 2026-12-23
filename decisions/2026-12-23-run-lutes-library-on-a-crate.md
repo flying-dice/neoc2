@@ -1,0 +1,37 @@
+# Run Lute's library on a crate
+
+Date: 2026-12-23
+
+## Status
+
+Proposed
+
+## Context
+
+Projects written for [Lute](https://github.com/luau-lang/lute) should run with `neoc` unchanged. Lute's library has two layers. `@std` and `@batteries`
+are Luau. Below them, `@lute` is C++ on libuv, tied to Lute's own runtime and to an older Luau.
+
+We tried to link that C++. It works with a newer Lute only, brings a second runtime beside `luau-vm`, and makes the program five times as large.
+
+## Decision
+
+- **Lute's Luau is taken as it is**, from a submodule at version 1.0.0, and built into `neoc`.
+- **The native layer is a Rust crate, `lute`**, which is a crate like any other for the [bindgen](../requirements/MODULE-BINDGEN.md). It has no `unsafe`, and knows
+  nothing of Luau. Nothing in the bindgen may exist for its sake.
+- **A small Luau file for each `@lute` module** gives the crate's functions the shape that Lute has: tables of options, values, functions with other
+  names.
+- **What needs the running VM**, such as `@lute/task` and `@lute/vm`, belongs to neoc and not to the crate.
+- **`require` is Luau's own library for it**, which Lute uses too. So paths, aliases and errors are the same.
+- **Lute's own tests measure it**, unchanged. A file that has passed must keep passing.
+
+## Consequences
+
+- Fixes in Lute's library come with a new version of the submodule.
+- Until the bindgen can, one file in `neoc-cli` connects the crate by hand. It goes away then.
+- `@std` and `@lute` come before the aliases of a project, as in Lute, and so do `@rust` and `@neoc`, which Lute does not have. `@batteries` is only for
+  the library itself, also as in Lute.
+- `luau-vm` still opens no files. It knows Luau's rules for modules, and asks its host for every file.
+- The crate has no generated types yet. They come with the bindgen.
+- Lute changes. Another version is a change of its own, with the tests of that version.
+- What is not built yet is `nil`, not an error with a reason as in modules from the bindgen, because Lute's library reads some names it may never use.
+- Open: whether this stays built in, or becomes a [package](2026-12-23-install-modules-as-packages.md).
