@@ -1,5 +1,51 @@
 # Module bindgen
 
-Placeholder. It will describe how Luau modules are generated from Rust crates.
+Turns a Rust crate into a Luau module. Scripts get the crate's functions and types under their Rust names, and whoever writes the scripts needs no
+Rust.
 
-First story: [use Rust's standard library](features/005-use-rusts-standard-library.feature).
+It is a build tool: neither `neoc` nor `luau-vm` depends on it.
+
+## One process for every crate
+
+A crate goes in. Rustdoc describes it, the bindgen makes one plan from that, and everything that comes out is printed from the plan:
+
+- **the bindings**: Rust source that connects each function to `luau-vm`, without `unsafe`
+- **the Luau types**: what the checker and editors know about the module, with the crate's own documentation
+- **the report**: every public item of the crate, either offered, or refused with the reason
+
+Rust's standard library is the first crate. What is offered may not depend on that, on the name of a crate, or on who wrote it: a developer who wants
+to offer functions of their own puts them into a crate, and it goes the same way.
+
+## What a script can count on
+
+- Nothing is missing in silence. Reading a name that is refused is already an error, with the reason. The types leave it out, and so does a loop over
+  the module.
+- The module and its types list the same functions, with the same arguments and results.
+- Memory is always safe, also when a script changes a map in the middle of a loop over it, or uses a value that is gone.
+- Whole numbers of 64 bits keep every digit.
+
+## Now
+
+The design. It follows these decisions: [how it decides](../decisions/2026-12-23-generate-modules-from-rustdoc.md), [objects and what they
+lend](../decisions/2026-12-23-let-use-of-an-object-end-its-loans.md), [containers
+and keys](../decisions/2026-12-23-compile-containers-for-one-type-of-value.md), [64-bit
+integers](../decisions/2026-12-23-give-64-bit-integers-types-of-their-own.md), [error
+codes](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md), [generated
+source](../decisions/2026-12-23-commit-the-generated-std-module.md) and [packages with
+their types](../decisions/2026-12-23-install-modules-as-packages.md).
+
+## Next
+
+[Rust's standard library](features/005-use-rusts-standard-library.feature), in this order:
+
+1. `std.fs.read_to_string`: text in, text or an error out. Brings the plan, and all that is printed from it.
+2. What a script cannot use says so.
+3. The types: Luau's checker finds a mistake before the script runs.
+4. Objects, first those without type parameters, such as `Duration`, then `BTreeMap`.
+
+## Later
+
+- Other crates, a developer's own included, which scripts get as [packages](features/009-install-packages.feature)
+- Functions that take a function, such as `BTreeMap::retain`
+- Containers that hold tables, functions and objects
+- 128-bit integers

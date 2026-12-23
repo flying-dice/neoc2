@@ -46,9 +46,19 @@ Feature: Offer ordinary Rust functions
     Then it prints "there are no pears"
 
   @next
-  Scenario: A large whole number keeps every digit
-    When a script runs `print(largest())`
-    Then it prints "18446744073709551615"
+  Scenario Outline: A large whole number keeps every digit
+    When a script runs `<script>`
+    Then it prints a line containing "<result>"
+
+    Examples:
+      | script               | result               |
+      | print(largest())     | 18446744073709551615 |
+      | print(largest() - 1) | 18446744073709551614 |
+
+  @next
+  Scenario: A large whole number is not rounded in silence
+    When a script runs `local rounded = largest():tonumber()`
+    Then it fails with "18446744073709551615"
 
   Scenario: A bug in one function does not take the program down
     When a script runs `print(select(2, pcall(broken))) print("still here")`
