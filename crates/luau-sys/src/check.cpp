@@ -19,24 +19,31 @@ static_assert(LUA_GLOBALSINDEX == -10002);
 static_assert(lua_upvalueindex(1) == LUA_GLOBALSINDEX - 1); // FIRST_UPVALUE
 static_assert(LUA_MINSTACK == 20);
 static_assert(LUA_OK == 0);
+static_assert(LUA_TNUMBER == 3);
 static_assert(LUA_TSTRING == 5);
 
 CHECK(lua_close, void (*)(lua_State*));
 CHECK(lua_concat, void (*)(lua_State*, int));
 CHECK(lua_cpcall, int (*)(lua_State*, lua_CFunction, void*));
 CHECK(lua_createtable, void (*)(lua_State*, int, int));
+CHECK(lua_getlightuserdataname, const char* (*)(lua_State*, int));
+CHECK(lua_lightuserdatatag, int (*)(lua_State*, int));
 CHECK(lua_newstate, lua_State* (*)(lua_Alloc, void*));
 CHECK(lua_newthread, lua_State* (*)(lua_State*));
 CHECK(lua_pcall, int (*)(lua_State*, int, int, int));
+CHECK(lua_pushboolean, void (*)(lua_State*, int));
 CHECK(lua_pushcclosurek, void (*)(lua_State*, lua_CFunction, const char*, int, lua_Continuation));
+CHECK(lua_pushlightuserdatatagged, void (*)(lua_State*, void*, int));
 CHECK(lua_pushlstring, void (*)(lua_State*, const char*, size_t));
 CHECK(lua_pushnumber, void (*)(lua_State*, double));
 CHECK(lua_pushstring, void (*)(lua_State*, const char*));
 CHECK(lua_pushvalue, void (*)(lua_State*, int));
 CHECK(lua_setfield, void (*)(lua_State*, int, const char*));
+CHECK(lua_setlightuserdataname, void (*)(lua_State*, int, const char*));
 CHECK(lua_setmetatable, int (*)(lua_State*, int));
 CHECK(lua_setreadonly, void (*)(lua_State*, int, int));
 CHECK(lua_settop, void (*)(lua_State*, int));
+CHECK(lua_tolightuserdata, void* (*)(lua_State*, int));
 CHECK(lua_tolstring, const char* (*)(lua_State*, int, size_t*));
 CHECK(lua_touserdata, void* (*)(lua_State*, int));
 CHECK(lua_type, int (*)(lua_State*, int));
@@ -48,10 +55,12 @@ CHECK(luaL_openlibs, void (*)(lua_State*));
 CHECK(luaL_sandbox, void (*)(lua_State*));
 CHECK(luaL_sandboxthread, void (*)(lua_State*));
 CHECK(luaL_tolstring, const char* (*)(lua_State*, int, size_t*));
+CHECK(luaL_typename, const char* (*)(lua_State*, int));
 CHECK(luaL_where, void (*)(lua_State*, int));
 
 CHECK(luau_compile, char* (*)(const char*, size_t, lua_CompileOptions*, size_t*));
 CHECK(luau_load, int (*)(lua_State*, const char*, const char*, size_t, int));
 
-// `lua_error` returns void, which Rust calls `!`: `[[noreturn]]` is not part of the type everywhere.
+// These return void, which Rust calls `!`: `[[noreturn]]` is not part of the type everywhere.
 static_assert(std::is_void_v<decltype(lua_error(nullptr))>);
+static_assert(std::is_void_v<decltype(luaL_typeerrorL(nullptr, 0, static_cast<const char*>(nullptr)))>);

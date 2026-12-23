@@ -12,6 +12,7 @@ compile_error!(
     "luau-vm needs panic = \"unwind\": Luau's errors must be able to unwind through Rust"
 );
 
+mod integer;
 mod state;
 #[cfg(test)]
 mod tests;

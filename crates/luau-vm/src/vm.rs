@@ -1,12 +1,13 @@
 use std::{
     ffi::{CStr, c_char, c_int},
-    mem, ptr, thread,
+    ptr, thread,
 };
 
 use luau_sys::*;
 
 use crate::{
-    state::{Returned, State, abort_on_panic, call, text_at},
+    integer::add_types,
+    state::{Returned, State, abort_on_panic, c_function, set_function, text_at},
     typed::Function,
 };
 
@@ -53,7 +54,7 @@ impl Vm {
     /// # Ok::<(), luau_vm::Error>(())
     /// ```
     ///
-    /// It takes up to 8 arguments: `f64`, `&str`, and whole numbers of up to 32 bits. It returns
+    /// It takes up to 8 arguments: `f64`, `&str`, and whole numbers of up to 64 bits. It returns
     /// nothing, `f64`, `String`, a `&str` from its arguments, such a whole number, or a `Result` of
     /// one of these with an error that implements [`ErrorCode`](crate::ErrorCode). A script that
     /// passes something else gets an error, as it does for an `Err`, and for a panic. When Rust
@@ -61,11 +62,13 @@ impl Vm {
     ///
     /// A closure must name the types of its arguments, and cannot return a `&str`: only a `fn` can.
     ///
-    /// Whole numbers of 64 bits would lose digits, so they do not compile:
+    /// In scripts, `u64` and `i64` are types of their own that keep every digit. The other whole
+    /// numbers are numbers there, and a `usize` or `isize` beyond 2^53 is an error. Whole numbers of
+    /// 128 bits do not compile:
     ///
     /// ```compile_fail,E0277
     /// # let mut vm = luau_vm::Vm::new().unwrap();
-    /// vm.offer(c"largest", || u64::MAX);
+    /// vm.offer(c"largest", || u128::MAX);
     /// ```
     ///
     /// A text is only there during the call:
@@ -76,11 +79,18 @@ impl Vm {
     /// vm.offer(c"keep", keep);
     /// ```
     ///
-    /// The name and what it can capture are as in [`register`](Self::register).
+    /// The function cannot capture anything. Do not give it the name of one of Luau's own, such as
+    /// `type`: scripts may still get that one. [`register`](Self::register) has the
+    /// same rules.
     pub fn offer<F, Arguments, R>(&mut self, name: &CStr, function: F) -> Result<(), Error>
     where
         F: for<'call> Function<'call, Arguments, R> + 'static,
     {
+        if <F as Function<'static, Arguments, R>>::NEEDS_INTEGER_TYPES {
+            // SAFETY: the VM is open, and `&mut self` means it is idle. `l` is running a protected
+            // call, on a stack with nothing else on it.
+            unsafe { protect(self.0, |l| add_types(l))? };
+        }
         self.register(name, move |state| function.call(state))
     }
 
@@ -100,36 +110,22 @@ impl Vm {
     where
         F: for<'call> Fn(State<'call>) -> Returned<'call> + 'static,
     {
-        const {
-            assert!(
-                size_of::<F>() == 0,
-                "a registered function cannot capture anything"
-            );
-            assert!(
-                !mem::needs_drop::<F>(),
-                "what a registered function captures would never be dropped"
-            );
-        };
-        mem::forget(function);
-
-        // SAFETY: `call` finds its `F` forgotten above.
-        unsafe { self.add_global(name, call::<F>) }
+        // SAFETY: `c_function` makes one that is sound to call from any script.
+        unsafe { self.add_global(name, c_function(function)) }
     }
 
-    /// Not part of `register`, so that the program has it once and not for every function.
+    /// Sets a global function that keeps its name as its first upvalue.
+    ///
+    /// Apart from `register`, so that the program has it once and not for every function.
     ///
     /// # Safety
     /// `function` must be sound to call from any script.
     unsafe fn add_global(&mut self, name: &CStr, function: lua_CFunction) -> Result<(), Error> {
         // SAFETY: the VM is open, and `&mut self` means it is idle. `l` is running a protected call.
-        // Luau copies the name.
         unsafe {
             let result = protect(self.0, |l| {
                 lua_setreadonly(l, LUA_GLOBALSINDEX, 0);
-                // Its name is also its upvalue, for `State::function_name`.
-                lua_pushstring(l, name.as_ptr());
-                lua_pushcclosurek(l, Some(function), name.as_ptr(), 1, None);
-                lua_setfield(l, LUA_GLOBALSINDEX, name.as_ptr());
+                set_function(l, LUA_GLOBALSINDEX, name, function);
             });
             // Setting the flag never raises, while clearing it can.
             lua_setreadonly(self.0, LUA_GLOBALSINDEX, 1);

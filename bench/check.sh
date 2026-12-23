@@ -17,7 +17,7 @@ count() { # SIDE CASE N: instructions of the whole process
         { echo "FAIL: bench $* did not run" >&2 && return 1; }
 }
 measured=
-for case in one add typed size loop start; do
+for case in one add typed u64 size loop start; do
     n1=100000 n2=1100000
     if [[ $case = start ]]; then n1=10 n2=110; fi
     line=$case
