@@ -1,0 +1,101 @@
+//! Runs the features of the module bindgen from outside, as a developer would run it.
+
+use std::{
+    env, fs,
+    path::PathBuf,
+    process::{Command, Output},
+};
+
+use cucumber::{World as _, gherkin::Step, given, then, when, writer::Stats as _};
+use tempfile::TempDir;
+
+const FEATURE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../requirements/features/010-see-what-scripts-get-of-a-crate.feature"
+);
+
+#[derive(Debug, cucumber::World)]
+#[world(init = Self::new)]
+struct World {
+    dir: TempDir,
+    output: Option<Output>,
+}
+
+impl World {
+    fn new() -> Self {
+        Self {
+            dir: TempDir::new().unwrap(),
+            output: None,
+        }
+    }
+
+    /// Where rustdoc writes what it knows about a crate.
+    fn json(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name).with_extension("json")
+    }
+
+    fn output(&self) -> &Output {
+        self.output.as_ref().expect("nothing was run")
+    }
+
+    fn report(&self) -> String {
+        assert!(self.output().status.success(), "{self:?}");
+        String::from_utf8(self.output().stdout.clone()).unwrap()
+    }
+}
+
+#[given(regex = "^a Rust crate `(.+)` containing:$")]
+fn a_crate(world: &mut World, name: String, step: &Step) {
+    let source = world.dir.path().join(&name).with_extension("rs");
+    fs::write(&source, step.docstring().expect("the step has no text")).unwrap();
+    let status = Command::new("rustdoc")
+        .args(["-Zunstable-options", "--output-format", "json"])
+        .args(["--edition", "2024", "--crate-type", "lib"])
+        .arg("-o")
+        .arg(world.dir.path())
+        .arg(source)
+        .env("RUSTC_BOOTSTRAP", "1")
+        .status()
+        .unwrap();
+    assert!(status.success(), "rustdoc failed");
+}
+
+#[given(regex = "^rustdoc's file for `(.+)` has format version ([0-9]+)$")]
+fn a_format_version(world: &mut World, name: String, version: u32) {
+    let json = world.json(&name);
+    let mut description: serde_json::Value =
+        serde_json::from_slice(&fs::read(&json).unwrap()).unwrap();
+    description["format_version"] = version.into();
+    fs::write(json, description.to_string()).unwrap();
+}
+
+#[when(regex = "^I ask for the report of `(.+)`$")]
+fn ask_for_the_report(world: &mut World, name: String) {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_module-bindgen"));
+    world.output = Some(command.arg(world.json(&name)).output().unwrap());
+}
+
+#[then(regex = "^the report has the line \"(.+)\"$")]
+fn the_report_has_the_line(world: &mut World, line: String) {
+    let report = world.report();
+    assert!(report.lines().any(|other| other == line), "{report}");
+}
+
+#[then(regex = "^the report does not mention `(.+)`$")]
+fn the_report_does_not_mention(world: &mut World, name: String) {
+    assert!(!world.report().contains(&name), "{world:?}");
+}
+
+#[then(regex = "^it fails with \"(.+)\"$")]
+fn it_fails_with(world: &mut World, error: String) {
+    assert_eq!(world.output().status.code(), Some(1), "{world:?}");
+    let stderr = String::from_utf8_lossy(&world.output().stderr);
+    assert!(stderr.contains(&error), "{world:?}");
+}
+
+fn main() {
+    let run = World::cucumber().fail_on_skipped().run(FEATURE);
+    let result = futures::executor::block_on(run);
+    assert!(!result.execution_has_failed(), "the spec is not met");
+    assert!(result.passed_steps() > 0, "no scenario ran");
+}

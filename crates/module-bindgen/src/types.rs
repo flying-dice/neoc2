@@ -1,0 +1,183 @@
+//! Types as the rules see them: every name replaced by what it stands for.
+
+use std::collections::HashMap;
+
+use rustdoc_types::{
+    GenericArg, GenericArgs, GenericBound, GenericParamDefKind, ItemEnum, ItemKind, Path, TypeAlias,
+};
+
+use crate::crates::{Crates, Place};
+
+#[derive(Clone)]
+pub enum Type {
+    Primitive(String),
+    /// A struct, an enum or a union.
+    Named(Named),
+    /// A type parameter.
+    Parameter(String),
+    Reference {
+        lifetime: Option<String>,
+        is_mutable: bool,
+        to: Box<Type>,
+    },
+    List(Box<Type>),
+    Tuple(Vec<Type>),
+    RawPointer,
+    Function,
+    /// `impl Trait`
+    Implementor,
+    /// `dyn Trait`
+    TraitObject,
+    /// Such as `I::Item`.
+    Associated,
+    /// The `3` in `Grid<3>`.
+    Constant,
+    /// Another name for a type that only a file that was not given knows.
+    Undescribed,
+}
+
+#[derive(Clone)]
+pub struct Named {
+    /// Where the type is defined, which tells it from every other type.
+    pub path: String,
+    pub place: Option<Place>,
+    pub arguments: Vec<Type>,
+}
+
+/// What names in a signature or an alias stand for.
+#[derive(Default)]
+pub struct Meanings {
+    /// `Self`, the parameters of an alias, and those that are functions.
+    pub types: HashMap<String, Type>,
+    /// Those of an alias. `None` is one that is not written where the alias is used.
+    lifetimes: HashMap<String, Option<String>>,
+}
+
+pub fn read(
+    crates: &Crates,
+    krate: usize,
+    meanings: &Meanings,
+    source: &rustdoc_types::Type,
+) -> Type {
+    use rustdoc_types::Type as Source;
+    let read = |inner: &Source| read(crates, krate, meanings, inner);
+    match source {
+        Source::ResolvedPath(path) => read_path(crates, krate, meanings, path),
+        Source::Generic(name) => match meanings.types.get(name) {
+            Some(meaning) => meaning.clone(),
+            None => Type::Parameter(name.clone()),
+        },
+        Source::Primitive(name) => Type::Primitive(name.clone()),
+        Source::BorrowedRef {
+            lifetime,
+            is_mutable,
+            type_,
+        } => Type::Reference {
+            lifetime: lifetime
+                .as_ref()
+                .and_then(|lifetime| meaning_of_lifetime(meanings, lifetime)),
+            is_mutable: *is_mutable,
+            to: Box::new(read(type_)),
+        },
+        Source::Tuple(inner) => Type::Tuple(inner.iter().map(read).collect()),
+        Source::Slice(inner) | Source::Array { type_: inner, .. } => {
+            Type::List(Box::new(read(inner)))
+        }
+        Source::Pat { type_, .. } => read(type_),
+        Source::RawPointer { .. } => Type::RawPointer,
+        Source::FunctionPointer(_) => Type::Function,
+        Source::ImplTrait(bounds) if is_callable(bounds) => Type::Function,
+        Source::ImplTrait(_) => Type::Implementor,
+        Source::DynTrait(object) if object.traits.iter().any(|t| is_callable_trait(&t.trait_)) => {
+            Type::Function
+        }
+        Source::DynTrait(_) => Type::TraitObject,
+        Source::QualifiedPath { .. } | Source::Infer => Type::Associated,
+    }
+}
+
+fn read_path(crates: &Crates, krate: usize, meanings: &Meanings, path: &Path) -> Type {
+    let mut arguments = Vec::new();
+    let mut lifetimes = Vec::new();
+    if let Some(GenericArgs::AngleBracketed { args, .. }) = path.args.as_deref() {
+        for argument in args {
+            match argument {
+                GenericArg::Type(argument) => {
+                    arguments.push(read(crates, krate, meanings, argument));
+                }
+                GenericArg::Const(_) => arguments.push(Type::Constant),
+                GenericArg::Infer => arguments.push(Type::Associated),
+                GenericArg::Lifetime(lifetime) => {
+                    lifetimes.push(meaning_of_lifetime(meanings, lifetime));
+                }
+            }
+        }
+    }
+    let place = crates.resolve(krate, path.id);
+    if let Some(place) = place
+        && let ItemEnum::TypeAlias(alias) = &crates.item(place).inner
+    {
+        return read_alias(crates, place.krate, alias, arguments, lifetimes);
+    }
+    match crates.summary(krate, path.id) {
+        Some(summary) if summary.kind != ItemKind::TypeAlias => Type::Named(Named {
+            path: summary.path.join("::"),
+            place,
+            arguments,
+        }),
+        _ => Type::Undescribed,
+    }
+}
+
+fn read_alias(
+    crates: &Crates,
+    krate: usize,
+    alias: &TypeAlias,
+    arguments: Vec<Type>,
+    lifetimes: Vec<Option<String>>,
+) -> Type {
+    let mut arguments = arguments.into_iter();
+    let mut lifetimes = lifetimes.into_iter();
+    let mut meanings = Meanings::default();
+    for parameter in &alias.generics.params {
+        let name = parameter.name.clone();
+        match &parameter.kind {
+            GenericParamDefKind::Lifetime { .. } => {
+                let meaning = lifetimes.next().flatten();
+                meanings.lifetimes.insert(name, meaning);
+            }
+            GenericParamDefKind::Type { default, .. } => {
+                let default = || Some(read(crates, krate, &meanings, default.as_ref()?));
+                if let Some(meaning) = arguments.next().or_else(default) {
+                    meanings.types.insert(name, meaning);
+                }
+            }
+            GenericParamDefKind::Const { .. } => {
+                arguments.next();
+            }
+        }
+    }
+    read(crates, krate, &meanings, &alias.type_)
+}
+
+fn meaning_of_lifetime(meanings: &Meanings, lifetime: &str) -> Option<String> {
+    match meanings.lifetimes.get(lifetime) {
+        Some(meaning) => meaning.clone(),
+        None => Some(lifetime.to_owned()),
+    }
+}
+
+/// Whether what has these bounds is a function.
+pub fn is_callable(bounds: &[GenericBound]) -> bool {
+    bounds.iter().any(|bound| {
+        matches!(bound, GenericBound::TraitBound { trait_, .. } if is_callable_trait(trait_))
+    })
+}
+
+/// Only the traits of functions are written with parentheses.
+fn is_callable_trait(path: &Path) -> bool {
+    matches!(
+        path.args.as_deref(),
+        Some(GenericArgs::Parenthesized { .. })
+    )
+}

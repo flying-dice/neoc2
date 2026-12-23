@@ -1,0 +1,234 @@
+//! What the bindgen decided: an answer for every public item of a crate.
+//!
+//! Everything that is printed comes from here, so that it cannot disagree.
+
+use std::{collections::BTreeSet, fmt};
+
+use rustdoc_types::ItemKind;
+
+pub struct Plan {
+    pub crate_name: String,
+    /// Sorted by path.
+    pub items: Vec<Item>,
+    /// Implementations of traits that the crate writes. They have no name, so no answer.
+    pub implementations: usize,
+}
+
+pub struct Item {
+    pub location: Location,
+    /// Where else the same item is. What is inside a type is listed under its first path only.
+    pub also: Vec<Location>,
+    pub kind: ItemKind,
+    pub answer: Answer,
+}
+
+/// Where Rust source finds an item.
+pub struct Location {
+    /// A primitive type that no module offers has only its own name.
+    pub path: String,
+    /// The conditions of `#[doc(cfg(..))]`, all of which must hold for the path to exist.
+    pub only_on: Vec<String>,
+}
+
+pub enum Answer {
+    Offered(Offer),
+    /// Never empty.
+    NotYet(BTreeSet<Missing>),
+    Never(Never),
+}
+
+pub enum Offer {
+    /// A module or a type: a table with the names of what is inside.
+    Table,
+    Function(Binding),
+}
+
+/// The most that a typed function of `luau-vm` can take.
+pub const MOST_PARAMETERS: usize = 8;
+
+/// How a script calls a function.
+pub struct Binding {
+    pub parameters: Vec<Takes>,
+    pub result: Gives,
+    pub error: Option<ErrorCode>,
+}
+
+#[derive(Clone)]
+pub enum Takes {
+    /// By its name in Rust.
+    Number(String),
+    /// `&str`, with its lifetime if it is written.
+    Text(Option<String>),
+    /// The caller chooses the type, by the bounds of the function. rustc has to say which of the
+    /// types that Luau has fit. Equal names stand for one type; an `impl Trait` has no name.
+    Open(Option<String>),
+}
+
+pub enum Gives {
+    Nothing,
+    /// By its name in Rust.
+    Number(String),
+    /// `String`
+    Text,
+    /// `&str`, with its lifetime if it is written.
+    BorrowedText(Option<String>),
+}
+
+/// Where the code of a function's error comes from.
+pub enum ErrorCode {
+    /// From what the method `kind()` of the error returns.
+    Kind,
+    /// It is always this one, from the name of the error's type.
+    Fixed(String),
+}
+
+/// What no version of neoc can offer, with this version of Rust.
+pub enum Never {
+    Unstable { feature: String },
+    Unsafe,
+    Processor { features: Vec<String> },
+    Macro,
+    RawPointer,
+    NamesType,
+    NamesConstant,
+}
+
+/// What neoc must learn before it can offer an item.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Missing {
+    Objects,
+    AnyValue,
+    FixedGeneric,
+    Traits,
+    AssociatedTypes,
+    Functions,
+    References,
+    Lists,
+    Tuples,
+    Optional,
+    NestedResults,
+    Booleans,
+    Characters,
+    OwnedText,
+    Paths,
+    SmallFloats,
+    WideIntegers,
+    Constants,
+    Aliases,
+    ErrorValues,
+    Async,
+    ManyParameters,
+    SharedName,
+    Description,
+}
+
+impl Never {
+    /// The reason without what differs from item to item.
+    pub fn group(&self) -> &'static str {
+        match self {
+            Self::Unstable { .. } => "it is not in stable Rust",
+            Self::Unsafe => "it is unsafe",
+            Self::Processor { .. } => "it needs a processor with special features",
+            Self::Macro => "it is a macro, which only Rust source can use",
+            Self::RawPointer => "it uses a raw pointer, which only unsafe code can follow",
+            Self::NamesType => "its caller must name a Rust type",
+            Self::NamesConstant => "its caller must choose a constant when it is compiled",
+        }
+    }
+}
+
+impl fmt::Display for Never {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unstable { feature } => write!(f, "{} (`{feature}`)", self.group()),
+            Self::Processor { features } => {
+                write!(f, "it needs a processor with {}", features.join(", "))
+            }
+            _ => f.write_str(self.group()),
+        }
+    }
+}
+
+impl fmt::Display for Missing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let reason = match self {
+            Self::Objects => "it is or uses a Rust object",
+            Self::AnyValue => "it holds or returns a value of any type",
+            Self::FixedGeneric => "it uses a generic type for one type of value, as in `Vec<u8>`",
+            Self::Traits => "it is or uses a trait",
+            Self::AssociatedTypes => "it uses a type that depends on another one, as in `I::Item`",
+            Self::Functions => "it takes or returns a function",
+            Self::References => "it uses a reference to a plain value, or one that can change it",
+            Self::Lists => "it uses a slice or an array",
+            Self::Tuples => "it uses a tuple",
+            Self::Optional => "it uses an `Option`",
+            Self::NestedResults => "it uses a `Result` other than as its own result",
+            Self::Booleans => "it uses a `bool`",
+            Self::Characters => "it uses a `char`",
+            Self::OwnedText => "it takes a `String`",
+            Self::Paths => "it uses a path or another text of the system",
+            Self::SmallFloats => "it uses a float other than `f64`",
+            Self::WideIntegers => "it uses a 128-bit integer",
+            Self::Constants => "it is a constant or a static",
+            Self::Aliases => "it is another name for a type",
+            Self::ErrorValues => "it fails with something that is not an error type",
+            Self::Async => "it is async",
+            Self::ManyParameters => {
+                return write!(f, "it takes more than {MOST_PARAMETERS} arguments");
+            }
+            Self::SharedName => "another item has the same path",
+            Self::Description => "rustdoc's JSON, as it was given, says too little about it",
+        };
+        f.write_str(reason)
+    }
+}
+
+impl fmt::Display for Location {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "`{}`", self.path)?;
+        if !self.only_on.is_empty() {
+            write!(f, " (only on `{}`)", self.only_on.join("` and `"))?;
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for Binding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let parameters: Vec<String> = self.parameters.iter().map(Takes::to_string).collect();
+        write!(f, "({}) -> {}", parameters.join(", "), self.result)?;
+        match &self.error {
+            None => Ok(()),
+            Some(ErrorCode::Kind) => f.write_str(", or an error by its kind"),
+            Some(ErrorCode::Fixed(code)) => write!(f, ", or the error '{code}'"),
+        }
+    }
+}
+
+impl fmt::Display for Takes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Number(name) | Self::Open(Some(name)) => f.write_str(name),
+            Self::Text(lifetime) => write_borrowed_text(f, lifetime),
+            Self::Open(None) => f.write_str("impl"),
+        }
+    }
+}
+
+impl fmt::Display for Gives {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("()"),
+            Self::Number(name) => f.write_str(name),
+            Self::Text => f.write_str("String"),
+            Self::BorrowedText(lifetime) => write_borrowed_text(f, lifetime),
+        }
+    }
+}
+
+fn write_borrowed_text(f: &mut fmt::Formatter<'_>, lifetime: &Option<String>) -> fmt::Result {
+    match lifetime {
+        None => f.write_str("&str"),
+        Some(lifetime) => write!(f, "&{lifetime} str"),
+    }
+}
