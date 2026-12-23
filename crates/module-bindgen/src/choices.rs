@@ -6,10 +6,9 @@ use rustdoc_types::{
     AssocItemConstraintKind, Function, GenericArgs, GenericBound, GenericParamDefKind, Generics,
     Type, WherePredicate,
 };
-use serde::Serialize;
 use serde_json::Value;
 
-use crate::types::is_callable;
+use crate::{crates::json, types::is_callable};
 
 /// What a type parameter that has a name can stand for.
 pub enum Choice {
@@ -163,8 +162,4 @@ fn mentions(json: &Value, parameter: &str, below: &[&str]) -> bool {
         Value::Array(values) => values.iter().any(|value| mentions(value, parameter, below)),
         _ => false,
     }
-}
-
-pub fn json(part: &impl Serialize) -> Value {
-    serde_json::to_value(part).expect("it was JSON before")
 }

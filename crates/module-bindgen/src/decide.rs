@@ -7,8 +7,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::{
-    choices::json,
-    crates::{Crates, Place},
+    crates::{Crates, Place, json},
     functions,
     plan::{Answer, Item, Missing, Never, Offer, Plan},
     public::{Found, Route, public_items},

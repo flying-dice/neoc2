@@ -110,7 +110,7 @@ fn describe_sample(dir: &Path) -> [PathBuf; 6] {
     let crates: [(&str, &str, &str, &[&str]); 6] = [
         ("lower", "lower", ".", &[]),
         ("base", "base", ".", &["--extern=lower=liblower.rmeta"]),
-        ("prices", "prices", "old", &["--cfg=old", "-Cmetadata=old"]),
+        ("prices", "prices", "old", &["-Cmetadata=old"]),
         ("prices", "prices", "new", &["--cfg=new", "-Cmetadata=new"]),
         ("prices", "hashbrown", ".", &[]),
         ("sample", "sample", ".", &DEPENDENCIES),
