@@ -27,3 +27,8 @@ Feature: Keep scripts apart
       | script                                      |
       | math.abs = nil                              |
       | getmetatable(getfenv()).__index.print = nil |
+
+  Scenario: Source nested too deeply does not end my program
+    Given a file `main.luau` with 2000 functions inside each other
+    When I run the script
+    Then it fails with "main.luau:1:"

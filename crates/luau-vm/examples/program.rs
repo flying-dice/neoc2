@@ -1,10 +1,17 @@
 //! A program with functions for scripts. Runs the files it is given, one after the other in one VM.
 
-use std::{env, error::Error, ffi::CString, fs, process::ExitCode};
+use std::{env, error::Error, ffi::CString, fs, process::ExitCode, thread};
 
 use luau_vm::Vm;
 
-fn main() -> Result<ExitCode, Box<dyn Error>> {
+type Outcome = Result<ExitCode, Box<dyn Error + Send + Sync>>;
+
+fn main() -> Outcome {
+    // A new thread has the stack that `Vm::run` asks for. On Windows the first one does not.
+    thread::spawn(run).join().unwrap()
+}
+
+fn run() -> Outcome {
     let mut vm = Vm::new()?;
     vm.register(c"add", |state| {
         let sum = state.number(1) + state.number(2);

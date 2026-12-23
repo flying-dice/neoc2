@@ -178,15 +178,9 @@ fn finishes_within(world: &mut World, limit: u64) {
 
 fn build_programs() {
     let status = Command::new(env!("CARGO"))
-        .args([
-            "build",
-            "--release",
-            "--package",
-            "neoc-cli",
-            "--package",
-            "luau-vm",
-        ])
-        .args(["--bin", "neoc", "--example", "program"])
+        .args(["build", "--release"])
+        .args(["--package", "neoc-cli", "--bin", "neoc"])
+        .args(["--package", "luau-vm", "--example", "program"])
         .args(["--target-dir", TARGET])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .status()
