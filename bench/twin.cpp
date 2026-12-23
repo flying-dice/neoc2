@@ -49,8 +49,8 @@ static int size(lua_State* L) {
 // `Vm::run`: keep it in step with vm.rs. Nothing else here depends on how a script runs.
 static void run(lua_State* L, const char* name, const char* source, size_t length) {
     protect(L, [=](lua_State* main) {
-        lua_State* thread = lua_newthread(main);
-        protect(thread, [=](lua_State* L) {
+        lua_State* script = lua_newthread(main);
+        protect(script, [=](lua_State* L) {
             luaL_sandboxthread(L);
             size_t code_size = 0;
             char* code = luau_compile(source, length, nullptr, &code_size);

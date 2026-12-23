@@ -84,12 +84,12 @@ impl Vm {
         }
         let mut result = Ok(());
         // SAFETY: the VM is open, and `&mut self` means it is idle. The stack of `main` keeps
-        // `thread` alive, which is new, and runs `run` in a protected call.
+        // `script` alive, which is new, and runs `run_or_raise` in a protected call.
         unsafe {
             protect(self.0, |main| {
                 // A script can replace the globals of the state it runs on, so none runs on `main`.
-                let thread = lua_newthread(main);
-                result = protect(thread, |thread| run(thread, name, source));
+                let script = lua_newthread(main);
+                result = protect(script, |script| run_or_raise(script, name, source));
             })?;
         }
         result
@@ -133,8 +133,8 @@ unsafe fn protect<F: FnMut(*mut lua_State)>(l: *mut lua_State, mut body: F) -> R
 /// Raises what goes wrong as a text, which a script's own `__tostring` may make.
 ///
 /// # Safety
-/// `l` must be a new thread that is running a protected call.
-unsafe fn run(l: *mut lua_State, name: &CStr, source: &[u8]) {
+/// `l` must be a new script state that is running a protected call.
+unsafe fn run_or_raise(l: *mut lua_State, name: &CStr, source: &[u8]) {
     // SAFETY: `l` is running a protected call, and has room for the few values pushed here.
     unsafe {
         luaL_sandboxthread(l);
