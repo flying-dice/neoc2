@@ -4,7 +4,7 @@ include:
       profile: claude-codex
 
 .rust:
-  image: rust:1.100.0-bookworm
+  image: rust:1.100.0-bookworm # as in .devcontainer/Dockerfile
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
   variables:

@@ -1,0 +1,9 @@
+{
+  "name": "neoc",
+  "build": { "dockerfile": "Dockerfile" },
+  "features": { "ghcr.io/anthropics/devcontainer-features/claude-code:1": {} },
+  "runArgs": ["--name", "${localWorkspaceFolderBasename}"],
+  "remoteUser": "dev",
+  "mounts": ["source=neoc-logins,target=/home/dev/.logins,type=volume"],
+  "onCreateCommand": "git submodule update --init && rustup toolchain install --no-self-update"
+}
