@@ -19,5 +19,5 @@ Being added: [ordinary Rust functions](features/007-offer-ordinary-rust-function
 
 ## Later
 
-- Modules for other Rust crates
+- Modules and Luau types for any Rust crate, your own included, from the same [bindgen](MODULE-BINDGEN.md)
 - Async and many threads
