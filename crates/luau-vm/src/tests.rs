@@ -55,19 +55,28 @@ fn an_error_that_cannot_be_shown_is_still_an_error() {
 #[test]
 fn the_name_of_a_function_may_be_temporary() {
     let mut vm = Vm::new().unwrap();
-    let name = CString::new("half").unwrap();
-    vm.register(&name, |state| {
+    let names = ["half", "after"].map(|name| CString::new(name).unwrap());
+    vm.register(&names[0], |state| {
         let number = state.number(1);
         state.return_number(number / 2.0)
     })
     .unwrap();
-    drop(name);
+    vm.offer(&names[1], |count: u64| count + 1).unwrap();
+    drop(names);
 
-    let error = vm.run(c"=test", b"half('no')").unwrap_err();
-    assert_eq!(
-        error,
-        "test:1: invalid argument #1 to 'half' (number expected, got string)"
-    );
+    for (source, expected) in [
+        (
+            "half('no')",
+            "test:1: invalid argument #1 to 'half' (number expected, got string)",
+        ),
+        (
+            "after({})",
+            "test:1: invalid argument #1 to 'after' (u64 expected, got table)",
+        ),
+    ] {
+        let error = vm.run(c"=test", source.as_bytes()).unwrap_err();
+        assert_eq!(error, expected);
+    }
 }
 
 #[test]

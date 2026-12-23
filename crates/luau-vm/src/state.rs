@@ -87,13 +87,13 @@ impl<'call> State<'call> {
     pub(crate) fn integer_of(&self, kind: Kind, argument: c_int) -> Option<Integer> {
         check_index(argument);
         // SAFETY: as in `number`.
-        let bits = unsafe {
+        let stored = unsafe {
             if lua_lightuserdatatag(self.0, argument) != kind as c_int {
                 return None;
             }
             lua_tolightuserdata(self.0, argument)
         };
-        Some(Integer::from_bits(kind, bits.addr() as u64))
+        Some(Integer::from_stored(kind, stored.addr() as u64))
     }
 
     /// The type of an argument as `typeof` gives it, or "no value" if it is missing.
@@ -115,9 +115,9 @@ impl<'call> State<'call> {
     #[inline]
     pub(crate) fn return_integer(self, integer: Integer) -> Returned<'call> {
         const { assert!(size_of::<usize>() == size_of::<u64>()) };
-        let bits = ptr::without_provenance_mut(integer.bits() as usize);
+        let stored = ptr::without_provenance_mut(integer.stored() as usize);
         // SAFETY: as in `return_number`. Luau never follows this pointer.
-        unsafe { lua_pushlightuserdatatagged(self.0, bits, integer.kind() as c_int) };
+        unsafe { lua_pushlightuserdatatagged(self.0, stored, integer.kind() as c_int) };
         Returned(1, PhantomData)
     }
 
@@ -275,19 +275,21 @@ where
 }
 
 /// Sets a function in a table. The function keeps its name as its first upvalue, for
-/// [`State::function_name`]. The index of the table counts with the function on top, so -2 is what
-/// is on top now.
+/// [`State::function_name`].
+///
+/// `table` is -2 for a table on top of the stack, or a pseudo-index such as `LUA_GLOBALSINDEX`.
 ///
 /// # Safety
-/// `l` must be running a protected call, with room for two values. There must be a table at the
-/// index, and `function` must be sound to call from any script.
+/// `l` must be running a protected call, with room for two values. `table` must be one of these, with
+/// a table there, and `function` must be sound to call from any script.
 pub(crate) unsafe fn set_function(
     l: *mut lua_State,
     table: c_int,
     name: &CStr,
     function: lua_CFunction,
 ) {
-    // SAFETY: as above. Luau copies the name.
+    // SAFETY: as above. The name may be temporary: `lua_pushcclosurek` makes a string of Luau's own
+    // from it, with `luaS_new`. `the_name_of_a_function_may_be_temporary` drops one.
     unsafe {
         lua_pushstring(l, name.as_ptr());
         lua_pushcclosurek(l, Some(function), name.as_ptr(), 1, None);

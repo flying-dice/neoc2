@@ -86,7 +86,7 @@ impl Vm {
     where
         F: for<'call> Function<'call, Arguments, R> + 'static,
     {
-        if <F as Function<'static, Arguments, R>>::RETURNS_INTEGER {
+        if <F as Function<'static, Arguments, R>>::NEEDS_INTEGER_TYPES {
             // SAFETY: the VM is open, and `&mut self` means it is idle. `l` is running a protected
             // call, on a stack with nothing else on it.
             unsafe { protect(self.0, |l| add_types(l))? };

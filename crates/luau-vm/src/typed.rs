@@ -36,8 +36,8 @@ pub trait ErrorCode: Display {
     note = "a closure must name the types of its arguments, and cannot return a `&str`: only a `fn` can"
 )]
 pub trait Function<'call, Arguments, R> {
-    /// The `IS_INTEGER` of the [`Value`] it returns.
-    const RETURNS_INTEGER: bool;
+    /// As in the [`Value`] it returns.
+    const NEEDS_INTEGER_TYPES: bool;
 
     fn call(&self, state: State<'call>) -> Returned<'call>;
 }
@@ -57,8 +57,8 @@ pub trait Value {
     /// that happens outside `catch_unwind`.
     type During<'call>;
 
-    /// Whether the VM must know `u64` and `i64`, because `give` returns one.
-    const IS_INTEGER: bool = false;
+    /// Whether the VM must know the script types `u64` and `i64`, because `give` returns one.
+    const NEEDS_INTEGER_TYPES: bool = false;
 
     fn give<'call>(value: Self::During<'call>, state: State<'call>) -> Returned<'call>;
 }
@@ -87,7 +87,7 @@ where
     F: Fn() -> R,
     R: Outcome<During<'call> = R>,
 {
-    const RETURNS_INTEGER: bool = R::Value::IS_INTEGER;
+    const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
 
     #[inline]
     fn call(&self, state: State<'call>) -> Returned<'call> {
@@ -104,7 +104,7 @@ macro_rules! function {
             $($Argument: Argument,)*
             R: Outcome,
         {
-            const RETURNS_INTEGER: bool = R::Value::IS_INTEGER;
+            const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
 
             #[inline]
             #[allow(non_snake_case)]
@@ -263,7 +263,7 @@ macro_rules! integer {
 
         impl Value for $Number {
             type During<'call> = $Number;
-            const IS_INTEGER: bool = true;
+            const NEEDS_INTEGER_TYPES: bool = true;
 
             #[inline]
             fn give(value: $Number, state: State<'_>) -> Returned<'_> {

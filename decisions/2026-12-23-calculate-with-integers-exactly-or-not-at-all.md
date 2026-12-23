@@ -36,7 +36,8 @@ The types are made when a VM is first offered a function that returns one.
 ## Consequences
 
 - `total / 2` can work in a test and fail on an odd total. The error says what to write instead.
-- A literal above 2^53, such as `9007199254740993`, is rounded by Luau before anyone sees it, and then it is a whole number in range.
+- A literal above 2^53 can be rounded by Luau before neoc sees it: `9007199254740993` becomes `9007199254740992`, which is accepted without an error. To
+  get such a value safely, take it from a Rust function, for example one that reads it from a text, or calculate it from a `u64` or `i64`.
 - `u64` 5 `==` `i64` 5 is false in silence, as with a number, while `<` between them is an error.
 - `usize` and `isize` parameters take a text, as other numbers do.
 - An object with its own `__add` must be on the left: `price + count` works, `count + price` is an error. `..` is alike.

@@ -1,8 +1,10 @@
 //! `u64` and `i64` in scripts, as values of types of their own.
 //!
 //! Each is a tagged light userdata: the value itself holds the 64 bits, and the tag says which type
-//! it is. All light userdata share one metatable. A script can call what is in it with any
-//! arguments, but cannot change it.
+//! it is. The bits are stored mixed, so that Luau spreads integers well when they are keys of a table.
+//!
+//! All light userdata share one metatable. A script can call what is in it with any arguments, but
+//! cannot change it.
 
 use std::{
     ffi::{CStr, c_int},
@@ -72,8 +74,8 @@ impl Integer {
     }
 
     #[inline]
-    pub(crate) fn from_bits(kind: Kind, bits: u64) -> Self {
-        let bits = mix(bits);
+    pub(crate) fn from_stored(kind: Kind, stored: u64) -> Self {
+        let bits = mix(stored);
         match kind {
             Kind::U64 => bits.into(),
             Kind::I64 => bits.cast_signed().into(),
@@ -81,7 +83,7 @@ impl Integer {
     }
 
     #[inline]
-    pub(crate) fn bits(self) -> u64 {
+    pub(crate) fn stored(self) -> u64 {
         mix(self.value as u64)
     }
 }
