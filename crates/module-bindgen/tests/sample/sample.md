@@ -2,14 +2,14 @@
 
 | public items | offered | not yet | never |
 |---|---|---|---|
-| all | 147 | 142 | 15 |
+| all | 148 | 142 | 16 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 0 | 6 | 0 |
 | field | 0 | 7 | 0 |
-| function | 85 | 70 | 11 |
+| function | 86 | 70 | 12 |
 | macro | 0 | 0 | 1 |
 | module | 56 | 0 | 1 |
 | primitive type | 1 | 0 | 1 |
@@ -28,7 +28,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | never, because | items |
 |---|---|
 | it is not in stable Rust | 4 |
-| its caller must name a Rust type | 3 |
+| its caller must name a Rust type | 4 |
 | it is unsafe | 2 |
 | it needs a processor with special features | 2 |
 | its caller must choose a constant when it is compiled | 2 |
@@ -145,6 +145,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::never::names_a_constant`: not available: its caller must choose a constant when it is compiled
 - function `sample::never::names_a_type`: not available: its caller must name a Rust type
 - function `sample::never::names_a_type_in_a_bound`: not available: its caller must name a Rust type
+- function `sample::never::names_what_a_known_type_is_made_from`: not available: its caller must name a Rust type
 - function `sample::never::names_whose_item`: not available: its caller must name a Rust type
 - function `sample::never::pointer`: not available: it uses a raw pointer, which only unsafe code can follow
 - function `sample::never::processor`: not available: it needs a processor with avx2
@@ -278,6 +279,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::offered::open`: offered as `(P, P, Q, impl) -> ()`; also `sample::looks_back::offered::open`; also `sample::private_loop::looks_back::offered::open`
 - function `sample::offered::text_for_ever`: offered as `(&str) -> &'static str`; also `sample::looks_back::offered::text_for_ever`; also `sample::private_loop::looks_back::offered::text_for_ever`
 - function `sample::offered::ties_one_type_to_another`: offered as `(I) -> ()`; also `sample::looks_back::offered::ties_one_type_to_another`; also `sample::private_loop::looks_back::offered::ties_one_type_to_another`
+- function `sample::offered::ties_through_a_known_type`: offered as `() -> ()`; also `sample::looks_back::offered::ties_through_a_known_type`; also `sample::private_loop::looks_back::offered::ties_through_a_known_type`
 - function `sample::offered::ties_through_a_nested_item`: offered as `(I) -> ()`; also `sample::looks_back::offered::ties_through_a_nested_item`; also `sample::private_loop::looks_back::offered::ties_through_a_nested_item`
 - function `sample::offered::ties_through_a_reference`: offered as `(L) -> ()`; also `sample::looks_back::offered::ties_through_a_reference`; also `sample::private_loop::looks_back::offered::ties_through_a_reference`
 - function `sample::offered::ties_through_an_item`: offered as `(I) -> ()`; also `sample::looks_back::offered::ties_through_an_item`; also `sample::private_loop::looks_back::offered::ties_through_an_item`

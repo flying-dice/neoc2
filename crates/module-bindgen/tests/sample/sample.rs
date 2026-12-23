@@ -141,6 +141,12 @@ pub mod offered {
     {
     }
 
+    pub fn ties_through_a_known_type<T>()
+    where
+        Vec<u8>: IntoIterator<Item = T>,
+    {
+    }
+
     pub fn ties_through_a_nested_item<I: IntoIterator<Item: IntoIterator<Item = T>>, T>(_: I) {}
 
     pub fn ties_through_a_reference<L, T: 'static>(_: L)
@@ -279,6 +285,13 @@ pub mod never {
     }
 
     pub fn names_whose_item<I: Iterator>(_: I::Item) {}
+
+    pub fn names_what_a_known_type_is_made_from<T>() -> f64
+    where
+        f64: From<T>,
+    {
+        0.0
+    }
 
     pub struct Sized<const N: usize>;
 

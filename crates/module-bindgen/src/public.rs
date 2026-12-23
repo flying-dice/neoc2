@@ -286,9 +286,8 @@ impl Search<'_> {
             ItemEnum::Trait(_) => Owner::Trait,
             _ => Owner::Other,
         };
-        // Only a primitive type gets anything from other crates.
-        let primitive = self.crates.item(container).name.as_deref();
-        let primitive = primitive.unwrap_or_default();
+        let container_name = self.crates.item(container).name.as_deref();
+        let container_name = container_name.unwrap_or_default();
         for described in self.crates.every_place(container) {
             let krate = described.krate;
             let (members, implementations) = members(&self.crates.item(described).inner);
@@ -298,9 +297,10 @@ impl Search<'_> {
             for &block in implementations {
                 let block = Place { krate, id: block };
                 let item = self.crates.item(block);
+                // Only a primitive type has `impl` blocks in more than one crate.
                 if let ItemEnum::Impl(implementation) = &item.inner
                     && implementation.trait_.is_none()
-                    && self.crates.is_told_by(krate, primitive, item)
+                    && self.crates.is_told_by(krate, container_name, item)
                 {
                     let owner = Owner::Implementation(block);
                     for &member in &implementation.items {

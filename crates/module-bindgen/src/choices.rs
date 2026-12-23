@@ -30,12 +30,14 @@ pub fn choices(function: &Function) -> Vec<(&str, Choice)> {
     let bounds = bounds(&function.generics);
     let inferred = inferred(function, &bounds);
     let choose = |name: &str| {
-        // As `T` in `R: RangeBounds<T>`.
+        // As `T` in `R: RangeBounds<T>`. In `f64: From<T>`, nothing that is passed limits `T`.
         let is_loosely_tied = || {
-            let mut bounds = bounds
-                .iter()
-                .filter(|(of, _)| is_decided(of, function, &inferred));
-            bounds.any(|(_, bounds)| mentions(&json(bounds), name, &["qualified_path"]))
+            let is_passed = |of| inferred.iter().any(|known| mentions(of, known, &[]));
+            bounds.iter().any(|(of, own)| {
+                is_passed(of)
+                    && is_decided(of, function, &inferred)
+                    && mentions(&json(own), name, &["qualified_path"])
+            })
         };
         if is_callback(name, &bounds) {
             Choice::Function
@@ -64,8 +66,8 @@ pub fn choices(function: &Function) -> Vec<(&str, Choice)> {
         .collect()
 }
 
-/// What is said about a type, which is JSON to search it for parameters. Most are a parameter
-/// themselves, but there is also `I::Item`.
+/// Types, each with its bounds. The type is kept as JSON, to search it for parameters: it is one, as
+/// `I`, or made of some, as `I::Item`.
 type Bounds<'a> = [(Value, &'a [GenericBound])];
 
 fn is_callback(parameter: &str, bounds: &Bounds) -> bool {
