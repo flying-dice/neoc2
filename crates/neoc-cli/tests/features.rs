@@ -220,7 +220,7 @@ fn main() {
         .filter_run(FEATURES, |feature, _, scenario| {
             let has = |tag| feature.tags.iter().chain(&scenario.tags).any(|t| t == tag);
             LEFT_OUT.fetch_add(has("next").into(), Ordering::Relaxed);
-            // That crate runs its features itself.
+            // `crates/module-bindgen/tests/features.rs` runs those.
             !has("next") && !has("module-bindgen")
         });
     let result = futures::executor::block_on(run);
