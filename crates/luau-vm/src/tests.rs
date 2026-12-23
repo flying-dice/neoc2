@@ -763,7 +763,7 @@ impl Files for Memory {
     }
 
     fn is_directory(&self, path: &str) -> bool {
-        let folder = format!("{path}/");
+        let folder = format!("{}/", path.trim_end_matches('/'));
         self.0.iter().any(|(file, _)| file.starts_with(&folder))
     }
 
@@ -773,6 +773,39 @@ impl Files for Memory {
             "unreadable" => Err(io::ErrorKind::PermissionDenied.into()),
             content => Ok(content.into()),
         }
+    }
+
+    fn alias(&self, _: &str, _: &str) -> Option<String> {
+        None
+    }
+}
+
+/// One file on a disk, whose folders exist as on a real one, and a configuration next to the script.
+struct Disk {
+    configuration: &'static str,
+    pears: String,
+}
+
+impl Files for Disk {
+    fn current_directory(&self) -> Option<&str> {
+        Some("/home")
+    }
+
+    fn is_file(&self, path: &str) -> bool {
+        assert!(path.starts_with('/') || path.starts_with("C:/"), "{path}");
+        [&self.pears, "/home/.luaurc"].contains(&path)
+    }
+
+    fn is_directory(&self, path: &str) -> bool {
+        ["/", "/shop", "C:/", "C:/shop", "/home"].contains(&path)
+    }
+
+    fn read(&self, path: &str) -> io::Result<Vec<u8>> {
+        Ok(if path == self.pears {
+            "return 3".into()
+        } else {
+            self.configuration.into()
+        })
     }
 
     fn alias(&self, _: &str, _: &str) -> Option<String> {
@@ -952,6 +985,42 @@ fn a_script_in_the_current_directory_of_a_drive_can_require() {
     // No disk has such a folder, but other files can.
     vm.run(c"@main.luau", b"assert(require('./C:fruit/main') == 5)")
         .unwrap();
+}
+
+#[test]
+fn the_current_directory_can_be_the_root_of_a_disk() {
+    for directory in ["/", "C:/"] {
+        let files = InDirectory(
+            directory,
+            Memory(&[
+                ("/shop/failing.luau", "error('sold out')"),
+                ("C:/shop/failing.luau", "error('sold out')"),
+            ]),
+        );
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(files, &[]).unwrap();
+        let error = vm
+            .run(c"@shop/main.luau", b"require('./failing')")
+            .unwrap_err();
+        assert_eq!(error, "shop/failing.luau:1: sold out");
+    }
+}
+
+#[test]
+fn an_alias_can_be_the_root_of_a_disk() {
+    for (configuration, root) in [
+        (r#"{ "aliases": { "root": "/" } }"#, ""),
+        (r#"{ "aliases": { "root": "C:/" } }"#, "C:"),
+    ] {
+        let files = Disk {
+            configuration,
+            pears: format!("{root}/shop/pears.luau"),
+        };
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(files, &[]).unwrap();
+        vm.run(c"@main.luau", b"assert(require('@root/shop/pears') == 3)")
+            .unwrap();
+    }
 }
 
 #[test]

@@ -45,9 +45,11 @@ fn run(file: &Path) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// The path of an existing file, in a form where `require` finds the files next to it. It resolves `..`
-/// and drives from the text alone, while the system also knows links and the current directory of each
-/// drive. A path without a `..` after a name, or without a drive on Windows, stays as it is.
+/// The path of an existing file, in a form where `require` finds the files next to it.
+///
+/// `require` resolves `..` and drives from the text alone, while the system also knows links and the
+/// current directory of each drive. So this lets the system resolve them first. A path without a `..`
+/// after a name, or without a drive on Windows, stays as it is.
 fn as_the_system_reads_it(file: &Path) -> io::Result<PathBuf> {
     let parts: Vec<Component> = file.components().collect();
     let resolved = if cfg!(windows) {
@@ -57,15 +59,16 @@ fn as_the_system_reads_it(file: &Path) -> io::Result<PathBuf> {
         }
         path::absolute(file)?
     } else {
-        let first_name = parts
-            .iter()
-            .position(|part| matches!(part, Component::Normal(_)));
         let last_dots = parts.iter().rposition(|part| *part == Component::ParentDir);
-        if last_dots < first_name || last_dots.is_none() {
+        let Some(last_dots) = last_dots else {
+            return Ok(file.into());
+        };
+        // Links after the last `..` stay, as in a path without any.
+        let (to_resolve, rest) = parts.split_at(last_dots + 1);
+        let is_name = |part: &Component| matches!(part, Component::Normal(_));
+        if !to_resolve.iter().any(is_name) {
             return Ok(file.into());
         }
-        // Links after the last `..` stay, as in a path without any.
-        let (to_resolve, rest) = parts.split_at(last_dots.map_or(0, |place| place + 1));
         let folder: PathBuf = to_resolve.iter().collect();
         folder
             .canonicalize()?

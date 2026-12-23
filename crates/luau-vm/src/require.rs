@@ -21,10 +21,11 @@ const FOLDER_SUFFIXES: [&str; 2] = ["/init.luau", "/init.lua"];
 /// Where [`Vm::add_require`](crate::Vm::add_require) finds the files that scripts `require`.
 ///
 /// Every path is absolute, with `/` between its parts. It starts with `/`, with a drive such as
-/// `C:` or a share such as `//server/share` on Windows, or with `@` for what is not on a disk.
+/// `C:` or a share such as `//server/share` on Windows, or with `@` for what is not on a disk. Only
+/// the root of a disk, `/` or `C:/`, ends with a `/`.
 pub trait Files {
-    /// Where paths start that are not absolute, such as the name of a script. Never changes, and
-    /// does not end with a `/`. Without one, a script with such a name cannot load files.
+    /// Where paths start that are not absolute, such as the name of a script. Never changes. Without
+    /// one, a script with such a name cannot load files.
     fn current_directory(&self) -> Option<&str>;
 
     fn is_file(&self, path: &str) -> bool;
@@ -43,7 +44,7 @@ pub trait Files {
 /// ```
 /// # struct NoFiles;
 /// # impl luau_vm::Files for NoFiles {
-/// #     fn current_directory(&self) -> Option<&str> { Some("") }
+/// #     fn current_directory(&self) -> Option<&str> { Some("/") }
 /// #     fn is_file(&self, _: &str) -> bool { false }
 /// #     fn is_directory(&self, _: &str) -> bool { false }
 /// #     fn read(&self, _: &str) -> std::io::Result<Vec<u8>> { unreachable!() }
@@ -79,7 +80,7 @@ pub struct Module {
 pub(crate) struct Navigator {
     files: Box<dyn Files>,
     modules: &'static [Module],
-    /// Its path, without the suffix of its file.
+    /// Its path, without the suffix of its file. For the root of a disk also without the `/`.
     module: String,
     found: Found,
 }
@@ -109,8 +110,14 @@ impl Navigator {
         }
     }
 
+    /// Without a `/` at its end, even if it is the root of a disk.
+    fn current_directory(&self) -> Option<&str> {
+        let directory = self.files.current_directory()?;
+        Some(directory.trim_end_matches('/'))
+    }
+
     fn start_at_script(&mut self, script: &str) -> NavigateResult {
-        let Some(path) = absolute(self.files.current_directory(), script) else {
+        let Some(path) = absolute(self.current_directory(), script) else {
             return NAVIGATE_NOT_FOUND;
         };
         let without_suffix = FOLDER_SUFFIXES
@@ -189,6 +196,16 @@ impl Navigator {
             return Found::Folder;
         }
 
+        // The root of a disk has no file of its own, and needs its `/`.
+        if module == drive_of(module) {
+            let is_folder = self.files.is_directory(&format!("{module}/"));
+            return if is_folder {
+                Found::Folder
+            } else {
+                Found::Nothing
+            };
+        }
+
         let existing = |suffixes: [&str; 2]| {
             let paths = suffixes.map(|suffix| format!("{module}{suffix}"));
             paths.into_iter().filter(|path| self.files.is_file(path))
@@ -224,8 +241,8 @@ impl Navigator {
     /// How errors show the file, which is also how `start_at_script` gets it back.
     fn chunk_name(&self) -> Option<String> {
         let path = self.file()?;
-        let current_directory = self.files.current_directory();
-        let in_current_directory = current_directory
+        let in_current_directory = self
+            .current_directory()
             .and_then(|directory| path.strip_prefix(directory))
             .and_then(|path| path.strip_prefix('/'))
             // A folder here can have a name that looks like the start of another path.

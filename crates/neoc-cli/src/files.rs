@@ -19,10 +19,7 @@ impl FilesAndLibrary {
         let path = env::current_dir().ok();
         let path = path.as_deref().and_then(Path::to_str);
         Self {
-            current_directory: path.map(|path| {
-                let path = path.replace(MAIN_SEPARATOR, "/");
-                path.trim_end_matches('/').to_owned()
-            }),
+            current_directory: path.map(|path| path.replace(MAIN_SEPARATOR, "/")),
         }
     }
 }

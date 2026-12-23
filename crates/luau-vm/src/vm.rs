@@ -227,7 +227,7 @@ pub struct Offer {
     /// From [`c_function`], so any script may call it.
     pub(crate) function: lua_CFunction,
     pub(crate) needs_integer_types: bool,
-    /// What the function captured may be for this thread only.
+    /// A function can only capture values without a size, but even such a value can be for this thread only.
     this_thread: PhantomData<*const ()>,
 }
 

@@ -16,7 +16,8 @@ pub fn operating_system() -> String {
     name.to_owned()
 }
 
-/// The system's name for its processors, as `uname` gives it on Linux and macOS.
+/// Rust's name for the processor, but `arm64` on a Mac with Apple's own. For `x86_64` and `aarch64` on Linux and
+/// for every Mac, `uname` gives the same.
 pub fn architecture() -> String {
     let name = match (env::consts::OS, env::consts::ARCH) {
         ("macos", "aarch64") => "arm64",
