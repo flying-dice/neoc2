@@ -1,0 +1,8 @@
+# Working on neoc
+
+- **What to build:** [requirements](requirements/). Only what is under "Now". A change in behaviour starts in the features.
+- **Established approaches first.** Do not solve a problem with a new pattern when one in the wild works well. Before a major change, ask the
+  consultants with the [consult skill](.claude/skills/consult/SKILL.md).
+- **Small additions**, each tested, each showing what it costs.
+- **Learnings** go in `.journal/`, not in the requirements.
+- **Everything goes in as a merge request** that Barricade has approved.
