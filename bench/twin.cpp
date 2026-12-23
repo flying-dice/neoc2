@@ -1,4 +1,4 @@
-// What `crates/neoc/src/vm.rs` and main.rs do, in the same order, on Luau's own API.
+// What `crates/luau-vm/src/vm.rs` and `bench/src/main.rs` do, in the same order, on Luau's own API.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

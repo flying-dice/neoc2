@@ -1,6 +1,6 @@
 //! `bench SIDE CASE N` prints the nanoseconds per operation of neoc (`rust`) or its twin (`cpp`).
 
-use neoc::Vm;
+use luau_vm::Vm;
 use std::{env, time::Instant};
 
 // `twin.cpp`. Its errors end the process there, so nothing unwinds out of it.
@@ -9,7 +9,7 @@ unsafe extern "C" {
     fn twin_start(times: u64);
 }
 
-fn script(source: &str) -> Result<(), neoc::Error> {
+fn script(source: &str) -> Result<(), luau_vm::Error> {
     let mut vm = Vm::new()?;
     vm.register(c"one", |state| state.return_number(1.0))?;
     vm.register(c"add", |state| {
@@ -23,7 +23,7 @@ fn script(source: &str) -> Result<(), neoc::Error> {
     vm.run(c"=bench", source.as_bytes())
 }
 
-fn main() -> Result<(), neoc::Error> {
+fn main() -> Result<(), luau_vm::Error> {
     let args: Vec<String> = env::args().collect();
     let [_, side, case, n] = &args[..] else {
         panic!("usage: bench rust|cpp one|add|size|loop|start N");

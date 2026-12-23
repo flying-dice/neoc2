@@ -5,7 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-neoc = { path = "../crates/neoc" }
+luau-vm = { path = "../crates/luau-vm" }
 
 [build-dependencies]
 cc = "1"

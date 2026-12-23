@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/luau-sys", "crates/neoc", "bench"]
+members = ["crates/luau-sys", "crates/luau-vm", "crates/neoc-cli", "bench"]
 resolver = "3"
 
 [workspace.package]

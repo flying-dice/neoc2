@@ -1,6 +1,6 @@
 use std::{env, error::Error, ffi::CString, fs, path::Path, process::ExitCode};
 
-use neoc::Vm;
+use luau_vm::Vm;
 
 fn main() -> ExitCode {
     let Some(file) = env::args_os().nth(1) else {
