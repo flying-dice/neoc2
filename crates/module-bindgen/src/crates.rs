@@ -145,6 +145,14 @@ impl Crates {
     }
 
     /// The root of the crate with this name, if its file was given.
+    fn crate_name(&self, krate: usize) -> &str {
+        let id = self.crates[krate].root;
+        self.item(Place { krate, id })
+            .name
+            .as_deref()
+            .unwrap_or_default()
+    }
+
     fn named(&self, name: &str) -> Option<Place> {
         let roots = self
             .crates
@@ -163,6 +171,18 @@ impl Crates {
     /// `other` and the rename `base`.
     pub fn imported(&self, name: &str, rename: Option<&str>) -> Option<Place> {
         self.named(rename.unwrap_or(name))
+    }
+
+    /// Whether an item in the file of `krate`, inside a primitive type, is to be read there. Each file
+    /// repeats what other crates add to the type. That is only needed if the other crate's own file
+    /// is not given, or does not have the type: then what it adds is missing there.
+    pub fn is_told_by(&self, krate: usize, primitive: &str, item: &Item) -> bool {
+        let Some(other) = self.crates[krate].external_crates.get(&item.crate_id) else {
+            return true; // It is this crate's own.
+        };
+        let places = self.primitives.get(primitive).into_iter().flatten();
+        let mut names = places.map(|place| self.crate_name(place.krate));
+        !names.any(|name| name == other.name)
     }
 
     /// Every place that describes the same item as this one.

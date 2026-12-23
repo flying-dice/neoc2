@@ -2,14 +2,14 @@
 
 | public items | offered | not yet | never |
 |---|---|---|---|
-| all | 118 | 111 | 12 |
+| all | 119 | 116 | 12 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
 | crate | 0 | 1 | 0 |
 | enum | 0 | 6 | 0 |
 | field | 0 | 7 | 0 |
-| function | 63 | 54 | 9 |
+| function | 64 | 59 | 9 |
 | macro | 0 | 0 | 1 |
 | module | 51 | 0 | 1 |
 | primitive type | 1 | 0 | 0 |
@@ -37,19 +37,19 @@ For 2 of the offered functions, rustc still has to say which types fit.
 | not yet, because | items | for no other reason |
 |---|---|---|
 | it is or uses a Rust object | 50 | 49 |
-| it fails with a type that does not always implement `Error` | 6 | 6 |
+| it holds or returns a value of any type | 9 | 4 |
+| it fails with a type that does not always implement `Error` | 8 | 6 |
+| it uses a `bool` | 7 | 2 |
+| it takes or returns a function | 6 | 3 |
 | another item has the same path | 6 | 6 |
 | rustdoc's JSON, as it was given, says too little about it | 6 | 6 |
-| it holds or returns a value of any type | 5 | 4 |
 | it is or uses a trait | 5 | 5 |
-| it takes or returns a function | 4 | 3 |
+| it uses a reference to a plain value, or one that can change it | 4 | 2 |
+| it uses an `Option` | 4 | 1 |
 | it takes a text that must never go away (`&'static str`) | 4 | 4 |
 | it is another name for a type | 4 | 4 |
 | it uses a generic type for one type of value, as in `Vec<u8>` | 3 | 2 |
-| it uses a reference to a plain value, or one that can change it | 3 | 2 |
 | it is a constant or a static | 3 | 3 |
-| it uses an `Option` | 2 | 1 |
-| it uses a `bool` | 2 | 2 |
 | it can take more than 8 arguments | 2 | 2 |
 | it uses a type that depends on another one, as in `I::Item` | 1 | 0 |
 | it uses a slice or an array | 1 | 1 |
@@ -249,8 +249,14 @@ For 2 of the offered functions, rustc still has to say which types fit.
 - function `sample::only_ambiguous`: not available yet: another item has the same path
 - function `sample::only_ambiguous`: not available yet: another item has the same path
 - module `sample::primitive`: offered; also `sample::whole_crate::primitive`
-- primitive type `sample::primitive::u32`: offered; also `sample::whole_crate::primitive::u32`
-- function `sample::primitive::u32::doubled`: offered as `(u32) -> u32`
+- primitive type `sample::primitive::bool`: offered; also `sample::whole_crate::primitive::bool`
+- function `sample::primitive::bool::count`: offered as `() -> u32`
+- function `sample::primitive::bool::count_below`: offered as `() -> u32`
+- function `sample::primitive::bool::ok_or`: not available yet: it holds or returns a value of any type, and it uses a `bool`, and it fails with a type that does not always implement `Error`
+- function `sample::primitive::bool::ok_or_else`: not available yet: it holds or returns a value of any type, and it takes or returns a function, and it uses a `bool`, and it fails with a type that does not always implement `Error`
+- function `sample::primitive::bool::then`: not available yet: it holds or returns a value of any type, and it takes or returns a function, and it uses an `Option`, and it uses a `bool`
+- function `sample::primitive::bool::then_some`: not available yet: it holds or returns a value of any type, and it uses an `Option`, and it uses a `bool`
+- function `sample::primitive::bool::toggle`: not available yet: it uses a reference to a plain value, or one that can change it, and it uses a `bool`
 - module `sample::private_loop`: offered; also `sample::looks_back::private_loop`; also `sample::private_loop::looks_back::private_loop`
 - function `sample::reachable`: offered as `() -> ()`
 - module `sample::renamed`: offered

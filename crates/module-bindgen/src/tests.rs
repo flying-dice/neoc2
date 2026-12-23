@@ -53,7 +53,7 @@ fn rustc_accepts_the_offered_functions_of_the_sample() {
     let plan = decide::plan(&describe_sample(dir.path()));
     run(compiler("rustc", dir.path(), &source("sample"))
         .args(["--emit", "metadata", "--cap-lints", "allow"])
-        .args(["--extern", "base=libbase.rmeta"]));
+        .args(["-L.", "--extern", "base=libbase.rmeta"]));
     compile_calls(
         &plan,
         dir.path(),
@@ -95,10 +95,16 @@ fn describe_sample(dir: &Path) -> Crates {
             .arg("--document-private-items");
         command
     };
-    run(compiler("rustc", dir, &source("base")).args(["--emit", "metadata"]));
-    run(&mut describe("base"));
-    run(describe("sample").args(["--extern", "base=libbase.rmeta"]));
-    Crates::read(&[dir.join("sample.json"), dir.join("base.json")]).unwrap()
+    let with_lower = ["--extern", "lower=liblower.rmeta"];
+    run(compiler("rustc", dir, &source("lower")).args(["--emit", "metadata"]));
+    run(&mut describe("lower"));
+    run(compiler("rustc", dir, &source("base"))
+        .args(["--emit", "metadata"])
+        .args(with_lower));
+    run(describe("base").args(with_lower));
+    run(describe("sample").args(["-L.", "--extern", "base=libbase.rmeta"]));
+    let files = ["sample", "base", "lower"].map(|name| dir.join(name).with_extension("json"));
+    Crates::read(&files).unwrap()
 }
 
 fn source(name: &str) -> PathBuf {
@@ -212,6 +218,10 @@ fn without_answer(crates: &Crates) -> Vec<String> {
         .flat_map(|&place| crates.every_place(place))
         .collect();
     let public: HashSet<Place> = inside.iter().copied().collect();
+    let paths: Vec<String> = found
+        .values()
+        .flat_map(|found| found.routes.iter().map(|route| route.location().path))
+        .collect();
     let mut seen = public.clone();
     let mut missed = Vec::new();
     while let Some(container) = inside.pop() {
@@ -238,7 +248,14 @@ fn without_answer(crates: &Crates) -> Vec<String> {
                 _ => place,
             };
             let is_in_hidden_module = !public.contains(&container);
+            // The file of the crate that adds it may have it too, and then that one is found.
+            let is_from_another = item.crate_id != 0 && {
+                let names = [container, target].map(|place| crates.item(place).name.as_deref());
+                let end = format!("::{}", names.map(Option::unwrap_or_default).join("::"));
+                paths.iter().any(|path| format!("::{path}").ends_with(&end))
+            };
             if !found.contains_key(&target)
+                && !is_from_another
                 && !(is_in_hidden_module && can_be_hidden_by_another(crates, &found, target))
             {
                 missed.push(format!(
@@ -252,7 +269,8 @@ fn without_answer(crates: &Crates) -> Vec<String> {
     missed
 }
 
-/// The public items that are written in this one, and those of its own `impl` blocks.
+/// The public items that are written in this one, and those of its `impl` blocks, whichever crate
+/// has them.
 fn contents(crates: &Crates, container: Place) -> Vec<Id> {
     let item = |id| crates.item(Place { id, ..container });
     let (mut ids, implementations) = match &crates.item(container).inner {
@@ -262,7 +280,6 @@ fn contents(crates: &Crates, container: Place) -> Vec<Id> {
     for &id in implementations {
         if let ItemEnum::Impl(implementation) = &item(id).inner
             && implementation.trait_.is_none()
-            && item(id).crate_id == 0
         {
             ids.extend(&implementation.items);
         }
