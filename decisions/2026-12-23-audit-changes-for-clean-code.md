@@ -16,5 +16,5 @@ Each change is audited with the `clean-code` skill after it is written and befor
 
 ## Consequences
 
-- What a change brings in and scores above 0.5 is fixed in that change. The rest is marked where it is, with its score.
+- Of what scores above 0.5, a change fixes what it brought in, and marks the rest where it is, with its score. Lower scores are only reported.
 - The other skills of the old neoc stay out until we need them.
