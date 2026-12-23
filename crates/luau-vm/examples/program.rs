@@ -8,8 +8,8 @@ use luau_vm::{ErrorCode, Vm};
 type Outcome = Result<ExitCode, Box<dyn Error + Send + Sync>>;
 
 fn main() -> Outcome {
-    // A new thread has the stack that `Vm::run` asks for. On Windows the first one does not.
-    thread::spawn(run).join().unwrap()
+    let thread = thread::Builder::new().stack_size(Vm::STACK_SIZE);
+    thread.spawn(run)?.join().unwrap()
 }
 
 fn run() -> Outcome {

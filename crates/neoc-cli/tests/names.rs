@@ -68,33 +68,124 @@ fn dots_before_a_link_do_not_change_what_a_script_loads() {
     }
 }
 
-/// `C:main.luau` is in the current directory of drive `C:`.
+#[test]
+fn an_alias_can_be_in_the_home_folder_or_name_a_whole_file() {
+    let dir = TempDir::new().unwrap();
+    let dir = dir.path();
+    fs::create_dir(dir.join("shared")).unwrap();
+    fs::write(dir.join("shared/pears.luau"), "return 3").unwrap();
+    let aliases = serde_json::json!({ "aliases": {
+        "home": "~/shared",
+        "file": dir.join("shared/pears.luau"),
+    } });
+    fs::write(dir.join(".luaurc"), aliases.to_string()).unwrap();
+    fs::write(
+        dir.join("main.luau"),
+        "print(require('@home/pears'), require('@file'))",
+    )
+    .unwrap();
+
+    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
+    neoc.arg("main.luau").current_dir(dir);
+    let output = neoc
+        .env("HOME", dir)
+        .env("USERPROFILE", dir)
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim_end(),
+        "3\t3",
+        "{output:?}"
+    );
+}
+
+/// `~` is the home folder in an alias, but not here.
+#[test]
+fn a_folder_can_have_the_name_of_the_home_folder() {
+    let dir = TempDir::new().unwrap();
+    let dir = dir.path();
+    fs::create_dir(dir.join("~")).unwrap();
+    fs::write(dir.join("~/main.luau"), "print(require('./pears'))").unwrap();
+    fs::write(dir.join("~/pears.luau"), "return 3").unwrap();
+    let (stdout, stderr) = run(dir, Path::new("~/main.luau"));
+    assert_eq!(stdout.trim_end(), "3", "{stderr}");
+}
+
+/// Only Unix lets a folder go while a program is in it.
+#[cfg(unix)]
+#[test]
+fn a_script_outside_a_deleted_folder_can_run_from_it() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("main.luau"), "print('runs')").unwrap();
+    let command = r#"mkdir gone && cd gone && rmdir ../gone && "$0" ../main.luau"#;
+    let mut shell = Command::new("sh");
+    shell.args(["-c", command, env!("CARGO_BIN_EXE_neoc")]);
+    let output = shell.current_dir(dir.path()).output().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "runs\n",
+        "{output:?}"
+    );
+}
+
+/// On Windows and most Macs both names are one file.
+#[test]
+fn a_file_is_one_module_in_upper_and_lower_case() {
+    let dir = TempDir::new().unwrap();
+    let dir = dir.path();
+    fs::create_dir(dir.join("fruit")).unwrap();
+    // A small sigma has a second form for the end of a word.
+    fs::write(dir.join("fruit/a\u{3c3}.luau"), "return {}").unwrap();
+    let main = "local pears = require('./fruit/a\u{3c3}')
+        for _, name in { './FRUIT/A\u{3a3}', './Fruit/a\u{3c3}' } do
+            local found, same = pcall(require, name)
+            print(if found then same == pears else 'not found')
+        end";
+    fs::write(dir.join("main.luau"), main).unwrap();
+
+    let is_one_file = dir.join("FRUIT/A\u{3a3}.luau").exists();
+    let expected = if is_one_file { "true" } else { "not found" };
+    let (stdout, stderr) = run(dir, Path::new("main.luau"));
+    let lines: Vec<_> = stdout.lines().collect();
+    assert_eq!(lines, [expected; 2], "{stderr}");
+}
+
+/// Windows has more ways to write a path. All of these lead to the same folder.
 #[cfg(windows)]
 #[test]
-fn a_script_in_the_current_directory_of_a_drive_loads_the_files_next_to_it() {
+fn a_script_loads_its_files_however_windows_writes_the_path() {
     use std::path::{Component, Prefix};
 
     let dir = TempDir::new().unwrap();
     let dir = dir.path();
-    fs::write(dir.join("main.luau"), "print(require('./pears'))").unwrap();
-    fs::write(dir.join("pears.luau"), "return 3").unwrap();
+    let main = r"local red = require('@red')
+        print(red == require('./fruit/red') and red == require('./FRUIT/Red') and red == require('@full'))";
+    let full = dir.join("fruit/red").to_str().unwrap().replace('\\', "/");
+    let aliases = format!(r#"{{ "aliases": {{ "red": "./fruit\red", "full": "{full}" }} }}"#);
+    fs::create_dir(dir.join("fruit")).unwrap();
+    fs::write(dir.join("main.luau"), main).unwrap();
+    fs::write(dir.join("fruit/red.luau"), "return {}").unwrap();
+    fs::write(dir.join(".luaurc"), aliases).unwrap();
 
-    let Some(Component::Prefix(prefix)) = dir.components().next() else {
-        panic!("{} has no drive", dir.display());
-    };
-    let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = prefix.kind() else {
-        println!("not tested: the folder for temporary files is on no drive");
-        return;
-    };
-    let script = format!("{}:main.luau", char::from(letter));
-    let (stdout, stderr) = run(dir, Path::new(&script));
-    assert_eq!(stdout.trim_end(), "3", "{stderr}");
+    let whole = dir.join("main.luau").to_str().unwrap().to_owned();
+    let mut scripts = vec![whole.clone(), whole.to_uppercase(), r".\main.luau".into()];
+    if let Some(Component::Prefix(prefix)) = dir.components().next()
+        && let Prefix::Disk(letter) = prefix.kind()
+    {
+        // In the current directory of the drive, and on the current drive.
+        scripts.push(format!("{}:main.luau", char::from(letter)));
+        scripts.push(whole[2..].to_owned());
+    }
+    for script in scripts {
+        let (stdout, stderr) = run(dir, Path::new(&script));
+        assert_eq!(stdout.trim_end(), "true", "{script}: {stderr}");
+    }
 }
 
 /// On Linux, because macOS refuses to make a folder with such a name.
 #[cfg(target_os = "linux")]
 #[test]
-fn a_script_in_a_folder_that_is_not_utf_8_loads_no_file_of_another_folder() {
+fn a_script_in_a_folder_that_is_not_utf_8_loads_the_files_next_to_it() {
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 
     let dir = TempDir::new().unwrap();
@@ -102,9 +193,15 @@ fn a_script_in_a_folder_that_is_not_utf_8_loads_no_file_of_another_folder() {
     let alike = dir.path().join("\u{fffd}");
     fs::create_dir(&folder).unwrap();
     fs::create_dir(&alike).unwrap();
-    fs::write(folder.join("main.luau"), r#"require("./pears")"#).unwrap();
-    fs::write(alike.join("pears.luau"), "return 3").unwrap();
+    fs::write(folder.join("main.luau"), "print(require('./pears'))").unwrap();
+    fs::write(folder.join("pears.luau"), "return 'mine'").unwrap();
+    fs::write(alike.join("pears.luau"), "return 'of another folder'").unwrap();
 
-    let (_, error) = run(dir.path(), &folder.join("main.luau"));
-    assert!(error.contains("require is not supported"), "{error}");
+    for (folder, script) in [
+        (dir.path(), folder.join("main.luau")),
+        (&folder, "main.luau".into()),
+    ] {
+        let (stdout, stderr) = run(folder, &script);
+        assert_eq!(stdout, "mine\n", "{stderr}");
+    }
 }

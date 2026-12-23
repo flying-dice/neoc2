@@ -16,7 +16,8 @@ use crate::{
 /// One Luau VM, for one thread.
 pub struct Vm {
     main: *mut lua_State,
-    /// From a `Box`, or null. `require` uses it for as long as the VM is open.
+    /// From a `Box`, or null. `require` uses it for as long as the VM is open. Not a `Box` here, because
+    /// moving the VM would move that too, and Rust then takes the pointer that Luau has as no longer valid.
     navigator: *mut Navigator,
 }
 
@@ -24,6 +25,12 @@ pub struct Vm {
 pub type Error = String;
 
 impl Vm {
+    /// How many bytes of stack a thread needs for [`Self::run`]. With less, a script can end the process.
+    ///
+    /// Source as deeply nested as Luau allows takes 1.7 MB on Windows and 1.2 MB on Linux. Modules that
+    /// load each other take up to 0.4 MB more.
+    pub const STACK_SIZE: usize = 3 << 20;
+
     /// A VM with Luau's own libraries, which scripts cannot change.
     pub fn new() -> Result<Self, Error> {
         // SAFETY: needs nothing, and nobody else has the new state.
@@ -181,9 +188,7 @@ impl Vm {
     ///
     /// Luau shows a `name` that starts with `=` or `@` as it is, without that sign.
     ///
-    /// Give the thread 2 MB of stack, as Rust gives a new one, or 3 MB after [`Self::add_require`].
-    /// Source as deeply nested as Luau allows takes 1.7 MB on Windows and 1.2 MB on Linux, and an
-    /// overflow ends the process. Modules that load each other take up to 0.4 MB more.
+    /// Give the thread [`Self::STACK_SIZE`] of stack.
     ///
     /// Returns an error if the thread is panicking.
     pub fn run(&mut self, name: &CStr, source: &[u8]) -> Result<(), Error> {

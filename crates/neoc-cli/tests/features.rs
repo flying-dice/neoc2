@@ -184,11 +184,11 @@ fn run_neoc_in_a_deleted_folder(world: &mut World) {
 /// The file registers its tests with `@std/test`, and `lute-test.luau` runs them.
 #[when(regex = "^I run Lute's test file `(.+)`$")]
 fn run_lutes_tests(world: &mut World, file: String) {
-    let lute = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/lute");
-    let lute = lute.canonicalize().unwrap();
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2);
+    let lute = repository.unwrap().join("vendor/lute");
     let mut tests = lute.join("tests").to_str().unwrap().to_owned();
     if cfg!(windows) {
-        tests = tests.trim_start_matches(r"\\?\").replace('\\', "/");
+        tests = tests.replace('\\', "/");
     }
     let configuration = serde_json::json!({ "aliases": { "tests": tests } });
     world.write(".luaurc", &configuration.to_string());

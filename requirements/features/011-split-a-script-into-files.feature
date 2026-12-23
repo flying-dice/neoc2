@@ -57,6 +57,7 @@ Feature: Split a script into files
     Examples:
       | file         | configuration                                           |
       | .luaurc      | { "aliases": { "shared": "./shared" } }                 |
+      | .luaurc      | { "aliases": { "shared": "shared" } }                   |
       | .config.luau | return { luau = { aliases = { shared = "./shared" } } } |
 
   Scenario: A file runs once, however often it is loaded
@@ -196,20 +197,6 @@ Feature: Split a script into files
       """
     When I run `neoc "the shop/main.luau"`
     Then stdout is "mine"
-
-  # On Windows and most Macs both names are one file. On other systems there is no `PEARS`.
-  Scenario: A file is one module in upper and lower case
-    Given a file `main.luau` containing:
-      """
-      local found, pears = pcall(require, "./PEARS")
-      print(not found or pears == require("./pears"))
-      """
-    And a file `pears.luau` containing:
-      """
-      return {}
-      """
-    When I run `neoc main.luau`
-    Then stdout is "true"
 
   Scenario: A name that fits two files is an error
     Given a file `main.luau` containing:

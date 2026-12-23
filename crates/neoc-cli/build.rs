@@ -36,7 +36,8 @@ fn list_library() {
         );
         add_files(alias, &folder, &mut files);
     }
-    files.sort();
+    // In the order that paths have, by their names one after the other.
+    files.sort_by(|(a, _), (b, _)| Path::new(a).cmp(Path::new(b)));
 
     let entries = files.iter().map(|(name, path)| {
         let path = path.canonicalize().unwrap();

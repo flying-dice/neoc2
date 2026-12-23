@@ -1,116 +1,145 @@
 use std::{
-    env, fs, io, iter,
-    path::{MAIN_SEPARATOR, Path},
+    env, fs, io,
+    path::{self, Component, Path, PathBuf},
 };
 
-#[cfg(unix)]
-use std::os::unix::fs::MetadataExt;
-
-use luau_vm::{Files, is_virtual};
+use luau_vm::Files;
 
 /// The paths and sources of Lute's library, in the order of the paths.
 const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"));
 
 /// The files on the disk, and Lute's library, whose paths start with `@`.
 pub struct FilesAndLibrary {
-    /// `None` if it was deleted, or if its path is not UTF-8.
-    current_directory: Option<String>,
+    /// Empty if it was deleted.
+    current_directory: PathBuf,
 }
 
 impl FilesAndLibrary {
     pub fn new() -> Self {
-        let path = env::current_dir().ok();
-        let path = path.as_deref().and_then(Path::to_str);
         Self {
-            current_directory: path.map(|path| path.replace(MAIN_SEPARATOR, "/")),
+            current_directory: as_the_disk_spells_it(&env::current_dir().unwrap_or_default()),
         }
     }
 }
 
 impl Files for FilesAndLibrary {
-    fn current_directory(&self) -> Option<&str> {
-        self.current_directory.as_deref()
+    fn locate(&self, name: &Path) -> Option<PathBuf> {
+        if is_in_library(name) {
+            return Some(name.to_owned());
+        }
+        let name = match name.strip_prefix("~") {
+            Ok(rest) => env::home_dir()?.join(rest),
+            Err(_) => name.to_owned(),
+        };
+        let mut path = PathBuf::new();
+        for part in self.current_directory.join(name).components() {
+            // Unlike the system, Luau and Lute do not look where a link leads before a `..`.
+            if part == Component::ParentDir {
+                path.pop();
+            } else {
+                path.push(part);
+            }
+        }
+        path.is_absolute().then_some(path)
     }
 
-    fn is_file(&self, path: &str) -> bool {
-        if is_virtual(path) {
-            source(path).is_some()
-        } else {
-            Path::new(path).is_file()
+    fn name(&self, file: &Path) -> PathBuf {
+        let mut name = file
+            .strip_prefix(&self.current_directory)
+            .unwrap_or(file)
+            .to_owned();
+        // A folder on the disk can have a name like one of the library, or like the home folder.
+        if name.starts_with("~") || is_in_library(&name) && !is_in_library(file) {
+            name = Path::new(".").join(name);
+        }
+        match name.to_str() {
+            // Windows takes no `/` in a path that starts like this.
+            Some(name) if cfg!(windows) && !name.starts_with(r"\\?\") => {
+                name.replace('\\', "/").into()
+            }
+            _ => name,
         }
     }
 
-    fn is_directory(&self, path: &str) -> bool {
-        if is_virtual(path) {
-            let folder = format!("{path}/");
-            let next = LIBRARY.partition_point(|(file, _)| *file < folder.as_str());
-            LIBRARY
-                .get(next)
-                .is_some_and(|(file, _)| file.starts_with(&folder))
+    fn file(&self, path: &Path) -> Option<PathBuf> {
+        if is_in_library(path) {
+            source(path).map(|_| path.to_owned())
         } else {
-            Path::new(path).is_dir()
+            path.is_file().then(|| as_the_disk_spells_it(path))
         }
     }
 
-    fn read(&self, path: &str) -> io::Result<Vec<u8>> {
-        if is_virtual(path) {
-            let source = source(path).ok_or(io::ErrorKind::NotFound)?;
+    fn is_directory(&self, path: &Path) -> bool {
+        if is_in_library(path) {
+            let next = LIBRARY.partition_point(|(file, _)| Path::new(file) < path);
+            let next = LIBRARY.get(next);
+            next.is_some_and(|(file, _)| Path::new(file).starts_with(path))
+        } else {
+            path.is_dir()
+        }
+    }
+
+    fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
+        if is_in_library(file) {
+            let source = source(file).ok_or(io::ErrorKind::NotFound)?;
             Ok(source.into())
         } else {
-            fs::read(path)
+            fs::read(file)
         }
     }
 
-    fn alias(&self, name: &str, from: &str) -> Option<String> {
+    fn alias(&self, name: &str, from: &Path) -> Option<PathBuf> {
         match name {
-            "lute" | "std" => Some(format!("@{name}")),
+            "lute" | "std" => Some(format!("@{name}").into()),
             // As in Lute, a script needs its own copy of the batteries.
-            "batteries" if is_virtual(from) => Some("@batteries".to_owned()),
+            "batteries" if is_in_library(from) => Some("@batteries".into()),
             _ => None,
         }
     }
+}
 
-    /// The path with each name in lower case that leads to the same place that way. One disk can be in a
-    /// folder of another, so that only some names do.
-    fn identity(&self, path: &str) -> String {
-        if is_virtual(path) {
-            return path.to_owned();
-        }
-        // A server alone is no folder, so `//server/share/` counts as one name.
-        let root_end = if path.starts_with("//") {
-            let end = path.match_indices('/').nth(3);
-            end.map_or(path.len(), |(end, _)| end + 1)
+/// Where the system finds this script, which must exist.
+///
+/// Links stay in the path, as in Lute, so that a script finds the files next to the link. Only a `..`
+/// after a link leads out of the folder behind it.
+pub fn path_of_script(file: &Path) -> PathBuf {
+    // On Windows this leaves no `..`, because that system does not look at links first.
+    let Ok(absolute) = path::absolute(file) else {
+        // The current directory was deleted. The script can run, but not find its files.
+        return file.to_owned();
+    };
+    let mut path = PathBuf::new();
+    for part in absolute.components() {
+        if part == Component::ParentDir {
+            path = path.canonicalize().unwrap_or(path);
+            path.pop();
         } else {
-            0
-        };
-        let (root, rest) = path.split_at(root_end);
-        let mut identity = String::new();
-        for name in iter::once(root).chain(rest.split_inclusive('/')) {
-            let spelled = format!("{identity}{name}");
-            let lower_case = format!("{identity}{}", name.to_lowercase());
-            let is_same = spelled == lower_case || is_same_file(&spelled, &lower_case);
-            identity = if is_same { lower_case } else { spelled };
+            path.push(part);
         }
-        identity
     }
+    as_the_disk_spells_it(&path)
 }
 
-/// Whether two paths that differ only in upper and lower case lead to one place. On Unix a link to a file
-/// is a place of its own. One to a folder, which has a `/` at its end here, is the folder behind it.
-#[cfg(unix)]
-fn is_same_file(a: &str, b: &str) -> bool {
-    // Not `canonicalize`, which can keep the spelling that it gets.
-    let place = |path| fs::symlink_metadata(path).map(|file| (file.dev(), file.ino()));
-    matches!((place(a), place(b)), (Ok(a), Ok(b)) if a == b)
+/// The path in the upper and lower case that the disk has it in, so that a file has one path. The name of
+/// a link stays as it is, and so does all of a path on Linux, whose disks rarely have two names for a file.
+fn as_the_disk_spells_it(path: &Path) -> PathBuf {
+    let Some((folder, name)) = path.parent().zip(path.file_name()) else {
+        // A drive or a share. `/` stays as it is.
+        return path.as_os_str().to_ascii_uppercase().into();
+    };
+    let on_disk = fs::canonicalize(path).ok().filter(|_| !path.is_symlink());
+    if on_disk.as_deref() == Some(path) {
+        return path.to_owned();
+    }
+    let on_disk = on_disk.as_deref().and_then(Path::file_name);
+    as_the_disk_spells_it(folder).join(on_disk.unwrap_or(name))
 }
 
-#[cfg(not(unix))]
-fn is_same_file(a: &str, b: &str) -> bool {
-    // On Windows this gives the spelling on the disk.
-    matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
+fn is_in_library(path: &Path) -> bool {
+    path.as_os_str().as_encoded_bytes().starts_with(b"@")
 }
 
-fn source(path: &str) -> Option<&'static str> {
-    let index = LIBRARY.binary_search_by_key(&path, |(file, _)| file).ok()?;
-    Some(LIBRARY[index].1)
+fn source(path: &Path) -> Option<&'static str> {
+    let index = LIBRARY.binary_search_by_key(&path, |(file, _)| Path::new(file));
+    Some(LIBRARY[index.ok()?].1)
 }

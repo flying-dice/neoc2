@@ -7,6 +7,7 @@ use std::{
     fmt, io,
     num::ParseFloatError,
     panic::panic_any,
+    path::{Path, PathBuf},
     ptr,
     sync::atomic::{AtomicBool, Ordering},
     thread,
@@ -752,100 +753,52 @@ fn running_out_of_memory_is_an_error_wherever_it_happens() {
 }
 
 /// Files that are only in memory, of which each has its path and content.
-struct Memory(&'static [(&'static str, &'static str)]);
+struct Memory(Vec<(PathBuf, String)>);
+
+impl Memory {
+    fn new(files: &[(&str, &str)]) -> Self {
+        let files = files.iter();
+        Self(
+            files
+                .map(|(path, content)| (path.into(), (*content).to_owned()))
+                .collect(),
+        )
+    }
+}
 
 impl Files for Memory {
-    fn current_directory(&self) -> Option<&str> {
-        Some("/home/shop")
+    fn locate(&self, name: &Path) -> Option<PathBuf> {
+        Some(Path::new("/home/shop").join(name))
     }
 
-    fn is_file(&self, path: &str) -> bool {
-        self.0.iter().any(|(file, _)| *file == path)
+    fn name(&self, file: &Path) -> PathBuf {
+        file.strip_prefix("/home/shop").unwrap_or(file).to_owned()
     }
 
-    fn is_directory(&self, path: &str) -> bool {
-        let folder = format!("{}/", path.trim_end_matches('/'));
-        let is_share =
-            path.starts_with("//") && path.trim_end_matches('/').matches('/').count() == 3;
-        assert!(
-            !is_share || path.ends_with('/'),
-            "the root of a share needs its `/`"
-        );
-        self.0.iter().any(|(file, _)| file.starts_with(&folder))
+    fn file(&self, path: &Path) -> Option<PathBuf> {
+        let mut files = self.0.iter().map(|(file, _)| file);
+        files.find(|file| *file == path).cloned()
     }
 
-    fn read(&self, path: &str) -> io::Result<Vec<u8>> {
+    fn is_directory(&self, path: &Path) -> bool {
+        let mut files = self.0.iter().map(|(file, _)| file);
+        files.any(|file| file != path && file.starts_with(path))
+    }
+
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
         let file = self.0.iter().find(|(file, _)| *file == path);
-        match file.ok_or(io::ErrorKind::NotFound)?.1 {
+        match file.ok_or(io::ErrorKind::NotFound)?.1.as_str() {
             "unreadable" => Err(io::ErrorKind::PermissionDenied.into()),
             content => Ok(content.into()),
         }
     }
 
-    fn alias(&self, name: &str, _: &str) -> Option<String> {
+    fn alias(&self, name: &str, _: &Path) -> Option<PathBuf> {
         match name {
-            "top" => Some("/".to_owned()),
-            "gone" => Some("/gone".to_owned()),
+            "top" => Some("/".into()),
+            "gone" => Some("/gone".into()),
             _ => None,
         }
-    }
-}
-
-/// One file on a disk, whose folders exist as on a real one, and a configuration next to the script.
-struct Disk {
-    configuration: String,
-    pears: String,
-}
-
-impl Files for Disk {
-    fn current_directory(&self) -> Option<&str> {
-        Some("/home")
-    }
-
-    fn is_file(&self, path: &str) -> bool {
-        assert!(path.starts_with('/') || path.starts_with("C:/"), "{path}");
-        [&self.pears, "/home/.luaurc"].contains(&path)
-    }
-
-    fn is_directory(&self, path: &str) -> bool {
-        ["/", "/shop", "C:/", "C:/shop", "/home"].contains(&path)
-    }
-
-    fn read(&self, path: &str) -> io::Result<Vec<u8>> {
-        Ok(if path == self.pears {
-            "return 3".into()
-        } else {
-            self.configuration.clone().into()
-        })
-    }
-
-    fn alias(&self, _: &str, _: &str) -> Option<String> {
-        None
-    }
-}
-
-/// The same files, from another current directory.
-struct InDirectory(&'static str, Memory);
-
-impl Files for InDirectory {
-    fn current_directory(&self) -> Option<&str> {
-        Some(self.0)
-    }
-
-    fn is_file(&self, path: &str) -> bool {
-        self.1.is_file(path)
-    }
-
-    fn is_directory(&self, path: &str) -> bool {
-        self.1.is_directory(path)
-    }
-
-    fn read(&self, path: &str) -> io::Result<Vec<u8>> {
-        self.1.read(path)
-    }
-
-    fn alias(&self, name: &str, from: &str) -> Option<String> {
-        self.1.alias(name, from)
     }
 }
 
@@ -860,7 +813,7 @@ fn require_loads_files_and_rust_and_survives_every_error() {
             modules: &[],
         }],
     }];
-    let files = Memory(&[
+    let files = Memory::new(&[
         // Longer than the buffer that Luau's library tries first.
         (
             "/home/.luaurc",
@@ -895,7 +848,7 @@ fn require_loads_files_and_rust_and_survives_every_error() {
 #[test]
 fn only_a_script_from_a_file_can_require() {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory(&[("/home/shop/pears.luau", "return 3")]), &[])
+    vm.add_require(Memory::new(&[("/home/shop/pears.luau", "return 3")]), &[])
         .unwrap();
     vm.run(c"@main.luau", b"require('./pears')").unwrap();
     let error = vm.run(c"=stdin", b"require('./pears')").unwrap_err();
@@ -905,7 +858,7 @@ fn only_a_script_from_a_file_can_require() {
 #[test]
 fn each_script_gets_modules_of_its_own() {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory(&[("/home/shop/pears.luau", "return {}")]), &[])
+    vm.add_require(Memory::new(&[("/home/shop/pears.luau", "return {}")]), &[])
         .unwrap();
     let source = b"local pears = require('./pears')
         assert(pears.count == nil)
@@ -916,137 +869,72 @@ fn each_script_gets_modules_of_its_own() {
 }
 
 #[test]
-fn a_path_that_is_not_utf_8_is_not_found() {
+fn a_path_that_is_not_utf_8_is_not_another_one() {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory(&[("/home/shop/\u{fffd}.luau", "return 3")]), &[])
-        .unwrap();
+    vm.add_require(
+        Memory::new(&[("/home/shop/\u{fffd}.luau", "return 3")]),
+        &[],
+    )
+    .unwrap();
     let source = br"assert(require('./\u{fffd}') == 3)
         assert(not pcall(require, './\xff'))";
     vm.run(c"@main.luau", source).unwrap();
 }
 
+/// A disk with a folder whose name is like the one of a Rust module.
+struct Confusing;
+
+impl Files for Confusing {
+    fn locate(&self, name: &Path) -> Option<PathBuf> {
+        Some(name.to_owned())
+    }
+
+    fn name(&self, file: &Path) -> PathBuf {
+        file.to_owned()
+    }
+
+    fn file(&self, path: &Path) -> Option<PathBuf> {
+        (path == "/pears.luau").then(|| "@rust/shop".into())
+    }
+
+    fn is_directory(&self, path: &Path) -> bool {
+        path == "/"
+    }
+
+    fn read(&self, _: &Path) -> io::Result<Vec<u8>> {
+        Ok("return 'a file'".into())
+    }
+
+    fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> {
+        None
+    }
+}
+
 #[test]
-fn a_digit_before_a_colon_is_not_a_drive() {
+fn a_file_is_never_taken_for_a_rust_module() {
+    const MODULES: &[Module] = &[Module {
+        name: c"@rust/shop",
+        functions: Vec::new,
+        modules: &[],
+    }];
     let mut vm = Vm::new().unwrap();
-    let files = Memory(&[("/home/shop/1:fruit/pears.luau", "return 3")]);
-    vm.add_require(files, &[]).unwrap();
-    vm.run(c"@1:fruit/main.luau", b"assert(require('./pears') == 3)")
-        .unwrap();
+    vm.add_require(Confusing, MODULES).unwrap();
+    let source = b"assert(type(require('@rust/shop')) == 'table')
+        assert(require('./pears') == 'a file')";
+    vm.run(c"@/main.luau", source).unwrap();
 }
 
 #[test]
 fn a_vm_gets_require_once() {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory(&[]), &[]).unwrap();
-    assert!(vm.add_require(Memory(&[]), &[]).is_err());
-}
-
-#[test]
-fn a_script_on_a_windows_drive_or_share_can_require() {
-    let files = Memory(&[
-        ("C:/shop/pears.luau", "return 3"),
-        ("//server/share/shop/pears.luau", "return 5"),
-        (
-            "//server/share/shop/fruit/apples.luau",
-            "return require('../pears')",
-        ),
-        (
-            "//server/share/shop/.luaurc",
-            r#"{ "aliases": { "all": "//server/share" } }"#,
-        ),
-        ("//server/pears.luau", "return 'outside the share'"),
-    ]);
-    let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[]).unwrap();
-    let drive = br"assert(require('./pears') == 3)";
-    vm.run(cr"@C:\shop\main.luau", drive).unwrap();
-    // Without a `\` after the drive, it is in the current directory of that drive. Here that is on none.
-    assert!(vm.run(c"@C:main.luau", drive).is_err());
-    let share = b"assert(require('./apples') == 5)
-        assert(require('@all/shop/pears') == 5)
-        assert(not pcall(require, '../../../pears'))";
-    vm.run(cr"@\\server\share\shop\fruit\main.luau", share)
-        .unwrap();
-}
-
-#[test]
-fn a_script_in_the_current_directory_of_a_drive_can_require() {
-    let files = InDirectory(
-        "C:/shop",
-        Memory(&[
-            ("C:/shop/pears.luau", "return 3"),
-            ("C:/shop/C:fruit/main.luau", "return require('./pears')"),
-            ("C:/shop/C:fruit/pears.luau", "return 5"),
-            ("C:/pears.luau", "return 'outside the shop'"),
-            ("D:/shop/pears.luau", "return 'on another drive'"),
-        ]),
-    );
-    let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[]).unwrap();
-    let source = b"assert(require('./pears') == 3)";
-    for name in [
-        c"@main.luau",
-        c"@C:main.luau",
-        c"@c:main.luau",
-        c"@C:/shop/main.luau",
-    ] {
-        vm.run(name, source).unwrap();
-    }
-    assert!(vm.run(c"@D:main.luau", source).is_err());
-    // No disk has such a folder, but other files can.
-    vm.run(c"@main.luau", b"assert(require('./C:fruit/main') == 5)")
-        .unwrap();
-}
-
-#[test]
-fn the_current_directory_can_be_the_root_of_a_disk() {
-    for directory in ["/", "C:/"] {
-        let files = InDirectory(
-            directory,
-            Memory(&[
-                ("/shop/failing.luau", "error('sold out')"),
-                ("C:/shop/failing.luau", "error('sold out')"),
-            ]),
-        );
-        let mut vm = Vm::new().unwrap();
-        vm.add_require(files, &[]).unwrap();
-        let error = vm
-            .run(c"@shop/main.luau", b"require('./failing')")
-            .unwrap_err();
-        assert_eq!(error, "shop/failing.luau:1: sold out");
-    }
+    vm.add_require(Memory::new(&[]), &[]).unwrap();
+    assert!(vm.add_require(Memory::new(&[]), &[]).is_err());
 }
 
 #[test]
 fn a_script_in_the_root_of_a_disk_can_require() {
-    let files = InDirectory(
-        "C:/shop",
-        Memory(&[
-            ("/pears.luau", "return 3"),
-            ("/.luaurc", r#"{ "aliases": { "fruit": "./pears" } }"#),
-            ("C:/pears.luau", "return 5"),
-            ("C:/.luaurc", r#"{ "aliases": { "fruit": "./pears" } }"#),
-            ("//server/share/pears.luau", "return 7"),
-        ]),
-    );
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[]).unwrap();
-    vm.run(
-        c"@C:/main.luau",
-        b"assert(require('./pears') == 5 and require('@fruit') == 5)",
-    )
-    .unwrap();
-    // Windows reads this on the drive of the current directory.
-    vm.run(c"@/main.luau", b"assert(require('./pears') == 5)")
-        .unwrap();
-    vm.run(
-        c"@//server/share/main.luau",
-        b"assert(require('./pears') == 7)",
-    )
-    .unwrap();
-
-    let mut vm = Vm::new().unwrap();
-    let files = Memory(&[
+    let files = Memory::new(&[
         ("/pears.luau", "return 3"),
         ("/.luaurc", r#"{ "aliases": { "fruit": "./pears" } }"#),
     ]);
@@ -1061,102 +949,97 @@ fn a_script_in_the_root_of_a_disk_can_require() {
 #[test]
 fn an_alias_of_the_host_can_be_the_root_of_a_disk() {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory(&[("/shop/pears.luau", "return 3")]), &[])
+    vm.add_require(Memory::new(&[("/shop/pears.luau", "return 3")]), &[])
         .unwrap();
     vm.run(c"@main.luau", b"assert(require('@top/shop/pears') == 3)")
         .unwrap();
 }
 
 #[test]
-fn aliases_name_other_aliases_and_folders_as_windows_writes_them() {
-    let files = Memory(&[
-        ("/home/shop/fruit/red.luau", "return {}"),
-        ("//server/share/pears.luau", "return 5"),
+fn an_alias_can_name_one_of_the_host() {
+    let files = Memory::new(&[
         ("/home/shop/yellow.luau", "return 7"),
         (
             "/home/shop/.luaurc",
-            r#"{ "aliases": {
-                "red": "./fruit\\red", "share": "\\\\server\\share", "home": "@Top/home", "gone": "./yellow"
-            } }"#,
+            r#"{ "aliases": { "home": "@Top/home", "gone": "./yellow" } }"#,
         ),
     ]);
     let mut vm = Vm::new().unwrap();
     vm.add_require(files, &[]).unwrap();
-    for source in [
-        "assert(require('@red') == require('./fruit/red'))",
-        "assert(require('@share/pears') == 5)",
-        "assert(require('@home/shop/yellow') == 7)",
-        // The host has a path for it, but nothing is there.
-        "assert(require('@gone') == 7)",
-    ] {
-        vm.run(c"@main.luau", source.as_bytes())
-            .unwrap_or_else(|error| panic!("{source}: {error}"));
-    }
-}
-
-#[test]
-fn a_path_from_the_root_does_not_start_in_a_folder_that_is_not_on_a_disk() {
-    let files = InDirectory("@app/home", Memory(&[("/shop/pears.luau", "return 3")]));
-    let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[]).unwrap();
-    vm.run(c"@/shop/main.luau", b"assert(require('./pears') == 3)")
-        .unwrap();
+    // The host has a path for `@gone`, but nothing is there.
+    let source = b"assert(require('@home/shop/yellow') == 7)
+        assert(require('@gone') == 7)";
+    vm.run(c"@main.luau", source).unwrap();
 }
 
 /// A disk where `PEARS` and `pears` are the same name, as on Windows and most Macs.
 struct AnyCase(Memory);
 
 impl Files for AnyCase {
-    fn current_directory(&self) -> Option<&str> {
-        self.0.current_directory()
+    fn locate(&self, name: &Path) -> Option<PathBuf> {
+        self.0.locate(name)
     }
 
-    fn is_file(&self, path: &str) -> bool {
-        self.0.is_file(&path.to_lowercase())
+    fn name(&self, file: &Path) -> PathBuf {
+        self.0.name(file)
     }
 
-    fn is_directory(&self, path: &str) -> bool {
-        self.0.is_directory(&path.to_lowercase())
+    fn file(&self, path: &Path) -> Option<PathBuf> {
+        let mut files = self.0.0.iter().map(|(file, _)| file);
+        let file = files.find(|file| file.as_os_str().eq_ignore_ascii_case(path));
+        file.cloned()
     }
 
-    fn read(&self, path: &str) -> io::Result<Vec<u8>> {
-        self.0.read(&path.to_lowercase())
+    fn is_directory(&self, path: &Path) -> bool {
+        let files = self.0.0.iter();
+        let mut folders = files.flat_map(|(file, _)| file.ancestors().skip(1));
+        folders.any(|folder| folder.as_os_str().eq_ignore_ascii_case(path))
     }
 
-    fn alias(&self, _: &str, _: &str) -> Option<String> {
-        None
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        self.0.read(path)
     }
 
-    fn identity(&self, path: &str) -> String {
-        path.to_lowercase()
+    fn alias(&self, name: &str, from: &Path) -> Option<PathBuf> {
+        self.0.alias(name, from)
     }
 }
 
 #[test]
-fn a_file_is_one_module_in_upper_and_lower_case() {
-    let files = AnyCase(Memory(&[
-        ("/home/shop/pears.luau", "return {}"),
-        ("/home/shop/fruit/init.luau", "return {}"),
-        ("/home/shop/fruit/.config.luau", "return {}"),
-    ]));
+fn the_file_of_a_folder_can_be_in_upper_and_lower_case() {
+    let files = [
+        (
+            "/home/shop/fruit/Init.LUAU",
+            "return require('./apples') + require('@self/pears')",
+        ),
+        ("/home/shop/fruit/pears.luau", "return 3"),
+        ("/home/shop/fruit/.Config.luau", "return {}"),
+        ("/home/shop/apples.luau", "return 5"),
+    ];
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[]).unwrap();
-    let source = b"assert(require('./pears') == require('./PEARS'))
-        assert(require('./fruit') == require('./Fruit'))
-        assert(not pcall(require, './fruit/INIT'))
-        assert(not pcall(require, './fruit/.CONFIG'))";
+    vm.add_require(AnyCase(Memory::new(&files)), &[]).unwrap();
+    let source = b"assert(require('./fruit') == 8 and require('./Fruit') == 8)
+        assert(not pcall(require, './fruit/init'))
+        assert(not pcall(require, './fruit/.config'))";
     vm.run(c"@main.luau", source).unwrap();
-    // The file of a folder looks next to the folder.
-    vm.run(c"@fruit/INIT.luau", b"require('./pears')").unwrap();
 
-    // Elsewhere these are names like any other.
-    let files = Memory(&[
-        ("/home/shop/INIT.luau", "return 3"),
-        ("/home/shop/init.luau", "return 5"),
-    ]);
+    // Elsewhere this is a name like any other.
+    let files = [
+        ("/home/shop/INIT.luau", "return require('./init/pears')"),
+        ("/home/shop/init/pears.luau", "return 3"),
+    ];
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[]).unwrap();
+    vm.add_require(Memory::new(&files), &[]).unwrap();
     vm.run(c"@main.luau", b"assert(require('./INIT') == 3)")
+        .unwrap();
+}
+
+#[test]
+fn a_script_without_a_suffix_is_not_the_file_of_its_folder() {
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory::new(&[("/home/shop/pears.luau", "return 3")]), &[])
+        .unwrap();
+    vm.run(c"@init", b"assert(require('./pears') == 3)")
         .unwrap();
 }
 
@@ -1166,26 +1049,31 @@ struct Chain;
 impl Chain {
     const FILES: usize = 190;
 
-    fn place(path: &str) -> Option<usize> {
-        let name = path.strip_prefix("/home/")?.strip_suffix(".luau")?;
-        name.parse().ok().filter(|place| *place < Self::FILES)
+    fn place(path: &Path) -> Option<usize> {
+        let name = path.strip_prefix("/home").ok()?.to_str()?;
+        let place = name.strip_suffix(".luau")?.parse().ok();
+        place.filter(|place| *place < Self::FILES)
     }
 }
 
 impl Files for Chain {
-    fn current_directory(&self) -> Option<&str> {
-        Some("/home")
+    fn locate(&self, name: &Path) -> Option<PathBuf> {
+        Some(Path::new("/home").join(name))
     }
 
-    fn is_file(&self, path: &str) -> bool {
-        Self::place(path).is_some()
+    fn name(&self, file: &Path) -> PathBuf {
+        file.to_owned()
     }
 
-    fn is_directory(&self, path: &str) -> bool {
+    fn file(&self, path: &Path) -> Option<PathBuf> {
+        Self::place(path).map(|_| path.to_owned())
+    }
+
+    fn is_directory(&self, path: &Path) -> bool {
         path == "/home"
     }
 
-    fn read(&self, path: &str) -> io::Result<Vec<u8>> {
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
         let next = Self::place(path).unwrap() + 1;
         Ok(if next < Self::FILES {
             format!("return require('./{next}')").into()
@@ -1194,13 +1082,10 @@ impl Files for Chain {
         })
     }
 
-    fn alias(&self, _: &str, _: &str) -> Option<String> {
+    fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> {
         None
     }
 }
-
-/// The stack that `Vm::run` asks for after `add_require`.
-const STACK: usize = 3 << 20;
 
 #[test]
 fn deep_source_at_the_end_of_many_files_fits_the_stack() {
@@ -1209,14 +1094,14 @@ fn deep_source_at_the_end_of_many_files_fits_the_stack() {
         vm.add_require(Chain, &[]).unwrap();
         vm.run(c"@main.luau", b"require('./0')").unwrap_err()
     };
-    let thread = thread::Builder::new().stack_size(STACK);
+    let thread = thread::Builder::new().stack_size(Vm::STACK_SIZE);
     let error = thread.spawn(run).unwrap().join().unwrap();
     assert!(error.contains("189.luau:1:"), "{error}");
 }
 
 #[test]
 fn a_configuration_is_no_module_but_its_name_can_be_a_folder() {
-    let files = Memory(&[
+    let files = Memory::new(&[
         ("/home/shop/.config/pears.luau", "return 3"),
         ("/home/shop/.config.luau", "return {}"),
         ("/home/.config.luau", "return {}"),
@@ -1231,7 +1116,7 @@ fn a_configuration_is_no_module_but_its_name_can_be_a_folder() {
 #[test]
 fn a_path_with_a_zero_byte_is_an_error() {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory(&[("/home/shop/pears.luau", "return 3")]), &[])
+    vm.add_require(Memory::new(&[("/home/shop/pears.luau", "return 3")]), &[])
         .unwrap();
     let error = vm
         .run(c"@main.luau", br"require('./pears\0x')")
@@ -1245,13 +1130,14 @@ fn too_many_aliases_that_name_each_other_are_an_error() {
     let vm_with_aliases = |count: usize| {
         let aliases = (1..count).map(|n| format!(r#""a{}": "@a{n}","#, n - 1));
         let aliases: String = aliases.collect();
-        let files = Disk {
-            configuration: format!(
-                r#"{{ "aliases": {{ {aliases} "a{}": "/shop" }} }}"#,
-                count - 1
-            ),
-            pears: "/shop/pears.luau".into(),
-        };
+        let configuration = format!(
+            r#"{{ "aliases": {{ {aliases} "a{}": "/shop" }} }}"#,
+            count - 1
+        );
+        let files = Memory::new(&[
+            ("/home/shop/.luaurc", &configuration),
+            ("/shop/pears.luau", "return 3"),
+        ]);
         let mut vm = Vm::new().unwrap();
         vm.add_require(files, &[]).unwrap();
         vm
@@ -1267,19 +1153,14 @@ fn too_many_aliases_that_name_each_other_are_an_error() {
 
 #[test]
 fn an_alias_can_be_the_root_of_a_disk() {
-    for (configuration, root) in [
-        (r#"{ "aliases": { "root": "/" } }"#, ""),
-        (r#"{ "aliases": { "root": "C:/" } }"#, "C:"),
-    ] {
-        let files = Disk {
-            configuration: configuration.into(),
-            pears: format!("{root}/shop/pears.luau"),
-        };
-        let mut vm = Vm::new().unwrap();
-        vm.add_require(files, &[]).unwrap();
-        vm.run(c"@main.luau", b"assert(require('@root/shop/pears') == 3)")
-            .unwrap();
-    }
+    let files = Memory::new(&[
+        ("/home/shop/.luaurc", r#"{ "aliases": { "root": "/" } }"#),
+        ("/shop/pears.luau", "return 3"),
+    ]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[]).unwrap();
+    vm.run(c"@main.luau", b"assert(require('@root/shop/pears') == 3)")
+        .unwrap();
 }
 
 #[test]
@@ -1290,7 +1171,7 @@ fn a_module_brings_the_types_of_its_integers() {
         modules: &[],
     }];
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory(&[]), MODULES).unwrap();
+    vm.add_require(Memory::new(&[]), MODULES).unwrap();
     let source = b"local largest = require('@rust/numbers').largest()
         assert(typeof(largest) == 'u64' and largest - 1 < largest)";
     vm.run(c"@main.luau", source).unwrap();
