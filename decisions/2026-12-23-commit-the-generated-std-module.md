@@ -4,7 +4,7 @@ Date: 2026-12-23
 
 ## Status
 
-Proposed
+Accepted
 
 ## Context
 
@@ -29,4 +29,4 @@ on.
 - A change of a rule shows in the review as what it does to scripts.
 - About 0.5 MB of generated Rust in the repository, and the types. A new Rust version changes much of it at once.
 - Whoever changes the bindgen, or the Rust version, must generate again.
-- This is about std, which comes with `neoc`. Where the modules of other crates are kept is still to be decided.
+- This is about std, which comes with `neoc`. Other crates come as [packages](2026-12-23-install-modules-as-packages.md).
