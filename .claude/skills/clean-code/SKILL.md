@@ -5,13 +5,13 @@ description: Clean-code audit of a change against eight principles (SRP, DRY, NA
 
 # Clean code
 
-A clean-code audit of a change, run before every commit and before every push. It finds violations of eight
+A clean-code audit of a change. It finds violations of eight
 principles, fixes what the change introduced, and tags the rest in place as scored markers that a later pass clears.
 
 ## When
 
-- **Before a commit:** audit what you are about to commit (`git diff --cached`).
-- **Before a push:** audit everything the push adds to `main` (`git diff origin/main...HEAD`), because commits that are clean alone can repeat or
+- **Before every commit:** audit what you are about to commit (`git diff --cached`), and stage the fixes and markers that come out of it.
+- **Before every push:** audit everything the branch changes against `main` (`git diff origin/main...HEAD`), because commits that are clean alone can repeat or
   contradict each other. If that is exactly what you audited last, say so and do not repeat it.
 
 Say in the merge request what it found.
