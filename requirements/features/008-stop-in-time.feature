@@ -12,6 +12,7 @@ Feature: Stop in time
     When I run `neoc main.luau` and close its output after the first line
     Then it ends within a second
     And stderr is empty
+    # The owner has yet to decide its exit status.
 
   Scenario: The memory is used up
     Given a file `main.luau` containing:
