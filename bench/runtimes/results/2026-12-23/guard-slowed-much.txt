@@ -1,0 +1,26 @@
+start    neoc/lute   1.062 was   0.734: +44.7% [+44.1%, +45.5%], limit +7%: SLOWER
+start    neoc/go     1.833 was   1.313: +39.5% [+37.3%, +41.3%], limit +7%: SLOWER
+FAIL start: it looks like neoc: both references agree
+calls    neoc/lute   2.153 was   1.051: +104.8% [+103.2%, +105.9%], limit +5%: SLOWER
+calls    neoc/go    21.696 was  10.623: +104.2% [+101.7%, +106.2%], limit +5%: SLOWER
+FAIL calls: it looks like neoc: both references agree
+exit 1 : --guard start calls
+numbers  neoc/lute   2.489 was   1.147: +117.1% [+115.7%, +118.8%], limit +8%: SLOWER
+numbers  neoc/go     9.914 was   4.591: +115.9% [+113.6%, +117.2%], limit +8%: SLOWER
+FAIL numbers: it looks like neoc: both references agree
+exit 1 : --guard numbers
+text     neoc/lute   1.333 was   0.881: +51.3% [+42.8%, +63.2%]: not guarded: too noisy
+text     neoc/go     6.560 was   4.524: +45.0% [+40.2%, +61.1%]: not guarded: too noisy
+PASS
+exit 0 : --guard text
+map      neoc/lute   1.669 was   0.974: +71.5% [+69.2%, +73.7%], limit +5%: SLOWER
+map      neoc/go     2.767 was   1.635: +69.3% [+68.1%, +73.6%], limit +5%: SLOWER
+FAIL map: it looks like neoc: both references agree
+sort     neoc/lute   2.412 was   1.083: +122.8% [+119.9%, +126.7%], limit +5%: SLOWER
+sort     neoc/go     9.522 was   4.297: +121.6% [+117.3%, +126.3%], limit +5%: SLOWER
+FAIL sort: it looks like neoc: both references agree
+exit 1 : --guard map sort
+objects  neoc/lute   2.172 was   1.021: +112.7% [+110.7%, +115.1%], limit +6%: SLOWER
+objects  neoc/go    24.534 was  11.459: +114.1% [+107.3%, +118.1%], limit +6%: SLOWER
+FAIL objects: it looks like neoc: both references agree
+exit 1 : --guard objects

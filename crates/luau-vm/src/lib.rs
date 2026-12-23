@@ -2,10 +2,7 @@
 //!
 //! ```
 //! let mut vm = luau_vm::Vm::new()?;
-//! vm.register(c"double", |state| {
-//!     let number = state.number(1);
-//!     state.return_number(number * 2.0)
-//! })?;
+//! vm.offer(c"double", |number: f64| number * 2.0)?;
 //! vm.run(c"=example", b"assert(double(4) == 8)")?;
 //! # Ok::<(), luau_vm::Error>(())
 //! ```
@@ -18,7 +15,9 @@ compile_error!(
 mod state;
 #[cfg(test)]
 mod tests;
+mod typed;
 mod vm;
 
 pub use state::{Returned, State};
+pub use typed::ErrorCode;
 pub use vm::{Error, Vm};

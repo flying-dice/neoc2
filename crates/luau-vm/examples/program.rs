@@ -1,8 +1,9 @@
-//! A program with functions for scripts. Runs the files it is given, one after the other in one VM.
+//! A program with functions for scripts: `program low-level|ordinary FILE...` runs the files, one
+//! after the other in one VM.
 
-use std::{env, error::Error, ffi::CString, fs, process::ExitCode, thread};
+use std::{env, error::Error, ffi::CString, fmt, fs, process::ExitCode, thread};
 
-use luau_vm::Vm;
+use luau_vm::{ErrorCode, Vm};
 
 type Outcome = Result<ExitCode, Box<dyn Error + Send + Sync>>;
 
@@ -13,6 +14,58 @@ fn main() -> Outcome {
 
 fn run() -> Outcome {
     let mut vm = Vm::new()?;
+    let mut arguments = env::args().skip(1);
+    match arguments.next().as_deref() {
+        Some("low-level") => register_low_level(&mut vm)?,
+        Some("ordinary") => offer_ordinary(&mut vm)?,
+        _ => return Err("usage: program low-level|ordinary FILE...".into()),
+    }
+
+    let mut status = ExitCode::SUCCESS;
+    for file in arguments {
+        let name = CString::new(format!("@{file}"))?;
+        if let Err(error) = vm.run(&name, &fs::read(file)?) {
+            eprintln!("{error}");
+            status = ExitCode::FAILURE;
+        }
+    }
+    Ok(status)
+}
+
+fn offer_ordinary(vm: &mut Vm) -> Result<(), luau_vm::Error> {
+    vm.offer(c"copies", copies)?;
+    vm.offer(c"load", load)?;
+    vm.offer(c"broken", broken)
+}
+
+fn copies(text: &str, count: u32) -> String {
+    text.repeat(count as usize)
+}
+
+fn load(name: &str) -> Result<String, LoadError> {
+    Err(LoadError(name.to_owned()))
+}
+
+struct LoadError(String);
+
+impl fmt::Display for LoadError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "there are no {}", self.0)
+    }
+}
+
+impl ErrorCode for LoadError {
+    fn code(&self) -> &str {
+        "not_found"
+    }
+}
+
+fn broken() {
+    panic!("a bug")
+}
+
+/// Functions that read their arguments one by one.
+fn register_low_level(vm: &mut Vm) -> Result<(), luau_vm::Error> {
     vm.register(c"add", |state| {
         let sum = state.number(1) + state.number(2);
         state.return_number(sum)
@@ -22,15 +75,5 @@ fn run() -> Outcome {
         state.return_number(size as f64)
     })?;
     vm.register(c"fail", |state| state.raise("not today"))?;
-    vm.register(c"broken", |_| panic!("a bug"))?;
-
-    let mut status = ExitCode::SUCCESS;
-    for file in env::args().skip(1) {
-        let name = CString::new(format!("@{file}"))?;
-        if let Err(error) = vm.run(&name, &fs::read(file)?) {
-            eprintln!("{error}");
-            status = ExitCode::FAILURE;
-        }
-    }
-    Ok(status)
+    vm.register(c"broken", |_| panic!("a bug"))
 }

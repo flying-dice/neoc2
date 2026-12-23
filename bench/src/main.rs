@@ -9,6 +9,12 @@ unsafe extern "C" {
     fn twin_start(times: u64);
 }
 
+/// Can panic, so that catching a panic is part of what a call costs.
+fn add_positive(a: f64, b: f64) -> f64 {
+    assert!(a >= 0.0, "negative");
+    a + b
+}
+
 fn script(source: &str) -> Result<(), luau_vm::Error> {
     let mut vm = Vm::new()?;
     vm.register(c"one", |state| state.return_number(1.0))?;
@@ -20,19 +26,21 @@ fn script(source: &str) -> Result<(), luau_vm::Error> {
         let size = state.text(1).len();
         state.return_number(size as f64)
     })?;
+    vm.offer(c"typed", add_positive)?;
     vm.run(c"=bench", source.as_bytes())
 }
 
 fn main() -> Result<(), luau_vm::Error> {
     let args: Vec<String> = env::args().collect();
     let [_, side, case, n] = &args[..] else {
-        panic!("usage: bench rust|cpp one|add|size|loop|start N");
+        panic!("usage: bench rust|cpp one|add|typed|size|loop|start N");
     };
     let n: u64 = n.parse().expect("N is a number");
     assert!(side == "rust" || side == "cpp", "no side {side}");
     let (step, sum) = match case.as_str() {
         "one" => ("one()", n),
         "add" => ("add(i, 1)", n * (n + 1) / 2 + n),
+        "typed" => ("typed(i, 1)", n * (n + 1) / 2 + n),
         "size" => ("size(\"hello world\")", 11 * n),
         "loop" => ("1", n),
         "start" => ("", 0),

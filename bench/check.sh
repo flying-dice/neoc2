@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Instructions per operation, Rust against C++ and against baseline.txt. --update rewrites that.
+# baseline.txt holds the tools, then per case its name, Rust's count and C++'s. Only Rust's is compared with.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo build --release -q -p bench
@@ -16,7 +17,7 @@ count() { # SIDE CASE N: instructions of the whole process
         { echo "FAIL: bench $* did not run" >&2 && return 1; }
 }
 measured=
-for case in one add size loop start; do
+for case in one add typed size loop start; do
     n1=100000 n2=1100000
     if [[ $case = start ]]; then n1=10 n2=110; fi
     line=$case
@@ -28,8 +29,10 @@ for case in one add size loop start; do
     measured+="$line"$'\n'
 done
 if [[ ${1-} = --update ]]; then printf '%s\n%s' "$tools" "$measured" >"$baseline"; fi
-if [[ $(grep '^[a-z+]*: ' "$baseline") != "$tools" ]]; then
-    printf 'FAIL: no baseline, or one made with other tools. Now:\n%s\n' "$tools" >&2
+recorded=$(grep '^[a-z+]*: ' "$baseline" || true)
+if [[ $recorded != "$tools" ]]; then
+    printf 'FAIL: no baseline, or one made with other tools.\nRecorded in %s:\n%s\nNow:\n%s\n' "$baseline" "${recorded:-none}" "$tools" >&2
+    echo 'To make a baseline with these tools: bash bench/check.sh --update' >&2
     exit 1
 fi
 # A call may gain 1 instruction, with 0.05 for fractions; `start` 0.5%. Rust may take 1% over C++.
