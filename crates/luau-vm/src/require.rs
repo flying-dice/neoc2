@@ -84,6 +84,13 @@ pub(crate) struct Navigator {
     found: Found,
 }
 
+/// What a folder says about aliases, in a file of its own.
+struct Configuration {
+    status: ConfigStatus,
+    /// Only if there is exactly one.
+    path: Option<String>,
+}
+
 /// What there is at the path of a module.
 enum Found {
     Nothing,
@@ -226,15 +233,16 @@ impl Navigator {
         Some(format!("@{}", in_current_directory.unwrap_or(path)))
     }
 
-    fn configuration(&self) -> (ConfigStatus, String) {
+    fn configuration(&self) -> Configuration {
         let json = format!("{}/.luaurc", self.module);
         let luau = format!("{}/.config.luau", self.module);
-        match (self.files.is_file(&json), self.files.is_file(&luau)) {
-            (true, true) => (CONFIG_AMBIGUOUS, json),
-            (true, false) => (CONFIG_PRESENT_JSON, json),
-            (false, true) => (CONFIG_PRESENT_LUAU, luau),
-            (false, false) => (CONFIG_ABSENT, json),
-        }
+        let (status, path) = match (self.files.is_file(&json), self.files.is_file(&luau)) {
+            (true, true) => (CONFIG_AMBIGUOUS, None),
+            (true, false) => (CONFIG_PRESENT_JSON, Some(json)),
+            (false, true) => (CONFIG_PRESENT_LUAU, Some(luau)),
+            (false, false) => (CONFIG_ABSENT, None),
+        };
+        Configuration { status, path }
     }
 }
 
@@ -343,7 +351,7 @@ unsafe fn with_navigator<R>(context: *mut c_void, ask: impl FnOnce(&mut Navigato
     abort_on_panic(|| ask(unsafe { &mut *context.cast::<Navigator>() }))
 }
 
-/// `None` if it is not UTF-8, as no path of [`Files`] is.
+/// `None` if it is not UTF-8. Every path of [`Files`] is, so such a text cannot name one.
 ///
 /// # Safety
 /// `text` must end with a zero, and must stay as it is while the result is in use.
@@ -468,7 +476,7 @@ unsafe extern "C-unwind" fn get_config_status(
     context: *mut c_void,
 ) -> ConfigStatus {
     // SAFETY: called by Luau's library.
-    unsafe { with_navigator(context, |navigator| navigator.configuration().0) }
+    unsafe { with_navigator(context, |navigator| navigator.configuration().status) }
 }
 
 unsafe extern "C-unwind" fn get_config(
@@ -481,9 +489,10 @@ unsafe extern "C-unwind" fn get_config(
     // SAFETY: called by Luau's library.
     unsafe {
         let content = with_navigator(context, |navigator| {
-            navigator.files.read(&navigator.configuration().1)
+            let path = navigator.configuration().path?;
+            navigator.files.read(&path).ok()
         });
-        write(content.as_deref().ok(), buffer, buffer_size, size)
+        write(content.as_deref(), buffer, buffer_size, size)
     }
 }
 

@@ -130,8 +130,8 @@ fn a_script_that_ended(world: &mut World, script: String, error: String) {
 }
 
 #[when(regex = "^I run `neoc ([^`]+)`$")]
-fn run_neoc(world: &mut World, file: String) {
-    world.run("neoc", &[&file]);
+fn run_neoc(world: &mut World, arguments: String) {
+    run_neoc_in(world, arguments, String::new());
 }
 
 #[when(regex = "^I run `neoc ([^`]+)` in the folder `([^`]+)`$")]

@@ -170,6 +170,18 @@ Feature: Split a script into files
       | @std/main.luau | stdout is "mine"                   |
       | main.luau      | it prints a line containing "mine" |
 
+  Scenario: A `\` in the name of a folder leads to no other folder
+    Given a file `fruit\red/main.luau` containing:
+      """
+      print(require("./pears"))
+      """
+    And a file `fruit\red/pears.luau` containing:
+      """
+      return "mine"
+      """
+    When I run `neoc fruit\red/main.luau`
+    Then stdout is "mine"
+
   Scenario: A name that fits two files is an error
     Given a file `main.luau` containing:
       """

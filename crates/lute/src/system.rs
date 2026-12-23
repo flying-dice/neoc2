@@ -1,4 +1,8 @@
-use std::{env, thread};
+use std::{
+    env,
+    path::{self, Path},
+    thread,
+};
 
 /// The system's name for itself: what `uname` gives on Linux and macOS, `Windows_NT` on Windows, and
 /// Rust's name for any other.
@@ -27,12 +31,33 @@ pub fn thread_count() -> u32 {
     count.try_into().unwrap_or(u32::MAX)
 }
 
-/// The system's folder for temporary files, without a `/` or `\` at its end unless it is the root. What is
-/// not UTF-8 in it becomes the character `U+FFFD`.
+/// The system's folder for temporary files, without a separator at its end unless it is a root, such as
+/// `/` or `C:\`. What is not UTF-8 in it becomes the character `U+FFFD`.
 pub fn temporary_directory() -> String {
-    let path = env::temp_dir().to_string_lossy().into_owned();
-    match path.strip_suffix(['/', '\\']) {
-        Some(shorter) if !shorter.is_empty() => shorter.to_owned(),
-        _ => path,
+    without_separator(env::temp_dir().to_string_lossy().into_owned())
+}
+
+fn without_separator(mut folder: String) -> String {
+    let is_root = Path::new(&folder).parent().is_none();
+    while !is_root && folder.ends_with(path::is_separator) {
+        folder.pop();
+    }
+    folder
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_root_keeps_its_separator() {
+        assert_eq!(without_separator("/shop/".into()), "/shop");
+        assert_eq!(without_separator("/shop//".into()), "/shop");
+        assert_eq!(without_separator("/shop".into()), "/shop");
+        assert_eq!(without_separator("/".into()), "/");
+        if cfg!(windows) {
+            assert_eq!(without_separator(r"C:\shop\".into()), r"C:\shop");
+            assert_eq!(without_separator(r"C:\".into()), r"C:\");
+        }
     }
 }

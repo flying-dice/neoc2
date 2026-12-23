@@ -857,7 +857,7 @@ fn a_path_that_is_not_utf_8_is_not_found() {
 }
 
 #[test]
-fn a_folder_whose_name_is_like_a_drive_is_none() {
+fn a_digit_before_a_colon_is_not_a_drive() {
     let mut vm = Vm::new().unwrap();
     let files = Memory(&[("/home/shop/1:fruit/pears.luau", "return 3")]);
     vm.add_require(files, &[]).unwrap();
