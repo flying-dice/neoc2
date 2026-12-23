@@ -2,14 +2,14 @@
 
 | public items | offered | not yet | never |
 |---|---|---|---|
-| all | 148 | 142 | 16 |
+| all | 148 | 142 | 17 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 0 | 6 | 0 |
 | field | 0 | 7 | 0 |
-| function | 86 | 70 | 12 |
+| function | 86 | 70 | 13 |
 | macro | 0 | 0 | 1 |
 | module | 56 | 0 | 1 |
 | primitive type | 1 | 0 | 1 |
@@ -27,8 +27,8 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | never, because | items |
 |---|---|
+| its caller must name a Rust type | 5 |
 | it is not in stable Rust | 4 |
-| its caller must name a Rust type | 4 |
 | it is unsafe | 2 |
 | it needs a processor with special features | 2 |
 | its caller must choose a constant when it is compiled | 2 |
@@ -142,6 +142,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - static `sample::never::CHANGES`: not available: it is unsafe
 - struct `sample::never::Sized`: not available yet: it is or uses a Rust object
 - function `sample::never::Sized::size`: not available: its caller must choose a constant when it is compiled
+- function `sample::never::names_a_callback`: not available: its caller must name a Rust type
 - function `sample::never::names_a_constant`: not available: its caller must choose a constant when it is compiled
 - function `sample::never::names_a_type`: not available: its caller must name a Rust type
 - function `sample::never::names_a_type_in_a_bound`: not available: its caller must name a Rust type

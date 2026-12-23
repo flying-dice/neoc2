@@ -111,8 +111,9 @@ fn offer_types_with_functions(items: &mut [Item]) {
     }
 }
 
-/// Without what rustdoc adds itself, such as `Send`, what every type gets, and what names something
-/// private in its header: the trait with its arguments, and the type it is for.
+/// Whether this is an implementation of a trait that the crate itself writes. That leaves out what
+/// rustdoc adds, such as `Send`, what every type gets, negative ones, and those whose header names
+/// something private: the trait with its arguments, or the type it is for.
 fn is_written_for_a_trait(
     crates: &Crates,
     found: &BTreeMap<Place, Found>,

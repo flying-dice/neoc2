@@ -17,7 +17,8 @@ pub struct Plan {
 
 pub struct Item {
     pub location: Location,
-    /// Where else the same item is. What is inside a type is listed under its first path only.
+    /// Where else the same item is. What is inside a type is listed under the type's first path only.
+    /// But a variant that is in a module too, by `use`, has its fields there as well.
     pub also: Vec<Location>,
     pub kind: ItemKind,
     pub answer: Answer,
