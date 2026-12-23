@@ -76,7 +76,9 @@ impl Vm {
     /// vm.offer(c"keep", keep);
     /// ```
     ///
-    /// The name and what it can capture are as in [`register`](Self::register).
+    /// The function cannot capture anything. Do not give it the name of one of Luau's own, such as
+    /// `type`: scripts may still get that one. [`register`](Self::register) has the
+    /// same rules.
     pub fn offer<F, Arguments, R>(&mut self, name: &CStr, function: F) -> Result<(), Error>
     where
         F: for<'call> Function<'call, Arguments, R> + 'static,
@@ -116,7 +118,9 @@ impl Vm {
         unsafe { self.add_global(name, call::<F>) }
     }
 
-    /// Not part of `register`, so that the program has it once and not for every function.
+    /// Sets a global function that keeps its name as its first upvalue.
+    ///
+    /// Apart from `register`, so that the program has it once and not for every function.
     ///
     /// # Safety
     /// `function` must be sound to call from any script.
