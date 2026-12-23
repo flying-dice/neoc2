@@ -11,10 +11,13 @@
 - **Learnings** go in `.journal/`, not in the requirements.
 - **Everything goes in as a merge request** that Barricade has approved.
 - **Comments in GitLab say where they come from**, because all sessions write as the owner. Start each one on a merge request or ticket with this
-  header and an empty line. Leave out what you do not have, such as the link of a session outside the desktop app.
+  header and an empty line. Leave out what you do not have.
 
   ```markdown
-  > **From:** Claude Code session [TITLE](claude://claude.ai/epitaxy/local_ID) (`local_FIRST-8-OF-ID`)  
-  > **Host:** COMPUTER, local session  
+  > **From:** Claude Code session [TITLE](LINK) (`SHORT ID`) · MODEL\
+  > **Host:** COMPUTER, local session\
   > **Workstream:** WHAT YOU WORK ON, `BRANCH`, !MR
   ```
+
+  `LINK` opens the session. In the Claude desktop app, the tool `get_session` with `self` gives title and link, such as
+  `claude://claude.ai/epitaxy/local_1a2b3c4d-…`, and the short ID is `local_1a2b3c4d`. In Codex it is `codex://threads/` with the ID of the thread.
