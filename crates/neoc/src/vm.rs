@@ -10,7 +10,7 @@ use crate::state::{Returned, State, abort_on_panic, call};
 /// One Luau VM, for one thread.
 pub struct Vm(*mut lua_State);
 
-/// Why a script did not run to its end, and where it stopped.
+/// Why something could not be done in the VM.
 pub type Error = String;
 
 impl Vm {
@@ -58,13 +58,14 @@ impl Vm {
 
         let result = self.protect(|l| {
             // SAFETY: `l` is running a protected call, and `call` finds its `F` forgotten above.
+            // Luau copies the name.
             unsafe {
                 lua_setreadonly(l, LUA_GLOBALSINDEX, 0);
                 lua_pushcclosurek(l, Some(call::<F>), name.as_ptr(), 0, None);
                 lua_setfield(l, LUA_GLOBALSINDEX, name.as_ptr());
             }
         });
-        // SAFETY: the VM is open. Unlike the opposite, this never raises.
+        // SAFETY: the VM is open. Setting the flag never raises, while clearing it can.
         unsafe { lua_setreadonly(self.0, LUA_GLOBALSINDEX, 1) };
         result
     }
@@ -87,7 +88,7 @@ impl Vm {
 
     /// Runs `body` in a call where Luau catches its own errors, so that none can escape.
     fn protect<F: FnMut(*mut lua_State)>(&mut self, mut body: F) -> Result<(), Error> {
-        unsafe extern "C-unwind" fn call<F: FnMut(*mut lua_State)>(l: *mut lua_State) -> c_int {
+        unsafe extern "C-unwind" fn run_body<F: FnMut(*mut lua_State)>(l: *mut lua_State) -> c_int {
             // SAFETY: this is the `body` below, which is not used until this call ends.
             let body = unsafe { &mut *lua_touserdata(l, 1).cast::<F>() };
             abort_on_panic(|| body(l));
@@ -97,7 +98,7 @@ impl Vm {
         let l = self.0;
         // SAFETY: the VM is open, and `&mut self` means it is not running anything.
         unsafe {
-            if lua_cpcall(l, Some(call::<F>), (&raw mut body).cast()) == LUA_OK {
+            if lua_cpcall(l, Some(run_body::<F>), (&raw mut body).cast()) == LUA_OK {
                 return Ok(());
             }
             // Making a text of another value could raise, and nothing here would catch it.

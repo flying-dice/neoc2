@@ -13,12 +13,10 @@ use luau_sys::*;
 /// Arguments count from 1, as in Luau's messages. When a script passes the wrong one, reading it
 /// raises an error in the script. That unwinds through the Rust function, so destructors run, but
 /// `catch_unwind` cannot catch it and ends the process.
-#[repr(transparent)]
 pub struct State<'call>(*mut lua_State, PhantomData<&'call ()>);
 
 /// What a Rust function gives back to the script. Only [`State`] makes one, and is used up by it,
 /// so a function cannot claim results that are not there, or run out of room for them.
-#[repr(transparent)]
 pub struct Returned<'call>(c_int, PhantomData<&'call ()>);
 
 impl<'call> State<'call> {

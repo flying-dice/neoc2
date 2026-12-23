@@ -10,6 +10,9 @@
 //! # Ok::<(), neoc::Error>(())
 //! ```
 
+#[cfg(not(panic = "unwind"))]
+compile_error!("neoc needs panic = \"unwind\": Luau's errors must be able to unwind through Rust");
+
 mod state;
 #[cfg(test)]
 mod tests;

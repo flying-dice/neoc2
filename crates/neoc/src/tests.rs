@@ -1,6 +1,9 @@
 //! Only what `requirements/features` cannot show from outside.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::{
+    ffi::CString,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 use crate::Vm;
 
@@ -46,6 +49,24 @@ fn an_error_that_cannot_be_shown_is_still_an_error() {
     );
     assert!(vm.run(c"=test", b"coroutine.yield()").is_err());
     vm.run(c"=test", b"").unwrap();
+}
+
+#[test]
+fn the_name_of_a_function_may_be_temporary() {
+    let mut vm = Vm::new().unwrap();
+    let name = CString::new("half").unwrap();
+    vm.register(&name, |state| {
+        let number = state.number(1);
+        state.return_number(number / 2.0)
+    })
+    .unwrap();
+    drop(name);
+
+    let error = vm.run(c"=test", b"half('no')").unwrap_err();
+    assert_eq!(
+        error,
+        "test:1: invalid argument #1 to 'half' (number expected, got string)"
+    );
 }
 
 #[test]
