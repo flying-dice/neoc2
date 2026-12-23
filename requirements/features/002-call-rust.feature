@@ -3,6 +3,8 @@ Feature: Call Rust from a script
   I want to give scripts my functions by name
   So that they call them like any Luau function
 
+  A function can read 20 arguments. Asking for one beyond that is a bug in the function, and ends the program as a panic does.
+
   Background:
     Given a Rust function `add` that adds two numbers
     And a Rust function `size` that counts the bytes of a text
