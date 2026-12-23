@@ -6,19 +6,21 @@ use std::{collections::BTreeSet, fmt};
 
 pub use rustdoc_types::ItemKind;
 
+use crate::crates::last_segment;
+
 pub struct Plan {
     pub crate_name: String,
     /// Sorted by path.
     pub items: Vec<Item>,
-    /// Implementations of traits that the crate writes, without negative ones and those whose trait or
-    /// type names something private. They have no name, so no answer.
+    /// How many implementations of traits the crate writes, without negative ones and those whose
+    /// trait or type names something private. They have no name, so no answer.
     pub implementations: usize,
 }
 
 pub struct Item {
     pub location: Location,
-    /// Where else the same item is. What is inside a type is listed under the type's first path only.
-    /// But a variant that is in a module too, by `use`, has its fields there as well.
+    /// The other paths to the item that work as well as `location`. What is inside a type is listed
+    /// under the type's first path only. But a variant that is in a module too, by `use`, has its fields there as well.
     pub also: Vec<Location>,
     pub kind: ItemKind,
     pub answer: Answer,
@@ -26,8 +28,9 @@ pub struct Item {
 
 /// Where Rust source finds an item.
 pub struct Location {
-    /// A primitive type that no module offers has only its own name. Names are as rustdoc gives them:
-    /// [`Self::in_rust`] and [`Self::is_luau_name`] tell what source needs around them.
+    /// The names that lead to the item, joined by `::`, as rustdoc gives them. [`Self::in_rust`] and
+    /// [`Self::is_luau_name`] tell what source needs around them. A primitive type that no module
+    /// offers has only its own name.
     pub path: String,
     /// The conditions of `#[doc(cfg(..))]`, all of which must hold for the path to exist.
     pub only_on: Vec<String>,
@@ -36,7 +39,7 @@ pub struct Location {
 pub enum Answer {
     /// Scripts get it.
     Offered(Offer),
-    /// Never empty.
+    /// Not before all of this has changed. Never empty.
     NotYet(BTreeSet<Missing>),
     Never(Never),
 }
@@ -44,7 +47,8 @@ pub enum Answer {
 pub enum Offer {
     /// A module or a type: a table with the names of what is inside.
     Table,
-    /// A call with these arguments and this result compiles. `luau-vm` may not take the function
+    /// A call with these arguments and this result compiles. Where a parameter is [`Takes::Open`], it
+    /// can still depend on the type. `luau-vm` may not take the function
     /// itself, but a closure around the call: so it is for `-> !`, `extern "C"` and `&'static str`.
     Function(Binding),
 }
@@ -59,12 +63,11 @@ pub struct Binding {
     pub error: Option<ErrorCode>,
 }
 
-#[derive(Clone)]
 pub enum Takes {
     /// By its name in Rust.
     Number(String),
-    /// `&str`, with its lifetime if it is written. No offered function
-    /// needs it for longer than the call.
+    /// `&str`, with its lifetime if it is written. No offered function needs it for longer than the
+    /// call.
     Text(Option<String>),
     /// The caller chooses the type, by the bounds of the function. rustc has to say which of the
     /// types that Luau has fit. Equal names stand for one type; an `impl Trait` has no name.
@@ -100,9 +103,11 @@ pub enum Never {
     RawPointer,
     NamesType,
     NamesConstant,
+    PrivateType,
 }
 
-/// What neoc must learn before it can offer an item.
+/// Why an item is not offered yet: what neoc must learn first or, for `SharedName` and `Description`,
+/// what the crate or the files that were given must make clear.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Missing {
     Objects,
@@ -121,12 +126,13 @@ pub enum Missing {
     OwnedText,
     LastingText,
     Paths,
-    SmallFloats,
+    OtherFloats,
     WideIntegers,
     Constants,
     Aliases,
     ErrorValues,
     Async,
+    Conditions,
     ManyParameters,
     SharedName,
     Description,
@@ -161,7 +167,7 @@ impl Location {
 
     /// The last part of the path, which is the name in a Luau table.
     pub fn name(&self) -> &str {
-        self.path.rsplit("::").next().unwrap_or(&self.path)
+        last_segment(&self.path)
     }
 
     /// Whether Luau takes the name after a dot. Other names need `table["end"]`.
@@ -185,6 +191,7 @@ impl Never {
             Self::RawPointer => "it uses a raw pointer, which only unsafe code can follow",
             Self::NamesType => "its caller must name a Rust type",
             Self::NamesConstant => "its caller must choose a constant when it is compiled",
+            Self::PrivateType => "it uses a private type, so only its own crate can call it",
         }
     }
 }
@@ -220,12 +227,13 @@ impl fmt::Display for Missing {
             Self::OwnedText => "it takes a `String`",
             Self::LastingText => "it takes a text that must never go away (`&'static str`)",
             Self::Paths => "it uses a path or another text of the system",
-            Self::SmallFloats => "it uses a float other than `f64`",
+            Self::OtherFloats => "it uses a float other than `f64`",
             Self::WideIntegers => "it uses a 128-bit integer",
             Self::Constants => "it is a constant or a static",
             Self::Aliases => "it is another name for a type",
             Self::ErrorValues => "it fails with a type that does not always implement `Error`",
             Self::Async => "it is async",
+            Self::Conditions => "it has a condition that Rust only checks in a call",
             Self::ManyParameters => {
                 return write!(f, "it can take more than {MOST_PARAMETERS} arguments");
             }

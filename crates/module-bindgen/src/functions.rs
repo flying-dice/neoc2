@@ -1,19 +1,17 @@
 //! Decides whether a script can call a function, from its signature.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 
-use rustdoc_types::{
-    Function, GenericParamDef, GenericParamDefKind, Generics, ItemEnum, Type as SourceType,
-    WherePredicate,
-};
+use rustdoc_types::{Function, GenericParamDefKind, Impl, ItemEnum, Type as SourceType};
 
 use crate::{
     choices::{Choice, choices},
+    conditions::{Conditions, conditions},
     crates::{Crates, Place, processor_features},
     errors,
     plan::{Answer, Binding, ErrorCode, Gives, MOST_PARAMETERS, Missing, Never, Offer, Takes},
     public::Owner,
-    types::{self, Meanings, Named, OwnValue, Type},
+    types::{self, Meanings, Named, OwnValue, Type, is_private},
 };
 
 pub fn decide(crates: &Crates, place: Place, function: &Function, owner: Owner) -> Answer {
@@ -27,24 +25,29 @@ pub fn decide(crates: &Crates, place: Place, function: &Function, owner: Owner) 
         return Answer::NotYet(BTreeSet::from([Missing::Traits]));
     }
 
+    let implementation = match owner {
+        Owner::Implementation(place) => match &crates.item(place).inner {
+            ItemEnum::Impl(implementation) => Some(implementation),
+            _ => None,
+        },
+        _ => None,
+    };
     let mut signature = Signature {
         crates,
         krate: place.krate,
         meanings: Meanings::default(),
-        lasting: HashSet::new(),
+        conditions: conditions(function, implementation),
         open: Vec::new(),
         never: None,
         missing: BTreeSet::new(),
     };
-    let mut generics = vec![&function.generics];
-    if let Owner::Implementation(implementation) = owner
-        && let ItemEnum::Impl(implementation) = &crates.item(implementation).inner
-    {
-        generics.push(&implementation.generics);
+    if let Some(implementation) = implementation {
         signature.enter_implementation(implementation);
     }
-    signature.lasting = lasting_lifetimes(&generics);
-    signature.read_type_parameters(function);
+    signature.read_parameters(function, implementation);
+    if signature.conditions.is_uncertain {
+        signature.miss(Missing::Conditions);
+    }
     let binding = signature.bind(function);
 
     if let Some(reason) = signature.never {
@@ -56,31 +59,28 @@ pub fn decide(crates: &Crates, place: Place, function: &Function, owner: Owner) 
     }
 }
 
-/// What is known about a signature so far. The checks go on after the first reason, to find one
-/// that is for ever, and everything that is missing.
+/// What is known about a signature so far. The checks go on after the first reason, to find a
+/// [`Never`] and everything that is missing.
 struct Signature<'a> {
     crates: &'a Crates,
     krate: usize,
     meanings: Meanings,
-    /// The lifetimes that last as long as the program.
-    lasting: HashSet<&'a str>,
-    /// The type parameters that rustc can choose a type for.
+    conditions: Conditions,
+    /// The type parameters that are [`Choice::Open`].
     open: Vec<&'a str>,
     never: Option<Never>,
     missing: BTreeSet<Missing>,
 }
 
 impl<'a> Signature<'a> {
-    fn enter_implementation(&mut self, implementation: &rustdoc_types::Impl) {
+    fn enter_implementation(&mut self, implementation: &Impl) {
         for parameter in &implementation.generics.params {
-            if is_constant(parameter) {
-                self.refuse(Never::NamesConstant);
-            } else if let GenericParamDefKind::Type { .. } = parameter.kind {
+            if let GenericParamDefKind::Type { .. } = parameter.kind {
                 self.miss(Missing::AnyValue);
             }
         }
         let itself = self.read(&implementation.for_);
-        // Another one for another type can have a function of the same name.
+        // Another `impl` block, for another type of value, can have a function of the same name.
         if let Type::Named(named) = &itself
             && is_for_one_type(named)
         {
@@ -89,18 +89,17 @@ impl<'a> Signature<'a> {
         self.meanings.types.insert("Self".to_owned(), itself);
     }
 
-    fn read_type_parameters(&mut self, function: &'a Function) {
-        if function.generics.params.iter().any(is_constant) {
-            self.refuse(Never::NamesConstant);
-        }
-        for (name, choice) in choices(function) {
+    fn read_parameters(&mut self, function: &'a Function, implementation: Option<&'a Impl>) {
+        for (name, choice) in choices(self.crates, self.krate, function, implementation) {
             match choice {
                 Choice::Function => {
                     self.meanings.types.insert(name.to_owned(), Type::Function);
                 }
                 Choice::Open => self.open.push(name),
                 Choice::AnyValue => self.miss(Missing::AnyValue),
-                Choice::Named => self.refuse(Never::NamesType),
+                Choice::TypeMustBeNamed => self.refuse(Never::NamesType),
+                Choice::KnownConstant => self.miss(Missing::FixedGeneric),
+                Choice::ConstantMustBeNamed => self.refuse(Never::NamesConstant),
             }
         }
     }
@@ -122,14 +121,13 @@ impl<'a> Signature<'a> {
                 self.takes(&parameter)
             })
             .collect();
-        let (result, error) = match &function.sig.output {
+        let output = function.sig.output.as_ref().map(|source| self.read(source));
+        let (result, error) = match output {
             None => (Some(Gives::Nothing), None),
-            Some(source) => match self.read(source) {
-                Type::Named(named) if matches!(OwnValue::of(&named), Some(OwnValue::Result)) => {
-                    self.gives_result(&named)
-                }
-                result => (self.gives(&result), None),
-            },
+            Some(Type::Named(named)) if matches!(OwnValue::of(&named), Some(OwnValue::Result)) => {
+                self.gives_result(&named)
+            }
+            Some(result) => (self.gives(&result), None),
         };
         Some(Binding {
             parameters: parameters.into_iter().collect::<Option<_>>()?,
@@ -138,13 +136,19 @@ impl<'a> Signature<'a> {
         })
     }
 
-    fn read(&self, source: &SourceType) -> Type {
-        types::read(self.crates, self.krate, &self.meanings, source)
+    fn read(&mut self, source: &SourceType) -> Type {
+        let of = types::read(self.crates, self.krate, &self.meanings, source);
+        if is_private(self.crates, &of) {
+            self.refuse(Never::PrivateType);
+        }
+        of
     }
 
     fn takes(&mut self, parameter: &Type) -> Option<Takes> {
         match parameter {
-            Type::Primitive(name) if is_number(name) => return Some(Takes::Number(name.clone())),
+            Type::Primitive(name) if is_supported_number(name) => {
+                return Some(Takes::Number(name.clone()));
+            }
             Type::Parameter(name) if self.open.contains(&name.as_str()) => {
                 return Some(Takes::Open(Some(name.clone())));
             }
@@ -153,7 +157,7 @@ impl<'a> Signature<'a> {
             Type::Reference { lifetime, .. } if parameter.is_borrowed_text() => {
                 if lifetime
                     .as_deref()
-                    .is_some_and(|name| self.lasting.contains(name))
+                    .is_some_and(|name| self.conditions.lasting.contains(name))
                 {
                     self.miss(Missing::LastingText);
                 }
@@ -166,7 +170,9 @@ impl<'a> Signature<'a> {
 
     fn gives(&mut self, result: &Type) -> Option<Gives> {
         match result {
-            Type::Primitive(name) if is_number(name) => return Some(Gives::Number(name.clone())),
+            Type::Primitive(name) if is_supported_number(name) => {
+                return Some(Gives::Number(name.clone()));
+            }
             // A function that never returns gives nothing either.
             Type::Primitive(name) if name == "never" => return Some(Gives::Nothing),
             Type::Tuple(inner) if inner.is_empty() => return Some(Gives::Nothing),
@@ -201,15 +207,15 @@ impl<'a> Signature<'a> {
             Type::Primitive(name) => match name.as_str() {
                 "bool" => self.miss(Missing::Booleans),
                 "char" => self.miss(Missing::Characters),
-                "f16" | "f32" | "f128" => self.miss(Missing::SmallFloats),
+                "f16" | "f32" | "f128" => self.miss(Missing::OtherFloats),
                 "i128" | "u128" => self.miss(Missing::WideIntegers),
-                // Inside something else, which is what is missing.
+                // A `str` is only here inside another type, and that type is what is missing.
                 "str" => {}
-                name if is_number(name) => {}
+                name if is_supported_number(name) => {}
                 _ => self.miss(Missing::Objects),
             },
             Type::Named(named) => self.miss_named(named),
-            // One that is open is only here inside something else.
+            // So is a type that the caller chooses.
             Type::Parameter(name) if self.open.contains(&name.as_str()) => {}
             Type::Parameter(_) => self.miss(Missing::AnyValue),
             Type::Reference { is_mutable, to, .. } => {
@@ -231,14 +237,14 @@ impl<'a> Signature<'a> {
             Type::Implementor | Type::TraitObject => self.miss(Missing::Traits),
             Type::Associated => self.miss(Missing::AssociatedTypes),
             Type::Undescribed => self.miss(Missing::Description),
-            // Only a generic type has one, and the type is what is missing.
+            // A constant too: it is an argument of a generic type.
             Type::Constant => {}
         }
     }
 
     fn miss_named(&mut self, named: &Named) {
         match OwnValue::of(named) {
-            // Inside something else, which is what is missing.
+            // A `String` is only here inside another type, and that type is what is missing.
             Some(OwnValue::Text) => {}
             Some(OwnValue::Path) => self.miss(Missing::Paths),
             Some(OwnValue::Option) => self.miss_with_arguments(Missing::Optional, named),
@@ -268,43 +274,7 @@ impl<'a> Signature<'a> {
     }
 }
 
-/// `'static`, and the lifetime parameters that must outlive it.
-fn lasting_lifetimes<'a>(generics: &[&'a Generics]) -> HashSet<&'a str> {
-    let declared = generics.iter().flat_map(|generics| &generics.params);
-    let declared = declared.filter_map(|parameter| match &parameter.kind {
-        GenericParamDefKind::Lifetime { outlives } => Some((&parameter.name, outlives)),
-        _ => None,
-    });
-    let after_where = generics
-        .iter()
-        .flat_map(|generics| &generics.where_predicates);
-    let after_where = after_where.filter_map(|predicate| match predicate {
-        WherePredicate::LifetimePredicate { lifetime, outlives } => Some((lifetime, outlives)),
-        _ => None,
-    });
-    let bounds: Vec<_> = declared.chain(after_where).collect();
-    let mut lasting = HashSet::from(["'static"]);
-    loop {
-        let known = lasting.len();
-        for (lifetime, outlives) in &bounds {
-            if outlives
-                .iter()
-                .any(|other| lasting.contains(other.as_str()))
-            {
-                lasting.insert(lifetime);
-            }
-        }
-        if lasting.len() == known {
-            return lasting;
-        }
-    }
-}
-
-fn is_constant(parameter: &GenericParamDef) -> bool {
-    matches!(parameter.kind, GenericParamDefKind::Const { .. })
-}
-
-fn is_number(primitive: &str) -> bool {
+fn is_supported_number(primitive: &str) -> bool {
     matches!(
         primitive,
         "f64" | "i8" | "i16" | "i32" | "i64" | "isize" | "u8" | "u16" | "u32" | "u64" | "usize"

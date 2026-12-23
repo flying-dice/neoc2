@@ -4,11 +4,11 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use rustdoc_types::{Id, Item as SourceItem, ItemEnum, ItemKind};
 use serde::Deserialize;
-use serde_json::Value;
 
 use crate::{
-    crates::{Crates, Place, json},
+    crates::{Crates, Place},
     functions,
+    json::{has_field, json},
     plan::{Answer, Item, Missing, Never, Offer, Plan},
     public::{Found, Route, public_items},
 };
@@ -17,7 +17,7 @@ pub fn plan(crates: &Crates) -> Plan {
     let found = public_items(crates);
     let mut items: Vec<Item> = found
         .iter()
-        .map(|(&place, found)| item(crates, place, found))
+        .map(|(&place, one)| item(crates, place, one))
         .collect();
     // The kind tells a module from a macro of the same name.
     items.sort_by(|a, b| (&a.location.path, a.kind as u8).cmp(&(&b.location.path, b.kind as u8)));
@@ -68,7 +68,7 @@ fn item(crates: &Crates, place: Place, found: &Found) -> Item {
     }
 }
 
-/// The answer for everything but functions, which needs no signature.
+/// The answer for an item that is not a function.
 fn decide_without_signature(item: &ItemEnum) -> Answer {
     let missing = match item {
         ItemEnum::Module(_) | ItemEnum::Primitive(_) => return Answer::Offered(Offer::Table),
@@ -90,12 +90,13 @@ fn decide_without_signature(item: &ItemEnum) -> Answer {
         | ItemEnum::Variant(_)
         | ItemEnum::Union(_)
         | ItemEnum::ExternType => Missing::Objects,
-        ItemEnum::Function(_) | ItemEnum::Impl(_) => unreachable!("decided elsewhere"),
+        ItemEnum::Function(_) => unreachable!("`functions::decide` answers for it"),
+        ItemEnum::Impl(_) => unreachable!("it has no name, so the search does not find it"),
     };
     Answer::NotYet(BTreeSet::from([missing]))
 }
 
-/// A type is offered as the table that its functions are in, once there is one.
+/// Offers every type that has an offered function, as the table that its functions are in.
 fn offer_types_with_functions(items: &mut [Item]) {
     let with_functions: HashSet<String> = items
         .iter()
@@ -129,20 +130,12 @@ fn is_written_for_a_trait(
         let place = crates.resolve(crates.root().krate, id);
         place.is_some_and(|place| place.krate == crates.root().krate && !found.contains_key(&place))
     };
+    let named = json(&(of_trait, &implementation.for_));
+    let names_private = has_field(&named, &[], &|name, value| {
+        name == "id" && Id::deserialize(value).is_ok_and(is_private)
+    });
     !implementation.is_synthetic
         && !implementation.is_negative
         && implementation.blanket_impl.is_none()
-        && !names_private(&json(&(of_trait, &implementation.for_)), &is_private)
-}
-
-/// Whether this part of rustdoc's JSON names, at any depth, an item that `is_private`.
-fn names_private(json: &Value, is_private: &impl Fn(Id) -> bool) -> bool {
-    match json {
-        Value::Object(fields) => fields.iter().any(|(name, value)| {
-            (name == "id" && Id::deserialize(value).is_ok_and(is_private))
-                || names_private(value, is_private)
-        }),
-        Value::Array(values) => values.iter().any(|value| names_private(value, is_private)),
-        _ => false,
-    }
+        && !names_private
 }

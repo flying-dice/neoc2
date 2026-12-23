@@ -9,10 +9,7 @@ use std::{
 use cucumber::{World as _, gherkin::Step, given, then, when, writer::Stats as _};
 use tempfile::TempDir;
 
-const FEATURE: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../requirements/features/010-see-what-scripts-get-of-a-crate.feature"
-);
+const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/features");
 
 #[derive(Debug, cucumber::World)]
 #[world(init = Self::new)]
@@ -69,6 +66,18 @@ fn a_format_version(world: &mut World, name: String, version: u32) {
     fs::write(json, description.to_string()).unwrap();
 }
 
+#[given(regex = "^rustdoc's file for `(.+)` has lost the description of `(.+)`$")]
+fn a_lost_description(world: &mut World, name: String, lost: String) {
+    let json = world.json(&name);
+    let mut description: serde_json::Value =
+        serde_json::from_slice(&fs::read(&json).unwrap()).unwrap();
+    let index = description["index"].as_object_mut().unwrap();
+    let before = index.len();
+    index.retain(|_, item| item["name"] != lost.as_str());
+    assert!(index.len() < before, "there is no `{lost}`");
+    fs::write(json, description.to_string()).unwrap();
+}
+
 #[when(regex = "^I ask for the report of `(.+)`$")]
 fn ask_for_the_report(world: &mut World, name: String) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_module-bindgen"));
@@ -94,7 +103,13 @@ fn it_fails_with(world: &mut World, error: String) {
 }
 
 fn main() {
-    let run = World::cucumber().fail_on_skipped().run(FEATURE);
+    let run = World::cucumber()
+        .fail_on_skipped()
+        // `crates/neoc-cli/tests/features.rs` runs the other scenarios.
+        .filter_run(FEATURES, |feature, _, scenario| {
+            let has_tag = |tag| feature.tags.iter().chain(&scenario.tags).any(|t| t == tag);
+            has_tag("module-bindgen") && !has_tag("next")
+        });
     let result = futures::executor::block_on(run);
     assert!(!result.execution_has_failed(), "the spec is not met");
     assert!(result.passed_steps() > 0, "no scenario ran");

@@ -51,7 +51,25 @@ Feature: See what scripts get of a crate
     When I ask for the report of `shop`
     Then the report has the line "Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, methods in `impl dyn Trait`, and what a crate adds to slices, arrays, references and raw pointers of another one."
 
+  @next
+  Scenario: A type that only an alias leads to is listed with what is inside
+    Given a Rust crate `clocks` containing:
+      """
+      mod private {
+          pub struct Clock;
+          impl Clock { pub fn now() -> u64 { 0 } }
+      }
+      pub type Clock = private::Clock;
+      """
+    When I ask for the report of `clocks`
+    Then the report has the line "- function `clocks::Clock::now`: offered as `() -> u64`"
+
+  Scenario: A damaged file is refused
+    Given rustdoc's file for `shop` has lost the description of `shout`
+    When I ask for the report of `shop`
+    Then it fails with "it names an item that it does not describe"
+
   Scenario: Files of another Rust version are refused
     Given rustdoc's file for `shop` has format version 1
     When I ask for the report of `shop`
-    Then it fails with "format version 61 expected, got 1"
+    Then it fails with "expected, got 1"

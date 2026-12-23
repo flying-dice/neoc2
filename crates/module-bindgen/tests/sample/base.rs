@@ -27,6 +27,10 @@ impl bool {
 pub mod primitive {
     #[stable(feature = "base", since = "1.0.0")]
     pub use bool;
+
+    /// The name of another primitive type.
+    #[stable(feature = "base", since = "1.0.0")]
+    pub use bool as never;
 }
 
 #[stable(feature = "base", since = "1.0.0")]

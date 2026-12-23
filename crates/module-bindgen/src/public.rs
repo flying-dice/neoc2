@@ -5,10 +5,10 @@ use std::{
     mem,
 };
 
-use rustdoc_types::{Attribute, Id, Item, ItemEnum, ItemKind, StructKind, VariantKind, Visibility};
+use rustdoc_types::{Item, ItemEnum, ItemKind, StructKind, VariantKind, Visibility};
 
 use crate::{
-    crates::{Crates, Place, unstable_feature},
+    crates::{Crates, Place, conditions, members, unstable_feature},
     plan::{Location, Missing},
 };
 
@@ -54,10 +54,17 @@ const UNKNOWN: &[Namespace] = &[Namespace::Types, Namespace::Values, Namespace::
 
 type Names = BTreeSet<(String, Namespace)>;
 
+/// A `*`, and what it leads to if a file tells.
+struct Glob {
+    reexport: Place,
+    target: Option<Place>,
+}
+
 pub fn public_items(crates: &Crates) -> BTreeMap<Place, Found> {
     let mut search = Search {
         crates,
         found: BTreeMap::new(),
+        only_inside: Vec::new(),
         entered: Vec::new(),
         taken_over: Vec::new(),
     };
@@ -96,6 +103,9 @@ impl Found {
 struct Search<'a> {
     crates: &'a Crates,
     found: BTreeMap<Place, Found>,
+    /// Paths with a `*` that only the crate itself can use, as to a `pub(crate)` function. To others,
+    /// such a path is an error, even if a second `*` brings a public item under it.
+    only_inside: Vec<(Vec<String>, Place)>,
     /// The modules that the current path names. A module can offer one that it is in, and going in
     /// again would only find longer paths to the same.
     entered: Vec<Place>,
@@ -103,7 +113,7 @@ struct Search<'a> {
     taken_over: Vec<(Place, Names)>,
 }
 
-impl Search<'_> {
+impl<'a> Search<'a> {
     /// Marks the paths that lead to more than one item, and puts the best route of each item first.
     ///
     /// Two `*` can bring items of one name, and then Rust refuses the name and all that is behind
@@ -111,11 +121,14 @@ impl Search<'_> {
     /// gives way, because more than one item can be behind the other.
     fn judge_routes(&mut self) {
         let mut at: HashMap<Vec<String>, BTreeSet<(Namespace, Place)>> = HashMap::new();
-        for (&place, found) in &self.found {
-            for route in &found.routes {
-                let items = at.entry(route.segments.clone()).or_default();
-                items.extend(namespaces(self.crates, place).iter().map(|&n| (n, place)));
-            }
+        let public = self.found.iter().flat_map(|(&place, found)| {
+            let paths = found.routes.iter().map(|route| &route.segments);
+            paths.map(move |path| (path, place))
+        });
+        let only_inside = self.only_inside.iter().map(|(path, place)| (path, *place));
+        for (path, place) in public.chain(only_inside) {
+            let items = at.entry(path.clone()).or_default();
+            items.extend(namespaces(self.crates, place).iter().map(|&n| (n, place)));
         }
         let is_shared = |path: &[String], own: Namespace| {
             let rivals =
@@ -153,10 +166,11 @@ impl Search<'_> {
     }
 
     fn take_over_module(&mut self, module: Place, route: &Route, taken: Names) {
-        let step = (module, taken);
-        if !self.taken_over.contains(&step) {
-            self.taken_over.push(step.clone());
-            self.add_module(module, route, &step.1);
+        let visit = (module, taken);
+        if !self.taken_over.contains(&visit) {
+            self.taken_over.push(visit.clone());
+            let (module, taken) = visit;
+            self.add_module(module, route, &taken);
             self.taken_over.pop();
         }
     }
@@ -179,7 +193,10 @@ impl Search<'_> {
                 && reexport.is_glob
                 && is_public(item)
             {
-                globs.push((place, self.crates.reexported(module.krate, reexport)));
+                globs.push(Glob {
+                    reexport: place,
+                    target: self.crates.reexported(module.krate, reexport),
+                });
             }
             let Some((name, target)) = self.named_by(place) else {
                 continue;
@@ -191,12 +208,13 @@ impl Search<'_> {
                 .map(|&namespace| (name.to_owned(), namespace))
                 .collect();
             // What a `use` leads to can be unknown. Then any of its names may be the only one.
-            let is_hidden = if own == UNKNOWN {
-                full_names.iter().any(|name| taken.contains(name))
-            } else {
-                full_names.first().is_some_and(|name| taken.contains(name))
-            };
-            if is_public(item) && !is_hidden {
+            let decisive = if own == UNKNOWN { own.len() } else { 1 };
+            let is_hidden = full_names.iter().take(decisive).any(|n| taken.contains(n));
+            if !is_hidden && !is_public(item) && self.is_brought_inside(item, module) {
+                self.only_inside
+                    .push((route.step(name, &[]).segments, target));
+            }
+            if !is_hidden && is_public(item) {
                 let route = match item.inner {
                     ItemEnum::Primitive(_) => route.listed(name, &[item, target_item]),
                     _ => route.step(name, &[item, target_item]),
@@ -205,19 +223,43 @@ impl Search<'_> {
             }
             declared.extend(full_names);
         }
-        for &(reexport, target) in &globs {
+        self.add_globs(&globs, route, &declared);
+    }
+
+    /// Whether the crate itself can use an item of `module`, which is not public, where the current path
+    /// leads. A `*` only brings what is visible where it is written.
+    fn is_brought_inside(&self, item: &Item, module: Place) -> bool {
+        let Some((_, importers)) = self.taken_over.split_last() else {
+            return false;
+        };
+        let module_path = |id| Some(&self.crates.summary(module.krate, id)?.path);
+        let sees = |importer: Place| match &item.visibility {
+            Visibility::Public | Visibility::Default | Visibility::Crate => true,
+            Visibility::Restricted { parent, .. } => module_path(*parent)
+                .zip(module_path(importer.id))
+                .is_some_and(|(scope, importer)| importer.starts_with(scope)),
+        };
+        !importers.is_empty()
+            && importers
+                .iter()
+                .all(|&(importer, _)| importer.krate == module.krate && sees(importer))
+    }
+
+    /// Adds what the `*` of one module bring, without the names that are `taken`.
+    fn add_globs(&mut self, globs: &[Glob], route: &Route, taken: &Names) {
+        for glob in globs {
             let mut route = route.clone();
-            let mut others = globs.iter().filter(|&&(other, _)| other != reexport);
-            if others.any(|&(_, other)| self.has_unknown_names(other, &mut HashSet::new())) {
+            let mut others = globs.iter().filter(|other| other.reexport != glob.reexport);
+            if others.any(|other| self.has_unknown_names(other.target, &mut HashSet::new())) {
                 route.unclear = Some(Missing::Description);
             }
-            self.add_glob(reexport, target, &route, &declared);
+            self.add_glob(glob, &route, taken);
         }
     }
 
     /// The name that an item gives in its module, and what it stands for: the item itself, if no file
     /// tells what that is. An `impl`, a `*` and `_` give no name.
-    fn named_by(&self, place: Place) -> Option<(&str, Place)> {
+    fn named_by(&self, place: Place) -> Option<(&'a str, Place)> {
         let item = self.crates.item(place);
         let (name, target) = match &item.inner {
             ItemEnum::Use(reexport) if reexport.is_glob || reexport.name == "_" => return None,
@@ -256,13 +298,13 @@ impl Search<'_> {
             })
     }
 
-    fn add_glob(&mut self, reexport: Place, target: Option<Place>, route: &Route, taken: &Names) {
-        let item = self.crates.item(reexport);
-        let Some(target) = target else {
-            return self.add(reexport, route.step("*", &[item]), Owner::Other);
+    fn add_glob(&mut self, glob: &Glob, route: &Route, taken: &Names) {
+        let reexport = self.crates.item(glob.reexport);
+        let Some(target) = glob.target else {
+            return self.add(glob.reexport, route.step("*", &[reexport]), Owner::Other);
         };
         let mut route = route.clone();
-        route.pass(item);
+        route.pass(reexport);
         if let ItemEnum::Enum(target_enum) = &self.crates.item(target).inner {
             for &id in &target_enum.variants {
                 let variant = Place {
@@ -290,11 +332,11 @@ impl Search<'_> {
         let container_name = container_name.unwrap_or_default();
         for described in self.crates.every_place(container) {
             let krate = described.krate;
-            let (members, implementations) = members(&self.crates.item(described).inner);
-            for member in members {
+            let members = members(&self.crates.item(described).inner);
+            for member in members.own {
                 self.add_member(Place { krate, id: member }, route, &[], owner);
             }
-            for &block in implementations {
+            for &block in members.implementations {
                 let block = Place { krate, id: block };
                 let item = self.crates.item(block);
                 // Only a primitive type has `impl` blocks in more than one crate.
@@ -324,33 +366,6 @@ impl Search<'_> {
     }
 }
 
-/// The fields, variants and items of a type or a trait, and its `impl` blocks.
-pub fn members(item: &ItemEnum) -> (Vec<Id>, &[Id]) {
-    match item {
-        ItemEnum::Struct(item) => (
-            match &item.kind {
-                StructKind::Unit => Vec::new(),
-                StructKind::Tuple(fields) => fields.iter().flatten().copied().collect(),
-                StructKind::Plain { fields, .. } => fields.clone(),
-            },
-            &item.impls,
-        ),
-        ItemEnum::Union(item) => (item.fields.clone(), &item.impls),
-        ItemEnum::Enum(item) => (item.variants.clone(), &item.impls),
-        ItemEnum::Variant(item) => (
-            match &item.kind {
-                VariantKind::Plain => Vec::new(),
-                VariantKind::Tuple(fields) => fields.iter().flatten().copied().collect(),
-                VariantKind::Struct { fields, .. } => fields.clone(),
-            },
-            &[],
-        ),
-        ItemEnum::Trait(item) => (item.items.clone(), &[]),
-        ItemEnum::Primitive(item) => (Vec::new(), &item.impls),
-        _ => (Vec::new(), &[]),
-    }
-}
-
 impl Route {
     pub fn location(&self) -> Location {
         Location {
@@ -364,7 +379,7 @@ impl Route {
         self.obstacles() <= other.obstacles()
     }
 
-    /// Sorts the way to use first: one that works, then the shortest.
+    /// The key to sort by, so that the way to use comes first: one that works, then the shortest.
     fn rank(&self) -> ([bool; 3], usize, &[String]) {
         (self.obstacles(), self.segments.len(), &self.segments)
     }
@@ -396,12 +411,8 @@ impl Route {
         if self.unstable.is_none() {
             self.unstable = unstable_feature(item).map(str::to_owned);
         }
-        for attribute in &item.attrs {
-            if let Attribute::Other(text) = attribute
-                && let Some(text) = text.strip_prefix("#[doc(cfg(")
-                && let Some(condition) = text.strip_suffix("))]")
-                && !self.only_on.iter().any(|known| known == condition)
-            {
+        for condition in conditions(item) {
+            if !self.only_on.iter().any(|known| known == condition) {
                 self.only_on.push(condition.to_owned());
             }
         }
@@ -414,8 +425,8 @@ pub fn is_public(item: &Item) -> bool {
     matches!(item.visibility, Visibility::Public | Visibility::Default)
 }
 
-/// Where an item takes its name, first where a path to it looks. [`UNKNOWN`] if no file tells, and
-/// nothing for a `*`, which has no name.
+/// The namespaces that an item takes its name in. The first is the one where a path to the item looks.
+/// [`UNKNOWN`] if no file tells, and none for a `*`, which has no name.
 fn namespaces(crates: &Crates, place: Place) -> &'static [Namespace] {
     use Namespace::{Fields, Macros, Types, Values};
     let kind = match &crates.item(place).inner {
@@ -434,11 +445,26 @@ fn namespaces(crates: &Crates, place: Place) -> &'static [Namespace] {
         item => item.item_kind(),
     };
     match kind {
-        ItemKind::Function | ItemKind::Constant | ItemKind::Static => &[Values],
+        ItemKind::Function | ItemKind::Constant | ItemKind::AssocConst | ItemKind::Static => {
+            &[Values]
+        }
         ItemKind::Macro | ItemKind::ProcAttribute | ItemKind::ProcDerive => &[Macros],
         ItemKind::StructField => &[Fields],
         // A value too, unless it has named fields.
         ItemKind::Struct | ItemKind::Variant => &[Types, Values],
-        _ => &[Types],
+        ItemKind::Module
+        | ItemKind::ExternCrate
+        | ItemKind::Use
+        | ItemKind::Union
+        | ItemKind::Enum
+        | ItemKind::TypeAlias
+        | ItemKind::Trait
+        | ItemKind::TraitAlias
+        | ItemKind::Impl
+        | ItemKind::ExternType
+        | ItemKind::AssocType
+        | ItemKind::Primitive
+        | ItemKind::Keyword
+        | ItemKind::Attribute => &[Types],
     }
 }

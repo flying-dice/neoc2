@@ -114,7 +114,7 @@ pub mod offered {
 
     pub fn with_a_condition_that_always_holds(_: &str)
     where
-        for<'x> &'x str: Copy,
+        &'static str: Copy,
         String: Clone,
     {
     }
@@ -171,6 +171,24 @@ pub mod offered {
     impl KindAsText {
         pub fn kind(&self) -> &'static str {
             "Broken"
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindIsPrivate;
+    implement_error!(KindIsPrivate);
+
+    #[derive(Debug)]
+    enum Why {
+        Broken,
+    }
+
+    impl KindIsPrivate {
+        pub fn kind(&self) -> Why {
+            Why::Broken
+        }
+        pub fn check() -> Result<(), Self> {
+            Ok(())
         }
     }
 
@@ -297,6 +315,35 @@ pub mod never {
         0.0
     }
 
+    pub fn names_what_a_known_type_is_multiplied_with<T>()
+    where
+        f64: std::ops::Mul<T, Output = T>,
+    {
+    }
+
+    pub type ItemOf<I> = <I as Iterator>::Item;
+    pub type MaybeItemOf<I, Unused = u8> = (Option<ItemOf<I>>, Unused);
+
+    pub fn names_whose_item_through_an_alias<I: Iterator>(_: MaybeItemOf<I>) {}
+
+    pub fn names_which_other_items_are_the_same<I: Iterator<Item = ItemOf<J>>, J: Iterator>(_: I) {}
+
+    pub fn names_whose_item_is_the_result<I: Iterator + Default>() -> Option<I::Item> {
+        I::default().next()
+    }
+
+    #[derive(Debug)]
+    struct Hidden;
+    implement_error!(Hidden);
+
+    type AlsoHidden = Hidden;
+
+    pub fn uses_a_private_type(_: Option<&Hidden>) {}
+
+    pub fn private_error() -> Result<u32, AlsoHidden> {
+        Ok(0)
+    }
+
     pub struct Sized<const N: usize>;
 
     impl<const N: usize> Sized<N> {
@@ -306,6 +353,10 @@ pub mod never {
     }
 
     pub fn names_a_constant<const N: usize>(_: [u8; N]) {}
+
+    pub fn names_a_constant_of_the_result<const N: usize>() -> Sized<N> {
+        Sized
+    }
 
     pub static mut CHANGES: u32 = 0;
 }
@@ -325,6 +376,16 @@ pub mod not_yet {
     where
         I::Item: Into<T>,
     {
+    }
+
+    pub fn any_type_that_fits_twice<T: std::ops::Mul<U, Output = U>, U>(_: T) {}
+
+    pub fn any_type_that_can_be_read<T: std::str::FromStr<Err = E>, E>(text: &str) -> Option<T> {
+        text.parse().ok()
+    }
+
+    pub fn any_type_that_can_be_collected<C: FromIterator<T>, T>() -> C {
+        [].into_iter().collect()
     }
 
     pub fn fixed_generic(_: Vec<u8>) {}
@@ -439,6 +500,47 @@ pub mod not_yet {
     {
     }
 
+    pub fn keeps_a_text_by_a_bound_on_its_type<'a>(_: &'a str)
+    where
+        &'a str: 'static,
+    {
+    }
+
+    pub fn needs_a_trait_for_any_lifetime()
+    where
+        for<'x> &'x str: Copy,
+    {
+    }
+
+    /// Nothing can call it, but rustc only says so in a call.
+    pub fn needs_what_never_holds()
+    where
+        for<'x> String: Copy,
+    {
+    }
+
+    pub fn needs_a_trait_for_the_text<'a>(_: &'a str)
+    where
+        &'a str: Into<&'static str>,
+    {
+    }
+
+    pub struct Keeper<'a>(pub &'a str);
+
+    impl<'a> Keeper<'a> {
+        pub fn keeps_a_text(_: &'a str)
+        where
+            Self: 'static,
+        {
+        }
+
+        pub fn needs_a_trait_for_itself()
+        where
+            Self: Copy,
+        {
+        }
+    }
+
     unsafe extern "C" {
         pub safe fn any_number_of_arguments(_: i32, ...);
     }
@@ -454,6 +556,12 @@ pub mod not_yet {
 
     pub mod shared {}
     pub fn shared() {}
+
+    pub trait Twins {
+        type Same;
+        #[allow(non_upper_case_globals)]
+        const Same: u32;
+    }
 
     pub trait Trait {
         const CONSTANT: u32;
@@ -574,6 +682,16 @@ pub mod not_yet {
         pub fn size() -> usize {
             3
         }
+    }
+
+    impl<const N: usize> Grid<N> {
+        pub fn length(&self) -> usize {
+            N
+        }
+    }
+
+    pub fn grid_length<const N: usize>(_: Grid<N>) -> usize {
+        N
     }
 
     pub enum Choice {
@@ -813,6 +931,23 @@ mod ambiguous {
 }
 pub use ambiguous::{first::*, second::*};
 
+/// Inside the crate, `both` and `upper` name two functions each. So they are ambiguous for others too,
+/// although those can only use one of them.
+pub mod ambiguous_inside {
+    mod first {
+        pub(crate) fn both() {}
+        pub(super) fn upper() {}
+        fn own() {}
+    }
+    mod second {
+        pub fn both() {}
+        pub fn upper() {}
+        pub fn own() {}
+    }
+    pub use first::*;
+    pub use second::*;
+}
+
 pub mod hidden_by_private {
     pub use self::functions::*;
 
@@ -904,6 +1039,12 @@ pub mod unresolved {
         }
         pub fn declared_around() {}
     }
+}
+
+/// No path here has the name of the type that it leads to.
+pub mod renamed_primitives {
+    pub use base::primitive::never as not_never;
+    pub use bool as flag;
 }
 
 /// Nobody can say which of the two versions of `prices` a name means: rustdoc only tells the name of

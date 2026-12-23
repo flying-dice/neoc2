@@ -4,10 +4,12 @@
 //! or the reason why not. The bindings and the Luau types will be printed from the same [`Plan`].
 
 mod choices;
+mod conditions;
 mod crates;
 mod decide;
 mod errors;
 mod functions;
+mod json;
 pub mod plan;
 mod public;
 mod report;
@@ -19,7 +21,8 @@ use std::{error::Error, path::Path};
 
 pub use plan::Plan;
 
-/// Reads the JSON of a crate, and after it that of the crates it takes items from.
+/// The plan of the crate whose JSON is the first file. The others, in any order, are of the crates that
+/// it takes items from, or whose types it uses.
 pub fn plan(files: &[impl AsRef<Path>]) -> Result<Plan, Box<dyn Error>> {
     Ok(decide::plan(&crates::Crates::read(files)?))
 }

@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 
 use rustdoc_types::{
-    GenericArg, GenericArgs, GenericBound, GenericParamDefKind, ItemEnum, ItemKind, Path, TypeAlias,
+    GenericArg, GenericArgs, GenericBound, GenericParamDefKind, ItemEnum, ItemKind, Path,
+    Type as SourceType, TypeAlias, Visibility,
 };
 
 use crate::crates::{Crates, Place};
@@ -85,19 +86,15 @@ impl OwnValue {
 /// What names in a signature or an alias stand for.
 #[derive(Default)]
 pub struct Meanings {
-    /// `Self`, the parameters of an alias, and those that are functions.
+    /// What `Self`, a type parameter of an alias, and a type parameter of a function that stands for a
+    /// callback mean.
     pub types: HashMap<String, Type>,
-    /// Those of an alias. `None` is one that is not written where the alias is used.
+    /// What the lifetime parameters of an alias mean. `None` for one that is not written where the
+    /// alias is used.
     lifetimes: HashMap<String, Option<String>>,
 }
 
-pub fn read(
-    crates: &Crates,
-    krate: usize,
-    meanings: &Meanings,
-    source: &rustdoc_types::Type,
-) -> Type {
-    use rustdoc_types::Type as SourceType;
+pub fn read(crates: &Crates, krate: usize, meanings: &Meanings, source: &SourceType) -> Type {
     let read = |inner: &SourceType| read(crates, krate, meanings, inner);
     match source {
         SourceType::ResolvedPath(path) => read_path(crates, krate, meanings, path),
@@ -133,6 +130,21 @@ pub fn read(
         }
         SourceType::DynTrait(_) => Type::TraitObject,
         SourceType::QualifiedPath { .. } | SourceType::Infer => Type::Associated,
+    }
+}
+
+/// Whether a type is private, or made from one that is. Other crates cannot have a value of it, even
+/// if they never write its name.
+pub fn is_private(crates: &Crates, of: &Type) -> bool {
+    let is_private = |inner: &Type| is_private(crates, inner);
+    match of {
+        Type::Named(named) => {
+            let is_public = |place| crates.item(place).visibility == Visibility::Public;
+            !named.place.is_none_or(is_public) || named.arguments.iter().any(is_private)
+        }
+        Type::Reference { to: inner, .. } | Type::List(inner) => is_private(inner),
+        Type::Tuple(inner) => inner.iter().any(is_private),
+        _ => false,
     }
 }
 

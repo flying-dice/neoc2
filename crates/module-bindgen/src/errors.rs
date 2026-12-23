@@ -8,10 +8,9 @@ use rustdoc_types::{
 };
 
 use crate::{
-    crates::{Crates, Place, processor_features, unstable_feature},
+    crates::{Crates, Place, last_segment, members, processor_features, unstable_feature},
     plan::{ErrorCode, Missing},
-    public::members,
-    types::{self, Meanings, Named, OwnValue, Type},
+    types::{self, Meanings, Named, OwnValue, Type, is_private},
 };
 
 pub fn code(crates: &Crates, error: &Named) -> Result<ErrorCode, Missing> {
@@ -26,17 +25,19 @@ pub fn code(crates: &Crates, error: &Named) -> Result<ErrorCode, Missing> {
     let of_its_type = ErrorCode::Fixed(snake_case(last_segment(&error.path)));
     let kind = match type_of_kind(crates, place) {
         None => return Ok(of_its_type),
+        Some(kind) if is_private(crates, &kind) => return Ok(of_its_type),
         Some(Type::Reference { to, .. }) => *to,
         Some(kind) => kind,
     };
     match kind {
         Type::Primitive(name) if name == "str" => Ok(ErrorCode::Kind),
-        Type::Named(kind) if kind.is_text() => Ok(ErrorCode::Kind),
+        Type::Named(named) if named.is_text() => Ok(ErrorCode::Kind),
         Type::Named(Named { place: None, .. }) | Type::Undescribed => Err(Missing::Description),
         Type::Named(Named {
-            place: Some(place), ..
-        }) if matches!(crates.item(place).inner, ItemEnum::Enum(_))
-            && implements(crates, place, "core::fmt::Debug") =>
+            place: Some(kind_place),
+            ..
+        }) if matches!(crates.item(kind_place).inner, ItemEnum::Enum(_))
+            && implements(crates, kind_place, "core::fmt::Debug") =>
         {
             Ok(ErrorCode::Kind)
         }
@@ -44,7 +45,8 @@ pub fn code(crates: &Crates, error: &Named) -> Result<ErrorCode, Missing> {
     }
 }
 
-/// What the method `kind()` of an error returns, if it has one that takes nothing.
+/// What the method `kind()` of an error returns, if it has one that takes nothing. One that names its
+/// lifetimes, has a `where` or returns `Self` is not recognised.
 fn type_of_kind(crates: &Crates, error: Place) -> Option<Type> {
     let output = implementations(crates, error)
         .filter(|implementation| implementation.trait_.is_none())
@@ -76,7 +78,7 @@ fn as_kind_method(item: &Item) -> Option<&Function> {
     is_usable.then_some(function)
 }
 
-/// `self`, `&self` or `&mut self`, but not `self: Box<Self>` or `&'static self`.
+/// Whether a parameter is `self`, `&self` or `&mut self`, but not `self: Box<Self>` or `&'static self`.
 fn is_itself(parameter: &SourceType) -> bool {
     let itself = match parameter {
         SourceType::BorrowedRef {
@@ -100,11 +102,11 @@ fn implements(crates: &Crates, of: Place, trait_path: &str) -> bool {
     })
 }
 
-/// The `impl` blocks of a type that are for all of its values.
+/// The `impl` blocks of a type that hold whatever its parameters stand for.
 fn implementations(crates: &Crates, of: Place) -> impl Iterator<Item = &Impl> {
     let of_type = &crates.item(of).inner;
-    let (_, implementations) = members(of_type);
-    implementations
+    members(of_type)
+        .implementations
         .iter()
         .filter_map(move |&id| match &crates.item(Place { id, ..of }).inner {
             ItemEnum::Impl(implementation) if is_unconditional(implementation, of_type) => {
@@ -115,7 +117,8 @@ fn implementations(crates: &Crates, of: Place) -> impl Iterator<Item = &Impl> {
 }
 
 /// Whether an `impl` block is for everything that its generic type can be. `impl Error for
-/// Wrapper<u8>` is not, and neither is `impl<T: Error> Error for Wrapper<T>`.
+/// Wrapper<u8>` is not, and neither is `impl<T: Error> Error for Wrapper<T>`. If `Wrapper` itself
+/// demands `T: Error`, it is, but that is not recognised.
 fn is_unconditional(implementation: &Impl, of_type: &ItemEnum) -> bool {
     let generics = &implementation.generics;
     let has_condition = |parameter: &GenericParamDef| match &parameter.kind {
@@ -160,7 +163,8 @@ fn count_free_arguments(path: &Path, generics: &Generics) -> Option<usize> {
     are_free.then_some(others.len())
 }
 
-/// Those that have a default count too: `Wrapper` can stand for `Wrapper<u8>`.
+/// How many type and constant parameters a type has. Those with a default count too: `Wrapper` can
+/// stand for `Wrapper<u8>`.
 fn count_types_and_constants(of_type: &ItemEnum) -> usize {
     let generics = match of_type {
         ItemEnum::Struct(item) => &item.generics,
@@ -172,10 +176,6 @@ fn count_types_and_constants(of_type: &ItemEnum) -> usize {
         |kind: &GenericParamDefKind| matches!(kind, GenericParamDefKind::Lifetime { .. });
     let kinds = generics.params.iter().map(|parameter| &parameter.kind);
     kinds.filter(|kind| !is_lifetime(kind)).count()
-}
-
-fn last_segment(path: &str) -> &str {
-    path.rsplit("::").next().unwrap_or(path)
 }
 
 /// `ParseFloatError` becomes `parse_float_error`, and `IOError` becomes `io_error`.
