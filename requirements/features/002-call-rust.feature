@@ -17,6 +17,7 @@ Feature: Call Rust from a script
       | script               | result |
       | print(add(2, 3))     | 5      |
       | print(size("héllo")) | 6      |
+      | print(size("a\\0b")) | 3      |
 
   Scenario Outline: A script can catch the error of a Rust function
     When a script runs `<script>`
@@ -32,7 +33,8 @@ Feature: Call Rust from a script
     When the same VM runs `print(add(2, 3))`
     Then it prints "5"
 
-  Scenario: A panic ends the program with its message
-    When a script runs `pcall(broken)`
-    Then the program ends
+  Scenario: A panic ends the program at once, and what was printed is not lost
+    When a script runs `print("before") pcall(broken) print("after")`
+    Then the program aborts
+    And stdout is "before"
     And stderr contains "a bug"

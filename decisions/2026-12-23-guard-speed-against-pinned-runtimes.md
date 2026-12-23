@@ -15,7 +15,7 @@ A comparison with our own last version does not show whether neoc is fast, and s
 A few benchmarks always run, against fixed versions of Lute and Go. Lute uses the same engine, so it is the clean reference. A wider suite compares
 common operations with other runtimes, such as Python, Node.js and Bun, when we want the picture.
 
-Timings we report come from the isolates.
+Timings we report come from the isolates: small Linux VMs on one PC, where nothing else runs during a measurement.
 
 ## Consequences
 

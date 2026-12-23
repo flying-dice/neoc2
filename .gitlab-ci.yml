@@ -1,9 +1,17 @@
 include:
   - component: $CI_SERVER_FQDN/flying-dice/barricade/barricade@2.5.0
 
-smoke:
-  image: node:24-bookworm-slim
+test:
+  image: rust:1.100.0-bookworm
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  variables:
+    GIT_SUBMODULE_STRATEGY: recursive
+    VALGRIND: valgrind --error-exitcode=1 --leak-check=full --errors-for-leak-kinds=definite,indirect
   script:
-    - node --version
+    - apt-get update && apt-get install --yes --no-install-recommends valgrind
+    - rustup component add clippy rustfmt
+    - cargo fmt --check
+    - cargo clippy --workspace --all-targets -- -D warnings
+    - cargo test --workspace
+    - cargo test --package neoc --lib --config "target.'cfg(unix)'.runner = '$VALGRIND'"

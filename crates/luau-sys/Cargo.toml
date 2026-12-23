@@ -1,0 +1,9 @@
+[package]
+name = "luau-sys"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+links = "luau"
+
+[build-dependencies]
+cc = "1"

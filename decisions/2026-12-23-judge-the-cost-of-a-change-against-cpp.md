@@ -19,7 +19,7 @@ A check counts instructions for the same work in Rust and in C++. It fails when:
 
 - a change adds more than 1 instruction to a call
 - starting a VM takes 0.5% more than before
-- Rust takes over 1% more than C++
+- one kind of call, or starting a VM, takes over 1% more in Rust than in C++. Adding two numbers takes 0.7% more, so it passes.
 
 Timings confirm.
 

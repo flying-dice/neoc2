@@ -24,6 +24,15 @@ Feature: Run a script
     Then it exits with status 1
     And stderr contains "main.luau:2: no data"
 
+  Scenario: An error can be an object with its own text
+    Given a file `main.luau` containing:
+      """
+      error(setmetatable({ code = 7 }, { __tostring = function() return "out of stock" end }))
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stderr contains "out of stock"
+
   Scenario: A script that is not valid Luau does not run
     Given a file `main.luau` containing:
       """
@@ -44,3 +53,23 @@ Feature: Run a script
     When I run `neoc main.luau`
     Then it exits with status 1
     And stderr contains "stack overflow"
+
+  Scenario: Source nested too deeply is an error, not a crash
+    Given a file `main.luau` with 2000 functions inside each other
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stderr contains "main.luau:1:"
+
+  @next
+  Scenario: What a script leaves for its end still runs
+    Given a file `main.luau` containing:
+      """
+      coroutine.finally(coroutine.running(), function() print("closed") end)
+      print("open")
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      open
+      closed
+      """

@@ -1,0 +1,214 @@
+//! Runs `requirements/features` against real programs, from outside.
+//!
+//! The programs are always release builds, because the spec has time limits.
+
+use std::{
+    env, fs,
+    path::Path,
+    process::{Command, Output},
+    sync::atomic::{AtomicUsize, Ordering},
+    time::{Duration, Instant},
+};
+
+use cucumber::{World as _, gherkin::Step, given, then, when, writer::Stats as _};
+use tempfile::TempDir;
+
+const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/features");
+/// `target`, where cargo puts its `tmp`.
+const TARGET: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/..");
+const TIMED_RUNS: usize = 11;
+
+#[derive(Debug, cucumber::World)]
+#[world(init = Self::new)]
+struct World {
+    dir: TempDir,
+    command: Command,
+    output: Option<Output>,
+}
+
+impl World {
+    fn new() -> Self {
+        Self {
+            dir: TempDir::new().unwrap(),
+            command: Command::new(""),
+            output: None,
+        }
+    }
+
+    fn write(&self, file: &str, text: &str) {
+        fs::write(self.dir.path().join(file), text).unwrap();
+    }
+
+    fn run(&mut self, program: &str, arguments: &[&str]) {
+        let program = Path::new(TARGET).join("release").join(program);
+        self.command = Command::new(program.with_extension(env::consts::EXE_EXTENSION));
+        self.command.args(arguments).current_dir(self.dir.path());
+        self.output = Some(self.command.output().unwrap());
+    }
+
+    fn output(&self) -> &Output {
+        self.output.as_ref().expect("nothing was run")
+    }
+
+    /// What it printed, without the last line ending.
+    fn stdout(&self) -> String {
+        let text = String::from_utf8(self.output().stdout.clone()).unwrap();
+        let text = text.replace("\r\n", "\n");
+        text.strip_suffix('\n').unwrap_or(&text).to_owned()
+    }
+
+    fn stderr(&self) -> String {
+        String::from_utf8(self.output().stderr.clone()).unwrap()
+    }
+}
+
+#[given(regex = "^a file `(.+)` containing:$")]
+fn a_file(world: &mut World, file: String, step: &Step) {
+    let text = step.docstring().expect("the step has no text");
+    // The parser keeps the line ending after the opening quotes.
+    let text = text.strip_prefix("\r\n").or(text.strip_prefix('\n'));
+    world.write(&file, text.unwrap());
+}
+
+#[given(regex = "^a file `(.+)` with ([0-9]+) functions inside each other$")]
+fn a_nested_file(world: &mut World, file: String, depth: usize) {
+    let text = "local function f() ".repeat(depth) + &"end ".repeat(depth);
+    world.write(&file, &text);
+}
+
+/// `examples/program.rs` has these functions.
+#[given("a Rust function `add` that adds two numbers")]
+#[given("a Rust function `size` that counts the bytes of a text")]
+#[given("a Rust function `fail` that raises the error \"not today\"")]
+#[given("a Rust function `broken` that panics with \"a bug\"")]
+fn a_rust_function(_: &mut World) {}
+
+/// It runs when the same VM runs the next one.
+#[given(regex = "^a script that ran `(.+)`$")]
+fn a_script_that_ran(world: &mut World, script: String) {
+    world.write("first.luau", &script);
+}
+
+#[given(regex = "^a script that ran `(.+)` and ended with \"(.+)\"$")]
+fn a_script_that_ended(world: &mut World, script: String, error: String) {
+    a_script_that_ran(world, script);
+    world.run("examples/program", &["first.luau"]);
+    stderr_contains(world, error);
+}
+
+#[when(regex = "^I run `neoc (.+)`$")]
+fn run_neoc(world: &mut World, file: String) {
+    world.run("neoc", &[&file]);
+}
+
+#[when("I run the script")]
+fn run_the_script(world: &mut World) {
+    world.run("examples/program", &["main.luau"]);
+}
+
+#[when(regex = "^a script runs `(.+)`$")]
+fn a_script_runs(world: &mut World, script: String) {
+    world.write("main.luau", &script);
+    run_the_script(world);
+}
+
+#[when(regex = "^the same VM runs `(.+)`$")]
+fn the_same_vm_runs(world: &mut World, script: String) {
+    world.write("main.luau", &script);
+    world.run("examples/program", &["first.luau", "main.luau"]);
+}
+
+#[then(regex = "^it exits with status ([0-9]+)$")]
+fn exits_with(world: &mut World, status: i32) {
+    assert_eq!(world.output().status.code(), Some(status), "{world:?}");
+}
+
+#[then(regex = "^it fails with \"(.+)\"$")]
+fn fails_with(world: &mut World, error: String) {
+    exits_with(world, 1);
+    stderr_contains(world, error);
+}
+
+#[then("the program aborts")]
+fn the_program_aborts(world: &mut World) {
+    let status = world.output().status;
+    #[cfg(unix)]
+    let aborted = std::os::unix::process::ExitStatusExt::signal(&status) == Some(6); // SIGABRT
+    #[cfg(windows)]
+    let aborted = status.code() == Some(0xC000_0409_u32 as i32); // What `abort` ends with.
+    assert!(aborted, "{world:?}");
+}
+
+#[then(regex = "^(?:stdout is|it prints) \"(.*)\"$")]
+fn stdout_is(world: &mut World, text: String) {
+    assert_eq!(world.stdout(), text, "{world:?}");
+}
+
+#[then("stdout is empty")]
+fn stdout_is_empty(world: &mut World) {
+    assert!(world.output().stdout.is_empty(), "{world:?}");
+}
+
+#[then(regex = "^it prints a line containing \"(.+)\"$")]
+fn prints_a_line_containing(world: &mut World, text: String) {
+    let stdout = world.stdout();
+    assert!(stdout.lines().any(|line| line.contains(&text)), "{world:?}");
+}
+
+#[then(regex = "^stderr contains \"(.+)\"$")]
+fn stderr_contains(world: &mut World, text: String) {
+    assert!(world.stderr().contains(&text), "{world:?}");
+}
+
+#[then(regex = "^it finishes within ([0-9]+) ms$")]
+fn finishes_within(world: &mut World, limit: u64) {
+    let run = |_| {
+        let start = Instant::now();
+        let output = world.command.output().unwrap();
+        let time = start.elapsed();
+        assert!(output.status.success(), "{output:?}");
+        time
+    };
+    let mut times: Vec<Duration> = (0..TIMED_RUNS).map(run).collect();
+    times.sort();
+    let median = times[TIMED_RUNS / 2];
+    println!("median of {TIMED_RUNS} runs: {median:.1?}, limit {limit} ms");
+    assert!(median <= Duration::from_millis(limit));
+}
+
+fn build_programs() {
+    let status = Command::new(env!("CARGO"))
+        .args(["build", "--release", "--package", "neoc"])
+        .args(["--bin", "neoc", "--example", "program"])
+        .args(["--target-dir", TARGET])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .status()
+        .unwrap();
+    assert!(status.success(), "the programs did not build");
+}
+
+fn main() {
+    static LEFT_OUT: AtomicUsize = AtomicUsize::new(0);
+
+    build_programs();
+    let run = World::cucumber()
+        .max_concurrent_scenarios(1) // Nothing else may run while one is timed.
+        .fail_on_skipped_with(|_, _, _| true)
+        .filter_run(FEATURES, |feature, _, scenario| {
+            let next = feature
+                .tags
+                .iter()
+                .chain(&scenario.tags)
+                .any(|tag| tag == "next");
+            LEFT_OUT.fetch_add(next.into(), Ordering::Relaxed);
+            !next
+        });
+    let result = futures::executor::block_on(run);
+
+    println!(
+        "{} scenarios left out: @next",
+        LEFT_OUT.load(Ordering::Relaxed)
+    );
+    assert!(!result.execution_has_failed(), "the spec is not met");
+    assert!(result.passed_steps() > 0, "no scenario ran");
+}
