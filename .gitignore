@@ -1,1 +1,3 @@
 /target
+/bench/runtimes/__pycache__
+/bench/runtimes/results/*/raw.jsonl
