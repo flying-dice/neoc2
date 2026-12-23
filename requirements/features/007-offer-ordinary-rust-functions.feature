@@ -8,7 +8,8 @@ Feature: Offer ordinary Rust functions
 
   Background:
     Given the Rust function `fn copies(text: &str, count: u32) -> String`
-    And the Rust function `fn load(name: &str) -> Result<String, LoadError>`, which has no "pears"
+    And the Rust function `fn load(name: &str) -> Result<String, LoadError>`
+    And `load("pears")` fails with the code "not_found" and the message "there are no pears"
     And the Rust function `fn largest() -> u64`, which gives the largest number there is
     And the Rust function `fn broken()`, which panics with "a bug"
 

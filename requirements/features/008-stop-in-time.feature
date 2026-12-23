@@ -10,7 +10,8 @@ Feature: Stop in time
       while true do print("more") end
       """
     When I run `neoc main.luau` and close its output after the first line
-    Then it ends
+    Then it ends within a second
+    And stderr is empty
 
   Scenario: The memory is used up
     Given a file `main.luau` containing:
@@ -18,6 +19,7 @@ Feature: Stop in time
       local all = {}
       while true do table.insert(all, string.rep("x", 1000000) .. #all) end
       """
-    When I run `neoc main.luau` with a limit of 100 MB
+    And the operating system gives a program at most 100 MB
+    When I run `neoc main.luau`
     Then it exits with status 1
     And stderr contains "not enough memory"

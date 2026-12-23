@@ -28,4 +28,4 @@ What it means for a script is in [the feature](../requirements/features/007-offe
 - Bindings and Luau types can be made from the same signature.
 - Scripts can act on the code of an error, and need not match its text.
 - It must cost no more than the handle does.
-- `i64` and `u64` need an answer first: this Luau has no 64-bit integers.
+- An `i64` or `u64` must keep every digit, as the feature asks. How is still open: this Luau has no 64-bit integers.
