@@ -56,9 +56,10 @@ molecule, a state without a story, an interactive element without a test id, a t
 
 ## Report and tag
 
-Report each finding with file, line range, principle, description and a severity from 0 to 1. For findings above
-0.5, fix the violations this change introduced now, and tag the remaining ones at the violation site in the
-language's comment syntax:
+Report each finding with file, line range, principle, description and a severity from 0 to 1. A score above 0.5
+means that the code is likely to mislead a reader or to cause a mistake later. With 0.5 or less, the code is
+clear and right, and changing it is optional. For findings above 0.5, fix the violations this change introduced
+now, and tag the remaining ones at the violation site in the language's comment syntax:
 
 ```
 // TODO: clean-code - <score> - <SRP|DRY|NAMING|COUPLING|DEAD|KISS|BOUNDARY|PANIC>: <description>
@@ -76,9 +77,10 @@ When a finding is left on purpose, say why in the marker, so the next reader doe
 Work the list down one marker per pass:
 
 1. Find every `TODO: clean-code -` marker.
-2. Pick the highest score.
+2. Pick the highest score. Skip a marker that was left on purpose, as long as its reason holds.
 3. Fix it and remove the marker.
 4. Run the checks of the package it touches.
 5. Report what changed, where, and the score cleared, then stop.
 
-When no marker scores above 0.5, report "clean".
+Report "clean" when no marker scores above 0.5, except those left on purpose for a reason that still holds. List
+those.
