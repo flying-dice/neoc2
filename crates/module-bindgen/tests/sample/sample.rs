@@ -815,14 +815,20 @@ pub mod module_over_struct {
     pub use self::structs::*;
 }
 
-/// What is declared hides a `use` that comes with `*`.
+/// What is declared hides a `use` that comes with `*`. rustdoc tells nothing about what the second one
+/// leads to, not even its kind.
 pub mod hidden_import {
     pub fn declared(_: u8) {}
+    pub fn declared_too(_: u8) {}
     mod imports {
         mod functions {
             pub fn declared(_: i8) {}
         }
-        pub use self::functions::declared;
+        #[doc(hidden)]
+        mod left_out {
+            pub fn declared_too(_: i8) {}
+        }
+        pub use self::{functions::declared, left_out::declared_too};
     }
     pub use self::imports::*;
 }

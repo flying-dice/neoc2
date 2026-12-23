@@ -2,14 +2,14 @@
 
 | public items | offered | not yet | never |
 |---|---|---|---|
-| all | 143 | 141 | 14 |
+| all | 144 | 141 | 14 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 0 | 6 | 0 |
 | field | 0 | 7 | 0 |
-| function | 81 | 69 | 11 |
+| function | 82 | 69 | 11 |
 | macro | 0 | 0 | 1 |
 | module | 56 | 0 | 1 |
 | primitive type | 1 | 0 | 0 |
@@ -121,6 +121,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::hidden_by_the_other`: offered as `() -> ()`
 - module `sample::hidden_import`: offered
 - function `sample::hidden_import::declared`: offered as `(u8) -> ()`
+- function `sample::hidden_import::declared_too`: offered as `(u8) -> ()`
 - function `sample::hidden_only_outside`: offered as `() -> ()`
 - module `sample::implementations`: offered
 - struct `sample::implementations::Public`: not available yet: it is or uses a Rust object
