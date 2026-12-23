@@ -1,5 +1,5 @@
 use std::{
-    env, fs, io,
+    env, fs, io, iter,
     path::{MAIN_SEPARATOR, Path},
 };
 
@@ -76,8 +76,16 @@ impl Files for FilesAndLibrary {
         if is_virtual(path) {
             return path.to_owned();
         }
+        // A server alone is no folder, so `//server/share/` counts as one name.
+        let root_end = if path.starts_with("//") {
+            let end = path.match_indices('/').nth(3);
+            end.map_or(path.len(), |(end, _)| end + 1)
+        } else {
+            0
+        };
+        let (root, rest) = path.split_at(root_end);
         let mut identity = String::new();
-        for name in path.split_inclusive('/') {
+        for name in iter::once(root).chain(rest.split_inclusive('/')) {
             let spelled = format!("{identity}{name}");
             let lower_case = format!("{identity}{}", name.to_lowercase());
             let is_same = spelled == lower_case || is_same_file(&spelled, &lower_case);
@@ -87,7 +95,8 @@ impl Files for FilesAndLibrary {
     }
 }
 
-/// Whether two paths that differ only in upper and lower case lead to one file, or one link.
+/// Whether two paths that differ only in upper and lower case lead to one place. On Unix a link to a file
+/// is a place of its own. One to a folder, which has a `/` at its end here, is the folder behind it.
 #[cfg(unix)]
 fn is_same_file(a: &str, b: &str) -> bool {
     // Not `canonicalize`, which can keep the spelling that it gets.
