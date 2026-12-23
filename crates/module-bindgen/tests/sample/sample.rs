@@ -1,9 +1,20 @@
 //! One public item of each case that the rules tell apart.
-#![feature(doc_cfg)]
+#![feature(doc_cfg, insides)]
 
 pub use base::{insides, primitive, text};
 /// The file that explains this one is not given to the bindgen.
 pub use std::mem::swap;
+
+macro_rules! implement_error {
+    ($Type:ty) => {
+        impl std::fmt::Display for $Type {
+            fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                Ok(())
+            }
+        }
+        impl std::error::Error for $Type {}
+    };
+}
 
 /// Offered.
 pub mod offered {
@@ -29,6 +40,41 @@ pub mod offered {
         Err(base::Failure)
     }
 
+    pub fn with_a_kind_as_text() -> Result<(), KindAsText> {
+        Err(KindAsText)
+    }
+
+    pub fn with_a_kind_that_is_no_name() -> Result<(), KindAsNumber> {
+        Err(KindAsNumber)
+    }
+
+    pub fn with_an_error_that_borrows(text: &str) -> Result<&str, Unreadable<'_>> {
+        Err(Unreadable(text))
+    }
+
+    pub fn text_for_ever(_: &str) -> &'static str {
+        ""
+    }
+
+    pub fn borrows_from_nothing<'a>() -> &'a str {
+        ""
+    }
+
+    pub fn one_text_outlives_the_other<'a: 'b, 'b>(text: &'a str, _: &'b str) -> &'b str {
+        text
+    }
+
+    pub extern "C" fn like_c(number: i32) -> i32 {
+        number
+    }
+
+    pub const fn constant() -> u32 {
+        0
+    }
+
+    #[deprecated]
+    pub fn deprecated() {}
+
     pub fn borrows_through_an_alias<'a>(text: &'a str) -> Lent<'a> {
         text
     }
@@ -44,6 +90,31 @@ pub mod offered {
 
     #[derive(Debug)]
     pub struct HTTPParseError;
+    implement_error!(HTTPParseError);
+
+    #[derive(Debug)]
+    pub struct KindAsText;
+    implement_error!(KindAsText);
+
+    impl KindAsText {
+        pub fn kind(&self) -> &'static str {
+            "Broken"
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindAsNumber;
+    implement_error!(KindAsNumber);
+
+    impl KindAsNumber {
+        pub fn kind(&self) -> u32 {
+            0
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct Unreadable<'a>(&'a str);
+    implement_error!(Unreadable<'_>);
 
     /// Offered for its function.
     pub struct WithFunction;
@@ -62,7 +133,8 @@ pub mod never {
     /// None.
     pub unsafe fn unsafe_function() {}
 
-    #[cfg(target_arch = "x86_64")]
+    /// Only rustdoc knows the features of every processor.
+    #[cfg(doc)]
     #[target_feature(enable = "avx2")]
     pub fn processor() {}
 
@@ -94,6 +166,8 @@ pub mod not_yet {
     }
 
     pub fn any_type_that_fits<T: Into<U>, U>(_: T) {}
+
+    pub fn any_type_that_an_item_becomes<I: Iterator<Item: Into<T>>, T>(_: I) {}
 
     pub fn fixed_generic(_: Vec<u8>) {}
 
@@ -155,6 +229,44 @@ pub mod not_yet {
         Ok(())
     }
 
+    pub fn text_as_error() -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn object_as_error() -> Result<(), Object> {
+        Ok(())
+    }
+
+    pub fn object_with_a_kind_as_error() -> Result<(), OnlyKind> {
+        Ok(())
+    }
+
+    /// `Around` is an error if what is in there is one.
+    pub fn sometimes_an_error() -> Result<(), Around<Object>> {
+        Ok(())
+    }
+
+    /// `Defaulted` is an error only if it holds a `u8`.
+    pub fn error_by_default() -> Result<(), Defaulted<u16>> {
+        Ok(())
+    }
+
+    pub fn keeps_a_text(_: &'static str) {}
+
+    pub fn keeps_a_text_through_an_alias(_: Eternal) {}
+
+    pub type Eternal = &'static str;
+
+    pub fn keeps_a_text_by_a_bound<'a: 'b, 'b>(_: &'a str)
+    where
+        'b: 'static,
+    {
+    }
+
+    unsafe extern "C" {
+        pub safe fn any_number_of_arguments(_: i32, ...);
+    }
+
     pub async fn later() {}
 
     #[rustfmt::skip]
@@ -188,6 +300,38 @@ pub mod not_yet {
 
     impl Object {
         pub fn consumed(self) {}
+    }
+
+    pub struct OnlyKind;
+
+    impl OnlyKind {
+        pub fn kind(&self) -> &str {
+            "broken"
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct Around<T>(T);
+
+    impl<T: std::fmt::Display> std::fmt::Display for Around<T> {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            self.0.fmt(f)
+        }
+    }
+
+    impl<T: std::error::Error> std::error::Error for Around<T> {}
+
+    #[derive(Debug)]
+    pub struct Defaulted<T = u8>(T);
+    implement_error!(Defaulted);
+
+    /// What a script passes does not live for ever.
+    pub struct Keeps<'a>(&'a str);
+
+    impl<'a: 'static> Keeps<'a> {
+        pub fn length(text: &'a str) -> usize {
+            text.len()
+        }
     }
 
     pub struct Generic<T>(pub T);
@@ -265,9 +409,11 @@ pub mod twice {
 
     pub mod first {
         pub fn ambiguous() {}
+        pub fn ambiguous_with_a_missing_one() {}
     }
     pub mod second {
         pub fn ambiguous() {}
+        pub fn ambiguous_with_a_missing_one(_: bool) {}
     }
 }
 
@@ -284,6 +430,8 @@ pub use around::*;
 pub fn hidden_only_outside() {}
 
 pub extern crate base as whole_crate;
+/// The file of this one is not given to the bindgen.
+pub extern crate core;
 
 pub mod renamed {
     pub use crate::offered::nothing as nought;

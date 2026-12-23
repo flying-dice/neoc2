@@ -30,8 +30,14 @@ The plan and [the report](features/010-see-what-scripts-get-of-a-crate.feature).
 first crate, from what rustdoc wrote about it. The others are the crates that it takes items from, or whose types it uses.
 
 - **offered**: a script can call it with what `luau-vm` takes and gives today. Where the caller chooses a type, rustc has the last word.
-- **not available yet**: it says what neoc has to learn first, and all of it. The report counts what one more thing would bring.
+- **not available yet**: it says what neoc has to learn first, as far as the signature shows. The types inside an object and the signatures of a
+  trait's methods are not looked at. The report counts what one more thing would bring.
 - **not available**: it will stay so, because Rust forbids it to scripts, or this version of Rust has it only as unstable.
+
+A function can fail with a type that implements `Error`: a script gets a code and a message, and the message comes from there. It has to
+implement it for all of its values, not only for some type arguments.
+
+What rustdoc leaves out is not in the report: hidden items, and the methods in `impl dyn Trait`.
 
 An implementation of a trait has no name, so it is only counted. What it gives to a type comes with objects.
 

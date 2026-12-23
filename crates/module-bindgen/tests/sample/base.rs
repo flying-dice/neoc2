@@ -40,12 +40,30 @@ pub mod text {
 pub type Outcome<T> = Result<T, Failure>;
 
 #[stable(feature = "base", since = "1.0.0")]
+#[derive(Debug)]
 pub struct Failure;
+
+#[stable(feature = "base", since = "1.0.0")]
+impl std::fmt::Display for Failure {
+    fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        Ok(())
+    }
+}
+
+#[stable(feature = "base", since = "1.0.0")]
+impl std::error::Error for Failure {}
+
+#[stable(feature = "base", since = "1.0.0")]
+#[derive(Debug)]
+pub enum Kind {
+    #[stable(feature = "base", since = "1.0.0")]
+    Broken,
+}
 
 impl Failure {
     #[stable(feature = "base", since = "1.0.0")]
-    pub fn kind(&self) -> &str {
-        "broken"
+    pub fn kind(&self) -> Kind {
+        Kind::Broken
     }
 }
 

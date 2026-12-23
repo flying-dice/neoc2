@@ -145,7 +145,7 @@ impl Crates {
     }
 
     /// The root of the crate with this name, if its file was given.
-    pub fn named(&self, name: &str) -> Option<Place> {
+    fn named(&self, name: &str) -> Option<Place> {
         let roots = self
             .crates
             .iter()
@@ -156,6 +156,13 @@ impl Crates {
             });
         let mut roots = roots.filter(|&root| self.item(root).name.as_deref() == Some(name));
         roots.next()
+    }
+
+    /// The root of the crate that an `extern crate` offers. `rustdoc-types` says that `name` is that
+    /// crate and `rename` its new name, but for `extern crate base as other` rustdoc writes the name
+    /// `other` and the rename `base`.
+    pub fn imported(&self, name: &str, rename: Option<&str>) -> Option<Place> {
+        self.named(rename.unwrap_or(name))
     }
 
     /// Every place that describes the same item as this one.

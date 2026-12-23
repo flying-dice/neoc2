@@ -14,5 +14,6 @@ What tripped the bindgen's first part, on Rust 1.100.0.
 - **std's own file depends on the system it is made on**: 13 unstable items are only in the one from Linux. core and alloc are the same.
 - A type parameter that is in no argument and no result can still be fine: `T` in `range<T, R: RangeBounds<T>>` can be any type that fits, while
   `size_of::<T>` needs a name.
-- **A check that found the rules right:** a file that casts each offered function of std to the signature in the plan. rustc took all 780 without an
-  open type, and with `&str` 26 of the 28 others. It refused `io::read_to_string` and `str::trim_matches`, as it should.
+- **For `extern crate base as other`, rustdoc writes `name: other, rename: base`**, the reverse of what `rustdoc-types` documents.
+- `impl dyn Trait { .. }` is not in the JSON at all, so what is in there is missing in silence.
+- **Reviews missed faults that std does not show**, such as a `&'static str` argument. A test now lets rustc compile a call of each offered function without open types.

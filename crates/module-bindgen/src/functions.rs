@@ -1,18 +1,19 @@
 //! Decides whether a script can call a function, from its signature.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use rustdoc_types::{
-    Attribute, Function, GenericParamDef, GenericParamDefKind, Item, ItemEnum, Type as Source,
-    Visibility,
+    Attribute, Function, GenericParamDef, GenericParamDefKind, Generics, Item, ItemEnum,
+    Type as Source, WherePredicate,
 };
 
 use crate::{
     choices::{Choice, choices},
-    crates::{Crates, Place, unstable_feature},
+    crates::{Crates, Place},
+    errors,
     plan::{Answer, Binding, ErrorCode, Gives, MOST_PARAMETERS, Missing, Never, Offer, Takes},
-    public::{Owner, members},
-    types::{self, Meanings, Named, Type},
+    public::Owner,
+    types::{self, Meanings, Named, OwnValue, Type},
 };
 
 pub fn decide(crates: &Crates, place: Place, function: &Function, owner: Owner) -> Answer {
@@ -30,15 +31,19 @@ pub fn decide(crates: &Crates, place: Place, function: &Function, owner: Owner) 
         crates,
         krate: place.krate,
         meanings: Meanings::default(),
+        lasting: HashSet::new(),
         open: Vec::new(),
         never: None,
         missing: BTreeSet::new(),
     };
+    let mut generics = vec![&function.generics];
     if let Owner::Implementation(implementation) = owner
         && let ItemEnum::Impl(implementation) = &crates.item(implementation).inner
     {
+        generics.push(&implementation.generics);
         signature.enter_implementation(implementation);
     }
+    signature.lasting = lasting_lifetimes(&generics);
     signature.read_type_parameters(function);
     let binding = signature.bind(function);
 
@@ -64,6 +69,8 @@ struct Signature<'a> {
     crates: &'a Crates,
     krate: usize,
     meanings: Meanings,
+    /// The lifetimes that last as long as the program.
+    lasting: HashSet<&'a str>,
     /// The type parameters that rustc can choose a type for.
     open: Vec<&'a str>,
     never: Option<Never>,
@@ -109,7 +116,7 @@ impl<'a> Signature<'a> {
         if function.header.is_async {
             self.miss(Missing::Async);
         }
-        if function.sig.inputs.len() > MOST_PARAMETERS {
+        if function.sig.is_c_variadic || function.sig.inputs.len() > MOST_PARAMETERS {
             self.miss(Missing::ManyParameters);
         }
         // Collected before `?`, so that every parameter is looked at.
@@ -149,8 +156,14 @@ impl<'a> Signature<'a> {
                 return Some(Takes::Open(Some(name.clone())));
             }
             Type::Implementor => return Some(Takes::Open(None)),
-            Type::Named(named) if is_text(named) => self.miss(Missing::OwnedText),
-            Type::Reference { lifetime, .. } if is_borrowed_text(parameter) => {
+            Type::Named(named) if named.is_text() => self.miss(Missing::OwnedText),
+            Type::Reference { lifetime, .. } if parameter.is_borrowed_text() => {
+                if lifetime
+                    .as_deref()
+                    .is_some_and(|name| self.lasting.contains(name))
+                {
+                    self.miss(Missing::LastingText);
+                }
                 return Some(Takes::Text(lifetime.clone()));
             }
             _ => self.miss_type(parameter),
@@ -164,8 +177,8 @@ impl<'a> Signature<'a> {
             // A function that never returns gives nothing either.
             Type::Primitive(name) if name == "never" => return Some(Gives::Nothing),
             Type::Tuple(inner) if inner.is_empty() => return Some(Gives::Nothing),
-            Type::Named(named) if is_text(named) => return Some(Gives::Text),
-            Type::Reference { lifetime, .. } if is_borrowed_text(result) => {
+            Type::Named(named) if named.is_text() => return Some(Gives::Text),
+            Type::Reference { lifetime, .. } if result.is_borrowed_text() => {
                 return Some(Gives::BorrowedText(lifetime.clone()));
             }
             _ => self.miss_type(result),
@@ -183,14 +196,9 @@ impl<'a> Signature<'a> {
             self.miss_type(error);
             return (self.gives(value), None);
         };
-        let code = match error.place {
-            Some(place) if has_kind(self.crates, place) => Some(ErrorCode::Kind),
-            Some(_) => Some(ErrorCode::Fixed(snake_case(last_segment(&error.path)))),
-            None => {
-                self.miss(Missing::Description);
-                None
-            }
-        };
+        let code = errors::code(self.crates, error)
+            .map_err(|missing| self.miss(missing))
+            .ok();
         (self.gives(value), code)
     }
 
@@ -212,7 +220,7 @@ impl<'a> Signature<'a> {
             Type::Parameter(name) if self.open.contains(&name.as_str()) => {}
             Type::Parameter(_) => self.miss(Missing::AnyValue),
             Type::Reference { is_mutable, to, .. } => {
-                if !is_borrowed_text(of) && (*is_mutable && !is_object(to) || is_plain(to)) {
+                if !of.is_borrowed_text() && (*is_mutable && !is_object(to) || is_plain(to)) {
                     self.miss(Missing::References);
                 }
                 self.miss_type(to);
@@ -267,27 +275,34 @@ impl<'a> Signature<'a> {
     }
 }
 
-/// A type that becomes a Luau value of its own, besides the primitive ones. Every other type is an
-/// object.
-enum OwnValue {
-    Text,
-    Path,
-    Option,
-    Result,
-}
-
-impl OwnValue {
-    fn of(named: &Named) -> Option<Self> {
-        // Where the types are defined, which no other type can have as its path.
-        match named.path.as_str() {
-            "alloc::string::String" => Some(Self::Text),
-            "std::path::Path"
-            | "std::path::PathBuf"
-            | "std::ffi::os_str::OsStr"
-            | "std::ffi::os_str::OsString" => Some(Self::Path),
-            "core::option::Option" => Some(Self::Option),
-            "core::result::Result" => Some(Self::Result),
-            _ => None,
+/// `'static`, and the lifetime parameters that must outlive it.
+fn lasting_lifetimes<'a>(generics: &[&'a Generics]) -> HashSet<&'a str> {
+    let declared = generics.iter().flat_map(|generics| &generics.params);
+    let declared = declared.filter_map(|parameter| match &parameter.kind {
+        GenericParamDefKind::Lifetime { outlives } => Some((&parameter.name, outlives)),
+        _ => None,
+    });
+    let after_where = generics
+        .iter()
+        .flat_map(|generics| &generics.where_predicates);
+    let after_where = after_where.filter_map(|predicate| match predicate {
+        WherePredicate::LifetimePredicate { lifetime, outlives } => Some((lifetime, outlives)),
+        _ => None,
+    });
+    let bounds: Vec<_> = declared.chain(after_where).collect();
+    let mut lasting = HashSet::from(["'static"]);
+    loop {
+        let known = lasting.len();
+        for (lifetime, outlives) in &bounds {
+            if outlives
+                .iter()
+                .any(|other| lasting.contains(other.as_str()))
+            {
+                lasting.insert(lifetime);
+            }
+        }
+        if lasting.len() == known {
+            return lasting;
         }
     }
 }
@@ -303,11 +318,6 @@ fn is_number(primitive: &str) -> bool {
     )
 }
 
-fn is_borrowed_text(of: &Type) -> bool {
-    matches!(of, Type::Reference { is_mutable: false, to, .. }
-        if matches!(&**to, Type::Primitive(name) if name == "str"))
-}
-
 /// Whether a generic type is used with a type that its caller does not choose.
 fn is_for_one_type(named: &Named) -> bool {
     let is_open = |argument: &Type| matches!(argument, Type::Parameter(_) | Type::Function);
@@ -318,7 +328,7 @@ fn is_for_one_type(named: &Named) -> bool {
 fn is_plain(of: &Type) -> bool {
     match of {
         Type::Primitive(name) => name != "str",
-        Type::Named(named) => is_text(named),
+        Type::Named(named) => named.is_text(),
         Type::Parameter(_) | Type::Reference { .. } => true,
         _ => false,
     }
@@ -330,54 +340,4 @@ fn is_object(of: &Type) -> bool {
         Type::TraitObject => true,
         _ => false,
     }
-}
-
-fn is_text(named: &Named) -> bool {
-    matches!(OwnValue::of(named), Some(OwnValue::Text))
-}
-
-/// Whether an error has a method `kind()` that takes nothing.
-fn has_kind(crates: &Crates, error: Place) -> bool {
-    let item = |id| {
-        crates.item(Place {
-            krate: error.krate,
-            id,
-        })
-    };
-    let is_kind = |method: &Item| {
-        method.name.as_deref() == Some("kind")
-            && method.visibility == Visibility::Public
-            && unstable_feature(method).is_none()
-            && matches!(&method.inner, ItemEnum::Function(function)
-                if !function.header.is_unsafe
-                    && matches!(function.sig.inputs.as_slice(), [(name, _)] if name == "self"))
-    };
-    let (_, implementations) = members(&crates.item(error).inner);
-    implementations.iter().any(|&id| match &item(id).inner {
-        ItemEnum::Impl(implementation) if implementation.trait_.is_none() => {
-            implementation.items.iter().any(|&id| is_kind(item(id)))
-        }
-        _ => false,
-    })
-}
-
-fn last_segment(path: &str) -> &str {
-    path.rsplit("::").next().unwrap_or(path)
-}
-
-/// `ParseFloatError` becomes `parse_float_error`, and `IOError` becomes `io_error`.
-fn snake_case(name: &str) -> String {
-    let letters: Vec<char> = name.chars().collect();
-    let mut snake = String::new();
-    for (index, letter) in letters.iter().enumerate() {
-        let after_small = index > 0 && !letters[index - 1].is_uppercase();
-        let before_small = letters
-            .get(index + 1)
-            .is_some_and(|next| next.is_lowercase());
-        if index > 0 && letter.is_uppercase() && (after_small || before_small) {
-            snake.push('_');
-        }
-        snake.extend(letter.to_lowercase());
-    }
-    snake
 }

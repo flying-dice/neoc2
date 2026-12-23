@@ -7,7 +7,7 @@ use rustdoc_types::{Item as Source, ItemEnum, ItemKind};
 use crate::{
     crates::{Crates, Place},
     functions,
-    plan::{Answer, Item, Missing, Never, Offer, Plan},
+    plan::{Answer, Item, Location, Missing, Never, Offer, Plan},
     public::{Found, Route, public_items},
 };
 
@@ -43,7 +43,7 @@ fn item(crates: &Crates, place: Place, found: &Found) -> Item {
         }),
         None => match &source.inner {
             ItemEnum::Function(function) => functions::decide(crates, place, function, found.owner),
-            other => decide(other),
+            other => decide_without_signature(other),
         },
     };
     Item {
@@ -58,7 +58,8 @@ fn item(crates: &Crates, place: Place, found: &Found) -> Item {
     }
 }
 
-fn decide(item: &ItemEnum) -> Answer {
+/// The answer for everything but functions, which needs no signature.
+fn decide_without_signature(item: &ItemEnum) -> Answer {
     let missing = match item {
         ItemEnum::Module(_) | ItemEnum::Primitive(_) => return Answer::Offered(Offer::Table),
         ItemEnum::Macro(_) | ItemEnum::ProcMacro(_) => return Answer::Never(Never::Macro),
@@ -101,22 +102,32 @@ fn offer_types_with_functions(items: &mut [Item]) {
 }
 
 /// Rust tells a function from a module or a type of the same name, but a Luau table cannot. Two
-/// functions have one path if two `*` lead to it, and then not even Rust can tell them apart.
+/// functions have one path if two `*` lead to it, and then not even Rust can tell them apart,
+/// whether or not both are offered.
 fn refuse_shared_names(items: &mut [Item]) {
-    let mut seen = HashSet::new();
-    let shared: HashSet<String> = items
-        .iter()
-        .filter(|item| matches!(item.answer, Answer::Offered(_)))
-        .filter(|item| !seen.insert(&item.location.path))
-        .map(|item| item.location.path.clone())
-        .collect();
+    let is_function = |item: &&Item| item.kind == ItemKind::Function;
+    let is_offered = |item: &&Item| matches!(item.answer, Answer::Offered(_));
+    let functions = items.iter().filter(is_function);
+    let ambiguous =
+        shared_paths(functions.flat_map(|item| [&item.location].into_iter().chain(&item.also)));
+    let shared = shared_paths(items.iter().filter(is_offered).map(|item| &item.location));
     for item in items {
-        if let Answer::Offered(Offer::Function(_)) = item.answer
-            && shared.contains(&item.location.path)
-        {
-            item.answer = Answer::NotYet(BTreeSet::from([Missing::SharedName]));
+        if let Answer::Offered(Offer::Function(_)) = item.answer {
+            let path = &item.location.path;
+            if ambiguous.contains(path) || shared.contains(path) {
+                item.answer = Answer::NotYet(BTreeSet::from([Missing::SharedName]));
+            }
+            item.also.retain(|other| !ambiguous.contains(&other.path));
         }
     }
+}
+
+fn shared_paths<'a>(locations: impl Iterator<Item = &'a Location>) -> HashSet<String> {
+    let mut seen = HashSet::new();
+    locations
+        .filter(|location| !seen.insert(&location.path))
+        .map(|location| location.path.clone())
+        .collect()
 }
 
 /// Without what rustdoc adds itself, such as `Send`, and what every type gets.

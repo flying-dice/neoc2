@@ -13,6 +13,7 @@ use tempfile::TempDir;
 use crate::{
     crates::{Crates, Place},
     decide,
+    plan::{Answer, Binding, ErrorCode, Gives, Offer, Plan, Takes},
     public::{Found, members, public_items},
 };
 
@@ -45,7 +46,22 @@ fn every_public_item_of_the_sample_has_an_answer() {
     assert_eq!(without_answer(&sample()), <[String; 0]>::default());
 }
 
-/// Takes half a minute, 1.3 GB of memory and the component `rust-src`.
+/// The rules only read signatures. Here rustc says whether what a script has would fit.
+#[test]
+fn rustc_accepts_the_offered_functions_of_the_sample() {
+    let dir = TempDir::new().unwrap();
+    let plan = decide::plan(&describe_sample(dir.path()));
+    run(compiler("rustc", dir.path(), &source("sample"))
+        .args(["--emit", "metadata", "--cap-lints", "allow"])
+        .args(["--extern", "base=libbase.rmeta"]));
+    compile_calls(
+        &plan,
+        dir.path(),
+        &["-L.", "--extern=sample=libsample.rmeta"],
+    );
+}
+
+/// Also lets rustc judge the offered functions of std. Takes half a minute, 1.3 GB of memory and the component `rust-src`.
 #[test]
 #[ignore = "describes all of std, which is slow"]
 fn every_public_item_of_std_has_an_answer() {
@@ -58,32 +74,100 @@ fn every_public_item_of_std_has_an_answer() {
             report,
             decide::plan(&Crates::read(&files).unwrap()).to_string()
         );
+        if files[0] == &std {
+            let dir = TempDir::new().unwrap();
+            compile_calls(&decide::plan(&crates), dir.path(), &[]);
+        }
         fs::write(files[0].with_extension("md"), report).unwrap();
         println!("{}", files[0].with_extension("md").display());
     }
 }
 
 fn sample() -> Crates {
-    let dir = TempDir::new().unwrap();
-    let source = |name: &str| Path::new(SAMPLE).join(name).with_extension("rs");
-    let compiler = |program: &str, name: &str| {
-        let mut command = Command::new(program);
-        command
-            .args(["--edition", "2024", "--crate-type", "lib"])
-            .arg(source(name))
-            .current_dir(dir.path())
-            .env("RUSTC_BOOTSTRAP", "1");
-        command
-    };
+    describe_sample(TempDir::new().unwrap().path())
+}
+
+fn describe_sample(dir: &Path) -> Crates {
     let describe = |name: &str| {
-        let mut command = compiler("rustdoc", name);
+        let mut command = compiler("rustdoc", dir, &source(name));
         command.args(["-Zunstable-options", "--output-format", "json", "-o", "."]);
         command
     };
-    run(compiler("rustc", "base").args(["--emit", "metadata"]));
+    run(compiler("rustc", dir, &source("base")).args(["--emit", "metadata"]));
     run(&mut describe("base"));
     run(describe("sample").args(["--extern", "base=libbase.rmeta"]));
-    Crates::read(&[dir.path().join("sample.json"), dir.path().join("base.json")]).unwrap()
+    Crates::read(&[dir.join("sample.json"), dir.join("base.json")]).unwrap()
+}
+
+fn source(name: &str) -> PathBuf {
+    Path::new(SAMPLE).join(name).with_extension("rs")
+}
+
+fn compiler(program: &str, dir: &Path, source: &Path) -> Command {
+    let mut command = Command::new(program);
+    command
+        .args(["--edition", "2024", "--crate-type", "lib"])
+        .arg(source)
+        .current_dir(dir)
+        .env("RUSTC_BOOTSTRAP", "1");
+    command
+}
+
+/// Fails if rustc refuses one of the offered functions with arguments that live for one call.
+fn compile_calls(plan: &Plan, dir: &Path, arguments: &[&str]) {
+    let mut calls = String::new();
+    for item in &plan.items {
+        let Answer::Offered(Offer::Function(binding)) = &item.answer else {
+            continue;
+        };
+        for location in [&item.location].into_iter().chain(&item.also) {
+            if let Some(call) = call(&location.path, binding) {
+                let condition = location.only_on.join(", ");
+                calls += &format!("#[cfg(all({condition}))] const _: () = {{ {call} }};\n");
+            }
+        }
+    }
+    assert!(!calls.is_empty());
+    let source = dir.join("calls.rs");
+    fs::write(&source, calls).unwrap();
+    // Without `--cap-lints`, because an ambiguous path is only a lint.
+    run(compiler("rustc", dir, &source)
+        .args(["--emit", "metadata", "-Awarnings"])
+        .args(arguments));
+}
+
+/// `None` where the caller chooses a type, which this test cannot.
+fn call(path: &str, binding: &Binding) -> Option<String> {
+    let mut parameters = Vec::new();
+    let mut arguments = Vec::new();
+    for (index, takes) in binding.parameters.iter().enumerate() {
+        let of = match takes {
+            Takes::Number(name) => name,
+            Takes::Text(_) => "&str",
+            Takes::Open(_) => return None,
+        };
+        parameters.push(format!("a{index}: {of}"));
+        arguments.push(format!("a{index}"));
+    }
+    let result = match &binding.result {
+        Gives::BorrowedText(_) => "&str".to_owned(),
+        result => result.to_string(),
+    };
+    let call = format!("{path}({})", arguments.join(", "));
+    let code = match binding.error {
+        None => None,
+        Some(ErrorCode::Kind) => Some("format!(\"{:?}\", error.kind());"),
+        Some(ErrorCode::Fixed(_)) => Some(""),
+    };
+    let body = match code {
+        None => format!("let _: {result} = {call};"),
+        Some(code) => format!(
+            "match {call} {{ \
+             Ok(value) => {{ let _: {result} = value; }} \
+             Err(mut error) => {{ let _: &dyn std::error::Error = &error; {code} }} }}"
+        ),
+    };
+    Some(format!("fn call({}) {{ {body} }}", parameters.join(", ")))
 }
 
 /// The files for core, alloc and std.
@@ -144,13 +228,15 @@ fn without_answer(crates: &Crates) -> Vec<String> {
                         target => target.unwrap_or(place),
                     }
                 }
-                ItemEnum::ExternCrate { name, .. } => crates.named(name).unwrap_or(place),
+                ItemEnum::ExternCrate { name, rename } => {
+                    crates.imported(name, rename.as_deref()).unwrap_or(place)
+                }
                 ItemEnum::Primitive(primitive) => crates.primitive(&primitive.name).unwrap(),
                 _ => place,
             };
-            let can_be_hidden = !public.contains(&container);
+            let is_in_hidden_module = !public.contains(&container);
             if !found.contains_key(&target)
-                && !(can_be_hidden && has_name_of_another(crates, &found, target))
+                && !(is_in_hidden_module && can_be_hidden_by_another(crates, &found, target))
             {
                 missed.push(format!(
                     "{:?} in {:?}",
@@ -187,7 +273,9 @@ fn contents(crates: &Crates, container: Place) -> Vec<Id> {
     ids
 }
 
-fn has_name_of_another(crates: &Crates, found: &BTreeMap<Place, Found>, place: Place) -> bool {
+/// Whether an item can be hidden by another one. This only compares names, not modules, so an item
+/// that was missed is not noticed if any other public item has its name.
+fn can_be_hidden_by_another(crates: &Crates, found: &BTreeMap<Place, Found>, place: Place) -> bool {
     let name = &crates.item(place).name;
     found.keys().any(|&other| crates.item(other).name == *name)
 }
