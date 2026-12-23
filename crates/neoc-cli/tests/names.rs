@@ -111,23 +111,6 @@ fn a_folder_can_have_the_name_of_the_home_folder() {
     assert_eq!(stdout.trim_end(), "3", "{stderr}");
 }
 
-/// Only Unix lets a folder go while a program is in it.
-#[cfg(unix)]
-#[test]
-fn a_script_outside_a_deleted_folder_can_run_from_it() {
-    let dir = TempDir::new().unwrap();
-    fs::write(dir.path().join("main.luau"), "print('runs')").unwrap();
-    let command = r#"mkdir gone && cd gone && rmdir ../gone && "$0" ../main.luau"#;
-    let mut shell = Command::new("sh");
-    shell.args(["-c", command, env!("CARGO_BIN_EXE_neoc")]);
-    let output = shell.current_dir(dir.path()).output().unwrap();
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout),
-        "runs\n",
-        "{output:?}"
-    );
-}
-
 /// On Windows and most Macs both names are one file.
 #[test]
 fn a_file_is_one_module_in_upper_and_lower_case() {

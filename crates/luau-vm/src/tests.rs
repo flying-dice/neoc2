@@ -838,7 +838,9 @@ fn require_loads_files_and_rust_and_survives_every_error() {
 
     let source = b"assert(require('@stock/pears') == 8)
         for _, name in { 'failing', 'invalid', 'missing', 'unreadable', 'yielding' } do
-            assert(not pcall(require, './' .. name))
+            local loaded, problem = pcall(require, './' .. name)
+            assert(not loaded)
+            assert(name ~= 'unreadable' or string.find(problem, 'could not read'))
         end
         assert(not pcall(function() require('@rust/shop').numbers.double = nil end))";
     vm.run(c"@main.luau", source).unwrap();
@@ -972,6 +974,10 @@ fn an_alias_can_name_one_of_the_host() {
     vm.run(c"@main.luau", source).unwrap();
 }
 
+fn in_lower_case(path: &Path) -> PathBuf {
+    path.as_os_str().to_ascii_lowercase().into()
+}
+
 /// A disk where `PEARS` and `pears` are the same name, as on Windows and most Macs.
 struct AnyCase(Memory);
 
@@ -986,14 +992,15 @@ impl Files for AnyCase {
 
     fn file(&self, path: &Path) -> Option<PathBuf> {
         let mut files = self.0.0.iter().map(|(file, _)| file);
-        let file = files.find(|file| file.as_os_str().eq_ignore_ascii_case(path));
-        file.cloned()
+        files
+            .find(|file| in_lower_case(file) == in_lower_case(path))
+            .cloned()
     }
 
     fn is_directory(&self, path: &Path) -> bool {
         let files = self.0.0.iter();
         let mut folders = files.flat_map(|(file, _)| file.ancestors().skip(1));
-        folders.any(|folder| folder.as_os_str().eq_ignore_ascii_case(path))
+        folders.any(|folder| in_lower_case(folder) == in_lower_case(path))
     }
 
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
@@ -1012,6 +1019,10 @@ fn the_file_of_a_folder_can_be_in_upper_and_lower_case() {
             "/home/shop/fruit/Init.LUAU",
             "return require('./apples') + require('@self/pears')",
         ),
+        (
+            "/home/shop/.luaurc",
+            r#"{ "aliases": { "whole": "/home/shop/fruit/init.luau" } }"#,
+        ),
         ("/home/shop/fruit/pears.luau", "return 3"),
         ("/home/shop/fruit/.Config.luau", "return {}"),
         ("/home/shop/apples.luau", "return 5"),
@@ -1019,6 +1030,7 @@ fn the_file_of_a_folder_can_be_in_upper_and_lower_case() {
     let mut vm = Vm::new().unwrap();
     vm.add_require(AnyCase(Memory::new(&files)), &[]).unwrap();
     let source = b"assert(require('./fruit') == 8 and require('./Fruit') == 8)
+        assert(require('@whole') == 8)
         assert(not pcall(require, './fruit/init'))
         assert(not pcall(require, './fruit/.config'))";
     vm.run(c"@main.luau", source).unwrap();

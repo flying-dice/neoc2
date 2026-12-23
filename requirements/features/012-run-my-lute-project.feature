@@ -123,13 +123,18 @@ Feature: Run my Lute project
     When I run `neoc main.luau` with an argument that is not UTF-8, and then `pears`
     Then stdout is "3 pears"
 
-  Scenario: A script runs in a folder that is gone
+  Scenario Outline: A script runs in a folder that is gone
     Given a file `main.luau` containing:
       """
       print("open")
       """
-    When I run `neoc` with the full path of `main.luau` in a folder that was deleted
+    When I run `neoc` with the <kind> path of `main.luau` in a folder that was deleted
     Then stdout is "open"
+
+    Examples:
+      | kind     |
+      | full     |
+      | relative |
 
   Scenario: Lute's batteries are for its own library only
     Given a file `main.luau` containing:

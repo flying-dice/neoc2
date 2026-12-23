@@ -161,9 +161,14 @@ fn run_neoc_with_an_odd_argument(world: &mut World) {
 
 /// Only Unix lets a folder go while a program is in it. Elsewhere this only runs the script by its full
 /// path.
-#[when("I run `neoc` with the full path of `main.luau` in a folder that was deleted")]
-fn run_neoc_in_a_deleted_folder(world: &mut World) {
-    let script = world.dir.path().join("main.luau");
+#[when(
+    regex = "^I run `neoc` with the (full|relative) path of `main.luau` in a folder that was deleted$"
+)]
+fn run_neoc_in_a_deleted_folder(world: &mut World, kind: String) {
+    let mut script = world.dir.path().join("main.luau");
+    if kind == "relative" && cfg!(unix) {
+        script = "../main.luau".into();
+    }
     if cfg!(unix) {
         let neoc = Path::new(TARGET).join("release/neoc").canonicalize();
         world.command = Command::new("sh");

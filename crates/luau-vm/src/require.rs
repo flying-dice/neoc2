@@ -3,7 +3,7 @@
 //! [`Files`], so nothing here takes one apart as a text.
 
 use std::{
-    ffi::{CStr, OsStr, OsString, c_char, c_int, c_void},
+    ffi::{CStr, OsString, c_char, c_int, c_void},
     io,
     path::{Component, Path, PathBuf},
     ptr,
@@ -162,7 +162,9 @@ impl Navigator {
 
     /// Whether the other path leads to this file too, as `init.luau` does to `Init.luau` on Windows.
     fn is_also(&self, file: &Path, other: &Path) -> bool {
-        let is_alike = file.as_os_str().eq_ignore_ascii_case(other);
+        // On a disk that has names in any case they are the same but for that, which saves asking.
+        let names = file.file_name().zip(other.file_name());
+        let is_alike = names.is_some_and(|(name, other)| name.eq_ignore_ascii_case(other));
         file == other || is_alike && self.files.file(other).as_deref() == Some(file)
     }
 
@@ -180,15 +182,17 @@ impl Navigator {
     }
 
     /// Goes to the path of an alias in a configuration that starts with neither `.` nor `@`. As in Lute, it
-    /// can start with `~`, have a suffix, or start in the folder of the configuration.
+    /// can start in the folder of the configuration, or with `~`. If it is absolute or starts with `~`, it can
+    /// also have a suffix.
     fn go_to_configured(&mut self, path: &Path) -> NavigateResult {
         if !path.has_root() && !path.starts_with("~") {
             return self.go_to_child(path);
         }
-        let path = self.files.locate(path);
-        path.map_or(NAVIGATE_NOT_FOUND, |path| {
-            self.go_to(self.module_path(path))
-        })
+        let Some(path) = self.files.locate(path) else {
+            return NAVIGATE_NOT_FOUND;
+        };
+        let path = self.files.file(&path).unwrap_or(path);
+        self.go_to(self.module_path(path))
     }
 
     /// Goes to what the program itself has behind this alias, if anything.
@@ -205,21 +209,21 @@ impl Navigator {
     }
 
     fn is_rust_folder(&self, path: &Path) -> bool {
-        let mut names = self
-            .modules
-            .iter()
-            .filter_map(|module| path_of(module.name));
-        names.any(|name| name != path && name.starts_with(path))
+        self.rust_paths()
+            .any(|name| name != path && name.starts_with(path))
     }
 
     /// Whether the path starts like the one of a Rust module, so that no file can be there.
     fn has_rust_root(&self, path: &Path) -> bool {
-        let names = self
-            .modules
+        let root = path.components().next();
+        self.rust_paths()
+            .any(|name| name.components().next() == root)
+    }
+
+    fn rust_paths(&self) -> impl Iterator<Item = &'static Path> {
+        self.modules
             .iter()
-            .filter_map(|module| path_of(module.name));
-        let mut roots = names.map(|name| name.components().next());
-        roots.any(|root| root == path.components().next())
+            .filter_map(|module| path_of(module.name))
     }
 
     fn rust_module(&self, path: &Path) -> Option<&'static Module> {
@@ -301,13 +305,6 @@ impl Navigator {
         files.collect()
     }
 
-    fn file(&self) -> Option<&Path> {
-        match &self.found {
-            Found::File(path) => Some(path),
-            _ => None,
-        }
-    }
-
     /// How errors show the module. For a file it is also how `start_at_script` gets it back.
     fn chunk_name(&self) -> Option<Vec<u8>> {
         self.with_kind(|file| self.files.name(file))
@@ -345,14 +342,16 @@ impl Navigator {
 }
 
 /// The path that a text of Luau's library is. On Windows `None` if it is not UTF-8.
+#[cfg(unix)]
 fn path_of(text: &CStr) -> Option<&Path> {
-    #[cfg(unix)]
-    let text = Some(<OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(
-        text.to_bytes(),
-    ));
-    #[cfg(not(unix))]
-    let text = text.to_str().ok();
-    text.map(Path::new)
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+    Some(Path::new(OsStr::from_bytes(text.to_bytes())))
+}
+
+#[cfg(not(unix))]
+fn path_of(text: &CStr) -> Option<&Path> {
+    text.to_str().ok().map(Path::new)
 }
 
 /// Pushes a `require` that looks for files with the navigator.
@@ -584,6 +583,12 @@ unsafe fn write(
     WRITE_SUCCESS
 }
 
+/// What `load` needs of a module, without the navigator.
+enum Loaded {
+    Rust(&'static Module),
+    Source(Vec<u8>),
+}
+
 /// Leaves the module on top of `l`: its Rust functions, or what its file returns.
 unsafe extern "C-unwind" fn load(
     l: *mut lua_State,
@@ -596,23 +601,20 @@ unsafe extern "C-unwind" fn load(
     // navigator is free again before the file runs, and may use `require` itself.
     unsafe {
         // The library found this module just before, and has gone nowhere since.
-        let rust_module = with_navigator(context, |navigator| match navigator.found {
-            Found::Rust(module) => Some(module),
-            _ => None,
-        });
-        if let Some(module) = rust_module {
-            push_module(l, module);
-            return 1;
-        }
-
-        let source = with_navigator(context, |navigator| {
-            let file = navigator.file().unwrap_or(Path::new(""));
-            // The error is not ours. A panic in its text must not get past `with_navigator`.
-            let source = navigator.files.read(file);
-            source.map_err(|error| format!("could not read '{}': {error}", file.display()))
+        let source = with_navigator(context, |navigator| match &navigator.found {
+            Found::Rust(module) => Ok(Loaded::Rust(module)),
+            Found::File(file) => {
+                let source = navigator.files.read(file).map(Loaded::Source);
+                // The error is not ours. A panic in its text must not get past `with_navigator`.
+                source.map_err(|error| format!("could not read '{}': {error}", file.display()))
+            }
+            Found::Nothing | Found::Folder | Found::Several => Err("no module".to_owned()),
         });
         match source {
-            Ok(source) => abort_on_panic(|| run_file(l, CStr::from_ptr(chunk_name), &source)),
+            Ok(Loaded::Rust(module)) => push_module(l, module),
+            Ok(Loaded::Source(source)) => {
+                abort_on_panic(|| run_file(l, CStr::from_ptr(chunk_name), &source));
+            }
             Err(message) => raise(l, &message),
         }
     }
