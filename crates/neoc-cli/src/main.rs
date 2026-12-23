@@ -33,8 +33,8 @@ fn main() -> ExitCode {
 
 fn run(file: &Path) -> Result<(), Box<dyn Error>> {
     let source = fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let path = resolve_script_path_for_require(file)?;
     // Not `display()`, which replaces what is not UTF-8: that could be the path of another file.
-    let path = as_the_system_reads_it(file)?;
     let path = path.as_os_str().as_encoded_bytes();
     // A path on the disk that starts with `@` gets `./` in front, or it would be one of the library.
     let start: &[u8] = if path.starts_with(b"@") { b"@./" } else { b"@" };
@@ -48,9 +48,11 @@ fn run(file: &Path) -> Result<(), Box<dyn Error>> {
 /// The path of an existing file, in a form where `require` finds the files next to it.
 ///
 /// `require` resolves `..` and drives from the text alone, while the system also knows links and the
-/// current directory of each drive. So this lets the system resolve them first. A path without a `..`
-/// after a name, or without a drive on Windows, stays as it is.
-fn as_the_system_reads_it(file: &Path) -> io::Result<PathBuf> {
+/// current directory of each drive. So this lets the system resolve two kinds of path first, and leaves
+/// all others as they are:
+/// - except on Windows, with a `..` after a name, up to the last `..`. Links after that stay.
+/// - on Windows, relative to the current directory of a drive, such as `C:main.luau`.
+fn resolve_script_path_for_require(file: &Path) -> io::Result<PathBuf> {
     let parts: Vec<Component> = file.components().collect();
     let resolved = if cfg!(windows) {
         // Windows resolves `..` from the text too.
@@ -63,7 +65,6 @@ fn as_the_system_reads_it(file: &Path) -> io::Result<PathBuf> {
         let Some(last_dots) = last_dots else {
             return Ok(file.into());
         };
-        // Links after the last `..` stay, as in a path without any.
         let (to_resolve, rest) = parts.split_at(last_dots + 1);
         let is_name = |part: &Component| matches!(part, Component::Normal(_));
         if !to_resolve.iter().any(is_name) {

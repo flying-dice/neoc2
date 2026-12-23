@@ -10,7 +10,7 @@ use luau_sys::*;
 
 use crate::{
     integer::add_types,
-    state::{abort_on_panic, raise, set_function},
+    state::{abort_on_panic, raise, set_function, text_at},
     vm::{Offer, load_source},
 };
 
@@ -22,7 +22,7 @@ const FOLDER_SUFFIXES: [&str; 2] = ["/init.luau", "/init.lua"];
 ///
 /// Every path is absolute, with `/` between its parts. It starts with `/`, with a drive such as
 /// `C:` or a share such as `//server/share` on Windows, or with `@` for what is not on a disk. Only
-/// the root of a disk, `/` or `C:/`, ends with a `/`.
+/// the root of a disk or share, such as `/`, `C:/` or `//server/share/`, ends with a `/`.
 pub trait Files {
     /// Where paths start that are not absolute, such as the name of a script. Never changes. Without
     /// one, a script with such a name cannot load files.
@@ -34,8 +34,10 @@ pub trait Files {
 
     fn read(&self, path: &str) -> io::Result<Vec<u8>>;
 
-    /// The path behind an alias, which is in lower case and without its `@`, for a file or folder
-    /// that is at `from`. It comes before what a `.luaurc` says.
+    /// The path behind an alias, which is in lower case and without its `@`. It comes before what a
+    /// `.luaurc` says. `from` is where the alias is used: the path of a script or module, without the
+    /// `.luau` or `/init.luau` of its file. For an alias that a `.luaurc` names, it is the folder of
+    /// that file, without the `/` at the end, so nothing for `/`.
     fn alias(&self, name: &str, from: &str) -> Option<String>;
 }
 
@@ -69,8 +71,8 @@ pub struct Module {
     /// the first is in lower case, as Luau's library asks for it. For a module inside another one,
     /// its name there.
     pub name: &'static CStr,
-    /// Only called once a script asks for the module, or for the one that it is in, so that others do
-    /// not pay for it.
+    /// Called when a script asks for the module, or for the one that it is in, so that others do not pay
+    /// for it. Each [`Vm::run`](crate::Vm::run) loads its modules again, and so calls it again.
     pub functions: fn() -> Vec<Offer>,
     /// The modules inside this one.
     pub modules: &'static [Module],
@@ -80,10 +82,15 @@ pub struct Module {
 pub(crate) struct Navigator {
     files: Box<dyn Files>,
     modules: &'static [Module],
-    /// Its path, without the suffix of its file. For the root of a disk also without the `/`.
+    /// Its path, without the suffix of its file. For the root of a disk or share also without the `/`.
     module: String,
     found: Found,
+    /// How many aliases the running `require` has followed.
+    aliases: usize,
 }
+
+/// Luau's library calls itself for an alias that names another alias, and has no limit of its own.
+const MAX_ALIASES: usize = 100;
 
 /// What a folder says about aliases, in a file of its own.
 struct Configuration {
@@ -107,6 +114,7 @@ impl Navigator {
             modules,
             module: String::new(),
             found: Found::Nothing,
+            aliases: 0,
         }
     }
 
@@ -125,27 +133,46 @@ impl Navigator {
             .chain(&SUFFIXES)
             .find_map(|suffix| path.strip_suffix(suffix));
         self.module = without_suffix.unwrap_or(&path).to_owned();
-        // The script is running, so its file need not be looked for.
+        // Not looked for. Only `require("@self")` asks for the file of the script itself, which has no
+        // result yet, so that is an error.
         self.found = Found::Nothing;
+        self.aliases = 0;
         NAVIGATE_SUCCESS
     }
 
     fn go_to(&mut self, module: String) -> NavigateResult {
-        self.found = self.find(&module);
-        self.module = module;
-        match self.found {
-            Found::Nothing => NAVIGATE_NOT_FOUND,
+        let found = self.find(&module);
+        let result = match found {
+            // Stays where it was, because Luau's library may go on from there.
+            Found::Nothing => return NAVIGATE_NOT_FOUND,
             Found::Several => NAVIGATE_AMBIGUOUS,
             Found::Folder | Found::File(_) => NAVIGATE_SUCCESS,
-        }
+        };
+        self.found = found;
+        self.module = module;
+        result
     }
 
+    /// Goes to the path of an alias in a configuration, which must be absolute.
+    fn go_to_configured(&mut self, path: &str) -> NavigateResult {
+        let path = with_slashes(path);
+        if !is_absolute(&path) {
+            return NAVIGATE_NOT_FOUND;
+        }
+        let path = absolute(self.current_directory(), &path);
+        path.map_or(NAVIGATE_NOT_FOUND, |path| self.go_to(path))
+    }
+
+    /// Goes to what the program itself has behind this alias, if anything.
     fn go_to_alias(&mut self, name: &str) -> NavigateResult {
+        // The library passes the name as it is written if another alias names it.
+        let name = &name.to_ascii_lowercase();
         let rust_path = format!("@{name}");
         let path = if self.is_rust_folder(&rust_path) {
             Some(rust_path)
         } else {
-            self.files.alias(name, &self.module)
+            let path = self.files.alias(name, &self.module);
+            path.and_then(|path| absolute(self.current_directory(), &path))
         };
         path.map_or(NAVIGATE_NOT_FOUND, |path| self.go_to(path))
     }
@@ -166,14 +193,10 @@ impl Navigator {
 
     fn go_to_parent(&mut self) -> NavigateResult {
         let (root, inside) = split_root(&self.module);
-        let parent = match inside.rsplit_once('/') {
-            Some((parent, _)) if !parent.is_empty() || is_virtual(root) => {
-                format!("{root}{parent}")
-            }
-            // The root of a disk is not a module, as in Luau's own programs.
-            _ => return NAVIGATE_NOT_FOUND,
+        let Some((parent, _)) = inside.rsplit_once('/') else {
+            return NAVIGATE_NOT_FOUND;
         };
-        match self.go_to(parent) {
+        match self.go_to(format!("{root}{parent}")) {
             // On the way up it does not matter which file a folder has for itself.
             NAVIGATE_AMBIGUOUS => NAVIGATE_SUCCESS,
             result => result,
@@ -181,11 +204,9 @@ impl Navigator {
     }
 
     fn go_to_child(&mut self, name: &str) -> NavigateResult {
-        // The configuration in `.config.luau` is not a module.
-        if name == ".config" {
-            return NAVIGATE_NOT_FOUND;
-        }
-        self.go_to(format!("{}/{name}", self.module))
+        // The name can have a `\` in it if it comes from an alias.
+        let path = absolute(None, &format!("{}/{name}", self.module));
+        path.map_or(NAVIGATE_NOT_FOUND, |path| self.go_to(path))
     }
 
     fn find(&self, module: &str) -> Found {
@@ -196,25 +217,21 @@ impl Navigator {
             return Found::Folder;
         }
 
-        // The root of a disk has no file of its own, and needs its `/`.
-        if module == drive_of(module) {
-            let is_folder = self.files.is_directory(&format!("{module}/"));
-            return if is_folder {
-                Found::Folder
-            } else {
-                Found::Nothing
-            };
-        }
-
         let existing = |suffixes: [&str; 2]| {
             let paths = suffixes.map(|suffix| format!("{module}{suffix}"));
             paths.into_iter().filter(|path| self.files.is_file(path))
         };
 
-        let is_folder = self.files.is_directory(module);
+        let is_root = !is_virtual(module) && split_root(module).1.is_empty();
+        let is_folder = if is_root {
+            self.files.is_directory(&format!("{module}/"))
+        } else {
+            self.files.is_directory(module)
+        };
         let mut files: Vec<String> = Vec::new();
-        // `init` is the file of its folder, and no module of its own.
-        if !module.ends_with("/init") {
+        // `init` is the file of its folder, and `.config` its configuration. Neither is a module of its
+        // own, and nothing is next to a root.
+        if !is_root && !module.ends_with("/init") && !module.ends_with("/.config") {
             files.extend(existing(SUFFIXES));
         }
         if is_folder {
@@ -266,17 +283,17 @@ impl Navigator {
 /// Whether `\` separates names, and paths can start with a drive, or with `//` and a server. Elsewhere `\`
 /// and `C:` are names like any other, and `//` is only another way to write `/`. The tests of this
 /// crate check the rules for Windows, on every system.
-const IS_WINDOWS: bool = cfg!(any(windows, test));
+const USE_WINDOWS_PATH_RULES: bool = cfg!(any(windows, test));
 
 /// Resolves `.` and `..`, which never lead above the root. `None` if the path is not absolute, and
 /// the directory where it starts is not known.
 fn absolute(current_directory: Option<&str>, path: &str) -> Option<String> {
-    let mut path = if IS_WINDOWS {
-        path.replace('\\', "/")
-    } else {
-        path.to_owned()
-    };
-    if !is_absolute(&path) {
+    let mut path = with_slashes(path);
+    if path.starts_with('/') && !path.starts_with("//") {
+        // Windows reads `/shop` on the drive or share of the current directory.
+        let root = current_directory.map(|directory| split_root(directory).0);
+        path.insert_str(0, root.filter(|root| !is_virtual(root)).unwrap_or(""));
+    } else if !is_absolute(&path) {
         let directory = current_directory?;
         let drive = drive_of(&path);
         // `C:shop` is in the current directory of drive `C:`, which is only known if it is this one.
@@ -301,10 +318,23 @@ fn absolute(current_directory: Option<&str>, path: &str) -> Option<String> {
     Some(format!("{root}{parts}"))
 }
 
+/// Writes a path for Windows with `/`, and with two in a row only at the start. A `.luaurc` can have
+/// more, because Luau reads the `\\` of JSON as two characters.
+fn with_slashes(path: &str) -> String {
+    if !USE_WINDOWS_PATH_RULES {
+        return path.to_owned();
+    }
+    let mut path = path.replace('\\', "/");
+    while let Some(place) = path.rfind("//").filter(|place| *place > 0) {
+        path.remove(place);
+    }
+    path
+}
+
 /// Splits an absolute path after what `..` cannot leave: nothing, a drive, a share with its server, or
 /// the name behind an `@`.
 fn split_root(path: &str) -> (&str, &str) {
-    let slashes_in_root = if IS_WINDOWS && path.starts_with("//") {
+    let slashes_in_root = if USE_WINDOWS_PATH_RULES && path.starts_with("//") {
         3
     } else {
         0
@@ -320,7 +350,7 @@ fn is_absolute(path: &str) -> bool {
 /// The `C:` at the start of the path, or nothing.
 fn drive_of(path: &str) -> &str {
     match path.as_bytes() {
-        [letter, b':', ..] if IS_WINDOWS && letter.is_ascii_alphabetic() => &path[..2],
+        [letter, b':', ..] if USE_WINDOWS_PATH_RULES && letter.is_ascii_alphabetic() => &path[..2],
         _ => "",
     }
 }
@@ -389,12 +419,19 @@ unsafe fn text<'a>(text: *const c_char) -> Option<&'a str> {
 
 /// Only files have a place from where to look. Their names start with `@`.
 unsafe extern "C-unwind" fn is_require_allowed(
-    _: *mut lua_State,
+    l: *mut lua_State,
     _: *mut c_void,
     script: *const c_char,
 ) -> bool {
-    // SAFETY: called by Luau's library.
-    unsafe { text(script) }.is_some_and(|script| script.starts_with('@'))
+    // SAFETY: called by Luau's library, with the path as the only value of `l`. The library does not promise
+    // where it is, so this looks at its type first.
+    unsafe {
+        // The library reads the path up to a zero byte, which could name another module.
+        if lua_type(l, 1) == LUA_TSTRING && text_at(l, 1).contains('\0') {
+            raise(l, "the path of a module cannot have a zero byte");
+        }
+        text(script).is_some_and(|script| script.starts_with('@'))
+    }
 }
 
 unsafe extern "C-unwind" fn reset(
@@ -418,15 +455,16 @@ unsafe extern "C-unwind" fn jump_to_alias(
 ) -> NavigateResult {
     // SAFETY: called by Luau's library.
     unsafe {
-        let Some(path) = text(path).and_then(|path| absolute(None, path)) else {
+        let Some(path) = text(path) else {
             return NAVIGATE_NOT_FOUND;
         };
-        with_navigator(context, |navigator| navigator.go_to(path))
+        with_navigator(context, |navigator| navigator.go_to_configured(path))
     }
 }
 
+/// Luau's library asks this first for every alias, also for one that another alias names.
 unsafe extern "C-unwind" fn to_alias_override(
-    _: *mut lua_State,
+    l: *mut lua_State,
     context: *mut c_void,
     name: *const c_char,
 ) -> NavigateResult {
@@ -435,6 +473,13 @@ unsafe extern "C-unwind" fn to_alias_override(
         let Some(name) = text(name) else {
             return NAVIGATE_NOT_FOUND;
         };
+        let count = with_navigator(context, |navigator| {
+            navigator.aliases += 1;
+            navigator.aliases
+        });
+        if count > MAX_ALIASES {
+            raise(l, "too many aliases that name another alias");
+        }
         with_navigator(context, |navigator| navigator.go_to_alias(name))
     }
 }
@@ -551,24 +596,29 @@ unsafe fn write(
 unsafe extern "C-unwind" fn load(
     l: *mut lua_State,
     context: *mut c_void,
-    _: *const c_char,
+    _required: *const c_char,
     chunk_name: *const c_char,
-    path: *const c_char,
+    load_name: *const c_char,
 ) -> c_int {
     // SAFETY: called by Luau's library, in a call with room for the few values pushed here. The
     // navigator is free again before the file runs, and may use `require` itself.
     unsafe {
         // It comes from `get_path`, so it is UTF-8.
-        let path = text(path).unwrap_or_default();
+        let path = text(load_name).unwrap_or_default();
         let rust_module = with_navigator(context, |navigator| navigator.rust_module(path));
         if let Some(module) = rust_module {
             push_module(l, module);
             return 1;
         }
 
-        match with_navigator(context, |navigator| navigator.files.read(path)) {
+        let source = with_navigator(context, |navigator| {
+            // The error is not ours. A panic in its text must not get past `with_navigator`.
+            let source = navigator.files.read(path);
+            source.map_err(|error| format!("could not read '{path}': {error}"))
+        });
+        match source {
             Ok(source) => abort_on_panic(|| run_file(l, CStr::from_ptr(chunk_name), &source)),
-            Err(error) => raise(l, &format!("could not read '{path}': {error}")),
+            Err(message) => raise(l, &message),
         }
     }
     1
@@ -589,14 +639,20 @@ unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: &[u8]) {
         luaL_sandboxthread(module);
 
         if load_source(module, chunk_name, source) {
+            // The line in front of the error is the one of the `require`, so this names the module.
+            let refuse = |problem: &str| -> ! {
+                let name = chunk_name.to_string_lossy();
+                let name = name.strip_prefix('@').unwrap_or(&name);
+                raise(l, &format!("{name}: {problem}"))
+            };
             match lua_resume(module, l, 0) {
                 LUA_OK if lua_gettop(module) == 1 => {
                     lua_xmove(module, l, 1);
                     lua_remove(l, -2);
                     return;
                 }
-                LUA_OK => raise(l, "module must return a single value"),
-                LUA_YIELD => raise(l, "module can not yield"),
+                LUA_OK => refuse("module must return a single value"),
+                LUA_YIELD => refuse("module can not yield"),
                 _ => {}
             }
         }

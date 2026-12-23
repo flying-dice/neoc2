@@ -5,8 +5,9 @@ Feature: Run my Lute project
 
   The measure is Lute's own tests, at version 1.0.0. They run unchanged. A test file moves up from `@next` once it passes, and never back.
 
-  What is not built yet is never a function that does nothing. In a module of `@lute` it is `nil`, so that is where a script can check for it. Lute's
-  own `@std` has its functions anyway, and they raise an error when they need what is missing.
+  What is not built yet is never a function that does nothing. A module of `@lute` that is not built cannot be loaded, which is an error. If only a part
+  of one is not built, that is `nil`, so a script can check for it there. A module of Lute's own `@std` cannot be loaded either if it
+  loads one of `@lute` that is not built. Otherwise it has all its functions, and they raise an error when they need what is missing.
 
   Scenario Outline: Lute's own tests pass
     When I run Lute's test file `<file>`
@@ -143,11 +144,13 @@ Feature: Run my Lute project
     Given a file `main.luau` containing:
       """
       print(require("@lute/process").run)
+      print(pcall(require, "@lute/fs") == false)
       print(pcall(require("@std/process").run, { "ls" }) == false)
       """
     When I run `neoc main.luau`
     Then stdout is:
       """
       nil
+      true
       true
       """

@@ -156,8 +156,8 @@ impl Vm {
     /// own rules, and these modules of Rust functions. Only a script whose name starts with `@` can
     /// use it: what follows is its path.
     ///
-    /// Returns an error if the VM has it already. After any error, such as too little memory, the VM
-    /// cannot get it any more.
+    /// Each VM can try this once. If that fails, such as for too little memory, it stays without
+    /// `require`. A second call returns an error, and changes nothing.
     pub fn add_require(
         &mut self,
         files: impl Files + 'static,

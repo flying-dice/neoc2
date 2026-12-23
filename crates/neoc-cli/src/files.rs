@@ -30,7 +30,7 @@ impl Files for FilesAndLibrary {
     }
 
     fn is_file(&self, path: &str) -> bool {
-        if is_in_library(path) {
+        if is_virtual(path) {
             source(path).is_some()
         } else {
             Path::new(path).is_file()
@@ -38,7 +38,7 @@ impl Files for FilesAndLibrary {
     }
 
     fn is_directory(&self, path: &str) -> bool {
-        if is_in_library(path) {
+        if is_virtual(path) {
             let folder = format!("{path}/");
             let next = LIBRARY.partition_point(|(file, _)| *file < folder.as_str());
             LIBRARY
@@ -50,7 +50,7 @@ impl Files for FilesAndLibrary {
     }
 
     fn read(&self, path: &str) -> io::Result<Vec<u8>> {
-        if is_in_library(path) {
+        if is_virtual(path) {
             let source = source(path).ok_or(io::ErrorKind::NotFound)?;
             Ok(source.into())
         } else {
@@ -62,13 +62,14 @@ impl Files for FilesAndLibrary {
         match name {
             "lute" | "std" => Some(format!("@{name}")),
             // As in Lute, a script needs its own copy of the batteries.
-            "batteries" if is_in_library(from) => Some("@batteries".to_owned()),
+            "batteries" if is_virtual(from) => Some("@batteries".to_owned()),
             _ => None,
         }
     }
 }
 
-fn is_in_library(path: &str) -> bool {
+/// Whether the path is one for the library. That says nothing about whether the library has it.
+fn is_virtual(path: &str) -> bool {
     path.starts_with('@')
 }
 

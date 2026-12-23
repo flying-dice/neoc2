@@ -10,6 +10,8 @@ const LIBRARY: [(&str, &str); 3] = [
     ("@std", "../../vendor/lute/lute/std/libs"),
 ];
 
+const VENDORED: &str = "../../vendor/";
+
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     // Luau's compiler needs more for deeply nested source than the 1 MB that Windows gives a program.
@@ -22,9 +24,14 @@ fn main() {
 /// Writes the list of Lute's library that `src/files.rs` includes.
 fn list_library() {
     let mut files = Vec::new();
-    for (alias, folder) in LIBRARY {
-        println!("cargo::rerun-if-changed={folder}");
-        let folder = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join(folder);
+    for (alias, place) in LIBRARY {
+        println!("cargo::rerun-if-changed={place}");
+        let folder = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join(place);
+        assert!(
+            folder.exists() || !place.starts_with(VENDORED),
+            "{} is missing. Is the submodule there? git submodule update --init",
+            folder.display()
+        );
         add_files(alias, &folder, &mut files);
     }
     files.sort();
@@ -39,10 +46,8 @@ fn list_library() {
 }
 
 fn add_files(name: &str, folder: &Path, files: &mut Vec<(String, PathBuf)>) {
-    let entries = fs::read_dir(folder).unwrap_or_else(|error| {
-        let hint = "is the submodule there? git submodule update --init";
-        panic!("{}: {error}\n{hint}", folder.display())
-    });
+    let entries =
+        fs::read_dir(folder).unwrap_or_else(|error| panic!("{}: {error}", folder.display()));
     for entry in entries {
         let path = entry.unwrap().path();
         let name = format!("{name}/{}", path.file_name().unwrap().to_str().unwrap());

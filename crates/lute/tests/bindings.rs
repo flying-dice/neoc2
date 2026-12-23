@@ -15,7 +15,7 @@ const CRATES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
 fn the_bindings_of_lute_are_up_to_date() {
     let file = Path::new(CRATES).join("neoc-cli/src/lute.rs");
     let bindings = rustfmt(&print(&plan("lute")));
-    if env::var_os("ACCEPT").is_some() {
+    if env::var_os("ACCEPT").is_some_and(|accept| accept == "1") {
         fs::write(&file, &bindings).unwrap();
     }
     let expected = fs::read_to_string(file).unwrap().replace("\r\n", "\n");
@@ -53,7 +53,7 @@ fn print(plan: &Plan) -> String {
     )
 }
 
-fn print_module(plan: &Plan, path: &str, name: &str) -> String {
+fn print_module(plan: &Plan, path: &str, module_name: &str) -> String {
     let mut functions = String::new();
     let mut modules = String::new();
     for item in &plan.items {
@@ -75,7 +75,9 @@ fn print_module(plan: &Plan, path: &str, name: &str) -> String {
             Answer::NotYet(_) | Answer::Never(_) => assert!(!is_function(item), "{item}"),
         }
     }
-    format!("Module {{ name: c{name:?}, functions: || vec![{functions}], modules: &[{modules}] }}")
+    format!(
+        "Module {{ name: c{module_name:?}, functions: || vec![{functions}], modules: &[{modules}] }}"
+    )
 }
 
 fn print_function(path: &str, name: &str, binding: &Binding) -> String {

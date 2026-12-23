@@ -137,7 +137,14 @@ fn run_neoc(world: &mut World, arguments: String) {
 #[when(regex = "^I run `neoc ([^`]+)` in the folder `([^`]+)`$")]
 fn run_neoc_in(world: &mut World, arguments: String, folder: String) {
     let folder = world.dir.path().join(folder);
-    let arguments: Vec<&str> = arguments.split(' ').collect();
+    // What is in quotes is one argument, so every second part stays whole.
+    let parts = arguments.split('"').enumerate();
+    let arguments: Vec<&str> = parts
+        .flat_map(|(place, part)| match place % 2 {
+            0 => part.split_whitespace().collect(),
+            _ => vec![part],
+        })
+        .collect();
     world.run_in(&folder, "neoc", &arguments);
 }
 
@@ -179,12 +186,12 @@ fn run_neoc_in_a_deleted_folder(world: &mut World) {
 fn run_lutes_tests(world: &mut World, file: String) {
     let lute = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/lute");
     let lute = lute.canonicalize().unwrap();
-    let tests = lute.join("tests").display().to_string();
-    let tests = tests.trim_start_matches(r"\\?\").replace('\\', "/");
-    world.write(
-        ".luaurc",
-        &format!(r#"{{ "aliases": {{ "tests": "{tests}" }} }}"#),
-    );
+    let mut tests = lute.join("tests").to_str().unwrap().to_owned();
+    if cfg!(windows) {
+        tests = tests.trim_start_matches(r"\\?\").replace('\\', "/");
+    }
+    let configuration = serde_json::json!({ "aliases": { "tests": tests } });
+    world.write(".luaurc", &configuration.to_string());
     let module = file.strip_suffix(".luau").unwrap();
     let runner = include_str!("lute-test.luau").replace("FILE", module);
     world.write("lute-test.luau", &runner);
@@ -238,7 +245,7 @@ fn stdout_is(world: &mut World, text: String) {
 #[then("stdout is:")]
 fn stdout_is_text(world: &mut World, step: &Step) {
     let text = text_of(step).replace("\r\n", "\n");
-    stdout_is(world, text.trim_end_matches('\n').to_owned());
+    stdout_is(world, text.strip_suffix('\n').unwrap_or(&text).to_owned());
 }
 
 #[then("stdout is empty")]

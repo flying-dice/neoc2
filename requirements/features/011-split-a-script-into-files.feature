@@ -116,8 +116,8 @@ Feature: Split a script into files
       | pears    | return 3          | require path must start with a valid prefix |
       | ./pears  | error("no data")  | pears.luau:1: no data                       |
       | ./pears  | local = 1         | pears.luau:1: Expected identifier           |
-      | ./pears  | local count = 3   | module must return a single value           |
-      | ./pears  | coroutine.yield() | module can not yield                        |
+      | ./pears  | local count = 3   | pears.luau: module must return a single value |
+      | ./pears  | coroutine.yield() | pears.luau: module can not yield            |
 
   Scenario: An error from another file keeps its value
     Given a file `main.luau` containing:
@@ -181,6 +181,18 @@ Feature: Split a script into files
       return "mine"
       """
     When I run `neoc fruit\red/main.luau`
+    Then stdout is "mine"
+
+  Scenario: A name can have a space
+    Given a file `the shop/main.luau` containing:
+      """
+      print(require("./red pears"))
+      """
+    And a file `the shop/red pears.luau` containing:
+      """
+      return "mine"
+      """
+    When I run `neoc "the shop/main.luau"`
     Then stdout is "mine"
 
   Scenario: A name that fits two files is an error

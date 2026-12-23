@@ -764,6 +764,12 @@ impl Files for Memory {
 
     fn is_directory(&self, path: &str) -> bool {
         let folder = format!("{}/", path.trim_end_matches('/'));
+        let is_share =
+            path.starts_with("//") && path.trim_end_matches('/').matches('/').count() == 3;
+        assert!(
+            !is_share || path.ends_with('/'),
+            "the root of a share needs its `/`"
+        );
         self.0.iter().any(|(file, _)| file.starts_with(&folder))
     }
 
@@ -775,14 +781,18 @@ impl Files for Memory {
         }
     }
 
-    fn alias(&self, _: &str, _: &str) -> Option<String> {
-        None
+    fn alias(&self, name: &str, _: &str) -> Option<String> {
+        match name {
+            "top" => Some("/".to_owned()),
+            "gone" => Some("/gone".to_owned()),
+            _ => None,
+        }
     }
 }
 
 /// One file on a disk, whose folders exist as on a real one, and a configuration next to the script.
 struct Disk {
-    configuration: &'static str,
+    configuration: String,
     pears: String,
 }
 
@@ -804,7 +814,7 @@ impl Files for Disk {
         Ok(if path == self.pears {
             "return 3".into()
         } else {
-            self.configuration.into()
+            self.configuration.clone().into()
         })
     }
 
@@ -1007,13 +1017,150 @@ fn the_current_directory_can_be_the_root_of_a_disk() {
 }
 
 #[test]
+fn a_script_in_the_root_of_a_disk_can_require() {
+    let files = InDirectory(
+        "C:/shop",
+        Memory(&[
+            ("/pears.luau", "return 3"),
+            ("/.luaurc", r#"{ "aliases": { "fruit": "./pears" } }"#),
+            ("C:/pears.luau", "return 5"),
+            ("C:/.luaurc", r#"{ "aliases": { "fruit": "./pears" } }"#),
+            ("//server/share/pears.luau", "return 7"),
+        ]),
+    );
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[]).unwrap();
+    vm.run(
+        c"@C:/main.luau",
+        b"assert(require('./pears') == 5 and require('@fruit') == 5)",
+    )
+    .unwrap();
+    // Windows reads this on the drive of the current directory.
+    vm.run(c"@/main.luau", b"assert(require('./pears') == 5)")
+        .unwrap();
+    vm.run(
+        c"@//server/share/main.luau",
+        b"assert(require('./pears') == 7)",
+    )
+    .unwrap();
+
+    let mut vm = Vm::new().unwrap();
+    let files = Memory(&[
+        ("/pears.luau", "return 3"),
+        ("/.luaurc", r#"{ "aliases": { "fruit": "./pears" } }"#),
+    ]);
+    vm.add_require(files, &[]).unwrap();
+    vm.run(
+        c"@/main.luau",
+        b"assert(require('./pears') == 3 and require('@fruit') == 3)",
+    )
+    .unwrap();
+}
+
+#[test]
+fn an_alias_of_the_host_can_be_the_root_of_a_disk() {
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory(&[("/shop/pears.luau", "return 3")]), &[])
+        .unwrap();
+    vm.run(c"@main.luau", b"assert(require('@top/shop/pears') == 3)")
+        .unwrap();
+}
+
+#[test]
+fn aliases_name_other_aliases_and_folders_as_windows_writes_them() {
+    let files = Memory(&[
+        ("/home/shop/fruit/red.luau", "return {}"),
+        ("//server/share/pears.luau", "return 5"),
+        ("/home/shop/yellow.luau", "return 7"),
+        (
+            "/home/shop/.luaurc",
+            r#"{ "aliases": {
+                "red": "./fruit\\red", "share": "\\\\server\\share", "home": "@Top/home", "gone": "./yellow"
+            } }"#,
+        ),
+    ]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[]).unwrap();
+    for source in [
+        "assert(require('@red') == require('./fruit/red'))",
+        "assert(require('@share/pears') == 5)",
+        "assert(require('@home/shop/yellow') == 7)",
+        // The host has a path for it, but nothing is there.
+        "assert(require('@gone') == 7)",
+    ] {
+        vm.run(c"@main.luau", source.as_bytes())
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+    }
+}
+
+#[test]
+fn a_path_from_the_root_does_not_start_in_a_folder_that_is_not_on_a_disk() {
+    let files = InDirectory("@app/home", Memory(&[("/shop/pears.luau", "return 3")]));
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[]).unwrap();
+    vm.run(c"@/shop/main.luau", b"assert(require('./pears') == 3)")
+        .unwrap();
+}
+
+#[test]
+fn a_configuration_is_no_module_but_its_name_can_be_a_folder() {
+    let files = Memory(&[
+        ("/home/shop/.config/pears.luau", "return 3"),
+        ("/home/shop/.config.luau", "return {}"),
+        ("/home/.config.luau", "return {}"),
+    ]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[]).unwrap();
+    let source = b"assert(require('./.config/pears') == 3)
+        assert(not pcall(require, '@top/home/.config'))";
+    vm.run(c"@main.luau", source).unwrap();
+}
+
+#[test]
+fn a_path_with_a_zero_byte_is_an_error() {
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory(&[("/home/shop/pears.luau", "return 3")]), &[])
+        .unwrap();
+    let error = vm
+        .run(c"@main.luau", br"require('./pears\0x')")
+        .unwrap_err();
+    assert!(error.contains("zero byte"), "{error}");
+}
+
+/// Luau's library calls itself for each of them, so without a limit they fill the stack.
+#[test]
+fn too_many_aliases_that_name_each_other_are_an_error() {
+    let vm_with_aliases = |count: usize| {
+        let aliases = (1..count).map(|n| format!(r#""a{}": "@a{n}","#, n - 1));
+        let aliases: String = aliases.collect();
+        let files = Disk {
+            configuration: format!(
+                r#"{{ "aliases": {{ {aliases} "a{}": "/shop" }} }}"#,
+                count - 1
+            ),
+            pears: "/shop/pears.luau".into(),
+        };
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(files, &[]).unwrap();
+        vm
+    };
+    let source = b"assert(require('@a0/pears') == 3)";
+    vm_with_aliases(50).run(c"@main.luau", source).unwrap();
+    let mut vm = vm_with_aliases(15_000);
+    for _ in 0..2 {
+        let error = vm.run(c"@main.luau", source).unwrap_err();
+        assert!(error.contains("too many aliases"), "{error}");
+    }
+}
+
+#[test]
 fn an_alias_can_be_the_root_of_a_disk() {
     for (configuration, root) in [
         (r#"{ "aliases": { "root": "/" } }"#, ""),
         (r#"{ "aliases": { "root": "C:/" } }"#, "C:"),
     ] {
         let files = Disk {
-            configuration,
+            configuration: configuration.into(),
             pears: format!("{root}/shop/pears.luau"),
         };
         let mut vm = Vm::new().unwrap();

@@ -72,17 +72,26 @@ fn dots_before_a_link_do_not_change_what_a_script_loads() {
 #[cfg(windows)]
 #[test]
 fn a_script_in_the_current_directory_of_a_drive_loads_the_files_next_to_it() {
+    use std::path::{Component, Prefix};
+
     let dir = TempDir::new().unwrap();
     let dir = dir.path();
     fs::write(dir.join("main.luau"), "print(require('./pears'))").unwrap();
     fs::write(dir.join("pears.luau"), "return 3").unwrap();
 
-    let drive = &dir.to_str().unwrap()[..2];
-    let (stdout, stderr) = run(dir, Path::new(&format!("{drive}main.luau")));
+    let Some(Component::Prefix(prefix)) = dir.components().next() else {
+        panic!("{} has no drive", dir.display());
+    };
+    let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = prefix.kind() else {
+        println!("not tested: the folder for temporary files is on no drive");
+        return;
+    };
+    let script = format!("{}:main.luau", char::from(letter));
+    let (stdout, stderr) = run(dir, Path::new(&script));
     assert_eq!(stdout.trim_end(), "3", "{stderr}");
 }
 
-/// Only Linux allows any bytes in the name of a folder.
+/// On Linux, because macOS refuses to make a folder with such a name.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_script_in_a_folder_that_is_not_utf_8_loads_no_file_of_another_folder() {
