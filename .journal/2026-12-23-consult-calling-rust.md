@@ -4,12 +4,10 @@
 one, errors raised from inside them, and a panic that ends the process.
 
 **Take**
-- Typed functions, with glue made from the Rust signature, as the main way in. All six say so. Deno (`#[op2]`), Python (PyO3) and Node.js and Bun
-  (napi-rs) do it. `State` stays as the low-level layer.
+- Typed functions, with glue made from the Rust signature, as the main way in. All six say so. `State` stays as the low-level layer.
 - `Result` in the signature; its `Err` becomes the script's error after the function has returned. Never raise from inside a bound crate.
 - An error code beside the message, so that scripts need not match text (Node.js, Deno).
-- `require` instead of globals, and Luau types generated from the same signature. Lute writes its types by hand and
-  [they drift](https://github.com/luau-lang/lute/pull/459).
+- `require`, not globals, and Luau types made from the same signature. Lute's are written by hand and [drift](https://github.com/luau-lang/lute/pull/459).
 - A small, versioned C interface for prebuilt modules. Go's `plugin` and Deno's Rust plugins failed without one.
 
 **Leave**
