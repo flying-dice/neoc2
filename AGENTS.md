@@ -10,6 +10,8 @@
   change. No hook does it for you. When you hand work to an agent that commits, tell it to do the same.
 - **Learnings** go in `.journal/`, not in the requirements.
 - **Everything goes in as a merge request** that Barricade has approved.
+- **Review threads get closed.** Fix what a reviewer found, small remarks too, or leave it for a reason. Answer in the thread what you changed,
+  or why you did not, and resolve it. A merge request with an open thread is not done.
 - **Comments in GitLab say where they come from**, because all sessions write as the owner. Start each one on a merge request or ticket with this
   header and an empty line. Leave out what you do not have.
 
