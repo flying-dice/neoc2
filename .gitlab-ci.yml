@@ -2,6 +2,8 @@ include:
   - component: $CI_SERVER_FQDN/flying-dice/barricade/barricade@2.6.0
     inputs:
       profile: claude-codex
+      claude-model: opus
+      claude-effort: high
       codex-model: gpt-6.3-astra
       codex-effort: high
 
