@@ -13,8 +13,8 @@ A crate goes in. Rustdoc describes it, the bindgen makes one plan from that, and
 - **the Luau types**: what the checker and editors know about the module, with the crate's own documentation
 - **the report**: every public item of the crate, either offered, or refused with the reason
 
-Rust's standard library is the first crate. No rule may depend on that, name a crate or a type, or ask who wrote the crate: a developer who wants to
-offer functions of their own puts them into a crate, and it goes the same way.
+Rust's standard library is the first crate. What is offered may not depend on that, on the name of a crate, or on who wrote it: a developer who wants
+to offer functions of their own puts them into a crate, and it goes the same way.
 
 ## What a script can count on
 
