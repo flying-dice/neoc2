@@ -15,6 +15,10 @@ fn add_positive(a: f64, b: f64) -> f64 {
     a + b
 }
 
+fn next(count: u64) -> u64 {
+    count + 1
+}
+
 fn script(source: &str) -> Result<(), luau_vm::Error> {
     let mut vm = Vm::new()?;
     vm.register(c"one", |state| state.return_number(1.0))?;
@@ -27,28 +31,30 @@ fn script(source: &str) -> Result<(), luau_vm::Error> {
         state.return_number(size as f64)
     })?;
     vm.offer(c"typed", add_positive)?;
+    vm.offer(c"next_u64", next)?;
     vm.run(c"=bench", source.as_bytes())
 }
 
 fn main() -> Result<(), luau_vm::Error> {
     let args: Vec<String> = env::args().collect();
     let [_, side, case, n] = &args[..] else {
-        panic!("usage: bench rust|cpp one|add|typed|size|loop|start N");
+        panic!("usage: bench rust|cpp one|add|typed|u64|size|loop|start N");
     };
     let n: u64 = n.parse().expect("N is a number");
     assert!(side == "rust" || side == "cpp", "no side {side}");
     let (step, sum) = match case.as_str() {
-        "one" => ("one()", n),
-        "add" => ("add(i, 1)", n * (n + 1) / 2 + n),
-        "typed" => ("typed(i, 1)", n * (n + 1) / 2 + n),
-        "size" => ("size(\"hello world\")", 11 * n),
-        "loop" => ("1", n),
+        "one" => ("sum += one()", n),
+        "add" => ("sum += add(i, 1)", n * (n + 1) / 2 + n),
+        "typed" => ("sum += typed(i, 1)", n * (n + 1) / 2 + n),
+        "u64" => ("sum = next_u64(sum)", n),
+        "size" => ("sum += size(\"hello world\")", 11 * n),
+        "loop" => ("sum += 1", n),
         "start" => ("", 0),
         _ => panic!("no case {case}"),
     };
     // One text for both sides. It checks its own result.
     let source =
-        format!("local sum = 0\nfor i = 1, {n} do sum += {step} end\nassert(sum == {sum})");
+        format!("local sum = 0\nfor i = 1, {n} do {step} end\nassert(tostring(sum) == '{sum}')");
 
     let start = Instant::now();
     match (side.as_str(), case.as_str()) {
