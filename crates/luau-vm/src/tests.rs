@@ -834,6 +834,38 @@ fn only_a_script_from_a_file_can_require() {
 }
 
 #[test]
+fn each_script_gets_modules_of_its_own() {
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory(&[("/home/shop/pears.luau", "return {}")]), &[])
+        .unwrap();
+    let source = b"local pears = require('./pears')
+        assert(pears.count == nil)
+        pears.count = 3
+        assert(require('./pears').count == 3)";
+    vm.run(c"@first.luau", source).unwrap();
+    vm.run(c"@second.luau", source).unwrap();
+}
+
+#[test]
+fn a_path_that_is_not_utf_8_is_not_found() {
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory(&[("/home/shop/\u{fffd}.luau", "return 3")]), &[])
+        .unwrap();
+    let source = br"assert(require('./\u{fffd}') == 3)
+        assert(not pcall(require, './\xff'))";
+    vm.run(c"@main.luau", source).unwrap();
+}
+
+#[test]
+fn a_folder_whose_name_is_like_a_drive_is_none() {
+    let mut vm = Vm::new().unwrap();
+    let files = Memory(&[("/home/shop/1:fruit/pears.luau", "return 3")]);
+    vm.add_require(files, &[]).unwrap();
+    vm.run(c"@1:fruit/main.luau", b"assert(require('./pears') == 3)")
+        .unwrap();
+}
+
+#[test]
 fn a_vm_gets_require_once() {
     let mut vm = Vm::new().unwrap();
     vm.add_require(Memory(&[]), &[]).unwrap();

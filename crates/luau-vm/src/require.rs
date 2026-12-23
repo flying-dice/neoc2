@@ -21,7 +21,7 @@ const FOLDER_SUFFIXES: [&str; 2] = ["/init.luau", "/init.lua"];
 /// Where [`Vm::add_require`](crate::Vm::add_require) finds the files that scripts `require`.
 ///
 /// Every path is absolute, with `/` between its parts. It starts with `/`, with a drive such as
-/// `C:`, on Windows with a share such as `//server/share`, or with `@` for what is not on a disk.
+/// `C:` or a share such as `//server/share` on Windows, or with `@` for what is not on a disk.
 pub trait Files {
     /// Where paths start that are not absolute, such as the name of a script. Never changes, and
     /// does not end with a `/`. Without one, a script with such a name cannot load files.
@@ -238,13 +238,19 @@ impl Navigator {
     }
 }
 
-/// Whether `//` starts the name of a server. Elsewhere it is only another way to write `/`.
-const HAS_SHARES: bool = cfg!(any(windows, test));
+/// Whether `\` separates names, and paths can start with a drive, or with `//` and a server. Elsewhere `\`
+/// and `C:` are names like any other, and `//` is only another way to write `/`. The tests of this
+/// crate check the rules for Windows, on every system.
+const IS_WINDOWS: bool = cfg!(any(windows, test));
 
 /// Resolves `.` and `..`, which never lead above the root. `None` if the path is not absolute, and
 /// there is no directory to start from.
 fn absolute(current_directory: Option<&str>, path: &str) -> Option<String> {
-    let mut path = path.replace('\\', "/");
+    let mut path = if IS_WINDOWS {
+        path.replace('\\', "/")
+    } else {
+        path.to_owned()
+    };
     if !is_absolute(&path) {
         path = format!("{}/{path}", current_directory?);
     }
@@ -267,7 +273,7 @@ fn absolute(current_directory: Option<&str>, path: &str) -> Option<String> {
 /// Splits an absolute path after what `..` cannot leave: nothing, a drive, a share with its server, or
 /// the name behind an `@`.
 fn split_root(path: &str) -> (&str, &str) {
-    let slashes_in_root = if HAS_SHARES && path.starts_with("//") {
+    let slashes_in_root = if IS_WINDOWS && path.starts_with("//") {
         3
     } else {
         0
@@ -277,7 +283,11 @@ fn split_root(path: &str) -> (&str, &str) {
 }
 
 fn is_absolute(path: &str) -> bool {
-    path.starts_with('/') || is_virtual(path) || path.as_bytes().get(1) == Some(&b':')
+    path.starts_with('/') || is_virtual(path) || IS_WINDOWS && has_drive(path)
+}
+
+fn has_drive(path: &str) -> bool {
+    matches!(path.as_bytes(), [letter, b':', ..] if letter.is_ascii_alphabetic())
 }
 
 /// Whether the path is not on a disk.
@@ -333,15 +343,13 @@ unsafe fn with_navigator<R>(context: *mut c_void, ask: impl FnOnce(&mut Navigato
     abort_on_panic(|| ask(unsafe { &mut *context.cast::<Navigator>() }))
 }
 
-/// Paths that are not UTF-8 are not found.
+/// `None` if it is not UTF-8, as no path of [`Files`] is.
 ///
 /// # Safety
 /// `text` must end with a zero, and must stay as it is while the result is in use.
-unsafe fn text<'a>(text: *const c_char) -> &'a str {
+unsafe fn text<'a>(text: *const c_char) -> Option<&'a str> {
     // SAFETY: as above.
-    unsafe { CStr::from_ptr(text) }
-        .to_str()
-        .unwrap_or("\u{fffd}")
+    unsafe { CStr::from_ptr(text) }.to_str().ok()
 }
 
 /// Only files have a place from where to look. Their names start with `@`.
@@ -351,7 +359,7 @@ unsafe extern "C-unwind" fn is_require_allowed(
     script: *const c_char,
 ) -> bool {
     // SAFETY: called by Luau's library.
-    unsafe { text(script) }.starts_with('@')
+    unsafe { text(script) }.is_some_and(|script| script.starts_with('@'))
 }
 
 unsafe extern "C-unwind" fn reset(
@@ -361,7 +369,7 @@ unsafe extern "C-unwind" fn reset(
 ) -> NavigateResult {
     // SAFETY: called by Luau's library.
     unsafe {
-        let Some(script) = text(script).strip_prefix('@') else {
+        let Some(script) = text(script).and_then(|script| script.strip_prefix('@')) else {
             return NAVIGATE_NOT_FOUND;
         };
         with_navigator(context, |navigator| navigator.start_at_script(script))
@@ -375,11 +383,10 @@ unsafe extern "C-unwind" fn jump_to_alias(
 ) -> NavigateResult {
     // SAFETY: called by Luau's library.
     unsafe {
-        let path = text(path);
-        with_navigator(context, |navigator| match absolute(None, path) {
-            Some(path) => navigator.go_to(path),
-            None => NAVIGATE_NOT_FOUND,
-        })
+        let Some(path) = text(path).and_then(|path| absolute(None, path)) else {
+            return NAVIGATE_NOT_FOUND;
+        };
+        with_navigator(context, |navigator| navigator.go_to(path))
     }
 }
 
@@ -390,7 +397,9 @@ unsafe extern "C-unwind" fn to_alias_override(
 ) -> NavigateResult {
     // SAFETY: called by Luau's library.
     unsafe {
-        let name = text(name);
+        let Some(name) = text(name) else {
+            return NAVIGATE_NOT_FOUND;
+        };
         with_navigator(context, |navigator| navigator.go_to_alias(name))
     }
 }
@@ -407,7 +416,9 @@ unsafe extern "C-unwind" fn to_child(
 ) -> NavigateResult {
     // SAFETY: called by Luau's library.
     unsafe {
-        let name = text(name);
+        let Some(name) = text(name) else {
+            return NAVIGATE_NOT_FOUND;
+        };
         with_navigator(context, |navigator| navigator.go_to_child(name))
     }
 }
@@ -511,7 +522,8 @@ unsafe extern "C-unwind" fn load(
     // SAFETY: called by Luau's library, in a call with room for the few values pushed here. The
     // navigator is free again before the file runs, and may use `require` itself.
     unsafe {
-        let path = text(path);
+        // It comes from `get_path`, so it is UTF-8.
+        let path = text(path).unwrap_or_default();
         let rust_module = with_navigator(context, |navigator| navigator.rust_module(path));
         if let Some(module) = rust_module {
             push_module(l, module);

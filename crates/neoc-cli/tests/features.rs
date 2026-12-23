@@ -152,7 +152,8 @@ fn run_neoc_with_an_odd_argument(world: &mut World) {
     world.run_in(&folder, "neoc", &arguments);
 }
 
-/// Only Unix lets a folder go while a program is in it.
+/// Only Unix lets a folder go while a program is in it. Elsewhere this only runs the script by its full
+/// path.
 #[when("I run `neoc` with the full path of `main.luau` in a folder that was deleted")]
 fn run_neoc_in_a_deleted_folder(world: &mut World) {
     let script = world.dir.path().join("main.luau");

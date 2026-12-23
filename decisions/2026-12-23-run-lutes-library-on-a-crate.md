@@ -36,5 +36,6 @@ We tried to link that C++. It works with a newer Lute only, brings a second runt
 - `luau-vm` still opens no files. It knows Luau's rules for modules, and asks its host for every file.
 - The crate has no generated types yet. They come with the bindgen.
 - Lute changes. Another version is a change of its own, with the tests of that version.
-- What is not built yet is `nil`, not an error with a reason as in modules from the bindgen, because Lute's library reads some names it may never use.
+- What is not built yet is `nil` in the modules of `@lute`, not an error with a reason as in modules from the bindgen, because Lute's library reads some names it may never use.
+  Functions of `@std` are there even if they cannot work yet, because that is Lute's own code. So a script checks in `@lute`.
 - Open: whether this stays built in, or becomes a [package](2026-12-23-install-modules-as-packages.md).

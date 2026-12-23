@@ -123,7 +123,8 @@ impl Vm {
         unsafe { self.set_global_function(name, c_function(function)) }
     }
 
-    /// Apart from `register`, so that the program has it once and not for every function.
+    /// Sets a global function. Not part of `register`, so that the program has this code once and not
+    /// for every function.
     ///
     /// # Safety
     /// `function` must be sound to call from any script.
@@ -176,7 +177,7 @@ impl Vm {
         }
     }
 
-    /// Runs a script with globals of its own.
+    /// Runs a script with globals and modules of its own.
     ///
     /// Luau shows a `name` that starts with `=` or `@` as it is, without that sign.
     ///
@@ -194,6 +195,10 @@ impl Vm {
         // `script` alive, which is new, and runs `run_or_raise` in a protected call.
         unsafe {
             protect(self.main, |main| {
+                // Modules are kept for the VM, and this script must not find what others did to them.
+                if !self.navigator.is_null() {
+                    luarequire_clearcache(main);
+                }
                 // A script can replace the globals of the state it runs on, so none runs on `main`.
                 let script = lua_newthread(main);
                 result = protect(script, |script| run_or_raise(script, name, source));

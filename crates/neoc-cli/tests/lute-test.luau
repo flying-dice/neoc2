@@ -1,4 +1,5 @@
--- Runs one of Lute's own test files, as `lute test` does.
+-- Runs one of Lute's own test files, as `lute test` does. `features.rs` puts its name in
+-- place of FILE, and writes the `.luaurc` that says where `@tests` is.
 local process = require("@std/process")
 local test = require("@std/test")
 local reporter = require("@std/test/reporter")

@@ -14,6 +14,6 @@ return table.freeze({
 	homedir = process.home_directory,
 	execPath = process.executable_path,
 	exit = function(code: number?): never
-		return program.exit(code or 0)
+		return program.exit(if code == nil then 0 else code)
 	end,
 })

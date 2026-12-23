@@ -5,7 +5,8 @@ Feature: Run my Lute project
 
   The measure is Lute's own tests, at version 1.0.0. They run unchanged. A test file moves up from `@next` once it passes, and never back.
 
-  What is not built yet is not there: it is `nil`, never a function that does nothing.
+  What is not built yet is never a function that does nothing. In a module of `@lute` it is `nil`, so that is where a script can check for it. Lute's
+  own `@std` has its functions anyway, and they raise an error when they need what is missing.
 
   Scenario Outline: Lute's own tests pass
     When I run Lute's test file `<file>`
@@ -104,14 +105,22 @@ Feature: Run my Lute project
     Then it exits with status 3
     And stdout is "closed"
 
+  Scenario: A status that is not a number does not end the program
+    Given a file `main.luau` containing:
+      """
+      print(pcall(require("@lute/process").exit, false) == false)
+      """
+    When I run `neoc main.luau`
+    Then stdout is "true"
+
   Scenario: One odd argument does not keep a script from the others
     Given a file `main.luau` containing:
       """
       local args = require("@lute/process").args
-      print(#args, args[3])
+      print(#args .. " " .. args[3])
       """
     When I run `neoc main.luau` with an argument that is not UTF-8, and then `pears`
-    Then stdout is "3	pears"
+    Then stdout is "3 pears"
 
   Scenario: A script runs in a folder that is gone
     Given a file `main.luau` containing:
@@ -134,6 +143,11 @@ Feature: Run my Lute project
     Given a file `main.luau` containing:
       """
       print(require("@lute/process").run)
+      print(pcall(require("@std/process").run, { "ls" }) == false)
       """
     When I run `neoc main.luau`
-    Then stdout is "nil"
+    Then stdout is:
+      """
+      nil
+      true
+      """

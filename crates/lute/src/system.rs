@@ -27,7 +27,8 @@ pub fn thread_count() -> u32 {
     count.try_into().unwrap_or(u32::MAX)
 }
 
-/// Without a `/` at its end.
+/// The system's folder for temporary files, without a `/` or `\` at its end unless it is the root. What is
+/// not UTF-8 in it becomes the character `U+FFFD`.
 pub fn temporary_directory() -> String {
     let path = env::temp_dir().to_string_lossy().into_owned();
     match path.strip_suffix(['/', '\\']) {
