@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use rustdoc_types::{
-    Function, GenericParamDef, GenericParamDefKind, Generics, ItemEnum, Type as Source,
+    Function, GenericParamDef, GenericParamDefKind, Generics, ItemEnum, Type as SourceType,
     WherePredicate,
 };
 
@@ -138,7 +138,7 @@ impl<'a> Signature<'a> {
         })
     }
 
-    fn read(&self, source: &Source) -> Type {
+    fn read(&self, source: &SourceType) -> Type {
         types::read(self.crates, self.krate, &self.meanings, source)
     }
 

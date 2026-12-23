@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use rustdoc_types::{Id, Item as Source, ItemEnum, ItemKind};
+use rustdoc_types::{Id, Item as SourceItem, ItemEnum, ItemKind};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -113,7 +113,11 @@ fn offer_types_with_functions(items: &mut [Item]) {
 
 /// Without what rustdoc adds itself, such as `Send`, what every type gets, and what names something
 /// private in its header: the trait with its arguments, and the type it is for.
-fn is_written_for_a_trait(crates: &Crates, found: &BTreeMap<Place, Found>, item: &Source) -> bool {
+fn is_written_for_a_trait(
+    crates: &Crates,
+    found: &BTreeMap<Place, Found>,
+    item: &SourceItem,
+) -> bool {
     let ItemEnum::Impl(implementation) = &item.inner else {
         return false;
     };

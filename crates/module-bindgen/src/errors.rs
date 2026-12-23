@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use rustdoc_types::{
     Function, GenericArg, GenericArgs, GenericBound, GenericParamDef, GenericParamDefKind,
-    Generics, Impl, Item, ItemEnum, Path, TraitBoundModifier, Type as Source, Visibility,
+    Generics, Impl, Item, ItemEnum, Path, TraitBoundModifier, Type as SourceType, Visibility,
 };
 
 use crate::{
@@ -77,16 +77,16 @@ fn as_kind_method(item: &Item) -> Option<&Function> {
 }
 
 /// `self`, `&self` or `&mut self`, but not `self: Box<Self>` or `&'static self`.
-fn is_itself(parameter: &Source) -> bool {
+fn is_itself(parameter: &SourceType) -> bool {
     let itself = match parameter {
-        Source::BorrowedRef {
+        SourceType::BorrowedRef {
             lifetime: None,
             type_,
             ..
         } => type_,
         other => other,
     };
-    matches!(itself, Source::Generic(name) if name == "Self")
+    matches!(itself, SourceType::Generic(name) if name == "Self")
 }
 
 fn implements(crates: &Crates, of: Place, trait_path: &str) -> bool {
@@ -125,7 +125,7 @@ fn is_unconditional(implementation: &Impl, of_type: &ItemEnum) -> bool {
     };
     generics.where_predicates.is_empty()
         && !generics.params.iter().any(has_condition)
-        && matches!(&implementation.for_, Source::ResolvedPath(path)
+        && matches!(&implementation.for_, SourceType::ResolvedPath(path)
             if count_free_arguments(path, generics) == Some(count_types_and_constants(of_type)))
 }
 
@@ -151,7 +151,7 @@ fn count_free_arguments(path: &Path, generics: &Generics) -> Option<usize> {
     let is_parameter = |name: &str| generics.params.iter().any(|other| other.name == name);
     let are_free = args.iter().all(|argument| match argument {
         GenericArg::Lifetime(name) => name == "'_" || name != "'static" && lifetimes.insert(name),
-        GenericArg::Type(Source::Generic(name)) => others.insert(name),
+        GenericArg::Type(SourceType::Generic(name)) => others.insert(name),
         GenericArg::Const(constant) => {
             is_parameter(&constant.expr) && others.insert(&constant.expr)
         }
