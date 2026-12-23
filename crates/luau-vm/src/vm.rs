@@ -1,14 +1,15 @@
 use std::{
     ffi::{CStr, c_char, c_int},
     marker::PhantomData,
-    mem, ptr, thread,
+    ptr, thread,
 };
 
 use luau_sys::*;
 
 use crate::{
+    integer::add_types,
     require::{Files, Module, Navigator, push_require},
-    state::{Returned, State, abort_on_panic, call, text_at},
+    state::{Returned, State, abort_on_panic, c_function, set_function, text_at},
     typed::Function,
 };
 
@@ -62,7 +63,7 @@ impl Vm {
     /// # Ok::<(), luau_vm::Error>(())
     /// ```
     ///
-    /// It takes up to 8 arguments: `f64`, `&str`, and whole numbers of up to 32 bits. It returns
+    /// It takes up to 8 arguments: `f64`, `&str`, and whole numbers of up to 64 bits. It returns
     /// nothing, `f64`, `String`, a `&str` from its arguments, such a whole number, or a `Result` of
     /// one of these with an error that implements [`ErrorCode`](crate::ErrorCode). A script that
     /// passes something else gets an error, as it does for an `Err`, and for a panic. When Rust
@@ -70,11 +71,13 @@ impl Vm {
     ///
     /// A closure must name the types of its arguments, and cannot return a `&str`: only a `fn` can.
     ///
-    /// Whole numbers of 64 bits would lose digits, so they do not compile:
+    /// In scripts, `u64` and `i64` are types of their own that keep every digit. The other whole
+    /// numbers are numbers there, and a `usize` or `isize` beyond 2^53 is an error. Whole numbers of
+    /// 128 bits do not compile:
     ///
     /// ```compile_fail,E0277
     /// # let mut vm = luau_vm::Vm::new().unwrap();
-    /// vm.offer(c"largest", || u64::MAX);
+    /// vm.offer(c"largest", || u128::MAX);
     /// ```
     ///
     /// A text is only there during the call:
@@ -85,11 +88,18 @@ impl Vm {
     /// vm.offer(c"keep", keep);
     /// ```
     ///
-    /// The name and what it can capture are as in [`register`](Self::register).
+    /// The function cannot capture anything. Do not give it the name of one of Luau's own, such as
+    /// `type`: scripts may still get that one. [`register`](Self::register) has the
+    /// same rules.
     pub fn offer<F, Arguments, R>(&mut self, name: &CStr, function: F) -> Result<(), Error>
     where
         F: for<'call> Function<'call, Arguments, R> + 'static,
     {
+        if <F as Function<'static, Arguments, R>>::NEEDS_INTEGER_TYPES {
+            // SAFETY: the VM is open, and `&mut self` means it is idle. `l` is running a protected
+            // call, on a stack with nothing else on it.
+            unsafe { protect(self.main, |l| add_types(l))? };
+        }
         self.register(name, move |state| function.call(state))
     }
 
@@ -109,29 +119,31 @@ impl Vm {
     where
         F: for<'call> Fn(State<'call>) -> Returned<'call> + 'static,
     {
-        self.add_function(name, entry(function))
+        // SAFETY: `c_function` makes one that is sound to call from any script.
+        unsafe { self.set_global_function(name, c_function(function)) }
     }
 
-    /// Not part of `register`, so that the program has it once and not for every function.
-    fn add_function(&mut self, name: &CStr, function: Entry) -> Result<(), Error> {
-        // SAFETY: `l` is running a protected call, and has room for this one value.
-        unsafe { self.add_global(name, |l| push_function(l, name, function)) }
+    /// Apart from `register`, so that the program has it once and not for every function.
+    ///
+    /// # Safety
+    /// `function` must be sound to call from any script.
+    unsafe fn set_global_function(
+        &mut self,
+        name: &CStr,
+        function: lua_CFunction,
+    ) -> Result<(), Error> {
+        // SAFETY: as above. `l` is running a protected call, and has room for two values.
+        unsafe { self.change_globals(|l| set_function(l, LUA_GLOBALSINDEX, name, function)) }
     }
 
     /// # Safety
-    /// `push` must leave one value on the stack of the state it gets, which runs a protected call.
-    unsafe fn add_global(
-        &mut self,
-        name: &CStr,
-        push: impl Fn(*mut lua_State),
-    ) -> Result<(), Error> {
+    /// `change` must be sound for a state that runs a protected call.
+    unsafe fn change_globals(&mut self, change: impl Fn(*mut lua_State)) -> Result<(), Error> {
         // SAFETY: the VM is open, and `&mut self` means it is idle. `l` is running a protected call.
-        // Luau copies the name.
         unsafe {
             let result = protect(self.main, |l| {
                 lua_setreadonly(l, LUA_GLOBALSINDEX, 0);
-                push(l);
-                lua_setfield(l, LUA_GLOBALSINDEX, name.as_ptr());
+                change(l);
             });
             // Setting the flag never raises, while clearing it can.
             lua_setreadonly(self.main, LUA_GLOBALSINDEX, 1);
@@ -156,7 +168,12 @@ impl Vm {
         self.navigator = Box::into_raw(Box::new(Navigator::new(Box::new(files), modules)));
         let navigator = self.navigator;
         // SAFETY: `l` is running a protected call. The navigator is dropped after the VM is closed.
-        unsafe { self.add_global(c"require", |l| push_require(l, navigator)) }
+        unsafe {
+            self.change_globals(|l| {
+                push_require(l, navigator);
+                lua_setfield(l, LUA_GLOBALSINDEX, c"require".as_ptr());
+            })
+        }
     }
 
     /// Runs a script with globals of its own.
@@ -202,7 +219,9 @@ impl Drop for Vm {
 /// A Rust function with the name that scripts know it by, for a [`Module`].
 pub struct Offer {
     pub(crate) name: &'static CStr,
-    pub(crate) function: Entry,
+    /// From [`c_function`], so any script may call it.
+    pub(crate) function: lua_CFunction,
+    pub(crate) needs_integer_types: bool,
     /// What the function captured may be for this thread only.
     this_thread: PhantomData<*const ()>,
 }
@@ -215,43 +234,10 @@ impl Offer {
     {
         Self {
             name,
-            function: entry(move |state: State<'_>| function.call(state)),
+            function: c_function(move |state: State<'_>| function.call(state)),
+            needs_integer_types: <F as Function<'static, Arguments, R>>::NEEDS_INTEGER_TYPES,
             this_thread: PhantomData,
         }
-    }
-}
-
-/// What Luau calls for a Rust function, which only [`entry`] makes. Any script may call it.
-#[derive(Clone, Copy)]
-pub(crate) struct Entry(lua_CFunction);
-
-fn entry<F>(function: F) -> Entry
-where
-    F: for<'call> Fn(State<'call>) -> Returned<'call> + 'static,
-{
-    const {
-        assert!(
-            size_of::<F>() == 0,
-            "a registered function cannot capture anything"
-        );
-        assert!(
-            !mem::needs_drop::<F>(),
-            "what a registered function captures would never be dropped"
-        );
-    };
-    // `call` needs an `F` that was forgotten.
-    mem::forget(function);
-    Entry(call::<F>)
-}
-
-/// # Safety
-/// `l` must be running a protected call, with room for two values.
-pub(crate) unsafe fn push_function(l: *mut lua_State, name: &CStr, Entry(function): Entry) {
-    // SAFETY: as above. Luau copies the name, which is also the upvalue that
-    // `State::function_name` reads.
-    unsafe {
-        lua_pushstring(l, name.as_ptr());
-        lua_pushcclosurek(l, Some(function), name.as_ptr(), 1, None);
     }
 }
 

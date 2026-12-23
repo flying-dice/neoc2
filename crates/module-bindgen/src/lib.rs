@@ -6,6 +6,7 @@
 mod choices;
 mod crates;
 mod decide;
+mod errors;
 mod functions;
 pub mod plan;
 mod public;

@@ -30,4 +30,4 @@ another.
 
 - A new kind of item in Rust stops our build until a rule covers it, instead of being left out.
 - A new Rust version needs the matching `rustdoc-types` in the same change.
-- Both are dependencies of the build tool only. `neoc` and `luau-vm` do not get them.
+- All three are dependencies of the build tool only. `neoc` and `luau-vm` do not get them.

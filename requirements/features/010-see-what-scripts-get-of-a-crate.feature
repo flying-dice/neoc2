@@ -11,7 +11,14 @@ Feature: See what scripts get of a crate
       pub unsafe fn peek(_address: usize) -> u8 { 0 }
       pub fn is_open() -> bool { true }
       pub fn price(_name: &str) -> Result<u32, UnknownName> { Err(UnknownName) }
+      #[derive(Debug)]
       pub struct UnknownName;
+      impl std::error::Error for UnknownName {}
+      impl std::fmt::Display for UnknownName {
+          fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str("unknown") }
+      }
+      pub fn order(_name: &str) -> Result<u32, SoldOut> { Err(SoldOut) }
+      pub struct SoldOut;
       #[cfg(target_os = "none")]
       pub fn only_elsewhere() {}
       """
@@ -21,12 +28,13 @@ Feature: See what scripts get of a crate
     Then the report has the line "<answer>"
 
     Examples:
-      | answer                                                                            |
-      | - function `shop::shout`: offered as `(&str) -> String`                           |
-      | - function `shop::price`: offered as `(&str) -> u32, or the error 'unknown_name'` |
-      | - function `shop::peek`: not available: it is unsafe                              |
-      | - function `shop::is_open`: not available yet: it uses a `bool`                   |
-      | - struct `shop::UnknownName`: not available yet: it is or uses a Rust object      |
+      | answer                                                                                                   |
+      | - function `shop::shout`: offered as `(&str) -> String`                                                  |
+      | - function `shop::price`: offered as `(&str) -> u32, or the error 'unknown_name'`                        |
+      | - function `shop::peek`: not available: it is unsafe                                                     |
+      | - function `shop::is_open`: not available yet: it uses a `bool`                                          |
+      | - struct `shop::UnknownName`: not available yet: it is or uses a Rust object                             |
+      | - function `shop::order`: not available yet: it fails with a type that does not always implement `Error` |
 
   Scenario: What rustdoc did not see is not in the report
     When I ask for the report of `shop`
@@ -34,7 +42,7 @@ Feature: See what scripts get of a crate
 
   Scenario: The report says how much is missing
     When I ask for the report of `shop`
-    Then the report has the line "| function | 2 | 1 | 1 |"
+    Then the report has the line "| function | 2 | 2 | 1 |"
     And the report has the line "| it uses a `bool` | 1 | 1 |"
 
   Scenario: Files of another Rust version are refused

@@ -9,8 +9,9 @@ use std::{
 use luau_sys::*;
 
 use crate::{
-    state::{abort_on_panic, raise},
-    vm::{Offer, load_source, push_function},
+    integer::add_types,
+    state::{abort_on_panic, raise, set_function},
+    vm::{Offer, load_source},
 };
 
 const SUFFIXES: [&str; 2] = [".luau", ".lua"];
@@ -557,16 +558,18 @@ unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: &[u8]) {
 }
 
 /// # Safety
-/// `l` must be running a call.
+/// `l` must be running a protected call.
 unsafe fn push_module(l: *mut lua_State, module: &Module) {
     let functions = abort_on_panic(module.functions);
     // SAFETY: as above. Luau copies the names. Each level leaves its table on the stack.
     unsafe {
-        luaL_checkstack(l, 3, c"modules inside modules".as_ptr());
+        luaL_checkstack(l, LUA_MINSTACK, c"modules inside modules".as_ptr());
+        if functions.iter().any(|offer| offer.needs_integer_types) {
+            add_types(l);
+        }
         lua_createtable(l, 0, functions.len().try_into().unwrap_or(0));
         for offer in functions {
-            push_function(l, offer.name, offer.function);
-            lua_setfield(l, -2, offer.name.as_ptr());
+            set_function(l, -2, offer.name, offer.function);
         }
         for inner in module.modules {
             push_module(l, inner);

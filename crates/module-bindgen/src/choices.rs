@@ -3,7 +3,8 @@
 use std::collections::HashSet;
 
 use rustdoc_types::{
-    Function, GenericArgs, GenericBound, GenericParamDefKind, Generics, Type, WherePredicate,
+    AssocItemConstraintKind, Function, GenericArgs, GenericBound, GenericParamDefKind, Generics,
+    Type, WherePredicate,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -16,10 +17,11 @@ pub enum Choice {
     Function,
     /// The arguments decide it, and nothing else uses it: any type that fits.
     Open,
-    /// It also comes back, or an argument only fits together with it. So one type has to stand for
-    /// everything that a script can have.
+    /// The result has it, with or without an argument that decides it, or an argument only fits
+    /// together with it. So one type has to stand for everything that a script can have.
     AnyValue,
-    /// Only the caller can say, by naming a type.
+    /// No argument decides it, and the result does not have it. Only the caller can say, by naming
+    /// a type.
     Named,
 }
 
@@ -132,7 +134,17 @@ fn tied_types(bound: &GenericBound) -> Option<Value> {
         return None;
     };
     match trait_.args.as_deref()? {
-        GenericArgs::AngleBracketed { constraints, .. } => Some(json(constraints)),
+        // Not `Item: Into<T>`, which many types can meet.
+        GenericArgs::AngleBracketed { constraints, .. } => {
+            let equalities =
+                constraints
+                    .iter()
+                    .filter_map(|constraint| match &constraint.binding {
+                        AssocItemConstraintKind::Equality(term) => Some(term),
+                        AssocItemConstraintKind::Constraint(_) => None,
+                    });
+            Some(json(&equalities.collect::<Vec<_>>()))
+        }
         function @ GenericArgs::Parenthesized { .. } => Some(json(function)),
         GenericArgs::ReturnTypeNotation => None,
     }

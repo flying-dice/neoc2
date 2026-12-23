@@ -24,7 +24,8 @@ pub struct Item {
 
 /// Where Rust source finds an item.
 pub struct Location {
-    /// A primitive type that no module offers has only its own name.
+    /// A primitive type that no module offers has only its own name. Names are as rustdoc gives them:
+    /// without the `r#` that some need in source.
     pub path: String,
     /// The conditions of `#[doc(cfg(..))]`, all of which must hold for the path to exist.
     pub only_on: Vec<String>,
@@ -57,7 +58,8 @@ pub struct Binding {
 pub enum Takes {
     /// By its name in Rust.
     Number(String),
-    /// `&str`, with its lifetime if it is written.
+    /// `&str`, with its lifetime if it is written. No offered function
+    /// needs it for longer than the call.
     Text(Option<String>),
     /// The caller chooses the type, by the bounds of the function. rustc has to say which of the
     /// types that Luau has fit. Equal names stand for one type; an `impl Trait` has no name.
@@ -70,13 +72,15 @@ pub enum Gives {
     Number(String),
     /// `String`
     Text,
-    /// `&str`, with its lifetime if it is written.
+    /// `&str`, with its lifetime if it is written. That need not be the lifetime of an argument, as
+    /// in `&'static str`, which `luau-vm` only takes as a `String`.
     BorrowedText(Option<String>),
 }
 
 /// Where the code of a function's error comes from.
 pub enum ErrorCode {
-    /// From what the method `kind()` of the error returns.
+    /// From what the method `kind()` of the error returns: a text, or a variant of an enum. What
+    /// `Debug` prints for that starts with its name.
     Kind,
     /// It is always this one, from the name of the error's type.
     Fixed(String),
@@ -110,6 +114,7 @@ pub enum Missing {
     Booleans,
     Characters,
     OwnedText,
+    LastingText,
     Paths,
     SmallFloats,
     WideIntegers,
@@ -166,15 +171,16 @@ impl fmt::Display for Missing {
             Self::Booleans => "it uses a `bool`",
             Self::Characters => "it uses a `char`",
             Self::OwnedText => "it takes a `String`",
+            Self::LastingText => "it takes a text that must never go away (`&'static str`)",
             Self::Paths => "it uses a path or another text of the system",
             Self::SmallFloats => "it uses a float other than `f64`",
             Self::WideIntegers => "it uses a 128-bit integer",
             Self::Constants => "it is a constant or a static",
             Self::Aliases => "it is another name for a type",
-            Self::ErrorValues => "it fails with something that is not an error type",
+            Self::ErrorValues => "it fails with a type that does not always implement `Error`",
             Self::Async => "it is async",
             Self::ManyParameters => {
-                return write!(f, "it takes more than {MOST_PARAMETERS} arguments");
+                return write!(f, "it can take more than {MOST_PARAMETERS} arguments");
             }
             Self::SharedName => "another item has the same path",
             Self::Description => "rustdoc's JSON, as it was given, says too little about it",

@@ -44,6 +44,44 @@ pub struct Named {
     pub arguments: Vec<Type>,
 }
 
+impl Type {
+    pub fn is_borrowed_text(&self) -> bool {
+        matches!(self, Self::Reference { is_mutable: false, to, .. }
+            if matches!(&**to, Self::Primitive(name) if name == "str"))
+    }
+}
+
+impl Named {
+    pub fn is_text(&self) -> bool {
+        matches!(OwnValue::of(self), Some(OwnValue::Text))
+    }
+}
+
+/// A type that becomes a Luau value of its own, besides the primitive ones. Every other type is an
+/// object.
+pub enum OwnValue {
+    Text,
+    Path,
+    Option,
+    Result,
+}
+
+impl OwnValue {
+    pub fn of(named: &Named) -> Option<Self> {
+        // Where the types are defined, which no other type can have as its path.
+        match named.path.as_str() {
+            "alloc::string::String" => Some(Self::Text),
+            "std::path::Path"
+            | "std::path::PathBuf"
+            | "std::ffi::os_str::OsStr"
+            | "std::ffi::os_str::OsString" => Some(Self::Path),
+            "core::option::Option" => Some(Self::Option),
+            "core::result::Result" => Some(Self::Result),
+            _ => None,
+        }
+    }
+}
+
 /// What names in a signature or an alias stand for.
 #[derive(Default)]
 pub struct Meanings {

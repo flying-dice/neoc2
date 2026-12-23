@@ -55,19 +55,28 @@ fn an_error_that_cannot_be_shown_is_still_an_error() {
 #[test]
 fn the_name_of_a_function_may_be_temporary() {
     let mut vm = Vm::new().unwrap();
-    let name = CString::new("half").unwrap();
-    vm.register(&name, |state| {
+    let names = ["half", "after"].map(|name| CString::new(name).unwrap());
+    vm.register(&names[0], |state| {
         let number = state.number(1);
         state.return_number(number / 2.0)
     })
     .unwrap();
-    drop(name);
+    vm.offer(&names[1], |count: u64| count + 1).unwrap();
+    drop(names);
 
-    let error = vm.run(c"=test", b"half('no')").unwrap_err();
-    assert_eq!(
-        error,
-        "test:1: invalid argument #1 to 'half' (number expected, got string)"
-    );
+    for (source, expected) in [
+        (
+            "half('no')",
+            "test:1: invalid argument #1 to 'half' (number expected, got string)",
+        ),
+        (
+            "after({})",
+            "test:1: invalid argument #1 to 'after' (u64 expected, got table)",
+        ),
+    ] {
+        let error = vm.run(c"=test", source.as_bytes()).unwrap_err();
+        assert_eq!(error, expected);
+    }
 }
 
 #[test]
@@ -353,6 +362,282 @@ fn an_error_while_returning_drops_the_result() {
     assert!(DROPPED.load(Ordering::Relaxed));
 }
 
+/// A VM with functions that give an integer from a text, so that a test can write every digit.
+fn vm_with_integers() -> Vm {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"u64", |digits: &str| digits.parse::<u64>().unwrap())
+        .unwrap();
+    vm.offer(c"i64", |digits: &str| digits.parse::<i64>().unwrap())
+        .unwrap();
+    vm.offer(c"unsigned", |number: u64| number).unwrap();
+    vm.offer(c"signed", |number: i64| number).unwrap();
+    vm.offer(c"size", |number: usize| number).unwrap();
+    vm.offer(c"offset", |number: isize| number).unwrap();
+    vm
+}
+
+#[test]
+fn an_integer_keeps_every_digit_at_the_edges() {
+    let source = br#"
+        for _, digits in { "0", "1", "4294967295", "4294967296", "9007199254740991", "9007199254740992",
+            "9007199254740993", "9223372036854775807" } do
+            assert(tostring(u64(digits)) == digits and `{unsigned(u64(digits))}` == digits)
+            assert(tostring(i64(digits)) == digits and `{signed(i64(digits))}` == digits)
+            assert(u64(digits) == u64(digits) and u64(digits) ~= i64(digits))
+        end
+        for _, digits in { "9223372036854775808", "18446744073709551615" } do
+            assert(tostring(unsigned(u64(digits))) == digits)
+        end
+        for _, digits in { "-1", "-4294967296", "-9007199254740993", "-9223372036854775808" } do
+            assert(tostring(signed(i64(digits))) == digits)
+        end
+        assert(typeof(u64("5")) == "u64" and typeof(i64("5")) == "i64" and type(u64("5")) == "userdata")
+    "#;
+    vm_with_integers().run(c"=test", source).unwrap();
+}
+
+#[test]
+fn a_whole_number_in_range_can_be_an_argument() {
+    let source = br#"
+        local function gives(f, number, digits) assert(tostring(f(number)) == digits, digits) end
+        gives(unsigned, -0, "0")
+        gives(signed, -0, "0")
+        gives(size, -0, "0")
+        gives(signed, -1, "-1")
+        gives(unsigned, 2^53, "9007199254740992")
+        gives(unsigned, 2^53 + 2, "9007199254740994")
+        gives(unsigned, 2^64 - 2^11, "18446744073709549568")
+        gives(signed, 2^63 - 2^10, "9223372036854774784")
+        gives(signed, -2^63, "-9223372036854775808")
+        assert(size(2^53) == 2^53 and offset(-2^53) == -2^53 and offset(2^53) == 2^53)
+        assert(typeof(size(5)) == "number")
+
+        local neither = { 0.5, 0/0, math.huge, -math.huge, 1e300, 2^127, -2^127, 2^64 }
+        for _, bad in neither do
+            for _, f in { unsigned, signed, size, offset } do assert(not pcall(f, bad)) end
+        end
+        for _, case in {
+            { unsigned, -1 }, { size, -1 }, { signed, 2^63 }, { signed, -2^63 - 2^11 },
+            { size, 2^53 + 2 }, { offset, 2^53 + 2 }, { offset, -2^53 - 2 },
+            { unsigned, "5" }, { signed, "5" }, { unsigned }, { unsigned, {} },
+            { unsigned, i64("5") }, { signed, u64("5") }, { size, u64("5") },
+        } do
+            local ok, err = pcall(case[1], case[2])
+            assert(not ok and string.find(err, "argument #1 to "), err)
+        end
+        size(-1)
+    "#;
+    assert_eq!(
+        vm_with_integers().run(c"=test", source).unwrap_err(),
+        "test:28: invalid argument #1 to 'size' (whole number from 0 to 9007199254740992 expected)"
+    );
+}
+
+#[test]
+fn a_position_that_a_number_cannot_hold_is_an_error() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"last", || 1_usize << 53).unwrap();
+    vm.offer(c"beyond", || (1_usize << 53) + 1).unwrap();
+    vm.offer(c"first", || -1_isize << 53).unwrap();
+    vm.offer(c"before", || (-1_isize << 53) - 1).unwrap();
+    vm.offer(c"in_result", || Ok::<_, Refusal>(usize::MAX))
+        .unwrap();
+    let source = br#"
+        assert(last() == 2^53 and first() == -2^53)
+        for _, f in { beyond, before, in_result } do assert(not pcall(f)) end
+        before()
+    "#;
+    assert_eq!(
+        vm.run(c"=test", source).unwrap_err(),
+        "test:4: result of 'before' is beyond 2^53: -9007199254740993"
+    );
+}
+
+#[test]
+fn integers_calculate_exactly_or_not_at_all() {
+    let source = br#"
+        local max, min = u64("18446744073709551615"), i64("-9223372036854775808")
+        local top = i64("9223372036854775807")
+        local function gives(result, type_, digits)
+            assert(typeof(result) == type_ and tostring(result) == digits, `{result}, not {digits}`)
+        end
+        gives(max - max, "u64", "0")
+        gives(max - 2^53, "u64", "18437736874454810623")
+        gives(max // u64("10"), "u64", "1844674407370955161")
+        gives(max % 10, "u64", "5")
+        gives(max / 5, "u64", "3689348814741910323")
+        gives(2^64 - max, "u64", "1")
+        gives(max * 1, "u64", "18446744073709551615")
+        gives(-u64("0"), "u64", "0")
+        gives(u64("5") + -5, "u64", "0")
+        gives(min + top, "i64", "-1")
+        gives(min % -1, "i64", "0")
+        gives(-top, "i64", "-9223372036854775807")
+        gives(min + 2^63, "i64", "0")
+        gives(i64("5") * -0, "i64", "0")
+        gives(i64("5") // 1e30, "i64", "0")
+        gives(i64("-5") // 1e30, "i64", "-1")
+
+        -- As numbers do.
+        for _, a in { -7, -6, 0, 6, 7 } do
+            for _, b in { -3, -1, 1, 3 } do
+                local integer = signed(a)
+                assert((integer // b):tonumber() == a // b and (integer % b):tonumber() == a % b)
+                assert((a // signed(b)):tonumber() == a // b and (a % signed(b)):tonumber() == a % b)
+                assert((integer < signed(b)) == (a < b) and (integer <= signed(b)) == (a <= b))
+                assert((integer > signed(b)) == (a > b) and (integer >= signed(b)) == (a >= b))
+            end
+        end
+        assert(min < top and top <= top and not (top < top) and u64("0") < max)
+        local sorted = { max, u64("5"), u64("0") }
+        table.sort(sorted)
+        assert(sorted[1] == u64("0") and sorted[3] == max)
+
+        local function fails(f, why)
+            local ok, err = pcall(f)
+            assert(not ok and string.find(err, why, 1, true), err)
+        end
+        fails(function() return max + 1 end, "out of range for u64")
+        fails(function() return max * max end, "out of range for u64")
+        fails(function() return max * 2^126 end, "out of range for u64")
+        fails(function() return -2^126 - max * 1 end, "out of range for u64")
+        fails(function() return u64("0") - 1 end, "cannot calculate 0 - 1: out of range for u64")
+        fails(function() return min // -1 end, "out of range for i64")
+        fails(function() return min / -1 end, "out of range for i64")
+        fails(function() return -min end, "cannot negate -9223372036854775808: out of range for i64")
+        fails(function() return top * top end, "out of range for i64")
+        for _, zero in { 0, -0, i64("0") } do
+            fails(function() return min / zero end, "division by zero")
+            fails(function() return min // zero end, "division by zero")
+            fails(function() return min % zero end, "division by zero")
+        end
+        for _, bad in { 0.5, 0/0, math.huge, -math.huge, 1e300, "5", {}, false } do
+            fails(function() return max + bad end, "whole number expected")
+            fails(function() return bad * max end, "whole number expected")
+        end
+        fails(function() return max + nil end, "cannot calculate u64 + nil")
+        fails(function() return max - min end, "cannot calculate u64 - i64: one type expected")
+        fails(function() return max < min end, "cannot compare u64 with i64")
+        fails(function() return max <= min end, "cannot compare i64 with u64")
+        fails(function() return #max end, "attempt to get length of a u64 value")
+        fails(function() return max ^ 2 end, "arithmetic (pow) on u64")
+    "#;
+    vm_with_integers().run(c"=test", source).unwrap();
+}
+
+#[test]
+fn an_integer_becomes_a_number_only_whole() {
+    let source = br#"
+        assert(u64("9007199254740992"):tonumber() == 2^53)
+        assert(u64("9007199254740994"):tonumber() == 2^53 + 2)
+        assert(i64("-9223372036854775808"):tonumber() == -2^63)
+        for _, bad in { u64("9007199254740993"), u64("18446744073709551615"), i64("9223372036854775807") } do
+            local ok, err = pcall(function() return bad:tonumber() end)
+            assert(not ok and string.find(err, tostring(bad)), err)
+        end
+    "#;
+    vm_with_integers().run(c"=test", source).unwrap();
+}
+
+#[test]
+fn integers_join_texts() {
+    let source = br#"
+        local five = u64("5")
+        assert("a\0\xff" .. five .. "b" == "a\0\xff5b" and five .. five == "55" and 1 .. five .. 2 == "152")
+        for _, bad in { {}, false, print } do
+            assert(not pcall(function() return five .. bad end))
+            assert(not pcall(function() return bad .. five end))
+        end
+        local _, err = pcall(function() return five .. nil end)
+        assert(string.find(err, "attempt to concatenate u64 with nil"), err)
+    "#;
+    vm_with_integers().run(c"=test", source).unwrap();
+}
+
+#[test]
+fn integers_are_table_keys() {
+    let source = br#"
+        local kept = { [5] = "number", [u64("5")] = "u64", [i64("5")] = "i64" }
+        assert(kept[5] == "number" and kept[u64("4") + 1] == "u64" and kept[i64("5")] == "i64")
+        kept[u64("5")] = nil
+        assert(kept[u64("5")] == nil and kept[i64("5")] == "i64")
+
+        -- Luau places them by their lower 32 bits. If it saw the same ones in all, this took 70 times as long.
+        local function time_to_fill(step)
+            local start, many = os.clock(), {}
+            for i = 1, 20000 do many[step * i] = i end
+            for i = 1, 20000 do assert(many[step * i] == i) end
+            return os.clock() - start
+        end
+        assert(time_to_fill(u64("4294967296")) < 10 * time_to_fill(u64("1")))
+    "#;
+    vm_with_integers().run(c"=test", source).unwrap();
+}
+
+#[test]
+fn integers_work_in_a_coroutine() {
+    let source = br#"
+        local thread = coroutine.create(function(count)
+            while true do count = coroutine.yield(unsigned(count) + 1) end
+        end)
+        local count = 0
+        for _ = 1, 3 do count = select(2, coroutine.resume(thread, count)) end
+        assert(count == u64("3"))
+        assert(not coroutine.resume(coroutine.create(function() return count + 0.5 end)))
+    "#;
+    vm_with_integers().run(c"=test", source).unwrap();
+}
+
+#[test]
+fn no_script_can_break_the_integers_of_another() {
+    let hostile = br#"
+        local five = u64("5")
+        local shared = getmetatable(five)
+        for _, change in {
+            function() shared.__add = print end,
+            function() shared.new = print end,
+            function() shared.__index.tonumber = print end,
+            function() rawset(shared, "__add", print) end,
+            function() setmetatable(shared, {}) end,
+            function() setmetatable(five, {}) end,
+            function() table.clear(shared) end,
+            function() table.insert(shared, 1) end,
+            function() five.x = 1 end,
+        } do assert(not pcall(change)) end
+
+        -- What is in there can be called with anything, but makes no integer from nothing.
+        local values = { five, i64("-1"), 5, 0/0, "x", false, {}, print, newproxy(true), coroutine.create(print), buffer.create(8) }
+        for name, method in shared do
+            if type(method) == "function" then
+                pcall(setfenv, method, {})
+                pcall(method)
+                for _, a in values do
+                    pcall(method, a)
+                    for _, b in values do
+                        local ok, result = pcall(method, a, b, a)
+                        if ok and type(result) == "userdata" then
+                            assert(type(a) == "userdata" or type(b) == "userdata")
+                        end
+                    end
+                end
+            end
+        end
+        assert(not pcall(shared.__add, 1, 2) and not pcall(shared.tonumber, 5))
+        assert(typeof(newproxy()) == "userdata" and not pcall(unsigned, newproxy()))
+        five = nil
+        tostring = nil
+        u64 = nil
+    "#;
+    let mut vm = vm_with_integers();
+    vm.run(c"=hostile", hostile).unwrap();
+    // Offered after a script has run, and with the types already there.
+    vm.offer(c"one", || 1_u64).unwrap();
+    let source = br#"
+        assert(tostring(u64("5") + one()) == "6" and (u64("5") - 1):tonumber() == 4)
+    "#;
+    vm.run(c"=test", source).unwrap();
+}
+
 thread_local! {
     /// How many more times Luau gets memory. After that it is refused once.
     static ALLOCATIONS_LEFT: Cell<Option<u32>> = const { Cell::new(None) };
@@ -399,6 +684,30 @@ impl ErrorCode for Missing {
     fn code(&self) -> &str {
         "missing"
     }
+}
+
+#[test]
+fn offering_an_integer_can_be_tried_again_when_memory_ran_out() {
+    let mut refused = 0;
+    // Luau asks for memory for many small values at once, so other ones must have to ask each time.
+    for others in 0..256 {
+        // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
+        let mut vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) }.unwrap();
+        for other in 0..others {
+            let name = CString::new(format!("other{other}")).unwrap();
+            vm.offer(&name, || ()).unwrap();
+        }
+        ALLOCATIONS_LEFT.set(Some(0));
+        let offered = vm.offer(c"one", || 1_u64);
+        ALLOCATIONS_LEFT.set(None);
+        if offered.is_err() {
+            refused += 1;
+            vm.offer(c"one", || 1_u64).unwrap();
+        }
+        let source = b"assert(tostring(one() + 1) == '2' and typeof(one()) == 'u64')";
+        vm.run(c"=test", source).unwrap();
+    }
+    assert!(refused > 10, "{refused}");
 }
 
 /// Valgrind sees what leaks.
@@ -555,4 +864,18 @@ fn a_script_on_a_windows_drive_or_share_can_require() {
         assert(not pcall(require, '../../../pears'))";
     vm.run(cr"@\\server\share\shop\fruit\main.luau", share)
         .unwrap();
+}
+
+#[test]
+fn a_module_brings_the_types_of_its_integers() {
+    const MODULES: &[Module] = &[Module {
+        name: c"@rust/numbers",
+        functions: || vec![Offer::new(c"largest", || u64::MAX)],
+        modules: &[],
+    }];
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory(&[]), MODULES).unwrap();
+    let source = b"local largest = require('@rust/numbers').largest()
+        assert(typeof(largest) == 'u64' and largest - 1 < largest)";
+    vm.run(c"@main.luau", source).unwrap();
 }
