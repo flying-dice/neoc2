@@ -2,7 +2,8 @@
 
 Runs Luau scripts that use Rust, with as little as possible between the two.
 
-Every addition is small, tested, and shows what it costs. The spec is in [features](features/).
+Every addition is small, tested, and shows what it costs. The spec is in [features](features/), where
+`@next` marks everything that is not built yet, whether it is planned next or later.
 
 ## Now
 

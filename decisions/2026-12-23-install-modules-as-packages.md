@@ -24,8 +24,8 @@ neoc gets a package manager in the manner of Node.js's, and its design comes fro
 
 - **A package is a repository with releases.** `neoc install owner/repository@v1.2.0` installs one version, and without a version the latest. There is
   no registry of our own.
-- **It goes into the project**, together with what it depends on. The project's manifest names it, and `require("@name")` finds it by an alias in
-  `.luaurc`, which the command adds.
+- **It goes into the project**, together with what it depends on. The project's manifest names it, and the project's own scripts find it with
+  `require("@name")`, by an alias in `.luaurc` that the command adds. How packages find each other is still open.
 - **Native modules are built before they are published**, one for each system, each with a checksum and the package's Luau types. Installing takes the
   one for the current system. It compiles nothing, and runs nothing from the package.
 - **A published version never changes.**
@@ -49,8 +49,9 @@ A test compares the plan, the module and the types: the same functions, argument
 
 ## Consequences
 
-- A module and its types always have the same version, and there is one way to get both.
-- std comes with `neoc`, so only its types are installed. Node.js does the same with `@types/node`.
+- In a package, the module and its types always have the same version, and there is one way to get both.
+- std comes with `neoc`, so only its types are installed, as Node.js does with `@types/node`. That package has the version of the `neoc` it is for. The
+  two can differ after an update of `neoc`, and `neoc install` then says so. Running a script does not check it, to start fast.
 - Until there is a package manager, nobody gets the types without work of their own. Our tests point the alias at the file.
 - Native modules are built apart from `neoc`, so the two need an interface that stays the same between versions. Rust has none of its own, and in the
   old neoc a module fitted one version of Luau and mlua only.

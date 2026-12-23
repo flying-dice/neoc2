@@ -32,6 +32,11 @@ Feature: Install packages
     When somebody else checks out my project and runs `neoc install`
     Then they have version 1.2.0 of `pears`
 
+  Scenario: Types that do not fit my neoc are pointed out
+    Given my project has the Luau types of `@rust/std` for another version of `neoc`
+    When I run `neoc install`
+    Then stderr names both versions
+
   Scenario: No module for my system
     Given version 1.2.0 has no native module for my system
     When I run `neoc install example/pears`

@@ -16,4 +16,4 @@ Read, not run: [`neoc install`](https://gitlab.beluga-sirius.ts.net/flying-dice/
 - No native modules on Windows. That came from mlua, which we no longer use.
 
 **To settle before building it**, with the consultants: the interface between `neoc` and a native module, whose manifest to use, which hosts besides
-GitHub, a lock file and version ranges (the study has both), names, and whether to ask before native code runs.
+GitHub, a lock file and version ranges (the study has both), how packages find each other, and whether to ask before native code runs.
