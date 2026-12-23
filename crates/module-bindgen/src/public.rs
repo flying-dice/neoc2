@@ -187,7 +187,7 @@ impl Search<'_> {
                     (&reexport.name, target.unwrap_or(place))
                 }
                 ItemEnum::ExternCrate { name, rename } => {
-                    let target = self.crates.imported(name, rename.as_deref());
+                    let target = self.crates.imported(module.krate, name, rename.as_deref());
                     (name, target.unwrap_or(place))
                 }
                 ItemEnum::Primitive(primitive) => {

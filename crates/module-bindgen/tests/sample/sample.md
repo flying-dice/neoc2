@@ -2,27 +2,27 @@
 
 | public items | offered | not yet | never |
 |---|---|---|---|
-| all | 127 | 116 | 12 |
+| all | 140 | 138 | 13 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
-| crate | 0 | 1 | 0 |
+| crate | 0 | 2 | 0 |
 | enum | 0 | 6 | 0 |
 | field | 0 | 7 | 0 |
-| function | 70 | 59 | 9 |
+| function | 79 | 69 | 10 |
 | macro | 0 | 0 | 1 |
-| module | 53 | 0 | 1 |
+| module | 55 | 0 | 1 |
 | primitive type | 1 | 0 | 0 |
-| re-export | 0 | 4 | 0 |
+| re-export | 0 | 6 | 0 |
 | static | 0 | 1 | 1 |
-| struct | 3 | 19 | 0 |
+| struct | 5 | 25 | 0 |
 | trait | 0 | 1 | 0 |
-| type alias | 0 | 4 | 0 |
+| type alias | 0 | 7 | 0 |
 | union | 0 | 1 | 0 |
 | variant | 0 | 10 | 0 |
 
 For 2 of the offered functions, rustc still has to say which types fit.
-19 implementations of traits are not listed. What they give to a type is not available yet.
+37 implementations of traits are not listed. What they give to a type is not available yet.
 Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, methods in `impl dyn Trait`, and what a crate adds to slices, arrays, references and raw pointers of another one.
 
 | never, because | items |
@@ -30,26 +30,26 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | it is not in stable Rust | 3 |
 | its caller must name a Rust type | 3 |
 | it is unsafe | 2 |
+| its caller must choose a constant when it is compiled | 2 |
 | it is a macro, which only Rust source can use | 1 |
 | it needs a processor with special features | 1 |
 | it uses a raw pointer, which only unsafe code can follow | 1 |
-| its caller must choose a constant when it is compiled | 1 |
 
 | not yet, because | items | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 50 | 49 |
+| it is or uses a Rust object | 59 | 57 |
+| it fails with a type that does not always implement `Error` | 11 | 9 |
+| rustdoc's JSON, as it was given, says too little about it | 10 | 10 |
 | it holds or returns a value of any type | 9 | 4 |
-| it fails with a type that does not always implement `Error` | 8 | 6 |
+| another item has the same path | 8 | 7 |
+| it takes or returns a function | 7 | 4 |
 | it uses a `bool` | 7 | 2 |
-| it takes or returns a function | 6 | 3 |
-| another item has the same path | 6 | 6 |
-| rustdoc's JSON, as it was given, says too little about it | 6 | 6 |
+| it is another name for a type | 7 | 7 |
+| it uses a generic type for one type of value, as in `Vec<u8>` | 5 | 2 |
 | it is or uses a trait | 5 | 5 |
 | it uses a reference to a plain value, or one that can change it | 4 | 2 |
 | it uses an `Option` | 4 | 1 |
 | it takes a text that must never go away (`&'static str`) | 4 | 4 |
-| it is another name for a type | 4 | 4 |
-| it uses a generic type for one type of value, as in `Vec<u8>` | 3 | 2 |
 | it is a constant or a static | 3 | 3 |
 | it can take more than 8 arguments | 2 | 2 |
 | it uses a type that depends on another one, as in `I::Item` | 1 | 0 |
@@ -65,7 +65,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 ## Every public item
 
-- module `sample`: offered
+- module `sample`: offered; also `sample::itself`
 - enum `sample::Direction`: not available yet: it is or uses a Rust object
 - variant `sample::Direction::Up`: not available yet: it is or uses a Rust object; also `sample::directions::Up`
 - module `sample::constructors`: offered
@@ -91,6 +91,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::constructors::functions::VariantWithNames`: offered as `() -> ()`
 - function `sample::constructors::functions::WithNames`: offered as `() -> ()`
 - crate `sample::core`: not available yet: rustdoc's JSON, as it was given, says too little about it
+- module `sample::crates`: offered
 - module `sample::directions`: offered
 - module `sample::function_and_table`: offered
 - module `sample::function_and_table::function`: offered, which a script writes as `["function"]`
@@ -123,8 +124,8 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::hidden_only_outside`: offered as `() -> ()`
 - module `sample::inner`: offered; also `sample::inner::inner`
 - function `sample::inner::hidden_only_outside`: offered as `() -> u32`
-- module `sample::insides`: not available: it is not in stable Rust (`insides`); also `sample::whole_crate::insides`
-- function `sample::insides::hidden_away`: not available: it is not in stable Rust (`insides`); also `sample::whole_crate::insides::hidden_away`
+- module `sample::insides`: not available: it is not in stable Rust (`insides`); also `sample::whole_crate::insides`; also `sample::crates::used_crate::insides`
+- function `sample::insides::hidden_away`: not available: it is not in stable Rust (`insides`); also `sample::whole_crate::insides::hidden_away`; also `sample::crates::used_crate::insides::hidden_away`
 - module `sample::looks_back`: offered; also `sample::private_loop::looks_back`; also `sample::looks_back::private_loop::looks_back`
 - module `sample::module_over_struct`: offered
 - module `sample::module_over_struct::name`: offered
@@ -134,6 +135,8 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::nameless::inner::function`: offered as `() -> ()`, which a script writes as `["function"]`
 - module `sample::never`: offered
 - static `sample::never::CHANGES`: not available: it is unsafe
+- struct `sample::never::Sized`: not available yet: it is or uses a Rust object
+- function `sample::never::Sized::size`: not available: its caller must choose a constant when it is compiled
 - function `sample::never::names_a_constant`: not available: its caller must choose a constant when it is compiled
 - function `sample::never::names_a_type`: not available: its caller must name a Rust type
 - function `sample::never::names_a_type_in_a_bound`: not available: its caller must name a Rust type
@@ -152,6 +155,8 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - field `sample::not_yet::Choice::Names::field`: not available yet: it is or uses a Rust object
 - variant `sample::not_yet::Choice::Unit`: not available yet: it is or uses a Rust object
 - struct `sample::not_yet::Defaulted`: not available yet: it is or uses a Rust object
+- function `sample::not_yet::Defaulted::name`: not available yet: another item has the same path
+- function `sample::not_yet::Defaulted::name`: not available yet: it uses a generic type for one type of value, as in `Vec<u8>`, and another item has the same path
 - type alias `sample::not_yet::Eternal`: not available yet: it is another name for a type
 - struct `sample::not_yet::Fixed`: not available yet: it is or uses a Rust object
 - function `sample::not_yet::Fixed::count`: not available yet: it uses a generic type for one type of value, as in `Vec<u8>`
@@ -165,11 +170,15 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - struct `sample::not_yet::Object`: not available yet: it is or uses a Rust object
 - function `sample::not_yet::Object::consumed`: not available yet: it is or uses a Rust object
 - field `sample::not_yet::Object::field`: not available yet: it is or uses a Rust object
+- struct `sample::not_yet::OnlyFour`: not available yet: it is or uses a Rust object
 - struct `sample::not_yet::OnlyKind`: not available yet: it is or uses a Rust object
 - function `sample::not_yet::OnlyKind::kind`: not available yet: it is or uses a Rust object
 - union `sample::not_yet::Overlap`: not available yet: it is or uses a Rust object
 - field `sample::not_yet::Overlap::whole`: not available yet: it is or uses a Rust object
+- struct `sample::not_yet::Pair`: not available yet: it is or uses a Rust object
 - static `sample::not_yet::STATIC`: not available yet: it is a constant or a static
+- type alias `sample::not_yet::SomePairs`: not available yet: it is another name for a type
+- struct `sample::not_yet::Square`: not available yet: it is or uses a Rust object
 - trait `sample::not_yet::Trait`: not available yet: it is or uses a trait
 - associated constant `sample::not_yet::Trait::CONSTANT`: not available yet: it is a constant or a static
 - associated type `sample::not_yet::Trait::Type`: not available yet: it is or uses a trait
@@ -182,12 +191,16 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::boolean`: not available yet: it uses a `bool`
 - function `sample::not_yet::borrows_a_text_twice`: not available yet: it uses a reference to a plain value, or one that can change it
 - function `sample::not_yet::callback`: not available yet: it takes or returns a function
+- function `sample::not_yet::callback_for_any_lifetime`: not available yet: it takes or returns a function
 - function `sample::not_yet::callback_in_place`: not available yet: it takes or returns a function
 - function `sample::not_yet::callback_object`: not available yet: it takes or returns a function, and it uses a reference to a plain value, or one that can change it
 - function `sample::not_yet::callback_pointer`: not available yet: it takes or returns a function
 - function `sample::not_yet::changes_a_number`: not available yet: it uses a reference to a plain value, or one that can change it
 - function `sample::not_yet::character`: not available yet: it uses a `char`
 - function `sample::not_yet::error_by_default`: not available yet: it fails with a type that does not always implement `Error`
+- function `sample::not_yet::error_of_one_size`: not available yet: it fails with a type that does not always implement `Error`
+- function `sample::not_yet::error_of_two_equal_sizes`: not available yet: it fails with a type that does not always implement `Error`
+- function `sample::not_yet::error_through_an_alias`: not available yet: it fails with a type that does not always implement `Error`
 - function `sample::not_yet::fixed_generic`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
 - function `sample::not_yet::implementor`: not available yet: it is or uses a trait
 - function `sample::not_yet::keeps_a_text`: not available yet: it takes a text that must never go away (`&'static str`)
@@ -214,13 +227,24 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::wide`: not available yet: it uses a 128-bit integer
 - macro `sample::nothing`: not available: it is a macro, which only Rust source can use
 - module `sample::offered`: offered; also `sample::looks_back::offered`; also `sample::private_loop::looks_back::offered`
+- struct `sample::offered::Full`: not available yet: it is or uses a Rust object; also `sample::looks_back::offered::Full`; also `sample::private_loop::looks_back::offered::Full`
 - struct `sample::offered::HTTPParseError`: not available yet: it is or uses a Rust object; also `sample::looks_back::offered::HTTPParseError`; also `sample::private_loop::looks_back::offered::HTTPParseError`
 - struct `sample::offered::KindAsNumber`: not available yet: it is or uses a Rust object; also `sample::looks_back::offered::KindAsNumber`; also `sample::private_loop::looks_back::offered::KindAsNumber`
 - function `sample::offered::KindAsNumber::kind`: not available yet: it is or uses a Rust object
 - struct `sample::offered::KindAsText`: not available yet: it is or uses a Rust object; also `sample::looks_back::offered::KindAsText`; also `sample::private_loop::looks_back::offered::KindAsText`
 - function `sample::offered::KindAsText::kind`: not available yet: it is or uses a Rust object
+- struct `sample::offered::KindOfABox`: not available yet: it is or uses a Rust object; also `sample::looks_back::offered::KindOfABox`; also `sample::private_loop::looks_back::offered::KindOfABox`
+- function `sample::offered::KindOfABox::kind`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
+- struct `sample::offered::KindOfAnother`: offered; also `sample::looks_back::offered::KindOfAnother`; also `sample::private_loop::looks_back::offered::KindOfAnother`
+- function `sample::offered::KindOfAnother::check`: offered as `() -> (), or the error 'kind_of_another'`
+- function `sample::offered::KindOfAnother::kind`: not available yet: it is or uses a Rust object
+- struct `sample::offered::KindThatChanges`: not available yet: it is or uses a Rust object; also `sample::looks_back::offered::KindThatChanges`; also `sample::private_loop::looks_back::offered::KindThatChanges`
+- function `sample::offered::KindThatChanges::kind`: not available yet: it is or uses a Rust object
 - type alias `sample::offered::Lent`: not available yet: it is another name for a type; also `sample::looks_back::offered::Lent`; also `sample::private_loop::looks_back::offered::Lent`
-- struct `sample::offered::Unreadable`: not available yet: it is or uses a Rust object; also `sample::looks_back::offered::Unreadable`; also `sample::private_loop::looks_back::offered::Unreadable`
+- type alias `sample::offered::Outcome`: not available yet: it is another name for a type; also `sample::looks_back::offered::Outcome`; also `sample::private_loop::looks_back::offered::Outcome`
+- type alias `sample::offered::ParseError`: not available yet: it is another name for a type; also `sample::looks_back::offered::ParseError`; also `sample::private_loop::looks_back::offered::ParseError`
+- struct `sample::offered::Unreadable`: offered; also `sample::looks_back::offered::Unreadable`; also `sample::private_loop::looks_back::offered::Unreadable`
+- function `sample::offered::Unreadable::length`: offered as `(&'a str) -> usize`
 - struct `sample::offered::WithFunction`: offered; also `sample::looks_back::offered::WithFunction`; also `sample::private_loop::looks_back::offered::WithFunction`
 - function `sample::offered::WithFunction::count`: offered as `() -> u32`
 - function `sample::offered::WithFunction::method`: not available yet: it is or uses a Rust object
@@ -246,19 +270,26 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::offered::open`: offered as `(P, P, Q, impl) -> ()`; also `sample::looks_back::offered::open`; also `sample::private_loop::looks_back::offered::open`
 - function `sample::offered::text_for_ever`: offered as `(&str) -> &'static str`; also `sample::looks_back::offered::text_for_ever`; also `sample::private_loop::looks_back::offered::text_for_ever`
 - function `sample::offered::ties_one_type_to_another`: offered as `(I) -> ()`; also `sample::looks_back::offered::ties_one_type_to_another`; also `sample::private_loop::looks_back::offered::ties_one_type_to_another`
+- function `sample::offered::with_a_condition_that_always_holds`: offered as `(&str) -> ()`; also `sample::looks_back::offered::with_a_condition_that_always_holds`; also `sample::private_loop::looks_back::offered::with_a_condition_that_always_holds`
 - function `sample::offered::with_a_fixed_code`: offered as `(&str) -> u32, or the error 'http_parse_error'`; also `sample::looks_back::offered::with_a_fixed_code`; also `sample::private_loop::looks_back::offered::with_a_fixed_code`
 - function `sample::offered::with_a_kind_as_text`: offered as `() -> (), or an error by its kind`; also `sample::looks_back::offered::with_a_kind_as_text`; also `sample::private_loop::looks_back::offered::with_a_kind_as_text`
+- function `sample::offered::with_a_kind_that_changes_it`: offered as `() -> (), or an error by its kind`; also `sample::looks_back::offered::with_a_kind_that_changes_it`; also `sample::private_loop::looks_back::offered::with_a_kind_that_changes_it`
+- function `sample::offered::with_a_kind_that_is_no_method`: offered as `() -> (), or the error 'kind_of_another'`; also `sample::looks_back::offered::with_a_kind_that_is_no_method`; also `sample::private_loop::looks_back::offered::with_a_kind_that_is_no_method`
 - function `sample::offered::with_a_kind_that_is_no_name`: offered as `() -> (), or the error 'kind_as_number'`; also `sample::looks_back::offered::with_a_kind_that_is_no_name`; also `sample::private_loop::looks_back::offered::with_a_kind_that_is_no_name`
+- function `sample::offered::with_a_kind_that_takes_a_box`: offered as `() -> (), or the error 'kind_of_a_box'`; also `sample::looks_back::offered::with_a_kind_that_takes_a_box`; also `sample::private_loop::looks_back::offered::with_a_kind_that_takes_a_box`
 - function `sample::offered::with_a_kind_through_an_alias`: offered as `() -> (), or an error by its kind`; also `sample::looks_back::offered::with_a_kind_through_an_alias`; also `sample::private_loop::looks_back::offered::with_a_kind_through_an_alias`
+- function `sample::offered::with_an_alias_of_an_error`: offered as `() -> (), or the error 'http_parse_error'`; also `sample::looks_back::offered::with_an_alias_of_an_error`; also `sample::private_loop::looks_back::offered::with_an_alias_of_an_error`
+- function `sample::offered::with_an_error_of_any_size`: offered as `() -> (), or the error 'full'`; also `sample::looks_back::offered::with_an_error_of_any_size`; also `sample::private_loop::looks_back::offered::with_an_error_of_any_size`
 - function `sample::offered::with_an_error_that_borrows`: offered as `(&str) -> &str, or the error 'unreadable'`; also `sample::looks_back::offered::with_an_error_that_borrows`; also `sample::private_loop::looks_back::offered::with_an_error_that_borrows`
+- function `sample::offered::with_defaults_of_an_alias`: offered as `() -> u32, or the error 'http_parse_error'`; also `sample::looks_back::offered::with_defaults_of_an_alias`; also `sample::private_loop::looks_back::offered::with_defaults_of_an_alias`
 - module `sample::one_item_twice`: offered
 - module `sample::one_item_twice::first`: offered
 - function `sample::one_item_twice::same`: offered as `() -> ()`; also `sample::one_item_twice::first::same`; also `sample::one_item_twice::second::same`
 - module `sample::one_item_twice::second`: offered
 - function `sample::only_ambiguous`: not available yet: another item has the same path
 - function `sample::only_ambiguous`: not available yet: another item has the same path
-- module `sample::primitive`: offered; also `sample::whole_crate::primitive`
-- primitive type `sample::primitive::bool`: offered; also `sample::whole_crate::primitive::bool`
+- module `sample::primitive`: offered; also `sample::whole_crate::primitive`; also `sample::crates::used_crate::primitive`
+- primitive type `sample::primitive::bool`: offered; also `sample::whole_crate::primitive::bool`; also `sample::crates::used_crate::primitive::bool`
 - function `sample::primitive::bool::count`: offered as `() -> u32`
 - function `sample::primitive::bool::count_below`: offered as `() -> u32`
 - function `sample::primitive::bool::ok_or`: not available yet: it holds or returns a value of any type, and it uses a `bool`, and it fails with a type that does not always implement `Error`
@@ -270,9 +301,9 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::reachable`: offered as `() -> ()`
 - module `sample::renamed`: offered
 - re-export `sample::swap`: not available yet: rustdoc's JSON, as it was given, says too little about it
-- module `sample::text`: offered; also `sample::whole_crate::text`
-- function `sample::text::shout`: offered as `(&str) -> String`; also `sample::whole_crate::text::shout`
-- function `sample::text::whisper`: not available: it is not in stable Rust (`whisper`); also `sample::whole_crate::text::whisper`
+- module `sample::text`: offered; also `sample::whole_crate::text`; also `sample::crates::used_crate::text`
+- function `sample::text::shout`: offered as `(&str) -> String`; also `sample::whole_crate::text::shout`; also `sample::crates::used_crate::text::shout`
+- function `sample::text::whisper`: not available: it is not in stable Rust (`whisper`); also `sample::whole_crate::text::whisper`; also `sample::crates::used_crate::text::whisper`
 - module `sample::twice`: offered
 - module `sample::twice::first`: offered
 - function `sample::twice::first::ambiguous`: offered as `() -> ()`
@@ -314,9 +345,14 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::unresolved::name::local::swap`: offered as `() -> ()`
 - function `sample::unresolved::name::other`: offered as `() -> ()`; also `sample::unresolved::name::local::other`
 - re-export `sample::unresolved::name::swap`: not available yet: rustdoc's JSON, as it was given, says too little about it
-- module `sample::whole_crate`: offered
-- struct `sample::whole_crate::Failure`: not available yet: it is or uses a Rust object
+- module `sample::versions`: offered
+- re-export `sample::versions::new_price`: not available yet: rustdoc's JSON, as it was given, says too little about it
+- re-export `sample::versions::old_price`: not available yet: rustdoc's JSON, as it was given, says too little about it
+- crate `sample::versions::old_version`: not available yet: rustdoc's JSON, as it was given, says too little about it
+- function `sample::versions::sum`: not available yet: rustdoc's JSON, as it was given, says too little about it
+- module `sample::whole_crate`: offered; also `sample::crates::used_crate`
+- struct `sample::whole_crate::Failure`: not available yet: it is or uses a Rust object; also `sample::crates::used_crate::Failure`
 - function `sample::whole_crate::Failure::kind`: not available yet: it is or uses a Rust object
-- enum `sample::whole_crate::Kind`: not available yet: it is or uses a Rust object
+- enum `sample::whole_crate::Kind`: not available yet: it is or uses a Rust object; also `sample::crates::used_crate::Kind`
 - variant `sample::whole_crate::Kind::Broken`: not available yet: it is or uses a Rust object
-- type alias `sample::whole_crate::Outcome`: not available yet: it is another name for a type
+- type alias `sample::whole_crate::Outcome`: not available yet: it is another name for a type; also `sample::crates::used_crate::Outcome`

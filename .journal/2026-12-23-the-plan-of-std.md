@@ -15,5 +15,6 @@ What tripped the bindgen's first part, on Rust 1.100.0.
 - A type parameter that is in no argument and no result can still be fine: `T` in `range<T, R: RangeBounds<T>>` can be any type that fits, while
   `size_of::<T>` needs a name.
 - **For `extern crate base as other`, rustdoc writes `name: other, rename: base`**, the reverse of what `rustdoc-types` documents.
-- `impl dyn Trait { .. }` is not in the JSON at all, so what is in there is missing in silence.
-- **Reviews missed faults that std does not show**, such as a `&'static str` argument. A test now lets rustc compile a call of each offered function without open types.
+- **Not in the JSON at all:** `impl dyn Trait { .. }`, and what alloc adds to slices. What it adds to `str` is only in std's file. Private names, which
+  can hide others, need `--document-private-items`. Two versions of one crate look the same.
+- **Reviews missed faults that std does not show**, such as a `&'static str` argument. Now rustc compiles a call under each path. Random crates found more.

@@ -27,7 +27,8 @@ to offer functions of their own puts them into a crate, and it goes the same way
 ## Now
 
 The plan and [the report](features/010-see-what-scripts-get-of-a-crate.feature). `module-bindgen CRATE.json [OTHER.json ..]` prints the report
-of the first crate, from what rustdoc wrote about it. The others are the crates that it takes items from, or whose types it uses.
+of the first crate, from what rustdoc wrote about it. The others are the crates that it takes items from, or whose types it uses,
+in any order. rustdoc only tells the name of a crate: what comes from one of two versions of a crate is not available yet.
 
 - **offered**: a script can call it with what `luau-vm` takes and gives today. Where the caller chooses a type, rustc has the last word.
 - **not available yet**: it says what neoc has to learn first, as far as the signature shows. The types inside an object and the signatures of a

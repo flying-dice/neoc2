@@ -60,6 +60,34 @@ pub mod offered {
         Err(KindAsNumber)
     }
 
+    pub fn with_a_kind_that_is_no_method() -> Result<(), KindOfAnother> {
+        Err(KindOfAnother)
+    }
+
+    pub fn with_a_kind_that_takes_a_box() -> Result<(), KindOfABox> {
+        Err(KindOfABox)
+    }
+
+    pub fn with_a_kind_that_changes_it() -> Result<(), KindThatChanges> {
+        Err(KindThatChanges)
+    }
+
+    pub fn with_an_error_of_any_size() -> Result<(), Full<4>> {
+        Err(Full)
+    }
+
+    pub fn with_defaults_of_an_alias() -> Outcome {
+        Ok(0)
+    }
+
+    pub type Outcome<T = u32, E = HTTPParseError> = Result<T, E>;
+
+    pub fn with_an_alias_of_an_error() -> Result<(), ParseError> {
+        Ok(())
+    }
+
+    pub type ParseError = HTTPParseError;
+
     pub fn with_an_error_that_borrows(text: &str) -> Result<&str, Unreadable<'_>> {
         Err(Unreadable(text))
     }
@@ -78,6 +106,13 @@ pub mod offered {
 
     pub extern "C" fn like_c(number: i32) -> i32 {
         number
+    }
+
+    pub fn with_a_condition_that_always_holds(_: &str)
+    where
+        for<'x> &'x str: Copy,
+        String: Clone,
+    {
     }
 
     pub const fn constant() -> u32 {
@@ -125,8 +160,57 @@ pub mod offered {
     }
 
     #[derive(Debug)]
+    pub struct KindOfAnother;
+    implement_error!(KindOfAnother);
+
+    impl KindOfAnother {
+        pub fn kind(_error: &Self) -> &'static str {
+            "Broken"
+        }
+        pub fn check() -> Result<(), Self> {
+            Ok(())
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindOfABox;
+    implement_error!(KindOfABox);
+
+    impl KindOfABox {
+        pub fn kind(self: Box<Self>) -> &'static str {
+            "Broken"
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindThatChanges;
+    implement_error!(KindThatChanges);
+
+    impl KindThatChanges {
+        pub fn kind(&mut self) -> String {
+            String::new()
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct Full<const N: usize>;
+
+    impl<const N: usize> std::fmt::Display for Full<N> {
+        fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            Ok(())
+        }
+    }
+    impl<const N: usize> std::error::Error for Full<N> {}
+
+    #[derive(Debug)]
     pub struct Unreadable<'a>(&'a str);
     implement_error!(Unreadable<'_>);
+
+    impl<'a> Unreadable<'a> {
+        pub fn length(text: &'a str) -> usize {
+            text.len()
+        }
+    }
 
     /// Offered for its function.
     pub struct WithFunction;
@@ -165,6 +249,14 @@ pub mod never {
 
     pub fn names_whose_item<I: Iterator>(_: I::Item) {}
 
+    pub struct Sized<const N: usize>;
+
+    impl<const N: usize> Sized<N> {
+        pub fn size() -> usize {
+            N
+        }
+    }
+
     pub fn names_a_constant<const N: usize>(_: [u8; N]) {}
 
     pub static mut CHANGES: u32 = 0;
@@ -194,6 +286,12 @@ pub mod not_yet {
     pub fn callback<F>(_: F)
     where
         F: Fn(u32) -> u32,
+    {
+    }
+
+    pub fn callback_for_any_lifetime<F>(_: F)
+    where
+        F: for<'x> Fn(&'x str) -> &'x str,
     {
     }
 
@@ -260,6 +358,18 @@ pub mod not_yet {
 
     /// `Defaulted` is an error only if it holds a `u8`.
     pub fn error_by_default() -> Result<(), Defaulted<u16>> {
+        Ok(())
+    }
+
+    pub fn error_of_one_size() -> Result<(), OnlyFour<5>> {
+        Ok(())
+    }
+
+    pub fn error_of_two_equal_sizes() -> Result<(), Square<4, 5>> {
+        Ok(())
+    }
+
+    pub fn error_through_an_alias() -> Result<(), Pair<u8, u8>> {
         Ok(())
     }
 
@@ -334,8 +444,49 @@ pub mod not_yet {
     impl<T: std::error::Error> std::error::Error for Around<T> {}
 
     #[derive(Debug)]
+    pub struct OnlyFour<const N: usize>;
+    implement_error!(OnlyFour<4>);
+
+    #[derive(Debug)]
+    pub struct Square<const N: usize, const M: usize>;
+
+    impl<const N: usize> std::fmt::Display for Square<N, N> {
+        fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            Ok(())
+        }
+    }
+    impl<const N: usize> std::error::Error for Square<N, N> {}
+
+    /// The alias hides that only some of these are errors.
+    pub struct Pair<T, U>(T, U);
+    pub type SomePairs<T, U> = Pair<Vec<T>, U>;
+
+    impl<T, U> std::fmt::Display for SomePairs<T, U> {
+        fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            Ok(())
+        }
+    }
+    impl<T, U> std::fmt::Debug for SomePairs<T, U> {
+        fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            Ok(())
+        }
+    }
+    impl<T, U> std::error::Error for SomePairs<T, U> {}
+
+    #[derive(Debug)]
     pub struct Defaulted<T = u8>(T);
     implement_error!(Defaulted);
+
+    impl Defaulted {
+        pub fn name() -> u32 {
+            0
+        }
+    }
+    impl Defaulted<u16> {
+        pub fn name() -> u32 {
+            0
+        }
+    }
 
     /// What a script passes does not live for ever.
     pub struct Keeps<'a>(&'a str);
@@ -650,6 +801,18 @@ pub mod unresolved {
     }
 }
 
+/// Nobody can say which of the two versions of `prices` a name means: rustdoc only tells the name of
+/// the crate.
+pub mod versions {
+    pub use new::price as new_price;
+    pub use old::price as old_price;
+
+    pub fn sum(_: old::Amount) -> new::Amount {
+        true
+    }
+    pub extern crate old as old_version;
+}
+
 mod around {
     /// `sample` declares one of its own, but `inner` offers this one.
     pub fn hidden_only_outside() -> u32 {
@@ -665,6 +828,12 @@ pub fn hidden_only_outside() {}
 pub extern crate base as whole_crate;
 /// The file of this one is not given to the bindgen.
 pub extern crate core;
+pub extern crate self as itself;
+
+/// A `use` of a whole crate.
+pub mod crates {
+    pub use base as used_crate;
+}
 
 pub mod renamed {
     pub use crate::offered::nothing as nought;

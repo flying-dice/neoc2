@@ -37,8 +37,17 @@ fn every_rule_answers_as_written_down() {
 
 #[test]
 fn the_same_input_gives_the_same_bytes() {
-    let report = || decide::plan(&sample()).to_string();
-    assert_eq!(report(), report());
+    let dir = TempDir::new().unwrap();
+    let mut files = describe_sample(dir.path());
+    let report = |files: &[PathBuf]| decide::plan(&Crates::read(files).unwrap()).to_string();
+    let expected = report(&files);
+    // The first file is the crate to make a module of. The order of the others says nothing.
+    for _ in 1..files.len() {
+        assert_eq!(report(&files), expected);
+        files[1..].rotate_left(1);
+    }
+    files[1..].reverse();
+    assert_eq!(report(&files), expected);
 }
 
 #[test]
@@ -50,15 +59,10 @@ fn every_public_item_of_the_sample_has_an_answer() {
 #[test]
 fn rustc_accepts_the_offered_functions_of_the_sample() {
     let dir = TempDir::new().unwrap();
-    let plan = decide::plan(&describe_sample(dir.path()));
-    run(compiler("rustc", dir.path(), &source("sample"))
-        .args(["--emit", "metadata", "--cap-lints", "allow"])
-        .args(["-L.", "--extern", "base=libbase.rmeta"]));
-    compile_calls(
-        &plan,
-        dir.path(),
-        &["-L.", "--extern=sample=libsample.rmeta"],
-    );
+    let crates = Crates::read(&describe_sample(dir.path())).unwrap();
+    let mut arguments = DEPENDENCIES.to_vec();
+    arguments.push("--extern=sample=libsample.rmeta");
+    compile_calls(&decide::plan(&crates), dir.path(), &arguments);
 }
 
 /// Also lets rustc judge the offered functions of std. Takes half a minute, 1.3 GB of memory and the component `rust-src`.
@@ -84,27 +88,64 @@ fn every_public_item_of_std_has_an_answer() {
 }
 
 fn sample() -> Crates {
-    describe_sample(TempDir::new().unwrap().path())
+    let dir = TempDir::new().unwrap();
+    Crates::read(&describe_sample(dir.path())).unwrap()
 }
 
-fn describe_sample(dir: &Path) -> Crates {
-    let describe = |name: &str| {
-        let mut command = compiler("rustdoc", dir, &source(name));
-        command
-            .args(["-Zunstable-options", "--output-format", "json", "-o", "."])
-            .arg("--document-private-items");
-        command
-    };
-    let with_lower = ["--extern", "lower=liblower.rmeta"];
-    run(compiler("rustc", dir, &source("lower")).args(["--emit", "metadata"]));
-    run(&mut describe("lower"));
-    run(compiler("rustc", dir, &source("base"))
-        .args(["--emit", "metadata"])
-        .args(with_lower));
-    run(describe("base").args(with_lower));
-    run(describe("sample").args(["-L.", "--extern", "base=libbase.rmeta"]));
-    let files = ["sample", "base", "lower"].map(|name| dir.join(name).with_extension("json"));
-    Crates::read(&files).unwrap()
+/// What the sample needs to find the crates that it uses.
+const DEPENDENCIES: [&str; 6] = [
+    "-Lold",
+    "-Lnew",
+    "-L.",
+    "--extern=base=libbase.rmeta",
+    "--extern=old=old/libprices.rmeta",
+    "--extern=new=new/libprices.rmeta",
+];
+
+/// Compiles the sample and the crates below it, and gives their descriptions.
+fn describe_sample(dir: &Path) -> [PathBuf; 5] {
+    let crates: [(&str, &str, &[&str]); 5] = [
+        ("lower", "lower", &[]),
+        ("base", "base", &["--extern=lower=liblower.rmeta"]),
+        (
+            "prices",
+            "old/prices",
+            &[
+                "--crate-name=prices",
+                "--cfg=old",
+                "-Cmetadata=old",
+                "--out-dir=old",
+            ],
+        ),
+        (
+            "prices",
+            "new/prices",
+            &[
+                "--crate-name=prices",
+                "--cfg=new",
+                "-Cmetadata=new",
+                "--out-dir=new",
+            ],
+        ),
+        ("sample", "sample", &DEPENDENCIES),
+    ];
+    let mut files = crates.map(|(name, output, arguments)| {
+        run(compiler("rustc", dir, &source(name))
+            .args(["--emit", "metadata", "--cap-lints", "allow"])
+            .args(arguments));
+        run(compiler("rustdoc", dir, &source(name))
+            .args(["-Zunstable-options", "--output-format", "json"])
+            .args(["--document-private-items", "--cap-lints", "allow"])
+            .args(arguments));
+        let output = if output == name {
+            format!("doc/{name}")
+        } else {
+            output.to_owned()
+        };
+        dir.join(output).with_extension("json")
+    });
+    files.reverse();
+    files
 }
 
 fn source(name: &str) -> PathBuf {
@@ -241,9 +282,9 @@ fn without_answer(crates: &Crates) -> Vec<String> {
                         target => target.unwrap_or(place),
                     }
                 }
-                ItemEnum::ExternCrate { name, rename } => {
-                    crates.imported(name, rename.as_deref()).unwrap_or(place)
-                }
+                ItemEnum::ExternCrate { name, rename } => crates
+                    .imported(container.krate, name, rename.as_deref())
+                    .unwrap_or(place),
                 ItemEnum::Primitive(primitive) => crates.primitive(&primitive.name).unwrap(),
                 _ => place,
             };
