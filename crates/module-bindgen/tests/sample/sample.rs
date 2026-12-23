@@ -284,6 +284,10 @@ pub mod never {
         size_of::<T>()
     }
 
+    pub fn names_a_callback<F: Fn()>() -> usize {
+        size_of::<F>()
+    }
+
     pub fn names_whose_item<I: Iterator>(_: I::Item) {}
 
     pub fn names_what_a_known_type_is_made_from<T>() -> f64

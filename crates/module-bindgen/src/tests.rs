@@ -31,7 +31,7 @@ fn every_rule_answers_as_written_down() {
     let expected = fs::read_to_string(expected).unwrap().replace("\r\n", "\n");
     assert_eq!(
         report, expected,
-        "run it with ACCEPT=1 to see the difference in git"
+        "a rule has changed: ACCEPT=1 writes the new answers to sample.md, to review them in git"
     );
 }
 
@@ -179,7 +179,8 @@ fn compiler(program: &str, dir: &Path, source: &Path) -> Command {
     command
 }
 
-/// Fails if rustc refuses one of the offered functions with arguments that live for one call.
+/// Fails if rustc refuses one of the offered functions with arguments that live for one call. Those
+/// where the caller chooses a type are left out.
 fn compile_calls(plan: &Plan, dir: &Path, arguments: &[&str]) {
     let mut calls = String::new();
     for item in &plan.items {
@@ -220,18 +221,17 @@ fn call(path: &str, binding: &Binding) -> Option<String> {
         result => result.to_string(),
     };
     let call = format!("{path}({})", arguments.join(", "));
-    let code = match binding.error {
-        None => None,
-        Some(ErrorCode::Kind) => Some("format!(\"{:?}\", error.kind());"),
-        Some(ErrorCode::Fixed(_)) => Some(""),
-    };
-    let body = match code {
-        None => format!("let _: {result} = {call};"),
-        Some(code) => format!(
+    let match_result = |use_kind| {
+        format!(
             "match {call} {{ \
              Ok(value) => {{ let _: {result} = value; }} \
-             Err(mut error) => {{ let _: &dyn std::error::Error = &error; {code} }} }}"
-        ),
+             Err(mut error) => {{ let _: &dyn std::error::Error = &error; {use_kind} }} }}"
+        )
+    };
+    let body = match binding.error {
+        None => format!("let _: {result} = {call};"),
+        Some(ErrorCode::Fixed(_)) => match_result(""),
+        Some(ErrorCode::Kind) => match_result("format!(\"{:?}\", error.kind());"),
     };
     Some(format!("fn call({}) {{ {body} }}", parameters.join(", ")))
 }

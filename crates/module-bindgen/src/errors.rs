@@ -63,7 +63,7 @@ fn as_kind_method(item: &Item) -> Option<&Function> {
     let ItemEnum::Function(function) = &item.inner else {
         return None;
     };
-    let is_callable = item.name.as_deref() == Some("kind")
+    let is_usable = item.name.as_deref() == Some("kind")
         && item.visibility == Visibility::Public
         && unstable_feature(item).is_none()
         && processor_features(item).is_none()
@@ -73,7 +73,7 @@ fn as_kind_method(item: &Item) -> Option<&Function> {
         && function.generics.where_predicates.is_empty()
         && matches!(function.sig.inputs.as_slice(), [(name, parameter)]
             if name == "self" && is_itself(parameter));
-    is_callable.then_some(function)
+    is_usable.then_some(function)
 }
 
 /// `self`, `&self` or `&mut self`, but not `self: Box<Self>` or `&'static self`.

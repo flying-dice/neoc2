@@ -39,7 +39,7 @@ pub fn choices(function: &Function) -> Vec<(&str, Choice)> {
                     && mentions(&json(own), name, &["qualified_path"])
             })
         };
-        if is_callback(name, &bounds) {
+        if inferred.contains(name) && is_callback(name, &bounds) {
             Choice::Function
         } else if mentions(&output, name, &[]) {
             Choice::AnyValue
