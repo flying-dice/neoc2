@@ -59,6 +59,8 @@ impl Vm {
     /// passes something else gets an error, as it does for an `Err`, and for a panic. When Rust
     /// itself runs out of memory, the process ends.
     ///
+    /// A closure must name the types of its arguments, and cannot return a `&str`: only a `fn` can.
+    ///
     /// Whole numbers of 64 bits would lose digits, so they do not compile:
     ///
     /// ```compile_fail,E0277
@@ -110,14 +112,23 @@ impl Vm {
         };
         mem::forget(function);
 
-        // SAFETY: the VM is open, and `&mut self` means it is idle. `l` is running a protected call,
-        // and `call` finds its `F` forgotten above. Luau copies the name.
+        // SAFETY: `call` finds its `F` forgotten above.
+        unsafe { self.add_global(name, call::<F>) }
+    }
+
+    /// Not part of `register`, so that the program has it once and not for every function.
+    ///
+    /// # Safety
+    /// `function` must be sound to call from any script.
+    unsafe fn add_global(&mut self, name: &CStr, function: lua_CFunction) -> Result<(), Error> {
+        // SAFETY: the VM is open, and `&mut self` means it is idle. `l` is running a protected call.
+        // Luau copies the name.
         unsafe {
             let result = protect(self.0, |l| {
                 lua_setreadonly(l, LUA_GLOBALSINDEX, 0);
                 // Its name is also its upvalue, for `State::function_name`.
                 lua_pushstring(l, name.as_ptr());
-                lua_pushcclosurek(l, Some(call::<F>), name.as_ptr(), 1, None);
+                lua_pushcclosurek(l, Some(function), name.as_ptr(), 1, None);
                 lua_setfield(l, LUA_GLOBALSINDEX, name.as_ptr());
             });
             // Setting the flag never raises, while clearing it can.

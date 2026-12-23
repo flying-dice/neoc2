@@ -21,6 +21,8 @@ pub type lua_CFunction = unsafe extern "C-unwind" fn(*mut lua_State) -> c_int;
 pub type lua_Continuation = unsafe extern "C-unwind" fn(*mut lua_State, c_int) -> c_int;
 
 pub const LUA_GLOBALSINDEX: c_int = -10002;
+/// `lua_upvalueindex(1)`.
+pub const FIRST_UPVALUE: c_int = LUA_GLOBALSINDEX - 1;
 pub const LUA_MINSTACK: c_int = 20;
 pub const LUA_OK: c_int = 0;
 pub const LUA_TSTRING: c_int = 5;

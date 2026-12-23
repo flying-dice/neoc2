@@ -3,8 +3,10 @@
 - **A trait over plain functions is enough.** It takes `str::trim` as it is. Bevy's trick lets `&str` in: one `Fn` bound tells the type, a second one
   says that any lifetime of a call will do.
 - A result that borrows from an argument needs the lifetime of the call on the trait itself. As `for<'call> Fn(..) -> ..` the compiler refuses it
-  (E0582). A function that returns a `&'static str` does not fit: it needs a closure that returns a `String`.
+  (E0582). A function that returns a `&'static str` does not fit: it needs a function around it that returns a `String`.
 - **Catching a panic costs nothing** on a call that does not panic: `catch_unwind` is inlined away. 307 instructions, as behind the handle.
+- Each function adds about 725 bytes to a release program (200 of one shape, `(&str, f64) -> Result<String, E>`), so 2,895 may add 2 MB. Sharing
+  the code by signature needs a function pointer in the closure. Not tried.
 - Checking that 11 bytes are UTF-8 costs 99 instructions.
 - **Memory that runs out:** a test refuses each piece in turn. Luau raises for most, but goes on without some, so a refusal need not be an error. It
   also counts on it that memory can always be made smaller.

@@ -31,7 +31,7 @@ pub trait ErrorCode: Display {
     note = "it can return `()`, `f64`, `String`, a `&str` from its arguments, whole numbers of up \
             to 32 bits, or a `Result` of one of these and an error with a `luau_vm::ErrorCode`",
     note = "whole numbers of 64 bits, `usize` too, would lose digits: Luau's numbers are `f64`",
-    note = "a closure must name the types of its arguments"
+    note = "a closure must name the types of its arguments, and cannot return a `&str`: only a `fn` can"
 )]
 pub trait Function<'call, Arguments, R> {
     fn call(&self, state: State<'call>) -> Returned<'call>;

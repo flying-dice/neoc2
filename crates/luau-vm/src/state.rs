@@ -81,9 +81,7 @@ impl<'call> State<'call> {
     pub fn raise(&self, message: &str) -> ! {
         // SAFETY: the call is running, and has room for these two values.
         unsafe {
-            luaL_where(self.0, 1);
-            lua_pushlstring(self.0, message.as_ptr().cast(), message.len());
-            lua_concat(self.0, 2);
+            push_with_place(self.0, message);
             lua_error(self.0)
         }
     }
@@ -118,9 +116,7 @@ impl<'call> State<'call> {
 
             // Each error has its own metatable, so there is none that scripts could change for all.
             lua_createtable(l, 0, 1);
-            luaL_where(l, 1);
-            lua_pushlstring(l, message.as_ptr().cast(), message.len());
-            lua_concat(l, 2);
+            push_with_place(l, message);
             lua_pushcclosurek(l, Some(show), c"__tostring".as_ptr(), 1, None);
             lua_setfield(l, -2, c"__tostring".as_ptr());
             lua_setmetatable(l, -2);
@@ -135,7 +131,18 @@ impl<'call> State<'call> {
     }
 }
 
-const FIRST_UPVALUE: c_int = LUA_GLOBALSINDEX - 1;
+/// Pushes a message after the line of the script that made the running call.
+///
+/// # Safety
+/// `l` must be running a call, with room for two values.
+unsafe fn push_with_place(l: *mut lua_State, message: &str) {
+    // SAFETY: as above. Luau copies the message.
+    unsafe {
+        luaL_where(l, 1);
+        lua_pushlstring(l, message.as_ptr().cast(), message.len());
+        lua_concat(l, 2);
+    }
+}
 
 /// # Safety
 /// There must be a string at this index of `l`.

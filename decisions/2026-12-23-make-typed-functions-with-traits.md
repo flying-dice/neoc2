@@ -21,15 +21,16 @@ A `&str` argument must not outlive the call. PyO3's and napi-rs's macros see the
 
 Traits, with Bevy's rule for lifetimes. `Vm::offer` takes the function. It is safe code on top of the low-level layer, so generated code needs no `unsafe`.
 
-The traits stay private: a new type is one `impl` in `luau-vm`. An error says its code through the public trait `ErrorCode`.
+The traits stay private: a new type is one `impl` for each direction, in `luau-vm`. An error says its code through the public trait `ErrorCode`.
 
 An `Err` becomes a table with `code` and `message`. As text it shows the place too, as Luau's own errors do.
 
 ## Consequences
 
 - No macro crate, and no new dependency.
-- A result can borrow from an argument, as in `str::trim`. One that is always there, a `&'static str`, needs a closure that returns a `String`.
-- An error type from another crate cannot get an `ErrorCode`, so a closure wraps it: `.map_err(Coded)`. Generated code can do that.
+- A result can borrow from an argument, as in `str::trim`, but not in a closure: Rust does not see there what it borrows from.
+- A text that is always there, a `&'static str`, needs a function around it that returns a `String`.
+- An error type from another crate cannot get an `ErrorCode`, so a function around it wraps the error: `.map_err(Coded)`. Generated code can do that.
 - The compiler lists what is possible, but does not say which type is wrong.
 - The code that reads arguments is made again for each function, not once for each signature.
 - A script that joins an error with `..` fails, as with any table. `tostring` and `{}` in a text work.

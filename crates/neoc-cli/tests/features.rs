@@ -90,7 +90,7 @@ fn a_nested_file(world: &mut World, file: String, depth: usize) {
 #[given("a Rust function `broken` that panics with \"a bug\"")]
 fn a_low_level_function(_: &mut World) {}
 
-/// It has these too, under names of which one is the same.
+/// The example has these too. Both sets have a `broken`, so each run picks one set.
 #[given(regex = "^the Rust function `fn (?:copies|load|broken)\\(.*$")]
 fn an_ordinary_function(world: &mut World) {
     world.functions = "ordinary";
@@ -101,7 +101,7 @@ fn an_ordinary_function(world: &mut World) {
 )]
 fn load_fails(_: &mut World) {}
 
-/// Only the scenario that is left out calls it.
+/// Only the scenarios with `@next` call it.
 #[given("the Rust function `fn largest() -> u64`, which gives the largest number there is")]
 fn a_function_that_does_not_compile_yet(_: &mut World) {}
 
