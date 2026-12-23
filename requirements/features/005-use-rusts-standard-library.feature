@@ -1,0 +1,45 @@
+@next
+Feature: Use Rust's standard library
+  As a script author
+  I want Rust's standard library as a Luau module
+  So that I get fast, proven building blocks without writing any Rust
+
+  The module is generated from Rust itself, with nothing written by hand, and keeps Rust's names.
+
+  Scenario: Keep items in order
+    Given a file `main.luau` containing:
+      """
+      local std = require("@rust/std")
+      local stock = std.collections.BTreeMap.new()
+      stock:insert("pears", 3)
+      stock:insert("apples", 5)
+      for name, count in stock do
+        print(`{name} {count}`)
+      end
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      apples 5
+      pears 3
+      """
+
+  Scenario: A failure in Rust is an error that says why
+    Given a file `main.luau` containing:
+      """
+      local std = require("@rust/std")
+      print(std.fs.read_to_string("missing.txt"))
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stderr contains "main.luau:2: No such file or directory"
+
+  Scenario: What a script cannot use says so
+    Given a file `main.luau` containing:
+      """
+      local std = require("@rust/std")
+      std.mem.transmute(1)
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stderr contains "transmute is not available: it is unsafe"
