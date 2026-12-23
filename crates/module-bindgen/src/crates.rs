@@ -171,7 +171,8 @@ impl Crates {
 
     /// The root of the crate that an `extern crate` offers. `rustdoc-types` says that `name` is that
     /// crate and `rename` its new name, but for `extern crate base as other` rustdoc writes the name
-    /// `other` and the rename `base`.
+    /// `other` and the rename `base`. For `extern crate self as other` the rename is `self`, which is
+    /// `krate` itself.
     pub fn imported(&self, krate: usize, name: &str, rename: Option<&str>) -> Option<Place> {
         match rename {
             Some("self") => Some(self.root_of(krate)),
@@ -220,7 +221,7 @@ fn ambiguous_names(crates: &[Crate]) -> HashSet<String> {
         others.chain([name_of(description)]).collect()
     });
     let mut ambiguous = HashSet::new();
-    for names in known.chain([given.clone()]) {
+    for names in known.chain([given]) {
         let mut seen = HashSet::new();
         let twice = names.into_iter().filter(|&name| !seen.insert(name));
         ambiguous.extend(twice.map(str::to_owned));

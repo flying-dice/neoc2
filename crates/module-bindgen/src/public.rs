@@ -49,6 +49,9 @@ enum Namespace {
     Fields,
 }
 
+/// What a `use` can take if no file tells what it leads to.
+const UNKNOWN: &[Namespace] = &[Namespace::Types, Namespace::Values, Namespace::Macros];
+
 type Names = BTreeSet<(String, Namespace)>;
 
 pub fn public_items(crates: &Crates) -> BTreeMap<Place, Found> {
@@ -200,14 +203,16 @@ impl Search<'_> {
                 },
             };
             let target_item = self.crates.item(target);
-            let full_names: Vec<_> = namespaces(self.crates, target)
+            let own = namespaces(self.crates, target);
+            let full_names: Vec<_> = own
                 .iter()
                 .map(|&namespace| (name.clone(), namespace))
                 .collect();
             // What a `use` leads to can be unknown. Then any of its names may be the only one.
-            let is_hidden = match full_names.as_slice() {
-                names @ [_, _, _] => names.iter().any(|name| taken.contains(name)),
-                names => names.first().is_some_and(|name| taken.contains(name)),
+            let is_hidden = if own == UNKNOWN {
+                full_names.iter().any(|name| taken.contains(name))
+            } else {
+                full_names.first().is_some_and(|name| taken.contains(name))
             };
             if is_public(item) && !is_hidden {
                 let route = match item.inner {
@@ -404,7 +409,8 @@ pub fn is_public(item: &Item) -> bool {
     matches!(item.visibility, Visibility::Public | Visibility::Default)
 }
 
-/// Where an item takes its name, first where a path to it looks.
+/// Where an item takes its name, first where a path to it looks. [`UNKNOWN`] if no file tells, and
+/// nothing for a `*`, which has no name.
 fn namespaces(crates: &Crates, place: Place) -> &'static [Namespace] {
     use Namespace::{Fields, Macros, Types, Values};
     let kind = match &crates.item(place).inner {
@@ -413,7 +419,7 @@ fn namespaces(crates: &Crates, place: Place) -> &'static [Namespace] {
             let summary = reexport.id.and_then(|id| crates.summary(place.krate, id));
             match summary {
                 Some(summary) => summary.kind,
-                None => return &[Types, Values, Macros],
+                None => return UNKNOWN,
             }
         }
         ItemEnum::Struct(item) if matches!(item.kind, StructKind::Plain { .. }) => return &[Types],

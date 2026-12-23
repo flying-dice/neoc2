@@ -815,7 +815,7 @@ pub mod module_over_struct {
     pub use self::structs::*;
 }
 
-/// What is declared hides a `use` that comes with `*`, also one whose target rustdoc leaves out.
+/// What is declared hides a `use` that comes with `*`.
 pub mod hidden_import {
     pub fn declared(_: u8) {}
     mod imports {
@@ -829,7 +829,8 @@ pub mod hidden_import {
 
 /// The file of `std` is not given to the bindgen.
 pub mod unresolved {
-    /// What a name leads to is known to be a function, a module or neither.
+    /// Only the kind is known: `swap` is a function and `fs` a module. Each hides what `*` brings of
+    /// its own kind, so not the function `fs`. Nothing hides `other`.
     pub mod name {
         pub use self::local::*;
         pub use std::{fs, mem::swap};

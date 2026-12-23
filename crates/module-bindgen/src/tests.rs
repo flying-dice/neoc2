@@ -103,9 +103,10 @@ const DEPENDENCIES: [&str; 7] = [
     "--extern=new=new/libprices.rmeta",
 ];
 
-/// Compiles the sample and the crates below it, and gives their descriptions.
+/// Compiles the sample and the crates below it, and gives their descriptions, the sample's first.
 fn describe_sample(dir: &Path) -> [PathBuf; 6] {
-    // The source, the name and the folder of each.
+    // The source, the name, the folder and the compiler's other arguments of each. A crate comes
+    // after those it uses, so the sample is the last.
     let crates: [(&str, &str, &str, &[&str]); 6] = [
         ("lower", "lower", ".", &[]),
         ("base", "base", ".", &["--extern=lower=liblower.rmeta"]),

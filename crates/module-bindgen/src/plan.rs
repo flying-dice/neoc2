@@ -32,8 +32,7 @@ pub struct Location {
 }
 
 pub enum Answer {
-    /// A call with these arguments and this result compiles. `luau-vm` may not take the function
-    /// itself, but a closure around the call: so it is for `-> !`, `extern "C"` and `&'static str`.
+    /// Scripts get it.
     Offered(Offer),
     /// Never empty.
     NotYet(BTreeSet<Missing>),
@@ -43,6 +42,8 @@ pub enum Answer {
 pub enum Offer {
     /// A module or a type: a table with the names of what is inside.
     Table,
+    /// A call with these arguments and this result compiles. `luau-vm` may not take the function
+    /// itself, but a closure around the call: so it is for `-> !`, `extern "C"` and `&'static str`.
     Function(Binding),
 }
 

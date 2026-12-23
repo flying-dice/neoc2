@@ -1,4 +1,7 @@
 //! Two versions of one crate, which only `cfg(new)` tells apart.
+//!
+//! It is also built as `hashbrown`. `std` brings a private crate of that name, which must not make
+//! this one ambiguous.
 
 #[cfg(not(new))]
 pub type Amount = u32;
