@@ -1,11 +1,14 @@
 use std::{
     ffi::{CStr, c_char, c_int},
-    mem, ptr, slice, thread,
+    mem, ptr, thread,
 };
 
 use luau_sys::*;
 
-use crate::state::{Returned, State, abort_on_panic, call};
+use crate::{
+    state::{Returned, State, abort_on_panic, call, text_at},
+    typed::Function,
+};
 
 /// One Luau VM, for one thread.
 pub struct Vm(*mut lua_State);
@@ -16,8 +19,13 @@ pub type Error = String;
 impl Vm {
     /// A VM with Luau's own libraries, which scripts cannot change.
     pub fn new() -> Result<Self, Error> {
-        // SAFETY: needs nothing.
-        let l = unsafe { luaL_newstate() };
+        // SAFETY: needs nothing, and nobody else has the new state.
+        unsafe { Self::open(luaL_newstate()) }
+    }
+
+    /// # Safety
+    /// `l` must be null or a new main state, which this VM then owns.
+    pub(crate) unsafe fn open(l: *mut lua_State) -> Result<Self, Error> {
         if l.is_null() {
             return Err("not enough memory".into());
         }
@@ -32,7 +40,51 @@ impl Vm {
         Ok(vm)
     }
 
-    /// Gives every script that runs from now on a global function.
+    /// Gives every script that runs from now on an ordinary Rust function as a global.
+    ///
+    /// ```
+    /// fn copies(text: &str, count: u32) -> String {
+    ///     text.repeat(count as usize)
+    /// }
+    ///
+    /// let mut vm = luau_vm::Vm::new()?;
+    /// vm.offer(c"copies", copies)?;
+    /// vm.run(c"=example", br#"assert(copies("ab", 3) == "ababab")"#)?;
+    /// # Ok::<(), luau_vm::Error>(())
+    /// ```
+    ///
+    /// It takes up to 8 arguments: `f64`, `&str`, and whole numbers of up to 32 bits. It returns
+    /// nothing, `f64`, `String`, a `&str` from its arguments, such a whole number, or a `Result` of
+    /// one of these with an error that implements [`ErrorCode`](crate::ErrorCode). A script that
+    /// passes something else gets an error, as it does for an `Err`, and for a panic. When Rust
+    /// itself runs out of memory, the process ends.
+    ///
+    /// A closure must name the types of its arguments, and cannot return a `&str`: only a `fn` can.
+    ///
+    /// Whole numbers of 64 bits would lose digits, so they do not compile:
+    ///
+    /// ```compile_fail,E0277
+    /// # let mut vm = luau_vm::Vm::new().unwrap();
+    /// vm.offer(c"largest", || u64::MAX);
+    /// ```
+    ///
+    /// A text is only there during the call:
+    ///
+    /// ```compile_fail
+    /// # let mut vm = luau_vm::Vm::new().unwrap();
+    /// fn keep(text: &'static str) {}
+    /// vm.offer(c"keep", keep);
+    /// ```
+    ///
+    /// The name and what it can capture are as in [`register`](Self::register).
+    pub fn offer<F, Arguments, R>(&mut self, name: &CStr, function: F) -> Result<(), Error>
+    where
+        F: for<'call> Function<'call, Arguments, R> + 'static,
+    {
+        self.register(name, move |state| function.call(state))
+    }
+
+    /// Gives every script that runs from now on a global function that reads its arguments itself.
     ///
     /// Do not take the name of one of Luau's own, such as `type`: scripts may still get that one.
     ///
@@ -52,16 +104,31 @@ impl Vm {
             assert!(
                 size_of::<F>() == 0,
                 "a registered function cannot capture anything"
-            )
+            );
+            assert!(
+                !mem::needs_drop::<F>(),
+                "what a registered function captures would never be dropped"
+            );
         };
         mem::forget(function);
 
-        // SAFETY: the VM is open, and `&mut self` means it is idle. `l` is running a protected call,
-        // and `call` finds its `F` forgotten above. Luau copies the name.
+        // SAFETY: `call` finds its `F` forgotten above.
+        unsafe { self.add_global(name, call::<F>) }
+    }
+
+    /// Not part of `register`, so that the program has it once and not for every function.
+    ///
+    /// # Safety
+    /// `function` must be sound to call from any script.
+    unsafe fn add_global(&mut self, name: &CStr, function: lua_CFunction) -> Result<(), Error> {
+        // SAFETY: the VM is open, and `&mut self` means it is idle. `l` is running a protected call.
+        // Luau copies the name.
         unsafe {
             let result = protect(self.0, |l| {
                 lua_setreadonly(l, LUA_GLOBALSINDEX, 0);
-                lua_pushcclosurek(l, Some(call::<F>), name.as_ptr(), 0, None);
+                // Its name is also its upvalue, for `State::function_name`.
+                lua_pushstring(l, name.as_ptr());
+                lua_pushcclosurek(l, Some(function), name.as_ptr(), 1, None);
                 lua_setfield(l, LUA_GLOBALSINDEX, name.as_ptr());
             });
             // Setting the flag never raises, while clearing it can.
@@ -122,7 +189,7 @@ unsafe fn protect<F: FnMut(*mut lua_State)>(l: *mut lua_State, mut body: F) -> R
         }
         // Making a text of another value could raise, and nothing here would catch it.
         let error = match lua_type(l, -1) {
-            LUA_TSTRING => top_text(l),
+            LUA_TSTRING => text_at(l, -1),
             _ => "error in error handling".into(),
         };
         lua_settop(l, 0);
@@ -179,13 +246,4 @@ impl Drop for Bytecode {
         // SAFETY: `luau_compile` allocated it for us.
         unsafe { free(self.data.cast()) };
     }
-}
-
-/// # Safety
-/// There must be a string on top of the stack of `l`.
-unsafe fn top_text(l: *mut lua_State) -> String {
-    let mut size = 0;
-    // SAFETY: it is a string, so this neither changes it nor returns null.
-    let bytes = unsafe { slice::from_raw_parts(lua_tolstring(l, -1, &mut size).cast(), size) };
-    String::from_utf8_lossy(bytes).into_owned()
 }

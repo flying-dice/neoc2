@@ -1,11 +1,23 @@
 //! Only what `requirements/features` cannot show from outside.
 
 use std::{
-    ffi::CString,
+    alloc::{Layout, alloc, dealloc, realloc},
+    cell::Cell,
+    ffi::{CString, c_void},
+    fmt,
+    num::ParseFloatError,
+    panic::panic_any,
+    ptr,
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use crate::Vm;
+use luau_sys::lua_newstate;
+
+use crate::{
+    ErrorCode, Vm,
+    state::{Returned, State},
+    typed::Value,
+};
 
 #[test]
 fn an_error_runs_the_destructors_of_the_rust_function() {
@@ -113,4 +125,318 @@ fn vms_come_and_go() {
             .unwrap();
         vm.run(c"=test", b"assert(one() == 1)").unwrap();
     }
+}
+
+#[test]
+fn a_number_that_the_type_cannot_hold_is_refused() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"byte", |number: i8| number).unwrap();
+    vm.offer(c"count", |number: u32| number).unwrap();
+    vm.offer(c"any", |number: f64| number).unwrap();
+    let source = br#"
+        for _, good in { -128, -1, 0, 127 } do assert(byte(good) == good) end
+        for _, bad in { -129, 128, 0.5, 0/0, math.huge } do assert(not pcall(byte, bad)) end
+        for _, good in { -0, 1, 4294967295 } do assert(count(good) == good) end
+        for _, bad in { -1, 4294967296, 1e300, 0/0, -math.huge } do assert(not pcall(count, bad)) end
+        assert(any(math.huge) == math.huge and any(0.5) == 0.5)
+        count(-1)
+    "#;
+    assert_eq!(
+        vm.run(c"=test", source).unwrap_err(),
+        "test:7: invalid argument #1 to 'count' (whole number from 0 to 4294967295 expected)"
+    );
+}
+
+#[test]
+fn arguments_keep_their_order() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(
+        c"join",
+        |a: &str, b: u8, c: &str, d: f64, e: i32, f: &str, g: u16, h: &str| {
+            format!("{a} {b} {c} {d} {e} {f} {g} {h}")
+        },
+    )
+    .unwrap();
+    vm.offer(c"nothing", || ()).unwrap();
+    let source = br#"
+        assert(join("a", 2, "", 4.5, -5, "\u{e9}", 7, "a") == "a 2  4.5 -5 \u{e9} 7 a")
+        assert(select('#', nothing()) == 0)
+    "#;
+    vm.run(c"=test", source).unwrap();
+}
+
+#[test]
+fn functions_that_others_wrote_need_nothing_added() {
+    struct Coded(ParseFloatError);
+    impl fmt::Display for Coded {
+        fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            self.0.fmt(f)
+        }
+    }
+    impl ErrorCode for Coded {
+        fn code(&self) -> &str {
+            "parse_float_error"
+        }
+    }
+
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"sqrt", f64::sqrt).unwrap();
+    // Borrows from its argument.
+    vm.offer(c"trim", str::trim).unwrap();
+    // Their errors can have no code, because the trait is not theirs. So they are wrapped.
+    vm.offer(c"parse", |text: &str| text.parse::<f64>().map_err(Coded))
+        .unwrap();
+    let source = br#"
+        assert(sqrt(9) == 3)
+        assert(trim("  ab ") == "ab" and trim(" ") == "" and trim(12) == "12")
+        assert(parse("0.5") == 0.5)
+        local _, err = pcall(parse, "no")
+        assert(err.code == "parse_float_error" and err.message == "invalid float literal")
+    "#;
+    vm.run(c"=test", source).unwrap();
+}
+
+#[test]
+fn a_result_can_hold_what_it_borrows() {
+    fn first_word(text: &str) -> Result<&str, Refusal> {
+        text.split_whitespace().next().ok_or(Refusal)
+    }
+
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"first_word", first_word).unwrap();
+    let source = br#"
+        assert(first_word(" ab cd") == "ab")
+        assert(select(2, pcall(first_word, "")).code == "refused")
+    "#;
+    vm.run(c"=test", source).unwrap();
+}
+
+#[test]
+fn a_function_works_wherever_it_is_called_from() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"twice", |text: &str| text.repeat(2)).unwrap();
+    vm.offer(c"fail", || Err::<(), _>(Refusal)).unwrap();
+    vm.offer(c"broken", || -> () { panic!("a bug") }).unwrap();
+    let source = br#"
+        local function tail(text) return twice(text) end
+        assert(tail("ab") == "abab")
+
+        local thread = coroutine.create(function(text)
+            text = twice(coroutine.yield(twice(text)))
+            assert(select(2, pcall(fail)).code == "refused")
+            assert(not pcall(broken))
+            return text
+        end)
+        assert(select(2, coroutine.resume(thread, "ab")) == "abab")
+        assert(select(2, coroutine.resume(thread, "cd")) == "cdcd")
+
+        for _, function_ in { fail, broken } do
+            assert(not coroutine.resume(coroutine.create(function_)))
+        end
+        assert(setmetatable({}, { __index = function(_, key) return twice(key) end }).ab == "abab")
+    "#;
+    vm.run(c"=test", source).unwrap();
+}
+
+struct Refusal;
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("no\0pe")
+    }
+}
+
+impl ErrorCode for Refusal {
+    fn code(&self) -> &str {
+        "refused"
+    }
+}
+
+#[test]
+fn an_error_has_a_code_a_message_and_a_place() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"fail", || Err::<(), _>(Refusal)).unwrap();
+    let source = br#"
+        local _, err = pcall(function() fail() end)
+        assert(err.code == "refused" and err.message == "no\0pe")
+        assert(tostring(err) == "test:2: no\0pe")
+        getmetatable(err).__tostring = nil
+        fail()
+    "#;
+    assert_eq!(vm.run(c"=test", source).unwrap_err(), "test:6: no\0pe");
+}
+
+/// Panics when dropped, with another of its kind.
+struct PanicsWhenDropped;
+
+impl Drop for PanicsWhenDropped {
+    fn drop(&mut self) {
+        panic_any(Self)
+    }
+}
+
+impl fmt::Display for PanicsWhenDropped {
+    fn fmt(&self, _: &mut fmt::Formatter) -> fmt::Result {
+        Ok(())
+    }
+}
+
+impl ErrorCode for PanicsWhenDropped {
+    fn code(&self) -> &str {
+        ""
+    }
+}
+
+struct PanicsWhenShown;
+
+impl fmt::Display for PanicsWhenShown {
+    fn fmt(&self, _: &mut fmt::Formatter) -> fmt::Result {
+        panic!("a bug in a message")
+    }
+}
+
+impl ErrorCode for PanicsWhenShown {
+    fn code(&self) -> &str {
+        ""
+    }
+}
+
+#[test]
+fn every_panic_becomes_an_error() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"text", |text: &str| -> () { panic!("{text}") })
+        .unwrap();
+    vm.offer(c"in_drop", || drop(PanicsWhenDropped)).unwrap();
+    vm.offer(c"in_drop_of_error", || Err::<(), _>(PanicsWhenDropped))
+        .unwrap();
+    vm.offer(c"in_message", || Err::<(), _>(PanicsWhenShown))
+        .unwrap();
+    vm.offer(c"in_payload", || -> () { panic_any(PanicsWhenDropped) })
+        .unwrap();
+    vm.offer(c"fine", |number: f64| number).unwrap();
+    let source = br#"
+        for _, case in {
+            { text, "text: it's here" },
+            { in_drop, "in_drop: panicked" },
+            { in_drop_of_error, "in_drop_of_error: panicked" },
+            { in_message, "in_message: a bug in a message" },
+            { in_payload, "in_payload: panicked" },
+        } do
+            local ok, err = pcall(case[1], "it's here")
+            assert(not ok and err == case[2], err)
+            assert(fine(1) == 1)
+        end
+    "#;
+    vm.run(c"=test", source).unwrap();
+}
+
+#[test]
+fn an_error_while_returning_drops_the_result() {
+    static DROPPED: AtomicBool = AtomicBool::new(false);
+    struct CannotBeGiven;
+    impl Value for CannotBeGiven {
+        type During<'call> = Self;
+
+        fn give(_given: Self, state: State<'_>) -> Returned<'_> {
+            state.raise("no")
+        }
+    }
+    impl Drop for CannotBeGiven {
+        fn drop(&mut self) {
+            DROPPED.store(true, Ordering::Relaxed);
+        }
+    }
+
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"get", || CannotBeGiven).unwrap();
+    vm.run(c"=test", b"assert(not pcall(get))").unwrap();
+    assert!(DROPPED.load(Ordering::Relaxed));
+}
+
+thread_local! {
+    /// How many more times Luau gets memory. After that it is refused once.
+    static ALLOCATIONS_LEFT: Cell<Option<u32>> = const { Cell::new(None) };
+}
+
+unsafe extern "C-unwind" fn allocate(
+    _: *mut c_void,
+    memory: *mut c_void,
+    old_size: usize,
+    new_size: usize,
+) -> *mut c_void {
+    let layout = |size| Layout::from_size_align(size, 16).unwrap();
+    // Luau counts on it that memory can always be made smaller.
+    if new_size > old_size {
+        let left = ALLOCATIONS_LEFT.get();
+        ALLOCATIONS_LEFT.set(left.and_then(|left| left.checked_sub(1)));
+        if left == Some(0) {
+            return ptr::null_mut();
+        }
+    }
+    // SAFETY: Luau passes null, or what it got from here with the size it asked for.
+    unsafe {
+        match (memory.is_null(), new_size) {
+            (true, 0) => ptr::null_mut(),
+            (true, _) => alloc(layout(new_size)).cast(),
+            (false, 0) => {
+                dealloc(memory.cast(), layout(old_size));
+                ptr::null_mut()
+            }
+            (false, _) => realloc(memory.cast(), layout(old_size), new_size).cast(),
+        }
+    }
+}
+
+struct Missing(u32);
+
+impl fmt::Display for Missing {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "there is no {:2000}", self.0)
+    }
+}
+
+impl ErrorCode for Missing {
+    fn code(&self) -> &str {
+        "missing"
+    }
+}
+
+/// Valgrind sees what leaks.
+#[test]
+fn running_out_of_memory_is_an_error_wherever_it_happens() {
+    // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
+    let mut vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) }.unwrap();
+    vm.offer(c"refuse_after", |allocations: u32| {
+        ALLOCATIONS_LEFT.set(Some(allocations));
+    })
+    .unwrap();
+    vm.offer(c"refuse_no_more", || ALLOCATIONS_LEFT.set(None))
+        .unwrap();
+    vm.offer(c"get", |n: u32| format!("result {n:2000}"))
+        .unwrap();
+    vm.offer(c"fail", |n: u32| Err::<(), _>(Missing(n)))
+        .unwrap();
+    vm.offer(c"broken", |n: u32| -> () { panic!("bug {n:2000}") })
+        .unwrap();
+    // Luau asks for memory for each long text, but for many small values at once. So this keeps all
+    // it makes, until the small ones have had to ask too.
+    let source = br#"
+        for _, call in { get, fail, broken } do
+            local kept, refused = {}, 0
+            for n = 1, 1000 do
+                refuse_after(n % 4)
+                local ok, result = pcall(call, n)
+                refuse_no_more()
+                -- Luau can do without some of what it asks for.
+                if not ok and result == "not enough memory" then
+                    refused += 1
+                else
+                    assert(string.find(tostring(result), `{n}$`))
+                end
+                kept[n] = result
+            end
+            assert(refused > 200, refused)
+        end
+    "#;
+    vm.run(c"=test", source).unwrap();
 }

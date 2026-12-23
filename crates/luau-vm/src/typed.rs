@@ -1,0 +1,256 @@
+//! What lets [`Vm::offer`](crate::Vm::offer) take an ordinary Rust function.
+//!
+//! All of it is safe code on top of [`State`]. A Luau error must not reach `catch_unwind`, which
+//! would end the process, so only the function itself runs in there, and what it returns is made
+//! ready there. Reading arguments, returning and raising, which can all raise, happen outside.
+
+use std::{
+    any::Any,
+    ffi::c_int,
+    fmt::Display,
+    mem,
+    panic::{AssertUnwindSafe, catch_unwind},
+    str,
+};
+
+use crate::state::{Returned, State};
+
+/// An error with a code, so that scripts need not match its text to know what failed.
+///
+/// A script gets a table with `code` and `message`, and `tostring` puts the place in the script
+/// before the message.
+pub trait ErrorCode: Display {
+    fn code(&self) -> &str;
+}
+
+/// A function that takes these `Arguments`, a tuple, and returns an `R`, in a call as long as
+/// `'call`. One that is a `Function` for every such lifetime cannot keep what it borrows.
+#[diagnostic::on_unimplemented(
+    message = "scripts cannot call `{Self}` as it is",
+    note = "it can take up to 8 arguments: `f64`, `&str`, and whole numbers of up to 32 bits",
+    note = "it can return `()`, `f64`, `String`, a `&str` from its arguments, whole numbers of up \
+            to 32 bits, or a `Result` of one of these and an error with a `luau_vm::ErrorCode`",
+    note = "whole numbers of 64 bits, `usize` too, would lose digits: Luau's numbers are `f64`",
+    note = "a closure must name the types of its arguments, and cannot return a `&str`: only a `fn` can"
+)]
+pub trait Function<'call, Arguments, R> {
+    fn call(&self, state: State<'call>) -> Returned<'call>;
+}
+
+/// A type that a function can take.
+pub trait Argument {
+    /// The same type, borrowed for one call.
+    type During<'call>;
+
+    /// Raises an error in the script if it passed something else.
+    fn read<'call>(state: &State<'call>, argument: c_int) -> Self::During<'call>;
+}
+
+/// A type that a function can return, or that can be in the `Ok` of its `Result`.
+pub trait Value {
+    /// The same type, borrowed from the arguments of one call. Dropping it must not panic, because
+    /// that happens outside `catch_unwind`.
+    type During<'call>;
+
+    fn give<'call>(value: Self::During<'call>, state: State<'call>) -> Returned<'call>;
+}
+
+/// What a function returns: a [`Value`], or a `Result` with one.
+pub trait Outcome {
+    type During<'call>;
+    type Value: Value;
+
+    /// Runs where a panic is caught, and leaves nothing behind whose destructor could panic.
+    fn into_result(outcome: Self::During<'_>) -> Result<During<'_, Self::Value>, Failure>;
+}
+
+type During<'call, V> = <V as Value>::During<'call>;
+
+/// What is left of an error when only its texts are needed.
+pub struct Failure {
+    code: String,
+    message: String,
+}
+
+// Without arguments there is nothing to borrow from. The compiler cannot tell the two `Fn` of the
+// other functions apart here.
+impl<'call, F, R> Function<'call, (), R> for F
+where
+    F: Fn() -> R,
+    R: Outcome<During<'call> = R>,
+{
+    #[inline]
+    fn call(&self, state: State<'call>) -> Returned<'call> {
+        return_or_raise::<R>(state, self)
+    }
+}
+
+macro_rules! function {
+    ($($Argument:ident $index:literal),*) => {
+        impl<'call, F, R, $($Argument),*> Function<'call, ($($Argument,)*), R> for F
+        where
+            // The first tells the types from the function, the second is what is called.
+            F: Fn($($Argument),*) -> R + Fn($($Argument::During<'call>),*) -> R::During<'call>,
+            $($Argument: Argument,)*
+            R: Outcome,
+        {
+            #[inline]
+            #[allow(non_snake_case)]
+            fn call(&self, state: State<'call>) -> Returned<'call> {
+                $(let $Argument = $Argument::read(&state, $index);)*
+                return_or_raise::<R>(state, move || self($($Argument),*))
+            }
+        }
+    };
+}
+
+function!(A 1);
+function!(A 1, B 2);
+function!(A 1, B 2, C 3);
+function!(A 1, B 2, C 3, D 4);
+function!(A 1, B 2, C 3, D 4, E 5);
+function!(A 1, B 2, C 3, D 4, E 5, G 6);
+function!(A 1, B 2, C 3, D 4, E 5, G 6, H 7);
+function!(A 1, B 2, C 3, D 4, E 5, G 6, H 7, I 8);
+
+#[inline]
+fn return_or_raise<'call, R: Outcome>(
+    state: State<'call>,
+    function: impl FnOnce() -> R::During<'call>,
+) -> Returned<'call> {
+    // Unwind safe: `function` owns or borrows nothing that is used again after a panic.
+    match catch_unwind(AssertUnwindSafe(|| R::into_result(function()))) {
+        Ok(Ok(value)) => R::Value::give(value, state),
+        Ok(Err(failure)) => state.raise_with_code(&failure.code, &failure.message),
+        Err(panic) => raise_panic(&state, panic),
+    }
+}
+
+#[cold]
+fn raise_panic(state: &State<'_>, panic: Box<dyn Any + Send>) -> ! {
+    let said = panic
+        .downcast_ref::<&str>()
+        .copied()
+        .or(panic.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("panicked");
+    let message = format!("{}: {said}", state.function_name());
+    // What a function panics with can panic again when dropped. Then that is not dropped.
+    if let Err(again) = catch_unwind(AssertUnwindSafe(|| drop(panic))) {
+        mem::forget(again);
+    }
+    state.raise(&message)
+}
+
+impl Argument for f64 {
+    type During<'call> = f64;
+
+    #[inline]
+    fn read(state: &State<'_>, argument: c_int) -> f64 {
+        state.number(argument)
+    }
+}
+
+impl Argument for &str {
+    type During<'call> = &'call str;
+
+    #[inline]
+    fn read<'call>(state: &State<'call>, argument: c_int) -> &'call str {
+        str::from_utf8(state.text(argument))
+            .unwrap_or_else(|_| state.refuse(argument, "UTF-8 text expected"))
+    }
+}
+
+impl Value for f64 {
+    type During<'call> = f64;
+
+    #[inline]
+    fn give<'call>(value: f64, state: State<'call>) -> Returned<'call> {
+        state.return_number(value)
+    }
+}
+
+impl Value for String {
+    type During<'call> = String;
+
+    #[inline]
+    fn give<'call>(value: String, state: State<'call>) -> Returned<'call> {
+        state.return_text(&value)
+    }
+}
+
+impl Value for &str {
+    type During<'call> = &'call str;
+
+    #[inline]
+    fn give<'call>(value: &'call str, state: State<'call>) -> Returned<'call> {
+        state.return_text(value)
+    }
+}
+
+impl Value for () {
+    type During<'call> = ();
+
+    #[inline]
+    fn give<'call>((): (), state: State<'call>) -> Returned<'call> {
+        state.return_nothing()
+    }
+}
+
+#[cold]
+fn refuse_number(state: &State<'_>, argument: c_int, min: f64, max: f64) -> ! {
+    let expected = format!("whole number from {min} to {max} expected");
+    state.refuse(argument, &expected)
+}
+
+/// Whole numbers that `f64` holds exactly.
+macro_rules! whole_number {
+    ($($Number:ident)*) => {$(
+        impl Argument for $Number {
+            type During<'call> = $Number;
+
+            #[inline]
+            fn read(state: &State<'_>, argument: c_int) -> $Number {
+                let number = state.number(argument);
+                let whole = number as $Number;
+                if f64::from(whole) != number {
+                    refuse_number(state, argument, $Number::MIN.into(), $Number::MAX.into())
+                }
+                whole
+            }
+        }
+
+        impl Value for $Number {
+            type During<'call> = $Number;
+
+            #[inline]
+            fn give(value: $Number, state: State<'_>) -> Returned<'_> {
+                state.return_number(value.into())
+            }
+        }
+    )*};
+}
+
+whole_number!(i8 i16 i32 u8 u16 u32);
+
+impl<T: Value> Outcome for T {
+    type During<'call> = T::During<'call>;
+    type Value = T;
+
+    #[inline]
+    fn into_result(value: T::During<'_>) -> Result<T::During<'_>, Failure> {
+        Ok(value)
+    }
+}
+
+impl<T: Value, E: ErrorCode> Outcome for Result<T, E> {
+    type During<'call> = Result<T::During<'call>, E>;
+    type Value = T;
+
+    #[inline]
+    fn into_result(result: Result<T::During<'_>, E>) -> Result<T::During<'_>, Failure> {
+        result.map_err(|error| Failure {
+            code: error.code().to_owned(),
+            message: error.to_string(),
+        })
+    }
+}
