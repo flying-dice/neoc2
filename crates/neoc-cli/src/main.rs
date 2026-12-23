@@ -3,7 +3,14 @@ mod files;
 mod lute;
 mod program;
 
-use std::{env, error::Error, ffi::CString, fs, path::Path, process::ExitCode};
+use std::{
+    env,
+    error::Error,
+    ffi::CString,
+    fs, io,
+    path::{self, Component, Path, PathBuf},
+    process::ExitCode,
+};
 
 use luau_vm::{Module, Vm};
 
@@ -27,7 +34,8 @@ fn main() -> ExitCode {
 fn run(file: &Path) -> Result<(), Box<dyn Error>> {
     let source = fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
     // Not `display()`, which replaces what is not UTF-8: that could be the path of another file.
-    let path = file.as_os_str().as_encoded_bytes();
+    let path = as_the_system_reads_it(file)?;
+    let path = path.as_os_str().as_encoded_bytes();
     // A path on the disk that starts with `@` gets `./` in front, or it would be one of the library.
     let start: &[u8] = if path.starts_with(b"@") { b"@./" } else { b"@" };
     let name = CString::new([start, path].concat())?;
@@ -35,4 +43,35 @@ fn run(file: &Path) -> Result<(), Box<dyn Error>> {
     vm.add_require(FilesAndLibrary::new(), MODULES)?;
     vm.run(&name, &source)?;
     Ok(())
+}
+
+/// The path of an existing file, in a form where `require` finds the files next to it. It resolves `..`
+/// and drives from the text alone, while the system also knows links and the current directory of each
+/// drive. A path without a `..` after a name, or without a drive on Windows, stays as it is.
+fn as_the_system_reads_it(file: &Path) -> io::Result<PathBuf> {
+    let parts: Vec<Component> = file.components().collect();
+    let resolved = if cfg!(windows) {
+        // Windows resolves `..` from the text too.
+        if !matches!(parts[..], [Component::Prefix(_), ..]) || file.has_root() {
+            return Ok(file.into());
+        }
+        path::absolute(file)?
+    } else {
+        let first_name = parts
+            .iter()
+            .position(|part| matches!(part, Component::Normal(_)));
+        let last_dots = parts.iter().rposition(|part| *part == Component::ParentDir);
+        if last_dots < first_name || last_dots.is_none() {
+            return Ok(file.into());
+        }
+        // Links after the last `..` stay, as in a path without any.
+        let (to_resolve, rest) = parts.split_at(last_dots.map_or(0, |place| place + 1));
+        let folder: PathBuf = to_resolve.iter().collect();
+        folder
+            .canonicalize()?
+            .join(rest.iter().collect::<PathBuf>())
+    };
+    let current_directory = env::current_dir().unwrap_or_default();
+    let shorter = resolved.strip_prefix(current_directory).map(Path::to_owned);
+    Ok(shorter.unwrap_or(resolved))
 }

@@ -229,7 +229,7 @@ impl Navigator {
             .and_then(|directory| path.strip_prefix(directory))
             .and_then(|path| path.strip_prefix('/'))
             // A folder here can have a name that looks like the start of another path.
-            .filter(|path| !is_absolute(path));
+            .filter(|path| !is_absolute(path) && drive_of(path).is_empty());
         Some(format!("@{}", in_current_directory.unwrap_or(path)))
     }
 
@@ -252,7 +252,7 @@ impl Navigator {
 const IS_WINDOWS: bool = cfg!(any(windows, test));
 
 /// Resolves `.` and `..`, which never lead above the root. `None` if the path is not absolute, and
-/// there is no directory to start from.
+/// the directory where it starts is not known.
 fn absolute(current_directory: Option<&str>, path: &str) -> Option<String> {
     let mut path = if IS_WINDOWS {
         path.replace('\\', "/")
@@ -260,7 +260,13 @@ fn absolute(current_directory: Option<&str>, path: &str) -> Option<String> {
         path.to_owned()
     };
     if !is_absolute(&path) {
-        path = format!("{}/{path}", current_directory?);
+        let directory = current_directory?;
+        let drive = drive_of(&path);
+        // `C:shop` is in the current directory of drive `C:`, which is only known if it is this one.
+        if !drive.is_empty() && !drive.eq_ignore_ascii_case(drive_of(directory)) {
+            return None;
+        }
+        path = format!("{directory}/{}", &path[drive.len()..]);
     }
 
     let (root, rest) = split_root(&path);
@@ -291,11 +297,15 @@ fn split_root(path: &str) -> (&str, &str) {
 }
 
 fn is_absolute(path: &str) -> bool {
-    path.starts_with('/') || is_virtual(path) || IS_WINDOWS && has_drive(path)
+    path[drive_of(path).len()..].starts_with('/') || is_virtual(path)
 }
 
-fn has_drive(path: &str) -> bool {
-    matches!(path.as_bytes(), [letter, b':', ..] if letter.is_ascii_alphabetic())
+/// The `C:` at the start of the path, or nothing.
+fn drive_of(path: &str) -> &str {
+    match path.as_bytes() {
+        [letter, b':', ..] if IS_WINDOWS && letter.is_ascii_alphabetic() => &path[..2],
+        _ => "",
+    }
 }
 
 /// Whether the path is not on a disk.

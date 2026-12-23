@@ -780,6 +780,31 @@ impl Files for Memory {
     }
 }
 
+/// The same files, from another current directory.
+struct InDirectory(&'static str, Memory);
+
+impl Files for InDirectory {
+    fn current_directory(&self) -> Option<&str> {
+        Some(self.0)
+    }
+
+    fn is_file(&self, path: &str) -> bool {
+        self.1.is_file(path)
+    }
+
+    fn is_directory(&self, path: &str) -> bool {
+        self.1.is_directory(path)
+    }
+
+    fn read(&self, path: &str) -> io::Result<Vec<u8>> {
+        self.1.read(path)
+    }
+
+    fn alias(&self, name: &str, from: &str) -> Option<String> {
+        self.1.alias(name, from)
+    }
+}
+
 #[test]
 fn require_loads_files_and_rust_and_survives_every_error() {
     const MODULES: &[Module] = &[Module {
@@ -891,10 +916,41 @@ fn a_script_on_a_windows_drive_or_share_can_require() {
     vm.add_require(files, &[]).unwrap();
     let drive = br"assert(require('./pears') == 3)";
     vm.run(cr"@C:\shop\main.luau", drive).unwrap();
+    // Without a `\` after the drive, it is in the current directory of that drive. Here that is on none.
+    assert!(vm.run(c"@C:main.luau", drive).is_err());
     let share = b"assert(require('./apples') == 5)
         assert(require('@all/shop/pears') == 5)
         assert(not pcall(require, '../../../pears'))";
     vm.run(cr"@\\server\share\shop\fruit\main.luau", share)
+        .unwrap();
+}
+
+#[test]
+fn a_script_in_the_current_directory_of_a_drive_can_require() {
+    let files = InDirectory(
+        "C:/shop",
+        Memory(&[
+            ("C:/shop/pears.luau", "return 3"),
+            ("C:/shop/C:fruit/main.luau", "return require('./pears')"),
+            ("C:/shop/C:fruit/pears.luau", "return 5"),
+            ("C:/pears.luau", "return 'outside the shop'"),
+            ("D:/shop/pears.luau", "return 'on another drive'"),
+        ]),
+    );
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[]).unwrap();
+    let source = b"assert(require('./pears') == 3)";
+    for name in [
+        c"@main.luau",
+        c"@C:main.luau",
+        c"@c:main.luau",
+        c"@C:/shop/main.luau",
+    ] {
+        vm.run(name, source).unwrap();
+    }
+    assert!(vm.run(c"@D:main.luau", source).is_err());
+    // No disk has such a folder, but other files can.
+    vm.run(c"@main.luau", b"assert(require('./C:fruit/main') == 5)")
         .unwrap();
 }
 

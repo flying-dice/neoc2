@@ -170,6 +170,7 @@ Feature: Split a script into files
       | @std/main.luau | stdout is "mine"                   |
       | main.luau      | it prints a line containing "mine" |
 
+  # Windows has no such names. There this only loads a file from a folder in a folder.
   Scenario: A `\` in the name of a folder leads to no other folder
     Given a file `fruit\red/main.luau` containing:
       """
