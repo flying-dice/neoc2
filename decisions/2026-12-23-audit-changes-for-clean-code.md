@@ -12,7 +12,9 @@ The old neoc had many skills for how to work. The clean-code audit is the one we
 
 ## Decision
 
-Each change is audited with the `clean-code` skill after it is written and before it is pushed. The text comes from the review page of the `fd-build` skill.
+Each change is audited with the `clean-code` skill before every commit and before every push. This is guidance, not a hook.
+
+The text comes from the review page of the `fd-build` skill.
 
 ## Consequences
 
