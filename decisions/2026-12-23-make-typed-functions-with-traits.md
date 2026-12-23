@@ -28,7 +28,8 @@ An `Err` becomes a table with `code` and `message`. As text it shows the place t
 ## Consequences
 
 - No macro crate, and no new dependency.
-- A function that returns a borrowed text does not compile. A closure that returns a `String` does it, for the cost of a copy.
-- An error type from another crate needs a wrapper with an `ErrorCode`.
-- The compiler names a wrong result type, but for a wrong argument type it only lists what is possible.
+- A result can borrow from an argument, as in `str::trim`. One that is always there, a `&'static str`, needs a closure that returns a `String`.
+- An error type from another crate cannot get an `ErrorCode`, so a closure wraps it: `.map_err(Coded)`. Generated code can do that.
+- The compiler lists what is possible, but does not say which type is wrong.
+- The code that reads arguments is made again for each function, not once for each signature.
 - A script that joins an error with `..` fails, as with any table. `tostring` and `{}` in a text work.

@@ -23,23 +23,23 @@ pub trait ErrorCode: Display {
     fn code(&self) -> &str;
 }
 
-/// A function that takes these `Arguments`, a tuple, and returns an `R`.
+/// A function that takes these `Arguments`, a tuple, and returns an `R`, in a call as long as
+/// `'call`. One that is a `Function` for every such lifetime cannot keep what it borrows.
 #[diagnostic::on_unimplemented(
     message = "scripts cannot call `{Self}` as it is",
     note = "it can take up to 8 arguments: `f64`, `&str`, and whole numbers of up to 32 bits",
+    note = "it can return `()`, `f64`, `String`, a `&str` from its arguments, whole numbers of up \
+            to 32 bits, or a `Result` of one of these and an error with a `luau_vm::ErrorCode`",
     note = "whole numbers of 64 bits, `usize` too, would lose digits: Luau's numbers are `f64`",
     note = "a closure must name the types of its arguments"
 )]
-pub trait Function<Arguments, R> {
-    fn call<'call>(&self, state: State<'call>) -> Returned<'call>
-    where
-        R: Outcome;
+pub trait Function<'call, Arguments, R> {
+    fn call(&self, state: State<'call>) -> Returned<'call>;
 }
 
 /// A type that a function can take.
 pub trait Argument {
-    /// The same type, with the lifetime of one call. A function that wants to keep what it borrows
-    /// for longer does not compile.
+    /// The same type, borrowed for one call.
     type During<'call>;
 
     /// Raises an error in the script if it passed something else.
@@ -47,25 +47,24 @@ pub trait Argument {
 }
 
 /// A type that a function can return, or that can be in the `Ok` of its `Result`.
-///
-/// Dropping it must not panic, because that happens outside `catch_unwind`.
-#[diagnostic::on_unimplemented(
-    message = "a function cannot give a `{Self}` to scripts",
-    note = "it can give `()`, `f64`, `String`, whole numbers of up to 32 bits, or a `Result` of \
-            one of these and an error that implements `luau_vm::ErrorCode`",
-    note = "whole numbers of 64 bits, `usize` too, would lose digits: Luau's numbers are `f64`"
-)]
 pub trait Value {
-    fn give(self, state: State<'_>) -> Returned<'_>;
+    /// The same type, borrowed from the arguments of one call. Dropping it must not panic, because
+    /// that happens outside `catch_unwind`.
+    type During<'call>;
+
+    fn give<'call>(value: Self::During<'call>, state: State<'call>) -> Returned<'call>;
 }
 
 /// What a function returns: a [`Value`], or a `Result` with one.
 pub trait Outcome {
+    type During<'call>;
     type Value: Value;
 
     /// Runs where a panic is caught, and leaves nothing behind whose destructor could panic.
-    fn into_result(self) -> Result<Self::Value, Failure>;
+    fn into_result(outcome: Self::During<'_>) -> Result<During<'_, Self::Value>, Failure>;
 }
+
+type During<'call, V> = <V as Value>::During<'call>;
 
 /// What is left of an error when only its texts are needed.
 pub struct Failure {
@@ -73,32 +72,38 @@ pub struct Failure {
     message: String,
 }
 
+// Without arguments there is nothing to borrow from. The compiler cannot tell the two `Fn` of the
+// other functions apart here.
+impl<'call, F, R> Function<'call, (), R> for F
+where
+    F: Fn() -> R,
+    R: Outcome<During<'call> = R>,
+{
+    #[inline]
+    fn call(&self, state: State<'call>) -> Returned<'call> {
+        return_or_raise::<R>(state, self)
+    }
+}
+
 macro_rules! function {
     ($($Argument:ident $index:literal),*) => {
-        impl<F, R, $($Argument),*> Function<($($Argument,)*), R> for F
+        impl<'call, F, R, $($Argument),*> Function<'call, ($($Argument,)*), R> for F
         where
-            // The first tells the types from the function, the second that any call's lifetime will do.
-            F: Fn($($Argument),*) -> R + for<'call> Fn($($Argument::During<'call>),*) -> R,
+            // The first tells the types from the function, the second is what is called.
+            F: Fn($($Argument),*) -> R + Fn($($Argument::During<'call>),*) -> R::During<'call>,
             $($Argument: Argument,)*
+            R: Outcome,
         {
             #[inline]
             #[allow(non_snake_case)]
-            fn call<'call>(&self, state: State<'call>) -> Returned<'call>
-            where
-                R: Outcome,
-            {
+            fn call(&self, state: State<'call>) -> Returned<'call> {
                 $(let $Argument = $Argument::read(&state, $index);)*
-                // Says which of the two `Fn` is meant.
-                fn as_fn<$($Argument,)* R>(function: impl Fn($($Argument),*) -> R) -> impl Fn($($Argument),*) -> R {
-                    function
-                }
-                return_or_raise(state, move || as_fn(self)($($Argument),*))
+                return_or_raise::<R>(state, move || self($($Argument),*))
             }
         }
     };
 }
 
-function!();
 function!(A 1);
 function!(A 1, B 2);
 function!(A 1, B 2, C 3);
@@ -109,10 +114,13 @@ function!(A 1, B 2, C 3, D 4, E 5, G 6, H 7);
 function!(A 1, B 2, C 3, D 4, E 5, G 6, H 7, I 8);
 
 #[inline]
-fn return_or_raise<R: Outcome>(state: State<'_>, function: impl FnOnce() -> R) -> Returned<'_> {
+fn return_or_raise<'call, R: Outcome>(
+    state: State<'call>,
+    function: impl FnOnce() -> R::During<'call>,
+) -> Returned<'call> {
     // Unwind safe: `function` owns or borrows nothing that is used again after a panic.
-    match catch_unwind(AssertUnwindSafe(|| function().into_result())) {
-        Ok(Ok(value)) => value.give(state),
+    match catch_unwind(AssertUnwindSafe(|| R::into_result(function()))) {
+        Ok(Ok(value)) => R::Value::give(value, state),
         Ok(Err(failure)) => state.raise_with_code(&failure.code, &failure.message),
         Err(panic) => raise_panic(&state, panic),
     }
@@ -153,22 +161,37 @@ impl Argument for &str {
 }
 
 impl Value for f64 {
+    type During<'call> = f64;
+
     #[inline]
-    fn give(self, state: State<'_>) -> Returned<'_> {
-        state.return_number(self)
+    fn give<'call>(value: f64, state: State<'call>) -> Returned<'call> {
+        state.return_number(value)
     }
 }
 
 impl Value for String {
+    type During<'call> = String;
+
     #[inline]
-    fn give(self, state: State<'_>) -> Returned<'_> {
-        state.return_text(&self)
+    fn give<'call>(value: String, state: State<'call>) -> Returned<'call> {
+        state.return_text(&value)
+    }
+}
+
+impl Value for &str {
+    type During<'call> = &'call str;
+
+    #[inline]
+    fn give<'call>(value: &'call str, state: State<'call>) -> Returned<'call> {
+        state.return_text(value)
     }
 }
 
 impl Value for () {
+    type During<'call> = ();
+
     #[inline]
-    fn give(self, state: State<'_>) -> Returned<'_> {
+    fn give<'call>((): (), state: State<'call>) -> Returned<'call> {
         state.return_nothing()
     }
 }
@@ -197,9 +220,11 @@ macro_rules! whole_number {
         }
 
         impl Value for $Number {
+            type During<'call> = $Number;
+
             #[inline]
-            fn give(self, state: State<'_>) -> Returned<'_> {
-                state.return_number(self.into())
+            fn give(value: $Number, state: State<'_>) -> Returned<'_> {
+                state.return_number(value.into())
             }
         }
     )*};
@@ -208,20 +233,22 @@ macro_rules! whole_number {
 whole_number!(i8 i16 i32 u8 u16 u32);
 
 impl<T: Value> Outcome for T {
+    type During<'call> = T::During<'call>;
     type Value = T;
 
     #[inline]
-    fn into_result(self) -> Result<T, Failure> {
-        Ok(self)
+    fn into_result(value: T::During<'_>) -> Result<T::During<'_>, Failure> {
+        Ok(value)
     }
 }
 
 impl<T: Value, E: ErrorCode> Outcome for Result<T, E> {
+    type During<'call> = Result<T::During<'call>, E>;
     type Value = T;
 
     #[inline]
-    fn into_result(self) -> Result<T, Failure> {
-        self.map_err(|error| Failure {
+    fn into_result(result: Result<T::During<'_>, E>) -> Result<T::During<'_>, Failure> {
+        result.map_err(|error| Failure {
             code: error.code().to_owned(),
             message: error.to_string(),
         })

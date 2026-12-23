@@ -10,7 +10,27 @@ use luau_sys::*;
 /// Arguments count from 1, as in Luau's messages, and only 1 to 20 can be read: any other index
 /// panics, which ends the process. When a script passes the wrong argument, reading it raises an
 /// error in the script. That unwinds through the Rust function, so destructors run, but
-/// `catch_unwind` cannot catch it and ends the process.
+/// `catch_unwind` cannot catch it and ends the process. So does an error that a destructor raises
+/// meanwhile: do not use a `State` in one.
+///
+/// A text is only there during the call, and returning uses the `State` up:
+///
+/// ```compile_fail
+/// # let mut vm = luau_vm::Vm::new().unwrap();
+/// # static KEPT: std::sync::Mutex<&[u8]> = std::sync::Mutex::new(b"");
+/// vm.register(c"keep", |state| {
+///     *KEPT.lock().unwrap() = state.text(1);
+///     state.return_number(0.0)
+/// });
+/// ```
+///
+/// ```compile_fail
+/// # let mut vm = luau_vm::Vm::new().unwrap();
+/// vm.register(c"twice", |state| {
+///     state.return_number(1.0);
+///     state.return_number(2.0)
+/// });
+/// ```
 pub struct State<'call>(*mut lua_State, PhantomData<&'call ()>);
 
 /// What a Rust function gives back to the script. Only [`State`] makes one, and is used up by it,

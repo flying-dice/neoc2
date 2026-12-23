@@ -5,6 +5,7 @@ use std::{
     cell::Cell,
     ffi::{CString, c_void},
     fmt,
+    num::ParseFloatError,
     panic::panic_any,
     ptr,
     sync::atomic::{AtomicBool, Ordering},
@@ -165,6 +166,52 @@ fn arguments_keep_their_order() {
 }
 
 #[test]
+fn functions_that_others_wrote_need_nothing_added() {
+    struct Coded(ParseFloatError);
+    impl fmt::Display for Coded {
+        fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            self.0.fmt(f)
+        }
+    }
+    impl ErrorCode for Coded {
+        fn code(&self) -> &str {
+            "parse_float_error"
+        }
+    }
+
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"sqrt", f64::sqrt).unwrap();
+    // Borrows from its argument.
+    vm.offer(c"trim", str::trim).unwrap();
+    // Their errors can have no code, because the trait is not theirs. So they are wrapped.
+    vm.offer(c"parse", |text: &str| text.parse::<f64>().map_err(Coded))
+        .unwrap();
+    let source = br#"
+        assert(sqrt(9) == 3)
+        assert(trim("  ab ") == "ab" and trim(" ") == "" and trim(12) == "12")
+        assert(parse("0.5") == 0.5)
+        local _, err = pcall(parse, "no")
+        assert(err.code == "parse_float_error" and err.message == "invalid float literal")
+    "#;
+    vm.run(c"=test", source).unwrap();
+}
+
+#[test]
+fn a_result_can_hold_what_it_borrows() {
+    fn first_word(text: &str) -> Result<&str, Refusal> {
+        text.split_whitespace().next().ok_or(Refusal)
+    }
+
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"first_word", first_word).unwrap();
+    let source = br#"
+        assert(first_word(" ab cd") == "ab")
+        assert(select(2, pcall(first_word, "")).code == "refused")
+    "#;
+    vm.run(c"=test", source).unwrap();
+}
+
+#[test]
 fn a_function_works_wherever_it_is_called_from() {
     let mut vm = Vm::new().unwrap();
     vm.offer(c"twice", |text: &str| text.repeat(2)).unwrap();
@@ -288,7 +335,9 @@ fn an_error_while_returning_drops_the_result() {
     static DROPPED: AtomicBool = AtomicBool::new(false);
     struct CannotBeGiven;
     impl Value for CannotBeGiven {
-        fn give(self, state: State<'_>) -> Returned<'_> {
+        type During<'call> = Self;
+
+        fn give(_given: Self, state: State<'_>) -> Returned<'_> {
             state.raise("no")
         }
     }

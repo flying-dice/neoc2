@@ -7,7 +7,7 @@ use luau_sys::*;
 
 use crate::{
     state::{Returned, State, abort_on_panic, call, text_at},
-    typed::{Function, Outcome},
+    typed::Function,
 };
 
 /// One Luau VM, for one thread.
@@ -54,9 +54,10 @@ impl Vm {
     /// ```
     ///
     /// It takes up to 8 arguments: `f64`, `&str`, and whole numbers of up to 32 bits. It returns
-    /// nothing, `f64`, `String`, such a whole number, or a `Result` of one of these with an error
-    /// that implements [`ErrorCode`](crate::ErrorCode). A script that passes something else gets an
-    /// error, as it does for an `Err`, and for a panic.
+    /// nothing, `f64`, `String`, a `&str` from its arguments, such a whole number, or a `Result` of
+    /// one of these with an error that implements [`ErrorCode`](crate::ErrorCode). A script that
+    /// passes something else gets an error, as it does for an `Err`, and for a panic. When Rust
+    /// itself runs out of memory, the process ends.
     ///
     /// Whole numbers of 64 bits would lose digits, so they do not compile:
     ///
@@ -76,8 +77,7 @@ impl Vm {
     /// The name and what it can capture are as in [`register`](Self::register).
     pub fn offer<F, Arguments, R>(&mut self, name: &CStr, function: F) -> Result<(), Error>
     where
-        F: Function<Arguments, R> + 'static,
-        R: Outcome,
+        F: for<'call> Function<'call, Arguments, R> + 'static,
     {
         self.register(name, move |state| function.call(state))
     }
@@ -102,7 +102,11 @@ impl Vm {
             assert!(
                 size_of::<F>() == 0,
                 "a registered function cannot capture anything"
-            )
+            );
+            assert!(
+                !mem::needs_drop::<F>(),
+                "what a registered function captures would never be dropped"
+            );
         };
         mem::forget(function);
 
