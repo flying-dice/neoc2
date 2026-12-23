@@ -1,0 +1,51 @@
+// Stops the build when Luau's headers no longer say what lib.rs says. Keep the two in the same order.
+
+#include <stdlib.h>
+
+#include <type_traits>
+
+#include "lua.h"
+#include "luacode.h"
+#include "lualib.h"
+
+#define CHECK(function, ...) static_assert(std::is_same_v<decltype(&function), __VA_ARGS__>, #function " has changed")
+
+static_assert(std::is_same_v<lua_CFunction, int (*)(lua_State*)>);
+static_assert(std::is_same_v<lua_Continuation, int (*)(lua_State*, int)>);
+static_assert(sizeof(size_t) == sizeof(void*)); // Rust's usize
+
+static_assert(LUA_GLOBALSINDEX == -10002);
+static_assert(LUA_MINSTACK == 20);
+static_assert(LUA_OK == 0);
+static_assert(LUA_TSTRING == 5);
+
+CHECK(lua_close, void (*)(lua_State*));
+CHECK(lua_concat, void (*)(lua_State*, int));
+CHECK(lua_cpcall, int (*)(lua_State*, lua_CFunction, void*));
+CHECK(lua_newthread, lua_State* (*)(lua_State*));
+CHECK(lua_pcall, int (*)(lua_State*, int, int, int));
+CHECK(lua_pushcclosurek, void (*)(lua_State*, lua_CFunction, const char*, int, lua_Continuation));
+CHECK(lua_pushlstring, void (*)(lua_State*, const char*, size_t));
+CHECK(lua_pushnumber, void (*)(lua_State*, double));
+CHECK(lua_setfield, void (*)(lua_State*, int, const char*));
+CHECK(lua_setreadonly, void (*)(lua_State*, int, int));
+CHECK(lua_settop, void (*)(lua_State*, int));
+CHECK(lua_tolstring, const char* (*)(lua_State*, int, size_t*));
+CHECK(lua_touserdata, void* (*)(lua_State*, int));
+CHECK(lua_type, int (*)(lua_State*, int));
+CHECK(lua_xmove, void (*)(lua_State*, lua_State*, int));
+
+CHECK(luaL_checklstring, const char* (*)(lua_State*, int, size_t*));
+CHECK(luaL_checknumber, double (*)(lua_State*, int));
+CHECK(luaL_newstate, lua_State* (*)());
+CHECK(luaL_openlibs, void (*)(lua_State*));
+CHECK(luaL_sandbox, void (*)(lua_State*));
+CHECK(luaL_sandboxthread, void (*)(lua_State*));
+CHECK(luaL_tolstring, const char* (*)(lua_State*, int, size_t*));
+CHECK(luaL_where, void (*)(lua_State*, int));
+
+CHECK(luau_compile, char* (*)(const char*, size_t, lua_CompileOptions*, size_t*));
+CHECK(luau_load, int (*)(lua_State*, const char*, const char*, size_t, int));
+
+// `lua_error` returns void, which Rust calls `!`: `[[noreturn]]` is not part of the type everywhere.
+static_assert(std::is_void_v<decltype(lua_error(nullptr))>);

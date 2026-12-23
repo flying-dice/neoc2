@@ -1,0 +1,104 @@
+use std::{
+    ffi::c_int,
+    marker::PhantomData,
+    mem, process,
+    ptr::{self, NonNull},
+    slice, thread,
+};
+
+use luau_sys::*;
+
+/// One call from a script to a Rust function.
+///
+/// Arguments count from 1, as in Luau's messages. When a script passes the wrong one, reading it
+/// raises an error in the script. That unwinds through the Rust function, so destructors run, but
+/// `catch_unwind` cannot catch it and ends the process.
+#[repr(transparent)]
+pub struct State<'call>(*mut lua_State, PhantomData<&'call ()>);
+
+/// What a Rust function gives back to the script. Only [`State`] makes one, and is used up by it,
+/// so a function cannot claim results that are not there, or run out of room for them.
+#[repr(transparent)]
+pub struct Returned<'call>(c_int, PhantomData<&'call ()>);
+
+impl<'call> State<'call> {
+    #[inline]
+    pub fn number(&self, argument: c_int) -> f64 {
+        check_index(argument);
+        // SAFETY: the call is running, and the index is one Luau allows.
+        unsafe { luaL_checknumber(self.0, argument) }
+    }
+
+    /// The bytes of a text, which need not be UTF-8.
+    #[inline]
+    pub fn text(&self, argument: c_int) -> &'call [u8] {
+        check_index(argument);
+        let mut size = 0;
+        // SAFETY: as in `number`. Nothing here removes an argument, so Luau keeps the text, which
+        // never moves or changes, until the call ends.
+        unsafe {
+            let text = luaL_checklstring(self.0, argument, &mut size);
+            slice::from_raw_parts(text.cast(), size)
+        }
+    }
+
+    #[inline]
+    pub fn return_number(self, number: f64) -> Returned<'call> {
+        // SAFETY: the call is running, and has room for this one value.
+        unsafe { lua_pushnumber(self.0, number) };
+        Returned(1, PhantomData)
+    }
+
+    /// Raises an error in the script, at the line of the call.
+    pub fn raise(&self, message: &str) -> ! {
+        // SAFETY: the call is running, and has room for these two values.
+        unsafe {
+            luaL_where(self.0, 1);
+            lua_pushlstring(self.0, message.as_ptr().cast(), message.len());
+            lua_concat(self.0, 2);
+            lua_error(self.0)
+        }
+    }
+}
+
+/// Luau reads whatever is in memory for an index outside these. Costs nothing for a constant.
+#[inline]
+fn check_index(argument: c_int) {
+    assert!(
+        (1..=LUA_MINSTACK).contains(&argument),
+        "no argument {argument}"
+    );
+}
+
+/// What Luau calls for a registered `F`.
+///
+/// # Safety
+/// `F` must have no size, and a value of it must have been forgotten.
+pub(crate) unsafe extern "C-unwind" fn call<F>(l: *mut lua_State) -> c_int
+where
+    F: for<'call> Fn(State<'call>) -> Returned<'call>,
+{
+    // SAFETY: the forgotten value has no size, so it is at every aligned address.
+    let function = unsafe { NonNull::<F>::dangling().as_ref() };
+    abort_on_panic(|| function(State(l, PhantomData)).0)
+}
+
+/// Runs Rust that Luau called. A Luau error may unwind from it into Luau, but a panic must not.
+#[inline]
+pub(crate) fn abort_on_panic<R>(rust: impl FnOnce() -> R) -> R {
+    struct Guard;
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            if thread::panicking() {
+                // SAFETY: null means every stream. C holds what scripts have printed.
+                unsafe { fflush(ptr::null_mut()) };
+                process::abort();
+            }
+        }
+    }
+
+    let guard = Guard;
+    let result = rust();
+    mem::forget(guard);
+    result
+}

@@ -44,3 +44,9 @@ Feature: Run a script
     When I run `neoc main.luau`
     Then it exits with status 1
     And stderr contains "stack overflow"
+
+  Scenario: Source nested too deeply is an error, not a crash
+    Given a file `main.luau` with 2000 functions inside each other
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stderr contains "main.luau:1:"

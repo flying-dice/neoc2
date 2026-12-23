@@ -1,0 +1,40 @@
+use std::{fs, path::Path};
+
+/// The parts of Luau that run scripts: the VM, the compiler, and what the compiler needs.
+const PARTS: [&str; 5] = ["Common", "Ast", "Bytecode", "Compiler", "VM"];
+
+fn main() {
+    let luau = Path::new("../../vendor/luau");
+    let mut build = cc::Build::new();
+    build
+        .cpp(true)
+        .std("c++17")
+        .warnings(false)
+        // The same in every profile: a slow Luau, or one with assertions, is of no use here.
+        .opt_level(3)
+        .debug(false)
+        .define("NDEBUG", None)
+        .define("LUA_API", "extern \"C\"")
+        .define("LUACODE_API", "extern \"C\"")
+        // As upstream does.
+        .flag_if_supported("-fno-math-errno");
+    if build.get_compiler().is_like_msvc() {
+        // Errors are C++ exceptions, and may pass through `extern "C"` functions.
+        build.flag("/EHs");
+    }
+
+    for part in PARTS {
+        let part = luau.join(part);
+        println!("cargo::rerun-if-changed={}", part.display());
+        build.include(part.join("include"));
+        for entry in fs::read_dir(part.join("src")).expect("run `git submodule update --init`") {
+            let file = entry.unwrap().path();
+            if file.extension().is_some_and(|extension| extension == "cpp") {
+                build.file(file);
+            }
+        }
+    }
+
+    println!("cargo::rerun-if-changed=src/check.cpp");
+    build.file("src/check.cpp").compile("luau");
+}
