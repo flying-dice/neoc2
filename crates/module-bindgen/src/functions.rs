@@ -1,20 +1,17 @@
 //! Decides whether a script can call a function, from its signature.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 
-use rustdoc_types::{
-    Function, GenericParamDef, GenericParamDefKind, Impl, ItemEnum, Type as SourceType,
-    WherePredicate,
-};
-use serde_json::Value;
+use rustdoc_types::{Function, GenericParamDefKind, Impl, ItemEnum, Type as SourceType};
 
 use crate::{
     choices::{Choice, choices},
-    crates::{Crates, Place, json, processor_features},
+    conditions::{Conditions, conditions},
+    crates::{Crates, Place, processor_features},
     errors,
     plan::{Answer, Binding, ErrorCode, Gives, MOST_PARAMETERS, Missing, Never, Offer, Takes},
     public::Owner,
-    types::{self, Meanings, Named, OwnValue, Type},
+    types::{self, Meanings, Named, OwnValue, Type, is_private},
 };
 
 pub fn decide(crates: &Crates, place: Place, function: &Function, owner: Owner) -> Answer {
@@ -39,7 +36,7 @@ pub fn decide(crates: &Crates, place: Place, function: &Function, owner: Owner) 
         crates,
         krate: place.krate,
         meanings: Meanings::default(),
-        lasting: lasting_lifetimes(function, implementation),
+        conditions: conditions(function, implementation),
         open: Vec::new(),
         never: None,
         missing: BTreeSet::new(),
@@ -47,7 +44,10 @@ pub fn decide(crates: &Crates, place: Place, function: &Function, owner: Owner) 
     if let Some(implementation) = implementation {
         signature.enter_implementation(implementation);
     }
-    signature.read_type_parameters(function);
+    signature.read_parameters(function, implementation);
+    if signature.conditions.is_uncertain {
+        signature.miss(Missing::Conditions);
+    }
     let binding = signature.bind(function);
 
     if let Some(reason) = signature.never {
@@ -65,8 +65,7 @@ struct Signature<'a> {
     crates: &'a Crates,
     krate: usize,
     meanings: Meanings,
-    /// The lifetimes that last as long as the program.
-    lasting: HashSet<String>,
+    conditions: Conditions,
     /// The type parameters that are [`Choice::Open`].
     open: Vec<&'a str>,
     never: Option<Never>,
@@ -76,9 +75,7 @@ struct Signature<'a> {
 impl<'a> Signature<'a> {
     fn enter_implementation(&mut self, implementation: &Impl) {
         for parameter in &implementation.generics.params {
-            if is_constant(parameter) {
-                self.refuse(Never::NamesConstant);
-            } else if let GenericParamDefKind::Type { .. } = parameter.kind {
+            if let GenericParamDefKind::Type { .. } = parameter.kind {
                 self.miss(Missing::AnyValue);
             }
         }
@@ -92,18 +89,17 @@ impl<'a> Signature<'a> {
         self.meanings.types.insert("Self".to_owned(), itself);
     }
 
-    fn read_type_parameters(&mut self, function: &'a Function) {
-        if function.generics.params.iter().any(is_constant) {
-            self.refuse(Never::NamesConstant);
-        }
-        for (name, choice) in choices(function) {
+    fn read_parameters(&mut self, function: &'a Function, implementation: Option<&'a Impl>) {
+        for (name, choice) in choices(self.crates, self.krate, function, implementation) {
             match choice {
                 Choice::Function => {
                     self.meanings.types.insert(name.to_owned(), Type::Function);
                 }
                 Choice::Open => self.open.push(name),
                 Choice::AnyValue => self.miss(Missing::AnyValue),
-                Choice::MustBeNamed => self.refuse(Never::NamesType),
+                Choice::TypeMustBeNamed => self.refuse(Never::NamesType),
+                Choice::KnownConstant => self.miss(Missing::FixedGeneric),
+                Choice::ConstantMustBeNamed => self.refuse(Never::NamesConstant),
             }
         }
     }
@@ -140,8 +136,12 @@ impl<'a> Signature<'a> {
         })
     }
 
-    fn read(&self, source: &SourceType) -> Type {
-        types::read(self.crates, self.krate, &self.meanings, source)
+    fn read(&mut self, source: &SourceType) -> Type {
+        let of = types::read(self.crates, self.krate, &self.meanings, source);
+        if is_private(self.crates, &of) {
+            self.refuse(Never::PrivateType);
+        }
+        of
     }
 
     fn takes(&mut self, parameter: &Type) -> Option<Takes> {
@@ -157,7 +157,7 @@ impl<'a> Signature<'a> {
             Type::Reference { lifetime, .. } if parameter.is_borrowed_text() => {
                 if lifetime
                     .as_deref()
-                    .is_some_and(|name| self.lasting.contains(name))
+                    .is_some_and(|name| self.conditions.lasting.contains(name))
                 {
                     self.miss(Missing::LastingText);
                 }
@@ -272,65 +272,6 @@ impl<'a> Signature<'a> {
     fn refuse(&mut self, reason: Never) {
         self.never.get_or_insert(reason);
     }
-}
-
-/// `'static`, and the lifetime parameters that must last as long: `'a` in `'a: 'static`, and in
-/// `&'a str: Into<&'static str>`.
-fn lasting_lifetimes(function: &Function, implementation: Option<&Impl>) -> HashSet<String> {
-    let mut generics = vec![&function.generics];
-    generics.extend(implementation.map(|implementation| &implementation.generics));
-    // What must last, if what comes after it does.
-    let mut bounds: Vec<(Vec<String>, Vec<String>)> = Vec::new();
-    for generics in generics {
-        for parameter in &generics.params {
-            if let GenericParamDefKind::Lifetime { outlives } = &parameter.kind {
-                bounds.push((vec![parameter.name.clone()], outlives.clone()));
-            }
-        }
-        for predicate in &generics.where_predicates {
-            bounds.push(match predicate {
-                WherePredicate::LifetimePredicate { lifetime, outlives } => {
-                    (vec![lifetime.clone()], outlives.clone())
-                }
-                WherePredicate::BoundPredicate { type_, bounds, .. } => {
-                    let is_itself = matches!(type_, SourceType::Generic(name) if name == "Self");
-                    let of = match implementation {
-                        Some(implementation) if is_itself => &implementation.for_,
-                        _ => type_,
-                    };
-                    (lifetimes(&json(of)), lifetimes(&json(bounds)))
-                }
-                WherePredicate::EqPredicate { .. } => continue,
-            });
-        }
-    }
-    let mut lasting = HashSet::from(["'static".to_owned()]);
-    loop {
-        let known = lasting.len();
-        for (lifetimes, outlived) in &bounds {
-            if outlived.iter().any(|lifetime| lasting.contains(lifetime)) {
-                lasting.extend(lifetimes.iter().cloned());
-            }
-        }
-        if lasting.len() == known {
-            return lasting;
-        }
-    }
-}
-
-/// The lifetimes that this part of rustdoc's JSON names, at any depth.
-fn lifetimes(json: &Value) -> Vec<String> {
-    match json {
-        // Each `'_` is another one.
-        Value::String(name) if name.starts_with('\'') && name != "'_" => vec![name.clone()],
-        Value::Array(values) => values.iter().flat_map(lifetimes).collect(),
-        Value::Object(fields) => fields.values().flat_map(lifetimes).collect(),
-        _ => Vec::new(),
-    }
-}
-
-fn is_constant(parameter: &GenericParamDef) -> bool {
-    matches!(parameter.kind, GenericParamDefKind::Const { .. })
 }
 
 fn is_supported_number(primitive: &str) -> bool {

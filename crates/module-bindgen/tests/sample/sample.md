@@ -2,55 +2,57 @@
 
 | public items | offered | not available yet | not available |
 |---|---|---|---|
-| all | 151 | 151 | 17 |
+| all | 153 | 162 | 25 |
 | associated constant | 0 | 2 | 0 |
 | associated type | 0 | 2 | 0 |
 | constant | 0 | 1 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 0 | 6 | 0 |
 | field | 0 | 8 | 0 |
-| function | 87 | 74 | 13 |
+| function | 88 | 83 | 21 |
 | macro | 0 | 0 | 1 |
 | module | 58 | 0 | 1 |
 | primitive type | 1 | 0 | 1 |
 | re-export | 0 | 6 | 0 |
 | static | 0 | 1 | 1 |
-| struct | 5 | 28 | 0 |
+| struct | 6 | 28 | 0 |
 | trait | 0 | 3 | 0 |
-| type alias | 0 | 7 | 0 |
+| type alias | 0 | 9 | 0 |
 | union | 0 | 1 | 0 |
 | variant | 0 | 10 | 0 |
 
 For 5 of the offered functions, rustc still has to say which types fit.
-46 implementations of traits are not listed. What they give to a type is not available yet.
+49 implementations of traits are not listed. What they give to a type is not available yet.
 Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, methods in `impl dyn Trait`, and what a crate adds to slices, arrays, references and raw pointers of another one.
 
 | not available, because | items |
 |---|---|
-| its caller must name a Rust type | 5 |
+| its caller must name a Rust type | 9 |
 | it is not in stable Rust | 4 |
+| it uses a private type, so only its own crate can call it | 3 |
+| its caller must choose a constant when it is compiled | 3 |
 | it is unsafe | 2 |
 | it needs a processor with special features | 2 |
-| its caller must choose a constant when it is compiled | 2 |
 | it is a macro, which only Rust source can use | 1 |
 | it uses a raw pointer, which only unsafe code can follow | 1 |
 
 | not available yet, because | items | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 63 | 61 |
+| it is or uses a Rust object | 65 | 61 |
+| it holds or returns a value of any type | 13 | 7 |
 | it fails with a type that does not always implement `Error` | 11 | 9 |
 | another item has the same path | 11 | 9 |
-| it holds or returns a value of any type | 10 | 5 |
 | rustdoc's JSON, as it was given, says too little about it | 10 | 10 |
+| it is another name for a type | 9 | 9 |
 | it is or uses a trait | 8 | 8 |
+| it uses a generic type for one type of value, as in `Vec<u8>` | 7 | 2 |
 | it takes or returns a function | 7 | 4 |
 | it uses a `bool` | 7 | 2 |
-| it is another name for a type | 7 | 7 |
 | it takes a text that must never go away (`&'static str`) | 6 | 6 |
-| it uses a generic type for one type of value, as in `Vec<u8>` | 5 | 2 |
+| it uses an `Option` | 5 | 1 |
 | it uses a reference to a plain value, or one that can change it | 4 | 2 |
-| it uses an `Option` | 4 | 1 |
 | it is a constant or a static | 4 | 3 |
+| it has a condition that Rust only checks in a call | 4 | 4 |
 | it can take more than 8 arguments | 2 | 2 |
 | it uses a type that depends on another one, as in `I::Item` | 1 | 0 |
 | it uses a slice or an array | 1 | 1 |
@@ -144,17 +146,26 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::nameless::inner::function`: offered as `() -> ()`, which a script writes as `["function"]`
 - module `sample::never`: offered
 - static `sample::never::CHANGES`: not available: it is unsafe
+- type alias `sample::never::ItemOf`: not available yet: it is another name for a type
+- type alias `sample::never::MaybeItemOf`: not available yet: it is another name for a type
 - struct `sample::never::Sized`: not available yet: it is or uses a Rust object
 - function `sample::never::Sized::size`: not available: its caller must choose a constant when it is compiled
 - function `sample::never::names_a_callback`: not available: its caller must name a Rust type
 - function `sample::never::names_a_constant`: not available: its caller must choose a constant when it is compiled
+- function `sample::never::names_a_constant_of_the_result`: not available: its caller must choose a constant when it is compiled
 - function `sample::never::names_a_type`: not available: its caller must name a Rust type
 - function `sample::never::names_a_type_in_a_bound`: not available: its caller must name a Rust type
 - function `sample::never::names_what_a_known_type_is_made_from`: not available: its caller must name a Rust type
+- function `sample::never::names_what_a_known_type_is_multiplied_with`: not available: its caller must name a Rust type
+- function `sample::never::names_which_other_items_are_the_same`: not available: its caller must name a Rust type
 - function `sample::never::names_whose_item`: not available: its caller must name a Rust type
+- function `sample::never::names_whose_item_is_the_result`: not available: its caller must name a Rust type
+- function `sample::never::names_whose_item_through_an_alias`: not available: its caller must name a Rust type
 - function `sample::never::pointer`: not available: it uses a raw pointer, which only unsafe code can follow
+- function `sample::never::private_error`: not available: it uses a private type, so only its own crate can call it
 - function `sample::never::processor`: not available: it needs a processor with avx2
 - function `sample::never::unsafe_function`: not available: it is unsafe
+- function `sample::never::uses_a_private_type`: not available: it uses a private type, so only its own crate can call it
 - module `sample::not_yet`: offered
 - type alias `sample::not_yet::Alias`: not available yet: it is another name for a type
 - struct `sample::not_yet::Around`: not available yet: it is or uses a Rust object
@@ -175,10 +186,12 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - field `sample::not_yet::Generic::0`: not available yet: it is or uses a Rust object
 - function `sample::not_yet::Generic::count`: not available yet: it holds or returns a value of any type
 - struct `sample::not_yet::Grid`: not available yet: it is or uses a Rust object
+- function `sample::not_yet::Grid::length`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
 - function `sample::not_yet::Grid::size`: not available yet: it uses a generic type for one type of value, as in `Vec<u8>`
 - struct `sample::not_yet::Keeper`: not available yet: it is or uses a Rust object
 - field `sample::not_yet::Keeper::0`: not available yet: it is or uses a Rust object
 - function `sample::not_yet::Keeper::keeps_a_text`: not available yet: it takes a text that must never go away (`&'static str`)
+- function `sample::not_yet::Keeper::needs_a_trait_for_itself`: not available yet: it has a condition that Rust only checks in a call
 - struct `sample::not_yet::Keeps`: not available yet: it is or uses a Rust object
 - function `sample::not_yet::Keeps::length`: not available yet: it takes a text that must never go away (`&'static str`)
 - struct `sample::not_yet::Object`: not available yet: it is or uses a Rust object
@@ -203,7 +216,10 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::any_number_of_arguments`: not available yet: it can take more than 8 arguments
 - function `sample::not_yet::any_type_that_an_item_becomes`: not available yet: it holds or returns a value of any type
 - function `sample::not_yet::any_type_that_an_item_becomes_after_where`: not available yet: it holds or returns a value of any type
+- function `sample::not_yet::any_type_that_can_be_collected`: not available yet: it holds or returns a value of any type
+- function `sample::not_yet::any_type_that_can_be_read`: not available yet: it holds or returns a value of any type, and it uses an `Option`
 - function `sample::not_yet::any_type_that_fits`: not available yet: it holds or returns a value of any type
+- function `sample::not_yet::any_type_that_fits_twice`: not available yet: it holds or returns a value of any type
 - function `sample::not_yet::any_value`: not available yet: it holds or returns a value of any type
 - function `sample::not_yet::associated`: not available yet: it holds or returns a value of any type, and it uses a type that depends on another one, as in `I::Item`, and it uses an `Option`
 - function `sample::not_yet::boolean`: not available yet: it uses a `bool`
@@ -220,6 +236,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::error_of_two_equal_sizes`: not available yet: it fails with a type that does not always implement `Error`
 - function `sample::not_yet::error_through_an_alias`: not available yet: it fails with a type that does not always implement `Error`
 - function `sample::not_yet::fixed_generic`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
+- function `sample::not_yet::grid_length`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
 - function `sample::not_yet::implementor`: not available yet: it is or uses a trait
 - function `sample::not_yet::keeps_a_text`: not available yet: it takes a text that must never go away (`&'static str`)
 - function `sample::not_yet::keeps_a_text_by_a_bound`: not available yet: it takes a text that must never go away (`&'static str`)
@@ -227,6 +244,9 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::keeps_a_text_through_an_alias`: not available yet: it takes a text that must never go away (`&'static str`)
 - function `sample::not_yet::later`: not available yet: it is async
 - function `sample::not_yet::many`: not available yet: it can take more than 8 arguments
+- function `sample::not_yet::needs_a_trait_for_any_lifetime`: not available yet: it has a condition that Rust only checks in a call
+- function `sample::not_yet::needs_a_trait_for_the_text`: not available yet: it has a condition that Rust only checks in a call
+- function `sample::not_yet::needs_what_never_holds`: not available yet: it has a condition that Rust only checks in a call
 - function `sample::not_yet::nested`: not available yet: it uses a `Result` other than as its own result
 - function `sample::not_yet::number_as_error`: not available yet: it fails with a type that does not always implement `Error`
 - function `sample::not_yet::object_as_error`: not available yet: it fails with a type that does not always implement `Error`
@@ -254,6 +274,9 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::offered::KindAsText::kind`: not available yet: it is or uses a Rust object
 - struct `sample::offered::KindForProcessor`: not available yet: it is or uses a Rust object; also `sample::looks_back::offered::KindForProcessor`; also `sample::private_loop::looks_back::offered::KindForProcessor`
 - function `sample::offered::KindForProcessor::kind`: not available: it needs a processor with avx2
+- struct `sample::offered::KindIsPrivate`: offered; also `sample::looks_back::offered::KindIsPrivate`; also `sample::private_loop::looks_back::offered::KindIsPrivate`
+- function `sample::offered::KindIsPrivate::check`: offered as `() -> (), or the error 'kind_is_private'`
+- function `sample::offered::KindIsPrivate::kind`: not available: it uses a private type, so only its own crate can call it
 - struct `sample::offered::KindOfABox`: not available yet: it is or uses a Rust object; also `sample::looks_back::offered::KindOfABox`; also `sample::private_loop::looks_back::offered::KindOfABox`
 - function `sample::offered::KindOfABox::kind`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
 - struct `sample::offered::KindOfAnother`: offered; also `sample::looks_back::offered::KindOfAnother`; also `sample::private_loop::looks_back::offered::KindOfAnother`

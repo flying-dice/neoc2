@@ -4,11 +4,11 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use rustdoc_types::{Id, Item as SourceItem, ItemEnum, ItemKind};
 use serde::Deserialize;
-use serde_json::Value;
 
 use crate::{
-    crates::{Crates, Place, json},
+    crates::{Crates, Place},
     functions,
+    json::{has_field, json},
     plan::{Answer, Item, Missing, Never, Offer, Plan},
     public::{Found, Route, public_items},
 };
@@ -130,20 +130,12 @@ fn is_written_for_a_trait(
         let place = crates.resolve(crates.root().krate, id);
         place.is_some_and(|place| place.krate == crates.root().krate && !found.contains_key(&place))
     };
+    let named = json(&(of_trait, &implementation.for_));
+    let names_private = has_field(&named, &[], &|name, value| {
+        name == "id" && Id::deserialize(value).is_ok_and(is_private)
+    });
     !implementation.is_synthetic
         && !implementation.is_negative
         && implementation.blanket_impl.is_none()
-        && !names_private(&json(&(of_trait, &implementation.for_)), &is_private)
-}
-
-/// Whether this part of rustdoc's JSON names, at any depth, an item that `is_private`.
-fn names_private(json: &Value, is_private: &impl Fn(Id) -> bool) -> bool {
-    match json {
-        Value::Object(fields) => fields.iter().any(|(name, value)| {
-            (name == "id" && Id::deserialize(value).is_ok_and(is_private))
-                || names_private(value, is_private)
-        }),
-        Value::Array(values) => values.iter().any(|value| names_private(value, is_private)),
-        _ => false,
-    }
+        && !names_private
 }

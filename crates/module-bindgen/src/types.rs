@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use rustdoc_types::{
     GenericArg, GenericArgs, GenericBound, GenericParamDefKind, ItemEnum, ItemKind, Path,
-    Type as SourceType, TypeAlias,
+    Type as SourceType, TypeAlias, Visibility,
 };
 
 use crate::crates::{Crates, Place};
@@ -130,6 +130,21 @@ pub fn read(crates: &Crates, krate: usize, meanings: &Meanings, source: &SourceT
         }
         SourceType::DynTrait(_) => Type::TraitObject,
         SourceType::QualifiedPath { .. } | SourceType::Infer => Type::Associated,
+    }
+}
+
+/// Whether a type is private, or made from one that is. Other crates cannot have a value of it, even
+/// if they never write its name.
+pub fn is_private(crates: &Crates, of: &Type) -> bool {
+    let is_private = |inner: &Type| is_private(crates, inner);
+    match of {
+        Type::Named(named) => {
+            let is_public = |place| crates.item(place).visibility == Visibility::Public;
+            !named.place.is_none_or(is_public) || named.arguments.iter().any(is_private)
+        }
+        Type::Reference { to: inner, .. } | Type::List(inner) => is_private(inner),
+        Type::Tuple(inner) => inner.iter().any(is_private),
+        _ => false,
     }
 }
 

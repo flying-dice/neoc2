@@ -34,19 +34,23 @@ In a crate's folder, this makes its file, `target/doc/CRATE.json`. It needs the 
 
     RUSTC_BOOTSTRAP=1 cargo rustdoc -- -Zunstable-options --output-format json --document-private-items
 
-- **offered**: a script can call it with what `luau-vm` takes and gives today. Where the caller chooses a type, rustc has the last word.
+- **offered**: a script can call it with what `luau-vm` takes and gives today. Where the caller chooses a type, Rust has the last word.
 - **not available yet**: the report says what neoc has to learn first, as far as the signature shows, and counts what one more thing would bring.
   The types inside an object and the signatures of a trait's methods are not looked at. Two reasons are for you: "another item has the same path"
   needs a path of its own, and "rustdoc's JSON, as it was given, says too little about it" mostly needs the file of the crate that it comes from.
-- **not available**: no version of neoc can offer it with this version of Rust, which forbids it to scripts or has it only as unstable.
+- **not available**: no version of neoc can offer it with this version of Rust, which forbids it to scripts or has it only as unstable. In two rare
+  cases that is not quite true. A type parameter that only one implementation of a trait fits is one that Rust finds and the bindgen does not. And
+  `[u8; N]` counts as a list whose length the caller must name.
 
 A function can fail with a type that implements `Error`: a script gets a code and a message. The message comes from the type's `Error`
 implementation, which must cover every choice of the type's own arguments, not only some.
 
 An item is offered under a path that leads to nothing else, in Rust and in a Luau table. If a function and a module or a type share a path, the
 function needs another one. After a `pub use other::*` whose file was not given, a name from a second `*` may be there twice, so it needs another
-path or that file. Private items can hide or clash with a name too, but only `rustdoc --document-private-items` tells about them. No option tells
-about a private `use`. If one clashes, the binding does not compile.
+path or that file. Private items can hide or clash with a name too, but only `rustdoc --document-private-items` tells about them, and only
+`--document-hidden-items` about hidden ones. No option tells about a private `use`. If one clashes, the binding does not compile.
+
+What is inside a type that only a type alias leads to has no line of its own yet: the line of the alias stands for all of it.
 
 Names stay as they are in Rust. One that Luau does not take after a dot, such as `end`, is written `module["end"]`, and the report says so.
 

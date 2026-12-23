@@ -103,6 +103,7 @@ pub enum Never {
     RawPointer,
     NamesType,
     NamesConstant,
+    PrivateType,
 }
 
 /// Why an item is not offered yet: what neoc must learn first or, for `SharedName` and `Description`,
@@ -131,6 +132,7 @@ pub enum Missing {
     Aliases,
     ErrorValues,
     Async,
+    Conditions,
     ManyParameters,
     SharedName,
     Description,
@@ -189,6 +191,7 @@ impl Never {
             Self::RawPointer => "it uses a raw pointer, which only unsafe code can follow",
             Self::NamesType => "its caller must name a Rust type",
             Self::NamesConstant => "its caller must choose a constant when it is compiled",
+            Self::PrivateType => "it uses a private type, so only its own crate can call it",
         }
     }
 }
@@ -230,6 +233,7 @@ impl fmt::Display for Missing {
             Self::Aliases => "it is another name for a type",
             Self::ErrorValues => "it fails with a type that does not always implement `Error`",
             Self::Async => "it is async",
+            Self::Conditions => "it has a condition that Rust only checks in a call",
             Self::ManyParameters => {
                 return write!(f, "it can take more than {MOST_PARAMETERS} arguments");
             }

@@ -10,7 +10,7 @@ use rustdoc_types::{
 use crate::{
     crates::{Crates, Place, last_segment, members, processor_features, unstable_feature},
     plan::{ErrorCode, Missing},
-    types::{self, Meanings, Named, OwnValue, Type},
+    types::{self, Meanings, Named, OwnValue, Type, is_private},
 };
 
 pub fn code(crates: &Crates, error: &Named) -> Result<ErrorCode, Missing> {
@@ -25,6 +25,7 @@ pub fn code(crates: &Crates, error: &Named) -> Result<ErrorCode, Missing> {
     let of_its_type = ErrorCode::Fixed(snake_case(last_segment(&error.path)));
     let kind = match type_of_kind(crates, place) {
         None => return Ok(of_its_type),
+        Some(kind) if is_private(crates, &kind) => return Ok(of_its_type),
         Some(Type::Reference { to, .. }) => *to,
         Some(kind) => kind,
     };
@@ -44,7 +45,8 @@ pub fn code(crates: &Crates, error: &Named) -> Result<ErrorCode, Missing> {
     }
 }
 
-/// What the method `kind()` of an error returns, if it has one that takes nothing.
+/// What the method `kind()` of an error returns, if it has one that takes nothing. One that names its
+/// lifetimes, has a `where` or returns `Self` is not recognised.
 fn type_of_kind(crates: &Crates, error: Place) -> Option<Type> {
     let output = implementations(crates, error)
         .filter(|implementation| implementation.trait_.is_none())
@@ -115,7 +117,8 @@ fn implementations(crates: &Crates, of: Place) -> impl Iterator<Item = &Impl> {
 }
 
 /// Whether an `impl` block is for everything that its generic type can be. `impl Error for
-/// Wrapper<u8>` is not, and neither is `impl<T: Error> Error for Wrapper<T>`.
+/// Wrapper<u8>` is not, and neither is `impl<T: Error> Error for Wrapper<T>`. If `Wrapper` itself
+/// demands `T: Error`, it is, but that is not recognised.
 fn is_unconditional(implementation: &Impl, of_type: &ItemEnum) -> bool {
     let generics = &implementation.generics;
     let has_condition = |parameter: &GenericParamDef| match &parameter.kind {

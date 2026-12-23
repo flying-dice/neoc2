@@ -4,10 +4,12 @@
 //! or the reason why not. The bindings and the Luau types will be printed from the same [`Plan`].
 
 mod choices;
+mod conditions;
 mod crates;
 mod decide;
 mod errors;
 mod functions;
+mod json;
 pub mod plan;
 mod public;
 mod report;
