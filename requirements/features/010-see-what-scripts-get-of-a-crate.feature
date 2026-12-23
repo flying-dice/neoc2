@@ -1,0 +1,43 @@
+@module-bindgen
+Feature: See what scripts get of a crate
+  As a Rust developer
+  I want a report of what scripts get of a crate, and why not the rest
+  So that I know what to change in the crate, and what to wait for
+
+  Background:
+    Given a Rust crate `shop` containing:
+      """
+      pub fn shout(text: &str) -> String { text.to_uppercase() }
+      pub unsafe fn peek(_address: usize) -> u8 { 0 }
+      pub fn is_open() -> bool { true }
+      pub fn price(_name: &str) -> Result<u32, UnknownName> { Err(UnknownName) }
+      pub struct UnknownName;
+      #[cfg(target_os = "none")]
+      pub fn only_elsewhere() {}
+      """
+
+  Scenario Outline: Every public item has an answer
+    When I ask for the report of `shop`
+    Then the report has the line "<answer>"
+
+    Examples:
+      | answer                                                                            |
+      | - function `shop::shout`: offered as `(&str) -> String`                           |
+      | - function `shop::price`: offered as `(&str) -> u32, or the error 'unknown_name'` |
+      | - function `shop::peek`: not available: it is unsafe                              |
+      | - function `shop::is_open`: not available yet: it uses a `bool`                   |
+      | - struct `shop::UnknownName`: not available yet: it is or uses a Rust object      |
+
+  Scenario: What rustdoc did not see is not in the report
+    When I ask for the report of `shop`
+    Then the report does not mention `only_elsewhere`
+
+  Scenario: The report says how much is missing
+    When I ask for the report of `shop`
+    Then the report has the line "| function | 2 | 1 | 1 |"
+    And the report has the line "| it uses a `bool` | 1 | 1 |"
+
+  Scenario: Files of another Rust version are refused
+    Given rustdoc's file for `shop` has format version 1
+    When I ask for the report of `shop`
+    Then it fails with "format version 61 expected, got 1"
