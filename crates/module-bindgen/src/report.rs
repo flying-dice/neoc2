@@ -60,6 +60,12 @@ impl Plan {
             "{} implementations of traits are not listed. What they give to a type is not \
              available yet.",
             self.implementations
+        )?;
+        writeln!(
+            f,
+            "Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, methods \
+             in `impl dyn Trait`, and what a crate adds to slices, arrays, references and raw \
+             pointers of another one."
         )
     }
 
@@ -112,6 +118,10 @@ impl fmt::Display for Item {
                 write!(f, ": not available yet: {}", reasons.join(", and "))
             }
         }?;
+        if matches!(self.answer, Answer::Offered(_)) && !self.location.is_luau_name() {
+            let name = self.location.name();
+            write!(f, ", which a script writes as `[\"{name}\"]`")?;
+        }
         self.also
             .iter()
             .try_for_each(|other| write!(f, "; also {other}"))

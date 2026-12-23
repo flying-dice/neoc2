@@ -18,6 +18,18 @@ macro_rules! implement_error {
 
 /// Offered.
 pub mod offered {
+    /// Names that Rust or Luau only takes with something around them.
+    pub mod names {
+        pub fn end() {}
+        pub fn repeat() {}
+        pub fn grüße() {}
+        pub fn r#loop() {}
+        pub fn r#gen() {}
+        pub mod r#type {
+            pub fn plain() {}
+        }
+    }
+
     pub fn numbers(whole: u8, exact: u64, position: usize, any: f64) -> i64 {
         i64::from(whole) + exact as i64 + position as i64 + any as i64
     }

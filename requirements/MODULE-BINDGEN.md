@@ -41,7 +41,11 @@ An item is offered under a path that leads to nothing else, in Rust and in a Lua
 function needs another one. After a `pub use other::*` whose file was not given, a name from a second `*` may be there twice, so it needs another
 path or that file. Private items can hide or clash with a name too, but only `rustdoc --document-private-items` tells about them.
 
-What rustdoc leaves out is not in the report: hidden items, and the methods in `impl dyn Trait`.
+Names stay as they are in Rust. One that Luau does not take after a dot, such as `end`, is written `module["end"]`, and the report says so.
+
+What rustdoc leaves out is not in the report, and the report says what that is: `#[doc(hidden)]` items, which are not meant for others (with `rustdoc
+--document-hidden-items` they are treated like the rest), methods in `impl dyn Trait`, and what a crate adds to slices, arrays, references and raw
+pointers of another one, such as `sort` and `to_vec`. No option of rustdoc brings the last two.
 
 An implementation of a trait has no name, so it is only counted. What it gives to a type comes with objects.
 

@@ -4,7 +4,7 @@
 
 use std::{collections::BTreeSet, fmt};
 
-use rustdoc_types::ItemKind;
+pub use rustdoc_types::ItemKind;
 
 pub struct Plan {
     pub crate_name: String,
@@ -25,13 +25,15 @@ pub struct Item {
 /// Where Rust source finds an item.
 pub struct Location {
     /// A primitive type that no module offers has only its own name. Names are as rustdoc gives them:
-    /// without the `r#` that some need in source.
+    /// [`Self::in_rust`] and [`Self::is_luau_name`] tell what source needs around them.
     pub path: String,
     /// The conditions of `#[doc(cfg(..))]`, all of which must hold for the path to exist.
     pub only_on: Vec<String>,
 }
 
 pub enum Answer {
+    /// A call with these arguments and this result compiles. `luau-vm` may not take the function
+    /// itself, but a closure around the call: so it is for `-> !`, `extern "C"` and `&'static str`.
     Offered(Offer),
     /// Never empty.
     NotYet(BTreeSet<Missing>),
@@ -125,6 +127,46 @@ pub enum Missing {
     ManyParameters,
     SharedName,
     Description,
+}
+
+/// The keywords of Rust 2024 that can be a name with `r#`, and those that it keeps for later.
+const RUST_KEYWORDS: &[&str] = &[
+    "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "do", "dyn",
+    "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl", "in", "let",
+    "loop", "macro", "match", "mod", "move", "mut", "override", "priv", "pub", "ref", "return",
+    "static", "struct", "trait", "true", "try", "type", "typeof", "unsafe", "unsized", "use",
+    "virtual", "where", "while", "yield",
+];
+
+const LUAU_KEYWORDS: &[&str] = &[
+    "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in", "local",
+    "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
+];
+
+impl Location {
+    /// The path as Rust source has to write it, with `r#` before names that are keywords.
+    pub fn in_rust(&self) -> String {
+        let names = self.path.split("::").map(|name| {
+            if RUST_KEYWORDS.contains(&name) {
+                format!("r#{name}")
+            } else {
+                name.to_owned()
+            }
+        });
+        names.collect::<Vec<_>>().join("::")
+    }
+
+    /// The last part of the path, which is the name in a Luau table.
+    pub fn name(&self) -> &str {
+        self.path.rsplit("::").next().unwrap_or(&self.path)
+    }
+
+    /// Whether Luau takes the name after a dot. Other names need `table["end"]`.
+    pub fn is_luau_name(&self) -> bool {
+        let name = self.name();
+        let is_letter = |letter: char| letter.is_ascii_alphanumeric() || letter == '_';
+        name.chars().all(is_letter) && !LUAU_KEYWORDS.contains(&name)
+    }
 }
 
 impl Never {

@@ -19,6 +19,7 @@ Feature: See what scripts get of a crate
       }
       pub fn order(_name: &str) -> Result<u32, SoldOut> { Err(SoldOut) }
       pub struct SoldOut;
+      pub fn end() {}
       #[cfg(target_os = "none")]
       pub fn only_elsewhere() {}
       """
@@ -35,6 +36,7 @@ Feature: See what scripts get of a crate
       | - function `shop::is_open`: not available yet: it uses a `bool`                                          |
       | - struct `shop::UnknownName`: not available yet: it is or uses a Rust object                             |
       | - function `shop::order`: not available yet: it fails with a type that does not always implement `Error` |
+      | - function `shop::end`: offered as `() -> ()`, which a script writes as `["end"]`                        |
 
   Scenario: What rustdoc did not see is not in the report
     When I ask for the report of `shop`
@@ -42,8 +44,12 @@ Feature: See what scripts get of a crate
 
   Scenario: The report says how much is missing
     When I ask for the report of `shop`
-    Then the report has the line "| function | 2 | 2 | 1 |"
+    Then the report has the line "| function | 3 | 2 | 1 |"
     And the report has the line "| it uses a `bool` | 1 | 1 |"
+
+  Scenario: The report says what rustdoc leaves out
+    When I ask for the report of `shop`
+    Then the report has the line "Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, methods in `impl dyn Trait`, and what a crate adds to slices, arrays, references and raw pointers of another one."
 
   Scenario: Files of another Rust version are refused
     Given rustdoc's file for `shop` has format version 1

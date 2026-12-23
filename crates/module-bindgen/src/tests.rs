@@ -129,7 +129,7 @@ fn compile_calls(plan: &Plan, dir: &Path, arguments: &[&str]) {
             continue;
         };
         for location in [&item.location].into_iter().chain(&item.also) {
-            if let Some(call) = call(&location.path, binding) {
+            if let Some(call) = call(&location.in_rust(), binding) {
                 let condition = location.only_on.join(", ");
                 calls += &format!("#[cfg(all({condition}))] const _: () = {{ {call} }};\n");
             }
