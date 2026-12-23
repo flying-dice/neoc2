@@ -10,11 +10,13 @@
 
 #define CHECK(function, ...) static_assert(std::is_same_v<decltype(&function), __VA_ARGS__>, #function " has changed")
 
+static_assert(std::is_same_v<lua_Alloc, void* (*)(void*, void*, size_t, size_t)>);
 static_assert(std::is_same_v<lua_CFunction, int (*)(lua_State*)>);
 static_assert(std::is_same_v<lua_Continuation, int (*)(lua_State*, int)>);
 static_assert(sizeof(size_t) == sizeof(void*)); // Rust's usize
 
 static_assert(LUA_GLOBALSINDEX == -10002);
+static_assert(lua_upvalueindex(1) == LUA_GLOBALSINDEX - 1);
 static_assert(LUA_MINSTACK == 20);
 static_assert(LUA_OK == 0);
 static_assert(LUA_TSTRING == 5);
@@ -22,12 +24,17 @@ static_assert(LUA_TSTRING == 5);
 CHECK(lua_close, void (*)(lua_State*));
 CHECK(lua_concat, void (*)(lua_State*, int));
 CHECK(lua_cpcall, int (*)(lua_State*, lua_CFunction, void*));
+CHECK(lua_createtable, void (*)(lua_State*, int, int));
+CHECK(lua_newstate, lua_State* (*)(lua_Alloc, void*));
 CHECK(lua_newthread, lua_State* (*)(lua_State*));
 CHECK(lua_pcall, int (*)(lua_State*, int, int, int));
 CHECK(lua_pushcclosurek, void (*)(lua_State*, lua_CFunction, const char*, int, lua_Continuation));
 CHECK(lua_pushlstring, void (*)(lua_State*, const char*, size_t));
 CHECK(lua_pushnumber, void (*)(lua_State*, double));
+CHECK(lua_pushstring, void (*)(lua_State*, const char*));
+CHECK(lua_pushvalue, void (*)(lua_State*, int));
 CHECK(lua_setfield, void (*)(lua_State*, int, const char*));
+CHECK(lua_setmetatable, int (*)(lua_State*, int));
 CHECK(lua_setreadonly, void (*)(lua_State*, int, int));
 CHECK(lua_settop, void (*)(lua_State*, int));
 CHECK(lua_tolstring, const char* (*)(lua_State*, int, size_t*));

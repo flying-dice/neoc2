@@ -45,6 +45,18 @@ impl<'call> State<'call> {
         Returned(1, PhantomData)
     }
 
+    #[inline]
+    pub(crate) fn return_text(self, text: &str) -> Returned<'call> {
+        // SAFETY: as in `return_number`. Luau copies the text.
+        unsafe { lua_pushlstring(self.0, text.as_ptr().cast(), text.len()) };
+        Returned(1, PhantomData)
+    }
+
+    #[inline]
+    pub(crate) fn return_nothing(self) -> Returned<'call> {
+        Returned(0, PhantomData)
+    }
+
     /// Raises an error in the script, at the line of the call.
     pub fn raise(&self, message: &str) -> ! {
         // SAFETY: the call is running, and has room for these two values.
@@ -55,6 +67,63 @@ impl<'call> State<'call> {
             lua_error(self.0)
         }
     }
+
+    /// Raises an error that says which argument is wrong, in the words of Luau's own.
+    pub(crate) fn refuse(&self, argument: c_int, expected: &str) -> ! {
+        let name = self.function_name();
+        self.raise(&format!(
+            "invalid argument #{argument} to '{name}' ({expected})"
+        ))
+    }
+
+    /// Raises a table with the code and the message, which shows as the message at the line of the
+    /// call.
+    pub(crate) fn raise_with_code(&self, code: &str, message: &str) -> ! {
+        /// The `__tostring` of the error. Its text is its first upvalue.
+        unsafe extern "C-unwind" fn show(l: *mut lua_State) -> c_int {
+            // SAFETY: the call is running, and has room for this one value.
+            unsafe { lua_pushvalue(l, FIRST_UPVALUE) };
+            1
+        }
+
+        let l = self.0;
+        // SAFETY: the call is running, and has room for the few values pushed here. Each index is
+        // of a table made here.
+        unsafe {
+            lua_createtable(l, 0, 2);
+            lua_pushlstring(l, code.as_ptr().cast(), code.len());
+            lua_setfield(l, -2, c"code".as_ptr());
+            lua_pushlstring(l, message.as_ptr().cast(), message.len());
+            lua_setfield(l, -2, c"message".as_ptr());
+
+            // Each error has its own metatable, so there is none that scripts could change for all.
+            lua_createtable(l, 0, 1);
+            luaL_where(l, 1);
+            lua_pushlstring(l, message.as_ptr().cast(), message.len());
+            lua_concat(l, 2);
+            lua_pushcclosurek(l, Some(show), c"__tostring".as_ptr(), 1, None);
+            lua_setfield(l, -2, c"__tostring".as_ptr());
+            lua_setmetatable(l, -2);
+            lua_error(l)
+        }
+    }
+
+    /// The name that this function was registered with.
+    pub(crate) fn function_name(&self) -> String {
+        // SAFETY: the call is running, and `Vm::register` gave its function this upvalue, a text.
+        unsafe { text_at(self.0, FIRST_UPVALUE) }
+    }
+}
+
+const FIRST_UPVALUE: c_int = LUA_GLOBALSINDEX - 1;
+
+/// # Safety
+/// There must be a string at this index of `l`.
+pub(crate) unsafe fn text_at(l: *mut lua_State, index: c_int) -> String {
+    let mut size = 0;
+    // SAFETY: it is a string, so this neither changes it nor returns null.
+    let bytes = unsafe { slice::from_raw_parts(lua_tolstring(l, index, &mut size).cast(), size) };
+    String::from_utf8_lossy(bytes).into_owned()
 }
 
 /// Luau reads whatever is in memory for an index outside these. Costs nothing for a constant.

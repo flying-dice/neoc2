@@ -22,6 +22,8 @@ const TIMED_RUNS: usize = 11;
 #[world(init = Self::new)]
 struct World {
     dir: TempDir,
+    /// Which functions the example `program` gives its scripts.
+    functions: &'static str,
     command: Command,
     output: Option<Output>,
 }
@@ -30,6 +32,7 @@ impl World {
     fn new() -> Self {
         Self {
             dir: TempDir::new().unwrap(),
+            functions: "low-level",
             command: Command::new(""),
             output: None,
         }
@@ -44,6 +47,10 @@ impl World {
         self.command = Command::new(program.with_extension(env::consts::EXE_EXTENSION));
         self.command.args(arguments).current_dir(self.dir.path());
         self.output = Some(self.command.output().unwrap());
+    }
+
+    fn run_scripts(&mut self, files: &[&str]) {
+        self.run("examples/program", &[&[self.functions], files].concat());
     }
 
     fn output(&self) -> &Output {
@@ -81,7 +88,22 @@ fn a_nested_file(world: &mut World, file: String, depth: usize) {
 #[given("a Rust function `size` that counts the bytes of a text")]
 #[given("a Rust function `fail` that raises the error \"not today\"")]
 #[given("a Rust function `broken` that panics with \"a bug\"")]
-fn a_rust_function(_: &mut World) {}
+fn a_low_level_function(_: &mut World) {}
+
+/// It has these too, under names of which one is the same.
+#[given(regex = "^the Rust function `fn (?:copies|load|broken)\\(.*$")]
+fn an_ordinary_function(world: &mut World) {
+    world.functions = "ordinary";
+}
+
+#[given(
+    "`load(\"pears\")` fails with the code \"not_found\" and the message \"there are no pears\""
+)]
+fn load_fails(_: &mut World) {}
+
+/// Only the scenario that is left out calls it.
+#[given("the Rust function `fn largest() -> u64`, which gives the largest number there is")]
+fn a_function_that_does_not_compile_yet(_: &mut World) {}
 
 /// It runs when the same VM runs the next one.
 #[given(regex = "^a script that ran `(.+)`$")]
@@ -92,7 +114,7 @@ fn a_script_that_ran(world: &mut World, script: String) {
 #[given(regex = "^a script that ran `(.+)` and ended with \"(.+)\"$")]
 fn a_script_that_ended(world: &mut World, script: String, error: String) {
     a_script_that_ran(world, script);
-    world.run("examples/program", &["first.luau"]);
+    world.run_scripts(&["first.luau"]);
     stderr_contains(world, error);
 }
 
@@ -103,7 +125,7 @@ fn run_neoc(world: &mut World, file: String) {
 
 #[when("I run the script")]
 fn run_the_script(world: &mut World) {
-    world.run("examples/program", &["main.luau"]);
+    world.run_scripts(&["main.luau"]);
 }
 
 #[when(regex = "^a script runs `(.+)`$")]
@@ -115,7 +137,7 @@ fn a_script_runs(world: &mut World, script: String) {
 #[when(regex = "^the same VM runs `(.+)`$")]
 fn the_same_vm_runs(world: &mut World, script: String) {
     world.write("main.luau", &script);
-    world.run("examples/program", &["first.luau", "main.luau"]);
+    world.run_scripts(&["first.luau", "main.luau"]);
 }
 
 #[then(regex = "^it exits with status ([0-9]+)$")]
