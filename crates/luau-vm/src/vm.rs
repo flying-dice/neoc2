@@ -40,7 +40,7 @@ impl Vm {
     /// straight to its code:
     ///
     /// ```compile_fail
-    /// # let mut vm = neoc::Vm::new().unwrap();
+    /// # let mut vm = luau_vm::Vm::new().unwrap();
     /// let captured = 1.0;
     /// vm.register(c"get", move |state| state.return_number(captured));
     /// ```

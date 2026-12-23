@@ -19,7 +19,7 @@ test:
     - cargo fmt --check
     - cargo clippy --workspace --all-targets -- -D warnings
     - cargo test --workspace
-    - cargo test --package neoc --lib --config "target.'cfg(unix)'.runner = '$VALGRIND'"
+    - cargo test --package luau-vm --lib --config "target.'cfg(unix)'.runner = '$VALGRIND'"
 
 cost:
   extends: .rust

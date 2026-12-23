@@ -76,7 +76,7 @@ fn a_nested_file(world: &mut World, file: String, depth: usize) {
     world.write(&file, &text);
 }
 
-/// `examples/program.rs` has these functions.
+/// The example `program` of `luau-vm` has these functions.
 #[given("a Rust function `add` that adds two numbers")]
 #[given("a Rust function `size` that counts the bytes of a text")]
 #[given("a Rust function `fail` that raises the error \"not today\"")]
@@ -178,7 +178,14 @@ fn finishes_within(world: &mut World, limit: u64) {
 
 fn build_programs() {
     let status = Command::new(env!("CARGO"))
-        .args(["build", "--release", "--package", "neoc"])
+        .args([
+            "build",
+            "--release",
+            "--package",
+            "neoc-cli",
+            "--package",
+            "luau-vm",
+        ])
         .args(["--bin", "neoc", "--example", "program"])
         .args(["--target-dir", TARGET])
         .current_dir(env!("CARGO_MANIFEST_DIR"))

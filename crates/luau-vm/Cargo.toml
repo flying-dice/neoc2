@@ -1,0 +1,8 @@
+[package]
+name = "luau-vm"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+luau-sys = { path = "../luau-sys" }

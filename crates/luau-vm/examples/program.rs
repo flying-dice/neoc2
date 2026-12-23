@@ -2,7 +2,7 @@
 
 use std::{env, error::Error, ffi::CString, fs, process::ExitCode};
 
-use neoc::Vm;
+use luau_vm::Vm;
 
 fn main() -> Result<ExitCode, Box<dyn Error>> {
     let mut vm = Vm::new()?;
