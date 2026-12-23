@@ -7,8 +7,9 @@ use luau_sys::*;
 
 /// One call from a script to a Rust function.
 ///
-/// Arguments count from 1, as in Luau's messages. When a script passes the wrong one, reading it
-/// raises an error in the script. That unwinds through the Rust function, so destructors run, but
+/// Arguments count from 1, as in Luau's messages, and only 1 to 20 can be read: any other index
+/// panics, which ends the process. When a script passes the wrong argument, reading it raises an
+/// error in the script. That unwinds through the Rust function, so destructors run, but
 /// `catch_unwind` cannot catch it and ends the process.
 pub struct State<'call>(*mut lua_State, PhantomData<&'call ()>);
 

@@ -6,4 +6,4 @@ publish.workspace = true
 links = "luau"
 
 [build-dependencies]
-cc = "1"
+cc = { version = "1", features = ["parallel"] }

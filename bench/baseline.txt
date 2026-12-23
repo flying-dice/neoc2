@@ -1,0 +1,10 @@
+rustc: rustc 1.100.0 (0ef1bc386 2026-11-09)
+c++: c++ (Debian 12.2.0-14+deb12u1) 12.2.0
+libc: glibc 2.36
+valgrind: valgrind-3.19.0
+arch: x86_64
+one 196.000 196.000
+add 303.000 301.000
+size 265.000 264.000
+loop 56.000 56.000
+start 296420.460 296399.600
