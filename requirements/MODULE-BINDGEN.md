@@ -26,7 +26,16 @@ to offer functions of their own puts them into a crate, and it goes the same way
 
 ## Now
 
-The design. It follows these decisions: [how it decides](../decisions/2026-12-23-generate-modules-from-rustdoc.md), [objects and what they
+The plan and [the report](features/010-see-what-scripts-get-of-a-crate.feature). `module-bindgen CRATE.json OTHER.json` prints the report of the
+first crate, from what rustdoc wrote about it. The others are the crates that it takes items from, or whose types it uses.
+
+- **offered**: a script can call it with what `luau-vm` takes and gives today. Where the caller chooses a type, rustc has the last word.
+- **not available yet**: it says what neoc has to learn first, and all of it. The report counts what one more thing would bring.
+- **not available**: it will stay so, because Rust forbids it to scripts, or this version of Rust has it only as unstable.
+
+An implementation of a trait has no name, so it is only counted. What it gives to a type comes with objects.
+
+The design follows these decisions: [how it decides](../decisions/2026-12-23-generate-modules-from-rustdoc.md), [objects and what they
 lend](../decisions/2026-12-23-let-use-of-an-object-end-its-loans.md), [containers
 and keys](../decisions/2026-12-23-compile-containers-for-one-type-of-value.md), [64-bit
 integers](../decisions/2026-12-23-give-64-bit-integers-types-of-their-own.md), [error
@@ -38,7 +47,7 @@ their types](../decisions/2026-12-23-install-modules-as-packages.md).
 
 [Rust's standard library](features/005-use-rusts-standard-library.feature), in this order:
 
-1. `std.fs.read_to_string`: text in, text or an error out. Brings the plan, and all that is printed from it.
+1. `std.fs.read_to_string`: text in, text or an error out. Brings the bindings, which are printed from the plan.
 2. What a script cannot use says so.
 3. The types: Luau's checker finds a mistake before the script runs.
 4. Objects, first those without type parameters, such as `Duration`, then `BTreeMap`.

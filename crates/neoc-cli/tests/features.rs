@@ -196,13 +196,10 @@ fn main() {
         .max_concurrent_scenarios(1) // Nothing else may run while one is timed.
         .fail_on_skipped_with(|_, _, _| true)
         .filter_run(FEATURES, |feature, _, scenario| {
-            let next = feature
-                .tags
-                .iter()
-                .chain(&scenario.tags)
-                .any(|tag| tag == "next");
-            LEFT_OUT.fetch_add(next.into(), Ordering::Relaxed);
-            !next
+            let has = |tag| feature.tags.iter().chain(&scenario.tags).any(|t| t == tag);
+            LEFT_OUT.fetch_add(has("next").into(), Ordering::Relaxed);
+            // That crate runs its features itself.
+            !has("next") && !has("module-bindgen")
         });
     let result = futures::executor::block_on(run);
 
