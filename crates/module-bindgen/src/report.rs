@@ -1,16 +1,15 @@
 //! Prints a plan for people: first how much is offered and why the rest is not, then every item.
 
-use std::{collections::BTreeMap, fmt};
+use std::{cmp::Reverse, collections::BTreeMap, fmt};
 
-use rustdoc_types::ItemKind;
-
-use crate::plan::{Answer, Item, Location, Missing, Offer, Plan, Takes};
+use crate::plan::{Answer, Item, ItemKind, Location, Missing, Offer, Plan, Takes};
 
 impl fmt::Display for Plan {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "# What scripts get of `{}`\n", self.crate_name)?;
         self.write_totals(f)?;
-        self.write_reasons(f)?;
+        self.write_never(f)?;
+        self.write_missing(f)?;
         writeln!(f, "\n## Every public item\n")?;
         self.items
             .iter()
@@ -40,7 +39,7 @@ impl Plan {
         }
         writeln!(
             f,
-            "| public items | offered | not yet | never |\n|---|---|---|---|"
+            "| public items | offered | not available yet | not available |\n|---|---|---|---|"
         )?;
         for (kind, total) in totals {
             let Total {
@@ -69,41 +68,54 @@ impl Plan {
         )
     }
 
-    fn write_reasons(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut never: BTreeMap<&str, usize> = BTreeMap::new();
-        let mut not_yet: BTreeMap<Missing, (usize, usize)> = BTreeMap::new();
+    fn write_never(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut items: BTreeMap<&str, usize> = BTreeMap::new();
         for item in &self.items {
-            match &item.answer {
-                Answer::Offered(_) => {}
-                Answer::Never(reason) => *never.entry(reason.group()).or_default() += 1,
-                Answer::NotYet(missing) => {
-                    for &reason in missing {
-                        let (all, alone) = not_yet.entry(reason).or_default();
-                        *all += 1;
-                        *alone += usize::from(missing.len() == 1);
-                    }
+            if let Answer::Never(reason) = &item.answer {
+                *items.entry(reason.group()).or_default() += 1;
+            }
+        }
+        writeln!(f, "\n| not available, because | items |\n|---|---|")?;
+        for (reason, items) in most_first(items, |&items| items) {
+            writeln!(f, "| {reason} | {items} |")?;
+        }
+        Ok(())
+    }
+
+    fn write_missing(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut counts: BTreeMap<Missing, Count> = BTreeMap::new();
+        for item in &self.items {
+            if let Answer::NotYet(missing) = &item.answer {
+                for &reason in missing {
+                    let count = counts.entry(reason).or_default();
+                    count.items += 1;
+                    count.alone += usize::from(missing.len() == 1);
                 }
             }
         }
-
-        writeln!(f, "\n| never, because | items |\n|---|---|")?;
-        let mut never: Vec<_> = never.into_iter().collect();
-        never.sort_by_key(|&(_, items)| std::cmp::Reverse(items));
-        for (reason, items) in never {
-            writeln!(f, "| {reason} | {items} |")?;
-        }
-
         writeln!(
             f,
-            "\n| not yet, because | items | for no other reason |\n|---|---|---|"
+            "\n| not available yet, because | items | for no other reason |\n|---|---|---|"
         )?;
-        let mut not_yet: Vec<_> = not_yet.into_iter().collect();
-        not_yet.sort_by_key(|&(_, (items, _))| std::cmp::Reverse(items));
-        for (reason, (items, alone)) in not_yet {
+        for (reason, Count { items, alone }) in most_first(counts, |count| count.items) {
             writeln!(f, "| {reason} | {items} | {alone} |")?;
         }
         Ok(())
     }
+}
+
+/// How many items a reason is for.
+#[derive(Default)]
+struct Count {
+    items: usize,
+    /// Those that have no other reason.
+    alone: usize,
+}
+
+fn most_first<K, V>(rows: BTreeMap<K, V>, items: impl Fn(&V) -> usize) -> Vec<(K, V)> {
+    let mut rows: Vec<_> = rows.into_iter().collect();
+    rows.sort_by_key(|(_, count)| Reverse(items(count)));
+    rows
 }
 
 impl fmt::Display for Item {
@@ -119,16 +131,16 @@ impl fmt::Display for Item {
             }
         }?;
         let is_offered = matches!(self.answer, Answer::Offered(_));
-        let write_name = |f: &mut fmt::Formatter<'_>, location: &Location| {
+        let write_luau_name_if_other = |f: &mut fmt::Formatter<'_>, location: &Location| {
             if is_offered && !location.is_luau_name() {
                 write!(f, ", which a script writes as `[\"{}\"]`", location.name())?;
             }
             Ok(())
         };
-        write_name(f, &self.location)?;
+        write_luau_name_if_other(f, &self.location)?;
         self.also.iter().try_for_each(|other| {
             write!(f, "; also {other}")?;
-            write_name(f, other)
+            write_luau_name_if_other(f, other)
         })
     }
 }

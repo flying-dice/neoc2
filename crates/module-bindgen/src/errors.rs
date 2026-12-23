@@ -8,9 +8,8 @@ use rustdoc_types::{
 };
 
 use crate::{
-    crates::{Crates, Place, processor_features, unstable_feature},
+    crates::{Crates, Place, last_segment, members, processor_features, unstable_feature},
     plan::{ErrorCode, Missing},
-    public::members,
     types::{self, Meanings, Named, OwnValue, Type},
 };
 
@@ -31,12 +30,13 @@ pub fn code(crates: &Crates, error: &Named) -> Result<ErrorCode, Missing> {
     };
     match kind {
         Type::Primitive(name) if name == "str" => Ok(ErrorCode::Kind),
-        Type::Named(kind) if kind.is_text() => Ok(ErrorCode::Kind),
+        Type::Named(named) if named.is_text() => Ok(ErrorCode::Kind),
         Type::Named(Named { place: None, .. }) | Type::Undescribed => Err(Missing::Description),
         Type::Named(Named {
-            place: Some(place), ..
-        }) if matches!(crates.item(place).inner, ItemEnum::Enum(_))
-            && implements(crates, place, "core::fmt::Debug") =>
+            place: Some(kind_place),
+            ..
+        }) if matches!(crates.item(kind_place).inner, ItemEnum::Enum(_))
+            && implements(crates, kind_place, "core::fmt::Debug") =>
         {
             Ok(ErrorCode::Kind)
         }
@@ -76,7 +76,7 @@ fn as_kind_method(item: &Item) -> Option<&Function> {
     is_usable.then_some(function)
 }
 
-/// `self`, `&self` or `&mut self`, but not `self: Box<Self>` or `&'static self`.
+/// Whether a parameter is `self`, `&self` or `&mut self`, but not `self: Box<Self>` or `&'static self`.
 fn is_itself(parameter: &SourceType) -> bool {
     let itself = match parameter {
         SourceType::BorrowedRef {
@@ -100,11 +100,11 @@ fn implements(crates: &Crates, of: Place, trait_path: &str) -> bool {
     })
 }
 
-/// The `impl` blocks of a type that are for all of its values.
+/// The `impl` blocks of a type that hold whatever its parameters stand for.
 fn implementations(crates: &Crates, of: Place) -> impl Iterator<Item = &Impl> {
     let of_type = &crates.item(of).inner;
-    let (_, implementations) = members(of_type);
-    implementations
+    members(of_type)
+        .implementations
         .iter()
         .filter_map(move |&id| match &crates.item(Place { id, ..of }).inner {
             ItemEnum::Impl(implementation) if is_unconditional(implementation, of_type) => {
@@ -160,7 +160,8 @@ fn count_free_arguments(path: &Path, generics: &Generics) -> Option<usize> {
     are_free.then_some(others.len())
 }
 
-/// Those that have a default count too: `Wrapper` can stand for `Wrapper<u8>`.
+/// How many type and constant parameters a type has. Those with a default count too: `Wrapper` can
+/// stand for `Wrapper<u8>`.
 fn count_types_and_constants(of_type: &ItemEnum) -> usize {
     let generics = match of_type {
         ItemEnum::Struct(item) => &item.generics,
@@ -172,10 +173,6 @@ fn count_types_and_constants(of_type: &ItemEnum) -> usize {
         |kind: &GenericParamDefKind| matches!(kind, GenericParamDefKind::Lifetime { .. });
     let kinds = generics.params.iter().map(|parameter| &parameter.kind);
     kinds.filter(|kind| !is_lifetime(kind)).count()
-}
-
-fn last_segment(path: &str) -> &str {
-    path.rsplit("::").next().unwrap_or(path)
 }
 
 /// `ParseFloatError` becomes `parse_float_error`, and `IOError` becomes `io_error`.

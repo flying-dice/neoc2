@@ -11,10 +11,10 @@ use rustdoc_types::{Id, Item, ItemEnum};
 use tempfile::TempDir;
 
 use crate::{
-    crates::{Crates, Place},
+    crates::{Crates, Place, members},
     decide,
     plan::{Answer, Binding, ErrorCode, Gives, Offer, Plan, Takes},
-    public::{Found, is_public, members, public_items},
+    public::{Found, is_public, public_items},
 };
 
 const SAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sample");
@@ -65,7 +65,8 @@ fn rustc_accepts_the_offered_functions_of_the_sample() {
     compile_calls(&decide::plan(&crates), dir.path(), &arguments);
 }
 
-/// Also lets rustc judge the offered functions of std. Takes half a minute, 1.3 GB of memory and the component `rust-src`.
+/// Lets rustc judge the offered functions of std too. Takes half a minute, 1.3 GB of memory and the
+/// component `rust-src`.
 #[test]
 #[ignore = "describes all of std, which is slow"]
 fn every_public_item_of_std_has_an_answer() {
@@ -92,6 +93,14 @@ fn sample() -> Crates {
     let dir = TempDir::new().unwrap();
     Crates::read(&describe_sample(dir.path())).unwrap()
 }
+
+/// Without the private items, nothing says which names they hide.
+const RUSTDOC_JSON: [&str; 4] = [
+    "-Zunstable-options",
+    "--output-format",
+    "json",
+    "--document-private-items",
+];
 
 /// What the sample needs to find the crates that it uses.
 const DEPENDENCIES: [&str; 7] = [
@@ -150,15 +159,7 @@ fn describe_sample(dir: &Path) -> [PathBuf; 6] {
                 .args(arguments));
         };
         compile("rustc", &["--emit", "metadata"]);
-        compile(
-            "rustdoc",
-            &[
-                "-Zunstable-options",
-                "--output-format",
-                "json",
-                "--document-private-items",
-            ],
-        );
+        compile("rustdoc", &RUSTDOC_JSON);
         dir.join(folder).join(name).with_extension("json")
     });
     files.reverse();
@@ -253,8 +254,8 @@ fn describe_std() -> [PathBuf; 3] {
             command.args(["--features", "panic-unwind,backtrace"]);
         }
         run(command
-            .args(["--", "-Zunstable-options", "--output-format", "json"])
-            .arg("--document-private-items")
+            .arg("--")
+            .args(RUSTDOC_JSON)
             .current_dir(&library)
             .env("CARGO_TARGET_DIR", &target)
             .env("RUSTC_BOOTSTRAP", "1"));
@@ -286,25 +287,15 @@ fn without_answer(crates: &Crates) -> Vec<String> {
         for id in contents(crates, container) {
             let place = Place { id, ..container };
             let item = crates.item(place);
-            let target = match &item.inner {
-                ItemEnum::Use(reexport) => {
-                    match crates.reexported(container.krate, reexport) {
-                        // What is in there is public too, unless another item of its name hides it.
-                        Some(target) if reexport.is_glob => {
-                            if seen.insert(target) {
-                                inside.push(target);
-                            }
-                            continue;
-                        }
-                        target => target.unwrap_or(place),
-                    }
+            let target = leads_to(crates, place).unwrap_or(place);
+            if target != place && matches!(&item.inner, ItemEnum::Use(reexport) if reexport.is_glob)
+            {
+                // What is in there is public too, unless another item of its name hides it.
+                if seen.insert(target) {
+                    inside.push(target);
                 }
-                ItemEnum::ExternCrate { name, rename } => crates
-                    .imported(container.krate, name, rename.as_deref())
-                    .unwrap_or(place),
-                ItemEnum::Primitive(primitive) => crates.primitive(&primitive.name).unwrap(),
-                _ => place,
-            };
+                continue;
+            }
             let is_in_hidden_module = !public.contains(&container);
             // The file of the crate that adds it may have it too, and then that one is found.
             let is_from_another = item.crate_id != 0 && {
@@ -327,15 +318,28 @@ fn without_answer(crates: &Crates) -> Vec<String> {
     missed
 }
 
+/// What an item stands for, if it is not that itself and a file tells.
+fn leads_to(crates: &Crates, place: Place) -> Option<Place> {
+    match &crates.item(place).inner {
+        ItemEnum::Use(reexport) => crates.reexported(place.krate, reexport),
+        ItemEnum::ExternCrate { name, rename } => {
+            crates.imported(place.krate, name, rename.as_deref())
+        }
+        ItemEnum::Primitive(primitive) => crates.primitive(&primitive.name),
+        _ => None,
+    }
+}
+
 /// The public items that are written in this one, and those of its `impl` blocks, whichever crate
 /// has them.
 fn contents(crates: &Crates, container: Place) -> Vec<Id> {
     let item = |id| crates.item(Place { id, ..container });
-    let (mut ids, implementations) = match &crates.item(container).inner {
-        ItemEnum::Module(module) => (module.items.clone(), &[][..]),
-        other => members(other),
+    let members = members(&crates.item(container).inner);
+    let mut ids = match &crates.item(container).inner {
+        ItemEnum::Module(module) => module.items.clone(),
+        _ => members.own,
     };
-    for &id in implementations {
+    for &id in members.implementations {
         if let ItemEnum::Impl(implementation) = &item(id).inner
             && implementation.trait_.is_none()
         {

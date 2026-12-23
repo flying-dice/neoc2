@@ -6,7 +6,8 @@ What tripped the bindgen's first part, on Rust 1.100.0.
 - **Methods of primitive types are in `paths` as functions of a module.** So `core::char::from_u32` is there twice: the function, and the method of
   `char`. Joining by path and kind works once the members of `impl` blocks are left out.
 - **A primitive type is described more than once.** `f64` has methods in core and in std. std's file also repeats some of core's, with another
-  `crate_id`. Each file is only believed about its own crate.
+  `crate_id`. A file is believed about another crate only if
+  that crate's own file is missing, or does not have the type.
 - `pub use` of a primitive type has no id. `std::i32`, the old module, is hidden, so rustdoc names it and says nothing about it.
 - **Stable items in unstable modules** exist, so the whole way to an item counts. The shortest stable path is the one to print.
 - Conditions such as `doc(cfg(unix))` belong to the path, not to the item: `_mm_pause` is in `arch::x86` and in `arch::x86_64`.

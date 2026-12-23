@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use rustdoc_types::{
     AssocItemConstraintKind, Function, GenericArgs, GenericBound, GenericParamDefKind, Generics,
-    Type, WherePredicate,
+    Type as SourceType, WherePredicate,
 };
 use serde_json::Value;
 
@@ -22,7 +22,7 @@ pub enum Choice {
     AnyValue,
     /// No argument decides it, and the result does not have it. Only the caller can say, by naming
     /// a type.
-    Named,
+    MustBeNamed,
 }
 
 pub fn choices(function: &Function) -> Vec<(&str, Choice)> {
@@ -48,7 +48,7 @@ pub fn choices(function: &Function) -> Vec<(&str, Choice)> {
         } else if is_loosely_tied() {
             Choice::AnyValue
         } else {
-            Choice::Named
+            Choice::MustBeNamed
         }
     };
     let parameters = function.generics.params.iter();
@@ -73,7 +73,7 @@ type Bounds<'a> = [(Value, &'a [GenericBound])];
 fn is_callback(parameter: &str, bounds: &Bounds) -> bool {
     bounds
         .iter()
-        .any(|(of, bounds)| of["generic"] == parameter && is_callable(bounds))
+        .any(|(of, own)| of["generic"] == parameter && is_callable(own))
 }
 
 /// The type parameters that the arguments decide, so that nobody has to name them: those of their
@@ -128,9 +128,10 @@ fn bounds(generics: &Generics) -> Vec<(Value, &[GenericBound])> {
         .params
         .iter()
         .filter_map(|parameter| match &parameter.kind {
-            GenericParamDefKind::Type { bounds, .. } => {
-                Some((json(&Type::Generic(parameter.name.clone())), &bounds[..]))
-            }
+            GenericParamDefKind::Type { bounds, .. } => Some((
+                json(&SourceType::Generic(parameter.name.clone())),
+                &bounds[..],
+            )),
             _ => None,
         });
     let after_where = generics

@@ -439,6 +439,22 @@ pub mod not_yet {
     {
     }
 
+    pub fn keeps_a_text_by_a_bound_on_its_type<'a>(_: &'a str)
+    where
+        &'a str: Into<&'static str>,
+    {
+    }
+
+    pub struct Keeper<'a>(pub &'a str);
+
+    impl<'a> Keeper<'a> {
+        pub fn keeps_a_text(_: &'a str)
+        where
+            Self: 'static,
+        {
+        }
+    }
+
     unsafe extern "C" {
         pub safe fn any_number_of_arguments(_: i32, ...);
     }
@@ -454,6 +470,12 @@ pub mod not_yet {
 
     pub mod shared {}
     pub fn shared() {}
+
+    pub trait Twins {
+        type Same;
+        #[allow(non_upper_case_globals)]
+        const Same: u32;
+    }
 
     pub trait Trait {
         const CONSTANT: u32;
@@ -813,6 +835,23 @@ mod ambiguous {
 }
 pub use ambiguous::{first::*, second::*};
 
+/// Inside the crate, `both` and `upper` name two functions each. So they are ambiguous for others too,
+/// although those can only use one of them.
+pub mod ambiguous_inside {
+    mod first {
+        pub(crate) fn both() {}
+        pub(super) fn upper() {}
+        fn own() {}
+    }
+    mod second {
+        pub fn both() {}
+        pub fn upper() {}
+        pub fn own() {}
+    }
+    pub use first::*;
+    pub use second::*;
+}
+
 pub mod hidden_by_private {
     pub use self::functions::*;
 
@@ -904,6 +943,12 @@ pub mod unresolved {
         }
         pub fn declared_around() {}
     }
+}
+
+/// No path here has the name of the type that it leads to.
+pub mod renamed_primitives {
+    pub use base::primitive::never as not_never;
+    pub use bool as flag;
 }
 
 /// Nobody can say which of the two versions of `prices` a name means: rustdoc only tells the name of

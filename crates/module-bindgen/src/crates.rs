@@ -12,12 +12,13 @@ use std::{
 
 use rustdoc_types::{
     Attribute, Crate, FORMAT_VERSION, Id, Item, ItemEnum, ItemKind, ItemSummary, StabilityLevel,
-    Use,
+    StructKind, Use, VariantKind,
 };
 use serde::Serialize;
 use serde_json::Value;
 
-/// The crate that defines an item, by its position in [`Crates`], and the item's id there.
+/// Where an item is described: the crate whose file has it, by its position in [`Crates`], and the
+/// item's id in that file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Place {
     pub krate: usize,
@@ -57,23 +58,15 @@ impl Crates {
         let mut primitives: BTreeMap<String, Vec<Place>> = BTreeMap::new();
         for (krate, description) in crates.iter().enumerate() {
             let is_ambiguous = ambiguous.contains(name_of(description));
-            // Methods of primitive types are listed as if they were functions of a module.
-            let methods: HashSet<Id> = description
-                .index
-                .values()
-                .filter_map(|item| match &item.inner {
-                    ItemEnum::Impl(implementation) => Some(&implementation.items),
-                    _ => None,
-                })
-                .flatten()
-                .copied()
-                .collect();
+            let in_implementations = in_implementations(description);
             for (&id, item) in &description.index {
-                if item.crate_id != 0 || methods.contains(&id) {
+                // Methods of primitive types have a path as if they were functions of a module.
+                if item.crate_id != 0 || in_implementations.contains(&id) {
                     continue;
                 }
                 let place = Place { krate, id };
                 if let ItemEnum::Primitive(primitive) = &item.inner {
+                    // Of the first crate, everybody knows which one is meant.
                     if is_ambiguous && krate != 0 {
                         continue;
                     }
@@ -109,11 +102,8 @@ impl Crates {
     }
 
     pub fn item(&self, place: Place) -> &Item {
-        let index = &self.crates[place.krate].index;
-        // Going on would leave something out in silence.
-        index
-            .get(&place.id)
-            .expect("rustdoc's JSON names an item that it does not have")
+        let item = self.crates[place.krate].index.get(&place.id);
+        item.expect("`read` refuses a file that names an item without describing it")
     }
 
     /// Everything that the JSON of the first crate says about that crate itself.
@@ -150,8 +140,30 @@ impl Crates {
     pub fn reexported(&self, krate: usize, reexport: &Use) -> Option<Place> {
         match reexport.id {
             Some(id) => self.resolve(krate, id),
-            None => self.primitive(&reexport.name),
+            None => self.reexported_primitive(&reexport.source),
         }
+    }
+
+    /// The primitive type that a `use` of this path leads to. The path can go through another `use`
+    /// that gives the type a new name, even that of another primitive type.
+    fn reexported_primitive(&self, path: &str) -> Option<Place> {
+        let (module, name) = match path.rsplit_once("::") {
+            None => return self.primitive(path),
+            Some(("core::primitive" | "std::primitive", name)) => return self.primitive(name),
+            Some(path) => path,
+        };
+        let key = (module.to_owned(), ItemKind::Module);
+        let module = *self.by_path.get(&key)?;
+        let ItemEnum::Module(contents) = &self.item(module).inner else {
+            return None;
+        };
+        let mut items = contents.items.iter();
+        items.find_map(|&id| match &self.item(Place { id, ..module }).inner {
+            ItemEnum::Use(reexport) if reexport.name == name && reexport.id.is_none() => {
+                self.reexported_primitive(&reexport.source)
+            }
+            _ => None,
+        })
     }
 
     /// The first place of a primitive type, which stands for all of them.
@@ -181,9 +193,9 @@ impl Crates {
         }
     }
 
-    /// Whether an item in the file of `krate`, inside a primitive type, is to be read there. Each file
-    /// repeats what other crates add to the type. That is only needed if the other crate's own file
-    /// is not given, or does not have the type: then what it adds is missing there.
+    /// Whether to take a method of a primitive type from the file of `krate`. Each file repeats the
+    /// methods that other crates add to the type. Such a copy only counts if no file of the crate that
+    /// adds the method describes the type.
     pub fn is_told_by(&self, krate: usize, primitive: &str, item: &Item) -> bool {
         let Some(other) = self.crates[krate].external_crates.get(&item.crate_id) else {
             return true; // It is this crate's own.
@@ -196,6 +208,7 @@ impl Crates {
     /// Every place that describes the same item as this one.
     pub fn every_place(&self, place: Place) -> Vec<Place> {
         match &self.item(place).inner {
+            // `join` has listed every primitive type that a path leads to.
             ItemEnum::Primitive(primitive) => self.primitives[&primitive.name].clone(),
             _ => vec![place],
         }
@@ -216,10 +229,9 @@ fn ambiguous_names(crates: &[Crate]) -> HashSet<String> {
         // `std` brings crates that only it can use, in the folder where `core` is too.
         let core = others.clone().find(|other| other.name == "core");
         let toolchain = core.and_then(|core| core.path.parent());
-        let others = others
-            .filter(|other| toolchain.is_none() || other.path.parent() != toolchain)
-            .map(|other| other.name.as_str());
-        others.chain([name_of(description)]).collect()
+        let usable = others.filter(|other| toolchain.is_none() || other.path.parent() != toolchain);
+        let names = usable.map(|other| other.name.as_str());
+        names.chain([name_of(description)]).collect()
     });
     let mut ambiguous = HashSet::new();
     for names in known.chain([given]) {
@@ -228,6 +240,67 @@ fn ambiguous_names(crates: &[Crate]) -> HashSet<String> {
         ambiguous.extend(twice.map(str::to_owned));
     }
     ambiguous
+}
+
+/// What is in the `impl` blocks of a crate.
+fn in_implementations(description: &Crate) -> HashSet<Id> {
+    let items = description.index.values();
+    let implementations = items.filter_map(|item| match &item.inner {
+        ItemEnum::Impl(implementation) => Some(&implementation.items),
+        _ => None,
+    });
+    implementations.flatten().copied().collect()
+}
+
+/// The name at the end of a path.
+pub fn last_segment(path: &str) -> &str {
+    path.rsplit("::").next().unwrap_or(path)
+}
+
+/// The parts of a type or a trait.
+pub struct Members<'a> {
+    /// Its fields, variants or items.
+    pub own: Vec<Id>,
+    /// Its `impl` blocks.
+    pub implementations: &'a [Id],
+}
+
+pub fn members(item: &ItemEnum) -> Members<'_> {
+    let (own, implementations): (_, &[Id]) = match item {
+        ItemEnum::Struct(item) => (
+            match &item.kind {
+                StructKind::Unit => Vec::new(),
+                StructKind::Tuple(fields) => fields.iter().flatten().copied().collect(),
+                StructKind::Plain { fields, .. } => fields.clone(),
+            },
+            &item.impls,
+        ),
+        ItemEnum::Union(item) => (item.fields.clone(), &item.impls),
+        ItemEnum::Enum(item) => (item.variants.clone(), &item.impls),
+        ItemEnum::Variant(item) => (
+            match &item.kind {
+                VariantKind::Plain => Vec::new(),
+                VariantKind::Tuple(fields) => fields.iter().flatten().copied().collect(),
+                VariantKind::Struct { fields, .. } => fields.clone(),
+            },
+            &[],
+        ),
+        ItemEnum::Trait(item) => (item.items.clone(), &[]),
+        ItemEnum::Primitive(item) => (Vec::new(), &item.impls),
+        _ => (Vec::new(), &[]),
+    };
+    Members {
+        own,
+        implementations,
+    }
+}
+
+/// The conditions of `#[doc(cfg(..))]`, all of which must hold for an item to exist.
+pub fn conditions(item: &Item) -> impl Iterator<Item = &str> {
+    item.attrs.iter().filter_map(|attribute| match attribute {
+        Attribute::Other(text) => text.strip_prefix("#[doc(cfg(")?.strip_suffix("))]"),
+        _ => None,
+    })
 }
 
 /// The feature that an item needs, if it is not in stable Rust.
@@ -260,5 +333,25 @@ fn read(file: &Path) -> Result<Crate, Box<dyn Error>> {
     if version != FORMAT_VERSION {
         return Err(format!("format version {FORMAT_VERSION} expected, got {version}").into());
     }
-    Ok(description?)
+    let description = description?;
+    if !describes_all_it_names(&description) {
+        return Err("it names an item that it does not describe".into());
+    }
+    Ok(description)
+}
+
+/// Whether the parts of every item are there. [`Crates::item`] relies on it.
+fn describes_all_it_names(description: &Crate) -> bool {
+    let is_there = |id: &Id| description.index.contains_key(id);
+    let mut items = description.index.values();
+    is_there(&description.root)
+        && items.all(|item| match &item.inner {
+            ItemEnum::Module(module) => module.items.iter().all(is_there),
+            ItemEnum::Impl(implementation) => implementation.items.iter().all(is_there),
+            other => {
+                let members = members(other);
+                let mut parts = members.own.iter().chain(members.implementations);
+                parts.all(is_there)
+            }
+        })
 }

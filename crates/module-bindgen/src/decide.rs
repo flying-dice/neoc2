@@ -17,7 +17,7 @@ pub fn plan(crates: &Crates) -> Plan {
     let found = public_items(crates);
     let mut items: Vec<Item> = found
         .iter()
-        .map(|(&place, found)| item(crates, place, found))
+        .map(|(&place, one)| item(crates, place, one))
         .collect();
     // The kind tells a module from a macro of the same name.
     items.sort_by(|a, b| (&a.location.path, a.kind as u8).cmp(&(&b.location.path, b.kind as u8)));
@@ -68,7 +68,7 @@ fn item(crates: &Crates, place: Place, found: &Found) -> Item {
     }
 }
 
-/// The answer for everything but functions, which needs no signature.
+/// The answer for an item that is not a function.
 fn decide_without_signature(item: &ItemEnum) -> Answer {
     let missing = match item {
         ItemEnum::Module(_) | ItemEnum::Primitive(_) => return Answer::Offered(Offer::Table),
@@ -90,12 +90,13 @@ fn decide_without_signature(item: &ItemEnum) -> Answer {
         | ItemEnum::Variant(_)
         | ItemEnum::Union(_)
         | ItemEnum::ExternType => Missing::Objects,
-        ItemEnum::Function(_) | ItemEnum::Impl(_) => unreachable!("decided elsewhere"),
+        ItemEnum::Function(_) => unreachable!("`functions::decide` answers for it"),
+        ItemEnum::Impl(_) => unreachable!("it has no name, so the search does not find it"),
     };
     Answer::NotYet(BTreeSet::from([missing]))
 }
 
-/// A type is offered as the table that its functions are in, once there is one.
+/// Offers every type that has an offered function, as the table that its functions are in.
 fn offer_types_with_functions(items: &mut [Item]) {
     let with_functions: HashSet<String> = items
         .iter()
