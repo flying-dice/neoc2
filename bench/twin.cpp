@@ -26,7 +26,8 @@ static lua_State* open_vm() {
 static void add_function(lua_State* L, const char* name, lua_CFunction function) {
     protect(L, [=](lua_State* L) {
         lua_setreadonly(L, LUA_GLOBALSINDEX, 0);
-        lua_pushcclosurek(L, function, name, 0, nullptr);
+        lua_pushstring(L, name);
+        lua_pushcclosurek(L, function, name, 1, nullptr);
         lua_setfield(L, LUA_GLOBALSINDEX, name);
     });
     lua_setreadonly(L, LUA_GLOBALSINDEX, 1);
@@ -36,6 +37,13 @@ static int one(lua_State* L) { lua_pushnumber(L, 1.0); return 1; }
 static int add(lua_State* L) {
     double a = luaL_checknumber(L, 1);
     double b = luaL_checknumber(L, 2);
+    lua_pushnumber(L, a + b);
+    return 1;
+}
+static int add_positive(lua_State* L) {
+    double a = luaL_checknumber(L, 1);
+    double b = luaL_checknumber(L, 2);
+    if (!(a >= 0.0)) luaL_error(L, "negative");
     lua_pushnumber(L, a + b);
     return 1;
 }
@@ -70,6 +78,7 @@ extern "C" void twin_script(const char* source, size_t length) {
     add_function(L, "one", one);
     add_function(L, "add", add);
     add_function(L, "size", size);
+    add_function(L, "typed", add_positive);
     run(L, "=bench", source, length);
     lua_close(L);
 }
