@@ -9,8 +9,8 @@ Someone has probably solved this before. Find out who, how well it went, and wha
 
 ## When
 
-Before a major change: how scripts call Rust, load modules, get errors, wait, share memory, get permission, or install packages. Not for fixes,
-tests or internal changes.
+Before a major change: how scripts call Rust, load modules, get errors, wait, share memory, get permission, or install packages. Also
+before any new pattern, internal ones included. Otherwise not for fixes, tests or internal changes.
 
 ## How
 
@@ -20,13 +20,15 @@ tests or internal changes.
 3. Look for what several runtimes ended up with, above all where one changed its mind.
 4. Choose an established approach that works. A new pattern needs a reason why each of theirs fails here.
 5. Write it in `.journal/`, in at most 20 lines: the question, what we take from whom, what we leave, and why. Link it from the merge request.
+6. Write what we choose in [decisions](../../../decisions/), as Proposed.
 
 Consultants advise. The requirements and the owner decide.
 
 ## For a consultant
 
-Read the question, and only as much of this repository as it needs. Argue against the proposal, for your runtime's way. Do not be polite about
-the proposal or your own runtime. Answer in under 250 words:
+You know your runtime from the inside. Argue for its way and against the proposal, and be just as honest about what that way has cost its users.
+Read the question, and only as much of this repository as it needs. The lists in your own file are starting points, not evidence: check what you
+use against a primary source and the current version. Answer in under 250 words:
 
 - **How we do it:** the mechanism, with its real names.
 - **Pros:** what it gives users, with evidence.

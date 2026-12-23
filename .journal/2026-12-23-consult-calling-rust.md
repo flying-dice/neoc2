@@ -14,7 +14,7 @@ one, errors raised from inside them, and a panic that ends the process.
 - Native signatures declared in the script (`bun:ffi`): nothing checks them.
 - A special kind of error for panics that ordinary handlers miss ([PyO3](https://github.com/PyO3/pyo3/issues/3918)).
 
-**Open, for the owner:** a panic. Go's templates, PyO3 and Luau itself (for C++ exceptions) turn it into an error; napi-rs can; Deno's program exits.
-With whole crates bound, one bad index in any of them would end the program.
+**Open, for the owner:** [what a panic does](../decisions/2026-12-23-turn-a-panic-into-a-script-error.md). Also proposed from this:
+[typed functions](../decisions/2026-12-23-offer-rust-through-typed-functions.md) and [`require`](../decisions/2026-12-23-load-rust-with-require.md).
 
 **To test:** a crate that guards a callback into a script with `catch_unwind` may end the process on an ordinary script error.
