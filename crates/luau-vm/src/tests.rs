@@ -445,8 +445,8 @@ fn running_out_of_memory_is_an_error_wherever_it_happens() {
 struct Memory(&'static [(&'static str, &'static str)]);
 
 impl Files for Memory {
-    fn current_directory(&self) -> &str {
-        "/home/shop"
+    fn current_directory(&self) -> Option<&str> {
+        Some("/home/shop")
     }
 
     fn is_file(&self, path: &str) -> bool {
@@ -474,8 +474,13 @@ impl Files for Memory {
 #[test]
 fn require_loads_files_and_rust_and_survives_every_error() {
     const MODULES: &[Module] = &[Module {
-        name: "@rust/shop",
-        functions: || vec![Offer::new(c"double", |number: f64| number * 2.0)],
+        name: c"@rust/shop",
+        functions: Vec::new,
+        modules: &[Module {
+            name: c"numbers",
+            functions: || vec![Offer::new(c"double", |number: f64| number * 2.0)],
+            modules: &[],
+        }],
     }];
     let files = Memory(&[
         // Longer than the buffer that Luau's library tries first.
@@ -494,7 +499,7 @@ fn require_loads_files_and_rust_and_survives_every_error() {
         ("/home/shop/yielding.luau", "coroutine.yield()"),
         (
             "/stock/pears.luau",
-            "return require('@rust/shop').double(4)",
+            "return require('@rust/shop').numbers.double(4)",
         ),
     ]);
     let mut vm = Vm::new().unwrap();
@@ -504,7 +509,7 @@ fn require_loads_files_and_rust_and_survives_every_error() {
         for _, name in { 'failing', 'invalid', 'missing', 'unreadable', 'yielding' } do
             assert(not pcall(require, './' .. name))
         end
-        assert(not pcall(function() require('@rust/shop').double = nil end))";
+        assert(not pcall(function() require('@rust/shop').numbers.double = nil end))";
     vm.run(c"@main.luau", source).unwrap();
     vm.run(c"@main.luau", source).unwrap();
 }
@@ -524,4 +529,30 @@ fn a_vm_gets_require_once() {
     let mut vm = Vm::new().unwrap();
     vm.add_require(Memory(&[]), &[]).unwrap();
     assert!(vm.add_require(Memory(&[]), &[]).is_err());
+}
+
+#[test]
+fn a_script_on_a_windows_drive_or_share_can_require() {
+    let files = Memory(&[
+        ("C:/shop/pears.luau", "return 3"),
+        ("//server/share/shop/pears.luau", "return 5"),
+        (
+            "//server/share/shop/fruit/apples.luau",
+            "return require('../pears')",
+        ),
+        (
+            "//server/share/shop/.luaurc",
+            r#"{ "aliases": { "all": "//server/share" } }"#,
+        ),
+        ("//server/pears.luau", "return 'outside the share'"),
+    ]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[]).unwrap();
+    let drive = br"assert(require('./pears') == 3)";
+    vm.run(cr"@C:\shop\main.luau", drive).unwrap();
+    let share = b"assert(require('./apples') == 5)
+        assert(require('@all/shop/pears') == 5)
+        assert(not pcall(require, '../../../pears'))";
+    vm.run(cr"@\\server\share\shop\fruit\main.luau", share)
+        .unwrap();
 }

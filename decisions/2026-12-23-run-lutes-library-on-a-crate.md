@@ -27,7 +27,10 @@ We tried to link that C++. It works with a newer Lute only, brings a second runt
 ## Consequences
 
 - Fixes in Lute's library come with a new version of the submodule.
-- Until the bindgen can, one file in `neoc-cli` connects the crate by hand. It goes away then.
+- The bindgen decides what scripts get of the crate, and a test prints the connection from that. The test only knows what `lute` needs, and goes away
+  once the bindgen prints bindings itself.
+- An error of the native layer is a table with [a code](2026-12-23-take-the-code-of-an-error-from-its-kind.md), as everywhere in neoc. In Lute it is a
+  text, so a project that looks for words in such an error needs a change.
 - `@std` and `@lute` come before the aliases of a project, as in Lute, and so do `@rust` and `@neoc`, which Lute does not have. `@batteries` is only for
   the library itself, also as in Lute.
 - `luau-vm` still opens no files. It knows Luau's rules for modules, and asks its host for every file.

@@ -20,11 +20,11 @@ const FOLDER_SUFFIXES: [&str; 2] = ["/init.luau", "/init.lua"];
 /// Where [`Vm::add_require`](crate::Vm::add_require) finds the files that scripts `require`.
 ///
 /// Every path is absolute, with `/` between its parts. It starts with `/`, with a drive such as
-/// `C:`, or with `@` for what is not on a disk.
+/// `C:`, on Windows with a share such as `//server/share`, or with `@` for what is not on a disk.
 pub trait Files {
     /// Where paths start that are not absolute, such as the name of a script. Never changes, and
-    /// does not end with a `/`.
-    fn current_directory(&self) -> &str;
+    /// does not end with a `/`. Without one, a script with such a name cannot load files.
+    fn current_directory(&self) -> Option<&str>;
 
     fn is_file(&self, path: &str) -> bool;
 
@@ -42,7 +42,7 @@ pub trait Files {
 /// ```
 /// # struct NoFiles;
 /// # impl luau_vm::Files for NoFiles {
-/// #     fn current_directory(&self) -> &str { "" }
+/// #     fn current_directory(&self) -> Option<&str> { Some("") }
 /// #     fn is_file(&self, _: &str) -> bool { false }
 /// #     fn is_directory(&self, _: &str) -> bool { false }
 /// #     fn read(&self, _: &str) -> std::io::Result<Vec<u8>> { unreachable!() }
@@ -51,8 +51,9 @@ pub trait Files {
 /// use luau_vm::{Module, Offer};
 ///
 /// const NUMBERS: Module = Module {
-///     name: "@rust/numbers",
+///     name: c"@rust/numbers",
 ///     functions: || vec![Offer::new(c"double", |number: f64| number * 2.0)],
+///     modules: &[],
 /// };
 ///
 /// let mut vm = luau_vm::Vm::new()?;
@@ -62,10 +63,15 @@ pub trait Files {
 /// # Ok::<(), luau_vm::Error>(())
 /// ```
 pub struct Module {
-    /// Starts with an `@`. Its first part is in lower case.
-    pub name: &'static str,
-    /// Only called once a script asks for the module, so that others do not pay for it.
+    /// What a script gives to `require`, such as `@rust/std`: an `@` and at least two parts, of which
+    /// the first is in lower case, as Luau's library asks for it. For a module inside another one,
+    /// its name there.
+    pub name: &'static CStr,
+    /// Only called once a script asks for the module, or for the one that it is in, so that others do
+    /// not pay for it.
     pub functions: fn() -> Vec<Offer>,
+    /// The modules inside this one.
+    pub modules: &'static [Module],
 }
 
 /// The module that Luau's library is looking at on its way through the files.
@@ -95,8 +101,10 @@ impl Navigator {
         }
     }
 
-    fn start_at_script(&mut self, script: &str) {
-        let path = absolute(self.files.current_directory(), script);
+    fn start_at_script(&mut self, script: &str) -> NavigateResult {
+        let Some(path) = absolute(self.files.current_directory(), script) else {
+            return NAVIGATE_NOT_FOUND;
+        };
         let without_suffix = FOLDER_SUFFIXES
             .iter()
             .chain(&SUFFIXES)
@@ -104,6 +112,7 @@ impl Navigator {
         self.module = without_suffix.unwrap_or(&path).to_owned();
         // The script is running, so its file need not be looked for.
         self.found = Found::Nothing;
+        NAVIGATE_SUCCESS
     }
 
     fn go_to(&mut self, module: String) -> NavigateResult {
@@ -128,26 +137,31 @@ impl Navigator {
 
     fn is_rust_folder(&self, path: &str) -> bool {
         let is_inside = |module: &Module| {
-            let rest = module.name.strip_prefix(path);
-            rest.is_some_and(|rest| rest.starts_with('/'))
+            let rest = module.name.to_bytes().strip_prefix(path.as_bytes());
+            rest.is_some_and(|rest| rest.starts_with(b"/"))
         };
         self.modules.iter().any(is_inside)
     }
 
     fn rust_module(&self, path: &str) -> Option<&'static Module> {
-        self.modules.iter().find(|module| module.name == path)
+        self.modules
+            .iter()
+            .find(|module| module.name.to_bytes() == path.as_bytes())
     }
 
     fn go_to_parent(&mut self) -> NavigateResult {
-        match self.module.rsplit_once('/') {
+        let (root, inside) = split_root(&self.module);
+        let parent = match inside.rsplit_once('/') {
+            Some((parent, _)) if !parent.is_empty() || is_virtual(root) => {
+                format!("{root}{parent}")
+            }
             // The root of a disk is not a module, as in Luau's own programs.
-            None | Some(("", _)) => NAVIGATE_NOT_FOUND,
-            Some((drive, _)) if drive.ends_with(':') => NAVIGATE_NOT_FOUND,
+            _ => return NAVIGATE_NOT_FOUND,
+        };
+        match self.go_to(parent) {
             // On the way up it does not matter which file a folder has for itself.
-            Some((parent, _)) => match self.go_to(parent.to_owned()) {
-                NAVIGATE_AMBIGUOUS => NAVIGATE_SUCCESS,
-                result => result,
-            },
+            NAVIGATE_AMBIGUOUS => NAVIGATE_SUCCESS,
+            result => result,
         }
     }
 
@@ -202,8 +216,9 @@ impl Navigator {
     /// How errors show the file, which is also how `start_at_script` gets it back.
     fn chunk_name(&self) -> Option<String> {
         let path = self.file()?;
-        let in_current_directory = path
-            .strip_prefix(self.files.current_directory())
+        let current_directory = self.files.current_directory();
+        let in_current_directory = current_directory
+            .and_then(|directory| path.strip_prefix(directory))
             .and_then(|path| path.strip_prefix('/'))
             // A folder here can have a name that looks like the start of another path.
             .filter(|path| !is_absolute(path));
@@ -222,29 +237,51 @@ impl Navigator {
     }
 }
 
-/// Resolves `.` and `..`, which never lead above the root.
-fn absolute(current_directory: &str, path: &str) -> String {
-    let path = path.replace('\\', "/");
-    let path = if is_absolute(&path) {
-        path
-    } else {
-        format!("{current_directory}/{path}")
-    };
+/// Whether `//` starts the name of a server. Elsewhere it is only another way to write `/`.
+const HAS_SHARES: bool = cfg!(any(windows, test));
 
-    let mut parts = path.split('/');
-    let mut absolute: Vec<&str> = parts.next().into_iter().collect();
-    for part in parts {
+/// Resolves `.` and `..`, which never lead above the root. `None` if the path is not absolute, and
+/// there is no directory to start from.
+fn absolute(current_directory: Option<&str>, path: &str) -> Option<String> {
+    let mut path = path.replace('\\', "/");
+    if !is_absolute(&path) {
+        path = format!("{}/{path}", current_directory?);
+    }
+
+    let (root, rest) = split_root(&path);
+    let mut parts: Vec<&str> = Vec::new();
+    for part in rest.split('/') {
         match part {
             "" | "." => {}
-            ".." => absolute.truncate(absolute.len().saturating_sub(1).max(1)),
-            _ => absolute.push(part),
+            ".." => {
+                parts.pop();
+            }
+            _ => parts.push(part),
         }
     }
-    absolute.join("/")
+    let parts: String = parts.iter().flat_map(|part| ["/", part]).collect();
+    Some(format!("{root}{parts}"))
+}
+
+/// Splits an absolute path after what `..` cannot leave: nothing, a drive, a share with its server, or
+/// the name behind an `@`.
+fn split_root(path: &str) -> (&str, &str) {
+    let slashes_in_root = if HAS_SHARES && path.starts_with("//") {
+        3
+    } else {
+        0
+    };
+    let end = path.match_indices('/').nth(slashes_in_root);
+    path.split_at(end.map_or(path.len(), |(end, _)| end))
 }
 
 fn is_absolute(path: &str) -> bool {
-    path.starts_with(['/', '@']) || path.as_bytes().get(1) == Some(&b':')
+    path.starts_with('/') || is_virtual(path) || path.as_bytes().get(1) == Some(&b':')
+}
+
+/// Whether the path is not on a disk.
+fn is_virtual(path: &str) -> bool {
+    path.starts_with('@')
 }
 
 /// Pushes a `require` that looks for files with the navigator.
@@ -326,9 +363,8 @@ unsafe extern "C-unwind" fn reset(
         let Some(script) = text(script).strip_prefix('@') else {
             return NAVIGATE_NOT_FOUND;
         };
-        with_navigator(context, |navigator| navigator.start_at_script(script));
+        with_navigator(context, |navigator| navigator.start_at_script(script))
     }
-    NAVIGATE_SUCCESS
 }
 
 unsafe extern "C-unwind" fn jump_to_alias(
@@ -339,10 +375,10 @@ unsafe extern "C-unwind" fn jump_to_alias(
     // SAFETY: called by Luau's library.
     unsafe {
         let path = text(path);
-        if !is_absolute(path) {
-            return NAVIGATE_NOT_FOUND;
-        }
-        with_navigator(context, |navigator| navigator.go_to(absolute("", path)))
+        with_navigator(context, |navigator| match absolute(None, path) {
+            Some(path) => navigator.go_to(path),
+            None => NAVIGATE_NOT_FOUND,
+        })
     }
 }
 
@@ -495,7 +531,7 @@ unsafe extern "C-unwind" fn load(
 /// `l` must be running a call, with room for a few values.
 unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: &[u8]) {
     // SAFETY: as above. The stack of `l` keeps `module` alive. A failed run leaves its error on top
-    // of `module`.
+    // of `module`, whatever kind of value that is.
     unsafe {
         // Made from the main state, so that it does not get the globals of `l`.
         let main = lua_mainthread(l);
@@ -515,24 +551,26 @@ unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: &[u8]) {
                 _ => {}
             }
         }
-        if lua_type(module, -1) != LUA_TSTRING {
-            raise(l, "unknown error while running module");
-        }
         lua_xmove(module, l, 1);
         lua_error(l)
     }
 }
 
 /// # Safety
-/// `l` must be running a call, with room for a few values.
+/// `l` must be running a call.
 unsafe fn push_module(l: *mut lua_State, module: &Module) {
     let functions = abort_on_panic(module.functions);
-    // SAFETY: as above. Luau copies the names.
+    // SAFETY: as above. Luau copies the names. Each level leaves its table on the stack.
     unsafe {
+        luaL_checkstack(l, 3, c"modules inside modules".as_ptr());
         lua_createtable(l, 0, functions.len().try_into().unwrap_or(0));
         for offer in functions {
             push_function(l, offer.name, offer.function);
             lua_setfield(l, -2, offer.name.as_ptr());
+        }
+        for inner in module.modules {
+            push_module(l, inner);
+            lua_setfield(l, -2, inner.name.as_ptr());
         }
         lua_setreadonly(l, -1, 1);
     }

@@ -1,6 +1,6 @@
 --!strict
 -- `@lute/system`. Lute's `cpus`, `freeMemory`, `hostName`, `totalMemory` and `uptime` are not built yet.
-local system = require("@rust/lute/system")
+local system = require("@rust/lute").system
 
 return table.freeze({
 	os = system.operating_system(),

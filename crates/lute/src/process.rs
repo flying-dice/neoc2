@@ -1,6 +1,9 @@
 use std::{
-    env, fmt, io,
+    env,
+    ffi::OsString,
+    fmt, io,
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
 /// Why something about the running program is not known.
@@ -31,15 +34,22 @@ impl std::error::Error for Error {}
 
 /// How many arguments the program got, without its own name.
 pub fn argument_count() -> u32 {
-    let count = env::args_os().skip(1).len();
-    count.try_into().unwrap_or(u32::MAX)
+    arguments().len().try_into().unwrap_or(u32::MAX)
 }
 
-/// The argument at this place, of which the first is 0.
+/// The argument at this place, of which the first is 0. What is not UTF-8 in it becomes the character `U+FFFD`.
 pub fn argument(place: u32) -> Result<String, Error> {
-    let index = usize::try_from(place).map_err(|_| Error::NoArgument(place))?;
-    let argument = env::args_os().skip(1).nth(index);
-    text(argument.ok_or(Error::NoArgument(place))?.as_ref())
+    let argument = usize::try_from(place)
+        .ok()
+        .and_then(|place| arguments().get(place));
+    let argument = argument.ok_or(Error::NoArgument(place))?;
+    Ok(argument.to_string_lossy().into_owned())
+}
+
+/// Kept, because each call to `args_os` copies all of them.
+fn arguments() -> &'static [OsString] {
+    static ARGUMENTS: OnceLock<Vec<OsString>> = OnceLock::new();
+    ARGUMENTS.get_or_init(|| env::args_os().skip(1).collect())
 }
 
 pub fn current_directory() -> Result<String, Error> {

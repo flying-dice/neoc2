@@ -10,26 +10,26 @@ const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"
 
 /// The files on the disk, and Lute's library, whose paths start with `@`.
 pub struct FilesAndLibrary {
-    current_directory: String,
+    /// `None` if it was deleted, or if its path is not UTF-8.
+    current_directory: Option<String>,
 }
 
 impl FilesAndLibrary {
-    pub fn new() -> io::Result<Self> {
-        let path = env::current_dir()?;
-        let path = path.to_str().ok_or_else(|| {
-            let error = format!("the current directory is not UTF-8: {}", path.display());
-            io::Error::new(io::ErrorKind::InvalidData, error)
-        })?;
-        let path = path.replace(MAIN_SEPARATOR, "/");
-        Ok(Self {
-            current_directory: path.trim_end_matches('/').to_owned(),
-        })
+    pub fn new() -> Self {
+        let path = env::current_dir().ok();
+        let path = path.as_deref().and_then(Path::to_str);
+        Self {
+            current_directory: path.map(|path| {
+                let path = path.replace(MAIN_SEPARATOR, "/");
+                path.trim_end_matches('/').to_owned()
+            }),
+        }
     }
 }
 
 impl Files for FilesAndLibrary {
-    fn current_directory(&self) -> &str {
-        &self.current_directory
+    fn current_directory(&self) -> Option<&str> {
+        self.current_directory.as_deref()
     }
 
     fn is_file(&self, path: &str) -> bool {

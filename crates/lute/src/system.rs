@@ -1,6 +1,7 @@
 use std::{env, thread};
 
-/// The system's name for itself, as `uname` gives it.
+/// The system's name for itself: what `uname` gives on Linux and macOS, `Windows_NT` on Windows, and
+/// Rust's name for any other.
 pub fn operating_system() -> String {
     let name = match env::consts::OS {
         "linux" => "Linux",

@@ -51,6 +51,7 @@ CHECK(lua_type, int (*)(lua_State*, int));
 CHECK(lua_xmove, void (*)(lua_State*, lua_State*, int));
 
 CHECK(luaL_checklstring, const char* (*)(lua_State*, int, size_t*));
+CHECK(luaL_checkstack, void (*)(lua_State*, int, const char*));
 CHECK(luaL_checknumber, double (*)(lua_State*, int));
 CHECK(luaL_newstate, lua_State* (*)());
 CHECK(luaL_openlibs, void (*)(lua_State*));

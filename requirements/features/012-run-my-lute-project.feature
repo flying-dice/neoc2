@@ -70,7 +70,7 @@ Feature: Run my Lute project
     When I run `neoc main.luau`
     Then stdout is "{ "pears": 3}"
 
-  Scenario: A script gets its arguments and its folder
+  Scenario: A script gets its arguments and the folder it was started in
     Given a file `the shop/main.luau` containing:
       """
       local process = require("@lute/process")
@@ -103,6 +103,23 @@ Feature: Run my Lute project
     When I run `neoc main.luau`
     Then it exits with status 3
     And stdout is "closed"
+
+  Scenario: One odd argument does not keep a script from the others
+    Given a file `main.luau` containing:
+      """
+      local args = require("@lute/process").args
+      print(#args, args[3])
+      """
+    When I run `neoc main.luau` with an argument that is not UTF-8, and then `pears`
+    Then stdout is "3	pears"
+
+  Scenario: A script runs in a folder that is gone
+    Given a file `main.luau` containing:
+      """
+      print("open")
+      """
+    When I run `neoc` with the full path of `main.luau` in a folder that was deleted
+    Then stdout is "open"
 
   Scenario: Lute's batteries are for its own library only
     Given a file `main.luau` containing:

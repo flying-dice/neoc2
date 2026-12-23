@@ -64,6 +64,7 @@ Feature: Split a script into files
       """
       print(require("./pears") == require("./fruit/../pears"))
       """
+    # Only so that there is a folder `fruit` to pass through.
     And a file `fruit/apples.luau` containing:
       """
       return {}
@@ -116,8 +117,20 @@ Feature: Split a script into files
       | ./pears  | error("no data")  | pears.luau:1: no data                       |
       | ./pears  | local = 1         | pears.luau:1: Expected identifier           |
       | ./pears  | local count = 3   | module must return a single value           |
-      | ./pears  | error({})         | unknown error while running module          |
       | ./pears  | coroutine.yield() | module can not yield                        |
+
+  Scenario: An error from another file keeps its value
+    Given a file `main.luau` containing:
+      """
+      local _, problem = pcall(require, "./pears")
+      print(problem.code)
+      """
+    And a file `pears.luau` containing:
+      """
+      error({ code = "sold_out" })
+      """
+    When I run `neoc main.luau`
+    Then stdout is "sold_out"
 
   Scenario: Files that load each other are an error, not a crash
     Given a file `main.luau` containing:

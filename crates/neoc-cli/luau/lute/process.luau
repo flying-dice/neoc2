@@ -1,6 +1,6 @@
 --!strict
 -- `@lute/process`. Lute's `run`, `system` and `env` are not built yet.
-local process = require("@rust/lute/process")
+local process = require("@rust/lute").process
 local program = require("@neoc/program")
 
 local args: { string } = {}

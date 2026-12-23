@@ -3,7 +3,9 @@
 //! The programs are always release builds, because the spec has time limits.
 
 use std::{
-    env, fs,
+    env,
+    ffi::OsStr,
+    fs,
     path::Path,
     process::{Command, Output},
     sync::atomic::{AtomicUsize, Ordering},
@@ -49,7 +51,7 @@ impl World {
         self.run_in(&folder, program, arguments);
     }
 
-    fn run_in(&mut self, folder: &Path, program: &str, arguments: &[&str]) {
+    fn run_in(&mut self, folder: &Path, program: &str, arguments: &[impl AsRef<OsStr>]) {
         let program = Path::new(TARGET).join("release").join(program);
         self.command = Command::new(program.with_extension(env::consts::EXE_EXTENSION));
         self.command.args(arguments).current_dir(folder);
@@ -139,6 +141,38 @@ fn run_neoc_in(world: &mut World, arguments: String, folder: String) {
     let folder = world.dir.path().join(folder);
     let arguments: Vec<&str> = arguments.split(' ').collect();
     world.run_in(&folder, "neoc", &arguments);
+}
+
+#[when("I run `neoc main.luau` with an argument that is not UTF-8, and then `pears`")]
+fn run_neoc_with_an_odd_argument(world: &mut World) {
+    #[cfg(unix)]
+    let odd: std::ffi::OsString = std::os::unix::ffi::OsStringExt::from_vec(vec![b'a', 0xff]);
+    #[cfg(windows)]
+    let odd: std::ffi::OsString = std::os::windows::ffi::OsStringExt::from_wide(&[0xd800]);
+    let folder = world.dir.path().to_path_buf();
+    let arguments = ["main.luau".as_ref(), odd.as_os_str(), "pears".as_ref()];
+    world.run_in(&folder, "neoc", &arguments);
+}
+
+/// Only Unix lets a folder go while a program is in it.
+#[when("I run `neoc` with the full path of `main.luau` in a folder that was deleted")]
+fn run_neoc_in_a_deleted_folder(world: &mut World) {
+    let script = world.dir.path().join("main.luau");
+    if cfg!(unix) {
+        let neoc = Path::new(TARGET).join("release/neoc").canonicalize();
+        world.command = Command::new("sh");
+        world
+            .command
+            .args([
+                "-c",
+                r#"mkdir gone && cd gone && rmdir ../gone && "$0" "$1""#,
+            ])
+            .args([neoc.unwrap(), script])
+            .current_dir(world.dir.path());
+        world.output = Some(world.command.output().unwrap());
+    } else {
+        world.run("neoc", &[script.to_str().unwrap()]);
+    }
 }
 
 /// The file registers its tests with `@std/test`, and `lute-test.luau` runs them.
