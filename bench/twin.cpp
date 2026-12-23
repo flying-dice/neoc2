@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string>
 #include "lua.h"
 #include "luacode.h"
 #include "lualib.h"
@@ -47,6 +48,31 @@ static int add_positive(lua_State* L) {
     lua_pushnumber(L, a + b);
     return 1;
 }
+static const int U64_TAG = 1;
+static uint64_t mix(uint64_t bits) { return bits ^ (bits >> 32); }
+static uint64_t check_u64(lua_State* L, int argument) {
+    if (lua_lightuserdatatag(L, argument) == U64_TAG) return mix(uintptr_t(lua_tolightuserdata(L, argument)));
+    double number = luaL_checknumber(L, argument);
+    if (!(number >= 0.0 && number < 0x1p64 && number == double(uint64_t(number)))) luaL_error(L, "no u64");
+    return uint64_t(number);
+}
+static int next_u64(lua_State* L) {
+    uint64_t next = check_u64(L, 1) + 1;
+    lua_pushlightuserdatatagged(L, reinterpret_cast<void*>(uintptr_t(mix(next))), U64_TAG);
+    return 1;
+}
+static int show_u64(lua_State* L) { lua_pushfstring(L, "%s", std::to_string(check_u64(L, 1)).c_str()); return 1; }
+// Only what the script needs. No case counts it.
+static void add_u64_type(lua_State* L) {
+    protect(L, [](lua_State* L) {
+        lua_pushlightuserdatatagged(L, nullptr, U64_TAG);
+        lua_createtable(L, 0, 1);
+        lua_pushcfunction(L, show_u64, "__tostring");
+        lua_setfield(L, -2, "__tostring");
+        lua_setmetatable(L, -2);
+    });
+}
+
 static int size(lua_State* L) {
     size_t length = 0;
     luaL_checklstring(L, 1, &length);
@@ -79,6 +105,8 @@ extern "C" void twin_script(const char* source, size_t length) {
     add_function(L, "add", add);
     add_function(L, "size", size);
     add_function(L, "typed", add_positive);
+    add_u64_type(L);
+    add_function(L, "next_u64", next_u64);
     run(L, "=bench", source, length);
     lua_close(L);
 }
