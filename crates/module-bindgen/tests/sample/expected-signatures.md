@@ -2,20 +2,20 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 87 | 94 |
+| all | 90 | 98 |
 | associated constant | 0 | 2 |
 | associated function | 7 | 5 |
-| associated type | 0 | 2 |
+| associated type | 0 | 4 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 3 | 0 |
 | field | 0 | 7 |
-| function | 40 | 49 |
+| function | 43 | 49 |
 | method | 0 | 14 |
 | module | 9 | 0 |
 | static | 0 | 3 |
 | struct | 24 | 0 |
-| trait | 0 | 4 |
+| trait | 0 | 6 |
 | type alias | 1 | 3 |
 | union | 2 | 0 |
 | variant | 0 | 4 |
@@ -24,6 +24,10 @@
 
 - crate `signatures`: a table
 - module `signatures::chosen`: a table
+- trait `signatures::chosen::Contains`: not available: scripts only get functions
+- associated type `signatures::chosen::Contains::Item`: not available: scripts only get functions
+- trait `signatures::chosen::Counted`: not available: scripts only get functions
+- associated type `signatures::chosen::Counted::Count`: not available: scripts only get functions
 - struct `signatures::chosen::Holder`: a table
 - associated function `signatures::chosen::Holder::look_at`: offered as `(f64) -> ()` or `(&str) -> ()`
 - struct `signatures::chosen::OfSize`: a table
@@ -42,10 +46,13 @@
 - function `signatures::chosen::callback`: not available: none of these holds: `f64: Fn(u32)`, `&str: Fn(u32)`
 - function `signatures::chosen::callback_for_any_text`: not available: none of these holds: `for<'a> f64: Fn(&'a str)`, `for<'a> &str: Fn(&'a str)`
 - function `signatures::chosen::in_an_option`: not available: it gives `Option<(f64, [f64; 0])>`
+- function `signatures::chosen::inferred`: offered as `(f64) -> f64` or `(&str) -> f64`
+- function `signatures::chosen::known_later`: offered as `(u32, &str) -> ()`
+- function `signatures::chosen::known_later_by_a_bound`: offered as `(u32, &str) -> ()`
 - function `signatures::chosen::names_a_type`: not available: nothing in a call tells rustc its type parameter `T`
 - function `signatures::chosen::never_holds`: not available: `for<'a> BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, &'a str>>>>>>>>>: Copy` does not hold
-- function `signatures::chosen::none`: not available: none of these holds: `f64: Iterator`, `&str: Iterator`
-- function `signatures::chosen::not_inferred`: not available: it takes `<T as Same>::Out`
+- function `signatures::chosen::none`: not available: none of these holds: `f64: IntoIterator`, `&str: IntoIterator`
+- function `signatures::chosen::not_inferred`: not available: nothing in a call tells rustc its type parameter `T`
 - function `signatures::chosen::number`: offered as `(f64) -> f64`
 - function `signatures::chosen::one_of_each`: offered as `(f64, &str) -> ()`
 - function `signatures::chosen::text`: offered as `(&str) -> ()`

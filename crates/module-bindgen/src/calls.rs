@@ -260,12 +260,12 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let signature = self
             .infcx
             .instantiate_binder_with_fresh_vars(DUMMY_SP, FnCall, signature);
-        self.choose(signature, chosen)?;
-        self.check_bounds(arguments)?;
+        // Before the types of the signature: rustc reports a problem once, and a bound says more about it.
+        self.register_bounds(arguments);
         let signature =
             self.ocx
                 .normalize(&self.cause, self.env, ty::Unnormalized::new_wip(signature));
-        self.check_no_errors(self.ocx.try_evaluate_obligations())?;
+        self.choose(signature, arguments, chosen)?;
         Ok(self.infcx.deeply_resolve_ignoring_regions(signature))
     }
 
@@ -283,33 +283,56 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
 
     /// Where Rust lets the caller choose the type of an argument, a script has numbers and texts. So
     /// we decide to try `f64` and `&str`.
-    fn choose(&self, signature: FnSig<'tcx>, chosen: &[Ty<'tcx>]) -> Result<(), Stop<'tcx>> {
-        let types = &self.tcx.types;
+    fn choose(
+        &self,
+        signature: FnSig<'tcx>,
+        arguments: GenericArgsRef<'tcx>,
+        chosen: &[Ty<'tcx>],
+    ) -> Result<(), Stop<'tcx>> {
         let mut chosen = chosen.iter();
-        for &input in signature.inputs() {
-            let input = self.infcx.shallow_resolve(input);
-            let (open, choices) = match *input.kind() {
-                ty::Infer(ty::TyVar(_)) => {
-                    let text = Ty::new_imm_ref(self.tcx, self.during, types.str_);
-                    (input, vec![types.f64, text])
-                }
-                ty::Ref(_, to, Mutability::Not) => {
-                    (self.infcx.shallow_resolve(to), vec![types.str_])
-                }
-                _ => continue,
+        loop {
+            // Each choice can tell rustc other types, and what it knows is not ours to choose.
+            self.check_no_errors(self.ocx.try_evaluate_obligations())?;
+            let inputs = signature.inputs().iter();
+            let open = inputs.filter_map(|&input| self.open(input));
+            let first = open.min_by_key(|&(open, _)| self.follows(open, arguments));
+            let Some((open, choices)) = first else {
+                return Ok(());
             };
-            if !open.is_ty_var() {
-                continue;
-            }
             let Some(&of) = chosen.next() else {
                 return Err(Stop::Open(choices));
             };
             let _ = self.ocx.eq(&self.cause, self.env, open, of);
         }
-        Ok(())
     }
 
-    fn check_bounds(&self, arguments: GenericArgsRef<'tcx>) -> Result<(), Stop<'tcx>> {
+    /// The type of an argument that rustc does not know yet, and what a script has for it.
+    fn open(&self, input: Ty<'tcx>) -> Option<(Ty<'tcx>, Vec<Ty<'tcx>>)> {
+        let types = &self.tcx.types;
+        let input = self.infcx.shallow_resolve(input);
+        let (open, choices) = match *input.kind() {
+            ty::Ref(_, to, Mutability::Not) => (self.infcx.shallow_resolve(to), vec![types.str_]),
+            _ => {
+                let text = Ty::new_imm_ref(self.tcx, self.during, types.str_);
+                (input, vec![types.f64, text])
+            }
+        };
+        open.is_ty_var().then_some((open, choices))
+    }
+
+    /// Whether another choice can tell rustc this type: `T::Item`, or the `U` of `T: Iterator<Item = U>`.
+    fn follows(&self, open: Ty<'tcx>, arguments: GenericArgsRef<'tcx>) -> bool {
+        let is_open = |of| self.infcx.shallow_resolve(of) == open;
+        let bounds = self.tcx.clauses_of(self.id);
+        let bounds = bounds.instantiate(self.tcx, arguments).into_iter();
+        let mut items = bounds.filter_map(|(bound, _)| {
+            let of = bound.skip_norm_wip().as_projection_clause()?;
+            of.skip_binder().term.as_type()
+        });
+        !arguments.types().any(is_open) || items.any(is_open)
+    }
+
+    fn register_bounds(&self, arguments: GenericArgsRef<'tcx>) {
         for (clause, _) in self
             .tcx
             .clauses_of(self.id)
@@ -320,7 +343,6 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             self.ocx
                 .register_obligation(Obligation::new(self.tcx, cause, self.env, clause));
         }
-        self.check_no_errors(self.ocx.try_evaluate_obligations())
     }
 
     fn check_no_errors(
