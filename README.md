@@ -13,10 +13,13 @@ cargo build --release
 target/release/neoc main.luau
 ```
 
+Where Luau can, neoc compiles a script to native code before it runs. `neoc --no-native main.luau` leaves that out: a large script then starts sooner,
+but a busy one takes longer.
+
 `cargo test` runs the unit tests, then the spec against release builds, and prints the times the spec limits.
 `cargo test --workspace` also tests the bindgen, and `crates/lute` with its bindings.
 
-To work on neoc, open the [dev container](.devcontainer/), which has all of this in it.
+To work on neoc, use the [dev container](.devcontainer/), which has all of this in it. Cargo builds into `/home/dev/target` there, not into `target`.
 
 To give scripts functions of your own, use the `luau-vm` library as in [this example](crates/luau-vm/examples/program.rs).
 

@@ -1,8 +1,9 @@
 use std::{fs, path::Path};
 
-/// The parts of Luau that run scripts: the VM, the compiler, `require`, and what these need.
-const PARTS: [&str; 7] = [
-    "Common", "Ast", "Bytecode", "Compiler", "VM", "Config", "Require",
+/// The parts of Luau that run scripts: the VM, the compiler, the generator of native code, `require`, and what
+/// these need.
+const PARTS: [&str; 8] = [
+    "Common", "Ast", "Bytecode", "Compiler", "VM", "CodeGen", "Config", "Require",
 ];
 
 fn main() {
@@ -18,6 +19,9 @@ fn main() {
         .define("NDEBUG", None)
         .define("LUA_API", "extern \"C\"")
         .define("LUACODE_API", "extern \"C\"")
+        .define("LUACODEGEN_API", "extern \"C\"")
+        // CodeGen works on the inside of the VM.
+        .include(luau.join("VM/src"))
         // As upstream does.
         .flag_if_supported("-fno-math-errno");
     if build.get_compiler().is_like_msvc() {

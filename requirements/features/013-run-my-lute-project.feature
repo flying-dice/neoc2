@@ -86,6 +86,14 @@ Feature: Run my Lute project
       true
       """
 
+  Scenario: What is for `neoc` is no argument of the script
+    Given a file `main.luau` containing:
+      """
+      print(table.concat(require("@lute/process").args, " "))
+      """
+    When I run `neoc --no-native main.luau --no-native`
+    Then stdout is "main.luau --no-native"
+
   @next
   Scenario: A script gets its arguments as `...` too
     Given a file `the shop/main.luau` containing:

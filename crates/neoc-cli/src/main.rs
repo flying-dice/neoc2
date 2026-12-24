@@ -1,29 +1,26 @@
+mod arguments;
 mod files;
 mod lute;
 mod program;
 
-use std::{
-    env,
-    error::Error,
-    ffi::CString,
-    fs,
-    path::{Path, PathBuf},
-    process::ExitCode,
-    thread,
-};
+use std::{error::Error, ffi::CString, fs, path::Path, process::ExitCode, thread};
 
 use luau_vm::{Files, Module, Vm};
 
-use crate::files::{FilesAndLibrary, path_of_script};
+use crate::{
+    arguments::Arguments,
+    files::{FilesAndLibrary, path_of_script},
+};
 
 const MODULES: &[Module] = &[lute::MODULE, program::MODULE];
 
 fn main() -> ExitCode {
-    let Some(file) = env::args_os().nth(1).map(PathBuf::from) else {
-        eprintln!("usage: neoc FILE [ARGUMENT...]");
+    let arguments = Arguments::get();
+    let Some(file) = arguments.of_script.first().map(Path::new) else {
+        eprintln!("usage: neoc [--no-native] FILE [ARGUMENT...]");
         return ExitCode::FAILURE;
     };
-    if let Err(error) = run_with_enough_stack(&file) {
+    if let Err(error) = run_with_enough_stack(file, arguments.is_native) {
         eprintln!("{error}");
         return ExitCode::FAILURE;
     }
@@ -34,13 +31,16 @@ fn main() -> ExitCode {
 type Outcome = Result<(), Box<dyn Error + Send + Sync>>;
 
 /// On the first thread if it has enough, because another one takes a tenth of the time that `neoc` needs to start.
-fn run_with_enough_stack(file: &Path) -> Outcome {
+fn run_with_enough_stack(file: &Path, is_native: bool) -> Outcome {
     if has_enough_stack() {
-        return run(file);
+        return run(file, is_native);
     }
     thread::scope(|scope| {
         let thread = thread::Builder::new().stack_size(Vm::STACK_SIZE);
-        thread.spawn_scoped(scope, || run(file))?.join().unwrap()
+        thread
+            .spawn_scoped(scope, || run(file, is_native))?
+            .join()
+            .unwrap()
     })
 }
 
@@ -58,13 +58,17 @@ fn has_enough_stack() -> bool {
     true
 }
 
-fn run(file: &Path) -> Outcome {
+fn run(file: &Path, is_native: bool) -> Outcome {
     let source = fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let files = FilesAndLibrary::new();
     let name = files.name(&path_of_script(file));
     let name = [b"@", name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;
-    let mut vm = Vm::new()?;
+    let mut vm = if is_native {
+        Vm::new()?
+    } else {
+        Vm::without_native_code()?
+    };
     vm.add_require(files, MODULES)?;
     vm.run(&name, &source)?;
     Ok(())

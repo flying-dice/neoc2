@@ -4,8 +4,8 @@ local process = require("@rust/lute").process
 local program = require("@neoc/program")
 
 local args: { string } = {}
-for place = 1, process.argument_count() do
-	args[place] = process.argument(place - 1)
+for place = 1, program.argument_count() do
+	args[place] = program.argument(place - 1)
 end
 
 return table.freeze({

@@ -58,8 +58,8 @@ pub fn plan(crate_name: &str, rustc_arguments: &[String]) -> Result<Plan, Box<dy
         arguments: rustc_arguments,
     };
     // rustc sorts crates so that each comes after those that it uses, and otherwise as the source names them.
-    // So what comes before this crate is all that it uses. The last name is for reasons with `String` in them,
-    // and not `alloc::string::String`.
+    // So what comes before this crate is all that it uses, which `names::public_items` relies on. The last name
+    // is for reasons with `String` in them, and not `alloc::string::String`.
     let names = FxIndexSet::from_iter([crate_name, LUAU_VM, "std"]);
     let crates: String = names
         .iter()
@@ -148,12 +148,12 @@ fn list(tcx: TyCtxt<'_>, crate_name: &str) -> Result<List, String> {
     Ok(list)
 }
 
-/// Says what there is of an item. If it is a function, its calls go to the end of the list.
+/// Says what there is of an item. If it is a function, its calls go to the end of `all`.
 fn add_calls(
     tcx: TyCtxt<'_>,
     calls: &Calls<'_>,
     named: &Named,
-    list: &mut Vec<Alternatives>,
+    all: &mut Vec<Alternatives>,
 ) -> Found {
     if let Some(problem) = &named.problem {
         return Found::Nothing(problem.clone());
@@ -172,7 +172,7 @@ fn add_calls(
     match calls.of(id, &named.path, named.through) {
         Ok(alternatives) => {
             let count = alternatives.len();
-            list.extend(alternatives);
+            all.extend(alternatives);
             Found::Calls(count)
         }
         Err(reason) => Found::Nothing(reason),

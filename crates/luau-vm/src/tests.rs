@@ -711,7 +711,9 @@ fn offering_an_integer_can_be_tried_again_when_memory_ran_out() {
 #[test]
 fn running_out_of_memory_is_an_error_wherever_it_happens() {
     // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
-    let mut vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) }.unwrap();
+    let mut vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) }
+        .and_then(Vm::with_native_code)
+        .unwrap();
     vm.offer(c"refuse_after", |allocations: u32| {
         ALLOCATIONS_LEFT.set(Some(allocations));
     })

@@ -100,6 +100,17 @@ fn a_nested_file(world: &mut World, file: String, depth: usize) {
     world.write(&file, &text);
 }
 
+#[given(regex = "^a file `(.+)` with ([0-9]+) functions one after another$")]
+fn a_long_file(world: &mut World, file: String, count: usize) {
+    let function = |n| {
+        format!(
+            "function all.f{n}(a, b)\n    local t = {{ x = a }}\n    for i = 1, 3 do t.x += i * b end\n    return t.x\nend\n"
+        )
+    };
+    let text: String = (0..count).map(function).collect();
+    world.write(&file, &format!("local all = {{}}\n{text}"));
+}
+
 /// The example `program` of `luau-vm` has these functions.
 #[given("a Rust function `add` that adds two numbers")]
 #[given("a Rust function `size` that counts the bytes of a text")]
@@ -301,23 +312,24 @@ fn main() {
     static LEFT_OUT: AtomicUsize = AtomicUsize::new(0);
 
     build_programs();
+    let native = luau_vm::Vm::supports_native_code();
     let run = World::cucumber()
         .max_concurrent_scenarios(1) // Nothing else may run while one is timed.
         .fail_on_skipped_with(|_, _, _| true)
-        .filter_run(FEATURES, |feature, rule, scenario| {
+        .filter_run(FEATURES, move |feature, rule, scenario| {
             let rule = rule.iter().flat_map(|rule| &rule.tags);
             let tags = rule.chain(&feature.tags).chain(&scenario.tags);
             let has_tag = |tag| tags.clone().any(|other| other == tag);
             // `crates/module-bindgen/tests/features.rs` runs the scenarios with `@module-bindgen`.
             let is_of_neoc = !has_tag("module-bindgen");
-            let is_next = has_tag("next");
-            LEFT_OUT.fetch_add((is_of_neoc && is_next).into(), Ordering::Relaxed);
-            is_of_neoc && !is_next
+            let is_left_out = has_tag("next") || (has_tag("native") && !native);
+            LEFT_OUT.fetch_add((is_of_neoc && is_left_out).into(), Ordering::Relaxed);
+            is_of_neoc && !is_left_out
         });
     let result = futures::executor::block_on(run);
 
     println!(
-        "{} scenarios left out: @next",
+        "{} scenarios left out: @next, and @native where Luau makes no native code",
         LEFT_OUT.load(Ordering::Relaxed)
     );
     assert!(!result.execution_has_failed(), "the spec is not met");

@@ -7,6 +7,7 @@
 
 #include "lua.h"
 #include "luacode.h"
+#include "luacodegen.h"
 #include "lualib.h"
 
 #include "Luau/Require.h"
@@ -81,6 +82,9 @@ CHECK(luaL_tolstring, const char* (*)(lua_State*, int, size_t*));
 CHECK(luaL_typename, const char* (*)(lua_State*, int));
 CHECK(luaL_where, void (*)(lua_State*, int));
 
+CHECK(luau_codegen_compile, void (*)(lua_State*, int));
+CHECK(luau_codegen_create, void (*)(lua_State*));
+CHECK(luau_codegen_supported, int (*)());
 CHECK(luau_compile, char* (*)(const char*, size_t, lua_CompileOptions*, size_t*));
 CHECK(luau_load, int (*)(lua_State*, const char*, const char*, size_t, int));
 

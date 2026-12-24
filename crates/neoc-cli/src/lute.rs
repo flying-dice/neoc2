@@ -11,22 +11,22 @@ pub const MODULE: Module = Module {
             name: c"process",
             functions: || {
                 vec![
-                    Offer::new(c"argument", |a0: u32| {
-                        ::lute::process::argument(a0)
-                            .map_err(|error| ::luau_vm::Coded::new(&error, "error"))
-                    }),
-                    Offer::new(c"argument_count", ::lute::process::argument_count),
                     Offer::new(c"current_directory", || {
-                        ::lute::process::current_directory()
-                            .map_err(|error| ::luau_vm::Coded::new(&error, "error"))
+                        ::std::result::Result::map_err(
+                            ::lute::process::current_directory(),
+                            |error| ::luau_vm::Coded::new(&error, "error"),
+                        )
                     }),
                     Offer::new(c"executable_path", || {
-                        ::lute::process::executable_path()
-                            .map_err(|error| ::luau_vm::Coded::new(&error, "error"))
+                        ::std::result::Result::map_err(
+                            ::lute::process::executable_path(),
+                            |error| ::luau_vm::Coded::new(&error, "error"),
+                        )
                     }),
                     Offer::new(c"home_directory", || {
-                        ::lute::process::home_directory()
-                            .map_err(|error| ::luau_vm::Coded::new(&error, "error"))
+                        ::std::result::Result::map_err(::lute::process::home_directory(), |error| {
+                            ::luau_vm::Coded::new(&error, "error")
+                        })
                     }),
                 ]
             },
