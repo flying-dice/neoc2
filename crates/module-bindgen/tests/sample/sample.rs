@@ -819,6 +819,12 @@ pub mod written_in_two_ways {
         }
     }
 
+    pub mod lifetime_of_an_object {
+        pub struct Line<'a>(pub &'a str);
+        pub fn left_out(_: Line) {}
+        pub fn written_out(_: Line<'_>) {}
+    }
+
     pub mod names_in_another_order {
         pub fn forwards<A: Default, B: Default>(_: A, _: B) {}
         pub fn backwards<B: Default, A: Default>(_: B, _: A) {}
@@ -847,7 +853,7 @@ pub mod written_in_two_ways {
     pub mod result_of_an_alias {
         use super::super::errors::HTTPParseError;
 
-        pub type Outcome<T> = Result<T, HTTPParseError>;
+        pub type Outcome<T = String> = Result<T, HTTPParseError>;
         pub fn by_its_name() -> Outcome<u32> {
             Ok(0)
         }

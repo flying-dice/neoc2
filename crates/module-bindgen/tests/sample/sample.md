@@ -2,20 +2,20 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 190 | 192 | 41 |
+| all | 191 | 196 | 41 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 2 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 1 | 5 | 0 |
-| field | 0 | 10 | 0 |
-| function | 103 | 112 | 28 |
+| field | 0 | 11 | 0 |
+| function | 103 | 114 | 28 |
 | macro | 0 | 0 | 1 |
-| module | 76 | 3 | 5 |
+| module | 77 | 3 | 5 |
 | primitive type | 2 | 0 | 0 |
 | re-export | 0 | 10 | 3 |
 | static | 0 | 1 | 2 |
-| struct | 7 | 25 | 2 |
+| struct | 7 | 26 | 2 |
 | trait | 0 | 3 | 0 |
 | type alias | 0 | 10 | 0 |
 | union | 1 | 1 | 0 |
@@ -37,7 +37,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available yet, because | listed | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 83 | 55 |
+| it is or uses a Rust object | 87 | 59 |
 | it holds or returns a value of any type | 20 | 1 |
 | rustdoc's JSON, as it was given, says too little about it | 18 | 17 |
 | it uses an `Option` | 16 | 2 |
@@ -482,6 +482,11 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - module `sample::written_in_two_ways::callback_in_an_object`: offered
 - function `sample::written_in_two_ways::callback_in_an_object::after_where`: not available yet: it is or uses a Rust object, and it takes or returns a function
 - function `sample::written_in_two_ways::callback_in_an_object::unnamed`: not available yet: it is or uses a Rust object, and it takes or returns a function
+- module `sample::written_in_two_ways::lifetime_of_an_object`: offered
+- struct `sample::written_in_two_ways::lifetime_of_an_object::Line`: not available yet: it is or uses a Rust object
+- field `sample::written_in_two_ways::lifetime_of_an_object::Line::0`: not available yet: it is or uses a Rust object
+- function `sample::written_in_two_ways::lifetime_of_an_object::left_out`: not available yet: it is or uses a Rust object
+- function `sample::written_in_two_ways::lifetime_of_an_object::written_out`: not available yet: it is or uses a Rust object
 - module `sample::written_in_two_ways::names_in_another_order`: offered
 - function `sample::written_in_two_ways::names_in_another_order::backwards`: offered as `(f64, f64) -> ()` or `(&str, f64) -> ()` or `(f64, &str) -> ()` or `(&str, &str) -> ()`
 - function `sample::written_in_two_ways::names_in_another_order::forwards`: offered as `(f64, f64) -> ()` or `(&str, f64) -> ()` or `(f64, &str) -> ()` or `(&str, &str) -> ()`
