@@ -144,6 +144,11 @@ impl<'tcx> Calls<'tcx> {
         if !self.supports_arity(signature.inputs().len()) {
             return Some("it takes more arguments than `luau-vm` passes".to_owned());
         }
+        if tcx.is_foreign_item(id) {
+            return Some(
+                "a compiled crate does not say whether its `extern` block is hidden".to_owned(),
+            );
+        }
         None
     }
 

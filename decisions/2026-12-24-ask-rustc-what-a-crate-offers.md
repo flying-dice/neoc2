@@ -40,7 +40,8 @@ These decisions stay ours, because rustc has no answer to them:
 
 - `f64` and `&str` are tried where the caller chooses a type
 - the best path: a usable one, then the shortest
-- what is `#[doc(hidden)]` is left out, and an `extern crate` is not available, because it can be hidden without a trace
+- what is `#[doc(hidden)]` is left out. An `extern crate` or a function in an `extern` block is not available, because it can be hidden without a
+  trace
 - a name in a Luau table belongs to one item
 - [the code of an error](2026-12-23-take-the-code-of-an-error-from-its-kind.md)
 - which names Luau does not take after a dot

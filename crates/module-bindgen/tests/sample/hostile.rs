@@ -367,11 +367,6 @@ pub mod results {
     pub fn error_with_a_method_to_string() -> Result<(), SaysAnotherThing> {
         Err(SaysAnotherThing)
     }
-
-    unsafe extern "C" {
-        /// Nothing links this sample.
-        pub safe fn of_another_library(_: f64) -> f64;
-    }
 }
 
 /// Reasons that could be mistaken for something else.
@@ -407,6 +402,19 @@ pub mod reasons {
 pub extern crate alloc as hidden_crate;
 /// The compiled crate has no difference between the two.
 pub extern crate core as shown_crate;
+
+/// It is the same with blocks. Nothing links this sample, so there need not be such functions.
+#[expect(unused_doc_comments)]
+#[doc(hidden)]
+unsafe extern "C" {
+    pub safe fn hidden_in_a_block(of: f64) -> f64;
+}
+unsafe extern "C" {
+    pub safe fn shown_in_a_block(of: f64) -> f64;
+    pub fn unsafe_in_a_block(of: f64) -> f64;
+    #[doc(hidden)]
+    pub safe fn hidden_itself(of: f64) -> f64;
+}
 
 /// Rust takes the variant for `Answer::Ready`, also where the function would fit.
 #[allow(non_snake_case)]

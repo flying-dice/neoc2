@@ -78,7 +78,9 @@ A line of the report says one of these:
   - "a call does not meet its conditions for lifetimes": as with an argument `&'static str`. A script's text only lives for the call.
     A function can return one.
   - "a compiled crate does not say whether its `extern crate` is hidden": a `pub use` does say it. So what `alloc` offers is there with
-    `pub extern crate alloc as inner;` and `pub use inner as alloc;`. For a crate that the package uses, `pub use other_crate;` is enough.
+    `pub extern crate alloc as inner;` and `pub use inner as alloc;`. For a crate that the package uses, `pub use other_crate;` is enough
+    from edition 2018 on.
+  - "a compiled crate does not say whether its `extern` block is hidden": a function around the one in the block can be offered.
 
 An item has one line, under its best path: first one that is in stable Rust and does not come from an `extern crate`, then the one with the fewest
 names, then the first in the alphabet. A function gets the best of its paths that no table in the report has. If tables have them all, it is listed
@@ -94,7 +96,8 @@ Names stay as they are in Rust. One that Luau does not take after a dot, such as
 
 These have no line:
 
-- what is `#[doc(hidden)]`, also where a `pub use` gives it another name. Only an `extern crate` has a line, because nobody can know
+- what is `#[doc(hidden)]`, also where a `pub use` gives it another name. An `extern crate` and what is in an
+  `extern` block have a line even so, because the compiled crate does not say that they are hidden. A `pub use` of such a crate counts as shown
 - a name that two `*` bring for different items of one namespace: types and modules, values such as functions, or macros. Rust does not take it
 - what an `impl` of a trait gives to a type: it comes with objects
 - what is inside any other alias, such as `type Old = New`, or a crate's own `type Result<T> = std::result::Result<T, Error>`

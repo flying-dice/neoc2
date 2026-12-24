@@ -58,7 +58,7 @@ pub enum Through {
 /// the alphabet. This is our decision, since all of them lead to the item.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Path {
-    /// Whether there is a `problem`. It is here because the first field decides the order first.
+    /// Whether there is a `problem`. The fields are compared from the top, so a path without one comes first.
     has_problem: bool,
     length: usize,
     /// Without the `r#` of keywords, which would change the order.
@@ -151,8 +151,8 @@ impl<'tcx> Names<'tcx> {
 
     /// The public item under this name, if nothing on the way to it is hidden.
     ///
-    /// In a compiled crate, rustc does not keep `#[doc(hidden)]` for two things: an `extern crate`, for which
-    /// `enter_modules` has a line, and an `extern` block, where rustc warns the author that it does nothing.
+    /// A compiled crate does not keep `#[doc(hidden)]` for an `extern crate` or an `extern` block. So the report
+    /// says that of the crate, and of the functions in the block that would be offered.
     fn leads_to(&self, child: &ModChild) -> Option<Target> {
         let uses = child.reexport_chain.iter().filter_map(|used| used.id());
         let mut passed = uses.chain(child.res.opt_def_id());
@@ -449,7 +449,7 @@ impl<'tcx> Names<'tcx> {
     }
 }
 
-/// Whether the item has its name from an `extern crate`. A `*` gives it no other one.
+/// Whether the item has its name from an `extern crate`. A `*` passes the name on, so it does not count.
 fn is_extern_crate(child: &ModChild) -> bool {
     let mut names = child.reexport_chain.iter();
     let name = names.find(|name| !matches!(name, Reexport::Glob(_)));
