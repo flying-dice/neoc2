@@ -25,8 +25,9 @@ use crate::{
 
 /// Where [`Vm::add_require`](crate::Vm::add_require) finds the files that scripts `require`.
 ///
-/// Every path it gets comes from [`Self::locate`] or [`Self::alias`], or is made from one of those by
-/// adding names and taking them away. It is empty where nothing is left to take away.
+/// The paths that lead from one module to another come from [`Self::locate`] or [`Self::alias`], or are made
+/// from one of those by adding names and taking them away. Such a path is empty where nothing is left to
+/// take away. Only [`Self::read`] gets another kind, the one from [`Self::real_path`].
 ///
 /// A panic in any of these functions ends the process. `read` can return an error instead.
 pub trait Files {
@@ -44,7 +45,6 @@ pub trait Files {
 
     fn is_directory(&self, path: &Path) -> bool;
 
-    /// Gets what [`Self::real_path`] returned.
     fn read(&self, file: &Path) -> io::Result<Vec<u8>>;
 
     /// The path behind an alias, which is in lower case and without its `@`. It comes before what a

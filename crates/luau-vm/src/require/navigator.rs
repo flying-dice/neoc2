@@ -16,7 +16,7 @@ const SUFFIXES: [&str; 2] = ["luau", "lua"];
 /// A folder with this file is a module itself: `/shop/init.luau` is the module `/shop`.
 const INIT: &str = "init";
 /// The file with the aliases of a folder, if it is written in Luau.
-const CONFIGURATION: &str = ".config";
+const CONFIGURATION: &str = ".config.luau";
 
 /// The module that Luau's library is looking at on its way through the files.
 pub(crate) struct Navigator {
@@ -36,7 +36,7 @@ pub(crate) struct Navigator {
 const MAX_ALIASES: usize = 100;
 
 /// Where a path belongs. The two are never mixed up, even if a file has a path like a Rust module.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy)]
 enum Place {
     Files,
     Rust,
@@ -87,7 +87,9 @@ impl Navigator {
     fn module_path(&self, mut file: PathBuf) -> PathBuf {
         let mut suffixes = SUFFIXES.iter();
         if suffixes.any(|suffix| self.is_same_file(&file, &file.with_extension(suffix))) {
-            if self.is_named(&file, INIT) {
+            // A root has no name, so a file in it cannot be the module of its folder.
+            let has_folder = file.parent().and_then(Path::file_name).is_some();
+            if has_folder && self.is_named(&file, INIT) {
                 file.pop();
             } else {
                 file.set_extension("");
@@ -100,6 +102,10 @@ impl Navigator {
     fn is_named(&self, file: &Path, name: &str) -> bool {
         let suffix = file.extension().unwrap_or_default();
         self.is_same_file(file, &file.with_file_name(name).with_extension(suffix))
+    }
+
+    fn is_configuration(&self, file: &Path) -> bool {
+        self.is_same_file(file, &file.with_file_name(CONFIGURATION))
     }
 
     /// Whether the other path leads to this file too, as `init.luau` does to `Init.luau` on Windows.
@@ -135,9 +141,9 @@ impl Navigator {
         self.found = found;
     }
 
-    /// Goes to the path of an alias in a configuration that starts with neither `.` nor `@`. As in Lute, it
-    /// can start in the folder of the configuration, or with `~`. If it is absolute or starts with `~`, it can
-    /// also have a suffix.
+    /// Goes to the path of an alias in a configuration that starts with neither `./`, `../` nor `@`. As in
+    /// Lute, it can start in the folder of the configuration, or with `~`. If it is absolute or starts with
+    /// `~`, it can also have a suffix.
     pub(super) fn go_to_configured(&mut self, path: &Path) -> NavigateResult {
         if !path.has_root() && !path.starts_with("~") {
             return self.go_to_child(path);
@@ -146,16 +152,17 @@ impl Navigator {
             return NAVIGATE_NOT_FOUND;
         };
         let module = self.module_path(path.clone());
-        match self.file_at(path.clone()) {
-            Some(_) if self.is_named(&path, CONFIGURATION) => NAVIGATE_NOT_FOUND,
-            // This names one file, so another one with the same name and the other suffix does not matter.
-            Some(file) if module != path => {
-                self.arrive(module, Place::Files, Found::File(file));
-                NAVIGATE_SUCCESS
-            }
-            // A folder can have a name like the one of a file.
-            _ => self.go_to(path, Place::Files),
+        let file = self.file_at(path.clone());
+        // Only a file with a suffix of Luau has another path as a module. A folder can have such a name too.
+        let Some(file) = file.filter(|_| module != path) else {
+            return self.go_to(path, Place::Files);
+        };
+        if self.is_configuration(&path) {
+            return NAVIGATE_NOT_FOUND;
         }
+        // The path names this file, so another one with the same name and the other suffix does not matter.
+        self.arrive(module, Place::Files, Found::File(file));
+        NAVIGATE_SUCCESS
     }
 
     /// Counts one more alias for the running `require`, and says whether that many are allowed.
@@ -213,10 +220,11 @@ impl Navigator {
             match part {
                 Component::Normal(name) => path.push(name),
                 Component::CurDir => {}
-                Component::ParentDir => {
-                    path.pop();
+                Component::ParentDir if path.pop() => {}
+                // There is nothing above a root.
+                Component::ParentDir | Component::Prefix(_) | Component::RootDir => {
+                    return NAVIGATE_NOT_FOUND;
                 }
-                Component::Prefix(_) | Component::RootDir => return NAVIGATE_NOT_FOUND,
             }
         }
         self.go_to(path, self.place)
@@ -230,7 +238,7 @@ impl Navigator {
             files = self.with_suffixes(path);
             // These two belong to their folder, and are no modules of their own.
             files.retain(|File { path, .. }| {
-                !self.is_named(path, INIT) && !self.is_named(path, CONFIGURATION)
+                !self.is_named(path, INIT) && !self.is_configuration(path)
             });
         }
         if is_folder {
@@ -286,12 +294,8 @@ impl Navigator {
 
     /// Looks for the file with the aliases of this folder, and reads it if there is exactly one.
     pub(super) fn read_configuration(&mut self) -> ConfigStatus {
-        if self.place == Place::Rust {
-            return CONFIG_ABSENT;
-        }
         let file = |name: &str| self.file_at(self.path.join(name));
-        let luau = file(&format!("{CONFIGURATION}.luau"));
-        let (status, file) = match (file(".luaurc"), luau) {
+        let (status, file) = match (file(".luaurc"), file(CONFIGURATION)) {
             (Some(_), Some(_)) => return CONFIG_AMBIGUOUS,
             (Some(json), None) => (CONFIG_PRESENT_JSON, json),
             (None, Some(luau)) => (CONFIG_PRESENT_LUAU, luau),

@@ -1,32 +1,39 @@
 -- Runs around every `.config.luau`, in the VM that Luau has for it. Gets the configuration as a function, and
--- returns the one to run in its place.
+-- returns the one to run in its place. What Luau does with the result has no limit of time, stack or memory, so
+-- this refuses what no configuration needs.
 local configuration = ...
-local checked = {}
 
-local function check(value)
-	-- Luau cuts a text at a zero byte, so that an alias could lead to another file.
-	if type(value) == "string" and string.find(value, "\0", 1, true) then
-		error("a text in a configuration cannot have a zero byte", 0)
-	elseif checked[value] == "open" then
-		error("a table in a configuration cannot be inside itself", 0)
-	elseif type(value) == "table" and not checked[value] then
-		checked[value] = "open"
+local MAX_DEPTH = 100
+local MAX_VALUES = 100_000
+local values = 0
+
+local function check(value, depth)
+	values += 1
+	if values > MAX_VALUES then
+		error(`a configuration cannot have more than {MAX_VALUES} values`, 0)
+	elseif depth > MAX_DEPTH then
+		error(`a configuration cannot have more than {MAX_DEPTH} tables inside each other`, 0)
+	elseif type(value) == "table" then
+		-- A table that is there twice counts twice, because Luau copies it for each.
 		for key, inner in next, value do
-			check(key)
-			check(inner)
+			check(key, depth + 1)
+			check(inner, depth + 1)
 		end
-		checked[value] = "done"
+	elseif type(value) == "string" and string.find(value, "\0", 1, true) then
+		-- Luau cuts a text there, so that an alias could lead to another file.
+		error("a text in a configuration cannot have a zero byte", 0)
 	end
 end
 
 local function finish(isOk, ...)
 	local result = ...
 	if isOk then
-		check(result)
+		check(result, 0)
 		return ...
 	end
-	-- Any other value as an error ends the process, because Luau takes it for a text.
-	error(if type(result) == "string" then result else "the error of a configuration must be a text", 0)
+	-- Luau makes a text of the error. If that is not possible, it ends the process.
+	local isText = type(result) == "string" or type(result) == "number"
+	error(if isText then result else "the error of a configuration must be a text", 0)
 end
 
 return function()

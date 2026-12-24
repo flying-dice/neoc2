@@ -819,16 +819,9 @@ fn require_loads_files_and_rust_and_survives_every_error() {
         }],
     }];
     let files = Memory::new(&[
-        // Longer than the buffer that Luau's library tries first.
-        (
-            "/home/.luaurc",
-            r#"{ "aliases": {
-                "stock": "/stock",
-                "a-longer-name-for-the-same-thing": "/stock",
-                "a-much-longer-name-for-the-same-thing": "/stock",
-                "a-very-much-longer-name-for-the-same-thing-to-fill-a-buffer": "/stock"
-            } }"#,
-        ),
+        ("/home/.luaurc", r#"{ "aliases": { "stock": "/stock" } }"#),
+        // On the way up it does not matter that `/home/shop` is a folder too.
+        ("/home/shop.luau", "return {}"),
         ("/home/shop/failing.luau", "error('no data')"),
         ("/home/shop/invalid.luau", "local = 1"),
         ("/home/shop/unreadable.luau", "unreadable"),
@@ -968,7 +961,7 @@ fn a_configuration_runs_as_luau_says_and_never_ends_the_process() {
     for (configuration, problem) in [
         (
             "local fruit = {} fruit.fruit = fruit return fruit",
-            "inside itself",
+            "more than 100 tables inside each other",
         ),
         ("return {}, {}", "exactly one value"),
         ("\nlocal = 1", ":2: Expected identifier"),
@@ -976,6 +969,11 @@ fn a_configuration_runs_as_luau_says_and_never_ends_the_process() {
         ("\nerror('sold out')", ":2: sold out"),
         ("error({})", "must be a text"),
         ("error()", "must be a text"),
+        ("error(5)", "5"),
+        (
+            "local fruit = {} for _ = 1, 50 do fruit = { fruit, fruit } end return fruit",
+            "more than 100000 values",
+        ),
         ("coroutine.yield()", "cannot yield"),
         (
             "coroutine.wrap(function() while true do end end)()",
@@ -1009,8 +1007,9 @@ fn a_configuration_without_memory_is_an_error() {
         0
     }
 
+    const ATTEMPTS: u32 = 50;
     let mut refused = 0;
-    for allocations in 0..50 {
+    for allocations in 0..ATTEMPTS {
         let mut attempt = Attempt {
             allocations,
             type_left_to_run: LUA_TSTRING,
@@ -1032,7 +1031,7 @@ fn a_configuration_without_memory_is_an_error() {
             assert_eq!(attempt.type_left_to_run, LUA_TFUNCTION);
         }
     }
-    assert!((1..50).contains(&refused), "{refused}");
+    assert!((1..ATTEMPTS).contains(&refused), "{refused}");
 }
 
 #[test]
@@ -1040,7 +1039,7 @@ fn an_alias_to_a_whole_file_is_that_file() {
     let files = Memory::new(&[
         (
             "/home/shop/.luaurc",
-            r#"{ "aliases": { "pears": "/shop/pears.lua", "plums": "/shop/plums", "settings": "/shop/.config.luau" } }"#,
+            r#"{ "aliases": { "pears": "/shop/pears.lua", "plums": "/shop/plums", "settings": "/shop/.config.luau", "json": "/shop/.config.json", "lua": "/shop/.config.lua" } }"#,
         ),
         ("/shop/pears.lua", "return require('./apples')"),
         ("/shop/pears.luau", "return 'another file'"),
@@ -1048,6 +1047,9 @@ fn an_alias_to_a_whole_file_is_that_file() {
         ("/shop/plums", "not a script"),
         ("/shop/.config.luau", "return {}"),
         ("/shop/.config.luau.luau", "return 'another file'"),
+        ("/shop/.config.lua", "return 11"),
+        ("/shop/.config.json", "not a script"),
+        ("/shop/.config.json.luau", "return 9"),
         ("/shop/plums.luau", "return 7"),
     ]);
     let mut vm = Vm::new().unwrap();
@@ -1055,7 +1057,7 @@ fn an_alias_to_a_whole_file_is_that_file() {
     vm.run(
         c"@main.luau",
         b"assert(require('@pears') == 5 and require('@plums') == 7)
-        assert(not pcall(require, '@settings'))",
+        assert(not pcall(require, '@settings') and require('@json') == 9 and require('@lua') == 11)",
     )
     .unwrap();
 }
@@ -1080,6 +1082,51 @@ fn a_script_in_the_root_of_a_disk_can_require() {
         b"assert(require('./pears') == 3 and require('@fruit') == 3)",
     )
     .unwrap();
+}
+
+/// There is no folder for it to be the module of.
+#[test]
+fn an_init_file_in_the_root_of_a_disk_can_require() {
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory::new(&[("/pears.luau", "return 3")]), &[])
+        .unwrap();
+    vm.run(c"@/init.luau", b"assert(require('./pears') == 3)")
+        .unwrap();
+}
+
+#[test]
+fn an_alias_can_lead_up_but_not_above_the_root() {
+    let files = Memory::new(&[
+        (
+            "/home/shop/.luaurc",
+            r#"{ "aliases": { "up": "..", "above": "shop/../../../.." } }"#,
+        ),
+        ("/home/pears.luau", "return 3"),
+    ]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[]).unwrap();
+    let source = b"assert(require('@up/pears') == 3)
+        assert(not pcall(require, '@above/home/pears'))";
+    vm.run(c"@main.luau", source).unwrap();
+}
+
+#[test]
+fn a_folder_with_both_kinds_of_configuration_is_an_error() {
+    let files = Memory::new(&[
+        (
+            "/home/shop/.luaurc",
+            r#"{ "aliases": { "fruit": "./pears" } }"#,
+        ),
+        (
+            "/home/shop/.config.luau",
+            "return { luau = { aliases = { fruit = './pears' } } }",
+        ),
+        ("/home/shop/pears.luau", "return 3"),
+    ]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[]).unwrap();
+    let error = vm.run(c"@main.luau", b"require('@fruit')").unwrap_err();
+    assert!(error.contains("ambiguous configuration file"), "{error}");
 }
 
 #[test]
@@ -1155,7 +1202,7 @@ fn the_file_of_a_folder_can_be_in_upper_and_lower_case() {
         ),
         (
             "/home/shop/.luaurc",
-            r#"{ "aliases": { "whole": "/home/shop/fruit/init.luau" } }"#,
+            r#"{ "aliases": { "whole": "/home/shop/fruit/INIT.LUAU" } }"#,
         ),
         ("/home/shop/fruit/pears.luau", "return 3"),
         ("/home/shop/fruit/.Config.luau", "return {}"),
@@ -1165,8 +1212,9 @@ fn the_file_of_a_folder_can_be_in_upper_and_lower_case() {
     vm.add_require(AnyCase(Memory::new(&files)), &[]).unwrap();
     let source = b"assert(require('./fruit') == 8 and require('./Fruit') == 8)
         assert(require('@whole') == 8)
-        assert(not pcall(require, './fruit/init'))
-        assert(not pcall(require, './fruit/.config'))";
+        for _, name in { 'init', 'INIT', '.config', '.CONFIG' } do
+            assert(not pcall(require, './fruit/' .. name))
+        end";
     vm.run(c"@main.luau", source).unwrap();
 
     // Elsewhere this is a name like any other.
@@ -1289,7 +1337,12 @@ fn too_many_aliases_that_name_each_other_are_an_error() {
         vm
     };
     let source = b"assert(require('@a0/pears') == 3)";
-    vm_with_aliases(50).run(c"@main.luau", source).unwrap();
+    let mut vm = vm_with_aliases(100);
+    // Each `require` counts from the start.
+    for _ in 0..2 {
+        vm.run(c"@main.luau", source).unwrap();
+    }
+    // The configuration is also longer than the buffer that Luau's library tries first.
     let mut vm = vm_with_aliases(15_000);
     for _ in 0..2 {
         let error = vm.run(c"@main.luau", source).unwrap_err();

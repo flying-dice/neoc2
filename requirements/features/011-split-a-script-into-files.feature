@@ -85,16 +85,21 @@ Feature: Split a script into files
   Scenario: A file keeps its globals to itself
     Given a file `main.luau` containing:
       """
-      require("./pears")
+      price = 5
+      print(require("./pears").price)
       print(count)
       """
     And a file `pears.luau` containing:
       """
       count = 3
-      return {}
+      return { price = price }
       """
     When I run `neoc main.luau`
-    Then stdout is "nil"
+    Then stdout is:
+      """
+      nil
+      nil
+      """
 
   Scenario Outline: What cannot be loaded says why
     Given a file `main.luau` containing:
@@ -198,19 +203,25 @@ Feature: Split a script into files
     When I run `neoc "the shop/main.luau"`
     Then stdout is "mine"
 
-  Scenario: A name that fits two files is an error
+  Scenario Outline: A name that fits two files is an error
     Given a file `main.luau` containing:
       """
       require("./pears")
       """
-    And a file `pears.luau` containing:
+    And a file `<one>` containing:
       """
       return 3
       """
-    And a file `pears/init.luau` containing:
+    And a file `<other>` containing:
       """
       return 5
       """
     When I run `neoc main.luau`
     Then it exits with status 1
     And stderr contains "ambiguous"
+
+    Examples:
+      | one             | other           |
+      | pears.luau      | pears/init.luau |
+      | pears.luau      | pears.lua       |
+      | pears/init.luau | pears/init.lua  |

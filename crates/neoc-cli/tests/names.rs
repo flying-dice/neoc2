@@ -159,8 +159,9 @@ fn a_file_is_one_module_in_upper_and_lower_case() {
 
     for name in ["FRUIT/A\u{3a3}", "Fruit/a\u{3c3}"] {
         let main = format!(
-            "local found, same = pcall(require, './{name}')
-            print(if found then same == require('./{pears}') else 'not found')"
+            "local pears = require('./{pears}')
+            local found, same = pcall(require, './{name}')
+            print(if found then same == pears else 'not found')"
         );
         fs::write(dir.join("main.luau"), main).unwrap();
         let expected = match real_path(name) {
