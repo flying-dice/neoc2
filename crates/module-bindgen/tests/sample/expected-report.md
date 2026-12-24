@@ -2,14 +2,14 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 191 | 196 | 41 |
+| all | 191 | 197 | 41 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 2 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 1 | 5 | 0 |
 | field | 0 | 11 | 0 |
-| function | 103 | 114 | 28 |
+| function | 103 | 115 | 28 |
 | macro | 0 | 0 | 1 |
 | module | 77 | 3 | 5 |
 | primitive type | 2 | 0 | 0 |
@@ -37,13 +37,13 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available yet, because | listed | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 87 | 59 |
-| it holds or returns a value of any type | 20 | 1 |
+| it is or uses a Rust object | 88 | 59 |
+| it holds or returns a value of any type | 21 | 1 |
 | rustdoc's JSON, as it was given, says too little about it | 18 | 17 |
 | it uses an `Option` | 16 | 2 |
 | it takes or returns a function | 14 | 6 |
+| it uses a generic type for one type of value, as in `Vec<u8>` | 12 | 0 |
 | the compiled crate does not have it, as on another system or without a feature | 12 | 8 |
-| it uses a generic type for one type of value, as in `Vec<u8>` | 11 | 0 |
 | it is or uses a trait | 11 | 9 |
 | it uses a reference to a plain value, or one that can change it | 11 | 4 |
 | it is another name for a type | 10 | 10 |
@@ -295,6 +295,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::undescribed_in_an_object`: not available yet: it is or uses a Rust object, and rustdoc's JSON, as it was given, says too little about it
 - function `sample::not_yet::undescribed_result`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - function `sample::not_yet::wide`: not available yet: it uses a 128-bit integer
+- function `sample::not_yet::written_default`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type, and it uses a generic type for one type of value, as in `Vec<u8>`
 - macro `sample::nothing`: not available: it is a macro, which only Rust source can use
 - module `sample::offered`: offered
 - enum `sample::offered::EnumWithFunction`: offered

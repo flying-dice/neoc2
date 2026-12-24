@@ -32,14 +32,14 @@ const SAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sample");
 #[test]
 fn every_case_has_the_answer_that_is_written_down() {
     let report = Sample::new().plan().to_string();
-    let expected = Path::new(SAMPLE).join("sample.md");
+    let expected = Path::new(SAMPLE).join("expected-report.md");
     if env::var_os("ACCEPT").is_some_and(|accept| accept == "1") {
         fs::write(&expected, &report).unwrap();
     }
     let expected = fs::read_to_string(expected).unwrap().replace("\r\n", "\n");
     assert_eq!(
         report, expected,
-        "an answer has changed: ACCEPT=1 writes the new ones to sample.md, to review them in git"
+        "an answer has changed: ACCEPT=1 writes the new ones to expected-report.md, to review them in git"
     );
 }
 
