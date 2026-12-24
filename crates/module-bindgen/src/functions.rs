@@ -45,18 +45,8 @@ pub fn propose(
     if function.sig.is_c_variadic || function.sig.inputs.len() > MOST_PARAMETERS {
         gaps.miss(Missing::ManyParameters);
     }
-    let signature = Signature::read(crates, place, function, owner);
-    propose_calls(&signature.with_every_choice(), &gaps)
-}
-
-fn propose_calls(signatures: &[Signature], gaps: &Gaps) -> Result<Proposal, Answer> {
-    let bind = |signatures: &[Signature]| -> Result<Vec<Binding>, Answer> {
-        let signatures = signatures.iter();
-        signatures
-            .map(|signature| signature.bind(gaps.clone()))
-            .collect()
-    };
-    let answer = match bind(signatures) {
+    let signatures = Signature::read(crates, place, function, owner).with_every_choice();
+    let otherwise = match bind_all(&signatures, &gaps) {
         Ok(bindings) => {
             return Ok(Proposal {
                 bindings,
@@ -66,17 +56,21 @@ fn propose_calls(signatures: &[Signature], gaps: &Gaps) -> Result<Proposal, Answ
         Err(answer) => answer,
     };
     // A script has a value for `&T` if that can be `&str`.
-    let with_texts: Vec<_> = signatures
-        .iter()
-        .map(Signature::with_borrowed_texts)
-        .collect();
-    match bind(&with_texts) {
+    let with_texts = signatures.iter().map(Signature::with_borrowed_texts);
+    match bind_all(&with_texts.collect::<Vec<_>>(), &gaps) {
         Ok(bindings) => Ok(Proposal {
             bindings,
-            otherwise: Some(answer),
+            otherwise: Some(otherwise),
         }),
-        Err(_) => Err(answer),
+        Err(_) => Err(otherwise),
     }
+}
+
+fn bind_all(signatures: &[Signature], gaps: &Gaps) -> Result<Vec<Binding>, Answer> {
+    let bindings = signatures
+        .iter()
+        .map(|signature| signature.bind(gaps.clone()));
+    bindings.collect()
 }
 
 struct Signature {
