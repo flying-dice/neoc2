@@ -2,22 +2,22 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 192 | 221 | 42 |
+| all | 193 | 224 | 42 |
 | associated constant | 0 | 4 | 0 |
 | associated type | 0 | 3 | 0 |
 | constant | 0 | 2 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 1 | 6 | 0 |
 | field | 0 | 20 | 0 |
-| function | 103 | 118 | 29 |
+| function | 103 | 120 | 29 |
 | macro | 0 | 0 | 1 |
-| module | 78 | 3 | 5 |
+| module | 79 | 3 | 5 |
 | primitive type | 2 | 0 | 0 |
 | re-export | 0 | 10 | 3 |
 | static | 0 | 1 | 2 |
 | struct | 7 | 28 | 2 |
 | trait | 0 | 4 | 0 |
-| type alias | 0 | 10 | 0 |
+| type alias | 0 | 11 | 0 |
 | union | 1 | 2 | 0 |
 | variant | 0 | 8 | 0 |
 
@@ -45,13 +45,13 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | it uses an `Option` | 16 | 2 |
 | it takes or returns a function | 14 | 6 |
 | it uses a reference to a plain value, or one that can change it | 11 | 4 |
-| it is another name for a type | 10 | 10 |
+| it is another name for a type | 11 | 11 |
 | it uses a `bool` | 8 | 1 |
 | it fails with a type that does not always implement `Error` | 8 | 6 |
 | it is a constant or a static | 7 | 4 |
 | another item has the same path | 7 | 7 |
+| it uses a tuple | 6 | 4 |
 | it uses a slice or an array | 4 | 1 |
-| it uses a tuple | 4 | 2 |
 | it uses a type that depends on another one, as in `I::Item` | 3 | 1 |
 | its caller chooses a type, and rustc refuses the call with `f64` as well as with `&str` | 3 | 3 |
 | it can take more than 8 arguments | 2 | 2 |
@@ -513,6 +513,10 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - field `sample::written_in_two_ways::lifetime_of_an_object::Line::0`: not available yet: it is or uses a Rust object
 - function `sample::written_in_two_ways::lifetime_of_an_object::left_out`: not available yet: it is or uses a Rust object
 - function `sample::written_in_two_ways::lifetime_of_an_object::written_out`: not available yet: it is or uses a Rust object
+- module `sample::written_in_two_ways::many_parts`: offered
+- type alias `sample::written_in_two_ways::many_parts::Same`: not available yet: it is another name for a type
+- function `sample::written_in_two_ways::many_parts::by_itself`: not available yet: it uses a tuple
+- function `sample::written_in_two_ways::many_parts::through_an_alias`: not available yet: it uses a tuple
 - module `sample::written_in_two_ways::names_in_another_order`: offered
 - function `sample::written_in_two_ways::names_in_another_order::backwards`: offered as `(f64, f64) -> ()` or `(&str, f64) -> ()` or `(f64, &str) -> ()` or `(&str, &str) -> ()`
 - function `sample::written_in_two_ways::names_in_another_order::forwards`: offered as `(f64, f64) -> ()` or `(&str, f64) -> ()` or `(f64, &str) -> ()` or `(&str, &str) -> ()`

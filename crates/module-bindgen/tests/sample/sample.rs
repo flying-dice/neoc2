@@ -894,6 +894,14 @@ pub mod written_in_two_ways {
         pub fn written_out<T>(_: HashMap<T, T, RandomState>) {}
     }
 
+    pub mod many_parts {
+        use super::super::not_yet::Often;
+
+        pub type Same<T> = T;
+        pub fn by_itself(_: Often<(u8, u8, u8, u8)>) {}
+        pub fn through_an_alias(_: Same<Often<(u8, u8, u8, u8)>>) {}
+    }
+
     pub mod result_of_an_alias {
         use super::super::errors::HTTPParseError;
 

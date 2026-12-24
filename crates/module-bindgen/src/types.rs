@@ -135,8 +135,9 @@ pub type Meanings = HashMap<String, Type>;
 /// Stands for every `impl Trait` in a parameter. No type parameter can have this name.
 const IMPL_TRAIT: &str = "impl Trait";
 
-/// The most parts that a type can have, with those that its aliases stand for. The largest of `typenum`
-/// has 130. This ends aliases that lead to themselves or double, and no type can use up the stack.
+/// The most parts that a type can have. Each alias counts as one, besides what it stands for. The largest
+/// type of `typenum` has 130. This ends aliases that lead to themselves or double, and no type can use up
+/// the stack.
 const MOST_PARTS: usize = 256;
 
 /// Reads the types that one crate writes.
@@ -165,38 +166,37 @@ impl<'a> Reader<'a> {
     }
 
     pub fn read(&self, source: &SourceType) -> Type {
-        let mut left = MOST_PARTS;
-        self.read_part(source, &mut left)
+        let read = self.read_part(source, &mut { MOST_PARTS });
+        read.unwrap_or(Type::Undescribed)
     }
 
-    /// `left` is how many parts the whole type can still have.
-    fn read_part(&self, source: &SourceType, left: &mut usize) -> Type {
-        if !spend(left, 1) {
-            return Type::Undescribed;
+    /// `left` is how many parts the whole type can still have. `None` if that is not enough.
+    fn read_part(&self, source: &SourceType, left: &mut usize) -> Option<Type> {
+        if let SourceType::Generic(name) = source
+            && let Some(meaning) = self.meanings.get(name)
+        {
+            return spend(left, meaning.clone());
         }
-        match source {
-            SourceType::ResolvedPath(path) => self.read_path(path, left),
-            SourceType::Generic(name) => match self.meanings.get(name) {
-                Some(meaning) if spend(left, meaning.size()) => meaning.clone(),
-                Some(_) => Type::Undescribed,
-                None => Type::Parameter(name.clone()),
-            },
+        *left = left.checked_sub(1)?;
+        let part = match source {
+            SourceType::ResolvedPath(path) => self.read_path(path, left)?,
+            SourceType::Generic(name) => Type::Parameter(name.clone()),
             SourceType::Primitive(name) => Type::Primitive(name.clone()),
             SourceType::BorrowedRef {
                 is_mutable, type_, ..
             } => Type::Reference {
                 is_mutable: *is_mutable,
-                to: Box::new(self.read_part(type_, left)),
+                to: Box::new(self.read_part(type_, left)?),
             },
             SourceType::Tuple(inner) => {
                 let inner = inner.iter().map(|inner| self.read_part(inner, left));
-                Type::Tuple(inner.collect())
+                Type::Tuple(inner.collect::<Option<_>>()?)
             }
             SourceType::Slice(inner) | SourceType::Array { type_: inner, .. } => {
-                Type::List(Box::new(self.read_part(inner, left)))
+                Type::List(Box::new(self.read_part(inner, left)?))
             }
             // The pattern is lost here. It makes another type, so rustc refuses a plain number.
-            SourceType::Pat { type_, .. } => self.read_part(type_, left),
+            SourceType::Pat { type_, .. } => self.read_part(type_, left)?,
             SourceType::RawPointer { .. } => Type::RawPointer,
             SourceType::FunctionPointer(_) => Type::Function,
             SourceType::ImplTrait(bounds) if is_callable(bounds) => Type::Function,
@@ -211,33 +211,34 @@ impl<'a> Reader<'a> {
             }
             SourceType::DynTrait(_) => Type::TraitObject,
             SourceType::QualifiedPath { .. } | SourceType::Infer => Type::Associated,
-        }
+        };
+        Some(part)
     }
 
-    fn read_path(&self, path: &Path, left: &mut usize) -> Type {
+    fn read_path(&self, path: &Path, left: &mut usize) -> Option<Type> {
         let written = match path.args.as_deref() {
             Some(GenericArgs::AngleBracketed { args, .. }) => &args[..],
             _ => &[],
         };
         let arguments = written.iter().filter_map(|argument| match argument {
             GenericArg::Type(argument) => Some(self.read_part(argument, left)),
-            GenericArg::Const(_) => Some(Type::Constant),
-            GenericArg::Infer => Some(Type::Associated),
+            GenericArg::Const(_) => Some(spend(left, Type::Constant)),
+            GenericArg::Infer => Some(spend(left, Type::Associated)),
             GenericArg::Lifetime(_) => None,
         });
-        let arguments = arguments.collect();
+        let arguments = arguments.collect::<Option<_>>()?;
         if let Some(place) = self.crates.resolve(self.krate, path.id)
             && let ItemEnum::TypeAlias(alias) = &self.crates.item(place).inner
         {
             return self.read_alias(place, alias, arguments, left);
         }
-        match self.crates.summary(self.krate, path.id) {
+        Some(match self.crates.summary(self.krate, path.id) {
             Some(summary) if summary.kind != ItemKind::TypeAlias => Type::Named(Named {
                 path: summary.path.join("::"),
                 arguments,
             }),
             _ => Type::Undescribed,
-        }
+        })
     }
 
     fn read_alias(
@@ -246,7 +247,7 @@ impl<'a> Reader<'a> {
         alias: &TypeAlias,
         arguments: Vec<Type>,
         left: &mut usize,
-    ) -> Type {
+    ) -> Option<Type> {
         let mut inside = Self::new(self.crates, place.krate, Meanings::new());
         let mut arguments = arguments.into_iter();
         for parameter in &alias.generics.params {
@@ -255,21 +256,25 @@ impl<'a> Reader<'a> {
                 GenericParamDefKind::Type { default, .. } => default.as_ref(),
                 GenericParamDefKind::Const { .. } => None,
             };
-            // A default can name the parameters before it.
-            let default = || default.map(|default| inside.read_part(default, left));
-            if let Some(meaning) = arguments.next().or_else(default) {
-                inside.meanings.insert(parameter.name.clone(), meaning);
-            }
+            let meaning = match (arguments.next(), default) {
+                (Some(argument), _) => argument,
+                // A default can name the parameters before it.
+                (None, Some(default)) => inside.read_part(default, left)?,
+                (None, None) => continue,
+            };
+            // Its parts count where the alias uses it, however often. The alias itself stays counted, so there
+            // is an end to those that lead to themselves.
+            *left += meaning.size();
+            inside.meanings.insert(parameter.name.clone(), meaning);
         }
         inside.read_part(&alias.type_, left)
     }
 }
 
-/// Takes this many from what is left. Returns whether there were enough.
-fn spend(left: &mut usize, parts: usize) -> bool {
-    let rest = left.checked_sub(parts);
-    *left = rest.unwrap_or(0);
-    rest.is_some()
+/// Takes the parts of this type from what is left. `None` if there are not enough.
+fn spend(left: &mut usize, of: Type) -> Option<Type> {
+    *left = left.checked_sub(of.size())?;
+    Some(of)
 }
 
 /// Whether what has these bounds is a function.

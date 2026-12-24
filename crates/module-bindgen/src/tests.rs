@@ -197,8 +197,10 @@ fn an_alias_of_itself_in_a_damaged_file_stops_nothing() {
         .find(|(_, item)| item["name"] == "Lent")
         .unwrap();
     let id: u32 = id.parse().unwrap();
-    alias["inner"]["type_alias"]["type"] =
-        json!({ "resolved_path": { "path": "Lent", "id": id, "args": null } });
+    // Each time that it leads to itself, it would bring all others again.
+    let mut parts = vec![json!({ "primitive": "u8" }); 10_000];
+    parts[0] = json!({ "resolved_path": { "path": "Lent", "id": id, "args": null } });
+    alias["inner"]["type_alias"]["type"] = json!({ "tuple": parts });
     fs::write(file, description.to_string()).unwrap();
     let report = sample.plan().to_string();
     let answer =
