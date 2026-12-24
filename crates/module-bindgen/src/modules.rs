@@ -1,6 +1,6 @@
 //! Finds out what each module offers, as Rust resolves names.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use rustdoc_types::{Item, ItemEnum, ItemKind, Visibility};
 
@@ -32,54 +32,57 @@ pub struct Module {
 }
 
 /// The root, and all modules that names and `*` lead to from there.
-pub fn read_modules(crates: &Crates, met: &HashSet<&str>) -> BTreeMap<Place, Module> {
+pub fn read_modules(crates: &Crates) -> BTreeMap<Place, Module> {
     let mut modules: BTreeMap<Place, Module> = BTreeMap::new();
     let mut ahead = vec![crates.root()];
     while let Some(place) = ahead.pop() {
         if modules.contains_key(&place) {
             continue;
         }
-        let module = Module::read(crates, place, met);
+        let module = Module::read(crates, place);
         let targets = module.offers.keys().map(|&(_, target)| target);
         ahead.extend(targets.filter(|&target| is_module(crates, target)));
         ahead.extend(module.globs.iter().map(|&(target, _)| target));
         modules.insert(place, module);
     }
     // One `*` can bring what another one brings to the module that it leads to.
-    loop {
-        let news = brought_by_globs(&modules);
-        if news.is_empty() {
-            return modules;
-        }
-        for (place, target, route) in news {
-            let module = modules.entry(place).or_default();
-            module.offers.insert(target, route);
+    let mut is_complete = false;
+    while !is_complete {
+        is_complete = true;
+        for update in brought_by_globs(&modules) {
+            let importer = modules.entry(update.importer).or_default();
+            is_complete &= !importer.add_from_glob(update.offer, update.route);
         }
     }
+    modules
 }
 
-/// What the `*` of each module bring that it does not offer yet, or not by such a good route.
-fn brought_by_globs(modules: &BTreeMap<Place, Module>) -> Vec<(Place, (Name, Place), Route)> {
-    let mut news = Vec::new();
-    for (&place, module) in modules {
+/// What a `*` brings to the module that it is in.
+struct GlobUpdate {
+    importer: Place,
+    offer: (Name, Place),
+    /// From the importer to there.
+    route: Route,
+}
+
+fn brought_by_globs(modules: &BTreeMap<Place, Module>) -> Vec<GlobUpdate> {
+    let mut updates = Vec::new();
+    for (&importer, module) in modules {
         for (from, route) in &module.globs {
-            for (target, next) in &modules[from].offers {
-                let route = route.join(next);
-                let known = module.offers.get(target);
-                if !module.own_names.contains(&target.0)
-                    && known.is_none_or(|known| route.rank() < known.rank())
-                {
-                    news.push((place, target.clone(), route));
-                }
-            }
+            let offers = modules[from].offers.iter();
+            updates.extend(offers.map(|(offer, next)| GlobUpdate {
+                importer,
+                offer: offer.clone(),
+                route: route.join(next),
+            }));
         }
     }
-    news
+    updates
 }
 
 impl Module {
     /// What it names itself. What its `*` bring is not there yet.
-    fn read(crates: &Crates, place: Place, met: &HashSet<&str>) -> Self {
+    fn read(crates: &Crates, place: Place) -> Self {
         let mut module = Self::default();
         let ids = match &crates.item(place).inner {
             ItemEnum::Module(module) => &module.items[..],
@@ -98,18 +101,16 @@ impl Module {
                 && reexport.is_glob
             {
                 if leads_to.is_some() {
-                    module
-                        .globs
-                        .push((target, Route::default().pass(item, met)));
+                    module.globs.push((target, Route::default().pass(item)));
                 } else {
-                    let mut route = Route::default().step("*").pass(item, met);
+                    let mut route = Route::default().step("*").pass(item);
                     route.listed_only = true;
                     let name = ("*".to_owned(), Namespace::Types);
                     module.offers.insert((name, target), route);
                 }
             } else if let Some(name) = crates.name_in_module(place) {
-                let route = Route::default().step(name).pass(item, met);
-                let mut route = route.pass(crates.item(target), met);
+                let route = Route::default().step(name).pass(item);
+                let mut route = route.pass(crates.item(target));
                 let name = (name.to_owned(), namespace(crates, target));
                 if let ItemEnum::Primitive(_) = item.inner {
                     route.listed_only = true;
@@ -120,6 +121,20 @@ impl Module {
             }
         }
         module
+    }
+
+    /// Takes in what a `*` brings. Returns whether anything has changed.
+    fn add_from_glob(&mut self, offer: (Name, Place), route: Route) -> bool {
+        if self.own_names.contains(&offer.0) {
+            return false;
+        }
+        match self.offers.entry(offer) {
+            Entry::Vacant(entry) => {
+                entry.insert(route);
+                true
+            }
+            Entry::Occupied(mut known) => known.get_mut().merge(route),
+        }
     }
 }
 

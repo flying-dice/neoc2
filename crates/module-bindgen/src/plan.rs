@@ -30,7 +30,8 @@ pub struct Location {
     /// [`Self::is_luau_name`] tell what source needs around them. A primitive type that no module
     /// offers has only its own name.
     pub path: String,
-    /// The conditions of `#[doc(cfg(..))]`, all of which must hold for the path to exist.
+    /// The conditions of `#[doc(cfg(..))]` that all ways to the path have. They are only for the reader:
+    /// rustc says what is there.
     pub only_on: Vec<String>,
 }
 
@@ -124,8 +125,8 @@ pub enum Never {
 }
 
 /// Why an item is not offered yet: what neoc must learn first. Three are nothing to learn: the crate can
-/// settle `SharedName`, more files `Description`, and a run on that system or with that feature
-/// `OtherConditions`.
+/// settle `SharedName`, more files `Description`, and a crate that is described and compiled for that
+/// system or with that feature `NotCompiled`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Missing {
     Objects,
@@ -150,7 +151,7 @@ pub enum Missing {
     ErrorValues,
     Async,
     FittingType,
-    OtherConditions,
+    NotCompiled,
     ManyParameters,
     SharedName,
     Description,
@@ -258,8 +259,8 @@ impl fmt::Display for Missing {
             Self::FittingType => {
                 "its caller chooses a type, and rustc accepts neither `f64` nor `&str` for it"
             }
-            Self::OtherConditions => {
-                "it is only on another system or with another feature, so rustc cannot judge it here"
+            Self::NotCompiled => {
+                "the compiled crate does not have it, as on another system or without a feature"
             }
             Self::ManyParameters => {
                 return write!(f, "it can take more than {MOST_PARAMETERS} arguments");

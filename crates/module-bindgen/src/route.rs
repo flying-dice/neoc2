@@ -1,11 +1,12 @@
 //! The ways to an item, and which of them is the best.
 
-use std::collections::HashSet;
+use std::cmp::Ordering;
 
 use rustdoc_types::Item;
 
 use crate::{
     crates::{cfg_conditions, unstable_feature},
+    judge::Refusal,
     plan::Location,
 };
 
@@ -18,10 +19,8 @@ pub struct Route {
     pub listed_only: bool,
     /// The first unstable feature that is needed on the way.
     pub unstable: Option<String>,
-    /// Whether a condition of the path does not hold here, so that rustc cannot see it.
-    pub is_elsewhere: bool,
-    /// Why rustc refuses the path.
-    pub refused: Option<String>,
+    /// What rustc says, if it refuses the path.
+    pub refused: Option<Refusal>,
     only_on: Vec<String>,
 }
 
@@ -30,7 +29,7 @@ pub struct Route {
 pub enum Obstacle {
     None,
     ListedOnly,
-    Elsewhere,
+    Missing,
     Refused,
     Unstable,
 }
@@ -42,12 +41,11 @@ impl Route {
         self
     }
 
-    /// The way on through this item, or to it. `met` are the conditions that hold here.
-    pub fn pass(mut self, item: &Item, met: &HashSet<&str>) -> Self {
+    /// The way on through this item, or to it.
+    pub fn pass(mut self, item: &Item) -> Self {
         if self.unstable.is_none() {
             self.unstable = unstable_feature(item).map(str::to_owned);
         }
-        self.is_elsewhere |= cfg_conditions(item).any(|condition| !met.contains(condition));
         self.add_conditions(cfg_conditions(item));
         self
     }
@@ -57,7 +55,6 @@ impl Route {
         let mut route = self.clone();
         route.segments.extend_from_slice(&next.segments);
         route.listed_only |= next.listed_only;
-        route.is_elsewhere |= next.is_elsewhere;
         route.unstable = route.unstable.or_else(|| next.unstable.clone());
         route.add_conditions(next.only_on.iter().map(String::as_str));
         route
@@ -71,6 +68,23 @@ impl Route {
         }
     }
 
+    /// Takes in another way under the same name, if that is not worse. Only the conditions that all ways
+    /// have must hold, and so this can only remove some. Returns whether anything has changed.
+    pub fn merge(&mut self, other: Self) -> bool {
+        match other.obstacle().cmp(&self.obstacle()) {
+            Ordering::Less => {
+                *self = other;
+                true
+            }
+            Ordering::Equal => {
+                let before = self.only_on.len();
+                self.only_on.retain(|known| other.only_on.contains(known));
+                self.only_on.len() < before
+            }
+            Ordering::Greater => false,
+        }
+    }
+
     pub fn location(&self) -> Location {
         Location {
             path: self.segments.join("::"),
@@ -78,9 +92,9 @@ impl Route {
         }
     }
 
-    /// The key to sort by, so that the way to use comes first. No condition is better than any.
+    /// The key to sort by, so that the way to use comes first.
     pub fn rank(&self) -> impl Ord {
-        (self.distance(), &self.segments, &self.only_on)
+        (self.distance(), &self.segments)
     }
 
     /// First what keeps a script from this way, then its length.
@@ -92,10 +106,12 @@ impl Route {
     pub fn obstacle(&self) -> Obstacle {
         if self.unstable.is_some() {
             Obstacle::Unstable
-        } else if self.refused.is_some() {
-            Obstacle::Refused
-        } else if self.is_elsewhere {
-            Obstacle::Elsewhere
+        } else if let Some(refusal) = &self.refused {
+            if refusal.is_missing {
+                Obstacle::Missing
+            } else {
+                Obstacle::Refused
+            }
         } else if self.listed_only {
             Obstacle::ListedOnly
         } else {

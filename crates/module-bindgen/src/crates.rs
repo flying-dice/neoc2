@@ -4,7 +4,7 @@
 //! found in the file of the crate that defines it.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     error::Error,
     fs,
     path::Path,
@@ -179,12 +179,6 @@ impl Crates {
         }
     }
 
-    /// Every condition that a file has for an item.
-    pub fn conditions(&self) -> BTreeSet<&str> {
-        let items = self.crates.iter().flat_map(|krate| krate.index.values());
-        items.flat_map(cfg_conditions).collect()
-    }
-
     /// The kind of an item. For a `use`, it is the kind of what it names, which rustdoc does not always
     /// tell.
     pub fn kind(&self, place: Place) -> Option<ItemKind> {
@@ -295,7 +289,7 @@ pub fn members(item: &ItemEnum) -> Members<'_> {
     }
 }
 
-/// The conditions of `#[doc(cfg(..))]`, all of which must hold for an item to exist.
+/// The conditions that a crate tells with `#[doc(cfg(..))]`.
 pub fn cfg_conditions(item: &Item) -> impl Iterator<Item = &str> {
     item.attrs.iter().filter_map(|attribute| match attribute {
         Attribute::Other(text) => text.strip_prefix("#[doc(cfg(")?.strip_suffix("))]"),

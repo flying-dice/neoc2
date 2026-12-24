@@ -2,7 +2,7 @@
 
 | public items | offered | not available yet | not available |
 |---|---|---|---|
-| all | 126 | 122 | 18 |
+| all | 125 | 122 | 18 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
@@ -11,11 +11,11 @@
 | field | 0 | 7 | 0 |
 | function | 67 | 66 | 13 |
 | macro | 0 | 0 | 1 |
-| module | 54 | 2 | 1 |
+| module | 52 | 2 | 1 |
 | primitive type | 1 | 0 | 0 |
 | re-export | 0 | 7 | 1 |
 | static | 0 | 1 | 2 |
-| struct | 4 | 16 | 0 |
+| struct | 5 | 16 | 0 |
 | trait | 0 | 2 | 0 |
 | type alias | 0 | 5 | 0 |
 | union | 0 | 1 | 0 |
@@ -26,9 +26,9 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available, because | items |
 |---|---|
-| rustc refuses it | 7 |
+| rustc refuses it | 6 |
+| it is unsafe | 4 |
 | it is not in stable Rust | 3 |
-| it is unsafe | 3 |
 | it is a macro, which only Rust source can use | 2 |
 | it needs a processor with special features | 1 |
 | it takes a value of the type `!`, and there is none | 1 |
@@ -36,7 +36,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available yet, because | items | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 50 | 43 |
+| it is or uses a Rust object | 50 | 42 |
 | rustdoc's JSON, as it was given, says too little about it | 12 | 12 |
 | it takes or returns a function | 8 | 4 |
 | it is or uses a trait | 7 | 7 |
@@ -44,9 +44,9 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | it holds or returns a value of any type | 6 | 0 |
 | it uses an `Option` | 6 | 1 |
 | it uses a `bool` | 6 | 1 |
+| the compiled crate does not have it, as on another system or without a feature | 6 | 5 |
 | it uses a reference to a plain value, or one that can change it | 5 | 3 |
 | it is another name for a type | 5 | 5 |
-| it is only on another system or with another feature, so rustc cannot judge it here | 5 | 5 |
 | another item has the same path | 5 | 5 |
 | it uses a generic type for one type of value, as in `Vec<u8>` | 4 | 0 |
 | it is a constant or a static | 3 | 3 |
@@ -84,6 +84,8 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::chosen::two`: offered as `(f64, f64) -> f64, or the error 'http_parse_error'` or `(&str, f64) -> &str, or the error 'http_parse_error'` or `(f64, &str) -> f64, or the error 'http_parse_error'` or `(&str, &str) -> &str, or the error 'http_parse_error'`
 - crate `sample::core`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - module `sample::directions`: offered
+- module `sample::either_way`: offered
+- function `sample::either_way::same` (only on `windows`): offered as `() -> ()`
 - module `sample::errors`: offered
 - struct `sample::errors::HTTPParseError`: not available yet: it is or uses a Rust object
 - trait `sample::errors::HasKind`: not available yet: it is or uses a trait
@@ -124,6 +126,19 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::errors::name_of_the_type`: offered as `(&str) -> u32, or the error 'http_parse_error'`
 - function `sample::errors::never`: offered as `() -> u32, or the error 'never'`
 - function `sample::errors::only_fails`: offered as `() -> (), or the error 'http_parse_error'`
+- module `sample::features`: offered
+- struct `sample::features::Always`: offered
+- function `sample::features::Always::is_off`: not available yet: the compiled crate does not have it, as on another system or without a feature
+- function `sample::features::Always::is_on` (only on `feature = "on"` and `windows`): offered as `() -> ()`
+- function `sample::features::condition_that_rustc_cannot_read` (only on `1.0.0`): offered as `() -> ()`
+- function `sample::features::is_off` (only on `feature = "off"`): not available yet: the compiled crate does not have it, as on another system or without a feature
+- function `sample::features::is_on` (only on `feature = "on"`): offered as `() -> ()`
+- module `sample::features::module_that_is_off`: not available yet: the compiled crate does not have it, as on another system or without a feature
+- struct `sample::features::module_that_is_off::Object`: not available yet: it is or uses a Rust object, and the compiled crate does not have it, as on another system or without a feature
+- function `sample::features::module_that_is_off::inside`: not available yet: the compiled crate does not have it, as on another system or without a feature
+- function `sample::features::module_that_is_off::unsafe_function`: not available: it is unsafe
+- module `sample::features::name`: offered
+- function `sample::features::name`: not available yet: the compiled crate does not have it, as on another system or without a feature
 - module `sample::function_and_table`: offered
 - struct `sample::function_and_table::Type`: not available yet: it is or uses a Rust object
 - function `sample::function_and_table::Type`: not available yet: another item has the same path
@@ -170,9 +185,6 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - field `sample::not_yet::Choice::Names::field`: not available yet: it is or uses a Rust object
 - variant `sample::not_yet::Choice::Unit`: not available yet: it is or uses a Rust object
 - type alias `sample::not_yet::Deep`: not available yet: it is another name for a type
-- struct `sample::not_yet::Elsewhere`: not available yet: it is or uses a Rust object
-- function `sample::not_yet::Elsewhere::in_a_block` (only on `target_os = "none"`): not available yet: it is only on another system or with another feature, so rustc cannot judge it here
-- function `sample::not_yet::Elsewhere::method` (only on `target_os = "none"`): not available yet: it is only on another system or with another feature, so rustc cannot judge it here
 - struct `sample::not_yet::Object`: not available yet: it is or uses a Rust object
 - function `sample::not_yet::Object::consumed`: not available yet: it is or uses a Rust object
 - field `sample::not_yet::Object::field`: not available yet: it is or uses a Rust object
@@ -198,14 +210,11 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::changes_a_number`: not available yet: it uses a reference to a plain value, or one that can change it
 - function `sample::not_yet::changes_a_text`: not available yet: it uses a reference to a plain value, or one that can change it
 - function `sample::not_yet::character`: not available yet: it uses a `char`
-- function `sample::not_yet::condition_that_rustc_cannot_read` (only on `1.0.0`): not available yet: it is only on another system or with another feature, so rustc cannot judge it here
 - function `sample::not_yet::deep`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
-- function `sample::not_yet::elsewhere` (only on `target_os = "none"`): not available yet: it is only on another system or with another feature, so rustc cannot judge it here
 - function `sample::not_yet::fixed_generic`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
 - function `sample::not_yet::implementor`: not available yet: it is or uses a trait
 - function `sample::not_yet::later`: not available yet: it is async
 - function `sample::not_yet::many`: not available yet: it can take more than 8 arguments
-- module `sample::not_yet::module_elsewhere` (only on `target_os = "none"`): not available yet: it is only on another system or with another feature, so rustc cannot judge it here
 - function `sample::not_yet::nested`: not available yet: it uses a `Result` other than as its own result
 - function `sample::not_yet::nothing_as_error`: not available yet: it fails with a type that does not always implement `Error`
 - function `sample::not_yet::number_as_error`: not available yet: it fails with a type that does not always implement `Error`
@@ -233,7 +242,6 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - struct `sample::offered::WithFunction`: offered
 - function `sample::offered::WithFunction::count`: offered as `() -> u32`
 - function `sample::offered::WithFunction::method`: not available yet: it is or uses a Rust object
-- function `sample::offered::WithFunction::on_some_systems` (only on `not(target_os = "none")`): offered as `() -> ()`
 - function `sample::offered::borrows`: offered as `(&str, &str) -> &str`
 - function `sample::offered::ends`: offered as `() -> ()`
 - function `sample::offered::like_c`: offered as `(i32) -> i32`
@@ -245,20 +253,12 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::offered::names::type::plain`: offered as `() -> ()`
 - function `sample::offered::nothing`: offered as `() -> ()`; also `sample::renamed::end`, which a script writes as `["end"]`; also `sample::renamed::nought`
 - function `sample::offered::numbers`: offered as `(u8, u64, usize, f64) -> i64`
-- function `sample::offered::only_on_some_systems` (only on `not(target_os = "none")`): offered as `() -> ()`
 - function `sample::offered::text_for_ever`: offered as `() -> &str`
 - function `sample::offered::text_through_an_alias`: offered as `(&str) -> String`
 - module `sample::one_item_twice`: offered
 - module `sample::one_item_twice::first`: offered
 - function `sample::one_item_twice::same`: offered as `() -> ()`; also `sample::one_item_twice::first::same`; also `sample::one_item_twice::second::same`
 - module `sample::one_item_twice::second`: offered
-- module `sample::one_way_for_all`: offered
-- module `sample::one_way_for_all::first`: offered
-- function `sample::one_way_for_all::same`: offered as `() -> ()`; also `sample::one_way_for_all::first::same`; also `sample::one_way_for_all::second::same`; also `sample::one_way_for_all::third::same`
-- module `sample::one_way_for_all::second`: offered
-- module `sample::one_way_for_all::third`: offered
-- module `sample::one_way_here`: offered
-- function `sample::one_way_here::same` (only on `not(target_os = "none")`): offered as `() -> ()`
 - module `sample::primitive`: offered; also `sample::whole_crate::primitive`
 - primitive type `sample::primitive::bool`: offered; also `sample::renamed_primitives::flag`
 - function `sample::primitive::bool::count`: offered as `() -> u32`
@@ -279,7 +279,6 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::refused::keeps_a_text`: not available: rustc refuses it: borrowed data escapes outside of function
 - function `sample::refused::names_a_type`: not available: rustc refuses it: type annotations needed
 - function `sample::refused::never_holds`: not available: rustc refuses it: the trait bound `for<'x> BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, &'x str>>>>>>>>>: Copy` is not satisfied
-- function `sample::refused::not_built`: not available: rustc refuses it: unresolved import `sample::refused::not_built`
 - function `sample::refused::private_error`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - module `sample::renamed`: offered
 - module `sample::renamed_primitives`: offered

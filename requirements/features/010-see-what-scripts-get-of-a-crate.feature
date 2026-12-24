@@ -63,6 +63,15 @@ Feature: See what scripts get of a crate
     When I ask for the report of `shop`
     Then the report does not mention `only_elsewhere`
 
+  Scenario: What only the documentation has is not available yet
+    Given a Rust crate `network` containing:
+      """
+      #[cfg(doc)]
+      pub fn connect() {}
+      """
+    When I ask for the report of `network`
+    Then the report has the line "- function `network::connect`: not available yet: the compiled crate does not have it, as on another system or without a feature"
+
   Scenario: The report says how much is missing
     When I ask for the report of `shop`
     Then the report has the line "| function | 3 | 2 | 1 |"

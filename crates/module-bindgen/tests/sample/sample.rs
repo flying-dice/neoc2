@@ -61,9 +61,6 @@ pub mod offered {
         number
     }
 
-    #[doc(cfg(not(target_os = "none")))]
-    pub fn only_on_some_systems() {}
-
     /// Offered for its function.
     pub struct WithFunction;
 
@@ -73,11 +70,6 @@ pub mod offered {
         }
 
         pub fn method(&self) {}
-    }
-
-    #[doc(cfg(not(target_os = "none")))]
-    impl WithFunction {
-        pub fn on_some_systems() {}
     }
 
     /// A value has the field, and the type has the function.
@@ -323,6 +315,50 @@ pub mod chosen {
     }
 }
 
+/// The tests describe the crate with the features `on` and `off`, but compile it with `on` only.
+pub mod features {
+    #[cfg(feature = "on")]
+    #[doc(cfg(feature = "on"))]
+    pub fn is_on() {}
+
+    #[cfg(feature = "off")]
+    #[doc(cfg(feature = "off"))]
+    pub fn is_off() {}
+
+    /// Not every crate tells the condition.
+    #[cfg(feature = "off")]
+    pub mod module_that_is_off {
+        pub fn inside() {}
+        pub struct Object;
+        /// # Safety
+        /// None.
+        pub unsafe fn unsafe_function() {}
+    }
+
+    /// Only the module is always there.
+    pub mod name {}
+    #[cfg(feature = "off")]
+    pub fn name() {}
+
+    pub struct Always;
+
+    impl Always {
+        #[cfg(feature = "off")]
+        pub fn is_off(_: impl ToString) {}
+    }
+
+    #[cfg(feature = "on")]
+    #[doc(cfg(feature = "on"))]
+    impl Always {
+        #[doc(cfg(windows))]
+        pub fn is_on() {}
+    }
+
+    /// rustdoc writes `1.0.0` for this.
+    #[doc(cfg(version("1.0")))]
+    pub fn condition_that_rustc_cannot_read() {}
+}
+
 /// Rust does not allow these.
 pub mod never {
     /// # Safety
@@ -392,9 +428,6 @@ pub mod refused {
             0
         }
     }
-
-    #[cfg(doc)]
-    pub fn not_built() {}
 }
 
 pub mod not_yet {
@@ -483,31 +516,6 @@ pub mod not_yet {
     pub fn object_as_error() -> Result<(), Object> {
         Ok(())
     }
-
-    #[doc(cfg(target_os = "none"))]
-    pub fn elsewhere() {}
-
-    #[doc(cfg(target_os = "none"))]
-    pub mod module_elsewhere {}
-
-    /// Only rustdoc sees the functions, as with those of another system.
-    pub struct Elsewhere;
-
-    impl Elsewhere {
-        #[cfg(doc)]
-        #[doc(cfg(target_os = "none"))]
-        pub fn method() {}
-    }
-
-    #[cfg(doc)]
-    #[doc(cfg(target_os = "none"))]
-    impl Elsewhere {
-        pub fn in_a_block() {}
-    }
-
-    /// rustdoc writes `1.0.0` for this condition, and rustc cannot read that.
-    #[doc(cfg(version("1.0")))]
-    pub fn condition_that_rustc_cannot_read() {}
 
     /// `serde_json` alone does not read types that are nested as deep as those of `typenum`.
     pub type Deep = nested!(----------------------------------------------------------------);
@@ -628,30 +636,13 @@ pub mod one_item_twice {
     }
 }
 
-/// A way that is there on every system is better than one of the same length with a condition.
-pub mod one_way_for_all {
-    #[doc(cfg(not(target_os = "none")))]
+/// Each of two ways to one item is enough, so only the condition that both have must hold.
+pub mod either_way {
+    #[doc(cfg(feature = "first"))]
+    #[doc(cfg(windows))]
     pub use self::first::*;
-    pub use self::second::*;
-    #[doc(cfg(not(target_os = "none")))]
-    pub use self::third::*;
-
-    pub mod first {
-        pub use super::second::same;
-    }
-    pub mod second {
-        pub fn same() {}
-    }
-    pub mod third {
-        pub use super::second::same;
-    }
-}
-
-/// Only one of these ways is there. The condition of the other one is the first in the alphabet.
-pub mod one_way_here {
-    #[doc(cfg(any(target_os = "none")))]
-    pub use self::first::*;
-    #[doc(cfg(not(target_os = "none")))]
+    #[doc(cfg(feature = "second"))]
+    #[doc(cfg(windows))]
     pub use self::second::*;
 
     mod first {

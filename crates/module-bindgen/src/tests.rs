@@ -251,7 +251,10 @@ impl Sample {
         }
         // A crate comes after those it uses.
         for name in ["hashbrown", "lower", "base", "sample"] {
-            let file = compile(&source(name), dir.path(), &rustc_arguments, &[]);
+            let mut arguments = rustc_arguments.clone();
+            arguments.push("--cfg=feature=\"on\"".into());
+            let only_described = ["--cfg=feature=\"off\""];
+            let file = compile(&source(name), dir.path(), &arguments, &only_described);
             files.insert(0, file);
             let library = dir.path().join(format!("lib{name}.rmeta"));
             rustc_arguments.push(format!("--extern={name}={}", library.display()).into());

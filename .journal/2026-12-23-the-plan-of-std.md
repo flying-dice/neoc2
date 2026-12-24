@@ -17,4 +17,4 @@ What tripped the bindgen's first part, on Rust 1.100.0.
   own version, but not the version of a crate that it refers to.
 - **Rules that predict rustc need a fix for every review.** They were about names that clash, private types, lifetimes and bounds, and 30,000 generated
   signatures found more each time. Now rules only propose, and rustc judges all of std in 3 seconds. The rules that are left are about neoc and Luau.
-- **rustc only judges the system it compiles for.** Unasked, `os::unix::fs::chroot` seemed to take an `f64` too.
+- **A `doc(cfg(..))` does not say what was compiled.** In our source, rustc reads `feature = "api"` for us. Only the path tells.

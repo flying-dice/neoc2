@@ -19,7 +19,7 @@ pub struct Question(Vec<(Part, String)>);
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Part {
-    /// The condition, the path, or the call with its arguments and its result.
+    /// The path, or the call with its arguments and its result.
     Itself,
     /// That what it fails with implements `Error`.
     Error,
@@ -27,8 +27,11 @@ pub enum Part {
     Kind,
 }
 
+#[derive(Clone)]
 pub struct Refusal {
     pub part: Part,
+    /// Whether the compiled crate has nothing of that name, whatever rustdoc says.
+    pub is_missing: bool,
     /// In rustc's words.
     pub reason: String,
 }
@@ -88,8 +91,12 @@ impl Rustc<'_> {
                 };
                 let known = refusals.get(&index);
                 if known.is_none_or(|known| part < known.part) {
-                    let reason = error.reason.clone();
-                    refusals.insert(index, Refusal { part, reason });
+                    let refusal = Refusal {
+                        part,
+                        is_missing: error.is_missing,
+                        reason: error.reason.clone(),
+                    };
+                    refusals.insert(index, refusal);
                 }
             }
         }
@@ -127,12 +134,6 @@ impl Rustc<'_> {
 }
 
 impl Question {
-    /// Whether a condition of `cfg` holds here. Where it does not, the wrong type is refused.
-    pub fn condition(condition: &str) -> Self {
-        let holds = format!("#[cfg(not({condition}))] const _: () = 0;");
-        Self(vec![(Part::Itself, holds)])
-    }
-
     /// Whether another crate can use the path for this item.
     pub fn path(location: &Location, item: &ItemEnum) -> Self {
         let path = location.in_rust();
@@ -216,6 +217,8 @@ impl Source {
 struct Message {
     /// The lines of the questions that it is about, counted from 1.
     lines: Vec<usize>,
+    /// Whether it says that there is nothing of that name.
+    is_missing: bool,
     /// What is wrong, in one line.
     reason: String,
     /// All that rustc has to say about it.
@@ -229,6 +232,7 @@ impl Message {
             // As when an argument is wrong.
             return Some(Self {
                 lines: Vec::new(),
+                is_missing: false,
                 reason: line.to_owned(),
                 text: line.to_owned(),
             });
@@ -240,9 +244,16 @@ impl Message {
         let here = spans.filter(|span| span["file_name"] == SOURCE && span["is_primary"] == true);
         let lines = here.filter_map(|span| span["line_start"].as_u64()?.try_into().ok());
         let words = json["message"].as_str()?.split_whitespace();
+        let reason = words.collect::<Vec<_>>().join(" ");
         Some(Self {
             lines: lines.collect(),
-            reason: words.collect::<Vec<_>>().join(" "),
+            is_missing: match json["code"]["code"].as_str() {
+                Some("E0423" | "E0425" | "E0432" | "E0433") => true,
+                // Else a function of that name exists, but not for this type.
+                Some("E0599") => reason.starts_with("no "),
+                _ => false,
+            },
+            reason,
             text: json["rendered"].as_str()?.to_owned(),
         })
     }

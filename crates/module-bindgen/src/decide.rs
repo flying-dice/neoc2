@@ -90,21 +90,36 @@ fn propose(crates: &Crates, place: Place, found: &Found) -> Proposed {
         let feature = feature.clone();
         return Proposed::Answer(Answer::Never(Never::Unstable { feature }));
     }
-    if let Some(reason) = &route.refused {
-        return Proposed::Answer(Answer::Never(Never::Refused(reason.clone())));
+    match &route.refused {
+        None => apply_rules(crates, place, found),
+        Some(refusal) if refusal.is_missing => {
+            Proposed::Answer(not_compiled(apply_rules(crates, place, found)))
+        }
+        Some(refusal) => Proposed::Answer(Answer::Never(Never::Refused(refusal.reason.clone()))),
     }
+}
+
+/// The answer to an item that the compiled crate does not have, from what it would be otherwise.
+fn not_compiled(proposed: Proposed) -> Answer {
+    match proposed {
+        Proposed::Answer(Answer::NotYet(mut missing)) => {
+            missing.insert(Missing::NotCompiled);
+            Answer::NotYet(missing)
+        }
+        Proposed::Answer(Answer::Never(reason)) => Answer::Never(reason),
+        Proposed::Answer(Answer::Offered(_)) | Proposed::Calls(_) => not_yet(Missing::NotCompiled),
+    }
+}
+
+fn apply_rules(crates: &Crates, place: Place, found: &Found) -> Proposed {
     let answer = match &crates.item(place).inner {
         ItemEnum::Function(function) => {
             match functions::propose(crates, place, function, found.owner) {
                 Err(answer) => answer,
-                Ok(_) if route.is_elsewhere => not_yet(Missing::OtherConditions),
                 Ok(bindings) => return Proposed::Calls(bindings),
             }
         }
         ItemEnum::Module(module) if module.is_stripped => not_yet(Missing::Description),
-        ItemEnum::Module(_) | ItemEnum::Primitive(_) if route.is_elsewhere => {
-            not_yet(Missing::OtherConditions)
-        }
         ItemEnum::Module(_) | ItemEnum::Primitive(_) => Answer::Offered(Offer::Table),
         ItemEnum::Macro(_) | ItemEnum::ProcMacro(_) => Answer::Never(Never::Macro),
         ItemEnum::Static(item) if item.is_mutable || item.is_unsafe => Answer::Never(Never::Unsafe),
@@ -226,6 +241,9 @@ fn items_by_path(
 
 /// The answer to a function of which rustc refuses the call with every choice of types.
 fn answer_to(refusals: &[Refusal]) -> Answer {
+    if refusals.iter().any(|refusal| refusal.is_missing) {
+        return not_yet(Missing::NotCompiled);
+    }
     if refusals.iter().any(|refusal| refusal.part == Part::Error) {
         return not_yet(Missing::ErrorValues);
     }

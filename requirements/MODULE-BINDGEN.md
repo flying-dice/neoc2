@@ -35,8 +35,7 @@ The plan and [the report](features/010-see-what-scripts-get-of-a-crate.feature).
 
 rustdoc describes the crate. The bindgen's rules read the signatures and propose calls, and rustc compiles all of them at once. What follows `--` is
 for rustc, which must find the crate and those that it uses. `$(printf ..)` gives it the folder of each compiled dependency, so a crate without
-dependencies does not need that. If rustc does not find what rustdoc describes, as in "unresolved import", the compiled crate is of other sources:
-build it again.
+dependencies does not need that.
 
 - **offered**: rustc has compiled the call, with what `luau-vm` takes and gives today. Where the caller chooses a type, there is one signature for
   each choice of `f64` and `&str` that rustc accepts.
@@ -52,7 +51,11 @@ Three of the reasons are for you:
   files of one crate are refused.
 - "another item has the same path": a Luau table has one place for a function and a module or a type. The function needs another path.
   If it has one, that path has a line of its own.
-- "it is only on another system or with another feature": rustc says more there, or with `--target` or `--cfg` after the `--`.
+- "the compiled crate does not have it": rustdoc describes it, but rustc does not find it. For what comes with another system or a feature, compile
+  and describe the crate again, both with the same `--target` or `--features`. It can also be there for the documentation only, as with `#[cfg(doc)]`,
+  or the compiled crate is of older sources than the description.
+
+After a path, `(only on ..)` has the conditions that the crate tells with `#[doc(cfg(..))]`. They decide nothing.
 
 A function can fail with a type that implements `Error`: a script gets a code, and what the error displays as the message.
 
