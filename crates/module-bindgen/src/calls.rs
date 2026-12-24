@@ -81,8 +81,7 @@ impl<'tcx> Calls<'tcx> {
             return Err(reason);
         }
         let mut found: Vec<Alternatives> = Vec::new();
-        let mut unfit = Vec::new();
-        let mut furthest: Option<(Stage, String)> = None;
+        let mut reasons = Reasons::default();
         let mut pending = vec![Vec::new()];
         while let Some(chosen) = pending.pop() {
             let bindings = solve(self.tcx, |infcx| {
@@ -110,19 +109,13 @@ impl<'tcx> Calls<'tcx> {
                 }
                 Err(Stop::StillOpen) => {}
                 // The attempts that choose every type give the reasons.
-                Err(Stop::Unfit(bound))
-                    if chosen.contains(&Choice::LeftToOthers) || unfit.contains(&bound) => {}
-                Err(Stop::Unfit(bound)) => unfit.push(bound),
-                // Of several choices, the one that comes furthest says most.
-                Err(Stop::Refused(stage, reason)) => {
-                    if furthest.as_ref().is_none_or(|(before, _)| *before < stage) {
-                        furthest = Some((stage, reason));
-                    }
-                }
+                Err(Stop::Unfit(_)) if chosen.contains(&Choice::LeftToOthers) => {}
+                Err(Stop::Unfit(bound)) => reasons.add_unfit(bound),
+                Err(Stop::Refused(stage, reason)) => reasons.add_refused(stage, reason),
             }
         }
         if found.is_empty() {
-            Err(furthest.map_or_else(|| none_fits(&unfit), |(_, reason)| reason))
+            Err(reasons.best())
         } else {
             Ok(found)
         }
@@ -148,7 +141,7 @@ impl<'tcx> Calls<'tcx> {
         if signature.c_variadic() {
             return Some("it takes any number of arguments, as in C".to_owned());
         }
-        if !self.is_called_with(signature.inputs().len()) {
+        if !self.supports_arity(signature.inputs().len()) {
             return Some("it takes more arguments than `luau-vm` passes".to_owned());
         }
         None
@@ -161,9 +154,9 @@ impl<'tcx> Calls<'tcx> {
     }
 
     /// Whether `luau-vm` calls functions with so many arguments.
-    fn is_called_with(&self, arguments: usize) -> bool {
+    fn supports_arity(&self, arity: usize) -> bool {
         let tcx = self.tcx;
-        let numbers = vec![tcx.types.f64; arguments];
+        let numbers = vec![tcx.types.f64; arity];
         let signature = tcx.mk_fn_sig_safe_rust_abi(numbers.iter().copied(), tcx.types.unit);
         let function = Ty::new_fn_ptr(tcx, ty::Binder::dummy(signature));
         let of: [GenericArg<'tcx>; 4] = [
@@ -184,12 +177,52 @@ fn refused<'tcx, T>(reason: String) -> Result<T, Stop<'tcx>> {
     Err(Stop::Refused(Stage::Whole, reason))
 }
 
-/// The reason names all bounds, since each is about another choice of types.
-fn none_fits(bounds: &[String]) -> String {
-    let bounds: Vec<_> = bounds.iter().map(|bound| format!("`{bound}`")).collect();
-    match &bounds[..] {
-        [bound] => format!("{bound} does not hold"),
-        bounds => format!("none of these holds: {}", bounds.join(", ")),
+fn result_in_source(value: Ty<'_>) -> Returns {
+    match value.kind() {
+        ty::Never => Returns::Never,
+        ty::Ref(..) => Returns::Text,
+        // The short name can be one that only the crate has for it.
+        ty::Adt(..) => Returns::Other(format!("::{}", with_no_trimmed_paths!(value.to_string()))),
+        _ => Returns::Other(value.to_string()),
+    }
+}
+
+/// Why no choice of types has fitted so far.
+#[derive(Default)]
+struct Reasons {
+    /// The bounds that do not hold, each for another choice.
+    unfit: Vec<String>,
+    furthest: Option<(Stage, String)>,
+}
+
+impl Reasons {
+    fn add_unfit(&mut self, bound: String) {
+        if !self.unfit.contains(&bound) {
+            self.unfit.push(bound);
+        }
+    }
+
+    /// Of several choices, the one that comes furthest says most.
+    fn add_refused(&mut self, stage: Stage, reason: String) {
+        let furthest = self.furthest.as_ref();
+        if furthest.is_none_or(|(before, _)| *before < stage) {
+            self.furthest = Some((stage, reason));
+        }
+    }
+
+    fn best(self) -> String {
+        if let Some((_, reason)) = self.furthest {
+            return reason;
+        }
+        let bounds: Vec<_> = self
+            .unfit
+            .iter()
+            .map(|bound| format!("`{bound}`"))
+            .collect();
+        match &bounds[..] {
+            [bound] => format!("{bound} does not hold"),
+            bounds => format!("none of these holds: {}", bounds.join(", ")),
+        }
     }
 }
 
@@ -245,15 +278,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             path: self.path,
             parameters,
             result_for_people: self.result(value, written_value)?,
-            result_in_source: match value.kind() {
-                ty::Never => Returns::Never,
-                ty::Ref(..) => Returns::Text,
-                // The short name can be one that only the crate has for it.
-                ty::Adt(..) => {
-                    Returns::Other(format!("::{}", with_no_trimmed_paths!(value.to_string())))
-                }
-                _ => Returns::Other(value.to_string()),
-            },
+            result_in_source: result_in_source(value),
             code: error
                 .map(|error| self.code(error, written_error))
                 .transpose()?,
@@ -344,12 +369,14 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         to.is_ty_var().then(|| (to, vec![types.str_]))
     }
 
+    /// rustc reports a problem once. So what follows from a bound, such as `F::Output: ToString`, comes after
+    /// it, wherever the function has it.
     fn register_bounds(&self, arguments: GenericArgsRef<'tcx>) {
-        for (clause, _) in self
-            .tcx
-            .clauses_of(self.id)
-            .instantiate(self.tcx, arguments)
-        {
+        let bounds = self.tcx.clauses_of(self.id);
+        let bounds = bounds.instantiate(self.tcx, arguments).into_iter();
+        let mut bounds: Vec<_> = bounds.map(|(clause, _)| clause).collect();
+        bounds.sort_by_key(|clause| clause.skip_norm_wip().has_aliases());
+        for clause in bounds {
             let clause = self.ocx.normalize(&self.cause, self.env, clause);
             let cause = self.cause.clone();
             self.ocx
@@ -362,10 +389,10 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         errors: TraitErrors<FulfillmentError<'tcx>>,
     ) -> Result<(), Stop<'tcx>> {
         // That a type lacks a trait says more than that it also lacks something of the trait.
-        let is_no_trait_bound = |error: &FulfillmentError<'tcx>| {
+        let is_about_more = |error: &FulfillmentError<'tcx>| {
             error.root_obligation.predicate.as_trait_clause().is_none()
         };
-        match errors.into_iter().min_by_key(is_no_trait_bound) {
+        match errors.into_iter().min_by_key(is_about_more) {
             Some(error) => {
                 let bound = error.root_obligation.predicate;
                 let bound = self.infcx.deeply_resolve_ignoring_regions(bound);
@@ -425,9 +452,9 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             let reason = format!("it fails with `{shown}`, which is no `Error`");
             return Err(Stop::Refused(Stage::Error, reason));
         }
-        let of = simplify_type(self.tcx, error.peel_refs(), TreatParams::AsRigid);
-        let named = of.and_then(|of| of.def());
-        let code = named.map(|id| self.tcx.item_name(id).as_str().to_snake_case());
+        let simplified = simplify_type(self.tcx, error.peel_refs(), TreatParams::AsRigid);
+        let definition = simplified.and_then(|simplified| simplified.def());
+        let code = definition.map(|id| self.tcx.item_name(id).as_str().to_snake_case());
         // Nothing is left of `__`.
         let code = code.filter(|code| code.starts_with(char::is_alphabetic));
         Ok(code.unwrap_or("error".to_owned()))

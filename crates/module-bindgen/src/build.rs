@@ -3,11 +3,7 @@
 
 use std::error::Error;
 
-use crate::{
-    plan::Binding,
-    rustc::{Refusal, Rustc},
-    source::Alternatives,
-};
+use crate::{plan::Binding, rustc::Rustc, source::Alternatives};
 
 /// For each call the binding that rustc accepts, or what it says against the last one.
 pub fn build(
@@ -44,6 +40,12 @@ struct Builder<'a> {
     preamble: String,
 }
 
+struct BindingError {
+    /// The place of the binding that it is about, if rustc says it.
+    place: Option<usize>,
+    message: String,
+}
+
 impl Builder<'_> {
     fn answers(
         &self,
@@ -74,13 +76,16 @@ impl Builder<'_> {
             };
             let mut is_placed = false;
             for error in errors {
-                if let Some(&place) = error.line.and_then(|line| left.get(line)) {
+                if let Some(&place) = error.place.and_then(|place| left.get(place)) {
                     refusals[place].get_or_insert(error.message);
                     is_placed = true;
                 }
             }
             if !is_placed {
-                for (place, refusal) in left.into_iter().zip(self.halves(&sources, first)?) {
+                for (place, refusal) in left
+                    .into_iter()
+                    .zip(self.refusals_by_halves(&sources, first)?)
+                {
                     refusals[place] = refusal;
                 }
                 return Ok(refusals);
@@ -88,8 +93,9 @@ impl Builder<'_> {
         }
     }
 
-    /// The error comes from deep inside the crate, and rustc does not say which binding leads there.
-    fn halves(
+    /// Finds the refusals by asking for each half alone. This is for an error from deep inside the crate, for
+    /// which rustc does not say which binding leads there.
+    fn refusals_by_halves(
         &self,
         bindings: &[&str],
         error: String,
@@ -101,19 +107,20 @@ impl Builder<'_> {
         Ok([self.refusals(one)?, self.refusals(other)?].concat())
     }
 
-    /// rustc's errors. As line, each has the place of the binding that it is about, if rustc says it.
-    fn errors(&self, bindings: &[&str]) -> Result<Vec<Refusal>, Box<dyn Error>> {
+    fn errors(&self, bindings: &[&str]) -> Result<Vec<BindingError>, Box<dyn Error>> {
         let offers = bindings.iter().enumerate().map(|(place, binding)| {
             format!(
                 "pub fn offer_{place}(vm: &mut luau_vm::Vm) {{ let _ = vm.offer(c\"\", {binding}); }}\n"
             )
         });
         let source = self.preamble.clone() + &offers.collect::<String>();
+        // After the preamble, each binding has one line.
         let preamble_lines = self.preamble.lines().count();
-        let mut errors = self.rustc.build(source)?;
-        for error in &mut errors {
-            error.line = error.line.and_then(|line| line.checked_sub(preamble_lines));
-        }
-        Ok(errors)
+        let errors = self.rustc.build(source)?.into_iter();
+        let errors = errors.map(|error| BindingError {
+            place: error.line.and_then(|line| line.checked_sub(preamble_lines)),
+            message: error.message,
+        });
+        Ok(errors.collect())
     }
 }

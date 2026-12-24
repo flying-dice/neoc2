@@ -1,6 +1,6 @@
 //! Writes a binding: the Rust expression that `Vm::offer` takes.
 
-use crate::plan::{Binding, ErrorCode};
+use crate::plan::{Binding, CodeSource};
 
 /// The bindings for one choice of types.
 pub struct Alternatives {
@@ -82,16 +82,16 @@ impl Fitting<'_> {
             format!("|error| ::luau_vm::Coded::new(&error, {code:?})"),
         ]
         .map(|coded| format!("|{typed}| ::std::result::Result::map_err({call}, {coded})"));
-        let kind = ErrorCode::Kind {
+        let kind = CodeSource::Kind {
             otherwise: code.to_owned(),
         };
         Alternatives {
             best: self.binding(Some(kind), by_kind),
-            otherwise: Some(self.binding(Some(ErrorCode::Fixed(code.to_owned())), by_type)),
+            otherwise: Some(self.binding(Some(CodeSource::Fixed(code.to_owned())), by_type)),
         }
     }
 
-    fn binding(&self, error: Option<ErrorCode>, source: String) -> Binding {
+    fn binding(&self, error: Option<CodeSource>, source: String) -> Binding {
         Binding {
             parameters: self.parameters.clone(),
             result: self.result_for_people.clone(),

@@ -2,20 +2,20 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 90 | 98 |
+| all | 90 | 102 |
 | associated constant | 0 | 2 |
 | associated function | 7 | 5 |
-| associated type | 0 | 4 |
+| associated type | 0 | 5 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 3 | 0 |
 | field | 0 | 7 |
-| function | 43 | 49 |
+| function | 43 | 51 |
 | method | 0 | 14 |
 | module | 9 | 0 |
 | static | 0 | 3 |
 | struct | 24 | 0 |
-| trait | 0 | 6 |
+| trait | 0 | 7 |
 | type alias | 1 | 3 |
 | union | 2 | 0 |
 | variant | 0 | 4 |
@@ -30,6 +30,8 @@
 - associated type `signatures::chosen::Counted::Count`: not available: scripts only get functions
 - struct `signatures::chosen::Holder`: a table
 - associated function `signatures::chosen::Holder::look_at`: offered as `(f64) -> ()` or `(&str) -> ()`
+- trait `signatures::chosen::Maker`: not available: scripts only get functions
+- associated type `signatures::chosen::Maker::Made`: not available: scripts only get functions
 - struct `signatures::chosen::OfSize`: a table
 - associated function `signatures::chosen::OfSize::size`: not available: nothing in a call tells rustc its const parameter `N`
 - trait `signatures::chosen::Same`: not available: scripts only get functions
@@ -49,6 +51,8 @@
 - function `signatures::chosen::inferred`: offered as `(f64) -> f64` or `(&str) -> f64`
 - function `signatures::chosen::known_later`: offered as `(f64, f64) -> ()` or `(u32, &str) -> ()`
 - function `signatures::chosen::known_later_inside_an_option`: offered as `(u8, f64) -> ()` or `(u16, &str) -> ()`
+- function `signatures::chosen::maker_first`: not available: none of these holds: `f64: Maker`, `&str: Maker`
+- function `signatures::chosen::maker_last`: not available: none of these holds: `f64: Maker`, `&str: Maker`
 - function `signatures::chosen::names_a_type`: not available: nothing in a call tells rustc its type parameter `T`
 - function `signatures::chosen::never_holds`: not available: `for<'a> BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, &'a str>>>>>>>>>: Copy` does not hold
 - function `signatures::chosen::none`: not available: none of these holds: `f64: IntoIterator`, `&str: IntoIterator`

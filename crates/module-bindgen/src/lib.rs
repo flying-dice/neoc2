@@ -65,9 +65,9 @@ pub fn plan(crate_name: &str, rustc_arguments: &[String]) -> Result<Plan, Box<dy
         .iter()
         .map(|name| format!("extern crate r#{name};"))
         .collect();
-    let list = rustc.analyze(&crates, |tcx| list(tcx, crate_name))??;
-    let mut built = build::build(&rustc, &crates, list.calls)?.into_iter();
-    let items = list.items.into_iter().map(|(path, kind, found)| Item {
+    let unbuilt = rustc.analyze(&crates, |tcx| find_items(tcx, crate_name))??;
+    let mut built = build::build(&rustc, &crates, unbuilt.calls)?.into_iter();
+    let items = unbuilt.items.into_iter().map(|(path, kind, found)| Item {
         path,
         kind,
         answer: match found {
@@ -103,7 +103,7 @@ fn answer_of_function(built: impl Iterator<Item = Result<Binding, String>>) -> A
 }
 
 /// What rustc knows of the crate, before it has built anything.
-struct List {
+struct Unbuilt {
     /// Each with its path and what rustc calls it.
     items: Vec<(String, &'static str, Found)>,
     calls: Vec<Alternatives>,
@@ -130,10 +130,10 @@ fn check_crates(tcx: TyCtxt<'_>) -> Result<(), String> {
     Ok(())
 }
 
-fn list(tcx: TyCtxt<'_>, crate_name: &str) -> Result<List, String> {
+fn find_items(tcx: TyCtxt<'_>, crate_name: &str) -> Result<Unbuilt, String> {
     check_crates(tcx)?;
     let calls = Calls::new(tcx, find(tcx, LUAU_VM)?)?;
-    let mut list = List {
+    let mut unbuilt = Unbuilt {
         items: Vec::new(),
         calls: Vec::new(),
     };
@@ -142,10 +142,10 @@ fn list(tcx: TyCtxt<'_>, crate_name: &str) -> Result<List, String> {
             Target::Defined(id) => tcx.def_descr(id),
             Target::Primitive(_) => "primitive type",
         };
-        let found = add_calls(tcx, &calls, &named, &mut list.calls);
-        list.items.push((named.path, kind, found));
+        let found = add_calls(tcx, &calls, &named, &mut unbuilt.calls);
+        unbuilt.items.push((named.path, kind, found));
     }
-    Ok(list)
+    Ok(unbuilt)
 }
 
 /// Says what there is of an item. If it is a function, its calls go to the end of `all`.

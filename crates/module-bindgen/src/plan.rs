@@ -38,9 +38,9 @@ pub enum Offer {
 pub struct Binding {
     pub parameters: Vec<String>,
     pub result: String,
-    pub error: Option<ErrorCode>,
+    pub error: Option<CodeSource>,
     /// The Rust expression that `Vm::offer` takes, as rustc has built it: the function itself, or a
-    /// closure around the call. It works wherever `luau_vm` and the crate can be used.
+    /// closure around the call. It works wherever the crate, `luau_vm` and `std` have these names.
     ///
     /// Nobody corrects what is generated, and it can have warnings, such as about a function that Rust no
     /// longer recommends. So a file of bindings begins with `#![allow(warnings, clippy::all)]`. It has no
@@ -49,7 +49,7 @@ pub struct Binding {
 }
 
 /// Where the code of a function's error comes from. Every code is a name as in `not_found`.
-pub enum ErrorCode {
+pub enum CodeSource {
     /// From what the error's method `kind()` returns, if that has a name. Otherwise from the name of the
     /// error's type.
     Kind { otherwise: String },
@@ -57,7 +57,8 @@ pub enum ErrorCode {
     Fixed(String),
 }
 
-const LUAU_KEYWORDS: &[&str] = &[
+/// `kReserved` in Luau's `Lexer.cpp`. A test compares the two.
+pub(crate) const LUAU_KEYWORDS: &[&str] = &[
     "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in", "local",
     "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
 ];

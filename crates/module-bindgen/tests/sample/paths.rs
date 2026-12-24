@@ -207,7 +207,8 @@ pub mod hidden_by_constructors {
         Square(f64),
         Cube {},
     }
-    /// Only `base` can use their constructors, so the functions are here.
+    /// Only `base` can use their constructors, so in Rust each name is a type and a function here. In Luau, the
+    /// type gets the name, and the function its path in `functions`.
     pub use base::text::{Unfinished, Voice};
 
     #[expect(non_snake_case)]
@@ -265,7 +266,7 @@ pub mod like_a_method {
     pub use base::bool::count;
 }
 
-pub extern crate base as whole_crate;
+pub use base as whole_crate;
 pub extern crate self as itself;
 
 pub mod renamed {

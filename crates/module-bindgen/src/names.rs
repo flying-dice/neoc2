@@ -9,7 +9,10 @@ use rustc_hir::{
     def_id::{CrateNum, DefId},
 };
 use rustc_middle::{
-    middle::{resolve::ModChild, stability::EvalResult},
+    middle::{
+        resolve::{ModChild, Reexport},
+        stability::EvalResult,
+    },
     ty::{
         self, TyCtxt, TypingEnv,
         fast_reject::{SimplifiedType, TreatParams, simplify_type},
@@ -51,28 +54,29 @@ pub enum Through {
     NoName,
 }
 
-/// The smallest path is the best one: a stable one first, then the shortest, then the first in the
-/// alphabet. This is our decision, since all of them lead to the item.
+/// The smallest path is the best one: one that scripts can use first, then the shortest, then the first in
+/// the alphabet. This is our decision, since all of them lead to the item.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Path {
-    is_unstable: bool,
+    /// Whether there is a `problem`. It is here because the first field decides the order first.
+    has_problem: bool,
     length: usize,
     /// Without the `r#` of keywords, which would change the order.
     text: String,
     /// As Rust source has to write it, with `r#`.
     source: String,
-    /// What a part of it needs that stable Rust does not have.
-    feature: Option<String>,
+    /// Why scripts cannot use it.
+    problem: Option<String>,
 }
 
 impl Path {
     fn of_one_name(text: String, source: String) -> Self {
         Self {
-            is_unstable: false,
+            has_problem: false,
             length: 1,
             text,
             source,
-            feature: None,
+            problem: None,
         }
     }
 }
@@ -89,6 +93,7 @@ pub fn public_items(tcx: TyCtxt<'_>, krate: CrateNum, name: &str) -> Vec<Named> 
             .chain([krate])
             .collect(),
         found: FxIndexMap::default(),
+        types: HashSet::new(),
     };
     names.enter_modules(name);
     names.enter_types();
@@ -103,6 +108,8 @@ struct Names<'tcx> {
     known_crates: Vec<CrateNum>,
     /// What gets a line in the report: an item, once for each `Through`. The best of its paths comes first.
     found: FxIndexMap<(Target, Through), BTreeSet<Path>>,
+    /// Those of them that are a type, or an alias that is a table.
+    types: HashSet<Target>,
 }
 
 impl<'tcx> Names<'tcx> {
@@ -123,8 +130,13 @@ impl<'tcx> Names<'tcx> {
                 let Some(item) = self.leads_to(child) else {
                     continue;
                 };
-                let path = self.inside(&path, child.ident, child.res.opt_def_id());
-                if let Some(module) = child.res.module_like_def_id() {
+                let mut path = self.inside(&path, child.ident, child.res.opt_def_id());
+                if is_extern_crate(child) {
+                    let problem =
+                        "a compiled crate does not say whether its `extern crate` is hidden";
+                    path.has_problem = true;
+                    path.problem.get_or_insert(problem.to_owned());
+                } else if let Some(module) = child.res.module_like_def_id() {
                     pending.insert(path.clone(), module);
                 }
                 self.add(item, path, Through::ItsOwnNames);
@@ -132,6 +144,8 @@ impl<'tcx> Names<'tcx> {
         }
     }
 
+    /// rustc does not keep `#[doc(hidden)]` for an `extern` block either. But there it warns the author that
+    /// it does nothing.
     fn leads_to(&self, child: &ModChild) -> Option<Target> {
         let uses = child.reexport_chain.iter().filter_map(|used| used.id());
         let mut passed = uses.chain(child.res.opt_def_id());
@@ -154,9 +168,12 @@ impl<'tcx> Names<'tcx> {
     fn enter_types(&mut self) {
         let named = self.found.iter();
         let named: Vec<_> = named
-            .filter_map(|(&(item, _), paths)| Some((self.type_of(item)?, paths.first()?.clone())))
+            .filter_map(|(&(item, _), paths)| {
+                Some((item, self.type_of(item)?, paths.first()?.clone()))
+            })
             .collect();
-        for ((of, through), path) in named {
+        for (item, (of, through), path) in named {
+            self.types.insert(item);
             self.enter_type(of, &path, through);
         }
     }
@@ -184,11 +201,11 @@ impl<'tcx> Names<'tcx> {
     /// another crate than its type is none, or every crate with a `Result` of its own would list all
     /// functions of Rust's.
     fn known_as(&self, alias: DefId) -> Option<SimplifiedType> {
-        let of = self.tcx.type_of(alias).instantiate_identity();
+        let declared = self.tcx.type_of(alias).instantiate_identity();
         let env = TypingEnv::non_body_analysis(self.tcx, alias);
         // Nobody can use an alias on which rustc gives up.
-        let of = solve(self.tcx, |_| {
-            self.tcx.try_normalize_erasing_regions(env, of)
+        let normalized = solve(self.tcx, |_| {
+            self.tcx.try_normalize_erasing_regions(env, declared)
         })?
         .ok()?;
         let chooses = |all| {
@@ -196,14 +213,14 @@ impl<'tcx> Names<'tcx> {
                 .uses_unique_generic_params(all, CheckRegions::No)
                 .is_err()
         };
-        let is_choice = matches!(of.kind(), ty::Adt(_, all) if chooses(all));
-        let of = simplify_type(self.tcx, of, TreatParams::AsRigid)?;
-        let id = of.def()?;
+        let is_choice = matches!(normalized.kind(), ty::Adt(_, all) if chooses(all));
+        let simplified = simplify_type(self.tcx, normalized, TreatParams::AsRigid)?;
+        let id = simplified.def()?;
         // A trait has a name of its own, but `dyn Trait` has none. A name that is not in stable Rust counts too.
         // As of Rust 1.100, the only stable aliases for such a type choose its parameter, as `AtomicU8` does.
         let is_named =
-            !matches!(of, SimplifiedType::Trait(_)) && self.has_a_name(Target::Defined(id));
-        (id.krate == alias.krate && (is_choice || !is_named)).then_some(of)
+            !matches!(simplified, SimplifiedType::Trait(_)) && self.has_a_name(Target::Defined(id));
+        (id.krate == alias.krate && (is_choice || !is_named)).then_some(simplified)
     }
 
     fn has_a_name(&self, item: Target) -> bool {
@@ -261,6 +278,21 @@ impl<'tcx> Names<'tcx> {
 
     /// What the crate adds to types that it has no name for.
     fn enter_types_without_a_name(&mut self) {
+        for block in self.nameless_blocks() {
+            let of = self
+                .tcx
+                .type_of(block)
+                .instantiate_identity()
+                .skip_norm_wip();
+            let of = self.tcx.erase_and_anonymize_regions(of);
+            let name = format!("<{}>", with_no_trimmed_paths!(short(self.tcx, of)));
+            let path = Path::of_one_name(name.clone(), name);
+            self.add_inside(block, &path, Through::NoName);
+        }
+    }
+
+    /// The `impl` blocks for types without a name, as long as nothing in them has a line yet.
+    fn nameless_blocks(&self) -> Vec<DefId> {
         // Only Rust's own crates can add to these. As of Rust 1.100, they add to no others.
         let built_in = [
             SimplifiedType::Slice,
@@ -289,17 +321,8 @@ impl<'tcx> Names<'tcx> {
             Target::Primitive(_) => None,
         };
         let listed: HashSet<DefId> = self.found.keys().filter_map(block_of).collect();
-        for block in blocks.into_iter().filter(|id| !listed.contains(id)) {
-            let of = self
-                .tcx
-                .type_of(block)
-                .instantiate_identity()
-                .skip_norm_wip();
-            let of = self.tcx.erase_and_anonymize_regions(of);
-            let name = format!("<{}>", with_no_trimmed_paths!(short(self.tcx, of)));
-            let path = Path::of_one_name(name.clone(), name);
-            self.add_inside(block, &path, Through::NoName);
-        }
+        blocks.retain(|id| !listed.contains(id));
+        blocks
     }
 
     /// The `impl` blocks of a type, without those of crates that this one knows nothing about.
@@ -340,19 +363,21 @@ impl<'tcx> Names<'tcx> {
     fn inside(&self, path: &Path, name: Ident, id: Option<DefId>) -> Path {
         // Whether a name is a keyword depends on the edition of our source, and not on that of the crate.
         let name = Ident::with_dummy_span(name.name);
-        let feature = path.feature.clone().or_else(|| self.unstable(id?));
+        let problem = path.problem.clone().or_else(|| self.unstable(id?));
         Path {
-            is_unstable: feature.is_some(),
+            has_problem: problem.is_some(),
             length: path.length + 1,
             text: format!("{}::{}", path.text, name.name),
             source: format!("{}::{name}", path.source),
-            feature,
+            problem,
         }
     }
 
     fn unstable(&self, id: DefId) -> Option<String> {
         match self.tcx.eval_stability(id, None, DUMMY_SP, None) {
-            EvalResult::Deny { feature, .. } => Some(feature.to_string()),
+            EvalResult::Deny { feature, .. } => {
+                Some(format!("it is not in stable Rust (`{feature}`)"))
+            }
             _ => None,
         }
     }
@@ -370,7 +395,7 @@ impl<'tcx> Names<'tcx> {
             .collect();
         let tables = lines.iter().filter(|(.., is_table)| *is_table);
         let places = tables.filter_map(|(_, _, paths, _)| paths.first());
-        let usable = places.filter(|path| !path.is_unstable);
+        let usable = places.filter(|path| !path.has_problem);
         let taken: HashSet<&str> = usable.map(|path| &*path.text).collect();
         lines
             .into_iter()
@@ -399,10 +424,7 @@ impl<'tcx> Names<'tcx> {
                 Some("the crate has no name for the type that it is in".to_owned())
             }
             None => Some("a module or a type has the same path".to_owned()),
-            Some(path) => path
-                .feature
-                .as_ref()
-                .map(|feature| format!("it is not in stable Rust (`{feature}`)")),
+            Some(path) => path.problem.clone(),
         };
         let path = best.or(paths.first()).map(|path| path.source.clone());
         Named {
@@ -416,8 +438,15 @@ impl<'tcx> Names<'tcx> {
 
     fn is_table(&self, item: Target) -> bool {
         matches!(item, Target::Defined(id) if self.tcx.def_kind(id) == DefKind::Mod)
-            || self.type_of(item).is_some()
+            || self.types.contains(&item)
     }
+}
+
+/// Whether the item has its name from an `extern crate`. A `*` gives it no other one.
+fn is_extern_crate(child: &ModChild) -> bool {
+    let mut names = child.reexport_chain.iter();
+    let name = names.find(|name| !matches!(name, Reexport::Glob(_)));
+    matches!(name, Some(Reexport::ExternCrate(_)))
 }
 
 fn simplified(primitive: PrimTy) -> SimplifiedType {

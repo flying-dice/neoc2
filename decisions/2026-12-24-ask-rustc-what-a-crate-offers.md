@@ -39,7 +39,7 @@ We do not search its folders, and only rely on their layout
 These decisions stay ours, because rustc has no answer to them:
 
 - `f64` and `&str` are tried where the caller chooses a type
-- the best path: a stable one, then the shortest
+- the best path: a usable one, then the shortest
 - what is `#[doc(hidden)]` is left out
 - a name in a Luau table belongs to one item
 - [the code of an error](2026-12-23-take-the-code-of-an-error-from-its-kind.md)

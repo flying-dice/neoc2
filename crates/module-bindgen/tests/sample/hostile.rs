@@ -403,6 +403,11 @@ pub mod reasons {
     }
 }
 
+#[doc(hidden)]
+pub extern crate alloc as hidden_crate;
+/// The compiled crate has no difference between the two.
+pub extern crate core as shown_crate;
+
 /// Rust takes the variant for `Answer::Ready`, also where the function would fit.
 #[allow(non_snake_case)]
 pub mod hidden_by_a_variant {

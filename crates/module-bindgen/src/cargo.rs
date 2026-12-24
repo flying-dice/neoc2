@@ -32,6 +32,8 @@ struct Library<'a> {
 
 /// Has cargo build the package in this folder, for this system. With the arguments, rustc finds the
 /// crates that the package uses, under the names that it has for them.
+///
+/// It also gives them if the build fails. Then rustc says which crate is missing, if a plan needs it.
 pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     // Without the dependencies, because other packages of the workspace can have some that are not here.
     let mut metadata = cargo(folder, "metadata");
