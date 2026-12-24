@@ -2,9 +2,9 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 85 | 94 |
+| all | 87 | 94 |
 | associated constant | 0 | 2 |
-| associated function | 6 | 5 |
+| associated function | 7 | 5 |
 | associated type | 0 | 2 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
@@ -16,7 +16,7 @@
 | static | 0 | 3 |
 | struct | 24 | 0 |
 | trait | 0 | 4 |
-| type alias | 0 | 3 |
+| type alias | 1 | 3 |
 | union | 2 | 0 |
 | variant | 0 | 4 |
 
@@ -33,7 +33,9 @@
 - struct `signatures::chosen::Two`: a table
 - associated function `signatures::chosen::Two::count`: not available: rustc refuses it: multiple applicable items in scope
 - associated function `signatures::chosen::Two::count`: not available: rustc refuses it: multiple applicable items in scope
-- function `signatures::chosen::and_a_text_for_ever`: not available: it needs a lifetime that is longer than the call
+- type alias `signatures::chosen::TwoOfBytes`: a table
+- associated function `signatures::chosen::TwoOfBytes::count`: offered as `() -> u32`
+- function `signatures::chosen::and_a_text_for_ever`: not available: a call does not meet its conditions for lifetimes
 - function `signatures::chosen::as_an_error`: not available: it fails with `f64`, which is no `Error`
 - function `signatures::chosen::behind_a_reference`: not available: `str: Sized` does not hold
 - function `signatures::chosen::both`: offered as `(f64) -> ()` or `(&str) -> ()`
@@ -108,14 +110,14 @@
 - module `signatures::kept`: a table
 - struct `signatures::kept::Borrows`: a table
 - associated function `signatures::kept::Borrows::needs_a_rare_number`: not available: `&u8: Rare` does not hold
-- associated function `signatures::kept::Borrows::needs_every_text`: not available: it needs a lifetime that is longer than the call
+- associated function `signatures::kept::Borrows::needs_every_text`: not available: a call does not meet its conditions for lifetimes
 - trait `signatures::kept::Rare`: not available: scripts only get functions
-- function `signatures::kept::text`: not available: it needs a lifetime that is longer than the call
+- function `signatures::kept::text`: not available: a call does not meet its conditions for lifetimes
 - function `signatures::kept::value`: offered as `(f64) -> ()`
 - module `signatures::never`: a table
 - static `signatures::never::CHANGES`: not available: scripts only get functions
 - static `signatures::never::UNKNOWN`: not available: scripts only get functions
-- function `signatures::never::any_number_of_arguments`: not available: it takes more arguments than `luau-vm` passes
+- function `signatures::never::any_number_of_arguments`: not available: it takes any number of arguments, as in C
 - function `signatures::never::every_processor`: not available: only code with the same `#[target_feature]` can call it safely
 - function `signatures::never::no_value`: not available: it takes `!`
 - function `signatures::never::pointer`: not available: it takes `*const u8`

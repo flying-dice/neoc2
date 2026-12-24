@@ -129,7 +129,10 @@ impl<'tcx> Calls<'tcx> {
                 "only code with the same `#[target_feature]` can call it safely".to_owned(),
             );
         }
-        if signature.c_variadic() || !self.is_called_with(signature.inputs().len()) {
+        if signature.c_variadic() {
+            return Some("it takes any number of arguments, as in C".to_owned());
+        }
+        if !self.is_called_with(signature.inputs().len()) {
             return Some("it takes more arguments than `luau-vm` passes".to_owned());
         }
         None
@@ -216,7 +219,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let (written_value, written_error) = self.value_and_error(written.output());
         let parameters = self.parameters(signature, written)?;
         if value.is_ty_var() || error.is_some_and(|error| error.has_non_region_infer()) {
-            self.check_told(arguments)?;
+            self.check_inferred(arguments)?;
         }
         let fitting = Fitting {
             path: self.path,
@@ -398,20 +401,20 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
 
     fn check_whole(self, arguments: GenericArgsRef<'tcx>) -> Result<(), Stop<'tcx>> {
         let errors = self.ocx.evaluate_obligations_error_on_ambiguity();
-        self.check_told(arguments)?;
+        self.check_inferred(arguments)?;
         self.check_no_errors(errors)?;
         if !self
             .ocx
             .resolve_regions(CRATE_DEF_ID, self.env, [])
             .is_empty()
         {
-            return refused("it needs a lifetime that is longer than the call".to_owned());
+            return refused("a call does not meet its conditions for lifetimes".to_owned());
         }
         Ok(())
     }
 
     /// A binding has no place for types that rustc cannot find out from the arguments.
-    fn check_told(&self, arguments: GenericArgsRef<'tcx>) -> Result<(), Stop<'tcx>> {
+    fn check_inferred(&self, arguments: GenericArgsRef<'tcx>) -> Result<(), Stop<'tcx>> {
         let arguments = self.infcx.deeply_resolve_ignoring_regions(arguments);
         let mut arguments = arguments.iter();
         let Some(place) = arguments.position(|argument| argument.has_non_region_infer()) else {

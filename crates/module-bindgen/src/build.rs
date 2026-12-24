@@ -24,17 +24,15 @@ pub fn build(
         return Err(message.into());
     }
     let calls = calls.into_iter().map(|call| (call.best, call.otherwise));
-    let (best, others): (Vec<_>, Vec<_>) = calls.unzip();
+    let (best, otherwise): (Vec<_>, Vec<_>) = calls.unzip();
     let mut answers = builder.answers(best)?;
-    let refused = answers
+    let second_tries = answers
         .iter_mut()
-        .zip(others)
-        .filter(|(answer, _)| answer.is_err());
-    let (refused, others): (Vec<_>, Vec<_>) = refused
-        .filter_map(|(answer, other)| Some((answer, other?)))
-        .unzip();
-    for (answer, other) in refused.into_iter().zip(builder.answers(others)?) {
-        *answer = other;
+        .zip(otherwise)
+        .filter_map(|(answer, otherwise)| answer.is_err().then_some((answer, otherwise?)));
+    let (refused, bindings): (Vec<_>, Vec<_>) = second_tries.unzip();
+    for (answer, second) in refused.into_iter().zip(builder.answers(bindings)?) {
+        *answer = second;
     }
     Ok(answers)
 }

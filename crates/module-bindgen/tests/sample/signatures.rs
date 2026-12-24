@@ -438,8 +438,10 @@ pub mod chosen {
 
     type Nested<T> = BTreeMap<String, BTreeMap<String, BTreeMap<String, T>>>;
 
-    /// Two types have a function of this name.
+    /// Two types have a function of this name, but `Two::count` can only be one in Luau. The alias gives one
+    /// of them a path of its own.
     pub struct Two<T>(T);
+    pub type TwoOfBytes = Two<u8>;
 
     impl Two<u8> {
         pub fn count() -> u32 {

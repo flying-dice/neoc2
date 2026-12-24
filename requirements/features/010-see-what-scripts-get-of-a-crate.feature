@@ -62,7 +62,7 @@ Feature: See what scripts get of a crate
         """
         - crate `names`: a table
         - function `names::keep`: offered as `(f64) -> String`
-        - function `names::keep_for_ever`: not available: it needs a lifetime that is longer than the call
+        - function `names::keep_for_ever`: not available: a call does not meet its conditions for lifetimes
         """
 
     Scenario: Where Rust lets the caller choose a type, a script has numbers and texts

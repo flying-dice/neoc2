@@ -66,11 +66,12 @@ A line of the report says one of these:
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
   - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.
-  - "it needs a lifetime that is longer than the call": as an argument `&'static str` does. A script's text only lives for the call.
+  - "a call does not meet its conditions for lifetimes": as with an argument `&'static str`. A script's text only lives for the call.
     A function can return one.
 
 An item has one line, under its best path: a stable one first, then the one with the fewest names, then the first in the alphabet. Different items
-can have the same path. Then each has a line.
+can have the same path. Then each has a line. `S::convert` can only be one function in Luau, so if `S<u8>` and `S<u16>` each have one, neither is
+available there, but an alias such as `type Byte = S<u8>` gives one of them a path of its own.
 
 Only what is inside a type can have more lines: one under each alias of the type that is a table. An alias is a table if its type comes from the
 same crate, and either only aliases lead to that type, as they always do to `dyn Shape`, or the alias chooses a type parameter, as
