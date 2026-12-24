@@ -52,6 +52,24 @@ pub mod hidden {
 
 /// What is inside a type that only an alias leads to.
 pub mod aliases {
+    /// It has a name, but only `Byte` tells what `T` is in a call of `size`.
+    pub struct Named<T>(T);
+    impl<T> Named<T> {
+        pub fn size() -> f64 {
+            1.0
+        }
+    }
+    pub type Byte = Named<u8>;
+    /// These choose nothing.
+    pub type Same<T> = Named<T>;
+    pub type Old = New;
+    pub struct New;
+    impl New {
+        pub fn new() -> f64 {
+            1.0
+        }
+    }
+
     mod private {
         pub trait Leads {
             type To;

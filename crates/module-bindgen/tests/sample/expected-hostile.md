@@ -2,9 +2,9 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 60 | 39 |
+| all | 65 | 42 |
 | associated constant | 0 | 1 |
-| associated function | 15 | 5 |
+| associated function | 17 | 6 |
 | associated type | 0 | 2 |
 | crate | 1 | 0 |
 | enum | 1 | 0 |
@@ -12,9 +12,9 @@
 | function | 14 | 8 |
 | method | 0 | 3 |
 | module | 11 | 0 |
-| struct | 7 | 0 |
+| struct | 9 | 0 |
 | trait | 0 | 7 |
-| type alias | 11 | 2 |
+| type alias | 12 | 4 |
 | variant | 0 | 5 |
 
 ## Every public item
@@ -26,10 +26,16 @@
 - module `hostile::aliases`: a table
 - type alias `hostile::aliases::Associated`: a table
 - associated function `hostile::aliases::Associated::count`: offered as `() -> u32`
+- type alias `hostile::aliases::Byte`: a table
+- associated function `hostile::aliases::Byte::size`: offered as `() -> f64`
 - type alias `hostile::aliases::Clock`: a table
 - associated function `hostile::aliases::Clock::now`: offered as `() -> u64`
 - type alias `hostile::aliases::Data`: a table
 - field `hostile::aliases::Data::shown`: not available: scripts only get functions
+- struct `hostile::aliases::Named`: a table
+- associated function `hostile::aliases::Named::size`: not available: nothing in a call tells rustc its type parameter `T`
+- struct `hostile::aliases::New`: a table
+- associated function `hostile::aliases::New::new`: offered as `() -> f64`
 - type alias `hostile::aliases::OfAByte`: a table
 - associated function `hostile::aliases::OfAByte::of_a_byte`: offered as `() -> ()`
 - associated function `hostile::aliases::OfAByte::take`: offered as `(u8) -> ()`
@@ -38,7 +44,9 @@
 - associated function `hostile::aliases::OfANumber::take`: offered as `(f64) -> ()`
 - type alias `hostile::aliases::OfBytes`: a table
 - associated function `hostile::aliases::OfBytes::take`: not available: it takes `Vec<u8>`
+- type alias `hostile::aliases::Old`: not available: scripts only get functions
 - type alias `hostile::aliases::Outcome`: not available: scripts only get functions
+- type alias `hostile::aliases::Same`: not available: scripts only get functions
 - type alias `hostile::aliases::SameClock`: a table
 - associated function `hostile::aliases::SameClock::now`: offered as `() -> u64`
 - type alias `hostile::aliases::Shape`: a table

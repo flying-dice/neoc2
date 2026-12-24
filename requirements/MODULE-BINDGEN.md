@@ -70,8 +70,10 @@ A line of the report says one of these:
     A function can return one.
 
 An item has one line, under its best path: a stable one first, then the one with the fewest names, then the first in the alphabet. Different items
-can have the same path. Then each has a line. If only aliases lead to a type of the crate, as they always do to `dyn Shape`, each of them is a table
-with what is inside: two aliases can choose different types for `Wrapper<T>`.
+can have the same path. Then each has a line.
+
+An alias is a table with what is inside if its type comes from the same crate, and either only aliases lead to that type, as they always do to
+`dyn Shape`, or the alias chooses a type parameter, as `type Byte = Wrapper<u8>` does.
 
 Names stay as they are in Rust. One that Luau does not take after a dot, such as `end`, is written `module["end"]`, and the report says so.
 
@@ -80,7 +82,7 @@ These have no line:
 - what is `#[doc(hidden)]`, also where a `pub use` gives it another name
 - a name that two `*` bring for different items: Rust does not take it
 - what an `impl` of a trait gives to a type: it comes with objects
-- what is inside an alias whose type has a path of its own, or comes from another crate, such as `Result`
+- what is inside any other alias, such as `type Old = New`, or a crate's own `type Result<T> = std::result::Result<T, Error>`
 
 The design follows these decisions: [who decides](../decisions/2026-12-24-ask-rustc-what-a-crate-offers.md), [objects and what they
 lend](../decisions/2026-12-23-let-use-of-an-object-end-its-loans.md), [containers

@@ -50,6 +50,17 @@ pub mod text {
     #[stable(feature = "base", since = "1.0.0")]
     pub struct Voice<T>(T);
 
+    /// As core has `NonZeroU8`, which std passes on.
+    #[stable(feature = "base", since = "1.0.0")]
+    pub type ByteVoice = Voice<u8>;
+
+    impl<T> Voice<T> {
+        #[stable(feature = "base", since = "1.0.0")]
+        pub fn size() -> f64 {
+            1.0
+        }
+    }
+
     impl Voice<u8> {
         #[unstable(feature = "whisper", issue = "none")]
         pub fn is_low() -> bool {

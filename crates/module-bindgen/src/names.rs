@@ -16,6 +16,7 @@ use rustc_middle::{
         self, TyCtxt, TypingEnv, TypingMode,
         fast_reject::{SimplifiedType, TreatParams, simplify_type},
         print::with_no_trimmed_paths,
+        util::CheckRegions,
     },
 };
 use rustc_span::{DUMMY_SP, Ident, Symbol, kw};
@@ -176,19 +177,27 @@ impl<'tcx> Names<'tcx> {
         }
     }
 
-    /// The type that the crate only has under this alias, and under others. An alias of another crate's
-    /// type is none, or every crate with a `Result` of its own would list all functions of Rust's.
+    /// The type that only aliases lead to, or for which this one chooses type parameters. An alias from
+    /// another crate than its type is none, or every crate with a `Result` of its own would list all
+    /// functions of Rust's.
     fn known_as(&self, alias: DefId) -> Option<SimplifiedType> {
         let of = self.tcx.type_of(alias).instantiate_identity();
         let env = TypingEnv::non_body_analysis(self.tcx, alias);
         // rustc gives up on a type without an end. Then nobody can use the alias.
         let of = catch_fatal_errors(|| self.tcx.try_normalize_erasing_regions(env, of).ok());
-        let of = simplify_type(self.tcx, of.ok()??, TreatParams::AsRigid)?;
+        let of = of.ok()??;
+        let chooses = |all| {
+            self.tcx
+                .uses_unique_generic_params(all, CheckRegions::No)
+                .is_err()
+        };
+        let is_choice = matches!(of.kind(), ty::Adt(_, all) if chooses(all));
+        let of = simplify_type(self.tcx, of, TreatParams::AsRigid)?;
         let id = of.def()?;
         // A trait has a name of its own, but `dyn Trait` has none.
         let is_named =
             !matches!(of, SimplifiedType::Trait(_)) && self.has_a_name(Target::Defined(id));
-        (id.krate == self.krate && !is_named).then_some(of)
+        (id.krate == alias.krate && (is_choice || !is_named)).then_some(of)
     }
 
     fn has_a_name(&self, item: Target) -> bool {

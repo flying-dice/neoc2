@@ -2,8 +2,8 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 92 | 32 |
-| associated function | 4 | 3 |
+| all | 94 | 34 |
+| associated function | 5 | 5 |
 | crate | 2 | 0 |
 | enum | 3 | 0 |
 | field | 0 | 6 |
@@ -13,6 +13,7 @@
 | module | 39 | 4 |
 | primitive type | 1 | 0 |
 | struct | 8 | 1 |
+| type alias | 1 | 0 |
 | variant | 0 | 7 |
 
 ## Every public item
@@ -45,6 +46,7 @@
 - struct `paths::hidden_by_constructors::Voice`: a table
 - associated function `paths::hidden_by_constructors::Voice::is_low`: not available: it is not in stable Rust (`whisper`)
 - associated function `paths::hidden_by_constructors::Voice::is_low`: not available: it is not in stable Rust (`whisper`)
+- associated function `paths::hidden_by_constructors::Voice::size`: not available: nothing in a call tells rustc its type parameter `T`
 - struct `paths::hidden_by_constructors::braces`: a table
 - module `paths::hidden_by_constructors::functions`: a table
 - function `paths::hidden_by_constructors::functions::Circle`: offered as `() -> ()`
@@ -117,6 +119,9 @@
 - function `paths::stability::renamed`: offered as `(&str) -> String`
 - module `paths::stability::two`: not available: it is not in stable Rust (`two`)
 - module `paths::text`: a table
+- type alias `paths::text::ByteVoice`: a table
+- associated function `paths::text::ByteVoice::is_low`: not available: it is not in stable Rust (`whisper`)
+- associated function `paths::text::ByteVoice::size`: offered as `() -> f64`
 - function `paths::text::whisper`: not available: it is not in stable Rust (`whisper`)
 - module `paths::twice`: a table
 - module `paths::twice::first`: a table
