@@ -94,18 +94,16 @@ fn a_file_with_bindings_has_no_warnings() {
     assert!(output.status.success(), "{output:?}");
 }
 
-/// The signatures that scripts get for each item of one of Rust's own crates. Most items have none.
-fn signatures_in(crate_name: &str) -> BTreeMap<(&'static str, String), Vec<String>> {
-    let plan = module_bindgen::plan(crate_name, &LUAU_VM).unwrap();
-    let items = plan.items.into_iter().map(|item| {
-        let bindings = match item.answer {
-            Answer::Offered(Offer::Function(bindings)) => bindings,
-            _ => Vec::new(),
-        };
-        let signatures = bindings.iter().map(Binding::to_string).collect();
-        ((item.kind, item.path), signatures)
-    });
-    items.collect()
+/// For each path in one of Rust's own crates the functions that scripts get there, each with its signatures.
+fn signatures_in(crate_name: &str) -> BTreeMap<(&'static str, String), Vec<Vec<String>>> {
+    let mut signatures: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for item in module_bindgen::plan(crate_name, &LUAU_VM).unwrap().items {
+        let functions = signatures.entry((item.kind, item.path)).or_default();
+        if let Answer::Offered(Offer::Function(bindings)) = item.answer {
+            functions.push(bindings.iter().map(Binding::to_string).collect());
+        }
+    }
+    signatures
 }
 
 fn check_sample(name: &str) {

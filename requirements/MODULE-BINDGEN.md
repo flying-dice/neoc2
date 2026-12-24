@@ -51,14 +51,17 @@ In the folder of a package that uses `luau-vm` and a crate `shop`, this prints t
 
     module-bindgen shop
 
-It takes the name that the package has for the crate. `std`, `core` and `alloc` are always there. In a workspace, an optional crate can be there
-too that only another package turns on. The package must have the Rust version of our `rust-toolchain.toml`, and the report is about the system on
-which you run it. If cargo's settings name another rustc for the package, set `RUSTC` to that one.
+It takes the name that the package has for the crate. `std`, `core` and `alloc` are always there. The package must have the Rust version of our
+`rust-toolchain.toml`, and the report is about the system on which you run it. If cargo's settings name another rustc for the package, set `RUSTC` to
+that one.
 
 These are two programs. `module-bindgen` has cargo build the package, and asks it where the compiled crates are. Then it starts
 `module-bindgen-driver`, which links rustc, and tells it where rustc's libraries are. The driver also works without cargo: what follows the name of
-the crate is for rustc, which must find the crate, `luau_vm`, and those that they use. Started by hand, it finds rustc's libraries with
-`rustup run VERSION module-bindgen-driver shop ..`, where the version is the one of our `rust-toolchain.toml`.
+the crate is for rustc, which must find the crate, `luau_vm`, and those that they use. Started by hand, it gets rustc's libraries from rustup:
+
+    rustup run VERSION module-bindgen-driver shop --extern=shop=FILE --extern=luau_vm=FILE -Ldependency=FOLDER
+
+The version is the one of our `rust-toolchain.toml`. Each file is an `.rlib`, and the folder has the crates that they use. There can be more folders.
 
 A line of the report says one of these:
 
@@ -71,10 +74,10 @@ A line of the report says one of these:
   - "a call does not meet its conditions for lifetimes": as with an argument `&'static str`. A script's text only lives for the call.
     A function can return one.
 
-An item has one line, under its best path: a stable one first, then the one with the fewest names, then the first in the alphabet. For a function,
-the paths of the tables in the report do not count. Different items can have the same path. Then each has a line. `S::convert` can only be one
-function in Luau, so if `S<u8>` and `S<u16>` each have one, neither is available there, but an alias such as `type Byte = S<u8>` gives one of them a
-path of its own.
+An item has one line, under its best path: a stable one first, then the one with the fewest names, then the first in the alphabet. A function never
+gets a path that a table in the report has, but the best of its others. Different items can have the same path. Then each has a line. `S::convert` can
+only be one function in Luau, so if `S<u8>` and `S<u16>` each have one, neither is available there, but an alias such as `type Byte = S<u8>` gives one
+of them a path of its own.
 
 Only what is inside a type can have more lines: one under each alias of the type that is a table. An alias is a table if its type comes from the
 same crate, and either only aliases lead to that type, as they always do to `dyn Shape`, or the alias chooses a type parameter, as
@@ -85,7 +88,7 @@ Names stay as they are in Rust. One that Luau does not take after a dot, such as
 These have no line:
 
 - what is `#[doc(hidden)]`, also where a `pub use` gives it another name
-- a name that two `*` bring for different items: Rust does not take it
+- a name that two `*` bring for different items of one namespace: types and modules, values such as functions, or macros. Rust does not take it
 - what an `impl` of a trait gives to a type: it comes with objects
 - what is inside any other alias, such as `type Old = New`, or a crate's own `type Result<T> = std::result::Result<T, Error>`
 

@@ -39,7 +39,7 @@ impl Coded {
     }
 
     /// The code is the name that `{:?}` prints for what the error's method `kind()` returns:
-    /// without quotes, and alone or before `(` or ` {`. It gets small letters and `_`. If there is
+    /// without quotes, and alone or before `(` or `{`. It gets small letters and `_`. If there is
     /// no name, or only `Some`, `None`, `Ok`, `Err`, `true` or `false`, the code is `otherwise`. The
     /// message comes first, because `kind()` can take the error away.
     ///
