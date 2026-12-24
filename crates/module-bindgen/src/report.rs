@@ -38,7 +38,7 @@ impl Plan {
 
 impl fmt::Display for Item {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let path = self.luau_path();
+        let path = self.path_in_report();
         write!(f, "{} `{path}`", self.kind)?;
         match &self.answer {
             Answer::Offered(Offer::Table) => write!(f, ": a table")?,

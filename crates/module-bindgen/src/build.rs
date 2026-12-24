@@ -63,6 +63,9 @@ impl Builder<'_> {
         loop {
             let places = 0..bindings.len();
             let left: Vec<_> = places.filter(|&place| refusals[place].is_none()).collect();
+            if left.is_empty() {
+                return Ok(refusals);
+            }
             let sources: Vec<_> = left.iter().map(|&place| bindings[place]).collect();
             let errors = self.errors(&sources)?;
             let Some(first) = errors.first().map(|error| error.message.clone()) else {
