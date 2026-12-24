@@ -1,5 +1,9 @@
 //! Reads a file of rustdoc's, and refuses one that the rest cannot work with. Nothing after this checks
 //! it again.
+//!
+//! The checks are there so that a file that is damaged, or does not fit, gives no wrong report in silence.
+//! They are no protection: the files and the arguments are the developer's own, like the crate, whose code
+//! `cargo build` runs.
 
 use std::{error::Error, fs, path::Path};
 
@@ -80,18 +84,18 @@ pub fn parse<T: DeserializeOwned>(text: &str) -> serde_json::Result<T> {
     Ok(value)
 }
 
-/// The first name of an item that is none. Every name can get into a source for rustc, but not that of a
-/// field, which can be a number.
+/// The first name of an item that is none. Every name can get into a source for rustc.
 fn wrong_name(item: &Item) -> Option<&String> {
     let other = match &item.inner {
-        ItemEnum::StructField(_) => return None,
         ItemEnum::Use(reexport) => Some(&reexport.name),
         ItemEnum::ExternCrate { name, .. } => Some(name),
         ItemEnum::Primitive(primitive) => Some(&primitive.name),
         _ => None,
     };
+    let is_field = matches!(item.inner, ItemEnum::StructField(_));
+    let is_number = |name: &str| name.bytes().all(|letter| letter.is_ascii_digit());
     let mut names = item.name.iter().chain(other);
-    names.find(|name| !is_name(name))
+    names.find(|name| !(is_name(name) || is_field && is_number(name)))
 }
 
 fn is_name(name: &str) -> bool {

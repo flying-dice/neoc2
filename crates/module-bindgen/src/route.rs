@@ -58,14 +58,14 @@ impl Route {
         route.listed_only |= next.listed_only;
         route.guessed_by = next.guessed_by;
         route.unstable = route.unstable.or_else(|| next.unstable.clone());
-        route.add_conditions(next.only_on.iter().map(String::as_str));
+        route.add_conditions(next.only_on.iter().cloned());
         route
     }
 
-    fn add_conditions<'a>(&mut self, conditions: impl Iterator<Item = &'a str>) {
+    fn add_conditions(&mut self, conditions: impl Iterator<Item = String>) {
         for condition in conditions {
-            if !self.only_on.iter().any(|known| known == condition) {
-                self.only_on.push(condition.to_owned());
+            if !self.only_on.contains(&condition) {
+                self.only_on.push(condition);
             }
         }
     }

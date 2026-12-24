@@ -12,7 +12,7 @@ use std::{
 use rustdoc_types::ItemKind;
 use serde_json::Value;
 
-use crate::plan::{Binding, ErrorCode, Gives, Location, Never, in_rust};
+use crate::plan::{Binding, ErrorCode, Gives, Location, Never, in_one_line, in_rust};
 
 /// What to ask, in parts. Each has lines of its own, so the line of an error tells what is refused.
 pub struct Question(Vec<(Part, String)>);
@@ -55,8 +55,8 @@ pub struct Rustc<'a> {
 /// How rustc names a source that it reads from its standard input.
 const SOURCE: &str = "<anon>";
 
-/// What rustc's metadata starts with.
-const METADATA: &[u8] = b"rust";
+/// What rustc's metadata starts with, before the number of its version.
+const METADATA: &[u8] = b"rust\0\0\0";
 
 impl Rustc<'_> {
     /// Asks about all items together, until rustc refuses nothing any more. What it refuses can hide
@@ -283,8 +283,7 @@ impl Message {
         let spans = json["spans"].as_array().into_iter().flatten();
         let here = spans.filter(|span| span["file_name"] == SOURCE && span["is_primary"] == true);
         let lines = here.filter_map(|span| span["line_start"].as_u64()?.try_into().ok());
-        let words = json["message"].as_str()?.split_whitespace();
-        let message = words.collect::<Vec<_>>().join(" ");
+        let message = in_one_line(json["message"].as_str()?);
         Some(Self {
             lines: lines.collect(),
             cause: Cause::read(&json, &message),

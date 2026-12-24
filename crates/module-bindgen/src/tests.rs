@@ -201,23 +201,37 @@ fn luau_vm_takes_what_the_rules_offer() {
 #[test]
 fn an_alias_of_itself_in_a_damaged_file_stops_nothing() {
     let sample = Sample::new();
-    let file = &sample.files[0];
-    let mut description: Value = parse(&fs::read_to_string(file).unwrap()).unwrap();
-    let items = description["index"].as_object_mut().unwrap();
-    let (id, alias) = items
-        .iter_mut()
-        .find(|(_, item)| item["name"] == "Lent")
-        .unwrap();
-    let id: u32 = id.parse().unwrap();
-    // Each time that it leads to itself, it would bring all others again.
-    let mut parts = vec![json!({ "primitive": "u8" }); 10_000];
-    parts[0] = json!({ "resolved_path": { "path": "Lent", "id": id, "args": null } });
-    alias["inner"]["type_alias"]["type"] = json!({ "tuple": parts });
-    fs::write(file, description.to_string()).unwrap();
+    let is_alias = |item: &Value| item["name"] == "Lent";
+    change_item(&sample.files[0], is_alias, |alias| {
+        // Each time that it leads to itself, it would bring all others again.
+        let mut parts = vec![json!({ "primitive": "u8" }); 10_000];
+        parts[0] = json!({ "resolved_path": { "path": "Lent", "id": alias["id"], "args": null } });
+        alias["inner"]["type_alias"]["type"] = json!({ "tuple": parts });
+    });
     let report = sample.plan().to_string();
     let answer =
         "- function `sample::offered::text_through_an_alias`: not available yet: rustdoc's JSON";
     assert!(report.contains(answer), "{report}");
+}
+
+/// rustdoc gives all features of a processor in one attribute, and each condition in one line.
+#[test]
+fn attributes_can_be_written_in_another_way() {
+    let sample = Sample::new();
+    let expected = sample.plan().to_string();
+    let file = &sample.files[0];
+    let needs_features = |item: &Value| item["name"] == "processor";
+    change_item(file, needs_features, |item| {
+        item["attrs"] = json!([
+            { "target_feature": { "enable": ["aes"] } },
+            { "target_feature": { "enable": ["sm4"] } },
+        ]);
+    });
+    let has_condition = |item: &Value| item["attrs"][0]["other"] == "#[doc(cfg(windows))]";
+    change_item(file, has_condition, |item| {
+        item["attrs"][0]["other"] = "#[doc(cfg(\n    windows\n))]".into();
+    });
+    assert_eq!(sample.plan().to_string(), expected);
 }
 
 /// The names get into source, and rustc would compile the rest of such a one.
@@ -229,15 +243,15 @@ fn no_kind_of_name_can_be_source() {
         (0, "function", "/name"),
         (0, "use", "/inner/use/name"),
         (0, "extern_crate", "/inner/extern_crate/name"),
+        (0, "struct_field", "/name"),
         (1, "primitive", "/inner/primitive/name"),
     ] {
         let file = &sample.files[file];
         let before = fs::read_to_string(file).unwrap();
-        let mut description: Value = parse(&before).unwrap();
-        let mut items = description["index"].as_object_mut().unwrap().values_mut();
-        let item = items.find(|item| item["inner"].get(kind).is_some());
-        *item.unwrap().pointer_mut(name).unwrap() = "a; mod b".into();
-        fs::write(file, description.to_string()).unwrap();
+        let is_of_kind = |item: &Value| item["inner"].get(kind).is_some();
+        change_item(file, is_of_kind, |item| {
+            *item.pointer_mut(name).unwrap() = "a; mod b".into();
+        });
         let refused = plan(&[file], &[]).err().unwrap().to_string();
         assert!(refused.contains("`a; mod b` cannot be a name"), "{refused}");
         fs::write(file, before).unwrap();
@@ -269,11 +283,14 @@ fn nothing_can_follow_the_json() {
 fn what_keeps_rustc_from_judging_stops_everything() {
     let unknown = ["--no-such-argument".into()];
     let other_task = ["--print=cfg".into()];
+    // This prints a name that starts like rustc's metadata.
+    let like_metadata = ["--print=crate-name", "--crate-name=rusty"].map(OsString::from);
     for (crate_name, arguments, error) in [
         // rustc goes on after this name, and refuses the path too.
         ("self", &[][..], "extern crate"),
         ("core", &unknown, "no-such-argument"),
         ("core", &other_task, "compiled nothing"),
+        ("core", &like_metadata, "compiled nothing"),
     ] {
         let rustc = Rustc {
             crate_name,
@@ -327,6 +344,14 @@ fn report_of(name: &str, source: &str) -> String {
     let arguments = [format!("-L{}", dir.path().display()).into()];
     let json = compile(&file, dir.path(), &arguments, &[]);
     plan(&[json], &arguments).unwrap().to_string()
+}
+
+/// Changes one item in a file of rustdoc's.
+fn change_item(file: &Path, is_meant: impl Fn(&Value) -> bool, change: impl FnOnce(&mut Value)) {
+    let mut description: Value = parse(&fs::read_to_string(file).unwrap()).unwrap();
+    let mut items = description["index"].as_object_mut().unwrap().values_mut();
+    change(items.find(|item| is_meant(item)).unwrap());
+    fs::write(file, description.to_string()).unwrap();
 }
 
 fn source(name: &str) -> PathBuf {

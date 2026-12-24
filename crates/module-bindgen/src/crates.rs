@@ -14,7 +14,7 @@ use rustdoc_types::{
     VariantKind,
 };
 
-use crate::file;
+use crate::{file, plan::in_one_line};
 
 /// Where an item is described: the crate whose file has it, by its position in [`Crates`], and the
 /// item's id in that file.
@@ -304,9 +304,12 @@ pub fn members(item: &ItemEnum) -> Members<'_> {
 }
 
 /// The conditions that a crate tells with `#[doc(cfg(..))]`.
-pub fn cfg_conditions(item: &Item) -> impl Iterator<Item = &str> {
+pub fn cfg_conditions(item: &Item) -> impl Iterator<Item = String> {
     item.attrs.iter().filter_map(|attribute| match attribute {
-        Attribute::Other(text) => text.strip_prefix("#[doc(cfg(")?.strip_suffix("))]"),
+        Attribute::Other(text) => {
+            let condition = text.strip_prefix("#[doc(cfg(")?.strip_suffix("))]")?;
+            Some(in_one_line(condition))
+        }
         _ => None,
     })
 }
@@ -321,10 +324,11 @@ pub fn unstable_feature(item: &Item) -> Option<&str> {
     matches!(stability.level, StabilityLevel::Unstable).then_some(&stability.feature)
 }
 
-/// The features of a processor that a function needs. rustdoc makes one attribute of several.
-pub fn processor_features(item: &Item) -> Option<Vec<String>> {
-    item.attrs.iter().find_map(|attribute| match attribute {
-        Attribute::TargetFeature { enable } => Some(enable.clone()),
+/// The features of a processor that a function needs.
+pub fn processor_features(item: &Item) -> Vec<String> {
+    let features = item.attrs.iter().filter_map(|attribute| match attribute {
+        Attribute::TargetFeature { enable } => Some(enable),
         _ => None,
-    })
+    });
+    features.flatten().cloned().collect()
 }

@@ -25,7 +25,8 @@ pub fn propose(crates: &Crates, place: Place, function: &Function) -> Result<Pro
     if function.header.is_unsafe {
         return Err(Answer::Never(Never::Unsafe));
     }
-    if let Some(features) = processor_features(crates.item(place)) {
+    let features = processor_features(crates.item(place));
+    if !features.is_empty() {
         return Err(Answer::Never(Never::Processor { features }));
     }
     if let Some(ItemEnum::Trait(_)) = crates.block_of(place) {

@@ -183,6 +183,11 @@ pub(crate) fn in_rust(path: &str) -> String {
     names.collect::<Vec<_>>().join("::")
 }
 
+/// The report has one line for each item, so what others have written may not bring more.
+pub(crate) fn in_one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 impl Location {
     /// The path as Rust source has to write it.
     pub fn in_rust(&self) -> String {
