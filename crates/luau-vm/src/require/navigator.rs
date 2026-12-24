@@ -76,7 +76,7 @@ impl Navigator {
     }
 
     pub(super) fn start_at_script(&mut self, name: &Path) -> NavigateResult {
-        let Some(file) = self.files.locate(name) else {
+        let Some(file) = self.locate(name) else {
             return NAVIGATE_NOT_FOUND;
         };
         // Not looked for. Only `require("@self")` asks for the file of the script itself, which has no
@@ -85,6 +85,10 @@ impl Navigator {
         self.arrive(module, Place::Files, Found::Nothing);
         self.aliases = 0;
         NAVIGATE_SUCCESS
+    }
+
+    fn locate(&self, name: &Path) -> Option<PathBuf> {
+        self.files.locate(name).map(|path| from_its_parts(&path))
     }
 
     /// The path of the module that this file is: without its suffix, and without the `init` of a folder. `None` if the
@@ -122,8 +126,9 @@ impl Navigator {
         self.is_same_but_for_case(file, &file.with_file_name(LUAU_CONFIGURATION))
     }
 
-    /// Whether the names of both paths are the same but for upper and lower case, and both lead to one file, as
-    /// `Init.luau` and `init.luau` do on Windows. A link with another name does not count.
+    /// Whether both paths are the same, also if nothing is there, or their names only differ in upper and lower
+    /// case and both lead to one file, as `Init.luau` and `init.luau` do on Windows. A link with another name does
+    /// not count.
     fn is_same_but_for_case(&self, file: &Path, other: &Path) -> bool {
         let names = file.file_name().zip(other.file_name());
         let is_alike = names.is_some_and(|(name, other)| name.eq_ignore_ascii_case(other));
@@ -162,7 +167,7 @@ impl Navigator {
         if !path.has_root() && !path.starts_with("~") {
             return self.go_to_child(path);
         }
-        let Some(path) = self.files.locate(path) else {
+        let Some(path) = self.locate(path) else {
             return NAVIGATE_NOT_FOUND;
         };
         // A folder can have a name with such a suffix too.
@@ -179,7 +184,7 @@ impl Navigator {
     }
 
     /// Counts one more alias for the running `require`, and says whether that many are allowed.
-    pub(super) fn count_alias(&mut self) -> bool {
+    pub(super) fn may_follow_another_alias(&mut self) -> bool {
         self.aliases += 1;
         self.aliases <= MAX_ALIASES
     }
@@ -193,7 +198,9 @@ impl Navigator {
             return self.go_to(rust_path, Place::Rust);
         }
         let path = self.files.alias(name, &self.path);
-        path.map_or(NAVIGATE_NOT_FOUND, |path| self.go_to(path, Place::Files))
+        path.map_or(NAVIGATE_NOT_FOUND, |path| {
+            self.go_to(from_its_parts(&path), Place::Files)
+        })
     }
 
     fn is_rust_folder(&self, path: &Path) -> bool {
@@ -316,6 +323,12 @@ impl Navigator {
         self.configuration = self.files.read(&file.real_path).ok();
         status
     }
+}
+
+/// Every path from the host goes through this, because it can end with a separator, and a suffix must not come
+/// behind that.
+fn from_its_parts(path: &Path) -> PathBuf {
+    path.components().collect()
 }
 
 /// Unlike `Path::with_extension`, this keeps every dot that the path has.

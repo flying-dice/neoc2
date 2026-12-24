@@ -797,6 +797,7 @@ impl Files for Memory {
         match name {
             "top" => Some("/".into()),
             "gone" => Some("/gone".into()),
+            "stand" => Some("/stand/".into()),
             _ => None,
         }
     }
@@ -829,6 +830,23 @@ fn a_script_loads_a_file_that_loads_a_rust_module() {
     vm.add_require(files, &[SHOP]).unwrap();
     let source = b"assert(require('@stock/pears') == 8)";
     vm.run(c"@main.luau", source).unwrap();
+    vm.run(c"@main.luau", source).unwrap();
+}
+
+/// `/stand/.lua` is a file in the folder, and not the folder with a suffix.
+#[test]
+fn an_alias_can_end_with_a_separator() {
+    let files = Memory::new(&[
+        (
+            "/home/shop/.luaurc",
+            r#"{ "aliases": { "same": "/stand/" } }"#,
+        ),
+        ("/stand/init.luau", "return 3"),
+        ("/stand/.lua", "return 4"),
+    ]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[]).unwrap();
+    let source = b"assert(require('@stand') == 3 and require('@same') == 3)";
     vm.run(c"@main.luau", source).unwrap();
 }
 

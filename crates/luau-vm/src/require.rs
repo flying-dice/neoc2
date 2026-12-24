@@ -222,7 +222,7 @@ unsafe extern "C-unwind" fn to_alias_override(
         let Ok(name) = CStr::from_ptr(name).to_str() else {
             return NAVIGATE_NOT_FOUND;
         };
-        if !with_navigator(context, Navigator::count_alias) {
+        if !with_navigator(context, Navigator::may_follow_another_alias) {
             raise(l, "too many aliases that name another alias");
         }
         with_navigator(context, |navigator| navigator.go_to_alias(name))
@@ -356,9 +356,9 @@ unsafe fn write(
 }
 
 /// What `load` needs of a module, without the navigator.
-enum Loaded {
+enum ModuleSource {
     Rust(&'static Module),
-    Source(Vec<u8>),
+    File(Vec<u8>),
 }
 
 /// Leaves the module on top of `l`: its Rust functions, or what its file returns.
@@ -373,18 +373,21 @@ unsafe extern "C-unwind" fn load(
     // navigator is free again before the file runs, and may use `require` itself.
     unsafe {
         // The library found this module just before, and has gone nowhere since.
-        let loaded = with_navigator(context, |navigator| match &navigator.found {
-            Found::Rust(module) => Ok(Loaded::Rust(module)),
+        let module_source = with_navigator(context, |navigator| match &navigator.found {
+            Found::Rust(module) => Ok(ModuleSource::Rust(module)),
             Found::File(file) => {
-                let source = navigator.files.read(&file.real_path).map(Loaded::Source);
+                let source = navigator
+                    .files
+                    .read(&file.real_path)
+                    .map(ModuleSource::File);
                 // The error is not ours. A panic in its text must not get past `with_navigator`.
                 source.map_err(|error| format!("could not read '{}': {error}", file.path.display()))
             }
             Found::Nothing | Found::Folder | Found::Several => Err("no module".to_owned()),
         });
-        match loaded {
-            Ok(Loaded::Rust(module)) => push_module(l, module),
-            Ok(Loaded::Source(source)) => {
+        match module_source {
+            Ok(ModuleSource::Rust(module)) => push_module(l, module),
+            Ok(ModuleSource::File(source)) => {
                 abort_on_panic(|| run_file(l, CStr::from_ptr(chunk_name), source));
             }
             Err(message) => raise(l, &message),

@@ -259,7 +259,7 @@ fn a_temporary_folder_that_is_not_utf_8_is_an_error() {
     fs::write(dir.join("main.luau"), main).unwrap();
     let variables = [("TMPDIR", Path::new(OsStr::from_bytes(b"/tmp/\xff")))];
     let (stdout, stderr) = run_with(dir, Path::new("main.luau"), &variables);
-    assert!(stdout.starts_with("false"), "{stdout}{stderr}");
+    assert!(stdout.contains("not UTF-8"), "{stdout}{stderr}");
 }
 
 /// On Linux and Windows, because macOS refuses to make a folder with such a name.
