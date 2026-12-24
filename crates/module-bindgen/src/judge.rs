@@ -95,22 +95,22 @@ impl Rustc<'_> {
         let output = self.compile(&source.text)?;
         let messages = String::from_utf8_lossy(&output.stderr);
         let mut errors: Vec<Message> = messages.lines().filter_map(Message::read).collect();
-        // Of several errors in one line, one about the path counts.
+        // Of several errors in one question, one about the path counts.
         errors.sort_by_key(|error| matches!(error.cause, Cause::Other));
         for error in &errors {
             for &line in &error.lines {
                 let Some((index, part)) = source.asked_in(line) else {
-                    return Err(format!("rustc failed:\n{}", error.text).into());
+                    return Err(format!("rustc failed:\n{}", error.rendered).into());
                 };
                 refusals.entry(index).or_insert_with(|| Refusal {
                     part,
                     cause: error.cause.clone(),
-                    message: error.message.clone(),
+                    message: error.summary.clone(),
                 });
             }
         }
         if !output.status.success() && refusals.is_empty() {
-            let texts: Vec<&str> = errors.iter().map(|error| &*error.text).collect();
+            let texts: Vec<&str> = errors.iter().map(|error| &*error.rendered).collect();
             return Err(format!("rustc failed:\n{}", texts.join("\n")).into());
         }
         Ok(refusals)
@@ -228,7 +228,8 @@ struct Source {
 
 impl Source {
     /// Each question is in a module, so that its names are free. In a `const _: () = { .. }` they would be too,
-    /// but there rustc needs half a minute for the functions of 15,000 questions, and one second here.
+    /// but there rustc needs half a minute for the functions of 15,000 questions, and one second here. The name of
+    /// the crate is in that of the module, so the two cannot be the same.
     fn new(crate_name: &str, questions: &[Question]) -> Self {
         let mut text = format!("extern crate {};\n", in_rust(crate_name));
         let mut lines = vec![None];
@@ -255,9 +256,9 @@ struct Message {
     /// The lines of the questions that it is about, counted from 1.
     lines: Vec<usize>,
     cause: Cause,
-    message: String,
-    /// The message with all that rustc has to say about it.
-    text: String,
+    summary: String,
+    /// The summary with all that rustc has to say about it.
+    rendered: String,
 }
 
 impl Message {
@@ -268,8 +269,8 @@ impl Message {
             return Some(Self {
                 lines: Vec::new(),
                 cause: Cause::Other,
-                message: line.to_owned(),
-                text: line.to_owned(),
+                summary: line.to_owned(),
+                rendered: line.to_owned(),
             });
         };
         if !json["level"].as_str()?.starts_with("error") {
@@ -278,20 +279,20 @@ impl Message {
         let spans = json["spans"].as_array().into_iter().flatten();
         let here = spans.filter(|span| span["file_name"] == SOURCE && span["is_primary"] == true);
         let lines = here.filter_map(|span| span["line_start"].as_u64()?.try_into().ok());
-        let message = in_one_line(json["message"].as_str()?);
-        let text = json["rendered"].as_str()?.to_owned();
+        let summary = in_one_line(json["message"].as_str()?);
+        let rendered = json["rendered"].as_str()?.to_owned();
         Some(Self {
             lines: lines.collect(),
-            cause: Cause::read(json["code"]["code"].as_str(), &message, &text),
-            message,
-            text,
+            cause: Cause::read(json["code"]["code"].as_str(), &summary, &rendered),
+            summary,
+            rendered,
         })
     }
 }
 
 impl Cause {
-    /// See [`Message`] for the message and the text.
-    fn read(code: Option<&str>, message: &str, text: &str) -> Self {
+    /// See [`Message`] for the summary and the rendered text.
+    fn read(code: Option<&str>, summary: &str, rendered: &str) -> Self {
         match code.unwrap_or_default() {
             // The name leads nowhere, or only to something of another kind. It should be a field (E0026), be a
             // value (E0423, E0425), be in a `use` (E0432) or before `::` (E0433), be a type (E0573), or be in
@@ -300,18 +301,18 @@ impl Cause {
             "E0034" => Self::Several,
             // The type has no such function. Where the crate has it for other arguments of the type, rustc
             // says that it "exists", or in a note where it "was found".
-            "E0599" if message.starts_with("no ") && !text.contains(" was found for") => {
+            "E0599" if summary.starts_with("no ") && !rendered.contains(" was found for") => {
                 Self::NotFound
             }
             // It is there, but private (E0603, or E0624 in a type), unstable (E0658), or one of several with this
             // name (E0659). The last one is for several that `*` bring.
             "E0603" | "E0624" | "E0658" | "E0659" | "ambiguous_glob_imports" => {
-                let feature = message.strip_prefix("use of unstable library feature `");
+                let feature = summary.strip_prefix("use of unstable library feature `");
                 Self::Path(match feature.and_then(|rest| rest.split_once('`')) {
                     Some((feature, _)) => Never::Unstable {
                         feature: feature.to_owned(),
                     },
-                    None => Never::Refused(message.to_owned()),
+                    None => Never::Refused(summary.to_owned()),
                 })
             }
             _ => Self::Other,

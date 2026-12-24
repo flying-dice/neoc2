@@ -108,7 +108,7 @@ impl Module {
         if !is_primitive {
             self.own_names.insert(own_name.clone());
         }
-        if has_constructor(crates, target, target != place) {
+        if shadows_value_name(crates, target, target != place) {
             self.own_names.insert((name.to_owned(), Namespace::Values));
         }
         if is_public(item) {
@@ -151,7 +151,7 @@ pub fn is_public(item: &Item) -> bool {
 
 /// Whether an item surely takes its name as a value too, as in `struct Meters(f64)`. A `use` only brings a
 /// constructor that can be used there. In doubt, rustc is asked whether the path leads to what a `*` brings.
-fn has_constructor(crates: &Crates, place: Place, is_brought: bool) -> bool {
+fn shadows_value_name(crates: &Crates, place: Place, is_imported: bool) -> bool {
     let item = crates.item(place);
     let fields: &[Option<Id>] = match &item.inner {
         ItemEnum::Struct(item) => match &item.kind {
@@ -169,7 +169,7 @@ fn has_constructor(crates: &Crates, place: Place, is_brought: bool) -> bool {
     // rustdoc only names a private field if it was asked for private items.
     let is_open = |id: Id| is_public(crates.item(Place { id, ..place }));
     let is_for_all = fields.iter().all(|field| field.is_some_and(is_open));
-    !is_brought || is_for_all && !item.attrs.contains(&Attribute::NonExhaustive)
+    !is_imported || is_for_all && !item.attrs.contains(&Attribute::NonExhaustive)
 }
 
 /// Where an item takes its name.

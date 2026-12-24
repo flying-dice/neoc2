@@ -19,27 +19,23 @@ impl fmt::Display for Plan {
 
 impl Plan {
     fn write_totals(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut totals: BTreeMap<&str, Totals> = BTreeMap::new();
+        let mut totals: BTreeMap<&str, [usize; 3]> = BTreeMap::new();
         for item in &self.items {
+            let column = match item.answer {
+                Answer::Offered(_) => 0,
+                Answer::NotYet(_) => 1,
+                Answer::Never(_) => 2,
+            };
             for row in [kind_name(item.kind), "all"] {
-                let row = totals.entry(row).or_default();
-                match item.answer {
-                    Answer::Offered(_) => row.offered += 1,
-                    Answer::NotYet(_) => row.not_yet += 1,
-                    Answer::Never(_) => row.never += 1,
-                }
+                totals.entry(row).or_default()[column] += 1;
             }
         }
         writeln!(
             f,
             "| listed below | offered | not available yet | not available |\n|---|---|---|---|"
         )?;
-        for (kind, row) in totals {
-            writeln!(
-                f,
-                "| {kind} | {} | {} | {} |",
-                row.offered, row.not_yet, row.never
-            )?;
+        for (kind, [offered, not_yet, never]) in totals {
+            writeln!(f, "| {kind} | {offered} | {not_yet} | {never} |")?;
         }
         writeln!(
             f,
@@ -68,13 +64,13 @@ impl Plan {
     }
 
     fn write_missing(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut waiting: BTreeMap<Missing, WaitingItems> = BTreeMap::new();
+        let mut waiting: BTreeMap<Missing, [usize; 2]> = BTreeMap::new();
         for item in &self.items {
             if let Answer::NotYet(missing) = &item.answer {
                 for &reason in missing {
-                    let row = waiting.entry(reason).or_default();
-                    row.all += 1;
-                    row.for_this_only += usize::from(missing.len() == 1);
+                    let [listed, for_no_other] = waiting.entry(reason).or_default();
+                    *listed += 1;
+                    *for_no_other += usize::from(missing.len() == 1);
                 }
             }
         }
@@ -82,26 +78,11 @@ impl Plan {
             f,
             "\n| not available yet, because | listed | for no other reason |\n|---|---|---|"
         )?;
-        for (reason, row) in most_first(waiting, |row| row.all) {
-            writeln!(f, "| {reason} | {} | {} |", row.all, row.for_this_only)?;
+        for (reason, [listed, for_no_other]) in most_first(waiting, |&[listed, _]| listed) {
+            writeln!(f, "| {reason} | {listed} | {for_no_other} |")?;
         }
         Ok(())
     }
-}
-
-/// How many items have each answer.
-#[derive(Default)]
-struct Totals {
-    offered: usize,
-    not_yet: usize,
-    never: usize,
-}
-
-/// How many items are not available yet for one reason.
-#[derive(Default)]
-struct WaitingItems {
-    all: usize,
-    for_this_only: usize,
 }
 
 fn most_first<K, V>(rows: BTreeMap<K, V>, items: impl Fn(&V) -> usize) -> Vec<(K, V)> {

@@ -69,8 +69,8 @@ impl Search<'_> {
                     ahead.push((place, route));
                     continue;
                 }
-                // Something `#[doc(hidden)]` can have the path instead, and rustdoc does not tell. Then rustc finds
-                // nothing of what is inside.
+                // A known limit: something `#[doc(hidden)]` can have the path instead, and rustdoc does not tell. Then
+                // rustc finds nothing of what is inside, and a longer path to the module is not tried.
                 if let Entry::Vacant(entry) = entered.entry(place) {
                     entry.insert(route.clone());
                     // `read_modules` has read every module that a name leads to.
@@ -194,10 +194,19 @@ impl Search<'_> {
     fn members_of(&self, container: Place, route: &Route) -> Vec<(Place, Route)> {
         let crates = self.crates;
         let item = crates.item(container);
-        let name = item.name.as_deref().unwrap_or_default();
+        let mut found = Vec::new();
+        let mut add = |ids: &[Id], route: &Route| {
+            for &id in ids {
+                let place = Place { id, ..container };
+                let item = crates.item(place);
+                if let Some(name) = item.name.as_deref().filter(|_| is_public(item)) {
+                    found.push((place, route.clone().step(name).pass(item)));
+                }
+            }
+        };
         let members = members(&item.inner);
-        let own = members.own.into_iter();
-        let mut ways: Vec<(Id, Route)> = own.map(|id| (id, route.clone())).collect();
+        add(&members.own, route);
+        let name = item.name.as_deref().unwrap_or_default();
         for &id in members.implementations {
             let block = crates.item(Place { id, ..container });
             // Only a primitive type has `impl` blocks in more than one crate.
@@ -205,17 +214,10 @@ impl Search<'_> {
                 && implementation.trait_.is_none()
                 && crates.should_include_primitive_impl(container.krate, name, block)
             {
-                let route = route.clone().pass(block);
-                ways.extend(implementation.items.iter().map(|&id| (id, route.clone())));
+                add(&implementation.items, &route.clone().pass(block));
             }
         }
-        let members = ways.into_iter().filter_map(|(id, route)| {
-            let place = Place { id, ..container };
-            let item = crates.item(place);
-            let name = item.name.as_deref().filter(|_| is_public(item))?;
-            Some((place, route.step(name).pass(item)))
-        });
-        members.collect()
+        found
     }
 }
 

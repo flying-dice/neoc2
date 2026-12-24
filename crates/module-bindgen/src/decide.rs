@@ -29,11 +29,14 @@ pub fn plan(crates: &Crates, rustc_arguments: &[OsString]) -> Result<Plan, Box<d
     let mut items = Vec::new();
     let mut calls = Vec::new();
     for (&place, found) in &found {
+        let is_refused = found.best_route().obstacle() >= Obstacle::Unstable;
         let answer = match propose(crates, place) {
             Proposal::Decided(answer) => answer,
-            Proposal::NeedsCheck(attempts)
-                if found.best_route().obstacle() < Obstacle::Unstable =>
-            {
+            // There is no call to judge, and `answer_on` adds what is wrong with the way.
+            Proposal::NeedsCheck(attempts) if is_refused => {
+                Answer::NotYet(attempts[0].missing.clone())
+            }
+            Proposal::NeedsCheck(attempts) => {
                 for location in found.locations() {
                     calls.extend(attempts.iter().map(|attempt| Call {
                         function: place,
@@ -43,8 +46,6 @@ pub fn plan(crates: &Crates, rustc_arguments: &[OsString]) -> Result<Plan, Box<d
                 }
                 continue;
             }
-            // rustc refuses every way, so there is no call to judge. `answer_on` adds what is wrong with the way.
-            Proposal::NeedsCheck(attempts) => Answer::NotYet(attempts[0].missing.clone()),
         };
         let ways = found.best_routes();
         let answers = ways.map(|way| (way.location(), answer_on(way, answer.clone())));
