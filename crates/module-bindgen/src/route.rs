@@ -31,7 +31,6 @@ pub struct Route {
 pub enum Obstacle {
     None,
     ListedOnly,
-    NotFound,
     Refused,
     Unstable,
 }
@@ -100,13 +99,12 @@ impl Route {
     pub fn obstacle(&self) -> Obstacle {
         if self.unstable.is_some() {
             Obstacle::Unstable
+        } else if self.refused.is_some() {
+            Obstacle::Refused
+        } else if self.listed_only {
+            Obstacle::ListedOnly
         } else {
-            match &self.refused {
-                Some(Cause::NotFound) => Obstacle::NotFound,
-                Some(_) => Obstacle::Refused,
-                None if self.listed_only => Obstacle::ListedOnly,
-                None => Obstacle::None,
-            }
+            Obstacle::None
         }
     }
 }
