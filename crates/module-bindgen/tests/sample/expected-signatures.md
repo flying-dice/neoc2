@@ -2,20 +2,20 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 83 | 91 |
+| all | 83 | 94 |
 | associated constant | 0 | 2 |
 | associated function | 6 | 5 |
-| associated type | 0 | 1 |
+| associated type | 0 | 2 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 3 | 0 |
 | field | 0 | 7 |
-| function | 39 | 48 |
+| function | 39 | 49 |
 | method | 0 | 14 |
 | module | 9 | 0 |
 | static | 0 | 3 |
 | struct | 23 | 0 |
-| trait | 0 | 3 |
+| trait | 0 | 4 |
 | type alias | 0 | 3 |
 | union | 2 | 0 |
 | variant | 0 | 4 |
@@ -28,6 +28,8 @@
 - associated function `signatures::chosen::Holder::look_at`: offered as `(f64) -> ()` or `(&str) -> ()`
 - struct `signatures::chosen::OfSize`: a table
 - associated function `signatures::chosen::OfSize::size`: not available: nothing in a call tells rustc its const parameter `N`
+- trait `signatures::chosen::Same`: not available: scripts only get functions
+- associated type `signatures::chosen::Same::Out`: not available: scripts only get functions
 - struct `signatures::chosen::Two`: a table
 - associated function `signatures::chosen::Two::count`: not available: rustc refuses it: multiple applicable items in scope
 - associated function `signatures::chosen::Two::count`: not available: rustc refuses it: multiple applicable items in scope
@@ -41,6 +43,7 @@
 - function `signatures::chosen::names_a_type`: not available: nothing in a call tells rustc its type parameter `T`
 - function `signatures::chosen::never_holds`: not available: `for<'a> BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, &'a str>>>>>>>>>: Copy` does not hold
 - function `signatures::chosen::none`: not available: none of these holds: `f64: Iterator`, `&str: Iterator`
+- function `signatures::chosen::not_inferred`: not available: it takes `<T as Same>::Out`
 - function `signatures::chosen::number`: offered as `(f64) -> f64`
 - function `signatures::chosen::one_of_each`: offered as `(f64, &str) -> ()`
 - function `signatures::chosen::text`: offered as `(&str) -> ()`

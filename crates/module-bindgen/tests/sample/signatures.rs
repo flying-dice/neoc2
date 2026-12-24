@@ -398,6 +398,17 @@ pub mod chosen {
     /// What the call passes does not say what `U` is.
     pub fn times<T: Mul<U, Output = T>, U>(_: T) {}
 
+    /// Every type is its own `Out`, but Rust does not infer `T` from that: `not_inferred(1.0)` is an error.
+    pub fn not_inferred<T>(_: <T as Same>::Out) -> f64 {
+        0.0
+    }
+    pub trait Same {
+        type Out;
+    }
+    impl<T> Same for T {
+        type Out = T;
+    }
+
     pub fn names_a_type<T: Default>() -> usize {
         size_of::<T>()
     }

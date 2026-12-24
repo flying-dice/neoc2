@@ -70,7 +70,7 @@ impl Fitting<'_> {
     fn that_can_fail(&self, typed: &str, call: &str, code: &str) -> Alternatives {
         let value = match self.returns {
             Returns::Never => ".map(|never| -> () { never })",
-            Returns::Text => ".map(str::to_owned)",
+            Returns::Text => ".map(::std::borrow::ToOwned::to_owned)",
             Returns::Other => "",
         };
         let by_kind = format!(

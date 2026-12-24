@@ -281,6 +281,16 @@ Feature: See what scripts get of a crate
         | Coded                 |
         | bindings_of_the_crate |
 
+    Scenario: A binding calls Rust's own function, and not that of a crate called `str`
+      Given a Rust crate `str` containing:
+        """
+        pub fn number(text: &str) -> Result<&str, std::num::ParseFloatError> { text.parse::<f64>().map(|_| text) }
+        /// Rust has one for texts. This one takes none.
+        pub fn to_owned(_: u32) {}
+        """
+      When I ask for the report of `str`
+      Then the report has the line "- function `str::number`: offered as `(&str) -> &str, or the error 'parse_float_error'`"
+
     @next
     Scenario: The Luau types have the documentation of the crate, with its examples as they are
       Given a Rust crate `shop` containing:
