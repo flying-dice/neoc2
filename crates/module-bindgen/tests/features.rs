@@ -48,12 +48,9 @@ impl World {
         fs::write(file, text).unwrap();
     }
 
-    fn read(&self, file: &str) -> String {
-        fs::read_to_string(self.dir.path().join(file)).unwrap()
-    }
-
     fn append(&self, file: &str, text: &str) {
-        self.write(file, &(self.read(file) + text));
+        let before = fs::read_to_string(self.dir.path().join(file)).unwrap();
+        self.write(file, &(before + text));
     }
 
     fn source(&self, name: &str) -> PathBuf {
@@ -134,18 +131,22 @@ fn a_package(world: &mut World, name: String) {
 fn a_package_with_another_name(world: &mut World, name: String, renamed: String) {
     let library = format!("{}[lib]\npath = '../{name}.rs'\n", manifest(&name));
     world.write("used/Cargo.toml", &library);
-    let luau_vm = format!("{REPOSITORY}/crates/luau-vm");
-    let package = format!(
-        "[workspace]\n{}[dependencies]\nluau-vm = {{ path = {luau_vm:?} }}\n{renamed} = {{ package = '{name}', path = '../used' }}\n",
-        manifest("uses")
-    );
-    world.write("package/Cargo.toml", &package);
+    let dependency = format!("{renamed} = {{ package = '{name}', path = '../used' }}\n");
+    world.write("package/Cargo.toml", &manifest_of_uses(&[], &dependency));
     world.write("package/src/lib.rs", "");
     // With the same versions, cargo has nothing to download.
     let versions = fs::read_to_string(format!("{REPOSITORY}/Cargo.lock")).unwrap();
     world.write("package/Cargo.lock", &versions);
-    let settings = format!("[net]\noffline = true\n[build]\ntarget-dir = {TARGET:?}\n");
-    world.write("package/.cargo/config.toml", &settings);
+    world.write("package/.cargo/config.toml", "[net]\noffline = true\n");
+}
+
+/// Of the package that the program runs in. Other dependencies can follow.
+fn manifest_of_uses(members: &[&str], dependencies: &str) -> String {
+    let package = manifest("uses");
+    let luau_vm = format!("{REPOSITORY}/crates/luau-vm");
+    format!(
+        "[workspace]\nmembers = {members:?}\n{package}[dependencies]\nluau-vm = {{ path = {luau_vm:?} }}\n{dependencies}"
+    )
 }
 
 /// Other tables can follow.
@@ -156,17 +157,19 @@ fn manifest(name: &str) -> String {
 /// It is built all the same, for a third package.
 #[given(regex = r"^only another package of the workspace turns `(\w+)` on$")]
 fn an_optional_crate(world: &mut World, name: String) {
-    let package = world.read("package/Cargo.toml");
-    let package = package.replace("[workspace]", "[workspace]\nmembers = ['other']");
-    let package = package.replace("'../used'", "'../used', optional = true");
-    world.write("package/Cargo.toml", &package);
-    world.append("package/Cargo.toml", "third = { path = 'third' }\n");
-    let turns_on = format!("uses = {{ path = '..', features = ['{name}'] }}");
-    let uses = format!("{name} = {{ path = '../../used' }}");
-    for (other, used) in [("other", turns_on), ("third", uses)] {
-        let manifest = manifest(other) + "[dependencies]\n" + &used;
-        world.write(&format!("package/{other}/Cargo.toml"), &manifest);
-        world.write(&format!("package/{other}/src/lib.rs"), "");
+    let dependencies =
+        format!("{name} = {{ path = '../used', optional = true }}\nthird = {{ path = 'third' }}\n");
+    let uses = manifest_of_uses(&["other"], &dependencies);
+    world.write("package/Cargo.toml", &uses);
+    let dependency_of_other = format!("uses = {{ path = '..', features = ['{name}'] }}");
+    let dependency_of_third = format!("{name} = {{ path = '../../used' }}");
+    for (package, dependency) in [
+        ("other", dependency_of_other),
+        ("third", dependency_of_third),
+    ] {
+        let manifest = manifest(package) + "[dependencies]\n" + &dependency;
+        world.write(&format!("package/{package}/Cargo.toml"), &manifest);
+        world.write(&format!("package/{package}/src/lib.rs"), "");
     }
 }
 
@@ -194,8 +197,7 @@ fn a_crate_for_the_build_script(world: &mut World, name: String, feature: String
 
 #[given(regex = r"^its settings build it for `(.+)`$")]
 fn a_package_for_another_system(world: &mut World, system: String) {
-    // The last table there is `[build]`.
-    let system = format!("target = '{system}'\n");
+    let system = format!("[build]\ntarget = '{system}'\n");
     world.append("package/.cargo/config.toml", &system);
 }
 
@@ -262,6 +264,7 @@ fn run_in_the_package(world: &mut World, crate_name: String) {
         .arg(crate_name)
         .current_dir(world.dir.path().join("package"))
         .env("CARGO", programs.join("cargo"))
+        .env("CARGO_TARGET_DIR", TARGET)
         .env("RUSTC", rustc);
     world.output = Some(program.output().unwrap());
 }
