@@ -222,6 +222,11 @@ fn a_package_of_macros(world: &mut World) {
     world.append("package/Cargo.toml", "[lib]\nproc-macro = true\n");
 }
 
+#[given("its build script compiles")]
+fn a_build_script(world: &mut World) {
+    world.write("package/build.rs", "fn main() {}");
+}
+
 #[given("the package has a library and a program")]
 fn a_program(world: &mut World) {
     world.write("package/src/main.rs", "fn main() {}");

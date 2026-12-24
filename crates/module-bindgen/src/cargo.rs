@@ -31,15 +31,21 @@ pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     let plan = serde_json::from_slice(&answer(plan)?)?;
     let dependencies = dependencies(&plan)?;
 
+    // Settings can name a second folder, for the results, and one can lie in the other. With only one, we can
+    // tell what is built for the system.
+    let build_folder = metadata["build_directory"].as_str().unwrap_or_default();
     let mut build = cargo(folder, "build");
-    build.args(selection);
+    build.args(selection).args(["--target-dir", build_folder]);
     build.args(["--message-format=json-render-diagnostics", "--keep-going"]);
     // The package itself can fail, since its bindings can be what is missing. Cargo says what fails, and
     // rustc which crate is not there.
     let messages = run(&mut build)?.stdout;
-    let folders = ["build_directory", "target_directory"];
-    let folders = folders.map(|folder| metadata[folder].as_str().unwrap_or_default());
-    Ok(arguments_for(&messages, &dependencies, &folders))
+    let folder_of_the_system = Path::new(build_folder).join(SYSTEM);
+    Ok(arguments_for(
+        &messages,
+        &dependencies,
+        &folder_of_the_system,
+    ))
 }
 
 /// The crates that the package uses in cargo's plan, each with the name that the package has for it.
@@ -51,13 +57,16 @@ fn dependencies(plan: &Value) -> Result<Vec<(&str, &Value)>, Box<dyn Error>> {
     let roots: Vec<_> = list(&plan["roots"]).filter_map(unit).collect();
     // The library and the programs of a package use the same crates. Only for a library of macros, cargo
     // builds them as for a build script, so a program beside it comes first.
-    let mut programs = roots.iter().filter(|root| root["platform"].is_string());
-    let root = programs.next().or(roots.first());
+    let program = roots.iter().find(|root| root["platform"].is_string());
+    let root = program.or(roots.first());
     let root = root.ok_or("cargo builds nothing of this package")?;
-    let dependencies = list(&root["dependencies"]).filter_map(|dependency| {
-        let name = dependency["extern_crate_name"].as_str();
-        name.zip(unit(&dependency["index"]))
-    });
+    let dependencies = list(&root["dependencies"])
+        .filter_map(|dependency| {
+            let name = dependency["extern_crate_name"].as_str();
+            name.zip(unit(&dependency["index"]))
+        })
+        // Its own build script is there too, under the ID that its library has.
+        .filter(|(_, dependency)| dependency["pkg_id"] != root["pkg_id"]);
     Ok(dependencies.collect())
 }
 
@@ -65,7 +74,7 @@ fn dependencies(plan: &Value) -> Result<Vec<(&str, &Value)>, Box<dyn Error>> {
 fn arguments_for(
     messages: &[u8],
     dependencies: &[(&str, &Value)],
-    folders: &[&str],
+    folder_of_the_system: &Path,
 ) -> Vec<String> {
     let mut arguments = Vec::new();
     for line in messages.split(|&byte| byte == b'\n') {
@@ -78,7 +87,9 @@ fn arguments_for(
         }
         let files = list(&message["filenames"]).filter_map(Value::as_str);
         for library in files.map(Path::new).filter(|file| is_library(file)) {
-            let is_for_the_system = is_for_the_system(library, folders);
+            // What macros and build scripts use, cargo builds once more, into another folder. In the plan, it
+            // has no platform.
+            let is_for_the_system = library.starts_with(folder_of_the_system);
             let names = dependencies.iter().filter(|(_, dependency)| {
                 dependency["pkg_id"] == message["package_id"]
                     && dependency["platform"].is_string() == is_for_the_system
@@ -90,16 +101,6 @@ fn arguments_for(
         }
     }
     arguments
-}
-
-/// What macros and build scripts use has no platform in cargo's plan. Cargo builds it apart from what is for
-/// the system, which has a folder of its own in that of the build and that of the results. One of these can lie
-/// in the other, so the inner one counts.
-fn is_for_the_system(library: &Path, folders: &[&str]) -> bool {
-    let folders = folders.iter();
-    let inside = folders.filter_map(|folder| library.strip_prefix(folder).ok());
-    let inside = inside.min_by_key(|path| path.components().count());
-    inside.is_some_and(|path| path.starts_with(SYSTEM))
 }
 
 /// The first line of what the rustc says with which cargo builds in this folder. Cargo's settings can name it.

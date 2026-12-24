@@ -23,7 +23,8 @@ turns on, but has no package IDs. So we matched them by name and version, and co
 ## Decision
 
 The names come from cargo's build plan, the files from the messages of the build, and both are joined by the package ID, not by name and version.
-Cargo builds a package a second time if a build script uses it too. The messages do not say which one is which, so the folder tells it.
+Cargo builds a package a second time if a build script uses it too. The messages do not say which one is which, but the folder does. For that, we
+have cargo use one folder, also if its settings name another one for the results.
 
 Cargo also says which rustc its settings name.
 

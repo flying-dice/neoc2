@@ -429,6 +429,12 @@ Feature: See what scripts get of a crate
       When I run `module-bindgen shop` in this folder
       Then the report has the line "- function `shop::price`: offered as `() -> u32`"
 
+    Scenario: The build script of the package is no crate that it uses
+      Given a package that uses `shop` and `luau-vm`
+      And its build script compiles
+      When I run `module-bindgen build_script_build` in this folder
+      Then it fails with "can't find crate for `build_script_build`"
+
     Scenario Outline: The report is about the crate as the program uses it, and not as a build script does
       Given a Rust crate `shop` containing:
         """
