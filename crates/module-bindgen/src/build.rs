@@ -17,7 +17,7 @@ pub fn build(
 ) -> Result<Vec<Result<Binding, String>>, Box<dyn Error>> {
     let builder = Builder {
         rustc,
-        before: format!("{crates}\n"),
+        preamble: format!("{crates}\n"),
     };
     if let Some(Some(message)) = builder.refusals(&["|| {}"])?.pop() {
         // None of the calls can be the reason.
@@ -40,7 +40,8 @@ pub fn build(
 
 struct Builder<'a> {
     rustc: &'a Rustc<'a>,
-    before: String,
+    /// What comes before the bindings, in lines of its own.
+    preamble: String,
 }
 
 impl Builder<'_> {
@@ -63,6 +64,9 @@ impl Builder<'_> {
         loop {
             let places = 0..bindings.len();
             let left: Vec<_> = places.filter(|&place| refusals[place].is_none()).collect();
+            if left.is_empty() {
+                return Ok(refusals);
+            }
             let sources: Vec<_> = left.iter().map(|&place| bindings[place]).collect();
             let errors = self.errors(&sources)?;
             let Some(first) = errors.first().map(|error| error.message.clone()) else {
@@ -104,11 +108,11 @@ impl Builder<'_> {
                 "pub fn offer_{place}(vm: &mut luau_vm::Vm) {{ let _ = vm.offer(c\"\", {binding}); }}\n"
             )
         });
-        let source = self.before.clone() + &offers.collect::<String>();
-        let before = self.before.lines().count();
+        let source = self.preamble.clone() + &offers.collect::<String>();
+        let preamble_lines = self.preamble.lines().count();
         let mut errors = self.rustc.build(source)?;
         for error in &mut errors {
-            error.line = error.line.and_then(|line| line.checked_sub(before));
+            error.line = error.line.and_then(|line| line.checked_sub(preamble_lines));
         }
         Ok(errors)
     }

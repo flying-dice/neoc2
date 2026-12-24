@@ -62,8 +62,8 @@ const LUAU_KEYWORDS: &[&str] = &[
 ];
 
 impl Item {
-    /// The path as scripts have it.
-    pub fn luau_path(&self) -> String {
+    /// With the names that scripts have, so without the `r#` of keywords, but with the `::` of Rust.
+    pub fn path_in_report(&self) -> String {
         self.names().collect::<Vec<_>>().join("::")
     }
 

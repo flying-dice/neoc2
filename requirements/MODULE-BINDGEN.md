@@ -51,9 +51,9 @@ In the folder of a package that uses `luau-vm` and a crate `shop`, this prints t
 
     module-bindgen shop
 
-It takes the name that the package has for the crate. `std`, `core` and `alloc` are always there, unless the package calls another crate `core` or
-`alloc`. The package must have the Rust version of our `rust-toolchain.toml`. It must not rename `luau-vm`, and must not call another crate `std`,
-because the bindings use both names. The report is about the system on which you run it.
+It takes the name that the package has for the crate. `std`, `core` and `alloc` are always there. If the package calls another crate `core`, only that
+one gets a report under this name, and so with `alloc`. The package must have the Rust version of our `rust-toolchain.toml`. It must not rename
+`luau-vm`, and must not call another crate `std`, because the bindings use both names. The report is about the system on which you run it.
 
 These are two programs. `module-bindgen` has cargo build the package, which also runs its build script and macros, and
 [asks cargo](../decisions/2026-12-24-ask-cargo-for-its-build-plan.md) which crates the package uses, where they are, and which rustc it takes. Then it

@@ -1,5 +1,5 @@
-//! Asks cargo which rustc it takes, and where compiled crates are. Its folders are its own business, and have
-//! changed before.
+//! Asks cargo which rustc it takes, and where compiled crates are. Its folders have changed before, so we only
+//! rely on one thing: in the folder of a build, what is for a named target lies in a folder of that name.
 
 use std::{
     collections::BTreeSet,

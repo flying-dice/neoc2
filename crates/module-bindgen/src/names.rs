@@ -101,12 +101,13 @@ struct Names<'tcx> {
     tcx: TyCtxt<'tcx>,
     krate: CrateNum,
     known_crates: Vec<CrateNum>,
-    /// An item has a line for each way that leads to it.
+    /// What gets a line in the report: an item, once for each `Through`. The best of its paths comes first.
     found: FxIndexMap<(Target, Through), BTreeSet<Path>>,
 }
 
 impl<'tcx> Names<'tcx> {
-    /// Each module is entered once, by its best path.
+    /// Each module is entered once, by its best path, since scripts get it as one table. So a function in it that
+    /// shares its name with a module or a type gets no path through another name of the module.
     fn enter_modules(&mut self, name: &str) {
         let root = self.krate.as_def_id();
         let source = Ident::with_dummy_span(Symbol::intern(name)).to_string();

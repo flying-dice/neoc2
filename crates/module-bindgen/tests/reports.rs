@@ -33,7 +33,7 @@ fn hostile() {
     check_sample("hostile");
 }
 
-/// All that scripts get of std, and none of it lost.
+/// All that scripts get of std, except in `os` and `arch`, and none of it lost.
 #[test]
 fn std_offers() {
     let report = report("std", &LUAU_VM);
@@ -50,7 +50,8 @@ fn std_offers() {
     );
 }
 
-/// std passes on most of these two. So a function that is lost in one of them has other signatures there.
+/// Each path that is listed for one of these two has the same signatures in std. So a signature that is lost in
+/// only one of the crates shows, but not a path that `core` or `alloc` no longer lists.
 #[test]
 fn std_offers_what_core_and_alloc_offer() {
     let std = signatures_in("std");
