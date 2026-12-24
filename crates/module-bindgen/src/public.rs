@@ -79,6 +79,7 @@ impl Search<'_> {
                 }
                 if let Entry::Vacant(entry) = entered.entry(place) {
                     entry.insert(route.clone());
+                    // `read_modules` has read every module that a name leads to.
                     let offers = self.modules[&place].offers.iter();
                     let offers = offers.filter(|((_, target), _)| is_module(self.crates, *target));
                     ahead.extend(offers.map(|((_, target), next)| (*target, route.join(next))));
@@ -93,6 +94,7 @@ impl Search<'_> {
     fn add_items(&mut self, entered: &BTreeMap<Place, Route>) -> Result<(), Box<dyn Error>> {
         let mut items = Vec::new();
         for (module, route) in entered {
+            // They were entered with what `read_modules` has read.
             for ((_, target), next) in &self.modules[module].offers {
                 if is_module(self.crates, *target) {
                     continue;

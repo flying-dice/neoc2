@@ -9,8 +9,8 @@ use unicode_ident::{is_xid_continue, is_xid_start};
 
 use crate::crates::members;
 
-/// How deep the JSON can be nested. The largest numbers of `typenum` need 390 levels, and with 1,000 a
-/// debug build can use up its stack on Windows.
+/// How deep the JSON can be nested. Of the crates that we measured, `typenum` needs the most: 390 levels.
+/// With 1,000, a debug build can use up its stack on Windows.
 const MOST_LEVELS: usize = 512;
 
 #[derive(Deserialize)]
@@ -70,8 +70,8 @@ fn skip_text(letters: &mut impl Iterator<Item = u8>) {
     }
 }
 
-/// Like `serde_json::from_str`, which stops at 128 levels. A generic type in another one needs six, so
-/// that is after 20 types. Without that limit, `serde_stacker` has to take care of the stack.
+/// Like `serde_json::from_str`, which stops at 128 levels. That is not enough for `typenum`. Without the
+/// limit, `serde_stacker` has to take care of the stack.
 pub fn parse<T: DeserializeOwned>(text: &str) -> serde_json::Result<T> {
     let mut json = serde_json::Deserializer::from_str(text);
     json.disable_recursion_limit();

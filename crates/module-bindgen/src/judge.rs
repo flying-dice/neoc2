@@ -180,7 +180,7 @@ impl Question {
         let parameters = parameters.collect::<Vec<_>>().join(", ");
         let call = format!("{}({})", location.in_rust(), names.join(", "));
         let result = match &binding.result {
-            // A crate can have a `String` of its own.
+            // The crate itself can have the name `String`.
             Gives::Text => "std::string::String".to_owned(),
             other => other.to_string(),
         };

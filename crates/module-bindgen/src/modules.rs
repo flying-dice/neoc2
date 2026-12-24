@@ -71,6 +71,7 @@ fn brought_by_globs(modules: &BTreeMap<Place, Module>) -> Vec<GlobUpdate> {
     let mut updates = Vec::new();
     for (&importer, module) in modules {
         for (from, route) in &module.globs {
+            // `read_modules` has read every module that a `*` leads to.
             let offers = modules[from].offers.iter();
             updates.extend(offers.map(|(offer, next)| GlobUpdate {
                 importer,

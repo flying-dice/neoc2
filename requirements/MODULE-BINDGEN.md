@@ -58,13 +58,19 @@ Three of the reasons are for you:
   If it has one, that path has a line of its own.
 - "the compiled crate does not have it": rustdoc describes it, but rustc does not find it. For what comes with another system or a feature, compile
   and describe the crate again, both with the same `--target` or `--features`. It can also be there for the documentation only, as with `#[cfg(doc)]`,
-  or the compiled crate is of older sources than the description.
+  or the compiled crate is of older sources than the description. rustc is not asked about the parts of a type that no script can use yet, such as
+  its fields and most of its methods. So their lines do not say this.
 
-After a path, `(only on ..)` has the conditions that the crate tells with `#[doc(cfg(..))]`. They decide nothing.
+After a path, `(only on ..)` has the conditions that the crate tells with `#[doc(cfg(..))]`, but not those of a private module, which rustdoc leaves
+out. They decide nothing.
+
+"rustc refuses it: type annotations needed" can be about a type with a default. Of `struct Config<S = u8>`, Rust source can call `<Config>::size()`.
+The bindgen only asks for `Config::size()`, where Rust does not take the default.
 
 A function can fail with a type that implements `Error`: a script gets a code, and what the error displays as the message.
 
-The line of a module or a type has every path to it that works as well. What is inside is listed once, under the first of these paths.
+What is inside a module or a type is listed once, under the first path to that. If several modules offer an item, its line has a path through each of
+them that works as well.
 
 Names stay as they are in Rust. One that Luau does not take after a dot, such as `end`, is written `module["end"]`, and the report says so.
 

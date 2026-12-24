@@ -194,6 +194,7 @@ fn answer_functions(
             let judged = judged.get(&(place, location.path.clone()))?;
             let answer = if judged.accepted.is_empty() {
                 without_call(&judged.refused)
+            // Every accepted call is counted, so there is an entry.
             } else if items_at[&location.path] > 1 {
                 not_yet(Missing::SharedName)
             } else {
