@@ -16,7 +16,7 @@ a name of its own, because the container is named after it. A second Git worktre
     ProxyCommand docker exec -i -u root neoc2 /usr/sbin/sshd -i
   ```
 
-  Let your public key in, in a shell with `<`, such as Git Bash:
+  Let your public key in, from Git Bash or another POSIX shell:
 
   ```sh
   docker exec -i -u dev neoc2 sh -c 'cat >> ~/.logins/authorized_keys' < ~/.ssh/id_ed25519.pub

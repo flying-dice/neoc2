@@ -1,4 +1,4 @@
-# What it takes to build, test and measure neoc. CI builds on the same image, so its instruction counts hold here too.
+# What it takes to build, test and measure neoc. CI builds on the same base image, so its instruction counts hold here too.
 FROM rust:1.100.0-bookworm
 
 RUN apt-get update \

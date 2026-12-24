@@ -2,6 +2,7 @@
 
 One Windows 11 PC with an i7-13700K. The VMs have Debian 12 and 2 CPUs. Bursts of 12 to 24 busy threads, up to 3 seconds long, took a third of the
 time. `neoc` ran `fib(32)` for 30 seconds, 3 times in each place. "Burst" is the median slowdown while 24 threads were busy.
+Every figure is relative to the median of the quiet runs in the same place.
 
 | Where | Burst | Worst run | Mean of all runs | Median of all runs |
 |---|---|---|---|---|
