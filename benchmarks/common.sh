@@ -7,8 +7,8 @@ for name in $(compgen -e); do
 done
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-PATH=$(realpath -m "${BENCH_TOOLS:-$HOME/.cache/neoc-bench}")/bin:$PATH # the programs of pins.txt
-known=(neoc before node bun lute python openresty cpp)
+PATH=$(realpath -m -- "${BENCH_TOOLS:-$HOME/.cache/neoc-bench}")/bin:$PATH # the programs of pins.txt
+known=(neoc node bun lute python openresty cpp)
 copies=$(mktemp -d)
 trap 'rm -rf "$copies"' EXIT
 
@@ -21,12 +21,12 @@ fail() {
 # shellcheck disable=SC2034 # the other scripts use it
 command_of() {
     local folder=$here/$1 release start=() extensions='' extension file override
-    release=$(realpath "$here/../target/release")
+    release=$(realpath -m -- "$here/../target/release")
     case $2 in
     neoc | before)
         if [ "$2" = before ]; then
             [ -x "${BEFORE-}/neoc" ] || fail "BEFORE has to name a folder with a neoc from before the change."
-            release=$(realpath "$BEFORE")
+            release=$(realpath -m -- "$BEFORE")
         fi
         start=("$release/neoc") extensions="luau lua"
         ;;
@@ -35,7 +35,7 @@ command_of() {
     python) start=(python) extensions=py ;;
     openresty) start=(openresty) extensions=lua ;; # its LuaJIT, without the web server
     cpp) ;; # only through a file cpp.sh
-    *) fail "Unknown runtime $2. Known are: ${known[*]}" ;;
+    *) fail "Unknown runtime $2. Known are: ${known[*]}. BEFORE=DIR names an older neoc." ;;
     esac
     override=$folder/${2/before/neoc}.sh # RUNTIME.sh takes the place of the convention. An older neoc uses neoc.sh too.
     if [ -f "$override" ]; then
@@ -58,8 +58,9 @@ command_of() {
 # results_of GROUP/NAME TOOL: a new, empty folder for what a tool finds out about a benchmark.
 results_of() {
     [[ $1 =~ ^[a-z0-9-]+/[a-z0-9-]+$ && -d $here/$1 ]] || fail "There is no benchmark $1."
-    local folder
-    folder=$(realpath -m "${BENCH_RESULTS:-$here/results}")/$1/$2
-    [ "$(realpath -m "$folder")" = "$folder" ] || fail "$folder is a link or in one, so it is not cleared."
+    local root folder
+    root=$(realpath -m -- "${BENCH_RESULTS:-$here/results}") || exit # set -e does not reach into $(results_of ...)
+    folder=$root/$1/$2
+    [ "$(realpath -m -- "$folder")" = "$folder" ] || fail "$folder is a link or in one, so it is not cleared."
     rm -rf "$folder" && mkdir -p "$folder" && echo "$folder"
 }

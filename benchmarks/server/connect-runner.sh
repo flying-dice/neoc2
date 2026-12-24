@@ -26,7 +26,7 @@ fi
 # The token can do what a reporter of the project may do, for a year. Then this makes a new one, once the variable is deleted.
 token_count=$(glab api --paginate "$project/variables" | jq --slurp 'add | map(select(.key == "BENCH_COMMENT_TOKEN")) | length')
 if [ "$token_count" = 0 ]; then
-    token=$(jq -n --arg end "$(date -d '+364 days' +%F)" '{name: "Bench report", scopes: ["api"], access_level: 20, expires_at: $end}' |
+    token=$(jq -n --arg expiry "$(date -d '+364 days' +%F)" '{name: "Bench report", scopes: ["api"], access_level: 20, expires_at: $expiry}' |
         glab api "$project/access_tokens" -X POST -H "Content-Type: application/json" --input - | jq --exit-status --raw-output .token | tr -d '\r')
     printf %s "$token" | glab api "$project/variables" -X POST -f key=BENCH_COMMENT_TOKEN -F value=@- -F masked_and_hidden=true >/dev/null
 fi

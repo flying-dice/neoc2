@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # run.sh [GROUP/NAME [RUNTIME...]]: compares the runtimes on a benchmark, or on all of them, with hyperfine. First on one core, then on two.
-# CORES=1 or CORES=2 uses only that many. BEFORE=DIR also runs the neoc in DIR, from before a change, right after neoc.
+# CORES=1 or CORES=2 uses only that many. BEFORE=DIR also runs the neoc in DIR, from before a change, wherever neoc runs.
 set -euo pipefail
 . "$(dirname "$0")/common.sh"
 
@@ -12,13 +12,14 @@ if [ $# -gt 0 ]; then
 else
     mapfile -t benchmarks < <(cd "$here" && dirname -- */*/{benchmark.*,neoc.sh} | sort -u)
 fi
-runtimes=("$@")
-if [ $# = 0 ]; then runtimes=(neoc node lute python openresty cpp); fi
-[[ " ${runtimes[*]} " != *" before "* ]] || fail "Do not name before: BEFORE=DIR adds it, right after neoc, which it has to agree with."
-if [ -n "${BEFORE-}" ]; then
-    list=" ${runtimes[*]} "
-    read -ra runtimes <<<"${list/ neoc / neoc before }"
-fi
+named=("$@")
+if [ $# = 0 ]; then named=(neoc node lute python openresty cpp); fi
+runtimes=()
+for runtime in "${named[@]}"; do
+    [ "$runtime" != before ] || fail "Do not name before: BEFORE=DIR adds it, right after neoc, which it has to agree with."
+    runtimes+=("$runtime")
+    if [ "$runtime" = neoc ] && [ -n "${BEFORE-}" ]; then runtimes+=(before); fi
+done
 
 # Counting cycles, instructions and misses takes the capability PERFMON in a container. Without it there are times and memory.
 metrics=all

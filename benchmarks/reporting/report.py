@@ -32,6 +32,8 @@ def read(benchmark, folder):
     for turn in sorted(folder.glob("turn-*.json")):
         for result in json.loads(turn.read_text())["results"]:
             runs.setdefault(result["name"], []).extend(result["measurements"])
+    if min(map(len, runs.values()), default=0) < 2:
+        sys.exit(f"{benchmark} was not measured to the end. Start run.sh again.")
     source = next(path for path in sorted((HERE / benchmark).iterdir()) if path.name.startswith(("benchmark.", "neoc.")))
     what = source.read_text().splitlines()[0].lstrip("/#- ")  # by convention, the first line of a benchmark says what it does
     runtimes = {name: summary(runs[name]) for name in NAMES if name in runs}
