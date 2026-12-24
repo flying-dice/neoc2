@@ -266,7 +266,7 @@ pub mod like_a_method {
     pub use base::bool::count;
 }
 
-pub extern crate base as whole_crate;
+pub use base as whole_crate;
 pub extern crate self as itself;
 
 pub mod renamed {

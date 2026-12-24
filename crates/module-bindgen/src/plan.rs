@@ -40,7 +40,7 @@ pub struct Binding {
     pub result: String,
     pub error: Option<CodeSource>,
     /// The Rust expression that `Vm::offer` takes, as rustc has built it: the function itself, or a
-    /// closure around the call. It works wherever `luau_vm` and the crate can be used.
+    /// closure around the call. It works wherever the crate, `luau_vm` and `std` have these names.
     ///
     /// Nobody corrects what is generated, and it can have warnings, such as about a function that Rust no
     /// longer recommends. So a file of bindings begins with `#![allow(warnings, clippy::all)]`. It has no

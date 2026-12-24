@@ -27,7 +27,7 @@ turns on, but has no package IDs. So we matched them by name and version, and co
 The names come from cargo's build plan, the files from the messages of the build, and both are joined by the package ID, not by name and version.
 Cargo builds a package a second time, for the host, if a build script or a macro uses it too. In the plan, only what is for the target has a
 platform. The messages do not say it, but the folder does: what is for the target lies in one with the name of the system, such as
-`target/x86_64-pc-windows-msvc/debug/deps`. So we always name the target, and have cargo use one folder, also if its settings name another one for
+`target/x86_64-pc-windows-msvc/debug`. So we always name the target, and have cargo use one folder, also if its settings name another one for
 the results.
 
 Cargo also says which rustc its settings name.

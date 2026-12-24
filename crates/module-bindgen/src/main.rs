@@ -49,7 +49,10 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         // As in Rust source, where the crate of the package `my-shop` is `my_shop`.
         .arg(crate_name.to_string_lossy().replace('-', "_"))
         .arg(format!("@{}", rustc_arguments.path().display()))
-        .status()?;
+        .status()
+        .map_err(|error| {
+            format!("module-bindgen-driver, which belongs beside module-bindgen, does not start: {error}")
+        })?;
     match status.code() {
         Some(0) => Ok(ExitCode::SUCCESS),
         // The driver has said why.

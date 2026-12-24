@@ -185,7 +185,7 @@ Feature: See what scripts get of a crate
         """
       And a Rust crate `shop` containing:
         """
-        pub extern crate old as before;
+        pub use old as before;
         pub use new::price;
         """
       When I ask for the report of `shop`
@@ -195,6 +195,28 @@ Feature: See what scripts get of a crate
         - crate `shop::before`: a table
         - function `shop::before::price`: offered as `() -> u32`
         - function `shop::price`: offered as `() -> i64`
+        """
+
+    Scenario: What a crate offers with `extern crate` is not available, because it can be hidden
+      Given a Rust crate `prices` containing:
+        """
+        pub fn price() -> u32 { 1 }
+        """
+      And a Rust crate `shop` containing:
+        """
+        #[doc(hidden)]
+        pub extern crate prices;
+        pub use prices as shown;
+
+        pub extern crate alloc;
+        """
+      When I ask for the report of `shop`
+      Then the report lists only:
+        """
+        - crate `shop`: a table
+        - crate `shop::alloc`: not available: a compiled crate does not say whether its `extern crate` is hidden
+        - crate `shop::shown`: a table
+        - function `shop::shown::price`: offered as `() -> u32`
         """
 
     Scenario: A function that shares one of its paths with a module is offered under the other one

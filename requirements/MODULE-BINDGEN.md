@@ -13,8 +13,8 @@ A compiled crate goes in. The bindgen makes one plan from it, and everything tha
 - **the Luau types**: what the checker and editors know about the module, with the crate's own documentation
 - **the report**: every public item of the crate, either offered, or not and why
 
-"Offered" means that there is a binding for it. The program that runs the scripts decides whether they get it, as with a function that ends the
-process.
+"Offered" means that a function has a binding, and that a module or a type can be a table around some. The program that runs the scripts decides
+whether they get them, as with a function that ends the process.
 
 Rust's standard library is the first crate. What is offered may not depend on that, on the name of a crate, or on who wrote it: a developer who wants
 to offer functions of their own puts them into a crate, and it goes the same way.
@@ -65,7 +65,8 @@ name of the crate is for rustc, which must find the crate, `luau_vm`, and those 
 
     rustup run VERSION module-bindgen-driver shop --extern=shop=FILE --extern=luau_vm=FILE -Ldependency=FOLDER
 
-The version is the one of our `rust-toolchain.toml`. Each file is an `.rlib`, and the folder has the crates that they use. There can be more folders.
+The version is the one of our `rust-toolchain.toml`. Each file is an `.rlib`. `-Ldependency` is there once for each folder with crates that they use:
+cargo gives each crate a folder of its own.
 
 A line of the report says one of these:
 
@@ -77,12 +78,14 @@ A line of the report says one of these:
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.
   - "a call does not meet its conditions for lifetimes": as with an argument `&'static str`. A script's text only lives for the call.
     A function can return one.
+  - "a compiled crate does not say whether its `extern crate` is hidden": with `pub use` in its place, rustc keeps `#[doc(hidden)]`, and what the
+    other crate offers is there.
 
-An item has one line, under its best path: a stable one first, then the one with the fewest names, then the first in the alphabet. A function gets the
-best of its paths that no table in the report has. If tables have them all, it is listed under its best path and is not available. A module is one
-table, so another name for the module gives what is inside no other paths. Different items can have the same path. Then each has a line. `S::convert`
-can only be one function in Luau, so if `S<u8>` and `S<u16>` each have one, neither is available there, but an alias such as `type Byte = S<u8>` gives
-one of them a path of its own.
+An item has one line, under its best path: a usable one first, such as a stable one, then the one with the fewest names, then the first in the
+alphabet. A function gets the best of its paths that no table in the report has. If tables have them all, it is listed under its best path and is not
+available. A module is one table, so what is inside gets no more paths from other names of the module. Different items can have the same path. Then
+each has a line. `S::convert` can only be one function in Luau, so if `S<u8>` and `S<u16>` each have one, neither is available there, but an alias
+such as `type Byte = S<u8>` gives one of them a path of its own.
 
 Only what is inside a type can have more lines: one under each alias of the type that is a table. An alias is a table if its type comes from the
 same crate, and either only aliases lead to that type, as they always do to `dyn Shape`, or the alias chooses a type parameter, as
