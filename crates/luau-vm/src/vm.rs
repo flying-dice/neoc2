@@ -18,7 +18,7 @@ pub struct Vm(*mut lua_State);
 pub type Error = String;
 
 impl Vm {
-    /// A VM with Luau's own libraries, which scripts cannot change.
+    /// A VM with Luau's own libraries, which scripts cannot change. It runs scripts as native code where Luau can.
     pub fn new() -> Result<Self, Error> {
         // SAFETY: needs nothing, and nobody else has the new state.
         unsafe { Self::open(luaL_newstate()) }
@@ -34,6 +34,9 @@ impl Vm {
         // SAFETY: the VM is open and idle, and `l` is running a protected call.
         unsafe {
             protect(l, |l| {
+                if luau_codegen_supported() != 0 {
+                    luau_codegen_create(l);
+                }
                 luaL_openlibs(l);
                 luaL_sandbox(l);
             })?;
@@ -204,6 +207,10 @@ unsafe fn run_or_raise(l: *mut lua_State, name: &CStr, source: &[u8]) {
         let bytecode = Bytecode::compile(source);
         // Leaves the script on top, or what is wrong with it.
         let loaded = luau_load(l, name.as_ptr(), bytecode.data, bytecode.size, 0) == LUA_OK;
+        if loaded {
+            // Does nothing without the generator. What it cannot compile, the interpreter runs.
+            luau_codegen_compile(l, -1);
+        }
         if !loaded || lua_pcall(l, 0, 0, 0) != LUA_OK {
             luaL_tolstring(l, -1, ptr::null_mut());
             lua_error(l);

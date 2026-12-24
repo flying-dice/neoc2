@@ -5,6 +5,7 @@
 #include <string>
 #include "lua.h"
 #include "luacode.h"
+#include "luacodegen.h"
 #include "lualib.h"
 
 static void fail(const char* message) { fprintf(stderr, "twin: %s\n", message), exit(1); }
@@ -20,7 +21,10 @@ template<class F> static void protect(lua_State* L, F body) {
 static lua_State* open_vm() {
     lua_State* L = luaL_newstate();
     if (!L) fail("not enough memory");
-    protect(L, [](lua_State* L) { luaL_openlibs(L), luaL_sandbox(L); });
+    protect(L, [](lua_State* L) {
+        if (luau_codegen_supported()) luau_codegen_create(L);
+        luaL_openlibs(L), luaL_sandbox(L);
+    });
     return L;
 }
 
@@ -90,6 +94,7 @@ static void run(lua_State* L, const char* name, const char* source, size_t lengt
             char* code = luau_compile(source, length, nullptr, &code_size);
             if (!code) fail("not enough memory");
             bool loaded = luau_load(L, name, code, code_size, 0) == LUA_OK;
+            if (loaded) luau_codegen_compile(L, -1);
             if (!loaded || lua_pcall(L, 0, 0, 0) != LUA_OK) {
                 luaL_tolstring(L, -1, nullptr);
                 lua_error(L);
