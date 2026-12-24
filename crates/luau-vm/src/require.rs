@@ -3,13 +3,18 @@
 //! [`Files`], so nothing here takes one apart as a text.
 
 use std::{
-    ffi::{CStr, OsString, c_char, c_int, c_void},
+    ffi::{CStr, c_char, c_int, c_void},
     io,
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
     ptr,
 };
 
+mod navigator;
+
 use luau_sys::*;
+
+pub(crate) use navigator::Navigator;
+use navigator::{Found, MAX_ALIASES, path_of};
 
 use crate::{
     integer::add_types,
@@ -17,17 +22,11 @@ use crate::{
     vm::{Offer, load_source},
 };
 
-const SUFFIXES: [&str; 2] = ["luau", "lua"];
-/// A folder with this file is a module itself: `/shop/init.luau` is the module `/shop`.
-const INIT: &str = "init";
-/// The file with the aliases of a folder, if it is written in Luau.
-const CONFIGURATION: &str = ".config";
-
 /// Where [`Vm::add_require`](crate::Vm::add_require) finds the files that scripts `require`.
 ///
 /// Every path it gets comes from [`Self::locate`] or [`Self::alias`], or is made from one of those by
-/// adding names and taking them away. `require` compares paths to tell files apart, so there must be
-/// one for each file.
+/// adding names and taking them away. It is empty where nothing is left to take away. `require` compares
+/// paths to tell files apart, so there must be one for each file.
 ///
 /// A panic in any of these functions ends the process. `read` can return an error instead.
 pub trait Files {
@@ -92,268 +91,6 @@ pub struct Module {
     pub modules: &'static [Module],
 }
 
-/// The module that Luau's library is looking at on its way through the files.
-pub(crate) struct Navigator {
-    files: Box<dyn Files>,
-    modules: &'static [Module],
-    /// Its path, without the suffix of its file.
-    path: PathBuf,
-    found: Found,
-    /// How many aliases the running `require` has followed.
-    aliases: usize,
-    /// What is in the last configuration that `read_configuration` found, or `None` if it cannot be read.
-    configuration: Option<Vec<u8>>,
-}
-
-/// Luau's library calls itself for an alias that names another alias, and has no limit of its own.
-const MAX_ALIASES: usize = 100;
-
-/// What there is at the path of a module.
-enum Found {
-    Nothing,
-    Folder,
-    File(PathBuf),
-    Rust(&'static Module),
-    Several,
-}
-
-impl Navigator {
-    pub(crate) fn new(files: Box<dyn Files>, modules: &'static [Module]) -> Self {
-        Self {
-            files,
-            modules,
-            path: PathBuf::new(),
-            found: Found::Nothing,
-            aliases: 0,
-            configuration: None,
-        }
-    }
-
-    fn start_at_script(&mut self, name: &Path) -> NavigateResult {
-        let Some(file) = self.files.locate(name) else {
-            return NAVIGATE_NOT_FOUND;
-        };
-        self.path = self.module_path(file);
-        // Not looked for. Only `require("@self")` asks for the file of the script itself, which has no
-        // result yet, so that is an error.
-        self.found = Found::Nothing;
-        self.aliases = 0;
-        NAVIGATE_SUCCESS
-    }
-
-    /// The path of the module that this file is: without a suffix, and without the `init` of a folder.
-    fn module_path(&self, mut file: PathBuf) -> PathBuf {
-        let mut suffixes = SUFFIXES.iter();
-        if suffixes.any(|suffix| self.is_also(&file, &file.with_extension(suffix))) {
-            if self.is_named(&file, INIT) {
-                file.pop();
-            } else {
-                file.set_extension("");
-            }
-        }
-        file
-    }
-
-    /// Whether the file has this name in front of its suffix.
-    fn is_named(&self, file: &Path, name: &str) -> bool {
-        let suffix = file.extension().unwrap_or_default();
-        self.is_also(file, &file.with_file_name(name).with_extension(suffix))
-    }
-
-    /// Whether the other path leads to this file too, as `init.luau` does to `Init.luau` on Windows.
-    fn is_also(&self, file: &Path, other: &Path) -> bool {
-        // On a disk that has names in any case they are the same but for that, which saves asking.
-        let names = file.file_name().zip(other.file_name());
-        let is_alike = names.is_some_and(|(name, other)| name.eq_ignore_ascii_case(other));
-        file == other || is_alike && self.files.file(other).as_deref() == Some(file)
-    }
-
-    fn go_to(&mut self, path: PathBuf) -> NavigateResult {
-        let found = self.find(&path);
-        let result = match found {
-            // Stays where it was, because Luau's library may go on from there.
-            Found::Nothing => return NAVIGATE_NOT_FOUND,
-            Found::Several => NAVIGATE_AMBIGUOUS,
-            Found::Folder | Found::File(_) | Found::Rust(_) => NAVIGATE_SUCCESS,
-        };
-        self.found = found;
-        self.path = path;
-        result
-    }
-
-    /// Goes to the path of an alias in a configuration that starts with neither `.` nor `@`. As in Lute, it
-    /// can start in the folder of the configuration, or with `~`. If it is absolute or starts with `~`, it can
-    /// also have a suffix.
-    fn go_to_configured(&mut self, path: &Path) -> NavigateResult {
-        if !path.has_root() && !path.starts_with("~") {
-            return self.go_to_child(path);
-        }
-        let Some(path) = self.files.locate(path) else {
-            return NAVIGATE_NOT_FOUND;
-        };
-        let path = self.files.file(&path).unwrap_or(path);
-        self.go_to(self.module_path(path))
-    }
-
-    /// Goes to what the program itself has behind this alias, if anything.
-    fn go_to_alias(&mut self, name: &str) -> NavigateResult {
-        // The library passes the name as it is written if another alias names it.
-        let name = &name.to_ascii_lowercase();
-        let rust_path = PathBuf::from(format!("@{name}"));
-        let path = if self.is_rust_folder(&rust_path) {
-            Some(rust_path)
-        } else {
-            self.files.alias(name, &self.path)
-        };
-        path.map_or(NAVIGATE_NOT_FOUND, |path| self.go_to(path))
-    }
-
-    fn is_rust_folder(&self, path: &Path) -> bool {
-        self.rust_paths()
-            .any(|name| name != path && name.starts_with(path))
-    }
-
-    /// Whether the path starts like the one of a Rust module, so that no file can be there.
-    fn has_rust_root(&self, path: &Path) -> bool {
-        let root = path.components().next();
-        self.rust_paths()
-            .any(|name| name.components().next() == root)
-    }
-
-    fn rust_paths(&self) -> impl Iterator<Item = &'static Path> {
-        self.modules
-            .iter()
-            .filter_map(|module| path_of(module.name))
-    }
-
-    fn rust_module(&self, path: &Path) -> Option<&'static Module> {
-        self.modules
-            .iter()
-            .find(|module| path_of(module.name) == Some(path))
-    }
-
-    fn go_to_parent(&mut self) -> NavigateResult {
-        let parent = self.path.parent().map(Path::to_owned);
-        // Nothing is around the first name of a path that does not start at a root.
-        let Some(parent) = parent.filter(|parent| !parent.as_os_str().is_empty()) else {
-            return NAVIGATE_NOT_FOUND;
-        };
-        match self.go_to(parent) {
-            // On the way up it does not matter which file a folder has for itself.
-            NAVIGATE_AMBIGUOUS => NAVIGATE_SUCCESS,
-            result => result,
-        }
-    }
-
-    fn go_to_child(&mut self, name: &Path) -> NavigateResult {
-        let mut path = self.path.clone();
-        // It is more than one name if an alias on Windows has a `\` in it.
-        for part in name.components() {
-            match part {
-                Component::Normal(name) => path.push(name),
-                Component::CurDir => {}
-                Component::ParentDir => {
-                    path.pop();
-                }
-                Component::Prefix(_) | Component::RootDir => return NAVIGATE_NOT_FOUND,
-            }
-        }
-        self.go_to(path)
-    }
-
-    fn find(&self, path: &Path) -> Found {
-        if let Some(module) = self.rust_module(path) {
-            return Found::Rust(module);
-        }
-        if self.is_rust_folder(path) {
-            return Found::Folder;
-        }
-        if self.has_rust_root(path) {
-            return Found::Nothing;
-        }
-
-        let is_folder = self.files.is_directory(path);
-        let mut files = Vec::new();
-        // A root has no name, and so no file next to it.
-        if path.file_name().is_some() {
-            files = self.with_suffixes(path);
-            // These two belong to their folder, and are no modules of their own.
-            files.retain(|file| !self.is_named(file, INIT) && !self.is_named(file, CONFIGURATION));
-        }
-        if is_folder {
-            if !files.is_empty() {
-                return Found::Several;
-            }
-            files = self.with_suffixes(&path.join(INIT));
-        }
-        match (files.pop(), files.is_empty()) {
-            (Some(file), true) => Found::File(file),
-            (Some(_), false) => Found::Several,
-            (None, _) if is_folder => Found::Folder,
-            (None, _) => Found::Nothing,
-        }
-    }
-
-    /// The files that there are for this path without a suffix.
-    fn with_suffixes(&self, path: &Path) -> Vec<PathBuf> {
-        let files = SUFFIXES.iter().filter_map(|suffix| {
-            let mut path = OsString::from(path);
-            path.push(".");
-            path.push(suffix);
-            self.files.file(Path::new(&path))
-        });
-        files.collect()
-    }
-
-    /// How errors show the module. For a file it is also how `start_at_script` gets it back.
-    fn chunk_name(&self) -> Option<Vec<u8>> {
-        self.with_kind(|file| self.files.name(file))
-    }
-
-    /// What tells the module from all others.
-    fn cache_key(&self) -> Option<Vec<u8>> {
-        self.with_kind(Path::to_owned)
-    }
-
-    /// The first sign keeps files and Rust modules apart, whatever their names are.
-    fn with_kind(&self, name_of: impl FnOnce(&Path) -> PathBuf) -> Option<Vec<u8>> {
-        match &self.found {
-            Found::File(file) => {
-                Some([b"@", name_of(file).as_os_str().as_encoded_bytes()].concat())
-            }
-            Found::Rust(module) => Some([b"=", module.name.to_bytes()].concat()),
-            Found::Nothing | Found::Folder | Found::Several => None,
-        }
-    }
-
-    /// Looks for the file with the aliases of this folder, and reads it if there is exactly one.
-    fn read_configuration(&mut self) -> ConfigStatus {
-        let file = |name: &str| self.files.file(&self.path.join(name));
-        let luau = file(&format!("{CONFIGURATION}.luau"));
-        let (status, path) = match (file(".luaurc"), luau) {
-            (Some(_), Some(_)) => return CONFIG_AMBIGUOUS,
-            (Some(json), None) => (CONFIG_PRESENT_JSON, json),
-            (None, Some(luau)) => (CONFIG_PRESENT_LUAU, luau),
-            (None, None) => return CONFIG_ABSENT,
-        };
-        self.configuration = self.files.read(&path).ok();
-        status
-    }
-}
-
-/// The path that a text of Luau's library is. On Windows `None` if it is not UTF-8.
-#[cfg(unix)]
-fn path_of(text: &CStr) -> Option<&Path> {
-    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
-
-    Some(Path::new(OsStr::from_bytes(text.to_bytes())))
-}
-
-#[cfg(not(unix))]
-fn path_of(text: &CStr) -> Option<&Path> {
-    text.to_str().ok().map(Path::new)
-}
-
 /// Pushes a `require` that looks for files with the navigator.
 ///
 /// # Safety
@@ -412,8 +149,7 @@ unsafe extern "C-unwind" fn is_require_allowed(
     // SAFETY: called by Luau's library, with the path as the only value of `l`. The library does not promise
     // where it is, so this looks at its type first.
     unsafe {
-        // The library reads the path up to a zero byte, which could name another module. It does the
-        // same to an alias in a configuration, but there it has cut the path before it asks anything.
+        // The library reads the path up to a zero byte, which could name another module.
         if lua_type(l, 1) == LUA_TSTRING && text_at(l, 1).contains('\0') {
             raise(l, "the path of a module cannot have a zero byte");
         }
@@ -504,7 +240,11 @@ unsafe extern "C-unwind" fn to_child(
 
 unsafe extern "C-unwind" fn is_module_present(_: *mut lua_State, context: *mut c_void) -> bool {
     // SAFETY: called by Luau's library.
-    unsafe { with_navigator(context, |navigator| navigator.cache_key().is_some()) }
+    unsafe {
+        with_navigator(context, |navigator| {
+            matches!(navigator.found, Found::File(_) | Found::Rust(_))
+        })
+    }
 }
 
 unsafe extern "C-unwind" fn get_chunkname(

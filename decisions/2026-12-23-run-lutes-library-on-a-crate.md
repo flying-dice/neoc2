@@ -21,7 +21,8 @@ We tried to link that C++. It works with a newer Lute only, brings a second runt
 - **A small Luau file for each `@lute` module** gives the crate's functions the shape that Lute has: tables of options, values, functions with other
   names.
 - **What needs the running VM**, such as `@lute/task` and `@lute/vm`, belongs to neoc and not to the crate.
-- **`require` is Luau's own library for it**, which Lute uses too. So paths, aliases and errors are the same.
+- **`require` is Luau's own library for it**, which Lute uses too. So the rules for paths and aliases are the same. Where the files are and
+  when two paths are one file is up to neoc, and differs as said below.
 - **Lute's own tests measure it**, unchanged. A file that has passed must keep passing.
 
 ## Consequences
@@ -38,7 +39,6 @@ We tried to link that C++. It works with a newer Lute only, brings a second runt
   links, the home folder, and upper and lower case, is up to the host, which leaves it to Rust's `std::path` and the disk.
 - A file is one module, also if a script writes its name in another case on Windows or macOS. Lute loads it twice. It stays two modules behind a
   link, because it finds other files there, and on a disk without upper and lower case that Linux has mounted, because Linux does not say so.
-- Luau cuts the path of an alias at a zero byte before `luau-vm` sees it. So this is not an error, unlike a zero byte in the path that a script gives.
 - The crate has no generated types yet. They come with the bindgen.
 - Lute changes. Another version is a change of its own, with the tests of that version.
 - What is not built yet is `nil` in the modules of `@lute`, not an error with a reason as in modules from the bindgen, because Lute's library reads

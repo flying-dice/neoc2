@@ -883,10 +883,10 @@ fn a_path_that_is_not_utf_8_is_not_another_one() {
     vm.run(c"@main.luau", source).unwrap();
 }
 
-/// A disk with a folder whose name is like the one of a Rust module.
-struct Confusing;
+/// The same files, but with paths that start at no root.
+struct Relative(Memory);
 
-impl Files for Confusing {
+impl Files for Relative {
     fn locate(&self, name: &Path) -> Option<PathBuf> {
         Some(name.to_owned())
     }
@@ -896,15 +896,15 @@ impl Files for Confusing {
     }
 
     fn file(&self, path: &Path) -> Option<PathBuf> {
-        (path == "/pears.luau").then(|| "@rust/shop".into())
+        self.0.file(path)
     }
 
     fn is_directory(&self, path: &Path) -> bool {
-        path == "/"
+        self.0.is_directory(path)
     }
 
-    fn read(&self, _: &Path) -> io::Result<Vec<u8>> {
-        Ok("return 'a file'".into())
+    fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
+        self.0.read(file)
     }
 
     fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> {
@@ -919,11 +919,48 @@ fn a_file_is_never_taken_for_a_rust_module() {
         functions: Vec::new,
         modules: &[],
     }];
+    let files = Relative(Memory::new(&[
+        ("@rust/shop.luau", "return 'a file'"),
+        ("@rust/main.luau", "return require('./shop')"),
+        ("pears.luau", "return 3"),
+    ]));
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Confusing, MODULES).unwrap();
+    vm.add_require(files, MODULES).unwrap();
     let source = b"assert(type(require('@rust/shop')) == 'table')
-        assert(require('./pears') == 'a file')";
-    vm.run(c"@/main.luau", source).unwrap();
+        assert(require('./@rust/main') == 'a file')
+        assert(require('./pears') == 3)
+        assert(not pcall(require, '../pears'))
+        assert(not pcall(require, '@rust/../pears'))";
+    vm.run(c"@main.luau", source).unwrap();
+}
+
+#[test]
+fn a_text_with_a_zero_byte_in_a_configuration_is_an_error() {
+    let run = |configuration| {
+        let files = Memory::new(&[
+            ("/home/shop/.config.luau", configuration),
+            ("/home/shop/pears.luau", "return 3"),
+        ]);
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(files, &[]).unwrap();
+        vm.run(c"@main.luau", b"assert(require('@fruit') == 3)")
+    };
+    run("return { luau = { aliases = { fruit = './pears' } } } -- the end").unwrap();
+    for (configuration, problem) in [
+        (
+            r"return { luau = { aliases = { fruit = './pears\0x' } } }",
+            "zero byte",
+        ),
+        (
+            "local fruit = {} fruit.fruit = fruit return fruit",
+            "stack overflow",
+        ),
+        ("return {}, {}", "exactly one value"),
+        ("\nlocal = 1", ":2:"),
+    ] {
+        let error = run(configuration).unwrap_err();
+        assert!(error.contains(problem), "{configuration}: {error}");
+    }
 }
 
 #[test]
@@ -1164,15 +1201,20 @@ fn too_many_aliases_that_name_each_other_are_an_error() {
 }
 
 #[test]
-fn an_alias_can_be_the_root_of_a_disk() {
+fn an_alias_can_be_the_root_of_a_disk_or_a_folder_with_a_suffix() {
     let files = Memory::new(&[
-        ("/home/shop/.luaurc", r#"{ "aliases": { "root": "/" } }"#),
+        (
+            "/home/shop/.luaurc",
+            r#"{ "aliases": { "root": "/", "folder": "/shop.lua" } }"#,
+        ),
         ("/shop/pears.luau", "return 3"),
+        ("/shop.lua/pears.luau", "return 5"),
     ]);
     let mut vm = Vm::new().unwrap();
     vm.add_require(files, &[]).unwrap();
-    vm.run(c"@main.luau", b"assert(require('@root/shop/pears') == 3)")
-        .unwrap();
+    let source = b"assert(require('@root/shop/pears') == 3)
+        assert(require('@folder/pears') == 5)";
+    vm.run(c"@main.luau", source).unwrap();
 }
 
 #[test]

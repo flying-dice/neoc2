@@ -1,4 +1,5 @@
-//! Paths of scripts that not every system has, so they are not in the features.
+//! Paths whose meaning depends on the system, the disk or the home folder. The features only have paths that are
+//! the same everywhere.
 
 use std::{fs, path::Path, process::Command};
 
@@ -45,6 +46,43 @@ fn a_script_behind_a_link_loads_the_files_next_to_it() {
         run(&dir.join("real/sub"), Path::new("../main.luau")).0,
         "mine\n"
     );
+}
+
+/// The folder in front of the `..` is no link, so the link before it stays.
+#[cfg(unix)]
+#[test]
+fn dots_after_a_folder_behind_a_link_stay_behind_the_link() {
+    use std::os::unix::fs::symlink;
+
+    let dir = TempDir::new().unwrap();
+    let dir = dir.path();
+    fs::create_dir_all(dir.join("far/shop/sub")).unwrap();
+    symlink(dir.join("far/shop"), dir.join("shop")).unwrap();
+    fs::write(dir.join("far/shop/main.luau"), "print(require('../pears'))").unwrap();
+    fs::write(dir.join("far/pears.luau"), "return 'far'").unwrap();
+    fs::write(dir.join("pears.luau"), "return 'near'").unwrap();
+
+    let (stdout, stderr) = run(dir, Path::new("shop/sub/../main.luau"));
+    assert_eq!(stdout, "near\n", "{stderr}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_is_one_module_in_upper_and_lower_case() {
+    use std::os::unix::fs::symlink;
+
+    let dir = TempDir::new().unwrap();
+    let dir = dir.path();
+    fs::write(dir.join("fruit.luau"), "return {}").unwrap();
+    symlink(dir.join("fruit.luau"), dir.join("pears.luau")).unwrap();
+    let main = "local found, same = pcall(require, './PEARS')
+        print(if found then same == require('./pears') else 'not found')";
+    fs::write(dir.join("main.luau"), main).unwrap();
+
+    let is_one_file = dir.join("PEARS.luau").exists();
+    let (stdout, stderr) = run(dir, Path::new("main.luau"));
+    let expected = if is_one_file { "true\n" } else { "not found\n" };
+    assert_eq!(stdout, expected, "{stderr}");
 }
 
 /// Only the `..` changes where a path leads, not a link after it.
@@ -144,7 +182,8 @@ fn a_script_loads_its_files_however_windows_writes_the_path() {
     let main = r"local red = require('@red')
         print(red == require('./fruit/red') and red == require('./FRUIT/Red') and red == require('@full'))";
     let full = dir.join("fruit/red").to_str().unwrap().replace('\\', "/");
-    let aliases = format!(r#"{{ "aliases": {{ "red": "./fruit\red", "full": "{full}" }} }}"#);
+    let aliases = serde_json::json!({ "aliases": { "red": r".\fruit\red", "full": full } });
+    let aliases = aliases.to_string();
     fs::create_dir(dir.join("fruit")).unwrap();
     fs::write(dir.join("main.luau"), main).unwrap();
     fs::write(dir.join("fruit/red.luau"), "return {}").unwrap();

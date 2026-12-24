@@ -68,14 +68,18 @@ impl World {
 
     /// What it printed, without the last line ending.
     fn stdout(&self) -> String {
-        let text = String::from_utf8(self.output().stdout.clone()).unwrap();
-        let text = text.replace("\r\n", "\n");
-        text.strip_suffix('\n').unwrap_or(&text).to_owned()
+        without_last_line_ending(&String::from_utf8(self.output().stdout.clone()).unwrap())
     }
 
     fn stderr(&self) -> String {
         String::from_utf8(self.output().stderr.clone()).unwrap()
     }
+}
+
+/// Windows ends a line with two characters.
+fn without_last_line_ending(text: &str) -> String {
+    let text = text.replace("\r\n", "\n");
+    text.strip_suffix('\n').unwrap_or(&text).to_owned()
 }
 
 #[given(regex = "^a file `(.+)` containing:$")]
@@ -165,25 +169,22 @@ fn run_neoc_with_an_odd_argument(world: &mut World) {
     regex = "^I run `neoc` with the (full|relative) path of `main.luau` in a folder that was deleted$"
 )]
 fn run_neoc_in_a_deleted_folder(world: &mut World, kind: String) {
-    let mut script = world.dir.path().join("main.luau");
-    if kind == "relative" && cfg!(unix) {
-        script = "../main.luau".into();
+    let full = world.dir.path().join("main.luau");
+    if cfg!(not(unix)) {
+        world.run("neoc", &[full.to_str().unwrap()]);
+        return;
     }
-    if cfg!(unix) {
-        let neoc = Path::new(TARGET).join("release/neoc").canonicalize();
-        world.command = Command::new("sh");
-        world
-            .command
-            .args([
-                "-c",
-                r#"mkdir gone && cd gone && rmdir ../gone && "$0" "$1""#,
-            ])
-            .args([neoc.unwrap(), script])
-            .current_dir(world.dir.path());
-        world.output = Some(world.command.output().unwrap());
-    } else {
-        world.run("neoc", &[script.to_str().unwrap()]);
-    }
+    let relative = Path::new("../main.luau").to_owned();
+    let script = if kind == "relative" { relative } else { full };
+    let neoc = Path::new(TARGET).join("release/neoc").canonicalize();
+    let command = r#"mkdir gone && cd gone && rmdir ../gone && "$0" "$1""#;
+    world.command = Command::new("sh");
+    world
+        .command
+        .args(["-c", command])
+        .args([neoc.unwrap(), script]);
+    world.command.current_dir(world.dir.path());
+    world.output = Some(world.command.output().unwrap());
 }
 
 /// The file registers its tests with `@std/test`, and `lute-test.luau` runs them.
@@ -249,8 +250,7 @@ fn stdout_is(world: &mut World, text: String) {
 
 #[then("stdout is:")]
 fn stdout_is_text(world: &mut World, step: &Step) {
-    let text = text_of(step).replace("\r\n", "\n");
-    stdout_is(world, text.strip_suffix('\n').unwrap_or(&text).to_owned());
+    stdout_is(world, without_last_line_ending(text_of(step)));
 }
 
 #[then("stdout is empty")]
