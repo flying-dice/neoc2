@@ -916,6 +916,29 @@ pub mod either_way {
     }
 }
 
+/// The way without a condition leads through more `*`, and `same` arrives by it when all have the name.
+pub mod late_way {
+    pub use self::both::*;
+
+    mod both {
+        #[doc(cfg(windows))]
+        pub use super::source::*;
+        pub use super::first::*;
+    }
+    mod first {
+        pub use super::second::*;
+    }
+    mod second {
+        pub use super::third::*;
+    }
+    mod third {
+        pub use super::source::*;
+    }
+    mod source {
+        pub fn same() {}
+    }
+}
+
 /// What is inside a module is listed under the first of its names.
 pub mod two_names {
     pub use self::longer::module as b;

@@ -2,16 +2,16 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 160 | 171 | 41 |
+| all | 162 | 171 | 41 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 2 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 1 | 5 | 0 |
 | field | 0 | 10 | 0 |
-| function | 90 | 93 | 28 |
+| function | 91 | 93 | 28 |
 | macro | 0 | 0 | 1 |
-| module | 60 | 3 | 5 |
+| module | 61 | 3 | 5 |
 | primitive type | 1 | 0 | 0 |
 | re-export | 0 | 10 | 3 |
 | static | 0 | 1 | 2 |
@@ -198,6 +198,8 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::insides::generic_let_through`: not available: it is unsafe
 - function `sample::insides::hidden_away`: not available: it is not in stable Rust (`insides`)
 - function `sample::insides::let_through`: not available: it is unsafe
+- module `sample::late_way`: offered
+- function `sample::late_way::same`: offered as `() -> ()`
 - module `sample::looks_back`: offered; also `sample::private_loop::looks_back`
 - module `sample::nameless`: offered
 - module `sample::never`: offered
