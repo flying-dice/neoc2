@@ -232,6 +232,26 @@ fn a_crate_for_unstable_rust(world: &mut World, name: String) {
     world.write("package/Cargo.toml", &manifest_of_uses(&[], &dependencies));
 }
 
+/// Cargo knows it from a registry, but does not have its file.
+#[given(regex = r"^besides `(\w+)`, its workspace uses a crate that is not on this PC$")]
+fn a_crate_that_is_not_here(world: &mut World, name: String) {
+    let sum = "0".repeat(64);
+    let entry = format!(
+        r#"{{"name":"absent","vers":"1.0.0","deps":[],"cksum":"{sum}","features":{{}},"yanked":false}}"#
+    );
+    world.write("registry/index/ab/se/absent", &entry);
+    let settings = "[registries.other]\nindex = 'https://example.com'\n\
+                    [source.other]\nregistry = 'https://example.com'\nreplace-with = 'folder'\n\
+                    [source.folder]\nlocal-registry = '../registry'\n";
+    world.append("package/.cargo/config.toml", settings);
+    let dependency = format!("{name} = {{ path = '../used' }}\n");
+    let package = manifest_of_uses(&["other"], &dependency);
+    world.write("package/Cargo.toml", &package);
+    let absent = "[dependencies]\nabsent = { version = '1.0.0', registry = 'other' }\n";
+    world.write("package/other/Cargo.toml", &(manifest("other") + absent));
+    world.write("package/other/src/lib.rs", "");
+}
+
 #[given("the package is a crate of macros itself")]
 fn a_package_of_macros(world: &mut World) {
     world.append("package/Cargo.toml", "[lib]\nproc-macro = true\n");

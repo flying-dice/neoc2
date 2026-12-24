@@ -423,6 +423,12 @@ Feature: See what scripts get of a crate
       When I run `module-bindgen shop` in this folder
       Then it fails with "can't find crate for `shop`"
 
+    Scenario: What only other packages of the workspace need does not have to be there
+      Given a package that uses `shop` and `luau-vm`
+      But besides `shop`, its workspace uses a crate that is not on this PC
+      When I run `module-bindgen shop` in this folder
+      Then the report has the line "- function `shop::price`: offered as `() -> u32`"
+
     Scenario: The bindings that the package lacks do not prevent the report
       Given a package that uses `shop` and `luau-vm`
       But the package itself does not compile

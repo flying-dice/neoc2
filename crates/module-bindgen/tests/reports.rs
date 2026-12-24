@@ -67,7 +67,7 @@ fn what_core_and_alloc_have_is_the_same_in_std() {
 
 /// A program has the bindings in a file of its own, and can turn warnings into errors.
 #[test]
-fn a_file_with_bindings_has_no_warnings() {
+fn a_crate_that_denies_warnings_can_have_bindings() {
     let folder = TempDir::new().unwrap();
     let plan = module_bindgen::plan("std", &LUAU_VM).unwrap();
     let functions = plan.items.iter().filter_map(|item| match &item.answer {

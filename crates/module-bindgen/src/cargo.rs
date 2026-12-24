@@ -17,7 +17,7 @@ const SYSTEM: &str = env!("SYSTEM");
 struct Dependency<'a> {
     /// The name that the package has for it.
     name: &'a str,
-    package: &'a Value,
+    package_id: &'a Value,
     /// What macros and build scripts use, cargo builds once more, and not for the target.
     is_for_target: bool,
 }
@@ -25,10 +25,16 @@ struct Dependency<'a> {
 /// Has cargo build the package in this folder, for this system. With the arguments, rustc finds the
 /// crates that the package uses, under the names that it has for them.
 pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
+    let mut manifest = cargo(folder, "locate-project");
+    manifest.arg("--message-format=plain");
+    let manifest = String::from_utf8(checked_stdout(manifest)?)?;
+    // Without the dependencies, because other packages of the workspace can have some that are not here.
     let mut metadata = cargo(folder, "metadata");
-    metadata.args(["--format-version=1", "--filter-platform", SYSTEM]);
+    metadata.args(["--format-version=1", "--no-deps"]);
     let metadata: Value = serde_json::from_slice(&checked_stdout(metadata)?)?;
-    let package = metadata["resolve"]["root"].as_str();
+    let mut packages = list(&metadata["packages"]);
+    let package = packages.find(|package| package["manifest_path"] == manifest.trim_end());
+    let package = package.and_then(|package| package["id"].as_str());
     let package = package.ok_or("this is not the folder of a package, but of a workspace")?;
 
     // An unstable setting also turns on what other packages of the workspace do. The plan would obey it,
@@ -75,12 +81,12 @@ fn dependencies(plan: &Value) -> Result<Vec<Dependency<'_>>, Box<dyn Error>> {
             let unit = unit_at(&dependency["index"])?;
             Some(Dependency {
                 name: dependency["extern_crate_name"].as_str()?,
-                package: &unit["pkg_id"],
+                package_id: &unit["pkg_id"],
                 is_for_target: is_for_target(unit),
             })
         })
         // Its own build script is there too, under the ID that its library has.
-        .filter(|dependency| *dependency.package != root["pkg_id"]);
+        .filter(|dependency| *dependency.package_id != root["pkg_id"]);
     Ok(dependencies.collect())
 }
 
@@ -88,7 +94,8 @@ fn dependencies(plan: &Value) -> Result<Vec<Dependency<'_>>, Box<dyn Error>> {
 fn arguments_for(messages: &[u8], dependencies: &[Dependency], build_folder: &str) -> Vec<String> {
     let mut arguments = Vec::new();
     for line in messages.split(|&byte| byte == b'\n') {
-        // What a macro prints is there too, which can even be the messages of another cargo.
+        // What a macro prints is there too, and cargo does not mark it. So one that prints such messages about
+        // files in this folder can deceive us.
         let Ok(message) = serde_json::from_slice::<Value>(line) else {
             continue;
         };
@@ -103,7 +110,7 @@ fn arguments_for(messages: &[u8], dependencies: &[Dependency], build_folder: &st
             let is_for_target = inside.starts_with(SYSTEM);
             let file = library.display();
             for dependency in dependencies {
-                if *dependency.package == message["package_id"]
+                if *dependency.package_id == message["package_id"]
                     && dependency.is_for_target == is_for_target
                 {
                     arguments.push(format!("--extern={}={file}", dependency.name));
