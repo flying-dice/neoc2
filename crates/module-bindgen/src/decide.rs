@@ -1,99 +1,204 @@
-//! Gives every public item its answer.
+//! Gives every public item its answer: the rules say what neoc would do with it, and rustc whether
+//! that compiles.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    error::Error,
+    ffi::OsString,
+};
 
-use rustdoc_types::{Id, Item as SourceItem, ItemEnum, ItemKind};
-use serde::Deserialize;
+use rustdoc_types::{ItemEnum, ItemKind};
 
 use crate::{
     crates::{Crates, Place},
     functions,
-    json::{has_field, to_json},
-    plan::{Answer, Item, Missing, Never, Offer, Plan},
-    public::{Found, Route, public_items},
+    judge::{Part, Question, Refusal, Rustc},
+    modules::{Namespace, namespace},
+    plan::{Answer, Binding, ErrorCode, Item, Location, Missing, Never, Offer, Plan},
+    public::{Found, public_items},
 };
 
-pub fn plan(crates: &Crates) -> Plan {
-    let found = public_items(crates);
-    let mut items: Vec<Item> = found
-        .iter()
-        .map(|(&place, one)| item(crates, place, one))
-        .collect();
+pub fn plan(crates: &Crates, rustc_arguments: &[OsString]) -> Result<Plan, Box<dyn Error>> {
+    let rustc = Rustc {
+        crate_name: crates.name(),
+        arguments: rustc_arguments,
+    };
+    let found = public_items(crates, &rustc)?;
+
+    let mut items: BTreeMap<Place, Item> = BTreeMap::new();
+    let mut calls = Vec::new();
+    let mut with_choice = HashSet::new();
+    for (&place, found) in &found {
+        let locations: Vec<Location> = found.locations().collect();
+        match propose(crates, place, found) {
+            Proposed::Answer(answer) => {
+                items.insert(place, item(crates, place, locations, answer));
+            }
+            Proposed::Calls(bindings) => {
+                if bindings.len() > 1 {
+                    with_choice.insert(place);
+                }
+                for location in &locations {
+                    calls.extend(bindings.iter().map(|binding| Call {
+                        function: place,
+                        location: location.clone(),
+                        binding: binding.clone(),
+                    }));
+                }
+            }
+        }
+    }
+    let question = |call: &Call| Question::call(&call.location, &call.binding);
+    let mut refused: BTreeMap<Place, Vec<Refusal>> = BTreeMap::new();
+    let accepted = rustc.settle(calls, question, |mut call, refusal| {
+        if refusal.part == Part::Kind
+            && let Some(ErrorCode::Kind { otherwise }) = call.binding.error.take()
+        {
+            call.binding.error = Some(ErrorCode::Fixed(otherwise));
+            return Some(call);
+        }
+        refused.entry(call.function).or_default().push(refusal);
+        None
+    })?;
+    for (place, refusals) in refused {
+        let locations = found[&place].locations().collect();
+        let answer = answer_to(&refusals, with_choice.contains(&place));
+        items.insert(place, item(crates, place, locations, answer));
+    }
+    // This replaces the answer to a function that rustc also accepts, with other types or by another path.
+    items.extend(offer(crates, &found, &accepted));
+
+    let mut items: Vec<Item> = items.into_values().collect();
     // The kind tells a module from a macro of the same name.
     items.sort_by(|a, b| (&a.location.path, a.kind as u8).cmp(&(&b.location.path, b.kind as u8)));
     offer_types_with_functions(&mut items);
-
-    Plan {
-        crate_name: crates.item(crates.root()).name.clone().unwrap_or_default(),
+    Ok(Plan {
+        crate_name: crates.name().to_owned(),
         items,
-        implementations: crates
-            .described()
-            .filter(|(_, item)| is_written_for_a_trait(crates, &found, item))
-            .count(),
-    }
+    })
 }
 
-fn item(crates: &Crates, place: Place, found: &Found) -> Item {
-    let [route, others @ ..] = found.routes.as_slice() else {
-        unreachable!("an item is found by a route")
-    };
-    let source = crates.item(place);
-    let mut answer = match &route.unstable {
-        Some(feature) => Answer::Never(Never::Unstable {
-            feature: feature.clone(),
-        }),
-        None => match &source.inner {
-            ItemEnum::Function(function) => functions::decide(crates, place, function, found.owner),
-            other => decide_without_signature(other),
-        },
-    };
-    if let Some(reason) = route.unclear {
-        match &mut answer {
-            Answer::Offered(_) => answer = Answer::NotYet(BTreeSet::from([reason])),
-            Answer::NotYet(missing) => {
-                missing.insert(reason);
-            }
-            Answer::Never(_) => {}
-        }
-    }
+/// There must be a location. The first is the one to use.
+fn item(crates: &Crates, place: Place, mut locations: Vec<Location>, answer: Answer) -> Item {
     Item {
-        location: route.location(),
-        also: others
-            .iter()
-            .filter(|other| other.is_as_good_as(route))
-            .map(Route::location)
-            .collect(),
-        kind: source.inner.item_kind(),
+        location: locations.remove(0),
+        also: locations,
+        kind: crates.item(place).inner.item_kind(),
         answer,
     }
 }
 
-/// The answer for an item that is not a function.
-fn decide_without_signature(item: &ItemEnum) -> Answer {
-    let missing = match item {
-        ItemEnum::Module(_) | ItemEnum::Primitive(_) => return Answer::Offered(Offer::Table),
-        ItemEnum::Macro(_) | ItemEnum::ProcMacro(_) => return Answer::Never(Never::Macro),
-        ItemEnum::Static(item) if item.is_mutable || item.is_unsafe => {
-            return Answer::Never(Never::Unsafe);
+/// What the rules say about an item.
+enum Proposed {
+    Answer(Answer),
+    /// rustc has to say which of them work.
+    Calls(Vec<Binding>),
+}
+
+fn propose(crates: &Crates, place: Place, found: &Found) -> Proposed {
+    let route = found.best_route();
+    if let Some(feature) = &route.unstable {
+        let feature = feature.clone();
+        return Proposed::Answer(Answer::Never(Never::Unstable { feature }));
+    }
+    if let Some(reason) = &route.refused {
+        return Proposed::Answer(Answer::Never(Never::Refused(reason.clone())));
+    }
+    let answer = match &crates.item(place).inner {
+        ItemEnum::Function(function) => {
+            match functions::propose(crates, place, function, found.owner) {
+                Err(answer) => answer,
+                Ok(_) if route.is_elsewhere => not_yet(Missing::OtherConditions),
+                Ok(bindings) => return Proposed::Calls(bindings),
+            }
         }
+        ItemEnum::Module(module) if module.is_stripped => not_yet(Missing::Description),
+        ItemEnum::Module(_) | ItemEnum::Primitive(_) if route.is_elsewhere => {
+            not_yet(Missing::OtherConditions)
+        }
+        ItemEnum::Module(_) | ItemEnum::Primitive(_) => Answer::Offered(Offer::Table),
+        ItemEnum::Macro(_) | ItemEnum::ProcMacro(_) => Answer::Never(Never::Macro),
+        ItemEnum::Static(item) if item.is_mutable || item.is_unsafe => Answer::Never(Never::Unsafe),
         ItemEnum::Constant { .. } | ItemEnum::AssocConst { .. } | ItemEnum::Static(_) => {
-            Missing::Constants
+            not_yet(Missing::Constants)
         }
-        ItemEnum::Trait(_) | ItemEnum::TraitAlias(_) | ItemEnum::AssocType { .. } => {
-            Missing::Traits
+        // An `impl` has no name, so the search does not find it.
+        ItemEnum::Trait(_)
+        | ItemEnum::TraitAlias(_)
+        | ItemEnum::AssocType { .. }
+        | ItemEnum::Impl(_) => not_yet(Missing::Traits),
+        ItemEnum::TypeAlias(_) => not_yet(Missing::Aliases),
+        ItemEnum::Use(_) if namespace(crates, place) == Namespace::Macros => {
+            Answer::Never(Never::Macro)
         }
-        ItemEnum::TypeAlias(_) => Missing::Aliases,
-        ItemEnum::Use(_) | ItemEnum::ExternCrate { .. } => Missing::Description,
+        ItemEnum::Use(_) | ItemEnum::ExternCrate { .. } => not_yet(Missing::Description),
         ItemEnum::Struct(_)
         | ItemEnum::StructField(_)
         | ItemEnum::Enum(_)
         | ItemEnum::Variant(_)
         | ItemEnum::Union(_)
-        | ItemEnum::ExternType => Missing::Objects,
-        ItemEnum::Function(_) => unreachable!("`functions::decide` answers for it"),
-        ItemEnum::Impl(_) => unreachable!("it has no name, so the search does not find it"),
+        | ItemEnum::ExternType => not_yet(Missing::Objects),
     };
+    Proposed::Answer(answer)
+}
+
+fn not_yet(missing: Missing) -> Answer {
     Answer::NotYet(BTreeSet::from([missing]))
+}
+
+/// A function under one of its paths, with one choice of types.
+struct Call {
+    function: Place,
+    location: Location,
+    binding: Binding,
+}
+
+/// The answer to a function of which rustc refuses every call.
+fn answer_to(refusals: &[Refusal], has_choice: bool) -> Answer {
+    if refusals.iter().any(|refusal| refusal.part == Part::Error) {
+        not_yet(Missing::ErrorValues)
+    } else if has_choice {
+        // Whatever rustc says about two types, it can still accept another one.
+        not_yet(Missing::FittingType)
+    } else {
+        // rustc says the same under every path to the function.
+        Answer::Never(Never::Refused(refusals[0].reason.clone()))
+    }
+}
+
+/// Offers each function under the paths where a script finds nothing else. Rust tells a function from
+/// a module or a type of the same name, but a Luau table does not.
+fn offer(crates: &Crates, found: &BTreeMap<Place, Found>, accepted: &[Call]) -> Vec<(Place, Item)> {
+    let mut items_at: HashMap<String, HashSet<Place>> = HashMap::new();
+    for (&place, found) in found {
+        if namespace(crates, place) == Namespace::Types {
+            for location in found.locations() {
+                items_at.entry(location.path).or_default().insert(place);
+            }
+        }
+    }
+    for call in accepted {
+        let items = items_at.entry(call.location.path.clone()).or_default();
+        items.insert(call.function);
+    }
+
+    let functions = accepted.chunk_by(|a, b| a.function == b.function);
+    let functions = functions.map(|calls| {
+        let mut locations: Vec<Location> = calls.iter().map(|call| call.location.clone()).collect();
+        locations.dedup();
+        let is_shared = |location: &Location| items_at[&location.path].len() > 1;
+        let answer = if locations.iter().all(is_shared) {
+            not_yet(Missing::SharedName)
+        } else {
+            locations.retain(|location| !is_shared(location));
+            let calls = calls.iter().filter(|call| call.location == locations[0]);
+            let bindings = calls.map(|call| call.binding.clone());
+            Answer::Offered(Offer::Function(bindings.collect()))
+        };
+        let place = calls[0].function;
+        (place, item(crates, place, locations, answer))
+    });
+    functions.collect()
 }
 
 /// Offers every type that has an offered function, as the table that its functions are in.
@@ -110,32 +215,4 @@ fn offer_types_with_functions(items: &mut [Item]) {
             item.answer = Answer::Offered(Offer::Table);
         }
     }
-}
-
-/// Whether this is an implementation of a trait that the crate itself writes. That leaves out what
-/// rustdoc adds, such as `Send`, what every type gets, negative ones, and those whose header names
-/// something private: the trait with its arguments, or the type it is for.
-fn is_written_for_a_trait(
-    crates: &Crates,
-    found: &BTreeMap<Place, Found>,
-    item: &SourceItem,
-) -> bool {
-    let ItemEnum::Impl(implementation) = &item.inner else {
-        return false;
-    };
-    let Some(of_trait) = &implementation.trait_ else {
-        return false;
-    };
-    let is_private = |id: Id| {
-        let place = crates.resolve(crates.root().krate, id);
-        place.is_some_and(|place| place.krate == crates.root().krate && !found.contains_key(&place))
-    };
-    let named = to_json(&(of_trait, &implementation.for_));
-    let names_private = has_field(&named, &[], &|name, value| {
-        name == "id" && Id::deserialize(value).is_ok_and(is_private)
-    });
-    !implementation.is_synthetic
-        && !implementation.is_negative
-        && implementation.blanket_impl.is_none()
-        && !names_private
 }

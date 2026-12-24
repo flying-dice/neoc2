@@ -21,7 +21,8 @@ cargo-semver-checks and cargo-public-api both read it with `rustdoc-types`.
 
 ## Decision
 
-`rustdoc-types`, in the version whose format is that of our compiler, with `serde` and `serde_json`. A file of another version is refused, and the error names both.
+`rustdoc-types`, in the version whose format is that of our compiler, with `serde_json`. A file of another version is refused, and the error names both.
+`serde_json` alone does not read types that are nested more than 20 deep, so `serde_stacker` lifts that limit, as `serde_json` advises.
 
 Following re-exports, `*` included, is our own code, since scripts need every path of an item, and one crate's file only names what comes from
 another.
@@ -30,4 +31,4 @@ another.
 
 - A new kind of item in Rust stops our build until a rule covers it, instead of being left out.
 - A new Rust version needs the matching `rustdoc-types` in the same change.
-- All three are dependencies of the build tool only. `neoc` and `luau-vm` do not get them.
+- All of them are dependencies of the build tool only. `neoc` and `luau-vm` do not get them.

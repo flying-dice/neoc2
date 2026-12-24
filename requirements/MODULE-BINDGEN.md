@@ -26,39 +26,43 @@ to offer functions of their own puts them into a crate, and it goes the same way
 
 ## Now
 
-The plan and [the report](features/010-see-what-scripts-get-of-a-crate.feature). `module-bindgen CRATE.json [OTHER.json ..]` prints the report
-of the first crate, from what rustdoc wrote about it. The others are the crates that it takes items from, or whose types it uses,
-in any order. No file says which version of a crate it describes: what comes from one of two versions is not available yet.
+The plan and [the report](features/010-see-what-scripts-get-of-a-crate.feature). In the folder of a crate `shop`, with the Rust version of
+`rust-toolchain.toml`, Bash prints its report with:
 
-In a crate's folder, this makes its file, `target/doc/CRATE.json`. It needs the Rust version of `rust-toolchain.toml`:
+    cargo build
+    RUSTC_BOOTSTRAP=1 cargo rustdoc -- -Zunstable-options --output-format json
+    module-bindgen target/doc/shop.json -- --extern shop=target/debug/libshop.rlib $(printf -- '-L %s ' target/debug/build/*/*/out)
 
-    RUSTC_BOOTSTRAP=1 cargo rustdoc -- -Zunstable-options --output-format json --document-private-items
+rustdoc describes the crate. The bindgen's rules read the signatures and propose calls, and rustc compiles all of them at once. What follows `--` is
+for rustc, which must find the crate and those that it uses. If rustc does not find what rustdoc describes, as in "unresolved import", the compiled
+crate is of other sources: build it again.
 
-- **offered**: a script can call it with what `luau-vm` takes and gives today. Where the caller chooses a type, Rust has the last word.
+- **offered**: rustc has compiled the call, with what `luau-vm` takes and gives today. Where the caller chooses a type, there is one signature for
+  each choice of `f64` and `&str` that rustc accepts.
 - **not available yet**: the report says what neoc has to learn first, as far as the signature shows, and counts what one more thing would bring.
-  The types inside an object and the signatures of a trait's methods are not looked at. Two reasons are for you: "another item has the same path"
-  needs a path of its own, and "rustdoc's JSON, as it was given, says too little about it" mostly needs the file of the crate that it comes from.
-- **not available**: no version of neoc can offer it with this version of Rust, which forbids it to scripts or has it only as unstable. In two rare
-  cases that is not quite true. "Its caller must name a Rust type" is also said of `fn area<T>() where Meter: Unit<T>`, although Rust finds `T`
-  itself if `Meter` implements `Unit` only once. And `[u8; N]` counts as a list whose length the caller must name.
+  The types inside an object and the signatures of a trait's methods are not looked at.
+- **not available**: this version of Rust does not let a script have it. If rustc refuses the call, the report has rustc's reason.
 
-A function can fail with a type that implements `Error`: a script gets a code and a message. The message comes from the type's `Error`
-implementation, which must cover every choice of the type's own arguments, not only some.
+Three of the reasons are for you:
 
-An item is offered under a path that leads to nothing else, in Rust and in a Luau table. If a function and a module or a type share a path, the
-function needs another one. After a `pub use other::*` whose file was not given, a name from a second `*` may be there twice, so it needs another
-path or that file. Private items can hide or clash with a name too, but only `rustdoc --document-private-items` tells about them, and only
-`--document-hidden-items` about hidden ones. No option tells about a private `use`. If one clashes, the binding does not compile.
+- "rustdoc's JSON, as it was given, says too little about it": it comes from another crate, or uses a type of one. `cargo rustdoc -p OTHER -- ..`
+  writes the file of that crate, which goes after the first. It can also be a private type, or a module inside a `#[doc(hidden)]` one, both of which
+  rustdoc leaves out. A file does not say which version of another crate it means, so two files of one crate are refused.
+- "another item has the same path": a Luau table has one place for a function and a module or a type. The function needs another path.
+- "it is only on another system or with another feature": rustc says more there, or with `--target` or `--cfg` after the `--`.
 
-What is inside a type that only a type alias leads to has no line of its own yet: the line of the alias stands for all of it.
+A function can fail with a type that implements `Error`: a script gets a code, and what the error displays as the message.
+
+The line of a module or a type has every path to it that works as well. What is inside is listed once, under the first of these paths.
 
 Names stay as they are in Rust. One that Luau does not take after a dot, such as `end`, is written `module["end"]`, and the report says so.
 
-What rustdoc leaves out is not in the report, and the report says what that is: `#[doc(hidden)]` items, which are not meant for others (with `rustdoc
---document-hidden-items` they are treated like the rest), methods in `impl dyn Trait`, and what a crate adds to slices, arrays, references and raw
-pointers of another one, such as `sort` and `to_vec`. No option of rustdoc brings the last two.
+These have no line in the report:
 
-An implementation of a trait has no name, so it is only counted. What it gives to a type comes with objects.
+- what is inside a type that only a type alias leads to: the line of the alias stands for all of it
+- implementations of traits: what they give to a type comes with objects
+- what rustdoc leaves out: `#[doc(hidden)]` items, methods in `impl dyn Trait`, and what a crate adds to slices, arrays, references and raw pointers
+  of another one, such as `sort` and `to_vec`
 
 The design follows these decisions: [how it decides](../decisions/2026-12-23-generate-modules-from-rustdoc.md), [objects and what they
 lend](../decisions/2026-12-23-let-use-of-an-object-end-its-loans.md), [containers

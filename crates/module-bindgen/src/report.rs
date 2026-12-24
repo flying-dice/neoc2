@@ -2,7 +2,7 @@
 
 use std::{cmp::Reverse, collections::BTreeMap, fmt};
 
-use crate::plan::{Answer, Item, ItemKind, Location, Missing, Offer, Plan, Takes};
+use crate::plan::{Answer, Item, ItemKind, Location, Missing, Offer, Plan};
 
 impl fmt::Display for Plan {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -17,48 +17,29 @@ impl fmt::Display for Plan {
     }
 }
 
-#[derive(Default)]
-struct Total {
-    offered: usize,
-    not_yet: usize,
-    never: usize,
-}
-
 impl Plan {
     fn write_totals(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut totals: BTreeMap<&str, Total> = BTreeMap::new();
+        let mut totals: BTreeMap<&str, [usize; 3]> = BTreeMap::new();
         for item in &self.items {
+            let column = match item.answer {
+                Answer::Offered(_) => 0,
+                Answer::NotYet(_) => 1,
+                Answer::Never(_) => 2,
+            };
             for row in [kind_name(item.kind), "all"] {
-                let total = totals.entry(row).or_default();
-                match item.answer {
-                    Answer::Offered(_) => total.offered += 1,
-                    Answer::NotYet(_) => total.not_yet += 1,
-                    Answer::Never(_) => total.never += 1,
-                }
+                totals.entry(row).or_default()[column] += 1;
             }
         }
         writeln!(
             f,
             "| public items | offered | not available yet | not available |\n|---|---|---|---|"
         )?;
-        for (kind, total) in totals {
-            let Total {
-                offered,
-                not_yet,
-                never,
-            } = total;
+        for (kind, [offered, not_yet, never]) in totals {
             writeln!(f, "| {kind} | {offered} | {not_yet} | {never} |")?;
         }
         writeln!(
             f,
-            "\nFor {} of the offered functions, rustc still has to say which types fit.",
-            self.items.iter().filter(|item| has_open_type(item)).count()
-        )?;
-        writeln!(
-            f,
-            "{} implementations of traits are not listed. What they give to a type is not \
-             available yet.",
-            self.implementations
+            "\nImplementations of traits are not listed. What they give to a type is not available yet."
         )?;
         writeln!(
             f,
@@ -83,13 +64,13 @@ impl Plan {
     }
 
     fn write_missing(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut counts: BTreeMap<Missing, Count> = BTreeMap::new();
+        let mut waiting: BTreeMap<Missing, WaitingItems> = BTreeMap::new();
         for item in &self.items {
             if let Answer::NotYet(missing) = &item.answer {
                 for &reason in missing {
-                    let count = counts.entry(reason).or_default();
-                    count.items += 1;
-                    count.alone += usize::from(missing.len() == 1);
+                    let waiting = waiting.entry(reason).or_default();
+                    waiting.all += 1;
+                    waiting.for_this_only += usize::from(missing.len() == 1);
                 }
             }
         }
@@ -97,19 +78,22 @@ impl Plan {
             f,
             "\n| not available yet, because | items | for no other reason |\n|---|---|---|"
         )?;
-        for (reason, Count { items, alone }) in most_first(counts, |count| count.items) {
-            writeln!(f, "| {reason} | {items} | {alone} |")?;
+        for (reason, waiting) in most_first(waiting, |waiting| waiting.all) {
+            writeln!(
+                f,
+                "| {reason} | {} | {} |",
+                waiting.all, waiting.for_this_only
+            )?;
         }
         Ok(())
     }
 }
 
-/// How many items a reason is for.
+/// How many items are not available yet for one reason.
 #[derive(Default)]
-struct Count {
-    items: usize,
-    /// Those that have no other reason.
-    alone: usize,
+struct WaitingItems {
+    all: usize,
+    for_this_only: usize,
 }
 
 fn most_first<K, V>(rows: BTreeMap<K, V>, items: impl Fn(&V) -> usize) -> Vec<(K, V)> {
@@ -123,7 +107,11 @@ impl fmt::Display for Item {
         write!(f, "{} {}", kind_name(self.kind), self.location)?;
         match &self.answer {
             Answer::Offered(Offer::Table) => write!(f, ": offered"),
-            Answer::Offered(Offer::Function(binding)) => write!(f, ": offered as `{binding}`"),
+            Answer::Offered(Offer::Function(bindings)) => {
+                let calls = bindings.iter().map(|binding| format!("`{binding}`"));
+                let calls: Vec<String> = calls.collect();
+                write!(f, ": offered as {}", calls.join(" or "))
+            }
             Answer::Never(reason) => write!(f, ": not available: {reason}"),
             Answer::NotYet(missing) => {
                 let reasons: Vec<String> = missing.iter().map(Missing::to_string).collect();
@@ -143,11 +131,6 @@ impl fmt::Display for Item {
             write_luau_name_if_other(f, other)
         })
     }
-}
-
-fn has_open_type(item: &Item) -> bool {
-    matches!(&item.answer, Answer::Offered(Offer::Function(binding))
-        if binding.parameters.iter().any(|takes| matches!(takes, Takes::Open(_))))
 }
 
 fn kind_name(kind: ItemKind) -> &'static str {

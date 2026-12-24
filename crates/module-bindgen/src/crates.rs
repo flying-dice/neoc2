@@ -3,8 +3,6 @@
 //! Ids count within one file. What they stand for has a path and a kind, and with these it is
 //! found in the file of the crate that defines it.
 
-mod reexports;
-
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     error::Error,
@@ -16,6 +14,7 @@ use rustdoc_types::{
     Attribute, Crate, FORMAT_VERSION, Id, Item, ItemEnum, ItemKind, ItemSummary, StabilityLevel,
     StructKind, VariantKind,
 };
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 /// Where an item is described: the crate whose file has it, by its position in [`Crates`], and the
@@ -30,11 +29,6 @@ pub struct Crates {
     /// The first is the one to make a module of.
     crates: Vec<Crate>,
     by_path: HashMap<(String, ItemKind), Place>,
-    /// The module that an item is written in.
-    parents: HashMap<Place, Place>,
-    /// The names that more than one crate has, such as two versions of one. The JSON of a crate that
-    /// uses them tells them apart, but no file says which of them it is itself.
-    ambiguous: HashSet<String>,
     /// Several crates can add methods to a primitive type: `f64` has some from core and some from
     /// std.
     primitives: BTreeMap<String, Vec<Place>>,
@@ -42,10 +36,20 @@ pub struct Crates {
 
 impl Crates {
     pub fn read(files: &[impl AsRef<Path>]) -> Result<Self, Box<dyn Error>> {
-        let mut crates = Vec::new();
+        let mut crates: Vec<Crate> = Vec::new();
         for file in files {
             let file = file.as_ref();
-            crates.push(read(file).map_err(|error| format!("{}: {error}", file.display()))?);
+            let description = read(file).map_err(|error| format!("{}: {error}", file.display()))?;
+            let name = name_of(&description);
+            if crates.iter().any(|other| name_of(other) == name) {
+                return Err(format!(
+                    "{}: another file describes a crate `{name}` too, and rustdoc does not tell \
+                     which of them an item comes from",
+                    file.display()
+                )
+                .into());
+            }
+            crates.push(description);
         }
         if crates.is_empty() {
             return Err("no file with rustdoc's JSON was given".into());
@@ -56,12 +60,9 @@ impl Crates {
     fn join(mut crates: Vec<Crate>) -> Self {
         // So that the order in which they were given does not matter.
         crates[1..].sort_by(|a, b| name_of(a).cmp(name_of(b)));
-        let ambiguous = ambiguous_names(&crates);
         let mut by_path = HashMap::new();
-        let mut parents = HashMap::new();
         let mut primitives: BTreeMap<String, Vec<Place>> = BTreeMap::new();
         for (krate, description) in crates.iter().enumerate() {
-            let is_ambiguous = ambiguous.contains(name_of(description));
             let in_implementations = in_implementations(description);
             for (&id, item) in &description.index {
                 // Methods of primitive types have a path as if they were functions of a module.
@@ -69,18 +70,10 @@ impl Crates {
                     continue;
                 }
                 let place = Place { krate, id };
-                if let ItemEnum::Module(module) = &item.inner {
-                    let inside = module.items.iter().map(|&id| Place { krate, id });
-                    parents.extend(inside.map(|inside| (inside, place)));
-                }
                 if let ItemEnum::Primitive(primitive) = &item.inner {
-                    // Of the first crate, everybody knows which one is meant.
-                    if is_ambiguous && krate != 0 {
-                        continue;
-                    }
                     let places = primitives.entry(primitive.name.clone()).or_default();
                     places.push(place);
-                } else if !is_ambiguous && let Some(summary) = description.paths.get(&id) {
+                } else if let Some(summary) = description.paths.get(&id) {
                     let known = by_path
                         .entry((summary.path.join("::"), summary.kind))
                         .or_insert(place);
@@ -95,8 +88,6 @@ impl Crates {
         Self {
             crates,
             by_path,
-            parents,
-            ambiguous,
             primitives,
         }
     }
@@ -110,18 +101,25 @@ impl Crates {
         Place { krate, id }
     }
 
+    /// The name of the first crate.
+    pub fn name(&self) -> &str {
+        self.crate_name(0)
+    }
+
+    fn crate_name(&self, krate: usize) -> &str {
+        name_of(&self.crates[krate])
+    }
+
+    /// The root of the crate with this name, if its file was given.
+    fn crate_root_named(&self, name: &str) -> Option<Place> {
+        let mut crates = 0..self.crates.len();
+        let krate = crates.find(|&krate| self.crate_name(krate) == name)?;
+        Some(self.root_of(krate))
+    }
+
     pub fn item(&self, place: Place) -> &Item {
         let item = self.crates[place.krate].index.get(&place.id);
         item.expect("`read` refuses a file that names an item without describing it")
-    }
-
-    /// Everything that the JSON of the first crate says about that crate itself.
-    pub fn described(&self) -> impl Iterator<Item = (Place, &Item)> {
-        let own = self.crates[0]
-            .index
-            .iter()
-            .filter(|(_, item)| item.crate_id == 0);
-        own.map(|(&id, item)| (Place { krate: 0, id }, item))
     }
 
     /// The path and kind of what has this id in the file of `krate`.
@@ -150,15 +148,49 @@ impl Crates {
         self.primitives.get(name)?.first().copied()
     }
 
-    fn crate_name(&self, krate: usize) -> &str {
-        name_of(&self.crates[krate])
+    /// The name that an item gives in its module. An `impl` and `_` give none.
+    pub fn name_in_module(&self, place: Place) -> Option<&str> {
+        let item = self.item(place);
+        let name = match &item.inner {
+            ItemEnum::Use(reexport) => Some(&reexport.name),
+            ItemEnum::ExternCrate { name, .. } => Some(name),
+            _ => item.name.as_ref(),
+        };
+        name.map(String::as_str).filter(|&name| name != "_")
     }
 
-    /// The root of the crate with this name, if its file was given and is the only one.
-    fn named(&self, name: &str) -> Option<Place> {
-        let mut named = (0..self.crates.len()).filter(|&krate| self.crate_name(krate) == name);
-        let krate = named.next().filter(|_| !self.ambiguous.contains(name))?;
-        Some(self.root_of(krate))
+    /// What an item stands for, if it is not that itself and a file tells.
+    pub fn leads_to(&self, place: Place) -> Option<Place> {
+        match &self.item(place).inner {
+            ItemEnum::Use(reexport) => match reexport.id {
+                Some(id) => self.resolve(place.krate, id),
+                // rustdoc gives none for a primitive type. If another `use` has given the type a new
+                // name, this finds none or the wrong one, which rustc then refuses.
+                None => self.primitive(last_segment(&reexport.source)),
+            },
+            // `rustdoc-types` says that `name` is the crate and `rename` its new name, but for
+            // `extern crate base as other` rustdoc writes the name `other` and the rename `base`.
+            ItemEnum::ExternCrate { rename, .. } if rename.as_deref() == Some("self") => {
+                Some(self.root_of(place.krate))
+            }
+            ItemEnum::ExternCrate { name, rename } => {
+                self.crate_root_named(rename.as_ref().unwrap_or(name))
+            }
+            ItemEnum::Primitive(primitive) => self.primitive(&primitive.name),
+            _ => None,
+        }
+    }
+
+    /// The kind of an item. For a `use`, it is the kind of what it names, which rustdoc does not always
+    /// tell.
+    pub fn kind(&self, place: Place) -> Option<ItemKind> {
+        match &self.item(place).inner {
+            ItemEnum::Use(reexport) => match reexport.id {
+                Some(id) => Some(self.summary(place.krate, id)?.kind),
+                None => Some(ItemKind::Primitive),
+            },
+            item => Some(item.item_kind()),
+        }
     }
 
     /// Whether to take a method of a primitive type from the file of `krate`. Each file repeats the
@@ -175,11 +207,11 @@ impl Crates {
 
     /// Every place that describes the same item as this one.
     pub fn every_place(&self, place: Place) -> Vec<Place> {
-        match &self.item(place).inner {
-            // `join` has listed every primitive type that a path leads to.
-            ItemEnum::Primitive(primitive) => self.primitives[&primitive.name].clone(),
-            _ => vec![place],
-        }
+        let places = match &self.item(place).inner {
+            ItemEnum::Primitive(primitive) => self.primitives.get(&primitive.name),
+            _ => None,
+        };
+        places.cloned().unwrap_or_else(|| vec![place])
     }
 }
 
@@ -187,27 +219,6 @@ fn name_of(description: &Crate) -> &str {
     let root = description.index.get(&description.root);
     root.and_then(|root| root.name.as_deref())
         .unwrap_or_default()
-}
-
-/// The names that two of the given files have, or that a file has for two crates that it knows.
-fn ambiguous_names(crates: &[Crate]) -> HashSet<String> {
-    let given: Vec<&str> = crates.iter().map(name_of).collect();
-    let known = crates.iter().map(|description| {
-        let others = description.external_crates.values();
-        // `std` brings crates that only it can use, in the folder where `core` is too.
-        let core = others.clone().find(|other| other.name == "core");
-        let toolchain = core.and_then(|core| core.path.parent());
-        let usable = others.filter(|other| toolchain.is_none() || other.path.parent() != toolchain);
-        let names = usable.map(|other| other.name.as_str());
-        names.chain([name_of(description)]).collect()
-    });
-    let mut ambiguous = HashSet::new();
-    for names in known.chain([given]) {
-        let mut seen = HashSet::new();
-        let twice = names.into_iter().filter(|&name| !seen.insert(name));
-        ambiguous.extend(twice.map(str::to_owned));
-    }
-    ambiguous
 }
 
 /// What is in the `impl` blocks of a crate.
@@ -287,11 +298,11 @@ pub fn processor_features(item: &Item) -> Option<Vec<String>> {
 
 fn read(file: &Path) -> Result<Crate, Box<dyn Error>> {
     let text = fs::read_to_string(file)?;
-    let description: Result<Crate, _> = serde_json::from_str(&text);
+    let description: Result<Crate, _> = parse(&text);
     // JSON of another version may not even parse, so the version is the better thing to report.
     let version = match &description {
         Ok(description) => description.format_version.into(),
-        Err(_) => serde_json::from_str::<Value>(&text)?["format_version"].clone(),
+        Err(_) => parse::<Value>(&text)?["format_version"].clone(),
     };
     if version != FORMAT_VERSION {
         return Err(format!("format version {FORMAT_VERSION} expected, got {version}").into());
@@ -301,6 +312,15 @@ fn read(file: &Path) -> Result<Crate, Box<dyn Error>> {
         return Err("it names an item that it does not describe".into());
     }
     Ok(description)
+}
+
+/// Like `serde_json::from_str`, which gives up where types are nested more than 20 deep.
+pub fn parse<T: DeserializeOwned>(text: &str) -> serde_json::Result<T> {
+    let mut json = serde_json::Deserializer::from_str(text);
+    json.disable_recursion_limit();
+    let value = T::deserialize(serde_stacker::Deserializer::new(&mut json))?;
+    json.end()?;
+    Ok(value)
 }
 
 /// Whether the parts of every item are there. [`Crates::item`] relies on it.

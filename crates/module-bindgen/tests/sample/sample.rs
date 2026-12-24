@@ -1,5 +1,5 @@
-//! One public item of each case that the rules tell apart.
-#![feature(doc_cfg, insides)]
+//! One public item of each case that the rules tell apart, or rustc for them.
+#![feature(doc_cfg, insides, never_type)]
 
 pub use base::{insides, primitive, text};
 /// The file that explains this one is not given to the bindgen.
@@ -16,15 +16,18 @@ macro_rules! implement_error {
     };
 }
 
-/// Offered.
+/// As many `Box` as there are signs.
+macro_rules! nested {
+    (- $($more:tt)*) => { Box<nested!($($more)*)> };
+    () => { u8 };
+}
+
 pub mod offered {
     /// Names that Rust or Luau only takes with something around them.
     pub mod names {
         pub fn end() {}
-        pub fn repeat() {}
         pub fn grüße() {}
         pub fn r#loop() {}
-        pub fn r#gen() {}
         pub mod r#type {
             pub fn plain() {}
         }
@@ -38,207 +41,137 @@ pub mod offered {
         text
     }
 
+    pub fn text_for_ever() -> &'static str {
+        ""
+    }
+
+    pub fn text_through_an_alias(text: Lent<'_>) -> String {
+        text.to_owned()
+    }
+
+    pub type Lent<'a> = &'a str;
+
     pub fn nothing() {}
 
     pub fn ends() -> ! {
         panic!()
     }
 
-    pub fn with_a_fixed_code(_: &str) -> Result<u32, HTTPParseError> {
-        Err(HTTPParseError)
-    }
-
-    pub fn with_a_kind_through_an_alias() -> base::Outcome<()> {
-        Err(base::Failure)
-    }
-
-    pub fn with_a_kind_as_text() -> Result<(), KindAsText> {
-        Err(KindAsText)
-    }
-
-    pub fn with_a_kind_that_is_no_name() -> Result<(), KindAsNumber> {
-        Err(KindAsNumber)
-    }
-
-    pub fn with_a_kind_that_is_no_method() -> Result<(), KindOfAnother> {
-        Err(KindOfAnother)
-    }
-
-    pub fn with_a_kind_that_takes_a_box() -> Result<(), KindOfABox> {
-        Err(KindOfABox)
-    }
-
-    pub fn with_a_kind_for_a_processor() -> Result<(), KindForProcessor> {
-        Err(KindForProcessor)
-    }
-
-    pub fn with_a_kind_that_changes_it() -> Result<(), KindThatChanges> {
-        Err(KindThatChanges)
-    }
-
-    pub fn with_an_error_of_any_size() -> Result<(), Full<4>> {
-        Err(Full)
-    }
-
-    pub fn with_defaults_of_an_alias() -> Outcome {
-        Ok(0)
-    }
-
-    pub type Outcome<T = u32, E = HTTPParseError> = Result<T, E>;
-
-    pub fn with_an_alias_of_an_error() -> Result<(), ParseError> {
-        Ok(())
-    }
-
-    pub type ParseError = HTTPParseError;
-
-    pub fn with_an_error_that_borrows(text: &str) -> Result<&str, Unreadable<'_>> {
-        Err(Unreadable(text))
-    }
-
-    pub fn text_for_ever(_: &str) -> &'static str {
-        ""
-    }
-
-    pub fn borrows_from_nothing<'a>() -> &'a str {
-        ""
-    }
-
-    pub fn one_text_outlives_the_other<'a: 'b, 'b>(text: &'a str, _: &'b str) -> &'b str {
-        text
-    }
-
     pub extern "C" fn like_c(number: i32) -> i32 {
         number
     }
 
-    pub fn with_a_condition_that_always_holds(_: &str)
-    where
-        &'static str: Copy,
-        String: Clone,
-    {
+    #[doc(cfg(not(target_os = "none")))]
+    pub fn only_on_some_systems() {}
+
+    /// Offered for its function.
+    pub struct WithFunction;
+
+    impl WithFunction {
+        pub fn count() -> u32 {
+            0
+        }
+
+        pub fn method(&self) {}
     }
 
-    pub const fn constant() -> u32 {
-        0
+    #[doc(cfg(not(target_os = "none")))]
+    impl WithFunction {
+        pub fn on_some_systems() {}
     }
 
-    #[deprecated]
-    pub fn deprecated() {}
-
-    pub fn borrows_through_an_alias<'a>(text: &'a str) -> Lent<'a> {
-        text
+    /// A value has the field, and the type has the function.
+    pub struct WithField {
+        pub count: u32,
     }
 
-    pub type Lent<'x> = &'x str;
-
-    pub fn ties_one_type_to_another<I: Iterator<Item = T>, T>(_: I) {}
-
-    pub fn ties_through_an_item<I, T>(_: I)
-    where
-        I: IntoIterator,
-        I::Item: IntoIterator<Item = T>,
-    {
+    impl WithField {
+        pub fn count() -> u32 {
+            0
+        }
     }
 
-    pub fn ties_through_a_known_type<T>()
-    where
-        Vec<u8>: IntoIterator<Item = T>,
-    {
+    /// Only one type has the function, so Rust knows which one is meant.
+    pub struct Fixed<T>(T);
+
+    impl Fixed<u8> {
+        pub fn count() -> u32 {
+            0
+        }
+    }
+}
+
+/// What a script gets when a function fails.
+pub mod errors {
+    pub type Outcome<T = u32, E = HTTPParseError> = Result<T, E>;
+
+    pub fn name_of_the_type(_: &str) -> Result<u32, HTTPParseError> {
+        Err(HTTPParseError)
     }
 
-    pub fn ties_through_a_nested_item<I: IntoIterator<Item: IntoIterator<Item = T>>, T>(_: I) {}
-
-    pub fn ties_through_a_reference<L, T: 'static>(_: L)
-    where
-        for<'a> &'a L: IntoIterator<Item = &'a T>,
-    {
+    pub fn only_fails() -> Result<!, HTTPParseError> {
+        Err(HTTPParseError)
     }
 
-    pub fn open<P: AsRef<str>, Q>(_: P, _: P, _: Q, _: impl Copy) {}
+    pub fn default_of_an_alias() -> Outcome {
+        Ok(0)
+    }
 
-    #[doc(cfg(windows))]
-    pub fn only_on_windows() {}
+    pub fn kind_of_another_crate() -> base::Outcome<()> {
+        Err(base::Failure)
+    }
+
+    pub fn kind_as_text() -> Result<(), KindAsText> {
+        Err(KindAsText)
+    }
+
+    pub fn kind_that_changes_it() -> Result<(), KindThatChanges> {
+        Err(KindThatChanges)
+    }
+
+    /// Only the call of a script shows that this prints a sentence.
+    pub fn kind_with_words_of_its_own() -> Result<(), KindWithWords> {
+        Err(KindWithWords)
+    }
+
+    pub fn never() -> Result<u32, !> {
+        Ok(0)
+    }
+
+    /// Here and below, `kind()` gives no name, or nobody can call it.
+    pub fn kind_as_number() -> Result<(), KindAsNumber> {
+        Err(KindAsNumber)
+    }
+
+    pub fn kind_as_object() -> Result<(), KindAsObject> {
+        Err(KindAsObject)
+    }
+
+    pub fn kind_of_a_trait() -> Result<(), KindOfTrait> {
+        Err(KindOfTrait)
+    }
+
+    pub fn kind_that_can_be_missing() -> Result<(), KindOrNone> {
+        Err(KindOrNone)
+    }
+
+    pub fn kind_of_a_box() -> Result<(), KindOfABox> {
+        Err(KindOfABox)
+    }
+
+    pub fn kind_for_another_type() -> Result<(), KindForOne<u16>> {
+        Err(KindForOne(0))
+    }
 
     #[derive(Debug)]
     pub struct HTTPParseError;
     implement_error!(HTTPParseError);
-
-    pub type Parsed<T, E = HTTPParseError> = Result<T, E>;
-
-    /// Its `E` is another one than that of the alias.
-    pub fn open_beside_a_default<E>(_: E) -> Parsed<u32> {
-        Ok(0)
-    }
 
     #[derive(Debug)]
     pub struct KindAsText;
     implement_error!(KindAsText);
 
     impl KindAsText {
-        pub fn kind(&self) -> &'static str {
-            "Broken"
-        }
-    }
-
-    #[derive(Debug)]
-    pub struct KindIsPrivate;
-    implement_error!(KindIsPrivate);
-
-    #[derive(Debug)]
-    enum Why {
-        Broken,
-    }
-
-    impl KindIsPrivate {
-        pub fn kind(&self) -> Why {
-            Why::Broken
-        }
-        pub fn check() -> Result<(), Self> {
-            Ok(())
-        }
-    }
-
-    #[derive(Debug)]
-    pub struct KindAsNumber;
-    implement_error!(KindAsNumber);
-
-    impl KindAsNumber {
-        pub fn kind(&self) -> u32 {
-            0
-        }
-    }
-
-    #[derive(Debug)]
-    pub struct KindOfAnother;
-    implement_error!(KindOfAnother);
-
-    impl KindOfAnother {
-        pub fn kind(_error: &Self) -> &'static str {
-            "Broken"
-        }
-        pub fn check() -> Result<(), Self> {
-            Ok(())
-        }
-    }
-
-    #[derive(Debug)]
-    pub struct KindOfABox;
-    implement_error!(KindOfABox);
-
-    impl KindOfABox {
-        pub fn kind(self: Box<Self>) -> &'static str {
-            "Broken"
-        }
-    }
-
-    #[derive(Debug)]
-    pub struct KindForProcessor;
-    implement_error!(KindForProcessor);
-
-    impl KindForProcessor {
-        #[cfg(doc)]
-        #[target_feature(enable = "avx2")]
         pub fn kind(&self) -> &'static str {
             "Broken"
         }
@@ -255,100 +188,168 @@ pub mod offered {
     }
 
     #[derive(Debug)]
-    pub struct Full<const N: usize>;
+    pub struct KindAsNumber;
+    implement_error!(KindAsNumber);
 
-    impl<const N: usize> std::fmt::Display for Full<N> {
-        fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            Ok(())
-        }
-    }
-    impl<const N: usize> std::error::Error for Full<N> {}
-
-    #[derive(Debug)]
-    pub struct Unreadable<'a>(&'a str);
-    implement_error!(Unreadable<'_>);
-
-    impl<'a> Unreadable<'a> {
-        pub fn length(text: &'a str) -> usize {
-            text.len()
-        }
-    }
-
-    /// Offered for its function.
-    pub struct WithFunction;
-
-    impl WithFunction {
-        pub fn count() -> u32 {
+    impl KindAsNumber {
+        pub fn kind(&self) -> u32 {
             0
         }
+    }
 
-        pub fn method(&self) {}
+    pub enum Words {
+        Broken,
+    }
+
+    impl std::fmt::Debug for Words {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("something is broken")
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindWithWords;
+    implement_error!(KindWithWords);
+
+    impl KindWithWords {
+        pub fn kind(&self) -> Words {
+            Words::Broken
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindAsObject;
+    implement_error!(KindAsObject);
+
+    impl KindAsObject {
+        pub fn kind(&self) -> HTTPParseError {
+            HTTPParseError
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindOfTrait;
+    implement_error!(KindOfTrait);
+
+    impl KindOfTrait {
+        pub fn kind(&self) -> u32 {
+            0
+        }
+    }
+
+    pub trait HasKind {
+        fn kind(&self) -> &'static str;
+    }
+
+    impl HasKind for KindOfTrait {
+        fn kind(&self) -> &'static str {
+            "Broken"
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindOrNone;
+    implement_error!(KindOrNone);
+
+    impl KindOrNone {
+        pub fn kind(&self) -> Option<&'static str> {
+            None
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindOfABox;
+    implement_error!(KindOfABox);
+
+    impl KindOfABox {
+        pub fn kind(self: Box<Self>) -> &'static str {
+            "Broken"
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindForOne<T>(pub T);
+    implement_error!(KindForOne<u8>);
+    implement_error!(KindForOne<u16>);
+
+    impl KindForOne<u8> {
+        pub fn kind(&self) -> &'static str {
+            "Broken"
+        }
     }
 }
 
+/// Rust lets the caller choose a type. A script has numbers and texts.
+pub mod chosen {
+    use std::{ops::Mul, time::Duration};
+
+    pub fn both(_: impl ToString) {}
+
+    pub fn number<T: Into<f64>>(value: T) -> f64 {
+        value.into()
+    }
+
+    pub fn text<P: AsRef<str>>(_: P) {}
+
+    pub fn text_that_need_not_last<T: 'static>(_: T) {}
+
+    /// The same type each time, and it comes back.
+    pub fn twice<T: PartialOrd>(a: T, b: T) -> T {
+        if a < b { a } else { b }
+    }
+
+    pub fn two<T, U>(_: T, _: U) -> Result<T, super::errors::HTTPParseError> {
+        Err(super::errors::HTTPParseError)
+    }
+
+    pub fn none<I: Iterator>(_: I) {}
+
+    /// rustc accepts a `Duration`, which can be multiplied in one way only.
+    pub fn times<T: Mul<U, Output = T>, U>(_: T) {}
+
+    pub fn a_duration_fits() {
+        times(Duration::ZERO);
+    }
+
+    /// No type helps here.
+    pub fn error_that_is_none<T: AsRef<str>>(_: T) -> Result<u32, super::not_yet::Object> {
+        Ok(0)
+    }
+
+    pub struct Holder<T>(T);
+
+    impl<T: Copy> Holder<T> {
+        pub fn look_at(_: T) {}
+    }
+}
+
+/// Rust does not allow these.
 pub mod never {
     /// # Safety
     /// None.
     pub unsafe fn unsafe_function() {}
 
-    /// Only rustdoc knows the features of every processor.
-    #[cfg(doc)]
-    #[target_feature(enable = "avx2")]
+    /// Processors of more than one kind have this feature.
+    #[target_feature(enable = "aes")]
     pub fn processor() {}
 
     pub fn pointer(_: Option<*const u8>) {}
 
+    pub fn no_value(_: !) {}
+
+    pub static mut CHANGES: u32 = 0;
+
+    unsafe extern "C" {
+        pub static UNKNOWN: u32;
+    }
+}
+
+/// Here rustc says so, when it sees the call.
+pub mod refused {
+    use std::collections::BTreeMap;
+
     pub fn names_a_type<T: Default>() -> usize {
         size_of::<T>()
-    }
-
-    pub fn names_a_type_in_a_bound<T>() -> usize
-    where
-        Vec<T>: Clone,
-    {
-        size_of::<T>()
-    }
-
-    pub fn names_a_callback<F: Fn()>() -> usize {
-        size_of::<F>()
-    }
-
-    pub fn names_whose_item<I: Iterator>(_: I::Item) {}
-
-    pub fn names_what_a_known_type_is_made_from<T>() -> f64
-    where
-        f64: From<T>,
-    {
-        0.0
-    }
-
-    pub fn names_what_a_known_type_is_multiplied_with<T>()
-    where
-        f64: std::ops::Mul<T, Output = T>,
-    {
-    }
-
-    pub type ItemOf<I> = <I as Iterator>::Item;
-    pub type MaybeItemOf<I, Unused = u8> = (Option<ItemOf<I>>, Unused);
-
-    pub fn names_whose_item_through_an_alias<I: Iterator>(_: MaybeItemOf<I>) {}
-
-    pub fn names_which_other_items_are_the_same<I: Iterator<Item = ItemOf<J>>, J: Iterator>(_: I) {}
-
-    pub fn names_whose_item_is_the_result<I: Iterator + Default>() -> Option<I::Item> {
-        I::default().next()
-    }
-
-    #[derive(Debug)]
-    struct Hidden;
-    implement_error!(Hidden);
-
-    type AlsoHidden = Hidden;
-
-    pub fn uses_a_private_type(_: Option<&Hidden>) {}
-
-    pub fn private_error() -> Result<u32, AlsoHidden> {
-        Ok(0)
     }
 
     pub struct Sized<const N: usize>;
@@ -359,40 +360,50 @@ pub mod never {
         }
     }
 
-    pub fn names_a_constant<const N: usize>(_: [u8; N]) {}
+    #[derive(Debug)]
+    struct Hidden;
+    implement_error!(Hidden);
 
-    pub fn names_a_constant_of_the_result<const N: usize>() -> Sized<N> {
-        Sized
+    pub fn private_error() -> Result<u32, Hidden> {
+        Ok(0)
     }
 
-    pub static mut CHANGES: u32 = 0;
+    pub fn keeps_a_text(_: &'static str) {}
+
+    type Nested<T> = BTreeMap<String, BTreeMap<String, BTreeMap<String, T>>>;
+
+    /// The message names the whole type, however long it is.
+    pub fn never_holds()
+    where
+        for<'x> Nested<Nested<Nested<&'x str>>>: Copy,
+    {
+    }
+
+    /// Two types have a function of this name.
+    pub struct Two<T>(T);
+
+    impl Two<u8> {
+        pub fn count() -> u32 {
+            0
+        }
+    }
+    impl Two<u16> {
+        pub fn count() -> u32 {
+            0
+        }
+    }
+
+    #[cfg(doc)]
+    pub fn not_built() {}
 }
 
 pub mod not_yet {
     use std::path::{Path, PathBuf};
 
-    pub fn any_value<T>(value: T) -> T {
-        value
-    }
+    pub fn any_value<T>(_: Vec<T>) {}
 
-    pub fn any_type_that_fits<T: Into<U>, U>(_: T) {}
-
-    pub fn any_type_that_an_item_becomes<I: Iterator<Item: Into<T>>, T>(_: I) {}
-
-    pub fn any_type_that_an_item_becomes_after_where<I: Iterator, T>(_: I)
-    where
-        I::Item: Into<T>,
-    {
-    }
-
-    pub fn any_type_that_fits_twice<T: std::ops::Mul<U, Output = U>, U>(_: T) {}
-
-    pub fn any_type_that_can_be_read<T: std::str::FromStr<Err = E>, E>(text: &str) -> Option<T> {
+    pub fn any_value_as_result<T: std::str::FromStr>(text: &str) -> Option<T> {
         text.parse().ok()
-    }
-
-    pub fn any_type_that_can_be_collected<C: FromIterator<T>, T>() -> C {
-        [].into_iter().collect()
     }
 
     pub fn fixed_generic(_: Vec<u8>) {}
@@ -405,13 +416,9 @@ pub mod not_yet {
         items.next()
     }
 
-    pub fn callback<F>(_: F)
-    where
-        F: Fn(u32) -> u32,
-    {
-    }
+    pub fn callback<F: Fn(u32) -> u32>(_: F) {}
 
-    pub fn callback_for_any_lifetime<F>(_: F)
+    pub fn callback_after_where<F>(_: F)
     where
         F: for<'x> Fn(&'x str) -> &'x str,
     {
@@ -423,7 +430,11 @@ pub mod not_yet {
 
     pub fn callback_pointer(_: fn()) {}
 
+    pub fn callback_in_a_box(_: Box<dyn Fn(u32)>) {}
+
     pub fn changes_a_number(_: &mut u32) {}
+
+    pub fn changes_a_text(_: &mut str) {}
 
     pub fn borrows_a_text_twice(_: &&str) {}
 
@@ -461,6 +472,10 @@ pub mod not_yet {
         Ok(())
     }
 
+    pub fn nothing_as_error() -> Result<u32, ()> {
+        Ok(0)
+    }
+
     pub fn text_as_error() -> Result<(), String> {
         Ok(())
     }
@@ -469,84 +484,15 @@ pub mod not_yet {
         Ok(())
     }
 
-    pub fn object_with_a_kind_as_error() -> Result<(), OnlyKind> {
-        Ok(())
-    }
+    #[doc(cfg(target_os = "none"))]
+    pub fn elsewhere() {}
 
-    /// `Around` is an error if what is in there is one.
-    pub fn sometimes_an_error() -> Result<(), Around<Object>> {
-        Ok(())
-    }
+    #[doc(cfg(target_os = "none"))]
+    pub mod module_elsewhere {}
 
-    /// `Defaulted` is an error only if it holds a `u8`.
-    pub fn error_by_default() -> Result<(), Defaulted<u16>> {
-        Ok(())
-    }
-
-    pub fn error_of_one_size() -> Result<(), OnlyFour<5>> {
-        Ok(())
-    }
-
-    pub fn error_of_two_equal_sizes() -> Result<(), Square<4, 5>> {
-        Ok(())
-    }
-
-    pub fn error_through_an_alias() -> Result<(), Pair<u8, u8>> {
-        Ok(())
-    }
-
-    pub fn keeps_a_text(_: &'static str) {}
-
-    pub fn keeps_a_text_through_an_alias(_: Eternal) {}
-
-    pub type Eternal = &'static str;
-
-    pub fn keeps_a_text_by_a_bound<'a: 'b, 'b>(_: &'a str)
-    where
-        'b: 'static,
-    {
-    }
-
-    pub fn keeps_a_text_by_a_bound_on_its_type<'a>(_: &'a str)
-    where
-        &'a str: 'static,
-    {
-    }
-
-    pub fn needs_a_trait_for_any_lifetime()
-    where
-        for<'x> &'x str: Copy,
-    {
-    }
-
-    /// Nothing can call it, but rustc only says so in a call.
-    pub fn needs_what_never_holds()
-    where
-        for<'x> String: Copy,
-    {
-    }
-
-    pub fn needs_a_trait_for_the_text<'a>(_: &'a str)
-    where
-        &'a str: Into<&'static str>,
-    {
-    }
-
-    pub struct Keeper<'a>(pub &'a str);
-
-    impl<'a> Keeper<'a> {
-        pub fn keeps_a_text(_: &'a str)
-        where
-            Self: 'static,
-        {
-        }
-
-        pub fn needs_a_trait_for_itself()
-        where
-            Self: Copy,
-        {
-        }
-    }
+    /// `serde_json` alone does not read types that are nested as deep as those of `typenum`.
+    pub type Deep = nested!(----------------------------------------------------------------);
+    pub fn deep(_: Deep) {}
 
     unsafe extern "C" {
         pub safe fn any_number_of_arguments(_: i32, ...);
@@ -561,14 +507,9 @@ pub mod not_yet {
     pub static STATIC: u32 = 0;
     pub type Alias = u32;
 
+    /// A Luau table has one place for both.
     pub mod shared {}
     pub fn shared() {}
-
-    pub trait Twins {
-        type Same;
-        #[allow(non_upper_case_globals)]
-        const Same: u32;
-    }
 
     pub trait Trait {
         const CONSTANT: u32;
@@ -582,129 +523,8 @@ pub mod not_yet {
         private: u32,
     }
 
-    /// An implementation is counted.
-    impl Trait for Object {
-        const CONSTANT: u32 = 0;
-        type Type = u32;
-        fn method(&self) {}
-    }
-
     impl Object {
         pub fn consumed(self) {}
-    }
-
-    pub struct OnlyKind;
-
-    impl OnlyKind {
-        pub fn kind(&self) -> &str {
-            "broken"
-        }
-    }
-
-    #[derive(Debug)]
-    pub struct Around<T>(T);
-
-    impl<T: std::fmt::Display> std::fmt::Display for Around<T> {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            self.0.fmt(f)
-        }
-    }
-
-    impl<T: std::error::Error> std::error::Error for Around<T> {}
-
-    #[derive(Debug)]
-    pub struct OnlyFour<const N: usize>;
-    implement_error!(OnlyFour<4>);
-
-    #[derive(Debug)]
-    pub struct Square<const N: usize, const M: usize>;
-
-    impl<const N: usize> std::fmt::Display for Square<N, N> {
-        fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            Ok(())
-        }
-    }
-    impl<const N: usize> std::error::Error for Square<N, N> {}
-
-    /// The alias hides that only some of these are errors.
-    pub struct Pair<T, U>(T, U);
-    pub type SomePairs<T, U> = Pair<Vec<T>, U>;
-
-    impl<T, U> std::fmt::Display for SomePairs<T, U> {
-        fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            Ok(())
-        }
-    }
-    impl<T, U> std::fmt::Debug for SomePairs<T, U> {
-        fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            Ok(())
-        }
-    }
-    impl<T, U> std::error::Error for SomePairs<T, U> {}
-
-    #[derive(Debug)]
-    pub struct Defaulted<T = u8>(T);
-    implement_error!(Defaulted);
-
-    impl Defaulted {
-        pub fn name() -> u32 {
-            0
-        }
-    }
-    impl Defaulted<u16> {
-        pub fn name() -> u32 {
-            0
-        }
-    }
-
-    /// What a script passes does not live for ever.
-    pub struct Keeps<'a>(&'a str);
-
-    impl<'a: 'static> Keeps<'a> {
-        pub fn length(text: &'a str) -> usize {
-            text.len()
-        }
-    }
-
-    pub struct Generic<T>(pub T);
-
-    impl<T> Generic<T> {
-        pub fn count() -> u32 {
-            0
-        }
-    }
-
-    /// The path of this function does not say which type of `Fixed` it belongs to.
-    pub struct Fixed<T>(T);
-
-    impl Fixed<u8> {
-        pub fn count() -> u32 {
-            0
-        }
-    }
-
-    pub struct Grid<const N: usize>;
-
-    impl Grid<3> {
-        pub fn size() -> usize {
-            3
-        }
-    }
-
-    impl<const N: usize> Grid<N> {
-        pub fn length(&self) -> usize {
-            N
-        }
-    }
-
-    pub fn grid_length<const N: usize>(_: Grid<N>) -> usize {
-        N
-    }
-
-    pub type Row<T, const N: usize> = (T, Grid<N>);
-
-    pub fn row_length<const M: usize>(_: Row<u32, M>) -> usize {
-        M
     }
 
     pub enum Choice {
@@ -718,50 +538,6 @@ pub mod not_yet {
     }
 }
 
-/// An implementation is counted unless its trait, with the arguments, or the type it is for names
-/// something private. Bounds, and what is inside, do not matter.
-pub mod implementations {
-    use self::private::{Alias, Hidden, HiddenTrait};
-
-    pub trait Trait<T = ()> {}
-    pub struct Public;
-
-    mod private {
-        pub struct Hidden;
-        pub trait HiddenTrait {}
-        pub type Alias = super::Public;
-    }
-
-    // These six are counted.
-    impl Trait for Public {}
-    impl Trait for String {}
-    impl<T> Trait for Vec<T> {}
-    impl<T: HiddenTrait> Trait for Option<T> {}
-    impl Trait<u8> for Alias {}
-    impl Iterator for Public {
-        type Item = Hidden;
-        fn next(&mut self) -> Option<Hidden> {
-            None
-        }
-    }
-
-    // These are not.
-    impl Trait for Hidden {}
-    impl Trait for &Hidden {}
-    impl Trait for [Hidden; 2] {}
-    impl Trait for (Hidden, u8) {}
-    impl Trait for Box<Hidden> {}
-    impl Trait for fn(Hidden) {}
-    impl Trait for Box<dyn HiddenTrait> {}
-    impl Trait<&Hidden> for Public {}
-    impl From<Hidden> for Public {
-        fn from(_: Hidden) -> Self {
-            Self
-        }
-    }
-    impl HiddenTrait for Public {}
-}
-
 #[macro_export]
 macro_rules! nothing {
     () => {};
@@ -769,19 +545,15 @@ macro_rules! nothing {
 
 mod private {
     pub fn reachable() {}
-    /// `sample` declares one of its own.
-    pub fn hidden_by_the_other() -> bool {
-        true
-    }
+    /// `sample` declares one of its own, and rustc could not tell the two apart.
+    pub fn hidden_by_the_other() {}
     pub enum Direction {
-        Up,
+        Up { steps: u32 },
     }
     pub mod looks_back {
-        pub use super::super::offered;
         pub use super::super::private_loop;
     }
 }
-
 pub use private::*;
 
 pub fn hidden_by_the_other() {}
@@ -795,52 +567,32 @@ pub mod private_loop {
     pub use crate::private::looks_back;
 }
 
-/// Not even Rust knows which one `twice::ambiguous` is. Here and below, functions that share a name
-/// differ in what they take or give, so that rustc notices a path to the wrong one.
+/// `inner` takes over what is around it, and that takes over `inner`.
+pub mod glob_back {
+    pub mod inner {
+        pub use super::*;
+        pub fn inside() {}
+    }
+    pub use self::inner::*;
+    pub fn around() {}
+}
+
+/// Not even Rust knows which `function` and which `module` the `*` bring.
 pub mod twice {
     pub use self::{first::*, second::*};
 
     pub mod first {
-        pub fn ambiguous() {}
-        pub fn ambiguous_with_a_missing_one() {}
-    }
-    pub mod second {
-        pub fn ambiguous() -> u32 {
-            0
-        }
-        pub fn ambiguous_with_a_missing_one(_: bool) {}
-    }
-}
-
-/// Modules and types of one name, which make what is in them ambiguous too.
-pub mod twice_around {
-    pub use self::{first::*, second::*};
-
-    pub mod first {
+        pub fn function() {}
         pub mod module {
-            pub fn in_first() {}
-            pub fn in_both() {}
-            pub mod deeper {
-                pub fn deep() {}
-            }
-        }
-        pub struct Type;
-        impl Type {
             pub fn in_first() {}
         }
     }
     pub mod second {
+        pub fn function() {}
         pub mod module {
             pub fn in_second() {}
-            pub fn in_both() -> u32 {
-                0
-            }
         }
-        pub struct Type;
-        impl Type {
-            pub fn in_second() {}
-        }
-        /// Only the way through `twice_around` is ambiguous.
+        /// Only the way through `twice` is ambiguous.
         pub use self::module as renamed;
     }
 }
@@ -857,172 +609,89 @@ pub mod one_item_twice {
     }
 }
 
-/// Rust knows a function from a module, but a Luau table does not.
-pub mod function_and_table {
-    pub mod function {
-        pub fn name() {}
-        pub fn name_of_a_type() {}
+/// A way that is there on every system is better than one of the same length with a condition.
+pub mod one_way_for_all {
+    #[doc(cfg(not(target_os = "none")))]
+    pub use self::first::*;
+    pub use self::second::*;
+    #[doc(cfg(not(target_os = "none")))]
+    pub use self::third::*;
+
+    pub mod first {
+        pub use super::second::same;
     }
-    pub mod table {
-        pub mod name {
+    pub mod second {
+        pub fn same() {}
+    }
+    pub mod third {
+        pub use super::second::same;
+    }
+}
+
+/// What is inside a module is listed under the first of its names.
+pub mod two_names {
+    pub use self::longer::module as b;
+    pub use self::longer::module as a;
+
+    pub mod longer {
+        pub mod module {
             pub fn inside() {}
         }
-        #[expect(non_camel_case_types)]
-        pub struct name_of_a_type {}
-        pub use super::function::{name, name_of_a_type};
     }
 }
 
-/// A unit struct and a variant are values too.
-pub mod function_and_value {
-    pub use self::{function::*, value::*};
-
-    pub mod function {
-        #[expect(non_snake_case)]
-        pub fn Unit() {}
-    }
-    pub mod value {
-        pub struct Unit;
-    }
-    pub enum Either {
-        Variant,
-    }
-    impl Either {
-        #[expect(non_snake_case)]
-        pub fn Variant() {}
-    }
-}
-
-/// What a module declares hides what `*` brings: here constructors of structs and variants.
-#[allow(non_snake_case)]
-pub mod constructors {
-    pub use self::{Shape::*, functions::*};
-    pub use self::Kind::{Listed, ListedWithNames};
+/// Rust knows a function from a module or a type, but a Luau table does not. So neither name is hidden,
+/// and the functions need another path.
+pub mod function_and_table {
+    pub use self::functions::*;
 
     pub mod functions {
-        pub fn Unit() {}
-        pub fn Tuple() {}
-        pub fn Private() {}
-        pub fn WithNames() {}
-        pub fn UnitVariant() {}
-        pub fn VariantWithNames() {}
-        pub fn Listed() {}
-        pub fn ListedWithNames() {}
+        pub fn name() {}
+        #[expect(non_snake_case)]
+        pub fn Type() {}
     }
-    pub struct Unit;
-    pub struct Tuple(pub u32);
-    pub struct Private(#[expect(dead_code)] u32);
-    pub struct WithNames {}
-    pub enum Shape {
-        UnitVariant,
-        VariantWithNames {},
+    pub mod name {
+        pub fn inside() {}
     }
-    pub enum Kind {
-        Listed(u32),
-        ListedWithNames {},
+    pub struct Type {}
+}
+
+/// What the module names itself hides what `*` brings, so this is no clash.
+pub mod hidden_by_public {
+    pub use self::functions::*;
+
+    pub mod functions {
+        pub fn name() {}
     }
+    pub fn name() {}
+}
+
+/// What the module has for itself hides what `*` brings, so nobody else can use these names here.
+pub mod hidden_by_private {
+    pub use self::functions::*;
+    #[expect(unused_imports)]
+    use std::{mem as only_a_module, mem::take as private_use};
+
+    pub mod functions {
+        pub fn private() {}
+        pub fn private_use() {}
+        /// Hidden, but the function is not.
+        pub mod only_a_module {}
+        pub fn only_a_module() {}
+    }
+    #[expect(dead_code)]
+    fn private() {}
 }
 
 /// `as _` gives no name.
 pub mod nameless {
-    pub use self::inner::function as _;
-
-    pub mod inner {
-        pub fn function() {}
-        pub use super::super::not_yet::Trait as _;
-    }
-}
-
-/// `sample` offers these modules only by `*`, so nothing else leads to what is ambiguous.
-mod ambiguous {
-    pub mod first {
-        pub fn only_ambiguous(_: u8) {}
-    }
-    pub mod second {
-        pub fn only_ambiguous(_: i8) {}
-    }
-}
-pub use ambiguous::{first::*, second::*};
-
-/// Inside the crate, `both` and `upper` name two functions each. So they are ambiguous for others too,
-/// although those can only use one of them.
-pub mod ambiguous_inside {
-    mod first {
-        pub(crate) fn both() {}
-        pub(super) fn upper() {}
-        fn own() {}
-    }
-    mod second {
-        pub fn both() {}
-        pub fn upper() {}
-        pub fn own() {}
-    }
-    pub use first::*;
-    pub use second::*;
-}
-
-pub mod hidden_by_private {
-    pub use self::functions::*;
-
-    pub mod functions {
-        pub fn private() {}
-        pub fn only_for_the_crate() {}
-        pub fn private_type() {}
-    }
-    #[expect(dead_code)]
-    fn private() {}
-    #[expect(dead_code)]
-    pub(crate) fn only_for_the_crate() {}
-    #[expect(dead_code, non_camel_case_types)]
-    struct private_type;
-}
-
-/// `inner` takes over what is around it.
-pub mod glob_back {
-    pub mod inner {
-        mod functions {
-            pub fn in_both(_: u8) {}
-        }
-        pub use self::functions::*;
-        pub use super::*;
-    }
-    pub fn in_both(_: i8) {}
-}
-
-/// A module hides the struct, which must not hide what is in the module.
-pub mod module_over_struct {
-    pub mod name {
-        pub fn inside() {}
-    }
-    mod structs {
-        #[expect(non_camel_case_types)]
-        pub struct name;
-    }
-    pub use self::structs::*;
-}
-
-/// What is declared hides a `use` that comes with `*`. rustdoc tells nothing about what the second one
-/// leads to, not even its kind.
-pub mod hidden_import {
-    pub fn declared(_: u8) {}
-    pub fn declared_too(_: u8) {}
-    mod imports {
-        mod functions {
-            pub fn declared(_: i8) {}
-        }
-        #[doc(hidden)]
-        mod left_out {
-            pub fn declared_too(_: i8) {}
-        }
-        pub use self::{functions::declared, left_out::declared_too};
-    }
-    pub use self::imports::*;
+    pub use super::not_yet::Trait as _;
 }
 
 /// The file of `std` is not given to the bindgen.
 pub mod unresolved {
-    /// Only the kind is known: `swap` is a function and `fs` a module. Each hides what `*` brings of
-    /// its own kind, so not the function `fs`. Nothing hides `other`.
+    /// `swap` is known to be a function and `fs` a module. So the function `swap` is hidden, but not
+    /// the function `fs`.
     pub mod name {
         pub use self::local::*;
         pub use std::{fs, mem::swap};
@@ -1030,85 +699,62 @@ pub mod unresolved {
         pub mod local {
             pub fn swap() {}
             pub fn fs() {}
-            pub mod fs {
-                pub fn inside() {}
-            }
-            pub fn other() {}
         }
     }
-    /// What `*` leads to could have any name.
+    /// A macro is one wherever it is from.
+    pub use std::println;
+
+    /// rustdoc leaves out what is in here, also where another path leads to it.
+    #[doc(hidden)]
+    pub mod left_out {
+        pub mod module {
+            pub fn inside() {}
+        }
+        pub fn name() {}
+    }
+    pub use self::left_out::module as without_contents;
+
+    /// rustdoc does not say that this `name` is a function. So it does not hide the module.
+    pub mod of_any_kind {
+        pub use self::local::*;
+        pub use super::left_out::name;
+
+        pub mod local {
+            pub mod name {
+                pub fn inside() {}
+            }
+        }
+    }
+
+    /// What the second `*` brings could have any name. rustc knows.
     pub mod glob {
-        pub use self::{local::*, more::*};
+        pub use self::local::*;
+        pub use std::mem::*;
 
         pub mod local {
             pub fn align_of() {}
-            pub mod module {
-                pub fn inside() {}
-            }
+            pub fn other() {}
         }
-        pub mod more {
-            pub use std::mem::*;
-            pub fn declared() {}
-        }
-        pub fn declared_around() {}
     }
 }
 
-/// No path here has the name of the type that it leads to.
+/// rustdoc tells only the names here, and the second one is that of another type.
 pub mod renamed_primitives {
-    pub use base::primitive::never as not_never;
+    pub use self::names::bool as not_bool;
     pub use bool as flag;
-    pub use names::yes_or_no as through_a_module;
-    pub use self::names::inside::still as through_two_modules;
-    pub use crate::renamed_primitives::names::inside::still as from_the_root;
 
     mod names {
-        pub use bool as yes_or_no;
-
-        pub mod inside {
-            pub use super::yes_or_no as still;
-        }
+        pub use char as bool;
     }
 }
-
-/// Nobody can say which of the two versions of `prices` a name means: rustdoc only tells the name of
-/// the crate.
-pub mod versions {
-    pub use new::price as new_price;
-    pub use old::price as old_price;
-
-    pub fn sum(_: old::Amount) -> new::Amount {
-        true
-    }
-    pub extern crate old as old_version;
-
-    /// `std` has a crate of this name for itself, which no signature can mean.
-    pub use hashbrown::price as other_price;
-}
-
-mod around {
-    /// `sample` declares one of its own, but `inner` offers this one.
-    pub fn hidden_only_outside() -> u32 {
-        0
-    }
-    pub mod inner {
-        pub use super::*;
-    }
-}
-pub use around::*;
-pub fn hidden_only_outside() {}
 
 pub extern crate base as whole_crate;
 /// The file of this one is not given to the bindgen.
 pub extern crate core;
 pub extern crate self as itself;
 
-/// A `use` of a whole crate.
-pub mod crates {
-    pub use base as used_crate;
-}
-
 pub mod renamed {
     pub use crate::offered::nothing as nought;
     pub use crate::offered::nothing as end;
+    pub use base as used_crate;
 }
