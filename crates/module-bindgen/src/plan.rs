@@ -64,7 +64,7 @@ const LUAU_KEYWORDS: &[&str] = &[
 impl Item {
     /// The path as scripts have it.
     pub fn luau_path(&self) -> String {
-        self.path.replace("r#", "")
+        self.names().collect::<Vec<_>>().join("::")
     }
 
     /// Its name in the table that it is in.

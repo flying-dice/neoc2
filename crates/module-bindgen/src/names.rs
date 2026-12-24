@@ -282,11 +282,11 @@ impl<'tcx> Names<'tcx> {
             }
         }
         // An alias can be a name for some of them.
-        let is_listed = |&(item, _): &_| match item {
+        let block_of = |&(item, _): &_| match item {
             Target::Defined(id) => self.tcx.opt_parent(id),
             Target::Primitive(_) => None,
         };
-        let listed: HashSet<DefId> = self.found.keys().filter_map(is_listed).collect();
+        let listed: HashSet<DefId> = self.found.keys().filter_map(block_of).collect();
         for block in blocks.into_iter().filter(|id| !listed.contains(id)) {
             let of = self
                 .tcx
