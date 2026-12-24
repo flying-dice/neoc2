@@ -6,6 +6,13 @@
   new pattern, ask the consultants with the [consult skill](.claude/skills/consult/SKILL.md).
 - **Decisions** are in [decisions](decisions/), one file each. Do not work against an accepted one. Only the owner accepts a proposed one.
 - **Small additions**, each tested, each showing what it costs.
+- **Work in the [dev container](.devcontainer/):** build, test, commit and push there, in a clone of your own. If neoc needs another tool, add
+  it to the Dockerfile.
+- **Prefer instruction counts to times:** `bash bench/check.sh` gives the same in every x86-64 dev container, however busy the computer is.
+- **Report times only from the CI job `benchmarks`.** It puts them on every merge request. To find out why something is slow, use
+  [the scripts in benchmarks](benchmarks/README.md) before you guess.
+- **A benchmark does only the work it is named for:** no formatting, nothing else on the side, and only so little input that making it takes next to
+  no time. Read [how to add one](benchmarks/README.md#add-a-benchmark) before you write or change one, and check it when you review one.
 - **Clean code:** run the [clean-code skill](.claude/skills/clean-code/SKILL.md) before every commit and before every push, however small the
   change. No hook does it for you. When you hand work to an agent that commits, tell it to do the same.
 - **Learnings** go in `.journal/`, not in the requirements.
