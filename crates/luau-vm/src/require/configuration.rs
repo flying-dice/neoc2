@@ -23,6 +23,7 @@ pub(crate) unsafe fn prepare(l: *mut lua_State) {
         (*lua_callbacks(l)).userthread = Some(share_timer);
         if load_source(l, c"=configuration", include_bytes!("configuration.luau")) {
             lua_pushvalue(l, 1);
+            // If this fails, its error is what is left to run, and that is an error too.
             lua_pcall(l, 1, 1, 0);
         }
         lua_remove(l, 1);

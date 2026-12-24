@@ -38,8 +38,8 @@ pub trait Files {
     fn name(&self, file: &Path) -> PathBuf;
 
     /// The one path that this file has, whichever path leads to it, or `None` if there is no such file.
-    /// Scripts get one module for each. If two paths lead to it, it finds other files from the one that came
-    /// first.
+    /// Scripts get one module for each file. If two paths lead to the file, its module finds other files from
+    /// the path that came first.
     fn real_path(&self, file: &Path) -> Option<PathBuf>;
 
     fn is_directory(&self, path: &Path) -> bool;
@@ -133,7 +133,8 @@ unsafe extern "C-unwind" fn configure(configuration: *mut luarequire_Configurati
 }
 
 // Luau's library calls everything from here on, with the navigator as the context and with texts
-// that end with a zero. None of it but `load` runs a script, so none but `load` is running twice.
+// that end with a zero. Only `load` runs something that can call `require` again, so only `load` can be
+// running twice. A configuration runs in a VM of its own, which has no `require`.
 
 /// # Safety
 /// `context` must come from `push_require`, and nothing else may be using the navigator.

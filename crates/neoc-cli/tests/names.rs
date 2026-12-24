@@ -146,26 +146,30 @@ fn a_folder_can_have_the_name_of_the_home_folder() {
     assert_eq!(stdout.trim_end(), "3", "{stderr}");
 }
 
-/// On Windows and most Macs both names are one file.
+/// On Windows and most Macs all of these names are one file.
 #[test]
 fn a_file_is_one_module_in_upper_and_lower_case() {
     let dir = TempDir::new().unwrap();
     let dir = dir.path();
     fs::create_dir(dir.join("fruit")).unwrap();
     // A small sigma has a second form for the end of a word.
-    fs::write(dir.join("fruit/a\u{3c3}.luau"), "return {}").unwrap();
-    let main = "local pears = require('./fruit/a\u{3c3}')
-        for _, name in { './FRUIT/A\u{3a3}', './Fruit/a\u{3c3}' } do
-            local found, same = pcall(require, name)
-            print(if found then same == pears else 'not found')
-        end";
-    fs::write(dir.join("main.luau"), main).unwrap();
+    let pears = "fruit/a\u{3c3}";
+    let real_path = |name: &str| fs::canonicalize(dir.join(format!("{name}.luau")));
+    fs::write(dir.join(format!("{pears}.luau")), "return {}").unwrap();
 
-    let is_one_file = dir.join("FRUIT/A\u{3a3}.luau").exists();
-    let expected = if is_one_file { "true" } else { "not found" };
-    let (stdout, stderr) = run(dir, Path::new("main.luau"));
-    let lines: Vec<_> = stdout.lines().collect();
-    assert_eq!(lines, [expected; 2], "{stderr}");
+    for name in ["FRUIT/A\u{3a3}", "Fruit/a\u{3c3}"] {
+        let main = format!(
+            "local found, same = pcall(require, './{name}')
+            print(if found then same == require('./{pears}') else 'not found')"
+        );
+        fs::write(dir.join("main.luau"), main).unwrap();
+        let expected = match real_path(name) {
+            Ok(path) => (path == real_path(pears).unwrap()).to_string(),
+            Err(_) => "not found".to_owned(),
+        };
+        let (stdout, stderr) = run(dir, Path::new("main.luau"));
+        assert_eq!(stdout.trim_end(), expected, "{name}: {stderr}");
+    }
 }
 
 /// Windows has more ways to write a path. All of these lead to the same folder.
@@ -178,25 +182,30 @@ fn a_script_loads_its_files_however_windows_writes_the_path() {
     let dir = dir.path();
     let main = r"local red = require('@red')
         print(red == require('./fruit/red') and red == require('./FRUIT/Red') and red == require('@full'))";
-    let full = dir.join("fruit/red").to_str().unwrap().replace('\\', "/");
-    let aliases = serde_json::json!({ "aliases": { "red": r".\fruit\red", "full": full } });
+    let absolute_module = dir.join("fruit/red").to_str().unwrap().replace('\\', "/");
+    let aliases =
+        serde_json::json!({ "aliases": { "red": r".\fruit\red", "full": absolute_module } });
     let aliases = aliases.to_string();
     fs::create_dir(dir.join("fruit")).unwrap();
     fs::write(dir.join("main.luau"), main).unwrap();
     fs::write(dir.join("fruit/red.luau"), "return {}").unwrap();
     fs::write(dir.join(".luaurc"), aliases).unwrap();
 
-    let whole = dir.join("main.luau").to_str().unwrap().to_owned();
+    let absolute_script = dir.join("main.luau").to_str().unwrap().to_owned();
     let in_upper_case = dir.join("MAIN.LUAU").to_str().unwrap().to_owned();
-    let mut scripts = vec![whole.clone(), in_upper_case, r".\main.luau".into()];
-    let verbatim = fs::canonicalize(&whole).unwrap();
+    let mut scripts = vec![
+        absolute_script.clone(),
+        in_upper_case,
+        r".\main.luau".into(),
+    ];
+    let verbatim = fs::canonicalize(&absolute_script).unwrap();
     scripts.push(verbatim.to_str().unwrap().to_owned());
     if let Some(Component::Prefix(prefix)) = dir.components().next()
         && let Prefix::Disk(letter) = prefix.kind()
     {
         // In the current directory of the drive, and on the current drive.
         scripts.push(format!("{}:main.luau", char::from(letter)));
-        scripts.push(whole[2..].to_owned());
+        scripts.push(absolute_script[2..].to_owned());
     }
     for script in scripts {
         let (stdout, stderr) = run(dir, Path::new(&script));

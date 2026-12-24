@@ -990,36 +990,46 @@ fn a_configuration_runs_as_luau_says_and_never_ends_the_process() {
 /// The library makes the VM of a configuration itself, so this cannot refuse it memory from a script.
 #[test]
 fn a_configuration_without_memory_is_an_error() {
-    /// Gets how much memory it can ask for, and replaces that by the type of what is there to run.
+    struct Attempt {
+        allocations: u32,
+        type_left_to_run: c_int,
+    }
+
     unsafe extern "C-unwind" fn prepare(l: *mut lua_State) -> c_int {
-        // SAFETY: called with a pointer to a number by `lua_cpcall`, which is a protected call.
+        // SAFETY: called with an attempt by `lua_cpcall`, which is a protected call.
         unsafe {
-            let number = lua_touserdata(l, 1).cast::<c_int>();
+            let attempt = &mut *lua_touserdata(l, 1).cast::<Attempt>();
             lua_settop(l, 0);
             assert!(load_source(l, c"=config", b"return {}"));
-            ALLOCATIONS_LEFT.set(Some(*number as u32));
+            ALLOCATIONS_LEFT.set(Some(attempt.allocations));
             configuration::prepare(l);
             ALLOCATIONS_LEFT.set(None);
-            *number = lua_type(l, -1);
+            attempt.type_left_to_run = lua_type(l, -1);
         }
         0
     }
 
     let mut refused = 0;
     for allocations in 0..50 {
-        let mut number = allocations;
+        let mut attempt = Attempt {
+            allocations,
+            type_left_to_run: LUA_TSTRING,
+        };
         // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
         let status = unsafe {
             let l = lua_newstate(Some(allocate), ptr::null_mut());
-            let status = lua_cpcall(l, Some(prepare), (&raw mut number).cast());
+            assert!(!l.is_null());
+            let status = lua_cpcall(l, Some(prepare), (&raw mut attempt).cast());
+            // An error skips the line that does this in `prepare`.
+            ALLOCATIONS_LEFT.set(None);
             lua_close(l);
             status
         };
         // Running a text instead of a function is an error.
-        if status != LUA_OK || number == LUA_TSTRING {
+        if status != LUA_OK || attempt.type_left_to_run == LUA_TSTRING {
             refused += 1;
         } else {
-            assert_eq!(number, LUA_TFUNCTION);
+            assert_eq!(attempt.type_left_to_run, LUA_TFUNCTION);
         }
     }
     assert!((1..50).contains(&refused), "{refused}");
@@ -1037,6 +1047,7 @@ fn an_alias_to_a_whole_file_is_that_file() {
         ("/shop/apples.luau", "return 5"),
         ("/shop/plums", "not a script"),
         ("/shop/.config.luau", "return {}"),
+        ("/shop/.config.luau.luau", "return 'another file'"),
         ("/shop/plums.luau", "return 7"),
     ]);
     let mut vm = Vm::new().unwrap();

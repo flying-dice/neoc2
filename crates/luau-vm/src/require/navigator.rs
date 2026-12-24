@@ -147,8 +147,9 @@ impl Navigator {
         };
         let module = self.module_path(path.clone());
         match self.file_at(path.clone()) {
+            Some(_) if self.is_named(&path, CONFIGURATION) => NAVIGATE_NOT_FOUND,
             // This names one file, so another one with the same name and the other suffix does not matter.
-            Some(file) if module != path && !self.is_named(&path, CONFIGURATION) => {
+            Some(file) if module != path => {
                 self.arrive(module, Place::Files, Found::File(file));
                 NAVIGATE_SUCCESS
             }
