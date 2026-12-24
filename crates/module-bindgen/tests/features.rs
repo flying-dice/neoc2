@@ -7,6 +7,7 @@ use std::{
 };
 
 use cucumber::{World as _, gherkin::Step, given, then, when, writer::Stats as _};
+use serde::Deserialize as _;
 use serde_json::Value;
 use tempfile::TempDir;
 
@@ -42,7 +43,12 @@ impl World {
 
     fn change_json(&self, name: &str, change: impl FnOnce(&mut Value)) {
         let json = self.json(name);
-        let mut description = serde_json::from_slice(&fs::read(&json).unwrap()).unwrap();
+        let text = fs::read(&json).unwrap();
+        // The bindgen reads them so too: their types can be nested deeper than `from_slice` allows.
+        let mut reader = serde_json::Deserializer::from_slice(&text);
+        reader.disable_recursion_limit();
+        let reader = serde_stacker::Deserializer::new(&mut reader);
+        let mut description = Value::deserialize(reader).unwrap();
         change(&mut description);
         fs::write(json, description.to_string()).unwrap();
     }
@@ -117,9 +123,7 @@ fn a_lost_description(world: &mut World, name: String, lost: String) {
 fn a_wrong_name(world: &mut World, name: String, item: String, wrong: String) {
     world.change_json(&name, |description| {
         let id = id_of(description, &item);
-        description["index"][&id]["name"] = wrong.clone().into();
-        let path = description["paths"][&id]["path"].as_array_mut().unwrap();
-        *path.last_mut().unwrap() = wrong.into();
+        description["index"][&id]["name"] = wrong.into();
     });
 }
 
@@ -131,7 +135,7 @@ fn ask_for_the_report(world: &mut World, name: String) {
 #[when(regex = r"^I ask for the report of `(\w+)` with another file of `(\w+)`$")]
 fn ask_with_another_file(world: &mut World, name: String, other: String) {
     let folder = world.dir.path().join("another");
-    fs::create_dir(&folder).unwrap();
+    fs::create_dir_all(&folder).unwrap();
     let copy = folder.join(&other).with_extension("json");
     fs::copy(world.json(&other), &copy).unwrap();
     world.ask(&[world.json(&name), copy]);
@@ -164,8 +168,10 @@ fn main() {
     let run = World::cucumber()
         .fail_on_skipped()
         // `crates/neoc-cli/tests/features.rs` runs the other scenarios.
-        .filter_run(FEATURES, |feature, _, scenario| {
-            let has_tag = |tag| feature.tags.iter().chain(&scenario.tags).any(|t| t == tag);
+        .filter_run(FEATURES, |feature, rule, scenario| {
+            let rule = rule.iter().flat_map(|rule| &rule.tags);
+            let tags: Vec<_> = rule.chain(&feature.tags).chain(&scenario.tags).collect();
+            let has_tag = |tag| tags.iter().any(|other| *other == tag);
             has_tag("module-bindgen") && !has_tag("next")
         });
     let result = futures::executor::block_on(run);
