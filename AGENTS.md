@@ -9,10 +9,8 @@
 - **Work in the [dev container](.devcontainer/):** build, test, commit and push there, in a clone of your own. If neoc needs another tool, add
   it to the Dockerfile.
 - **Prefer instruction counts to times:** `bash bench/check.sh` gives the same in every x86-64 dev container, however busy the computer is.
-- **Report times only from the [bench server](bench/server/run.sh):** `bash bench/server/run.sh COMMIT 'COMMAND'` runs it on that pushed commit, in a
-  container from the Dockerfile on `main`, on cores that nothing else uses: first on one, then on two. Report both. It signs in to the server as
-  root, so it is started from a checkout of `main`, never from the branch it measures. From the container, give your coordinator the commit and the
-  command. Alternate the runs of what you compare, and compare medians.
+- **Report times only from the CI job `benchmarks`.** It puts them on every merge request. To find out why something is slow, use
+  [the scripts in benchmarks](benchmarks/README.md) before you guess.
 - **Clean code:** run the [clean-code skill](.claude/skills/clean-code/SKILL.md) before every commit and before every push, however small the
   change. No hook does it for you. When you hand work to an agent that commits, tell it to do the same.
 - **Learnings** go in `.journal/`, not in the requirements.

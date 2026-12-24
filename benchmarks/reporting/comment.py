@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""comment.py FILE: puts a report on the merge request of this CI job, in place of the last one.
+
+It needs the CI variable BENCH_COMMENT_TOKEN, because GitLab lets the token of a job only read merge requests.
+"""
+import json, os, sys, urllib.request
+from pathlib import Path
+
+MARKER = "<!-- neoc benchmarks -->"  # how the next job finds this comment
+
+
+def call(method, path, body=None):
+    """One request to GitLab about the comments of this merge request."""
+    notes = "{CI_API_V4_URL}/projects/{CI_PROJECT_ID}/merge_requests/{CI_MERGE_REQUEST_IID}/notes".format_map(os.environ)
+    headers = {"PRIVATE-TOKEN": os.environ["BENCH_COMMENT_TOKEN"], "Content-Type": "application/json"}
+    data = json.dumps(body).encode() if body else None
+    with urllib.request.urlopen(urllib.request.Request(notes + path, data, headers, method=method), timeout=30) as answer:
+        return json.load(answer)
+
+
+def main(report):
+    source = "Commit {CI_COMMIT_SHORT_SHA}. [Job]({CI_JOB_URL}), [all files]({CI_JOB_URL}/artifacts/browse).".format_map(os.environ)
+    text = "\n".join([MARKER, report.read_text(), source])
+    page, old = 1, None
+    while old is None and (notes := call("GET", f"?per_page=100&page={page}")):
+        old = next((note["id"] for note in notes if note["body"].startswith(MARKER)), None)
+        page += 1
+    if old is None:
+        call("POST", "", {"body": text})
+    else:
+        call("PUT", f"/{old}", {"body": text})
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))

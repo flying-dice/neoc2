@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Lets our server run the CI job `benchmarks`, and lets that job comment on merge requests. The owner runs it once, signed in to `glab` and with
+# SSH to the server: it makes a runner and a token for comments, and shows neither secret. What is there already stays.
+set -euo pipefail
+export GITLAB_HOST=gitlab.beluga-sirius.ts.net
+project=projects/114
+server=${BENCH_SERVER:-root@enterprise.beluga-sirius.ts.net}
+
+# One job at a time, in the group of processors that reserve-cores.sh keeps for it. The names are looked up as the server's other runner does it.
+register='read -r CI_SERVER_TOKEN; export CI_SERVER_TOKEN; exec gitlab-runner register --non-interactive --name neoc-bench
+    --url https://gitlab.beluga-sirius.ts.net --limit 1 --executor docker --docker-image rust:1.100.0-bookworm --docker-cgroup-parent /bench
+    --docker-cap-add PERFMON --docker-memory 4g --docker-volumes /mnt/cache/appdata/gitlab-runner/cache:/cache
+    --docker-dns 100.100.100.100 --docker-dns 1.1.1.1 --docker-dns-search beluga-sirius.ts.net'
+if [ "$(glab api "$project/runners?tag_list=bench" | jq length)" = 0 ]; then
+    glab api user/runners -X POST -f runner_type=project_type -F project_id=114 -f description=neoc-bench -f tag_list=bench -F run_untagged=false |
+        jq --exit-status --raw-output .token | tr -d '\r' |
+        ssh "$server" docker exec --interactive gitlab-runner sh -c "'${register//$'\n'/ }'" ||
+        { echo "That failed. Delete the runner neoc-bench in GitLab before you run this again." >&2 && exit 1; }
+fi
+
+# The token can read the project and comment on it, for a year. Then this makes a new one, once the variable is deleted.
+if ! glab api "$project/variables/BENCH_COMMENT_TOKEN" >/dev/null 2>&1; then
+    glab api "$project/access_tokens" -X POST -f name="Bench report" -f 'scopes[]=api' -F access_level=20 -f expires_at="$(date -d '+364 days' +%F)" |
+        jq --exit-status --raw-output .token | tr -d '\r\n' |
+        glab api "$project/variables" -X POST -f key=BENCH_COMMENT_TOKEN -F value=@- -F masked_and_hidden=true >/dev/null
+fi
+echo "The job \`benchmarks\` can run now."
