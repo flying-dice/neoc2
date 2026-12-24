@@ -80,7 +80,10 @@ impl Builder<'_> {
                 }
             }
             if !is_placed {
-                for (place, refusal) in left.into_iter().zip(self.halves(&sources, first)?) {
+                for (place, refusal) in left
+                    .into_iter()
+                    .zip(self.refusals_by_halves(&sources, first)?)
+                {
                     refusals[place] = refusal;
                 }
                 return Ok(refusals);
@@ -88,8 +91,9 @@ impl Builder<'_> {
         }
     }
 
-    /// The error comes from deep inside the crate, and rustc does not say which binding leads there.
-    fn halves(
+    /// Finds the refusals by asking for each half alone. This is for an error from deep inside the crate, for
+    /// which rustc does not say which binding leads there.
+    fn refusals_by_halves(
         &self,
         bindings: &[&str],
         error: String,

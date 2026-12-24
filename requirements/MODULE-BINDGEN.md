@@ -13,6 +13,9 @@ A compiled crate goes in. The bindgen makes one plan from it, and everything tha
 - **the Luau types**: what the checker and editors know about the module, with the crate's own documentation
 - **the report**: every public item of the crate, either offered, or not and why
 
+"Offered" means that there is a binding for it. The program that runs the scripts decides whether they get it, as with a function that ends the
+process.
+
 Rust's standard library is the first crate. What is offered may not depend on that, on the name of a crate, or on who wrote it: a developer who wants
 to offer functions of their own puts them into a crate, and it goes the same way.
 
@@ -68,8 +71,7 @@ A line of the report says one of these:
 
 - **a table**: a module or a type, with what is inside. If nothing there is for scripts, the bindings will leave it out.
 - **offered as** a signature: a script can call the function. There is one signature for each choice of types that fits. If the function can fail,
-  its error must implement `Error`. A script gets a code, and what the error displays as the message. Whether scripts should get a function, such as
-  one that ends the process, is up to the program that offers it.
+  its error must implement `Error`. A script gets a code, and what the error displays as the message.
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
   - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.

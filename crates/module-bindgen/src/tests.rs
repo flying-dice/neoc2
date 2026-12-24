@@ -1,4 +1,4 @@
-use crate::plan::{Answer, Item, Offer};
+use crate::plan::{Answer, Item, LUAU_KEYWORDS, Offer};
 
 #[test]
 fn luau_takes_some_names_after_a_dot() {
@@ -20,4 +20,13 @@ fn luau_takes_some_names_after_a_dot() {
             .into_iter()
             .any(is_luau_name)
     );
+}
+
+#[test]
+fn luau_has_the_same_keywords() {
+    let lexer = include_str!("../../../vendor/luau/Ast/src/Lexer.cpp");
+    let (_, words) = lexer.split_once("kReserved[] = {").unwrap();
+    let (words, _) = words.split_once('}').unwrap();
+    let words: Vec<_> = words.split('"').skip(1).step_by(2).collect();
+    assert_eq!(words, LUAU_KEYWORDS);
 }

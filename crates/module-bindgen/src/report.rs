@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeMap, fmt};
 
-use crate::plan::{Answer, Binding, ErrorCode, Item, Offer, Plan};
+use crate::plan::{Answer, Binding, CodeSource, Item, Offer, Plan};
 
 impl fmt::Display for Plan {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -64,8 +64,8 @@ impl fmt::Display for Binding {
         write!(f, "({}) -> {}", self.parameters.join(", "), self.result)?;
         match &self.error {
             None => Ok(()),
-            Some(ErrorCode::Fixed(code)) => write!(f, ", or the error '{code}'"),
-            Some(ErrorCode::Kind { otherwise }) => {
+            Some(CodeSource::Fixed(code)) => write!(f, ", or the error '{code}'"),
+            Some(CodeSource::Kind { otherwise }) => {
                 write!(f, ", or an error by its kind, else '{otherwise}'")
             }
         }

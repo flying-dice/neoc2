@@ -184,11 +184,11 @@ impl<'tcx> Names<'tcx> {
     /// another crate than its type is none, or every crate with a `Result` of its own would list all
     /// functions of Rust's.
     fn known_as(&self, alias: DefId) -> Option<SimplifiedType> {
-        let of = self.tcx.type_of(alias).instantiate_identity();
+        let declared = self.tcx.type_of(alias).instantiate_identity();
         let env = TypingEnv::non_body_analysis(self.tcx, alias);
         // Nobody can use an alias on which rustc gives up.
-        let of = solve(self.tcx, |_| {
-            self.tcx.try_normalize_erasing_regions(env, of)
+        let normalized = solve(self.tcx, |_| {
+            self.tcx.try_normalize_erasing_regions(env, declared)
         })?
         .ok()?;
         let chooses = |all| {
@@ -196,14 +196,14 @@ impl<'tcx> Names<'tcx> {
                 .uses_unique_generic_params(all, CheckRegions::No)
                 .is_err()
         };
-        let is_choice = matches!(of.kind(), ty::Adt(_, all) if chooses(all));
-        let of = simplify_type(self.tcx, of, TreatParams::AsRigid)?;
-        let id = of.def()?;
+        let is_choice = matches!(normalized.kind(), ty::Adt(_, all) if chooses(all));
+        let simplified = simplify_type(self.tcx, normalized, TreatParams::AsRigid)?;
+        let id = simplified.def()?;
         // A trait has a name of its own, but `dyn Trait` has none. A name that is not in stable Rust counts too.
         // As of Rust 1.100, the only stable aliases for such a type choose its parameter, as `AtomicU8` does.
         let is_named =
-            !matches!(of, SimplifiedType::Trait(_)) && self.has_a_name(Target::Defined(id));
-        (id.krate == alias.krate && (is_choice || !is_named)).then_some(of)
+            !matches!(simplified, SimplifiedType::Trait(_)) && self.has_a_name(Target::Defined(id));
+        (id.krate == alias.krate && (is_choice || !is_named)).then_some(simplified)
     }
 
     fn has_a_name(&self, item: Target) -> bool {
@@ -261,6 +261,21 @@ impl<'tcx> Names<'tcx> {
 
     /// What the crate adds to types that it has no name for.
     fn enter_types_without_a_name(&mut self) {
+        for block in self.nameless_blocks() {
+            let of = self
+                .tcx
+                .type_of(block)
+                .instantiate_identity()
+                .skip_norm_wip();
+            let of = self.tcx.erase_and_anonymize_regions(of);
+            let name = format!("<{}>", with_no_trimmed_paths!(short(self.tcx, of)));
+            let path = Path::of_one_name(name.clone(), name);
+            self.add_inside(block, &path, Through::NoName);
+        }
+    }
+
+    /// The `impl` blocks for types without a name, as long as nothing in them has a line yet.
+    fn nameless_blocks(&self) -> Vec<DefId> {
         // Only Rust's own crates can add to these. As of Rust 1.100, they add to no others.
         let built_in = [
             SimplifiedType::Slice,
@@ -289,17 +304,8 @@ impl<'tcx> Names<'tcx> {
             Target::Primitive(_) => None,
         };
         let listed: HashSet<DefId> = self.found.keys().filter_map(block_of).collect();
-        for block in blocks.into_iter().filter(|id| !listed.contains(id)) {
-            let of = self
-                .tcx
-                .type_of(block)
-                .instantiate_identity()
-                .skip_norm_wip();
-            let of = self.tcx.erase_and_anonymize_regions(of);
-            let name = format!("<{}>", with_no_trimmed_paths!(short(self.tcx, of)));
-            let path = Path::of_one_name(name.clone(), name);
-            self.add_inside(block, &path, Through::NoName);
-        }
+        blocks.retain(|id| !listed.contains(id));
+        blocks
     }
 
     /// The `impl` blocks of a type, without those of crates that this one knows nothing about.
