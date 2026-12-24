@@ -32,10 +32,10 @@ impl World {
         self.dir.path().join(name).with_extension("json")
     }
 
-    /// Asks for the report of the crate that the first of these names.
-    fn ask(&mut self, names: &[&str]) {
+    /// Asks for the report of the crate that the first of these files describes.
+    fn ask(&mut self, files: &[PathBuf]) {
         let mut command = Command::new(env!("CARGO_BIN_EXE_module-bindgen"));
-        command.args(names.iter().map(|name| self.json(name)));
+        command.args(files);
         command.args(["--", "-L"]).arg(self.dir.path());
         self.output = Some(command.output().unwrap());
     }
@@ -112,12 +112,14 @@ fn a_wrong_name(world: &mut World, name: String, item: String, wrong: String) {
 
 #[when(regex = "^I ask for the report of `([^`]+)`$")]
 fn ask_for_the_report(world: &mut World, name: String) {
-    world.ask(&[&name]);
+    world.ask(&[world.json(&name)]);
 }
 
 #[when(regex = "^I ask for the report of `(.+)` with another file of `(.+)`$")]
 fn ask_with_another_file(world: &mut World, name: String, other: String) {
-    world.ask(&[&name, &other]);
+    let copy = world.json(&format!("copy_of_{other}"));
+    fs::copy(world.json(&other), &copy).unwrap();
+    world.ask(&[world.json(&name), copy]);
 }
 
 #[then(regex = "^the report has the line \"(.+)\"$")]
@@ -126,9 +128,13 @@ fn the_report_has_the_line(world: &mut World, line: String) {
     assert!(report.lines().any(|other| other == line), "{report}");
 }
 
-#[then(regex = "^the report does not mention `(.+)`$")]
-fn the_report_does_not_mention(world: &mut World, name: String) {
-    assert!(!world.report().contains(&name), "{world:?}");
+#[then("the report lists only:")]
+fn the_report_lists_only(world: &mut World, step: &Step) {
+    let report = world.report();
+    let listed = report.lines().filter(|line| line.starts_with("- "));
+    let expected = step.docstring().expect("the step has no text").lines();
+    let expected = expected.filter(|line| !line.is_empty());
+    assert_eq!(listed.collect::<Vec<_>>(), expected.collect::<Vec<_>>());
 }
 
 #[then(regex = "^it fails with \"(.+)\"$")]
