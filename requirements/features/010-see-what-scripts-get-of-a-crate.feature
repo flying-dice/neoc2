@@ -96,6 +96,17 @@ Feature: See what scripts get of a crate
     Then the report has the line "- module `house::kitchen`: offered; also `house::tour::first_room`"
     And the report has the line "- function `house::kitchen::cook`: offered as `() -> ()`"
 
+  Scenario: A function that shares one of its paths with a module is offered under the other one
+    Given a Rust crate `drawing` containing:
+      """
+      pub mod shapes { pub fn area(side: f64) -> f64 { side * side } }
+      pub use shapes::area;
+      pub mod area {}
+      """
+    When I ask for the report of `drawing`
+    Then the report has the line "- function `drawing::shapes::area`: offered as `(f64) -> f64`"
+    And the report has the line "- function `drawing::area`: not available yet: another item has the same path"
+
   Scenario: A crate can have a keyword of Rust as its name
     Given a Rust crate `gen` containing:
       """

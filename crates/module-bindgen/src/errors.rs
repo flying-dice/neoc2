@@ -4,6 +4,7 @@ use rustdoc_types::{Function, ItemEnum, Type as SourceType};
 
 use crate::{
     crates::{Crates, Place, last_segment, members},
+    modules::is_public,
     plan::{ErrorCode, Missing},
     types::{Meanings, Named, OwnValue, Reader, Type},
 };
@@ -26,7 +27,7 @@ pub fn code(crates: &Crates, error: &Named) -> Result<ErrorCode, Missing> {
     Ok(ErrorCode::Fixed(otherwise))
 }
 
-/// The functions `kind` that a type has of its own, not by a trait. A generic type can have one for
+/// The public functions `kind` that a type has of its own, not by a trait. A generic type can have one for
 /// each type of value.
 fn kind_methods(crates: &Crates, error: Place) -> impl Iterator<Item = &Function> {
     let item = move |&id| crates.item(Place { id, ..error });
@@ -36,7 +37,9 @@ fn kind_methods(crates: &Crates, error: Place) -> impl Iterator<Item = &Function
         _ => &[],
     });
     items.map(item).filter_map(|item| match &item.inner {
-        ItemEnum::Function(function) if item.name.as_deref() == Some("kind") => Some(function),
+        ItemEnum::Function(function) if item.name.as_deref() == Some("kind") && is_public(item) => {
+            Some(function)
+        }
         _ => None,
     })
 }

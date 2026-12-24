@@ -19,9 +19,7 @@ pub struct Question(Vec<(Part, String)>);
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Part {
-    /// The conditions of the path. They can be about the system, or about the features of the crate.
-    Conditions,
-    /// The path, or the call with its arguments and its result.
+    /// The condition, the path, or the call with its arguments and its result.
     Itself,
     /// That what it fails with implements `Error`.
     Error,
@@ -76,24 +74,16 @@ impl Rustc<'_> {
         if questions.is_empty() {
             return Ok(refusals);
         }
-        let mut source = format!("extern crate {};\n", in_rust(self.crate_name));
-        // What the other lines are about.
-        let mut lines = Vec::new();
-        for (index, Question(parts)) in questions.iter().enumerate() {
-            for (part, text) in parts {
-                source += text;
-                source.push('\n');
-                lines.extend(text.lines().map(|_| (index, *part)));
-            }
+        let mut source = Source::new(self.crate_name);
+        for (index, question) in questions.iter().enumerate() {
+            source.add(index, question);
         }
-        let output = self.compile(&source)?;
+        let output = self.compile(&source.text)?;
         let messages = String::from_utf8_lossy(&output.stderr);
         let errors: Vec<Message> = messages.lines().filter_map(Message::read).collect();
         for error in &errors {
-            for line in &error.lines {
-                // rustc counts from 1, and the first line is about the crate.
-                let Some(&(index, part)) = line.checked_sub(2).and_then(|line| lines.get(line))
-                else {
+            for &line in &error.lines {
+                let Some((index, part)) = source.asked_in(line) else {
                     return Err(format!("rustc failed:\n{}", error.text).into());
                 };
                 let known = refusals.get(&index);
@@ -137,23 +127,26 @@ impl Rustc<'_> {
 }
 
 impl Question {
-    /// Whether the conditions of the path hold here, and another crate can use it for this item.
+    /// Whether a condition of `cfg` holds here. Where it does not, the wrong type is refused.
+    pub fn condition(condition: &str) -> Self {
+        let holds = format!("#[cfg(not({condition}))] const _: () = 0;");
+        Self(vec![(Part::Itself, holds)])
+    }
+
+    /// Whether another crate can use the path for this item.
     pub fn path(location: &Location, item: &ItemEnum) -> Self {
         let path = location.in_rust();
         let itself = match item {
             // A function can have the same path.
             ItemEnum::Module(_) => format!("use {path}::{{self as _}};"),
             // rustdoc may have told the wrong one.
-            ItemEnum::Primitive(primitive) => {
-                format!("fn same(value: &{path}) -> &{} {{ value }}", primitive.name)
-            }
+            ItemEnum::Primitive(primitive) => format!(
+                "const _: () = {{ fn same(value: &{path}) -> &{} {{ value }} }};",
+                primitive.name
+            ),
             _ => format!("use {path} as _;"),
         };
-        let conditions = format!("all({})", location.only_on.join(", "));
-        // The wrong type is refused where the conditions do not hold.
-        let holds = format!("#[cfg(not({conditions}))] const _: () = 0;");
-        let itself = format!("#[cfg({conditions})] const _: () = {{ {itself} }};");
-        Self(vec![(Part::Conditions, holds), (Part::Itself, itself)])
+        Self(vec![(Part::Itself, itself)])
     }
 
     /// Whether another crate can call the function there with what a script has.
@@ -186,6 +179,36 @@ impl Question {
         }
         parts.push((Part::Itself, "} } } };".to_owned()));
         Self(parts)
+    }
+}
+
+/// What rustc compiles: one line about the crate, and then the questions.
+struct Source {
+    text: String,
+    /// What each line is about: a part of the question with this index. The first one is about none.
+    lines: Vec<Option<(usize, Part)>>,
+}
+
+impl Source {
+    fn new(crate_name: &str) -> Self {
+        Self {
+            text: format!("extern crate {};\n", in_rust(crate_name)),
+            lines: vec![None],
+        }
+    }
+
+    fn add(&mut self, index: usize, Question(parts): &Question) {
+        for (part, text) in parts {
+            self.text += text;
+            self.text.push('\n');
+            let lines = text.lines().map(|_| Some((index, *part)));
+            self.lines.extend(lines);
+        }
+    }
+
+    /// What is asked in a line. rustc counts them from 1.
+    fn asked_in(&self, line: usize) -> Option<(usize, Part)> {
+        *self.lines.get(line.checked_sub(1)?)?
     }
 }
 

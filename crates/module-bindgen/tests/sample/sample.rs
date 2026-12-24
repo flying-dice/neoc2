@@ -1,5 +1,5 @@
 //! One public item of each case that the rules tell apart, or rustc for them.
-#![feature(doc_cfg, insides, never_type)]
+#![feature(cfg_version, doc_cfg, insides, never_type)]
 
 pub use base::{insides, primitive, text};
 /// The file that explains this one is not given to the bindgen.
@@ -490,6 +490,25 @@ pub mod not_yet {
     #[doc(cfg(target_os = "none"))]
     pub mod module_elsewhere {}
 
+    /// Only rustdoc sees the functions, as with those of another system.
+    pub struct Elsewhere;
+
+    impl Elsewhere {
+        #[cfg(doc)]
+        #[doc(cfg(target_os = "none"))]
+        pub fn method() {}
+    }
+
+    #[cfg(doc)]
+    #[doc(cfg(target_os = "none"))]
+    impl Elsewhere {
+        pub fn in_a_block() {}
+    }
+
+    /// rustdoc writes `1.0.0` for this condition, and rustc cannot read that.
+    #[doc(cfg(version("1.0")))]
+    pub fn condition_that_rustc_cannot_read() {}
+
     /// `serde_json` alone does not read types that are nested as deep as those of `typenum`.
     pub type Deep = nested!(----------------------------------------------------------------);
     pub fn deep(_: Deep) {}
@@ -628,6 +647,21 @@ pub mod one_way_for_all {
     }
 }
 
+/// Only one of these ways is there. The condition of the other one is the first in the alphabet.
+pub mod one_way_here {
+    #[doc(cfg(any(target_os = "none")))]
+    pub use self::first::*;
+    #[doc(cfg(not(target_os = "none")))]
+    pub use self::second::*;
+
+    mod first {
+        pub use super::second::same;
+    }
+    mod second {
+        pub fn same() {}
+    }
+}
+
 /// What is inside a module is listed under the first of its names.
 pub mod two_names {
     pub use self::longer::module as b;
@@ -686,6 +720,15 @@ pub mod hidden_by_private {
 /// `as _` gives no name.
 pub mod nameless {
     pub use super::not_yet::Trait as _;
+}
+
+/// Two versions of `prices`, and the file of the new one is given. It does not say which one it is of.
+pub mod versions {
+    pub use new::price as new_price;
+    pub use old::price as old_price;
+    pub extern crate old as old_version;
+
+    pub use hashbrown::capacity;
 }
 
 /// The file of `std` is not given to the bindgen.

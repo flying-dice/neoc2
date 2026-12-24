@@ -1,6 +1,6 @@
 //! Finds out what each module offers, as Rust resolves names.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use rustdoc_types::{Item, ItemEnum, ItemKind, Visibility};
 
@@ -32,14 +32,14 @@ pub struct Module {
 }
 
 /// The root, and all modules that names and `*` lead to from there.
-pub fn read_modules(crates: &Crates) -> BTreeMap<Place, Module> {
+pub fn read_modules(crates: &Crates, met: &HashSet<&str>) -> BTreeMap<Place, Module> {
     let mut modules: BTreeMap<Place, Module> = BTreeMap::new();
     let mut ahead = vec![crates.root()];
     while let Some(place) = ahead.pop() {
         if modules.contains_key(&place) {
             continue;
         }
-        let module = Module::read(crates, place);
+        let module = Module::read(crates, place, met);
         let targets = module.offers.keys().map(|&(_, target)| target);
         ahead.extend(targets.filter(|&target| is_module(crates, target)));
         ahead.extend(module.globs.iter().map(|&(target, _)| target));
@@ -79,7 +79,7 @@ fn brought_by_globs(modules: &BTreeMap<Place, Module>) -> Vec<(Place, (Name, Pla
 
 impl Module {
     /// What it names itself. What its `*` bring is not there yet.
-    fn read(crates: &Crates, place: Place) -> Self {
+    fn read(crates: &Crates, place: Place, met: &HashSet<&str>) -> Self {
         let mut module = Self::default();
         let ids = match &crates.item(place).inner {
             ItemEnum::Module(module) => &module.items[..],
@@ -98,16 +98,18 @@ impl Module {
                 && reexport.is_glob
             {
                 if leads_to.is_some() {
-                    module.globs.push((target, Route::default().pass(item)));
+                    module
+                        .globs
+                        .push((target, Route::default().pass(item, met)));
                 } else {
-                    let mut route = Route::default().step("*").pass(item);
+                    let mut route = Route::default().step("*").pass(item, met);
                     route.listed_only = true;
                     let name = ("*".to_owned(), Namespace::Types);
                     module.offers.insert((name, target), route);
                 }
             } else if let Some(name) = crates.name_in_module(place) {
-                let route = Route::default().step(name).pass(item);
-                let mut route = route.pass(crates.item(target));
+                let route = Route::default().step(name).pass(item, met);
+                let mut route = route.pass(crates.item(target), met);
                 let name = (name.to_owned(), namespace(crates, target));
                 if let ItemEnum::Primitive(_) = item.inner {
                     route.listed_only = true;

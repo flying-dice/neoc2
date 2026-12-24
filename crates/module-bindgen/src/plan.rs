@@ -34,6 +34,7 @@ pub struct Location {
     pub only_on: Vec<String>,
 }
 
+#[derive(Clone, PartialEq)]
 pub enum Answer {
     /// Scripts get it.
     Offered(Offer),
@@ -43,6 +44,7 @@ pub enum Answer {
     Never(Never),
 }
 
+#[derive(Clone, PartialEq)]
 pub enum Offer {
     /// A module or a type: a table with the names of what is inside.
     Table,
@@ -63,14 +65,14 @@ pub const NUMBERS: [&str; 11] = [
 ];
 
 /// How a script calls a function.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Binding {
     pub parameters: Vec<Takes>,
     pub result: Gives,
     pub error: Option<ErrorCode>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub enum Takes {
     /// By its name in Rust.
     Number(String),
@@ -78,7 +80,7 @@ pub enum Takes {
     Text,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub enum Gives {
     Nothing,
     /// By its name in Rust.
@@ -91,7 +93,7 @@ pub enum Gives {
 }
 
 /// Where the code of a function's error comes from. Every code is a name as in `not_found`.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub enum ErrorCode {
     /// From what the method `kind()` of the error returns: a `&str` or a `String` as it is, or an enum
     /// as `{:?}` prints it. If that is a name as Rust writes it, alone or with `(` or ` {` after it, the
@@ -104,7 +106,7 @@ pub enum ErrorCode {
 }
 
 /// Why Rust, in this version, does not allow it.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub enum Never {
     Unstable {
         feature: String,
@@ -121,8 +123,9 @@ pub enum Never {
     Refused(String),
 }
 
-/// Why an item is not offered yet: what neoc must learn first or, for `SharedName` and `Description`,
-/// what the crate or the files that were given must make clear.
+/// Why an item is not offered yet: what neoc must learn first. Three are nothing to learn: the crate can
+/// settle `SharedName`, more files `Description`, and a run on that system or with that feature
+/// `OtherConditions`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Missing {
     Objects,

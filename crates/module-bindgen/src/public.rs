@@ -1,7 +1,7 @@
 //! Finds the public items of a crate, and the paths to them.
 
 use std::{
-    collections::{BTreeMap, btree_map::Entry},
+    collections::{BTreeMap, HashSet, btree_map::Entry},
     error::Error,
 };
 
@@ -34,10 +34,12 @@ pub fn public_items(
     crates: &Crates,
     rustc: &Rustc,
 ) -> Result<BTreeMap<Place, Found>, Box<dyn Error>> {
+    let met = conditions_met(crates, rustc)?;
     let mut search = Search {
         crates,
         rustc,
-        modules: read_modules(crates),
+        modules: read_modules(crates, &met),
+        met,
         found: BTreeMap::new(),
     };
     let entered = search.enter_modules()?;
@@ -48,9 +50,23 @@ pub fn public_items(
     Ok(search.found)
 }
 
+/// The conditions that hold here. rustc cannot read all that rustdoc writes, such as `1.0.0` for
+/// `version("1.0")`, and such a condition counts as one that does not hold.
+fn conditions_met<'a>(
+    crates: &'a Crates,
+    rustc: &Rustc,
+) -> Result<HashSet<&'a str>, Box<dyn Error>> {
+    let conditions = crates.conditions().into_iter().collect();
+    let question = |condition: &&str| Question::condition(condition);
+    let met = rustc.settle(conditions, question, |_, _| None)?;
+    Ok(met.into_iter().collect())
+}
+
 struct Search<'a> {
     crates: &'a Crates,
     rustc: &'a Rustc<'a>,
+    /// The conditions that hold here.
+    met: HashSet<&'a str>,
     modules: BTreeMap<Place, Module>,
     found: BTreeMap<Place, Found>,
 }
@@ -61,7 +77,7 @@ impl Search<'_> {
         let root = self.crates.root();
         let to_root = Route::default()
             .step(self.crates.name())
-            .pass(self.crates.item(root));
+            .pass(self.crates.item(root), &self.met);
         let mut ahead = vec![(root, to_root)];
         let mut entered = BTreeMap::new();
         while let Some(nearest) = ahead.iter().map(|(_, route)| route.distance()).min() {
@@ -121,7 +137,7 @@ impl Search<'_> {
         let accepted = self
             .rustc
             .settle(open, question, |(place, mut route), refusal| {
-                route.refuse(refusal);
+                route.refused = Some(refusal.reason);
                 judged.push((place, route));
                 None
             })?;
@@ -168,7 +184,7 @@ impl Search<'_> {
                 && implementation.trait_.is_none()
                 && self.crates.is_told_by(container.krate, name, item)
             {
-                let route = route.clone().pass(item);
+                let route = route.clone().pass(item, &self.met);
                 for &id in &implementation.items {
                     self.add_member(
                         Place { id, ..container },
@@ -183,7 +199,11 @@ impl Search<'_> {
     fn add_member(&mut self, member: Place, route: &Route, owner: Owner) {
         let item = self.crates.item(member);
         if let Some(name) = item.name.as_deref().filter(|_| is_public(item)) {
-            self.add(member, route.clone().step(name).pass(item), owner);
+            self.add(
+                member,
+                route.clone().step(name).pass(item, &self.met),
+                owner,
+            );
         }
     }
 }
