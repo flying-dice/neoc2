@@ -36,6 +36,7 @@ cost:
 .benchmarks:
   extends: .rust
   tags: [bench]
+  resource_group: bench # one job at a time on these cores, whatever the number of runners
   interruptible: true
   variables:
     BENCH_TOOLS: $CI_PROJECT_DIR/.bench-tools

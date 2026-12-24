@@ -29,8 +29,9 @@ fixed, and each runs one thread instead of two, because this processor [stalls](
 - The rest of the server has four cores left. One merge request is measured at a time, and the others wait.
 - Every benchmark runs on one core and then on two, so that trouble which only several threads have shows up too.
 - A change that slows neoc by less than the limit of 1.1 times passes. The report shows it, and how far neoc is from the others by now.
-- The code of a merge request can read the token that writes the comment, because it also decides what CI does. Until it expires, after a year at
-  most, whoever has the token can do in this project what a reporter may do: read everything, comment, and write and change issues. We accept that for
-  a table that shows everything at a glance. GitLab's own [metrics reports](https://docs.gitlab.com/ci/testing/metrics_reports/) need a paid edition,
-  and its [test reports](https://docs.gitlab.com/ci/testing/unit_test_reports/) need no token but would only show what became slower.
+- The code of a merge request can read the token that writes the comment, because it also decides what CI does. Whoever has the token can do in this
+  project what a reporter may do: read everything, comment, and write and change issues. They can also renew it, so only revoking it ends that for
+  sure. Our comments would fail from then on, which gives it away. We accept that for a table that shows everything at a glance. GitLab's own
+  [metrics reports](https://docs.gitlab.com/ci/testing/metrics_reports/) need a paid edition, and its
+  [test reports](https://docs.gitlab.com/ci/testing/unit_test_reports/) need no token but would only show what became slower.
 - Only times from the same report can be compared: the memory of the server is still shared.

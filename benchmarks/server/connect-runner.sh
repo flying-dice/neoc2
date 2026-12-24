@@ -12,7 +12,7 @@ register='read -r CI_SERVER_TOKEN; export CI_SERVER_TOKEN; exec gitlab-runner re
     --docker-cap-add PERFMON --docker-memory 4g --docker-volumes /mnt/cache/appdata/gitlab-runner/cache:/cache
     --docker-dns 100.100.100.100 --docker-dns 1.1.1.1 --docker-dns-search beluga-sirius.ts.net'
 runner_count=$(glab api "projects/$project/runners?tag_list=bench" | jq length)
-[ "$runner_count" = 0 ] || { echo "There is a runner with the tag bench already, and two would share the cores." >&2 && exit 1; }
+[ "$runner_count" = 0 ] || { echo "There is a runner with the tag bench already." >&2 && exit 1; }
 glab api user/runners -X POST -f runner_type=project_type -F project_id=$project -f description=neoc-bench -f tag_list=bench \
     -F run_untagged=false |
     jq --exit-status --raw-output .token | tr -d '\r' |

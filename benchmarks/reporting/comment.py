@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """comment.py FILE: puts a report on the merge request of this CI job, in place of the last one.
 
-It needs the CI variable BENCH_COMMENT_TOKEN, because GitLab lets the token of a job only read merge requests.
+It needs the CI variable BENCH_COMMENT_TOKEN, because GitLab lets the token of a job only read merge requests. That token is valid for a year:
+benchmarks/README.md says how to renew it.
 """
 import json, os, sys, urllib.request
 from pathlib import Path
@@ -23,8 +24,9 @@ def main(report):
     source = "Commit {CI_COMMIT_SHORT_SHA}. [Job]({CI_JOB_URL}), [all files]({CI_JOB_URL}/artifacts/browse).".format_map(os.environ)
     text = "\n".join([MARKER, report.read_text(), source])
     merge_request = "/projects/{CI_PROJECT_ID}/merge_requests/{CI_MERGE_REQUEST_IID}".format_map(os.environ)
-    measured = os.environ.get("CI_MERGE_REQUEST_SOURCE_BRANCH_SHA") or os.environ["CI_COMMIT_SHA"]  # the first one if CI tests a merge
-    if call("GET", merge_request)["sha"] != measured:
+    # If CI tests the merged result, its commit is a temporary merge, and the first variable has the commit of the branch.
+    source_sha = os.environ.get("CI_MERGE_REQUEST_SOURCE_BRANCH_SHA") or os.environ["CI_COMMIT_SHA"]
+    if call("GET", merge_request)["sha"] != source_sha:
         return print("The merge request has a newer commit, so its report stays.")
     comments = f"{merge_request}/notes"
     me = call("GET", "/user")["id"]  # each new token is another user, who may not change the comments of the last one
