@@ -332,10 +332,8 @@ fn no_kind_of_name_can_be_source() {
         (0, "struct_field", "/name"),
         (1, "primitive", "/inner/primitive/name"),
     ];
-    for ((file, kind, name), wrong) in kinds
-        .iter()
-        .flat_map(|kind| [(kind, "a; mod b"), (kind, "")])
-    {
+    let wrong_names = |kind| ["a; mod b", "", "+0"].map(|wrong| (kind, wrong));
+    for ((file, kind, name), wrong) in kinds.iter().flat_map(wrong_names) {
         let file = &sample.files[*file];
         let before = fs::read_to_string(file).unwrap();
         // Nothing uses what rustdoc calls a `*`.
@@ -378,13 +376,39 @@ fn a_crate_called_like_one_of_rusts_own_is_refused() {
         ("alloc", "pub mod string { pub struct String; }"),
         ("user", "pub fn f(_: alloc::string::String) {}"),
     ] {
-        let file = dir.path().join(name).with_extension("rs");
-        fs::write(&file, source).unwrap();
-        let json = compile(&file, dir.path(), &arguments, &[]);
+        let json = describe(dir.path(), name, source, &arguments);
         let refused = plan(&[json], &arguments).err().unwrap().to_string();
         assert!(refused.contains("not Rust's own"), "{refused}");
         arguments.push(format!("--extern=alloc={}", library.display()).into());
     }
+}
+
+/// Such a folder is there after `cargo doc --workspace` with a member called `core`. Then rustdoc does not
+/// tell where the documentation of Rust's own `core` is.
+#[test]
+fn a_folder_called_like_one_of_rusts_own_changes_nothing() {
+    let dir = TempDir::new().unwrap();
+    fs::create_dir(dir.path().join("core")).unwrap();
+    let arguments = [format!("-L{}", dir.path().display()).into()];
+    let json = describe(dir.path(), "shop", "pub fn f() {}", &arguments);
+    let report = plan(&[json], &arguments).unwrap().to_string();
+    assert!(report.contains("`shop::f`: offered"), "{report}");
+}
+
+/// rustdoc only tells the name that `--extern` gave to a crate.
+#[test]
+fn a_crate_with_another_name_is_not_the_one_that_is_called_so() {
+    let dir = TempDir::new().unwrap();
+    let library = dir.path().join("libfirst.rmeta");
+    let arguments = [
+        format!("-L{}", dir.path().display()).into(),
+        format!("--extern=second={}", library.display()).into(),
+    ];
+    describe(dir.path(), "first", "", &[]);
+    let second = describe(dir.path(), "second", "pub mod unrelated {}", &[]);
+    let user = describe(dir.path(), "user", "pub extern crate second;", &arguments);
+    let report = plan(&[user, second], &arguments).unwrap().to_string();
+    assert!(!report.contains("unrelated"), "{report}");
 }
 
 /// Every later step can go as deep as the types, and has no more than the usual stack for that.
@@ -476,11 +500,16 @@ fn with_each_sample(check: impl Fn(&str, Sample) + Sync) {
 /// The report of a crate that needs no other one.
 fn report_of(name: &str, source: &str) -> String {
     let dir = TempDir::new().unwrap();
-    let file = dir.path().join(name).with_extension("rs");
-    fs::write(&file, source).unwrap();
     let arguments = [format!("-L{}", dir.path().display()).into()];
-    let json = compile(&file, dir.path(), &arguments, &[]);
+    let json = describe(dir.path(), name, source, &arguments);
     plan(&[json], &arguments).unwrap().to_string()
+}
+
+/// Compiles and describes a crate of this source.
+fn describe(dir: &Path, name: &str, source: &str, arguments: &[OsString]) -> PathBuf {
+    let file = dir.join(name).with_extension("rs");
+    fs::write(&file, source).unwrap();
+    compile(&file, dir, arguments, &[])
 }
 
 /// Changes one item in a file of rustdoc's.

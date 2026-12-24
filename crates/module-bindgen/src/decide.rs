@@ -145,9 +145,8 @@ struct Call {
 #[derive(Default)]
 struct Judged {
     accepted: Vec<Binding>,
-    /// What each other call would mean, if there were no other choice. Those of which rustc knows the types
-    /// come first.
-    others: Vec<Answer>,
+    /// What neoc must learn for each other call, and what rustc says if it refuses more than the error.
+    others: Vec<(BTreeSet<Missing>, Option<String>)>,
 }
 
 /// By the function, and its path.
@@ -163,18 +162,14 @@ fn judge(rustc: &Rustc, calls: Vec<Call>) -> Result<JudgedCalls, Box<dyn Error>>
             return Some(call);
         }
         let judged = judged.entry((call.function, call.location.path));
-        let others = &mut judged.or_default().others;
+        let is_call_refused = refusal.part == Part::Itself;
         let mut missing = call.attempt.missing;
-        match refusal.part {
-            Part::Error => {
-                missing.insert(Missing::ErrorValues);
-                others.insert(0, Answer::NotYet(missing));
-            }
-            Part::Itself if missing.is_empty() => {
-                others.push(Answer::Never(Never::Refused(refusal.message)));
-            }
-            Part::Itself => others.push(Answer::NotYet(missing)),
+        // With a type that the function does not take, the error can be wrong for that reason only.
+        if refusal.is_error_refused && !(is_call_refused && call.attempt.has_chosen_error) {
+            missing.insert(Missing::ErrorValues);
         }
+        let message = is_call_refused.then_some(refusal.message);
+        judged.or_default().others.push((missing, message));
         None
     })?;
     for call in accepted {
@@ -182,7 +177,7 @@ fn judge(rustc: &Rustc, calls: Vec<Call>) -> Result<JudgedCalls, Box<dyn Error>>
         let judged = judged.or_default();
         match call.attempt.into_binding() {
             Ok(binding) => judged.accepted.push(binding),
-            Err(missing) => judged.others.insert(0, Answer::NotYet(missing)),
+            Err(missing) => judged.others.push((missing, None)),
         }
     }
     Ok(judged)
@@ -240,14 +235,22 @@ fn items_by_path(
 }
 
 /// The answer to a function that neoc can call with no choice of types.
-fn why_not_offered(others: &[Answer]) -> Answer {
-    if let [only] = others {
-        return only.clone();
+fn why_not_offered(others: &[(BTreeSet<Missing>, Option<String>)]) -> Answer {
+    let accepted = others.iter().filter(|(_, message)| message.is_none());
+    let easiest = accepted.min_by_key(|(missing, _)| missing.len());
+    // If rustc refuses a `&str` for a `&T`, that is still a reference to any value.
+    let hardest = others.iter().max_by_key(|(missing, _)| missing.len());
+    let (mut missing, message) = easiest.or(hardest).cloned().unwrap_or_default();
+    if let Some(message) = message
+        && missing.is_subset(&BTreeSet::from([Missing::ErrorValues]))
+    {
+        if others.len() == 1 {
+            return Answer::Never(Never::Refused(message));
+        }
+        // Whatever rustc says about two types, it can still accept another one.
+        missing.insert(Missing::FittingType);
     }
-    // Whatever rustc says about two types, it can still accept another one.
-    let is_not_yet = |answer: &&Answer| matches!(answer, Answer::NotYet(_));
-    let known = others.iter().find(is_not_yet).cloned();
-    known.unwrap_or_else(|| not_yet(Missing::FittingType))
+    Answer::NotYet(missing)
 }
 
 /// Offers every type that has an offered function, as the table that its functions are in.

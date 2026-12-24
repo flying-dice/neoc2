@@ -171,9 +171,13 @@ impl Crates {
             ItemEnum::ExternCrate { rename, .. } if rename.as_deref() == Some("self") => {
                 Some(self.root_of(place.krate))
             }
-            // If `--extern` has given the crate another name, rustdoc only knows that one, and this finds none.
+            // If `--extern` has given the crate another name, rustdoc only knows that one. Then this finds none,
+            // unless the crate uses another one that is really called so.
             ItemEnum::ExternCrate { name, rename } => {
-                let root = (rename.as_ref().unwrap_or(name).clone(), ItemKind::Module);
+                let name = rename.as_ref().unwrap_or(name);
+                let mut known = self.crates[place.krate].external_crates.values();
+                known.find(|known| known.name == *name)?;
+                let root = (name.clone(), ItemKind::Module);
                 self.by_path.get(&root).copied()
             }
             ItemEnum::Primitive(primitive) => self.primitive(&primitive.name),

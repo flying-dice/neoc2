@@ -2,16 +2,16 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 88 | 159 | 17 |
+| all | 88 | 166 | 17 |
 | associated constant | 0 | 2 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
 | enum | 1 | 2 | 0 |
 | field | 0 | 9 | 0 |
-| function | 57 | 101 | 15 |
+| function | 57 | 107 | 15 |
 | module | 25 | 0 | 0 |
 | static | 0 | 1 | 2 |
-| struct | 4 | 24 | 0 |
+| struct | 4 | 25 | 0 |
 | trait | 0 | 3 | 0 |
 | type alias | 0 | 10 | 0 |
 | union | 1 | 1 | 0 |
@@ -31,21 +31,22 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available yet, because | listed | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 78 | 56 |
+| it is or uses a Rust object | 79 | 57 |
 | it holds or returns a value of any type | 20 | 1 |
 | it uses an `Option` | 14 | 2 |
 | it takes or returns a function | 12 | 6 |
+| it fails with a type that does not always implement `Error` | 12 | 5 |
 | it is or uses a trait | 11 | 9 |
 | it uses a reference to a plain value, or one that can change it | 11 | 4 |
+| it uses a `bool` | 11 | 4 |
 | it is another name for a type | 10 | 10 |
-| it fails with a type that does not always implement `Error` | 9 | 5 |
-| it uses a `bool` | 7 | 2 |
 | it uses a tuple | 6 | 4 |
 | rustdoc's JSON, as it was given, says too little about it | 5 | 4 |
 | it is a constant or a static | 4 | 4 |
+| its caller chooses a type, and rustc refuses the call with `f64` as well as with `&str` | 4 | 3 |
 | it uses a type that depends on another one, as in `I::Item` | 3 | 1 |
 | it uses a slice or an array | 3 | 1 |
-| its caller chooses a type, and rustc refuses the call with `f64` as well as with `&str` | 3 | 3 |
+| it is async | 3 | 2 |
 | it can take more than 8 arguments | 2 | 2 |
 | it uses a `Result` other than as its own result | 1 | 1 |
 | it uses a `char` | 1 | 1 |
@@ -53,7 +54,6 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | it uses a path or another text of the system | 1 | 1 |
 | it uses a float other than `f64` | 1 | 1 |
 | it uses a 128-bit integer | 1 | 1 |
-| it is async | 1 | 1 |
 | another item has the same path | 1 | 1 |
 
 ## Every public item
@@ -151,6 +151,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - variant `signatures::not_yet::Choice::Unit`: not available yet: it is or uses a Rust object
 - type alias `signatures::not_yet::Deep`: not available yet: it is another name for a type
 - struct `signatures::not_yet::Grid`: not available yet: it is or uses a Rust object
+- struct `signatures::not_yet::NothingIn`: not available yet: it is or uses a Rust object
 - struct `signatures::not_yet::Object`: not available yet: it is or uses a Rust object
 - function `signatures::not_yet::Object::consumed`: not available yet: it is or uses a Rust object
 - field `signatures::not_yet::Object::field`: not available yet: it is or uses a Rust object
@@ -189,7 +190,9 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `signatures::not_yet::changes_a_number`: not available yet: it uses a reference to a plain value, or one that can change it
 - function `signatures::not_yet::changes_a_text`: not available yet: it uses a reference to a plain value, or one that can change it
 - function `signatures::not_yet::character`: not available yet: it uses a `char`
+- function `signatures::not_yet::chosen_error`: not available yet: it uses a `bool`
 - function `signatures::not_yet::deep`: not available yet: it is or uses a Rust object
+- function `signatures::not_yet::error_of_a_choice`: not available yet: it uses a `bool`
 - function `signatures::not_yet::flag_of_a_number`: not available yet: it holds or returns a value of any type, and it uses a reference to a plain value, or one that can change it, and it uses a `bool`
 - function `signatures::not_yet::flag_of_a_text`: not available yet: it uses a `bool`
 - function `signatures::not_yet::generic_with_a_number`: not available yet: it is or uses a Rust object
@@ -200,8 +203,12 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `signatures::not_yet::nested`: not available yet: it uses a `Result` other than as its own result
 - function `signatures::not_yet::nothing_as_error`: not available yet: it fails with a type that does not always implement `Error`
 - function `signatures::not_yet::number_as_error`: not available yet: it fails with a type that does not always implement `Error`
+- function `signatures::not_yet::number_of_a_text_later`: not available yet: it is async
 - function `signatures::not_yet::object_as_error`: not available yet: it fails with a type that does not always implement `Error`
 - function `signatures::not_yet::object_as_error_for_a_text`: not available yet: it is or uses a Rust object, and it fails with a type that does not always implement `Error`
+- function `signatures::not_yet::object_as_error_for_all`: not available yet: it uses a `bool`, and it fails with a type that does not always implement `Error`
+- function `signatures::not_yet::object_as_error_for_texts`: not available yet: it fails with a type that does not always implement `Error`, and its caller chooses a type, and rustc refuses the call with `f64` as well as with `&str`
+- function `signatures::not_yet::object_as_error_later`: not available yet: it uses a `bool`, and it fails with a type that does not always implement `Error`, and it is async
 - function `signatures::not_yet::object_as_error_of_a_flag`: not available yet: it uses a `bool`, and it fails with a type that does not always implement `Error`
 - function `signatures::not_yet::of_fixed_types`: not available yet: it is or uses a Rust object
 - function `signatures::not_yet::option_to_change`: not available yet: it uses a reference to a plain value, or one that can change it, and it uses an `Option`

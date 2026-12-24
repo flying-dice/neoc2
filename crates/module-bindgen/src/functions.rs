@@ -27,6 +27,8 @@ pub struct Attempt {
     /// `None` if neoc does not take what the function gives.
     pub result: Option<Gives>,
     pub error: Option<ErrorCode>,
+    /// Whether a type that the caller chooses is in that of the error too.
+    pub has_chosen_error: bool,
     /// What neoc must learn before it can make the call.
     pub missing: BTreeSet<Missing>,
 }
@@ -64,8 +66,12 @@ pub fn propose(crates: &Crates, place: Place, function: &Function) -> Proposal {
     if function.sig.is_c_variadic || function.sig.inputs.len() > MOST_PARAMETERS {
         gaps.miss(Missing::ManyParameters);
     }
-    let signatures = Signature::read(crates, place, function).with_every_choice();
-    let bind = |signature: &Signature| signature.bind(gaps.clone());
+    let signature = Signature::read(crates, place, function);
+    let is_chosen = |of: &&Type| matches!(of, Type::Parameter(_));
+    let mut chosen = signature.parameters.iter().filter(is_chosen);
+    let has_chosen_error = chosen.any(|of| signature.error.iter().any(|error| error.has(of)));
+    let signatures = signature.with_every_choice();
+    let bind = |signature: &Signature| signature.bind(gaps.clone(), has_chosen_error);
     let attempts: Vec<Attempt> = match signatures.iter().map(bind).collect() {
         Ok(attempts) => attempts,
         Err(reason) => return Proposal::Decided(Answer::Never(reason)),
@@ -164,7 +170,7 @@ impl Signature {
     }
 
     /// Looks at every type, to find all that is missing.
-    fn bind(&self, mut gaps: Gaps) -> Result<Attempt, Never> {
+    fn bind(&self, mut gaps: Gaps, has_chosen_error: bool) -> Result<Attempt, Never> {
         let parameters = self.parameters.iter().map(|of| gaps.takes(of)).collect();
         let result = gaps.gives(&self.result);
         let error = self.error.as_ref().and_then(|error| gaps.code(error));
@@ -174,6 +180,7 @@ impl Signature {
                 parameters,
                 result,
                 error,
+                has_chosen_error,
                 missing: gaps.missing,
             }),
         }
@@ -254,7 +261,8 @@ impl Gaps {
                 let otherwise = snake_case(last_segment(&object.path));
                 return Some(ErrorCode::Kind { otherwise });
             }
-            Type::Primitive(name) if name == "never" => {
+            // The caller can have chosen `f64` or `&str`, and rustc tells whether the function takes that.
+            Type::Primitive(name) if matches!(name.as_str(), "never" | "f64" | "str") => {
                 return Some(ErrorCode::Fixed(name.clone()));
             }
             // If a type implements `Error`, so does a reference to it.

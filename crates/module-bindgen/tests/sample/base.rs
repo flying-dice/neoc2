@@ -169,7 +169,7 @@ pub mod stability {
     #[unstable(feature = "insides", issue = "none")]
     pub use self::behind::nowhere_either;
 
-    /// rustc finds the first way only, and that it is unstable tells more.
+    /// Neither way works: rustc finds the first one only, which is unstable.
     #[unstable(feature = "insides", issue = "none")]
     pub mod somewhere {
         #[stable(feature = "base", since = "1.0.0")]

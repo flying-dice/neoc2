@@ -12,7 +12,7 @@ use crate::{
     judge::{Cause, Question, Rustc},
     modules::{Module, is_module, is_public, read_modules},
     plan::{Location, Never},
-    route::Route,
+    route::{Obstacle, Route},
 };
 
 /// The ways to a public item. Never empty, and the best is the first.
@@ -70,7 +70,7 @@ impl Search<'_> {
                     continue;
                 }
                 // A known limit: something `#[doc(hidden)]` can have the path instead, and rustdoc does not tell. Then
-                // rustc finds nothing of what is inside, and a longer path to the module is not tried.
+                // rustc looks in that for what is inside, and a longer path to the module is not tried.
                 if let Entry::Vacant(entry) = entered.entry(place) {
                     entry.insert(route.clone());
                     // `read_modules` has read every module that a name leads to.
@@ -226,12 +226,13 @@ impl Found {
         &self.0[0]
     }
 
-    /// The best way, and all that a script could use as well as that. So those that do not work are only here
-    /// if none does.
+    /// The best way, and all that a script could use as well as that. If no way works, all of them, since each
+    /// can have a reason of its own.
     pub fn best_routes(&self) -> impl Iterator<Item = &Route> {
         let best = self.best_route().obstacle();
         let routes = self.0.iter();
-        routes.take_while(move |route| route.obstacle() == best)
+        let works = best < Obstacle::Unstable;
+        routes.take_while(move |route| !works || route.obstacle() == best)
     }
 
     pub fn locations(&self) -> impl Iterator<Item = Location> {

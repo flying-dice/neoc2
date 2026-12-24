@@ -2,14 +2,14 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 117 | 88 | 30 |
+| all | 117 | 89 | 30 |
 | associated constant | 0 | 3 | 0 |
 | associated type | 0 | 2 | 0 |
 | constant | 0 | 1 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 0 | 5 | 0 |
 | field | 0 | 13 | 0 |
-| function | 54 | 27 | 18 |
+| function | 54 | 28 | 18 |
 | macro | 0 | 0 | 1 |
 | module | 58 | 3 | 6 |
 | primitive type | 2 | 0 | 0 |
@@ -34,7 +34,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | not available yet, because | listed | for no other reason |
 |---|---|---|
 | it is or uses a Rust object | 41 | 31 |
-| the compiled crate does not have it, as on another system or without a feature | 23 | 8 |
+| the compiled crate does not have it, as on another system or without a feature | 24 | 9 |
 | rustdoc's JSON, as it was given, says too little about it | 13 | 13 |
 | another item has the same path | 10 | 10 |
 | it is or uses a trait | 5 | 3 |
@@ -209,6 +209,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - module `paths::stability::area`: not available: it is not in stable Rust (`insides`)
 - function `paths::stability::area`: offered as `() -> ()`
 - function `paths::stability::arrives`: offered as `() -> ()`
+- function `paths::stability::found_once`: not available yet: the compiled crate does not have it, as on another system or without a feature
 - function `paths::stability::nowhere`: not available: it is not in stable Rust (`insides`)
 - function `paths::stability::nowhere_either`: not available yet: the compiled crate does not have it, as on another system or without a feature
 - module `paths::stability::one`: not available: it is not in stable Rust (`one`)

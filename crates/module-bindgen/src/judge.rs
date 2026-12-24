@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use crate::{
     functions::Attempt,
-    plan::{ErrorCode, Gives, Location, Never, Takes, in_one_line, in_rust},
+    plan::{ErrorCode, Gives, Location, Missing, Never, Takes, in_one_line, in_rust},
 };
 
 /// What to ask, in parts. Each has lines of its own, so the line of an error tells what is refused.
@@ -29,7 +29,10 @@ pub enum Part {
 }
 
 pub struct Refusal {
+    /// The first part that is refused.
     pub part: Part,
+    /// Whether that about the error is refused, whatever the first one is.
+    pub is_error_refused: bool,
     pub cause: Cause,
     /// What rustc says.
     pub message: String,
@@ -95,18 +98,20 @@ impl Rustc<'_> {
         let output = self.compile(&source.text)?;
         let messages = String::from_utf8_lossy(&output.stderr);
         let mut errors: Vec<Message> = messages.lines().filter_map(Message::read).collect();
-        // Of several errors in one question, one about the path counts.
-        errors.sort_by_key(|error| matches!(error.cause, Cause::Other));
+        // Of several errors in the first part, one about the path counts.
+        errors.sort_by_key(|error| (error.lines.clone(), matches!(error.cause, Cause::Other)));
         for error in &errors {
             for &line in &error.lines {
                 let Some((index, part)) = source.asked_in(line) else {
                     return Err(format!("rustc failed:\n{}", error.rendered).into());
                 };
-                refusals.entry(index).or_insert_with(|| Refusal {
+                let refusal = refusals.entry(index).or_insert_with(|| Refusal {
                     part,
+                    is_error_refused: false,
                     cause: error.cause.clone(),
                     message: error.summary.clone(),
                 });
+                refusal.is_error_refused |= part == Part::Error;
             }
         }
         if !output.status.success() && refusals.is_empty() {
@@ -192,14 +197,17 @@ impl Question {
             format!("{name}: {takes}")
         });
         let parameters = parameters.collect::<Vec<_>>().join(", ");
-        let call = format!("{}({})", location.in_rust(), names.join(", "));
+        let is_async = attempt.missing.contains(&Missing::Async);
+        let header = if is_async { "async fn" } else { "fn" };
+        let end = if is_async { ".await" } else { "" };
+        let call = format!("{}({}){end}", location.in_rust(), names.join(", "));
         let result = match &attempt.result {
             None => "_".to_owned(),
             // `String` alone can mean a crate of that name.
             Some(Gives::Text) => "std::string::String".to_owned(),
             Some(other) => other.to_string(),
         };
-        let start = format!("fn call({parameters}) {{");
+        let start = format!("{header} call({parameters}) {{");
         let Some(code) = &attempt.error else {
             let itself = format!("{start} let result: {result} = {call}; }}");
             return Self(vec![(Part::Itself, itself)]);

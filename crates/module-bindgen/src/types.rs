@@ -87,6 +87,11 @@ impl Type {
         }
     }
 
+    /// Whether it is this type, or has it in it, at any depth.
+    pub fn has(&self, part: &Self) -> bool {
+        self == part || self.parts().iter().any(|inner| inner.has(part))
+    }
+
     /// How many types it is, with itself and all that are in it.
     fn size(&self) -> usize {
         1 + self.parts().iter().map(Self::size).sum::<usize>()

@@ -525,7 +525,10 @@ pub mod refused {
 }
 
 pub mod not_yet {
-    use std::path::{Path, PathBuf};
+    use std::{
+        fmt::Debug,
+        path::{Path, PathBuf},
+    };
 
     pub fn any_value<T>(_: Vec<T>) {}
 
@@ -673,7 +676,44 @@ pub mod not_yet {
         Ok(())
     }
 
-    /// In the next four, something else is missing too, and only rustc knows the rest.
+    /// Its caller has no text for this, and the error is wrong whatever the caller has.
+    pub fn object_as_error_for_texts(_: impl Iterator<Item = String>) -> Result<u32, Object> {
+        Ok(0)
+    }
+
+    /// Something else is missing too in the next ones, and only rustc knows the rest.
+    pub fn object_as_error_for_all(_: impl Iterator<Item = String>) -> Result<bool, Object> {
+        Ok(true)
+    }
+
+    pub async fn object_as_error_later() -> Result<bool, Object> {
+        Ok(true)
+    }
+
+    pub async fn number_of_a_text_later<T: AsRef<str> + ?Sized>(_: &T) -> u32 {
+        0
+    }
+
+    /// These two always fail with an error. It is only none with the `f64` or the `&str` that rustc refuses.
+    pub fn chosen_error<E: std::error::Error>(error: E) -> Result<bool, E> {
+        Err(error)
+    }
+
+    pub fn error_of_a_choice<T: Iterator + Debug>(items: T) -> Result<bool, NothingIn<T>> {
+        Err(NothingIn(items))
+    }
+
+    #[derive(Debug)]
+    pub struct NothingIn<T>(T);
+
+    impl<T> std::fmt::Display for NothingIn<T> {
+        fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            Ok(())
+        }
+    }
+
+    impl<T: Iterator + Debug> std::error::Error for NothingIn<T> {}
+
     pub fn object_as_error_of_a_flag() -> Result<bool, Object> {
         Ok(true)
     }

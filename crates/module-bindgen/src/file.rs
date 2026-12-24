@@ -40,7 +40,7 @@ pub fn read(file: &Path) -> Result<Crate, Box<dyn Error>> {
     if !describes_all_it_names(&description) {
         return Err("it names an item that it does not describe".into());
     }
-    if !has_rusts_own_library(&description) {
+    if has_namesake_of_rusts_own(&description) {
         return Err("a crate called `std`, `core` or `alloc` is not Rust's own".into());
     }
     Ok(description)
@@ -96,8 +96,9 @@ fn wrong_name(item: &Item) -> Option<&String> {
         _ => None,
     };
     let is_field = matches!(item.inner, ItemEnum::StructField(_));
+    let is_number = |name: &str| !name.is_empty() && name.bytes().all(|c| c.is_ascii_digit());
     let mut names = item.name.iter().chain(other);
-    names.find(|name| !(is_name(name) || is_field && name.parse::<u32>().is_ok()))
+    names.find(|name| !(is_name(name) || is_field && is_number(name)))
 }
 
 fn is_name(name: &str) -> bool {
@@ -123,15 +124,18 @@ fn describes_all_it_names(description: &Crate) -> bool {
         })
 }
 
-/// The rules know the types of Rust's own library by their paths. Only its crates say in their root how stable
-/// they are, and all of them have the same place for their documentation. If the library was built from source,
-/// that is no place, and another crate can pass for one of its own.
-fn has_rusts_own_library(description: &Crate) -> bool {
+/// Whether the crate, or one that it uses, only has the name of one of Rust's own. The rules know the types of
+/// those by their paths.
+fn has_namesake_of_rusts_own(description: &Crate) -> bool {
     let is_library = |name: &str| ["std", "core", "alloc"].contains(&name);
+    // Only Rust's own say in their root how stable they are.
     let root = &description.index[&description.root];
     let is_own = root.stability.is_some() || !is_library(name_of(description));
+    // Rust's own are in one folder, or were built from source. Then rustdoc knows no place for their documentation,
+    // and a namesake is not noticed. Only why something is not offered can be wrong then: rustc judges every call.
     let others = description.external_crates.values();
     let others = others.filter(|other| is_library(&other.name));
+    let folders: HashSet<_> = others.clone().map(|other| other.path.parent()).collect();
     let places: HashSet<_> = others.map(|other| &other.html_root_url).collect();
-    is_own && places.len() < 2
+    !is_own || folders.len() > 1 && places.len() > 1
 }
