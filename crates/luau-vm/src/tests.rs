@@ -769,6 +769,10 @@ impl Memory {
                 .collect(),
         )
     }
+
+    fn paths(&self) -> impl Iterator<Item = &PathBuf> {
+        self.0.iter().map(|(path, _)| path)
+    }
 }
 
 impl Files for Memory {
@@ -781,13 +785,12 @@ impl Files for Memory {
     }
 
     fn real_path(&self, path: &Path) -> Option<PathBuf> {
-        let mut files = self.0.iter().map(|(file, _)| file);
-        files.find(|file| *file == path).cloned()
+        self.paths().find(|file| *file == path).cloned()
     }
 
     fn is_directory(&self, path: &Path) -> bool {
-        let mut files = self.0.iter().map(|(file, _)| file);
-        files.any(|file| file != path && file.starts_with(path))
+        self.paths()
+            .any(|file| file != path && file.starts_with(path))
     }
 
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
@@ -866,6 +869,15 @@ fn each_script_gets_modules_of_its_own() {
         assert(require('./pears').count == 3)";
     vm.run(c"@first.luau", source).unwrap();
     vm.run(c"@second.luau", source).unwrap();
+}
+
+/// On a disk, a folder around the script could have a configuration with this alias.
+#[test]
+fn an_alias_that_no_configuration_has_is_an_error() {
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory::new(&[]), &[]).unwrap();
+    let error = vm.run(c"@main.luau", b"require('@fruit')").unwrap_err();
+    assert!(error.contains("@fruit is not a valid alias"), "{error}");
 }
 
 #[test]
@@ -1208,15 +1220,14 @@ impl Files for AnyCase {
     }
 
     fn real_path(&self, path: &Path) -> Option<PathBuf> {
-        let mut files = self.0.0.iter().map(|(file, _)| file);
+        let mut files = self.0.paths();
         files
             .find(|file| in_lower_case(file) == in_lower_case(path))
             .cloned()
     }
 
     fn is_directory(&self, path: &Path) -> bool {
-        let files = self.0.0.iter();
-        let mut folders = files.flat_map(|(file, _)| file.ancestors().skip(1));
+        let mut folders = self.0.paths().flat_map(|file| file.ancestors().skip(1));
         folders.any(|folder| in_lower_case(folder) == in_lower_case(path))
     }
 

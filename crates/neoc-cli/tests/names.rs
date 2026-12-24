@@ -7,8 +7,15 @@ use tempfile::TempDir;
 
 /// Runs `neoc` in the folder. Returns what it prints, and its error.
 fn run(folder: &Path, script: &Path) -> (String, String) {
+    run_with(folder, script, &[])
+}
+
+/// The same with these environment variables.
+fn run_with(folder: &Path, script: &Path, variables: &[(&str, &Path)]) -> (String, String) {
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
-    let output = neoc.arg(script).current_dir(folder).output().unwrap();
+    neoc.arg(script).current_dir(folder);
+    neoc.envs(variables.iter().copied());
+    let output = neoc.output().unwrap();
     let text = |bytes| String::from_utf8(bytes).unwrap();
     (text(output.stdout), text(output.stderr))
 }
@@ -106,18 +113,23 @@ fn an_alias_can_be_in_the_home_folder_or_name_a_whole_file() {
     )
     .unwrap();
 
-    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
-    neoc.arg("main.luau").current_dir(project);
-    let output = neoc
-        .env("HOME", home)
-        .env("USERPROFILE", home)
-        .output()
-        .unwrap();
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout).trim_end(),
-        "3\t3",
-        "{output:?}"
-    );
+    let variables = [("HOME", home), ("USERPROFILE", home)];
+    let (stdout, stderr) = run_with(project, Path::new("main.luau"), &variables);
+    assert_eq!(stdout.trim_end(), "3\t3", "{stderr}");
+}
+
+/// As for the system and in Lute.
+#[cfg(unix)]
+#[test]
+fn an_alias_that_leads_above_the_root_stays_in_it() {
+    let dir = TempDir::new().unwrap();
+    let dir = dir.path();
+    let aliases = serde_json::json!({ "aliases": { "shop": format!("/..{}", dir.display()) } });
+    fs::write(dir.join(".luaurc"), aliases.to_string()).unwrap();
+    fs::write(dir.join("main.luau"), "print(require('@shop/pears'))").unwrap();
+    fs::write(dir.join("pears.luau"), "return 3").unwrap();
+    let (stdout, stderr) = run(dir, Path::new("main.luau"));
+    assert_eq!(stdout, "3\n", "{stderr}");
 }
 
 /// `@std/test` itself loads this file as `@self/env`.
@@ -145,7 +157,7 @@ fn a_folder_can_have_the_name_of_the_home_folder() {
 
 /// On Windows and most Macs all of these names are one file.
 #[test]
-fn a_file_is_one_module_in_upper_and_lower_case() {
+fn names_in_another_case_are_one_module_if_they_are_one_file() {
     let dir = TempDir::new().unwrap();
     let dir = dir.path();
     fs::create_dir(dir.join("fruit")).unwrap();

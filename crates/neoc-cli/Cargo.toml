@@ -12,6 +12,9 @@ path = "src/main.rs"
 luau-vm = { path = "../luau-vm" }
 lute = { path = "../lute" }
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", default-features = false, features = ["process"] }
+
 [dev-dependencies]
 cucumber = "0.23"
 futures = "0.3"

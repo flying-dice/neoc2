@@ -33,7 +33,8 @@ impl Files for FilesAndLibrary {
         };
         let mut path = PathBuf::new();
         for part in self.current_directory.join(name).components() {
-            // Unlike the system, Luau and Lute do not look where a link leads before a `..`.
+            // Unlike the system, Luau and Lute do not look where a link leads before a `..`. Above a root, all of them
+            // stay in it, so `/../shop` is `/shop`.
             if part == Component::ParentDir {
                 path.pop();
             } else {
@@ -108,7 +109,8 @@ impl Files for FilesAndLibrary {
 pub fn path_of_script(file: &Path) -> PathBuf {
     // On Windows this leaves no `..`, because that system does not look at links first.
     let Ok(absolute) = path::absolute(file) else {
-        // The current directory was deleted. The script can run, but not find its files.
+        // The system does not say, such as when the current directory was deleted. The script can run, but not find
+        // its files.
         return file.to_owned();
     };
     let mut path = PathBuf::new();

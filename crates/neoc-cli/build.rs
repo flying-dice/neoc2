@@ -17,8 +17,11 @@ const VENDORED: &str = "../../vendor/";
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     // Luau's compiler needs more for deeply nested source than the 1 MB that Windows gives a program.
-    if env::var("CARGO_CFG_TARGET_ENV").unwrap() == "msvc" {
-        println!("cargo::rustc-link-arg=/STACK:8388608"); // What Linux gives.
+    // Now it has what Linux gives.
+    if env::var("CARGO_CFG_TARGET_OS").unwrap() == "windows" {
+        let is_msvc = env::var("CARGO_CFG_TARGET_ENV").unwrap() == "msvc";
+        let option = if is_msvc { "/STACK:" } else { "-Wl,--stack," };
+        println!("cargo::rustc-link-arg={option}8388608");
     }
     list_library();
 }

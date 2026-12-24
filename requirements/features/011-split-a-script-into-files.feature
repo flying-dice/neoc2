@@ -4,7 +4,7 @@ Feature: Split a script into files
   So that I can split a script up, and use a part of it in more than one place
 
   The rules are Luau's own: a path starts with `./`, `../` or `@`, and has no extension. An alias, which starts with `@`, is in a `.luaurc` or a
-  `.config.luau`.
+  `.config.luau`. Some need neither: `@self` is the folder of an `init.luau`, and neoc has its own, such as `@std`.
 
   Scenario: Another file
     Given a file `main.luau` containing:
@@ -118,7 +118,6 @@ Feature: Split a script into files
     Examples:
       | path     | pears             | error                                       |
       | ./apples | return 3          | could not resolve child component "apples"  |
-      | @fruit   | return 3          | @fruit is not a valid alias                 |
       | pears    | return 3          | require path must start with a valid prefix |
       | ./pears  | error("no data")  | pears.luau:1: no data                       |
       | ./pears  | local = 1         | pears.luau:1: Expected identifier           |

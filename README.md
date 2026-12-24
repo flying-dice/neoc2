@@ -14,7 +14,7 @@ target/release/neoc main.luau
 ```
 
 `cargo test` runs the unit tests, then the spec against release builds, and prints the times the spec limits.
-`cargo test --workspace` also tests the bindgen.
+`cargo test --workspace` also tests the bindgen, and what uses it.
 
 To work on neoc, open the [dev container](.devcontainer/), which has all of this in it.
 

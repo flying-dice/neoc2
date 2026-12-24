@@ -38,7 +38,7 @@ pub trait Files {
     /// The name of a file, which errors show. [`Self::locate`] must find the file by it.
     fn name(&self, file: &Path) -> PathBuf;
 
-    /// The one path that this file has, whichever path leads to it, or `None` if there is no such file.
+    /// The one path that this file has, whichever path leads to it. `None` for a folder, and if nothing is there.
     /// Scripts get one module for each file. If two paths lead to the file, its module finds other files from
     /// the path that came first.
     fn real_path(&self, file: &Path) -> Option<PathBuf>;
@@ -119,7 +119,7 @@ unsafe extern "C-unwind" fn configure(configuration: *mut luarequire_Configurati
                 to_child: Some(to_child),
                 is_module_present: Some(is_module_present),
                 get_chunkname: Some(get_chunkname),
-                // `load` asks the navigator, and not for this.
+                // The library wants a name to load by. `load` does not use it, so any that is always there will do.
                 get_loadname: Some(get_cache_key),
                 get_cache_key: Some(get_cache_key),
                 get_config_status: Some(get_config_status),
@@ -301,7 +301,11 @@ unsafe extern "C-unwind" fn get_config(
     unsafe {
         with_navigator(context, |navigator| {
             let content = navigator.configuration.as_deref();
-            write(content, buffer, buffer_size, size)
+            let result = write(content, buffer, buffer_size, size);
+            if result == WRITE_SUCCESS {
+                navigator.configuration = None;
+            }
+            result
         })
     }
 }
@@ -360,7 +364,7 @@ unsafe extern "C-unwind" fn load(
         match source {
             Ok(Loaded::Rust(module)) => push_module(l, module),
             Ok(Loaded::Source(source)) => {
-                abort_on_panic(|| run_file(l, CStr::from_ptr(chunk_name), &source));
+                abort_on_panic(|| run_file(l, CStr::from_ptr(chunk_name), source));
             }
             Err(message) => raise(l, &message),
         }
@@ -368,11 +372,12 @@ unsafe extern "C-unwind" fn load(
     1
 }
 
-/// Runs the source in a state with globals of its own, and leaves its result on top of `l`.
+/// Runs the source in a state with globals of its own, and leaves its result on top of `l`. Raises an error if
+/// the source does not load, fails, yields, or does not return exactly one value.
 ///
 /// # Safety
 /// `l` must be running a call, with room for a few values.
-unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: &[u8]) {
+unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: Vec<u8>) {
     // SAFETY: as above. The stack of `l` keeps `state` alive. A failed run leaves its error on top
     // of `state`, whatever kind of value that is.
     unsafe {
@@ -382,7 +387,10 @@ unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: &[u8]) {
         lua_xmove(main, l, 1);
         luaL_sandboxthread(state);
 
-        if load_source(state, chunk_name, source) {
+        let is_loaded = load_source(state, chunk_name, &source);
+        // The file can load others, which would keep the sources of all of them in memory.
+        drop(source);
+        if is_loaded {
             // The line in front of the error is the one of the `require`, so this names the module.
             let refuse = |problem: &str| -> ! {
                 let name = chunk_name.to_string_lossy();

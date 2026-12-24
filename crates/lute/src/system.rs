@@ -35,10 +35,10 @@ pub fn thread_count() -> u32 {
 /// The system's folder for temporary files, without a separator at its end unless it is a root, such as
 /// `/` or `C:\`. What is not UTF-8 in it becomes the character `U+FFFD`.
 pub fn temporary_directory() -> String {
-    without_separator(env::temp_dir().to_string_lossy().into_owned())
+    without_trailing_separators(env::temp_dir().to_string_lossy().into_owned())
 }
 
-fn without_separator(mut folder: String) -> String {
+fn without_trailing_separators(mut folder: String) -> String {
     let is_root = Path::new(&folder).parent().is_none();
     while !is_root && folder.ends_with(path::is_separator) {
         folder.pop();
@@ -52,13 +52,13 @@ mod tests {
 
     #[test]
     fn only_a_root_keeps_its_separator() {
-        assert_eq!(without_separator("/shop/".into()), "/shop");
-        assert_eq!(without_separator("/shop//".into()), "/shop");
-        assert_eq!(without_separator("/shop".into()), "/shop");
-        assert_eq!(without_separator("/".into()), "/");
+        assert_eq!(without_trailing_separators("/shop/".into()), "/shop");
+        assert_eq!(without_trailing_separators("/shop//".into()), "/shop");
+        assert_eq!(without_trailing_separators("/shop".into()), "/shop");
+        assert_eq!(without_trailing_separators("/".into()), "/");
         if cfg!(windows) {
-            assert_eq!(without_separator(r"C:\shop\".into()), r"C:\shop");
-            assert_eq!(without_separator(r"C:\".into()), r"C:\");
+            assert_eq!(without_trailing_separators(r"C:\shop\".into()), r"C:\shop");
+            assert_eq!(without_trailing_separators(r"C:\".into()), r"C:\");
         }
     }
 }

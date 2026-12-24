@@ -28,7 +28,8 @@ pub(crate) struct Navigator {
     pub(super) found: Found,
     /// How many aliases the running `require` has followed.
     aliases: usize,
-    /// What is in the last configuration that `read_configuration` found, or `None` if it cannot be read.
+    /// What is in the configuration that `read_configuration` found, until the library has it. `None` if it
+    /// cannot be read.
     pub(super) configuration: Option<Vec<u8>>,
 }
 
@@ -86,7 +87,7 @@ impl Navigator {
     /// The path of the module that this file is: without a suffix, and without the `init` of a folder.
     fn module_path(&self, mut file: PathBuf) -> PathBuf {
         let mut suffixes = SUFFIXES.iter();
-        if suffixes.any(|suffix| self.is_same_file(&file, &file.with_extension(suffix))) {
+        if suffixes.any(|suffix| self.is_same_but_for_case(&file, &file.with_extension(suffix))) {
             // As in `find_file`, a file in a root is not the one of its folder.
             let has_folder = file.parent().and_then(Path::file_name).is_some();
             if has_folder && self.is_named(&file, INIT) {
@@ -101,16 +102,16 @@ impl Navigator {
     /// Whether the file has this name in front of its suffix.
     fn is_named(&self, file: &Path, name: &str) -> bool {
         let suffix = file.extension().unwrap_or_default();
-        self.is_same_file(file, &file.with_file_name(name).with_extension(suffix))
+        self.is_same_but_for_case(file, &file.with_file_name(name).with_extension(suffix))
     }
 
     fn is_configuration(&self, file: &Path) -> bool {
-        self.is_same_file(file, &file.with_file_name(CONFIGURATION))
+        self.is_same_but_for_case(file, &file.with_file_name(CONFIGURATION))
     }
 
-    /// Whether the other path leads to this file too, as `init.luau` does to `Init.luau` on Windows.
-    fn is_same_file(&self, file: &Path, other: &Path) -> bool {
-        // On a disk that has names in any case they are the same but for that, which saves asking.
+    /// Whether the names of both paths are the same but for upper and lower case, and both lead to one file, as
+    /// `Init.luau` and `init.luau` do on Windows. A link with another name does not count.
+    fn is_same_but_for_case(&self, file: &Path, other: &Path) -> bool {
         let names = file.file_name().zip(other.file_name());
         let is_alike = names.is_some_and(|(name, other)| name.eq_ignore_ascii_case(other));
         let is_one_file = || {

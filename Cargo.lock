@@ -710,6 +710,7 @@ dependencies = [
  "futures",
  "luau-vm",
  "lute",
+ "rustix",
  "serde_json",
  "tempfile",
 ]

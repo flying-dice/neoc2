@@ -139,11 +139,18 @@ Feature: Run my Lute project
   Scenario: Lute's batteries are for its own library only
     Given a file `main.luau` containing:
       """
-      require("@batteries/toml")
+      print(require("@batteries/toml"))
+      """
+    And a file `.luaurc` containing:
+      """
+      { "aliases": { "batteries": "./mine" } }
+      """
+    And a file `mine/toml.luau` containing:
+      """
+      return "my own"
       """
     When I run `neoc main.luau`
-    Then it exits with status 1
-    And stderr contains "@batteries is not a valid alias"
+    Then stdout is "my own"
 
   Scenario: What is not built yet is not there
     Given a file `main.luau` containing:
