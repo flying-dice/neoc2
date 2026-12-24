@@ -194,20 +194,31 @@ fn luau_vm_takes_what_the_rules_offer() {
     assert_eq!(parameters, MOST_PARAMETERS);
 }
 
+/// rustc refuses such an alias, so only a damaged file can have one.
 #[test]
 fn an_alias_of_itself_in_a_damaged_file_stops_nothing() {
     let sample = Sample::new();
-    let is_alias = |item: &Value| item["name"] == "Lent";
-    change_item(&sample.files[0], is_alias, |alias| {
+    let itself = |alias: &Value, arguments: Value| {
+        let arguments = json!({ "angle_bracketed": { "args": arguments, "constraints": [] } });
+        json!({ "resolved_path": { "path": "", "id": alias["id"], "args": arguments } })
+    };
+    let has_no_argument = |item: &Value| item["name"] == "Lent";
+    change_item(&sample.files[0], has_no_argument, |alias| {
         // Each time that it leads to itself, it would bring all others again.
         let mut parts = vec![json!({ "primitive": "u8" }); 10_000];
-        parts[0] = json!({ "resolved_path": { "path": "Lent", "id": alias["id"], "args": null } });
+        parts[0] = itself(alias, json!([]));
         alias["inner"]["type_alias"]["type"] = json!({ "tuple": parts });
     });
+    let has_argument = |item: &Value| item["name"] == "Twice";
+    change_item(&sample.files[0], has_argument, |alias| {
+        let same = json!([{ "type": { "generic": "T" } }]);
+        alias["inner"]["type_alias"]["type"] = itself(alias, same);
+    });
     let report = sample.plan().to_string();
-    let answer =
-        "- function `sample::offered::text_through_an_alias`: not available yet: rustdoc's JSON";
-    assert!(report.contains(answer), "{report}");
+    for function in ["offered::text_through_an_alias", "not_yet::big"] {
+        let answer = format!("`sample::{function}`: not available yet: rustdoc's JSON");
+        assert!(report.contains(&answer), "{function}");
+    }
 }
 
 /// rustdoc gives all features of a processor in one attribute, and each condition in one line.
