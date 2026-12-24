@@ -257,7 +257,7 @@ impl fmt::Display for Missing {
             Self::ErrorValues => "it fails with a type that does not always implement `Error`",
             Self::Async => "it is async",
             Self::FittingType => {
-                "its caller chooses a type, and rustc accepts neither `f64` nor `&str` for it"
+                "its caller chooses a type, and rustc refuses the call with `f64` as well as with `&str`"
             }
             Self::NotCompiled => {
                 "the compiled crate does not have it, as on another system or without a feature"

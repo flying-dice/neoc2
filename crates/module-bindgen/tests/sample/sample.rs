@@ -307,7 +307,28 @@ pub mod chosen {
 
     pub fn text<P: AsRef<str>>(_: P) {}
 
-    pub fn text_that_need_not_last<T: 'static>(_: T) {}
+    pub fn requires_static_type<T: 'static>(_: T) {}
+
+    /// Only `str` fits behind the reference.
+    pub fn text_behind_a_reference<T: AsRef<str> + ?Sized>(text: &T) -> usize {
+        text.as_ref().len()
+    }
+
+    pub fn any_text_behind_a_reference(_: &(impl AsRef<str> + ?Sized)) {}
+
+    /// `str` does not fit here.
+    pub fn behind_a_reference<T: AsRef<str>>(_: &T) {}
+
+    pub fn in_an_option<T>(value: T) -> Option<T> {
+        Some(value)
+    }
+
+    /// The object is for values of any type, whatever the other argument is.
+    pub fn in_an_object<T>(_: T, _: Vec<T>) {}
+
+    pub fn as_an_error<T>(value: T) -> Result<(), T> {
+        Err(value)
+    }
 
     /// The same type each time, and it comes back.
     pub fn twice<T: PartialOrd>(a: T, b: T) -> T {
@@ -319,6 +340,9 @@ pub mod chosen {
     }
 
     pub fn none<I: Iterator>(_: I) {}
+
+    /// Both choices fit. It is the other argument that neither call can have.
+    pub fn and_keeps_a_text<T>(_: T, _: &'static str) {}
 
     /// rustc accepts a `Duration`, which can be multiplied in one way only.
     pub fn times<T: Mul<U, Output = T>, U>(_: T) {}

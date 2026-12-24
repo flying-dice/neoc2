@@ -45,6 +45,37 @@ pub struct Named {
 }
 
 impl Type {
+    /// `&str`
+    pub fn borrowed_text() -> Self {
+        Self::Reference {
+            is_mutable: false,
+            to: Box::new(Self::Primitive("str".to_owned())),
+        }
+    }
+
+    /// The same with other types where `replace` gives one, at every depth but inside of an object. One
+    /// Rust type will stand for all that a script puts in there:
+    /// `decisions/2026-12-23-compile-containers-for-one-type-of-value.md`.
+    pub fn with(&self, replace: &impl Fn(&Self) -> Option<Self>) -> Self {
+        let with = |inner: &Self| inner.with(replace);
+        if let Some(other) = replace(self) {
+            return other;
+        }
+        match self {
+            Self::Named(named) if OwnValue::of(named).is_some() => Self::Named(Named {
+                path: named.path.clone(),
+                arguments: named.arguments.iter().map(with).collect(),
+            }),
+            Self::Reference { is_mutable, to } => Self::Reference {
+                is_mutable: *is_mutable,
+                to: Box::new(with(to)),
+            },
+            Self::List(inner) => Self::List(Box::new(with(inner))),
+            Self::Tuple(inner) => Self::Tuple(inner.iter().map(with).collect()),
+            other => other.clone(),
+        }
+    }
+
     pub fn is_borrowed_text(&self) -> bool {
         matches!(self, Self::Reference { is_mutable: false, to, .. }
             if matches!(&**to, Self::Primitive(name) if name == "str"))

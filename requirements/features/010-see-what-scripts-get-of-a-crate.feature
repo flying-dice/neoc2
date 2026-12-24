@@ -52,12 +52,14 @@ Feature: See what scripts get of a crate
       """
       pub fn label(value: impl ToString) -> String { value.to_string() }
       pub fn half(value: impl Into<f64>) -> f64 { value.into() / 2.0 }
+      pub fn length<T: AsRef<str> + ?Sized>(text: &T) -> usize { text.as_ref().len() }
       pub fn longest(names: impl Iterator<Item = String>) -> usize { names.map(|name| name.len()).max().unwrap_or(0) }
       """
     When I ask for the report of `labels`
     Then the report has the line "- function `labels::label`: offered as `(f64) -> String` or `(&str) -> String`"
     And the report has the line "- function `labels::half`: offered as `(f64) -> f64`"
-    And the report has the line "- function `labels::longest`: not available yet: its caller chooses a type, and rustc accepts neither `f64` nor `&str` for it"
+    And the report has the line "- function `labels::length`: offered as `(&str) -> usize`"
+    And the report has the line "- function `labels::longest`: not available yet: its caller chooses a type, and rustc refuses the call with `f64` as well as with `&str`"
 
   Scenario: What rustdoc did not see is not in the report
     When I ask for the report of `shop`

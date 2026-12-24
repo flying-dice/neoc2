@@ -13,14 +13,21 @@ use crate::{
     types::{Meanings, Named, OwnValue, Reader, Type, is_callable},
 };
 
-/// The calls that neoc can make: one, or one for each choice if the caller chooses a type. Without any,
-/// the reason.
+/// How neoc would call a function, before rustc has judged that.
+pub struct Proposal {
+    /// One, or one for each choice if the caller chooses a type. Never empty.
+    pub bindings: Vec<Binding>,
+    /// The answer if rustc refuses them. `None` if only rustc knows it.
+    pub otherwise: Option<Answer>,
+}
+
+/// If neoc cannot call the function, this gives the reason.
 pub fn propose(
     crates: &Crates,
     place: Place,
     function: &Function,
     owner: Owner,
-) -> Result<Vec<Binding>, Answer> {
+) -> Result<Proposal, Answer> {
     if function.header.is_unsafe {
         return Err(Answer::Never(Never::Unsafe));
     }
@@ -38,9 +45,37 @@ pub fn propose(
         gaps.miss(Missing::ManyParameters);
     }
     let signature = Signature::read(crates, place, function, owner);
-    let signatures = signature.with_every_choice().into_iter();
-    let bindings = signatures.map(|signature| signature.bind(gaps.clone()));
-    bindings.collect()
+    propose_calls(&signature.with_every_choice(), &gaps)
+}
+
+fn propose_calls(signatures: &[Signature], gaps: &Gaps) -> Result<Proposal, Answer> {
+    let bind = |signatures: &[Signature]| -> Result<Vec<Binding>, Answer> {
+        let signatures = signatures.iter();
+        signatures
+            .map(|signature| signature.bind(gaps.clone()))
+            .collect()
+    };
+    let answer = match bind(signatures) {
+        Ok(bindings) => {
+            return Ok(Proposal {
+                bindings,
+                otherwise: None,
+            });
+        }
+        Err(answer) => answer,
+    };
+    // A script has a value for `&T` if that can be `&str`.
+    let with_texts: Vec<_> = signatures
+        .iter()
+        .map(Signature::with_borrowed_texts)
+        .collect();
+    match bind(&with_texts) {
+        Ok(bindings) => Ok(Proposal {
+            bindings,
+            otherwise: Some(answer),
+        }),
+        Err(_) => Err(answer),
+    }
 }
 
 struct Signature {
@@ -63,10 +98,12 @@ impl Signature {
         }
         let reader = Reader::new(crates, place.krate, meanings);
         let inputs = function.sig.inputs.iter().enumerate();
-        let parameters = inputs.map(|(index, (_, source))| match reader.read(source) {
-            // The caller chooses each of them on its own.
-            Type::Implementor => Type::Parameter(format!("impl {index}")),
-            other => other,
+        let parameters = inputs.map(|(index, (_, source))| {
+            // The caller chooses what `impl Trait` is, as with a type parameter.
+            reader.read(source).with(&|of| match of {
+                Type::Implementor => Some(Type::Parameter(format!("impl {index}"))),
+                _ => None,
+            })
         });
         let output = match &function.sig.output {
             Some(source) => reader.read(source),
@@ -91,12 +128,7 @@ impl Signature {
     /// Puts a type that Luau has by itself where the caller chooses one by what it passes: the
     /// signature once for every choice, or just as it is if there is nothing to choose.
     fn with_every_choice(self) -> Vec<Self> {
-        let number = Type::Primitive("f64".to_owned());
-        let text = Type::Reference {
-            is_mutable: false,
-            to: Box::new(Type::Primitive("str".to_owned())),
-        };
-        let mut choices = vec![number, text];
+        let mut choices = vec![Type::Primitive("f64".to_owned()), Type::borrowed_text()];
         if self.parameters.len() > MOST_PARAMETERS {
             // neoc cannot offer it, and one choice is enough to see what else is missing.
             choices.truncate(1);
@@ -111,7 +143,10 @@ impl Signature {
             let mut with_choice = Vec::new();
             for choice in &choices {
                 for signature in &signatures {
-                    with_choice.push(signature.with(name, choice));
+                    with_choice.push(signature.with(&|of| match of {
+                        Type::Parameter(other) if other == name => Some(choice.clone()),
+                        _ => None,
+                    }));
                 }
             }
             signatures = with_choice;
@@ -119,24 +154,31 @@ impl Signature {
         signatures
     }
 
-    /// The same with `choice` for the type parameter `name`, where it is an argument or the result.
-    fn with(&self, name: &str, choice: &Type) -> Self {
-        let replace = |of: &Type| match of {
-            Type::Parameter(other) if other == name => choice.clone(),
-            _ => of.clone(),
-        };
+    /// The same with `&str` for each `&T`.
+    fn with_borrowed_texts(&self) -> Self {
+        self.with(&|of| match of {
+            Type::Reference {
+                is_mutable: false,
+                to,
+            } if matches!(**to, Type::Parameter(_)) => Some(Type::borrowed_text()),
+            _ => None,
+        })
+    }
+
+    /// The same with other types where `replace` gives one.
+    fn with(&self, replace: &impl Fn(&Type) -> Option<Type>) -> Self {
         Self {
-            parameters: self.parameters.iter().map(replace).collect(),
-            result: replace(&self.result),
-            error: self.error.clone(),
+            parameters: self.parameters.iter().map(|of| of.with(replace)).collect(),
+            result: self.result.with(replace),
+            error: self.error.as_ref().map(|error| error.with(replace)),
         }
     }
 
     /// Looks at every type, to find all that is missing.
-    fn bind(self, mut gaps: Gaps) -> Result<Binding, Answer> {
+    fn bind(&self, mut gaps: Gaps) -> Result<Binding, Answer> {
         let parameters: Vec<_> = self.parameters.iter().map(|of| gaps.takes(of)).collect();
         let result = gaps.gives(&self.result);
-        let error = self.error.and_then(|error| gaps.code(&error));
+        let error = self.error.as_ref().and_then(|error| gaps.code(error));
         match (gaps.never, parameters.into_iter().collect(), result) {
             (Some(reason), ..) => Err(Answer::Never(reason)),
             (None, Some(parameters), Some(result)) if gaps.missing.is_empty() => Ok(Binding {

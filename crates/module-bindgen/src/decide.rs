@@ -11,7 +11,7 @@ use rustdoc_types::{ItemEnum, ItemKind};
 
 use crate::{
     crates::{Crates, Place},
-    functions,
+    functions::{self, Proposal},
     judge::{Part, Question, Refusal, Rustc},
     modules::{Namespace, namespace},
     plan::{Answer, Binding, ErrorCode, Item, Location, Missing, Never, Offer, Plan},
@@ -33,12 +33,13 @@ pub fn plan(crates: &Crates, rustc_arguments: &[OsString]) -> Result<Plan, Box<d
                 let answers = found.locations().map(|location| (location, answer.clone()));
                 items.extend(group(crates, place, answers));
             }
-            Proposed::Calls(bindings) => {
+            Proposed::Calls(proposal) => {
                 for location in found.locations() {
-                    calls.extend(bindings.iter().map(|binding| Call {
+                    calls.extend(proposal.bindings.iter().map(|binding| Call {
                         function: place,
                         location: location.clone(),
                         binding: binding.clone(),
+                        otherwise: proposal.otherwise.clone(),
                     }));
                 }
             }
@@ -81,7 +82,7 @@ fn group(
 enum Proposed {
     Answer(Answer),
     /// rustc has to say which of them work.
-    Calls(Vec<Binding>),
+    Calls(Proposal),
 }
 
 fn propose(crates: &Crates, place: Place, found: &Found) -> Proposed {
@@ -116,7 +117,7 @@ fn apply_rules(crates: &Crates, place: Place, found: &Found) -> Proposed {
         ItemEnum::Function(function) => {
             match functions::propose(crates, place, function, found.owner) {
                 Err(answer) => answer,
-                Ok(bindings) => return Proposed::Calls(bindings),
+                Ok(proposal) => return Proposed::Calls(proposal),
             }
         }
         ItemEnum::Module(module) if module.is_stripped => not_yet(Missing::Description),
@@ -155,14 +156,16 @@ struct Call {
     function: Place,
     location: Location,
     binding: Binding,
+    /// See [`Proposal::otherwise`].
+    otherwise: Option<Answer>,
 }
 
-/// What rustc says about the calls of a function under one of its paths. There is one for each choice of
-/// types.
+/// What came of the calls of a function under one of its paths. There is one for each choice of types.
 #[derive(Default)]
 struct Judged {
     accepted: Vec<Binding>,
-    refused: Vec<Refusal>,
+    /// What each refused call would mean, if there were no other choice.
+    refused: Vec<Answer>,
 }
 
 /// Asks rustc about the calls. The keys are the functions and their paths.
@@ -180,7 +183,8 @@ fn judge(
             return Some(call);
         }
         let judged = judged.entry((call.function, call.location.path));
-        judged.or_default().refused.push(refusal);
+        let answer = answer_to(refusal, call.otherwise);
+        judged.or_default().refused.push(answer);
         None
     })?;
     for call in accepted {
@@ -203,7 +207,7 @@ fn answer_functions(
         let answers = found.locations().filter_map(|location| {
             let judged = judged.get(&(place, location.path.clone()))?;
             let answer = if judged.accepted.is_empty() {
-                answer_to(&judged.refused)
+                without_call(&judged.refused)
             } else if items_at[&location.path] > 1 {
                 not_yet(Missing::SharedName)
             } else {
@@ -239,19 +243,30 @@ fn items_by_path(
     items
 }
 
+/// The answer to a function, if rustc refuses the only call. `otherwise` is that of the rules.
+fn answer_to(refusal: Refusal, otherwise: Option<Answer>) -> Answer {
+    if refusal.is_missing {
+        not_yet(Missing::NotCompiled)
+    } else if refusal.part == Part::Error {
+        not_yet(Missing::ErrorValues)
+    } else {
+        otherwise.unwrap_or(Answer::Never(Never::Refused(refusal.reason)))
+    }
+}
+
 /// The answer to a function of which rustc refuses the call with every choice of types.
-fn answer_to(refusals: &[Refusal]) -> Answer {
-    if refusals.iter().any(|refusal| refusal.is_missing) {
-        return not_yet(Missing::NotCompiled);
+fn without_call(refused: &[Answer]) -> Answer {
+    if let [only] = refused {
+        return only.clone();
     }
-    if refusals.iter().any(|refusal| refusal.part == Part::Error) {
-        return not_yet(Missing::ErrorValues);
-    }
-    match refusals {
-        [refusal] => Answer::Never(Never::Refused(refusal.reason.clone())),
-        // Whatever rustc says about two types, it can still accept another one.
-        _ => not_yet(Missing::FittingType),
-    }
+    let mut not_yet_offered = refused
+        .iter()
+        .filter(|answer| matches!(answer, Answer::NotYet(_)));
+    // Whatever rustc says about two types, it can still accept another one.
+    not_yet_offered
+        .next()
+        .cloned()
+        .unwrap_or_else(|| not_yet(Missing::FittingType))
 }
 
 /// Offers every type that has an offered function, as the table that its functions are in.

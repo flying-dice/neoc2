@@ -2,14 +2,14 @@
 
 | public items | offered | not available yet | not available |
 |---|---|---|---|
-| all | 127 | 124 | 18 |
+| all | 129 | 129 | 18 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 0 | 4 | 0 |
 | field | 0 | 7 | 0 |
-| function | 69 | 66 | 13 |
+| function | 71 | 71 | 13 |
 | macro | 0 | 0 | 1 |
 | module | 52 | 2 | 1 |
 | primitive type | 1 | 0 | 0 |
@@ -36,21 +36,21 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available yet, because | items | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 52 | 44 |
+| it is or uses a Rust object | 53 | 44 |
 | rustdoc's JSON, as it was given, says too little about it | 12 | 12 |
 | it takes or returns a function | 8 | 4 |
+| it fails with a type that does not always implement `Error` | 8 | 6 |
 | it is or uses a trait | 7 | 7 |
-| it fails with a type that does not always implement `Error` | 7 | 5 |
+| it uses an `Option` | 7 | 2 |
 | it holds or returns a value of any type | 6 | 0 |
-| it uses an `Option` | 6 | 1 |
+| it uses a reference to a plain value, or one that can change it | 6 | 3 |
 | it uses a `bool` | 6 | 1 |
 | the compiled crate does not have it, as on another system or without a feature | 6 | 5 |
-| it uses a reference to a plain value, or one that can change it | 5 | 3 |
 | it is another name for a type | 5 | 5 |
 | another item has the same path | 5 | 5 |
 | it uses a generic type for one type of value, as in `Vec<u8>` | 4 | 0 |
 | it is a constant or a static | 3 | 3 |
-| its caller chooses a type, and rustc accepts neither `f64` nor `&str` for it | 2 | 2 |
+| its caller chooses a type, and rustc refuses the call with `f64` as well as with `&str` | 3 | 3 |
 | it can take more than 8 arguments | 2 | 2 |
 | it uses a type that depends on another one, as in `I::Item` | 1 | 0 |
 | it uses a slice or an array | 1 | 1 |
@@ -73,13 +73,20 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - struct `sample::chosen::Holder`: offered
 - function `sample::chosen::Holder::look_at`: offered as `(f64) -> ()` or `(&str) -> ()`
 - function `sample::chosen::a_duration_fits`: offered as `() -> ()`
+- function `sample::chosen::and_keeps_a_text`: not available yet: its caller chooses a type, and rustc refuses the call with `f64` as well as with `&str`
+- function `sample::chosen::any_text_behind_a_reference`: offered as `(&str) -> ()`
+- function `sample::chosen::as_an_error`: not available yet: it fails with a type that does not always implement `Error`
+- function `sample::chosen::behind_a_reference`: not available yet: it holds or returns a value of any type, and it uses a reference to a plain value, or one that can change it
 - function `sample::chosen::both`: offered as `(f64) -> ()` or `(&str) -> ()`
 - function `sample::chosen::error_that_is_none`: not available yet: it fails with a type that does not always implement `Error`
-- function `sample::chosen::none`: not available yet: its caller chooses a type, and rustc accepts neither `f64` nor `&str` for it
+- function `sample::chosen::in_an_object`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type
+- function `sample::chosen::in_an_option`: not available yet: it uses an `Option`
+- function `sample::chosen::none`: not available yet: its caller chooses a type, and rustc refuses the call with `f64` as well as with `&str`
 - function `sample::chosen::number`: offered as `(f64) -> f64`
+- function `sample::chosen::requires_static_type`: offered as `(f64) -> ()`
 - function `sample::chosen::text`: offered as `(&str) -> ()`
-- function `sample::chosen::text_that_need_not_last`: offered as `(f64) -> ()`
-- function `sample::chosen::times`: not available yet: its caller chooses a type, and rustc accepts neither `f64` nor `&str` for it
+- function `sample::chosen::text_behind_a_reference`: offered as `(&str) -> usize`
+- function `sample::chosen::times`: not available yet: its caller chooses a type, and rustc refuses the call with `f64` as well as with `&str`
 - function `sample::chosen::twice`: offered as `(f64, f64) -> f64` or `(&str, &str) -> &str`
 - function `sample::chosen::two`: offered as `(f64, f64) -> f64, or the error 'http_parse_error'` or `(&str, f64) -> &str, or the error 'http_parse_error'` or `(f64, &str) -> f64, or the error 'http_parse_error'` or `(&str, &str) -> &str, or the error 'http_parse_error'`
 - crate `sample::core`: not available yet: rustdoc's JSON, as it was given, says too little about it
@@ -268,10 +275,10 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - primitive type `sample::primitive::bool`: offered; also `sample::renamed_primitives::flag`
 - function `sample::primitive::bool::count`: offered as `() -> u32`
 - function `sample::primitive::bool::count_below`: offered as `() -> u32`
-- function `sample::primitive::bool::ok_or`: not available yet: it holds or returns a value of any type, and it uses a `bool`, and it fails with a type that does not always implement `Error`
+- function `sample::primitive::bool::ok_or`: not available yet: it uses a `bool`, and it fails with a type that does not always implement `Error`
 - function `sample::primitive::bool::ok_or_else`: not available yet: it holds or returns a value of any type, and it takes or returns a function, and it uses a `bool`, and it fails with a type that does not always implement `Error`
 - function `sample::primitive::bool::then`: not available yet: it holds or returns a value of any type, and it takes or returns a function, and it uses an `Option`, and it uses a `bool`
-- function `sample::primitive::bool::then_some`: not available yet: it holds or returns a value of any type, and it uses an `Option`, and it uses a `bool`
+- function `sample::primitive::bool::then_some`: not available yet: it uses an `Option`, and it uses a `bool`
 - function `sample::primitive::bool::toggle`: not available yet: it uses a reference to a plain value, or one that can change it, and it uses a `bool`
 - module `sample::private_loop`: offered; also `sample::looks_back::private_loop`
 - function `sample::reachable`: offered as `() -> ()`
