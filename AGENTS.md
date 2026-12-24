@@ -15,6 +15,11 @@
   no time. Read [how to add one](benchmarks/README.md#add-a-benchmark) before you write or change one, and check it when you review one.
 - **Clean code:** run the [clean-code skill](.claude/skills/clean-code/SKILL.md) before every commit and before every push, however small the
   change. No hook does it for you. When you hand work to an agent that commits, tell it to do the same.
+- **Review it before Barricade does, if you can.** With Claude or Codex at hand, the
+  [local-barricade-review skill](.claude/skills/local-barricade-review/SKILL.md) finds many of its remarks before the push. Without them, go on as
+  usual.
+- **When a second review round finds something again,** do not fix remark by remark. Look for a
+  [design that rules out that kind of mistake](.claude/skills/local-barricade-review/SKILL.md#from-the-second-round-on).
 - **Learnings** go in `.journal/`, not in the requirements.
 - **Everything goes in as a merge request** that Barricade has approved.
 - **Review threads get closed.** Fix what a reviewer found, small remarks too, or leave it for a reason. Answer in the thread what you changed,
