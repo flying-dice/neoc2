@@ -836,6 +836,11 @@ pub mod written_in_two_ways {
         }
     }
 
+    pub mod names_in_another_order {
+        pub fn forwards<A: Default, B: Default>(_: A, _: B) {}
+        pub fn backwards<B: Default, A: Default>(_: B, _: A) {}
+    }
+
     pub mod callback {
         pub fn unnamed(_: impl Fn(u32)) {}
         pub fn named<F: Fn(u32)>(_: F) {}

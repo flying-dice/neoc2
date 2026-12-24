@@ -2,16 +2,16 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 190 | 230 | 41 |
+| all | 193 | 230 | 41 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 2 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 1 | 6 | 0 |
 | field | 0 | 23 | 0 |
-| function | 101 | 125 | 28 |
+| function | 103 | 125 | 28 |
 | macro | 0 | 0 | 1 |
-| module | 78 | 3 | 5 |
+| module | 79 | 3 | 5 |
 | primitive type | 2 | 0 | 0 |
 | re-export | 0 | 10 | 3 |
 | static | 0 | 1 | 2 |
@@ -523,6 +523,9 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - struct `sample::written_in_two_ways::default_arguments::Red`: not available yet: it is or uses a Rust object
 - function `sample::written_in_two_ways::default_arguments::left_out`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type
 - function `sample::written_in_two_ways::default_arguments::written_out`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type
+- module `sample::written_in_two_ways::names_in_another_order`: offered
+- function `sample::written_in_two_ways::names_in_another_order::backwards`: offered as `(f64, f64) -> ()` or `(&str, f64) -> ()` or `(f64, &str) -> ()` or `(&str, &str) -> ()`
+- function `sample::written_in_two_ways::names_in_another_order::forwards`: offered as `(f64, f64) -> ()` or `(&str, f64) -> ()` or `(f64, &str) -> ()` or `(&str, &str) -> ()`
 - module `sample::written_in_two_ways::result_of_an_alias`: offered
 - type alias `sample::written_in_two_ways::result_of_an_alias::Outcome`: not available yet: it is another name for a type
 - function `sample::written_in_two_ways::result_of_an_alias::by_its_name`: offered as `() -> u32, or the error 'http_parse_error'`

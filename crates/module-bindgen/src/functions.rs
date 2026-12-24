@@ -122,11 +122,15 @@ impl Signature {
             // neoc cannot offer it, and one choice is enough to see what else is missing.
             choices.truncate(1);
         }
-        let chosen = self.parameters.iter().filter_map(|of| match of {
-            Type::Parameter(name) => Some(name.clone()),
-            _ => None,
-        });
-        let chosen: BTreeSet<String> = chosen.collect();
+        // In the order of the parameters, whatever their types are called.
+        let mut chosen = Vec::new();
+        for parameter in &self.parameters {
+            if let Type::Parameter(name) = parameter
+                && !chosen.contains(name)
+            {
+                chosen.push(name.clone());
+            }
+        }
         let mut signatures = vec![self];
         for name in &chosen {
             let mut with_choice = Vec::new();
