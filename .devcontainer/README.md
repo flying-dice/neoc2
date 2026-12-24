@@ -1,37 +1,22 @@
 # The dev container
 
-Everything to build, test, measure, commit and push neoc, with Claude Code in it. Needs Docker. Take a clone per piece of work, each in a folder with
-a name of its own, because the container is named after it. A second Git worktree does not work: its files point outside the container.
+Everything to build, test and measure neoc. It is an ordinary [dev container](https://containers.dev), so whatever supports those can use it.
+Needs Docker, and in a new clone or worktree first `git submodule update --init`.
 
-- **VS Code:** open the clone and choose "Reopen in Container", or "Use Dev Container" for a new session in the
-  [Agents window](https://code.visualstudio.com/docs/agents/run/dev-containers).
-- **A terminal:** `devcontainer up --workspace-folder .`, then `devcontainer exec --workspace-folder . claude`, with the
-  [devcontainer tool](https://github.com/devcontainers/cli).
-- **The Claude desktop app:** start the container as in a terminal, then add an SSH connection to `neoc2`. With a clone in the
-  folder `neoc2`, this goes into `~/.ssh/config`:
-
-  ```
-  Host neoc2
-    User dev
-    ProxyCommand docker exec -i -u root neoc2 /usr/sbin/sshd -i
-  ```
-
-  Let your public key in, from Git Bash or another POSIX shell:
-
-  ```sh
-  docker exec -i -u dev neoc2 sh -c 'cat >> ~/.logins/authorized_keys' < ~/.ssh/id_ed25519.pub
-  ```
-
-## Sign in, once per computer
-
-In the container:
+**From your computer:** your agent or editor stays where it is, edits the files and uses Git there, and sends the commands in with the
+[devcontainer tool](https://github.com/devcontainers/cli) (`npm install --global @devcontainers/cli`). This works in a clone and in a Git worktree:
 
 ```sh
-claude          # then /login
-glab auth login --hostname gitlab.beluga-sirius.ts.net
-git config --global user.name "YOUR NAME" && git config --global user.email "YOUR EMAIL"
+devcontainer up --workspace-folder .                               # starts it, or finds the one that runs
+devcontainer exec --workspace-folder . cargo test --workspace
 ```
 
-GitLab gets a [project access token](https://docs.gitlab.com/user/project/settings/project_access_tokens/) of neoc2, with the role Developer and the
-scopes `api` and `write_repository`. The Docker volume `neoc-logins` keeps the sign-ins, for every neoc container on the computer. Any code that runs
-there can read them, so do not use a token or key that opens more than neoc2.
+Cargo builds into `/home/dev/target` in the container, so what you build on your computer stays apart.
+
+**From inside:** open a clone in VS Code and choose "Reopen in Container", or "Use Dev Container" for a new session in the
+[Agents window](https://code.visualstudio.com/docs/agents/run/dev-containers). VS Code brings itself, its agents and
+[your Git sign-in](https://code.visualstudio.com/remote/advancedcontainers/sharing-git-credentials) along. In a Git worktree, Git does not work in
+there, because the worktree's files point outside the container.
+
+Each folder has a container of its own, which stays as it is until you remove it with Docker. After a change to the Dockerfile or `devcontainer.json`,
+`devcontainer up --workspace-folder . --remove-existing-container` makes a new one.
