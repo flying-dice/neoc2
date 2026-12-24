@@ -3,8 +3,8 @@
 use std::{collections::HashMap, slice};
 
 use rustdoc_types::{
-    Enum, GenericArg, GenericArgs, GenericBound, GenericParamDef, GenericParamDefKind, Id,
-    ItemEnum, ItemKind, Path, Struct, Type as SourceType, TypeAlias, Union,
+    Enum, GenericArg, GenericArgs, GenericBound, GenericParamDefKind, Generics, ItemEnum, ItemKind,
+    Path, Struct, Type as SourceType, TypeAlias, Union,
 };
 
 use crate::crates::{Crates, Place};
@@ -31,7 +31,7 @@ pub enum Type {
     /// Such as `I::Item`, or `_`: something else decides the type.
     Associated,
     /// The `3` in `Grid<3>`.
-    Constant,
+    Constant(String),
     /// Another name for a type that no given file explains, or a type of more parts than anybody writes.
     Undescribed,
 }
@@ -41,7 +41,7 @@ pub struct Named {
     /// Where the type is defined.
     pub path: String,
     /// Without the defaults: `Vec<T>` is `Vec<T, Global>`, and with `Global` every `Vec<T>` would be one for
-    /// a single type of value. One that is written out is only noticed in the crate that defines the type.
+    /// a single type of value.
     pub arguments: Vec<Type>,
 }
 
@@ -84,6 +84,19 @@ impl Type {
             Self::Tuple(inner) => inner,
             Self::Named(named) => &named.arguments,
             _ => &[],
+        }
+    }
+
+    /// Whether both are surely one type. Some types have lost what tells them apart, such as the length of
+    /// an array. So only those without parts count.
+    fn is_same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Primitive(name), Self::Primitive(other)) => name == other,
+            (Self::Constant(value), Self::Constant(other)) => value == other,
+            (Self::Named(named), Self::Named(other)) => {
+                named.path == other.path && named.arguments.is_empty() && other.arguments.is_empty()
+            }
+            _ => false,
         }
     }
 
@@ -215,11 +228,29 @@ impl<'a> Reader<'a> {
     }
 
     fn read_path(&self, path: &Path, left: &mut usize) -> Type {
-        let arguments = self.read_arguments(path, left);
-        if let Some(place) = self.crates.resolve(self.krate, path.id)
-            && let ItemEnum::TypeAlias(alias) = &self.crates.item(place).inner
-        {
-            return self.read_alias(place, alias, arguments, left);
+        let written = match path.args.as_deref() {
+            Some(GenericArgs::AngleBracketed { args, .. }) => &args[..],
+            _ => &[],
+        };
+        let arguments = written.iter().filter_map(|argument| match argument {
+            GenericArg::Type(argument) => Some(self.read_part(argument, left)),
+            GenericArg::Const(argument) => Some(Type::Constant(argument.expr.clone())),
+            GenericArg::Infer => Some(Type::Associated),
+            GenericArg::Lifetime(_) => None,
+        });
+        let mut arguments = arguments.collect();
+        if let Some(place) = self.crates.resolve(self.krate, path.id) {
+            match &self.crates.item(place).inner {
+                ItemEnum::TypeAlias(alias) => {
+                    return self.read_alias(place, alias, arguments, left);
+                }
+                ItemEnum::Struct(Struct { generics, .. })
+                | ItemEnum::Enum(Enum { generics, .. })
+                | ItemEnum::Union(Union { generics, .. }) => {
+                    arguments = self.without_defaults(place, generics, arguments, left);
+                }
+                _ => {}
+            }
         }
         match self.crates.summary(self.krate, path.id) {
             Some(summary) if summary.kind != ItemKind::TypeAlias => Type::Named(Named {
@@ -230,42 +261,31 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// What is written for the parameters of a type or an alias. See [`Named::arguments`].
-    fn read_arguments(&self, path: &Path, left: &mut usize) -> Vec<Type> {
-        let Some(GenericArgs::AngleBracketed { args, .. }) = path.args.as_deref() else {
-            return Vec::new();
-        };
-        let mut parameters = self
-            .parameters(path.id)
-            .iter()
-            .filter(|parameter| !matches!(parameter.kind, GenericParamDefKind::Lifetime { .. }));
-        let arguments = args.iter().filter_map(|argument| {
-            let read = match argument {
-                GenericArg::Lifetime(_) => return None,
-                GenericArg::Type(argument) => self.read_part(argument, left),
-                GenericArg::Const(_) => Type::Constant,
-                GenericArg::Infer => Type::Associated,
-            };
-            let parameter = parameters.next();
-            let is_default = parameter.is_some_and(|parameter| is_default(parameter, argument));
-            (!is_default).then_some(read)
+    /// The arguments of the type that is defined there, without those that its parameters have anyway.
+    fn without_defaults(
+        &self,
+        place: Place,
+        generics: &Generics,
+        arguments: Vec<Type>,
+        left: &mut usize,
+    ) -> Vec<Type> {
+        let definition = Self::new(self.crates, place.krate, Meanings::new());
+        let defaults = generics.params.iter().filter_map(|parameter| {
+            Some(match &parameter.kind {
+                GenericParamDefKind::Lifetime { .. } => return None,
+                GenericParamDefKind::Type { default, .. } => {
+                    let default = default.as_ref();
+                    default.map(|default| definition.read_part(default, left))
+                }
+                GenericParamDefKind::Const { default, .. } => default.clone().map(Type::Constant),
+            })
         });
-        arguments.collect()
-    }
-
-    /// The parameters of a type, if the same file defines it. Ids count within one file, so the defaults in
-    /// another one cannot be compared with what is written here.
-    fn parameters(&self, id: Id) -> &'a [GenericParamDef] {
-        let place = self.crates.resolve(self.krate, id);
-        let here = place.filter(|place| place.krate == self.krate);
-        match here.map(|place| &self.crates.item(place).inner) {
-            Some(
-                ItemEnum::Struct(Struct { generics, .. })
-                | ItemEnum::Enum(Enum { generics, .. })
-                | ItemEnum::Union(Union { generics, .. }),
-            ) => &generics.params,
-            _ => &[],
-        }
+        let arguments = arguments.into_iter().zip(defaults);
+        let arguments = arguments.filter(|(argument, default)| match default {
+            Some(default) => !argument.is_same(default),
+            None => true,
+        });
+        arguments.map(|(argument, _)| argument).collect()
     }
 
     fn read_alias(
@@ -290,27 +310,6 @@ impl<'a> Reader<'a> {
             }
         }
         inside.read_part(&alias.type_, left)
-    }
-}
-
-/// Whether the argument is what the parameter is without one.
-fn is_default(parameter: &GenericParamDef, argument: &GenericArg) -> bool {
-    match (&parameter.kind, argument) {
-        (GenericParamDefKind::Type { default, .. }, GenericArg::Type(argument)) => {
-            match (default, argument) {
-                // The name of a parameter can mean something else where the type is used.
-                (_, SourceType::Generic(_)) => false,
-                // One type can be written with several paths.
-                (Some(SourceType::ResolvedPath(default)), SourceType::ResolvedPath(argument)) => {
-                    default.id == argument.id && default.args == argument.args
-                }
-                (default, argument) => default.as_ref() == Some(argument),
-            }
-        }
-        (GenericParamDefKind::Const { default, .. }, GenericArg::Const(argument)) => {
-            argument.is_literal && default.as_ref() == Some(&argument.expr)
-        }
-        _ => false,
     }
 }
 

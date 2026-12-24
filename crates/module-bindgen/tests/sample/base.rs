@@ -68,6 +68,14 @@ pub type Outcome<T> = Result<T, Failure>;
 pub struct Failure;
 
 #[stable(feature = "base", since = "1.0.0")]
+pub enum Attempt<T, E = Failure> {
+    #[stable(feature = "base", since = "1.0.0")]
+    Success(T),
+    #[stable(feature = "base", since = "1.0.0")]
+    Failure(E),
+}
+
+#[stable(feature = "base", since = "1.0.0")]
 impl std::fmt::Display for Failure {
     fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         Ok(())
