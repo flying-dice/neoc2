@@ -56,11 +56,7 @@ fn the_same_input_gives_the_same_bytes() {
 #[test]
 fn every_public_item_of_the_sample_has_an_answer() {
     let sample = Sample::new();
-    let checked = Checked::new(&sample.files, &sample.rustc_arguments);
-    assert_eq!(checked.without_answer(), <[String; 0]>::default());
-    assert_eq!(checked.lost_paths(), <[String; 0]>::default());
-    assert_eq!(checked.wrongly_refused(), <[String; 0]>::default());
-    assert_eq!(checked.wrongly_shared(), <[String; 0]>::default());
+    Checked::new(&sample.files, &sample.rustc_arguments).assert_right(&[]);
 }
 
 /// Each module and type of the sample's `written_in_two_ways` has the same function twice.
@@ -320,10 +316,7 @@ fn every_public_item_of_std_has_an_answer() {
         (vec![&std, &core, &alloc], &hidden_in_std),
     ] {
         let checked = Checked::new(&files, &[]);
-        assert_eq!(checked.without_answer(), hidden);
-        assert_eq!(checked.lost_paths(), <[String; 0]>::default());
-        assert_eq!(checked.wrongly_refused(), <[String; 0]>::default());
-        assert_eq!(checked.wrongly_shared(), <[String; 0]>::default());
+        checked.assert_right(hidden);
         let report = checked.plan.to_string();
         assert_eq!(report, plan(&files, &[]).unwrap().to_string());
         // core adds these to primitive types. std's file repeats them, and alloc has no such types.
@@ -492,6 +485,15 @@ impl<'a> Checked<'a> {
         }
     }
 
+    /// `hidden` are the public items without an answer, because something else hides them.
+    fn assert_right(&self, hidden: &[&str]) {
+        let none: [String; 0] = [];
+        assert_eq!(self.without_answer(), hidden);
+        assert_eq!(self.miscounted_paths(), none);
+        assert_eq!(self.wrongly_refused(), none);
+        assert_eq!(self.wrongly_shared(), none);
+    }
+
     /// Every path in the report, with its item.
     fn listed(&self) -> impl Iterator<Item = (&Location, &Item)> {
         let items = self.plan.items.iter();
@@ -534,7 +536,7 @@ impl<'a> Checked<'a> {
     }
 
     /// The paths that the report has more or less often than the search has found them.
-    fn lost_paths(&self) -> Vec<String> {
+    fn miscounted_paths(&self) -> Vec<String> {
         let mut times: BTreeMap<(String, u8), isize> = BTreeMap::new();
         for (&place, found) in &self.found {
             let kind = self.crates.item(place).inner.item_kind() as u8;
@@ -546,9 +548,12 @@ impl<'a> Checked<'a> {
             let path = location.path.clone();
             *times.entry((path, item.kind as u8)).or_default() -= 1;
         }
-        let lost = times.into_iter().filter(|(_, times)| *times != 0);
-        lost.map(|((path, _), times)| format!("{path}: {times}"))
-            .collect()
+        let wrong = times.into_iter().filter(|(_, times)| *times != 0);
+        let wrong = wrong.map(|((path, _), times)| {
+            let what = if times > 0 { "missing" } else { "too many" };
+            format!("{path}: {} {what}", times.abs())
+        });
+        wrong.collect()
     }
 
     /// The paths that rustc accepts, alone or in a call, although the report says that it refuses them.
@@ -575,15 +580,15 @@ impl<'a> Checked<'a> {
         wrong
     }
 
-    /// The paths under which only one item is there, although the report says that another one has the same.
+    /// The paths under which only one item would be in a Luau table, although the report says that another one
+    /// has the same.
     fn wrongly_shared(&self) -> Vec<String> {
         let mut items_at: HashMap<&str, usize> = HashMap::new();
-        for (location, _) in self.listed().filter(|(_, item)| !is_refused(&item.answer)) {
+        for (location, _) in self.listed().filter(|(_, item)| is_in_a_table(item)) {
             *items_at.entry(&location.path).or_default() += 1;
         }
         let shared = self.listed().filter(|(location, item)| {
-            matches!(&item.answer, Answer::NotYet(missing) if missing.contains(&Missing::SharedName))
-                && items_at[&*location.path] == 1
+            is_missing(&item.answer, Missing::SharedName) && items_at[&*location.path] == 1
         });
         shared.map(|(location, _)| location.path.clone()).collect()
     }
@@ -592,12 +597,16 @@ impl<'a> Checked<'a> {
     /// there, that is enough: std has 15,000 functions for other processors.
     fn refused(&self) -> Vec<Refused> {
         let mut refused = HashSet::new();
+        let mut not_called = HashSet::new();
         let mut not_there = HashSet::new();
         for (location, item) in self.listed() {
             if is_refused(&item.answer) {
                 refused.insert((&*location.path, item.kind as u8));
             }
-            if is_not_compiled(&item.answer) && item.kind != ItemKind::Function {
+            if item.kind == ItemKind::Function && !is_in_a_table(item) {
+                not_called.insert(&*location.path);
+            }
+            if is_missing(&item.answer, Missing::NotCompiled) && item.kind != ItemKind::Function {
                 not_there.insert(&*location.path);
             }
         }
@@ -616,18 +625,17 @@ impl<'a> Checked<'a> {
             }
             for call in calls.iter_mut().flatten() {
                 // Whether the error has a `kind()` decides nothing here.
-                if let Some(ErrorCode::Kind { otherwise }) = call.error.take() {
-                    call.error = Some(ErrorCode::Fixed(otherwise));
+                if let Some(ErrorCode::Kind { otherwise }) = &call.error {
+                    call.error = Some(ErrorCode::Fixed(otherwise.clone()));
                 }
             }
             for location in found.locations() {
-                let container = location
-                    .path
-                    .rsplit_once("::")
-                    .map(|(container, _)| container);
-                if refused.contains(&(&*location.path, kind as u8))
-                    && !container.is_some_and(|container| not_there.contains(container))
-                {
+                let path = &*location.path;
+                let container = path.rsplit_once("::").map(|(container, _)| container);
+                // Every call that the rules propose must be refused, whatever the answer makes of that.
+                let is_refused = refused.contains(&(path, kind as u8))
+                    || calls[0].is_some() && not_called.contains(path);
+                if is_refused && !container.is_some_and(|container| not_there.contains(container)) {
                     asked.extend(calls.iter().map(|call| Refused {
                         location: location.clone(),
                         kind,
@@ -650,30 +658,57 @@ struct Refused {
 
 /// Whether the answer says that rustc refuses the item.
 fn is_refused(answer: &Answer) -> bool {
-    is_not_compiled(answer)
-        || matches!(
-            answer,
-            Answer::Never(Never::Unstable { .. } | Never::Refused(_))
-        )
+    let is_never = matches!(
+        answer,
+        Answer::Never(Never::Unstable { .. } | Never::Refused(_))
+    );
+    is_never || is_missing(answer, Missing::NotCompiled)
 }
 
-fn is_not_compiled(answer: &Answer) -> bool {
-    matches!(answer, Answer::NotYet(missing) if missing.contains(&Missing::NotCompiled))
+fn is_missing(answer: &Answer, what: Missing) -> bool {
+    matches!(answer, Answer::NotYet(missing) if missing.contains(&what))
+}
+
+/// Whether the item has a place in a Luau table, or would have it if no other item had the same path.
+fn is_in_a_table(item: &Item) -> bool {
+    match item.kind {
+        ItemKind::Function => {
+            matches!(item.answer, Answer::Offered(_))
+                || is_missing(&item.answer, Missing::SharedName)
+        }
+        ItemKind::StructField
+        | ItemKind::Constant
+        | ItemKind::AssocConst
+        | ItemKind::Static
+        | ItemKind::Macro
+        | ItemKind::ProcAttribute
+        | ItemKind::ProcDerive => false,
+        // A `use` can be one of a macro, which is never offered.
+        _ => {
+            !matches!(item.answer, Answer::Never(_))
+                && !is_missing(&item.answer, Missing::NotCompiled)
+        }
+    }
 }
 
 /// Whether the search found what this one repeats: each file has what other crates add to a primitive
-/// type, and one of them is enough.
+/// type, and one of them is enough. Both are written at the same place.
 fn is_repeated(
     crates: &Crates,
     primitive: Place,
     method: Place,
     found: &BTreeMap<Place, Found>,
 ) -> bool {
-    let name = crates.name_in_module(method);
+    let written_at = |place| {
+        let item = crates.item(place);
+        let span = item.span.as_ref().unwrap();
+        (&item.name, &span.filename, span.begin)
+    };
     let places = crates.every_place(primitive).into_iter();
     let mut methods = places.flat_map(|place| contents(crates, place));
     crates.item(method).crate_id != 0
-        && methods.any(|other| found.contains_key(&other) && crates.name_in_module(other) == name)
+        && methods
+            .any(|other| found.contains_key(&other) && written_at(other) == written_at(method))
 }
 
 /// The public items that are written in this one or in its `impl` blocks.

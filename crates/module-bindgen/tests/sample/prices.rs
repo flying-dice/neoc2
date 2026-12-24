@@ -1,4 +1,5 @@
-//! Two versions of one crate, which only `cfg(new)` tells apart. All of it has a condition.
+//! Two versions of one crate. `--cfg=new` compiles the new one. The condition in `doc(cfg(..))` compiles nothing: it
+//! is for the report, where all items of the crate have it.
 #![feature(doc_cfg)]
 #![doc(cfg(feature = "prices"))]
 

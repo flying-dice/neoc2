@@ -25,7 +25,7 @@ impl Open {
     fn secret() {}
 }
 
-/// This is not in the file, so nothing of `fourth` seems to be here.
+/// rustdoc leaves this out of its JSON, even with `--document-private-items`. So nothing of `fourth` is here.
 use fourth::*;
 
 mod fourth {

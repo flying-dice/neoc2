@@ -253,8 +253,8 @@ pub mod errors {
     implement_error!(KindAsObject);
 
     impl KindAsObject {
-        pub fn kind(&self) -> HTTPParseError {
-            HTTPParseError
+        pub fn kind(&self) -> Vec<u32> {
+            vec![4, 2]
         }
     }
 
@@ -512,14 +512,15 @@ pub mod features {
     pub fn condition_that_rustc_cannot_read() {}
 }
 
-/// Rust does not allow these.
+/// The rules leave these out for good: they need unsafe code, a special processor, or a value that nobody
+/// has.
 pub mod never {
     /// # Safety
     /// None.
     pub unsafe fn unsafe_function() {}
 
-    /// Not every processor has these features. Rust knows both on x86_64 and on aarch64, so the sample
-    /// compiles on each.
+    /// Not every processor has these features. rustc knows both on x86_64 and on aarch64, and neoc is only
+    /// built for these two. So the sample needs no other function for other processors.
     #[target_feature(enable = "aes")]
     #[target_feature(enable = "sm4")]
     pub fn processor() {}
@@ -741,7 +742,10 @@ pub mod not_yet {
         Err(super::errors::HTTPParseError)
     }
 
-    pub fn associated_error<T: std::str::FromStr>(_: &str) -> Result<(), T::Err> {
+    pub fn associated_error<T: std::str::FromStr>(_: &str) -> Result<(), T::Err>
+    where
+        T::Err: std::error::Error,
+    {
         Ok(())
     }
 
