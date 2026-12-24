@@ -3,8 +3,8 @@
 use std::{collections::HashMap, slice};
 
 use rustdoc_types::{
-    GenericArg, GenericArgs, GenericBound, GenericParamDefKind, ItemEnum, ItemKind, Path,
-    Type as SourceType, TypeAlias,
+    Enum, GenericArg, GenericArgs, GenericBound, GenericParamDef, GenericParamDefKind, Id,
+    ItemEnum, ItemKind, Path, Struct, Type as SourceType, TypeAlias, Union,
 };
 
 use crate::crates::{Crates, Place};
@@ -40,8 +40,8 @@ pub enum Type {
 pub struct Named {
     /// Where the type is defined.
     pub path: String,
-    /// Without those that have a default and are not written: `Vec<T>` is `Vec<T, Global>`, and with
-    /// `Global` every `Vec<T>` would be one for a single type of value.
+    /// Without the defaults: `Vec<T>` is `Vec<T, Global>`, and with `Global` every `Vec<T>` would be one for
+    /// a single type of value. One that is written out is only noticed in the crate that defines the type.
     pub arguments: Vec<Type>,
 }
 
@@ -219,11 +219,20 @@ impl<'a> Reader<'a> {
             Some(GenericArgs::AngleBracketed { args, .. }) => &args[..],
             _ => &[],
         };
-        let arguments = written.iter().filter_map(|argument| match argument {
-            GenericArg::Type(argument) => Some(self.read_part(argument, left)),
-            GenericArg::Const(_) => Some(Type::Constant),
-            GenericArg::Infer => Some(Type::Associated),
-            GenericArg::Lifetime(_) => None,
+        let mut parameters = self
+            .parameters(path.id)
+            .iter()
+            .filter(|parameter| !matches!(parameter.kind, GenericParamDefKind::Lifetime { .. }));
+        let arguments = written.iter().filter_map(|argument| {
+            let read = match argument {
+                GenericArg::Lifetime(_) => return None,
+                GenericArg::Type(argument) => self.read_part(argument, left),
+                GenericArg::Const(_) => Type::Constant,
+                GenericArg::Infer => Type::Associated,
+            };
+            let parameter = parameters.next();
+            let is_default = parameter.is_some_and(|parameter| is_default(parameter, argument));
+            (!is_default).then_some(read)
         });
         let arguments = arguments.collect();
         if let Some(place) = self.crates.resolve(self.krate, path.id)
@@ -237,6 +246,21 @@ impl<'a> Reader<'a> {
                 arguments,
             }),
             _ => Type::Undescribed,
+        }
+    }
+
+    /// The parameters of a type, if the same file defines it. Ids count within one file, so the defaults in
+    /// another one cannot be compared with what is written here.
+    fn parameters(&self, id: Id) -> &'a [GenericParamDef] {
+        let place = self.crates.resolve(self.krate, id);
+        let here = place.filter(|place| place.krate == self.krate);
+        match here.map(|place| &self.crates.item(place).inner) {
+            Some(
+                ItemEnum::Struct(Struct { generics, .. })
+                | ItemEnum::Enum(Enum { generics, .. })
+                | ItemEnum::Union(Union { generics, .. }),
+            ) => &generics.params,
+            _ => &[],
         }
     }
 
@@ -262,6 +286,27 @@ impl<'a> Reader<'a> {
             }
         }
         inside.read_part(&alias.type_, left)
+    }
+}
+
+/// Whether the argument is what the parameter is without one.
+fn is_default(parameter: &GenericParamDef, argument: &GenericArg) -> bool {
+    match (&parameter.kind, argument) {
+        (GenericParamDefKind::Type { default, .. }, GenericArg::Type(argument)) => {
+            match (default, argument) {
+                // The name of a parameter can mean something else where the type is used.
+                (_, SourceType::Generic(_)) => false,
+                // One type can be written with several paths.
+                (Some(SourceType::ResolvedPath(default)), SourceType::ResolvedPath(argument)) => {
+                    default.id == argument.id && default.args == argument.args
+                }
+                (default, argument) => default.as_ref() == Some(argument),
+            }
+        }
+        (GenericParamDefKind::Const { default, .. }, GenericArg::Const(argument)) => {
+            argument.is_literal && default.as_ref() == Some(&argument.expr)
+        }
+        _ => false,
     }
 }
 
