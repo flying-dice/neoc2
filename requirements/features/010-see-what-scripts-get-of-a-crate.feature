@@ -429,7 +429,7 @@ Feature: See what scripts get of a crate
       When I run `module-bindgen shop` in this folder
       Then the report has the line "- function `shop::price`: offered as `() -> u32`"
 
-    Scenario: The report is about the crate as the program uses it, and not as a build script does
+    Scenario Outline: The report is about the crate as the program uses it, and not as a build script does
       Given a Rust crate `shop` containing:
         """
         #[cfg(not(feature = "in_words"))]
@@ -439,18 +439,26 @@ Feature: See what scripts get of a crate
         """
       And a package that uses `shop` and `luau-vm`
       And its build script uses `shop` too, with the feature `in_words`
+      And <the case>
       When I run `module-bindgen shop` in this folder
       Then the report has the line "- function `shop::price`: offered as `() -> u32`"
 
+      Examples:
+        | the case                                                     |
+        | the package has a library and a program                      |
+        | the package has macros and a program                         |
+        | cargo's settings have it build in a folder among its results |
+
     Scenario: The crate is found where cargo's settings have it put
       Given a package that uses `shop` and `luau-vm`
-      And cargo puts the dynamic library `shop` into another folder than the rest
+      And `shop` is a dynamic library
+      And cargo's settings have it build in a folder among its results
       When I run `module-bindgen shop` in this folder
       Then the report has the line "- function `shop::price`: offered as `() -> u32`"
 
     Scenario: The report is about the system on which I run it
       Given a package that uses `shop` and `luau-vm`
-      And its settings build it for `wasm32-unknown-unknown`
+      And its settings build it for `kernel.json`
       When I run `module-bindgen shop` in this folder
       Then the report has the line "- function `shop::price`: offered as `() -> u32`"
 

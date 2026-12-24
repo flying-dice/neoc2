@@ -19,8 +19,15 @@ use common::{LUAU_VM, ask, compile, rustc, sysroot};
 
 const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/features");
-/// All packages are built here, so that cargo builds Luau only once for them.
-const TARGET: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/packages");
+const RESULTS: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/results");
+/// All packages are built here, so that cargo builds Luau only once for them. For some, `RESULTS` is the folder
+/// of the results. This one is where it has those for the system.
+const TARGET: &str = concat!(
+    env!("CARGO_TARGET_TMPDIR"),
+    "/results/",
+    env!("SYSTEM"),
+    "/packages"
+);
 /// Cargo's setting `build.rustc`.
 const RUSTC: &str = "CARGO_BUILD_RUSTC";
 
@@ -198,18 +205,32 @@ fn unstable_settings(world: &mut World) {
     world.append("package/.cargo/config.toml", settings);
 }
 
-#[given(regex = r"^cargo puts the dynamic library `\w+` into another folder than the rest$")]
-fn a_library_elsewhere(world: &mut World) {
+#[given(regex = r"^`\w+` is a dynamic library$")]
+fn a_dynamic_library(world: &mut World) {
     // The last table there is `[lib]`.
     world.append("used/Cargo.toml", "crate-type = ['dylib']\n");
-    let results = world.dir.path().join("results");
-    world.others.insert("CARGO_TARGET_DIR", results);
+}
+
+#[given("cargo's settings have it build in a folder among its results")]
+fn a_folder_among_the_results(world: &mut World) {
+    world.others.insert("CARGO_TARGET_DIR", RESULTS.into());
     world.others.insert("CARGO_BUILD_BUILD_DIR", TARGET.into());
 }
 
 #[given("the package is a crate of macros itself")]
 fn a_package_of_macros(world: &mut World) {
     world.append("package/Cargo.toml", "[lib]\nproc-macro = true\n");
+}
+
+#[given("the package has a library and a program")]
+fn a_program(world: &mut World) {
+    world.write("package/src/main.rs", "fn main() {}");
+}
+
+#[given("the package has macros and a program")]
+fn a_program_beside_macros(world: &mut World) {
+    a_package_of_macros(world);
+    a_program(world);
 }
 
 #[given("the package only has a program, which needs a feature that is off")]
