@@ -916,6 +916,16 @@ pub mod either_way {
     }
 }
 
+/// Only the function tells the condition, and not the `use`.
+pub mod condition_of_the_item {
+    pub use self::private::function;
+
+    mod private {
+        #[doc(cfg(windows))]
+        pub fn function() {}
+    }
+}
+
 /// The way without a condition leads through more `*`, and `same` arrives by it when all have the name.
 pub mod late_way {
     pub use self::both::*;

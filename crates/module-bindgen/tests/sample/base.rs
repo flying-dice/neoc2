@@ -10,7 +10,19 @@ extern crate lower;
 /// The primitive type.
 const _: () = ();
 
+#[rustc_doc_primitive = "array"]
+/// Rust has no such name, so rustc cannot be asked about it.
+const _: () = ();
+
 mod methods {
+    impl<T, const LENGTH: usize> [T; LENGTH] {
+        #[rustc_allow_incoherent_impl]
+        #[stable(feature = "base", since = "1.0.0")]
+        pub fn length_of_an_array(&self) -> usize {
+            LENGTH
+        }
+    }
+
     impl bool {
         #[rustc_allow_incoherent_impl]
         #[stable(feature = "base", since = "1.0.0")]

@@ -2,17 +2,17 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 165 | 171 | 41 |
+| all | 168 | 172 | 41 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 2 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 1 | 5 | 0 |
 | field | 0 | 10 | 0 |
-| function | 92 | 93 | 28 |
+| function | 93 | 94 | 28 |
 | macro | 0 | 0 | 1 |
-| module | 63 | 3 | 5 |
-| primitive type | 1 | 0 | 0 |
+| module | 64 | 3 | 5 |
+| primitive type | 2 | 0 | 0 |
 | re-export | 0 | 10 | 3 |
 | static | 0 | 1 | 2 |
 | struct | 7 | 25 | 2 |
@@ -40,19 +40,19 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | it is or uses a Rust object | 69 | 55 |
 | rustdoc's JSON, as it was given, says too little about it | 17 | 17 |
 | the compiled crate does not have it, as on another system or without a feature | 12 | 8 |
+| it holds or returns a value of any type | 10 | 1 |
 | it takes or returns a function | 10 | 4 |
 | it uses a reference to a plain value, or one that can change it | 10 | 4 |
 | it uses an `Option` | 10 | 2 |
-| it holds or returns a value of any type | 9 | 1 |
 | it is or uses a trait | 9 | 9 |
 | it uses a `bool` | 8 | 1 |
 | it is another name for a type | 8 | 8 |
 | it fails with a type that does not always implement `Error` | 8 | 6 |
 | another item has the same path | 7 | 7 |
 | it uses a generic type for one type of value, as in `Vec<u8>` | 5 | 0 |
+| it uses a slice or an array | 4 | 1 |
 | it uses a tuple | 4 | 2 |
 | it is a constant or a static | 4 | 3 |
-| it uses a slice or an array | 3 | 1 |
 | its caller chooses a type, and rustc refuses the call with `f64` as well as with `&str` | 3 | 3 |
 | it uses a type that depends on another one, as in `I::Item` | 2 | 1 |
 | it can take more than 8 arguments | 2 | 2 |
@@ -66,6 +66,8 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 ## Every public item
 
+- primitive type `array`: offered
+- function `array::length_of_an_array`: not available yet: it holds or returns a value of any type, and it uses a slice or an array
 - module `sample`: offered; also `sample::itself`
 - enum `sample::Direction`: not available yet: it is or uses a Rust object
 - variant `sample::Direction::Up`: not available yet: it is or uses a Rust object; also `sample::directions::Up`
@@ -92,6 +94,8 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::chosen::times`: not available yet: its caller chooses a type, and rustc refuses the call with `f64` as well as with `&str`
 - function `sample::chosen::twice`: offered as `(f64, f64) -> f64` or `(&str, &str) -> &str`
 - function `sample::chosen::two`: offered as `(f64, f64) -> f64, or the error 'http_parse_error'` or `(&str, f64) -> &str, or the error 'http_parse_error'` or `(f64, &str) -> f64, or the error 'http_parse_error'` or `(&str, &str) -> &str, or the error 'http_parse_error'`
+- module `sample::condition_of_the_item`: offered
+- function `sample::condition_of_the_item::function` (only on `windows`): offered as `() -> ()`, which a script writes as `["function"]`
 - crate `sample::core`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - module `sample::directions`: offered
 - module `sample::either_way`: offered
