@@ -6,7 +6,10 @@
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 # or Git Bash on Windows takes REVISION:PATH for a list of paths
 
-part=$1
+case ${1-} in
+    functional | style) part=$1 ;;
+    *) echo "usage: request.sh functional|style" >&2 && exit 2 ;;
+esac
 head=$(git rev-parse HEAD)
 base=$(git merge-base origin/main "$head")
 version=$(git show "$head:.gitlab-ci.yml" | sed -n 's|.*barricade/barricade@||p')

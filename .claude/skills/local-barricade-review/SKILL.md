@@ -12,21 +12,26 @@ This is a suggestion. With only Claude or only Codex, use that one. With neither
 ## How
 
 [request.sh](request.sh) prints what Barricade asks about the commits of your branch: first about defects, then about style. It needs `glab`, signed
-in. Commit, ask these models, and fix what is right before you go to the next step:
+in. Commit, ask these models both questions, and only then fix what is right, before you go to the next step:
 
 1. **Cheaper ones first:** Claude Sonnet 5.6 at its usual effort, and GPT-6.3 Astra at low effort.
 2. **Barricade's own:** the two models at the top of [.gitlab-ci.yml](../../../.gitlab-ci.yml), at the effort given there.
 
-**Claude** is a subagent with that model and effort. Tell it to answer what `request.sh functional` prints, then what `request.sh style` prints, to
-save each to a file outside the repository and read all of it, and to change nothing. Outside Claude Code, give the requests to
+**Claude** is a subagent with that model and effort. Tell it to save what `request.sh functional` prints to a file outside the
+repository, to read all of it and answer it, then to do the same with `request.sh style`, and to change nothing. Outside Claude Code, give both to
 `claude -p --model MODEL --effort EFFORT --tools "" --output-format json`. Its answer has a `session_id`, for `--resume` from the second request on.
 
-**Codex**, here for step 1, prints the ID of its session at the start:
+**Codex**, here for step 1:
 
 ```sh
 bash .claude/skills/local-barricade-review/request.sh functional |
     codex exec --model gpt-6.3-astra --config model_reasoning_effort=low --sandbox read-only --ignore-user-config \
         --skip-git-repo-check --cd "$(mktemp -d)" -
+```
+
+It prints the ID of its session at the start, which is the `SESSION` here:
+
+```sh
 bash .claude/skills/local-barricade-review/request.sh style |
     codex exec resume --model gpt-6.3-astra --config model_reasoning_effort=low --ignore-user-config SESSION -
 ```
@@ -35,8 +40,9 @@ bash .claude/skills/local-barricade-review/request.sh style |
 Codex that is `codex exec resume` both times. On [!25](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/merge_requests/25) Astra at high
 effort found four of the five fixes that Barricade required in one session, but only two when each round started a new one.
 
-**Check each finding against the code before you fix it.** Some are wrong. Then say in the code why the code is right, because Barricade does not read
-answers in threads. If the same wrong finding keeps coming, propose a rule for [BARRICADE.md](../../../BARRICADE.md) in a merge request of its own.
+**Check each finding against the code before you fix it.** If one is wrong, leave the code as it is and say there why it is right, because Barricade
+does not read answers in threads. If the same wrong finding keeps coming, propose a rule for [BARRICADE.md](../../../BARRICADE.md) in a merge request
+of its own.
 
 ## From the second round on
 
