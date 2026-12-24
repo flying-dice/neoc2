@@ -40,12 +40,7 @@ pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     // The package itself can fail, since its bindings can be what is missing. Cargo says what fails, and
     // rustc which crate is not there.
     let messages = run(&mut build)?.stdout;
-    let folder_of_the_system = Path::new(build_folder).join(SYSTEM);
-    Ok(arguments_for(
-        &messages,
-        &dependencies,
-        &folder_of_the_system,
-    ))
+    Ok(arguments_for(&messages, &dependencies, build_folder))
 }
 
 /// The crates that the package uses in cargo's plan, each with the name that the package has for it.
@@ -57,8 +52,8 @@ fn dependencies(plan: &Value) -> Result<Vec<(&str, &Value)>, Box<dyn Error>> {
     let roots: Vec<_> = list(&plan["roots"]).filter_map(unit).collect();
     // The library and the programs of a package use the same crates. Only for a library of macros, cargo
     // builds them as for a build script, so a program beside it comes first.
-    let program = roots.iter().find(|root| root["platform"].is_string());
-    let root = program.or(roots.first());
+    let for_the_system = roots.iter().find(|root| root["platform"].is_string());
+    let root = for_the_system.or(roots.first());
     let root = root.ok_or("cargo builds nothing of this package")?;
     let dependencies = list(&root["dependencies"])
         .filter_map(|dependency| {
@@ -74,11 +69,11 @@ fn dependencies(plan: &Value) -> Result<Vec<(&str, &Value)>, Box<dyn Error>> {
 fn arguments_for(
     messages: &[u8],
     dependencies: &[(&str, &Value)],
-    folder_of_the_system: &Path,
+    build_folder: &str,
 ) -> Vec<String> {
     let mut arguments = Vec::new();
     for line in messages.split(|&byte| byte == b'\n') {
-        // What a macro prints is there too.
+        // What a macro prints is there too, which can even be the messages of another cargo.
         let Ok(message) = serde_json::from_slice::<Value>(line) else {
             continue;
         };
@@ -87,9 +82,12 @@ fn arguments_for(
         }
         let files = list(&message["filenames"]).filter_map(Value::as_str);
         for library in files.map(Path::new).filter(|file| is_library(file)) {
+            let Ok(inside) = library.strip_prefix(build_folder) else {
+                continue;
+            };
             // What macros and build scripts use, cargo builds once more, into another folder. In the plan, it
             // has no platform.
-            let is_for_the_system = library.starts_with(folder_of_the_system);
+            let is_for_the_system = inside.starts_with(SYSTEM);
             let names = dependencies.iter().filter(|(_, dependency)| {
                 dependency["pkg_id"] == message["package_id"]
                     && dependency["platform"].is_string() == is_for_the_system

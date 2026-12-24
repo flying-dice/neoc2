@@ -86,7 +86,7 @@ Feature: See what scripts get of a crate
     Scenario: What a crate checks while it is built is checked before the report
       Given a Rust crate `packing` containing:
         """
-        pub fn pack<T: ToString>(_value: T) { const { assert!(size_of::<T>() == 8, "one word only") } }
+        pub fn pack<T: ToString>(_value: T) { const { assert!(size_of::<Option<T>>() > size_of::<T>(), "no references") } }
         """
       When I ask for the report of `packing`
       Then the report lists only:

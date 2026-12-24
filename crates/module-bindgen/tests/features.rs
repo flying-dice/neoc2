@@ -38,7 +38,7 @@ struct World {
     /// For rustc, to find the crates that have another name for others.
     renamed: Vec<String>,
     /// Other programs and folders for cargo, by the variable that names each.
-    others: HashMap<&'static str, PathBuf>,
+    settings: HashMap<&'static str, PathBuf>,
     output: Option<Output>,
 }
 
@@ -47,7 +47,7 @@ impl World {
         Self {
             dir: TempDir::new().unwrap(),
             renamed: Vec::new(),
-            others: HashMap::new(),
+            settings: HashMap::new(),
             output: None,
         }
     }
@@ -213,8 +213,10 @@ fn a_dynamic_library(world: &mut World) {
 
 #[given("cargo's settings have it build in a folder among its results")]
 fn a_folder_among_the_results(world: &mut World) {
-    world.others.insert("CARGO_TARGET_DIR", RESULTS.into());
-    world.others.insert("CARGO_BUILD_BUILD_DIR", TARGET.into());
+    world.settings.insert("CARGO_TARGET_DIR", RESULTS.into());
+    world
+        .settings
+        .insert("CARGO_BUILD_BUILD_DIR", TARGET.into());
 }
 
 #[given("the package is a crate of macros itself")]
@@ -323,7 +325,7 @@ fn another_program(world: &mut World, name: String, question: String, answer: St
     rustc.arg(world.source("other")).arg("-o").arg(&program);
     assert!(rustc.status().unwrap().success());
     let variable = if name == "cargo" { "CARGO" } else { RUSTC };
-    world.others.insert(variable, program);
+    world.settings.insert(variable, program);
 }
 
 /// As in a shell, nothing says where rustc's libraries are. Cargo and rustup have told it to this test. Where
@@ -345,7 +347,7 @@ fn run_in_the_package(world: &mut World, crate_name: String) {
         .env("CARGO_TARGET_DIR", TARGET)
         .env_remove("RUSTC")
         .env(RUSTC, programs.join("rustc"))
-        .envs(&world.others);
+        .envs(&world.settings);
     world.output = Some(program.output().unwrap());
 }
 
