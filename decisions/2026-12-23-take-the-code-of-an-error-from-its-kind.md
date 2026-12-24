@@ -19,7 +19,7 @@ rule looks at the method, not at the crate or the type.
 
 A name is what Rust takes as one, without quotes, and alone or before `(` or ` {`. So `Broken`, `"Broken"` and `Broken(3)` all give `broken`. A number
 and a sentence are none, such as the `something is broken` that `Words::Broken` in
-[the bindgen's sample](../crates/module-bindgen/tests/sample/sample.rs) prints. `Some`, `None`, `Ok`, `Err`, `true` and `false` do not count either,
+[the bindgen's sample](../crates/module-bindgen/tests/sample/signatures.rs) prints. `Some`, `None`, `Ok`, `Err`, `true` and `false` do not count either,
 because they do not say what went wrong.
 
 ## Consequences

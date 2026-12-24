@@ -7,6 +7,7 @@ use std::{
     fs, iter,
     path::{Path, PathBuf},
     process::Command,
+    thread,
 };
 
 use rustdoc_types::{ItemEnum, ItemKind};
@@ -31,42 +32,48 @@ const SAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sample");
 /// the change, run it with `ACCEPT=1`.
 #[test]
 fn every_case_has_the_answer_that_is_written_down() {
-    let report = Sample::new().plan().to_string();
-    let expected = Path::new(SAMPLE).join("expected-report.md");
-    if env::var_os("ACCEPT").is_some_and(|accept| accept == "1") {
-        fs::write(&expected, &report).unwrap();
-    }
-    let expected = fs::read_to_string(expected).unwrap().replace("\r\n", "\n");
-    assert_eq!(
-        report, expected,
-        "an answer has changed: ACCEPT=1 writes the new ones to expected-report.md, to review them in git"
-    );
+    with_each_sample(|name, sample| {
+        let report = sample.plan().to_string();
+        let file = format!("expected-{name}.md");
+        let expected = Path::new(SAMPLE).join(&file);
+        if env::var_os("ACCEPT").is_some_and(|accept| accept == "1") {
+            fs::write(&expected, &report).unwrap();
+        }
+        let expected = fs::read_to_string(expected).unwrap().replace("\r\n", "\n");
+        assert_eq!(
+            report, expected,
+            "an answer has changed: ACCEPT=1 writes the new ones to {file}, to review them in git"
+        );
+    });
 }
 
 #[test]
 fn the_same_input_gives_the_same_bytes() {
-    let mut sample = Sample::new();
-    let expected = sample.plan().to_string();
-    assert_eq!(sample.plan().to_string(), expected);
-    // The first file is the crate to make a module of. The order of the others says nothing.
-    sample.files[1..].reverse();
-    assert_eq!(sample.plan().to_string(), expected);
+    with_each_sample(|_, mut sample| {
+        let expected = sample.plan().to_string();
+        assert_eq!(sample.plan().to_string(), expected);
+        // The first file is the crate to make a module of. The order of the others says nothing.
+        sample.files[1..].reverse();
+        assert_eq!(sample.plan().to_string(), expected);
+    });
 }
 
 #[test]
-fn every_public_item_of_the_sample_has_an_answer() {
-    let sample = Sample::new();
-    Checked::new(&sample.files, &sample.rustc_arguments).assert_right(&[]);
+fn every_public_item_of_the_samples_has_an_answer() {
+    with_each_sample(|_, sample| {
+        Checked::new(&sample.files, &sample.rustc_arguments).assert_right(&[]);
+    });
 }
 
-/// Each module and type of the sample's `written_in_two_ways` has the same function twice.
+/// Each module and type of `written_in_two_ways` has the same function twice.
 #[test]
 fn one_signature_has_one_answer_in_whatever_way_it_is_written() {
-    let plan = Sample::new().plan();
+    let plan = Sample::new("signatures").plan();
     let mut signatures: BTreeMap<&str, Vec<&Item>> = BTreeMap::new();
     for item in &plan.items {
         let (container, _) = item.location.path.rsplit_once("::").unwrap_or_default();
-        if item.kind == ItemKind::Function && container.starts_with("sample::written_in_two_ways::")
+        if item.kind == ItemKind::Function
+            && container.starts_with("signatures::written_in_two_ways::")
         {
             signatures.entry(container).or_default().push(item);
         }
@@ -116,7 +123,7 @@ fn many_ways_lead_to_one_module() {
 /// As when the new version of a crate passes on what the old one has.
 #[test]
 fn a_crate_can_use_another_version_of_itself() {
-    let sample = Sample::new();
+    let sample = Sample::new("paths");
     let library = sample.prices().with_file_name("libprices.rmeta");
     let mut arguments = sample.rustc_arguments.clone();
     arguments.push(format!("--extern=prices={}", library.display()).into());
@@ -235,7 +242,7 @@ fn luau_vm_takes_what_the_rules_offer() {
 /// rustc refuses such an alias, so only a damaged file can have one.
 #[test]
 fn an_alias_of_itself_in_a_damaged_file_stops_nothing() {
-    let sample = Sample::new();
+    let sample = Sample::new("signatures");
     let itself = |alias: &Value, arguments: Value| {
         let arguments = json!({ "angle_bracketed": { "args": arguments, "constraints": [] } });
         json!({ "resolved_path": { "path": "", "id": alias["id"], "args": arguments } })
@@ -254,7 +261,7 @@ fn an_alias_of_itself_in_a_damaged_file_stops_nothing() {
     });
     let report = sample.plan().to_string();
     for function in ["offered::text_through_an_alias", "not_yet::big"] {
-        let answer = format!("`sample::{function}`: not available yet: rustdoc's JSON");
+        let answer = format!("`signatures::{function}`: not available yet: rustdoc's JSON");
         assert!(report.contains(&answer), "{function}");
     }
 }
@@ -262,18 +269,21 @@ fn an_alias_of_itself_in_a_damaged_file_stops_nothing() {
 /// rustdoc gives all features of a processor in one attribute, and each condition in one line.
 #[test]
 fn attributes_can_be_written_in_another_way() {
-    let sample = Sample::new();
+    let sample = Sample::new("signatures");
     let expected = sample.plan().to_string();
-    let file = &sample.files[0];
     let needs_features = |item: &Value| item["name"] == "processor";
-    change_item(file, needs_features, |item| {
+    change_item(&sample.files[0], needs_features, |item| {
         item["attrs"] = json!([
             { "target_feature": { "enable": ["aes"] } },
             { "target_feature": { "enable": ["sm4"] } },
         ]);
     });
+    assert_eq!(sample.plan().to_string(), expected);
+
+    let sample = Sample::new("paths");
+    let expected = sample.plan().to_string();
     let has_condition = |item: &Value| item["attrs"][0]["other"] == "#[doc(cfg(windows))]";
-    change_item(file, has_condition, |item| {
+    change_item(&sample.files[0], has_condition, |item| {
         item["attrs"][0]["other"] = "#[doc(cfg(\n    windows\n))]".into();
     });
     assert_eq!(sample.plan().to_string(), expected);
@@ -282,7 +292,7 @@ fn attributes_can_be_written_in_another_way() {
 /// The names get into source, and rustc would compile the rest of such a one.
 #[test]
 fn no_kind_of_name_can_be_source() {
-    let sample = Sample::new();
+    let sample = Sample::new("paths");
     // The sample has no primitive type, but `base` has.
     for (file, kind, name) in [
         (0, "function", "/name"),
@@ -378,6 +388,17 @@ fn every_public_item_of_std_has_an_answer() {
     }
 }
 
+/// Checks both samples at the same time: `paths` has the cases of which items a script finds, and `signatures`
+/// those of what it gets for one.
+fn with_each_sample(check: impl Fn(&str, Sample) + Sync) {
+    thread::scope(|scope| {
+        for name in ["paths", "signatures"] {
+            let check = &check;
+            scope.spawn(move || check(name, Sample::new(name)));
+        }
+    });
+}
+
 /// The report of a crate that needs no other one.
 fn report_of(name: &str, source: &str) -> String {
     let dir = TempDir::new().unwrap();
@@ -400,7 +421,7 @@ fn source(name: &str) -> PathBuf {
     Path::new(SAMPLE).join(name).with_extension("rs")
 }
 
-/// The sample and the crates that it uses, compiled and described.
+/// One of the samples and the crates that it uses, compiled and described.
 struct Sample {
     _dir: TempDir,
     /// The sample's own is the first.
@@ -409,7 +430,7 @@ struct Sample {
 }
 
 impl Sample {
-    fn new() -> Self {
+    fn new(sample: &str) -> Self {
         let dir = TempDir::new().unwrap();
         let mut files = Vec::new();
         let mut rustc_arguments = vec![format!("-L{}", dir.path().display()).into()];
@@ -428,7 +449,7 @@ impl Sample {
             rustc_arguments.push(format!("--extern={version}={}", library.display()).into());
         }
         // A crate comes after those it uses.
-        for name in ["hashbrown", "lower", "base", "sample"] {
+        for name in ["hashbrown", "lower", "base", sample] {
             let mut arguments = rustc_arguments.clone();
             arguments.push("--cfg=feature=\"on\"".into());
             let only_described = ["--cfg=feature=\"off\""];

@@ -1,4 +1,4 @@
-//! The crate below `sample`, as core is below std: it says what is stable, and gives a primitive
+//! The crate below the samples, as core is below std: it says what is stable, and gives a primitive
 //! type its methods.
 #![feature(staged_api, rustc_attrs)]
 #![allow(internal_features)]
