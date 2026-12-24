@@ -8,10 +8,13 @@ mod common;
 
 use std::{collections::BTreeMap, env, fs, path::Path, process::Command};
 
-use module_bindgen::plan::{AROUND_BINDINGS, Answer, Offer};
+use module_bindgen::{
+    cargo,
+    plan::{AROUND_BINDINGS, Answer, Offer},
+};
 use tempfile::TempDir;
 
-use common::{LUAU_VM, ask, compile};
+use common::{LUAU_VM, ask, compile, sysroot};
 
 const SAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sample");
 
@@ -57,10 +60,7 @@ fn core_and_alloc_offer_the_same_as_std() {
             let in_std = std.get(&path.replacen(part, "std", 1)).map(String::as_str);
             let [offer, offer_of_std] = [Some(&*answer), in_std]
                 .map(|of| of.filter(|answer| answer.starts_with("offered")));
-            assert!(
-                in_std.is_none() && offer.is_none() || offer == offer_of_std,
-                "{path}: {answer}, but {in_std:?}"
-            );
+            assert_eq!(offer, offer_of_std, "{path}: {answer}, but {in_std:?}");
             offers += usize::from(offer.is_some());
         }
         assert!(offers > 0, "{part} offers nothing");
@@ -87,7 +87,7 @@ fn a_file_with_bindings_has_no_warnings() {
     let program = folder.path().join("program.rs");
     fs::write(&program, "mod empty; mod full;").unwrap();
     // It has the warnings of rustc too.
-    let mut clippy = Command::new("clippy-driver");
+    let mut clippy = Command::new(sysroot().join("bin/clippy-driver"));
     clippy.args(["--edition=2024", "--crate-type=lib", "-Dwarnings"]);
     clippy.arg("--out-dir").args([folder.path(), &program]);
     let output = clippy.args(&*LUAU_VM).output().unwrap();

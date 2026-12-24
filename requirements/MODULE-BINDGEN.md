@@ -52,7 +52,7 @@ In the folder of a package that uses `luau-vm` and a crate `shop`, this prints t
     module-bindgen shop
 
 It takes the name that the package has for the crate. `std`, `core` and `alloc` are always there. The package must have the Rust version of our
-`rust-toolchain.toml`, and the report is for the system on which it runs: rustc refuses crates that `build.target` builds for another one.
+`rust-toolchain.toml`, and the report is about the system on which you run it.
 
 These are two programs. `module-bindgen` has cargo build the package, and asks it where the compiled crates are. Then it starts
 `module-bindgen-driver`, which links rustc, and tells it where rustc's libraries are. The driver also works without cargo: what follows the name of

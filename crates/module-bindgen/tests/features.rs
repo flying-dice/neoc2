@@ -1,5 +1,8 @@
 //! Runs the features of the module bindgen from outside, as a developer would run it.
 
+// Without rustc's libraries, this test cannot use the library of the bindgen.
+#[path = "../src/cargo.rs"]
+mod cargo;
 mod common;
 
 use std::{
@@ -11,11 +14,9 @@ use std::{
 use cucumber::{World as _, gherkin::Step, given, then, when, writer::Stats as _};
 use tempfile::TempDir;
 
-use common::{LUAU_VM, ask, compile};
+use common::{LUAU_VM, ask, compile, manifest, rustc, sysroot, write, write_package};
 
-const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-/// The packages of all scenarios are built here, so that Luau is built only once.
-const TARGET: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/packages");
+const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/features");
 
 #[derive(Debug, cucumber::World)]
 #[world(init = Self::new)]
@@ -39,9 +40,12 @@ impl World {
     }
 
     fn write(&self, file: &str, text: &str) {
-        let file = self.dir.path().join(file);
-        fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::write(file, text).unwrap();
+        write(&self.dir.path().join(file), text);
+    }
+
+    fn append(&self, file: &str, text: &str) {
+        let before = fs::read_to_string(self.dir.path().join(file)).unwrap();
+        self.write(file, &(before + text));
     }
 
     fn source(&self, name: &str) -> PathBuf {
@@ -53,11 +57,8 @@ impl World {
     }
 
     fn compile(&self, name: &str, step: &Step, arguments: &[String]) {
-        fs::write(
-            self.source(name),
-            step.docstring().expect("the step has no text"),
-        )
-        .unwrap();
+        let source = step.docstring().expect("the step has no text");
+        write(&self.source(name), source);
         compile(&self.source(name), self.dir.path(), arguments);
     }
 
@@ -116,35 +117,60 @@ fn a_checked_crate(world: &mut World, name: String) {
     );
 }
 
-fn manifest(name: &str) -> String {
-    format!("[package]\nname = '{name}'\nversion = '0.1.0'\nedition = '2024'\n")
-}
-
 #[given(regex = r"^a package that uses `(\w+)` and `luau-vm`$")]
 fn a_package(world: &mut World, name: String) {
     a_package_with_another_name(world, name.clone(), name);
 }
 
-#[given(regex = r"^a package that uses `(\w+)` as `(\w+)`, and `luau-vm`$")]
+#[given(regex = r"^a package that uses `(\w+)` as `([\w-]+)`, and `luau-vm`$")]
 fn a_package_with_another_name(world: &mut World, name: String, renamed: String) {
     let library = format!("{}[lib]\npath = '../{name}.rs'\n", manifest(&name));
     world.write("used/Cargo.toml", &library);
-    let uses = format!(
-        "[workspace]\n{}[dependencies]\n\
-         {renamed} = {{ package = '{name}', path = '../used' }}\n\
-         luau-vm = {{ path = '{REPOSITORY}/crates/luau-vm' }}\n",
-        manifest("uses")
-    );
-    world.write("package/Cargo.toml", &uses);
-    world.write("package/src/lib.rs", "");
-    // With the same versions, cargo has nothing to download.
-    let versions = fs::read_to_string(format!("{REPOSITORY}/Cargo.lock")).unwrap();
-    world.write("package/Cargo.lock", &versions);
+    let used = format!("{renamed} = {{ package = '{name}', path = '../used' }}");
+    write_package(&world.dir.path().join("package"), &used);
 }
 
 #[given("the package itself does not compile")]
 fn a_broken_package(world: &mut World) {
     world.write("package/src/lib.rs", "mod bindings;");
+}
+
+#[given("its build script does not compile")]
+fn a_broken_build_script(world: &mut World) {
+    world.write("package/build.rs", "mod bindings;");
+    // So cargo comes to the crate only after the failure.
+    world.write("used/build.rs", "fn main() {}");
+}
+
+#[given(regex = r"^its build script uses `(\w+)` too, with a feature$")]
+fn a_crate_for_the_build_script(world: &mut World, name: String) {
+    world.append("used/Cargo.toml", "[features]\nmore = []\n");
+    let used =
+        format!("[build-dependencies]\n{name} = {{ path = '../used', features = ['more'] }}\n");
+    world.append("package/Cargo.toml", &used);
+    world.write("package/build.rs", "fn main() {}");
+}
+
+#[given(regex = r"^its settings build it for `(.+)`$")]
+fn a_package_for_another_system(world: &mut World, system: String) {
+    // The last table there is `[build]`.
+    let system = format!("target = '{system}'\n");
+    world.append("package/.cargo/config.toml", &system);
+}
+
+#[given(regex = r"^it uses the macro `(\w+)::(\w+)`, which prints something$")]
+fn a_macro_that_prints(world: &mut World, name: String, called: String) {
+    let library = format!("{}[lib]\nproc-macro = true\n", manifest(&name));
+    world.write("macros/Cargo.toml", &library);
+    let source = format!(
+        "use proc_macro::TokenStream;\n\
+         #[proc_macro]\n\
+         pub fn {called}(_: TokenStream) -> TokenStream {{ println!(\"hello\"); TokenStream::new() }}"
+    );
+    world.write("macros/src/lib.rs", &source);
+    let used = format!("{name} = {{ path = '../macros' }}\n");
+    world.append("package/Cargo.toml", &used);
+    world.write("package/src/lib.rs", &format!("{name}::{called}!();"));
 }
 
 #[given("a workspace without a package of its own")]
@@ -159,13 +185,21 @@ fn an_empty_folder(world: &mut World) {
     fs::create_dir(world.dir.path().join("package")).unwrap();
 }
 
-#[given(regex = "^its rustc is `(.+)`$")]
-fn another_rustc(world: &mut World, version: String) {
+/// To all other questions, it gives the answers of ours.
+#[given(regex = "^its `rustc (.+)` says `(.+)`$")]
+fn another_rustc(world: &mut World, question: String, answer: String) {
     let program = format!("other-rustc{}", env::consts::EXE_SUFFIX);
     let program = world.dir.path().join(program);
-    let source = format!("fn main() {{ println!({version:?}) }}");
+    let ours = sysroot().join("bin/rustc");
+    let source = format!(
+        "fn main() {{
+            let arguments: Vec<_> = std::env::args().skip(1).collect();
+            if arguments == [{question:?}] {{ return println!({answer:?}); }}
+            std::process::Command::new({ours:?}).args(arguments).status().unwrap();
+        }}"
+    );
     world.write("rustc.rs", &source);
-    let mut rustc = Command::new("rustc");
+    let mut rustc = rustc();
     rustc.arg(world.source("rustc")).arg("-o").arg(&program);
     assert!(rustc.status().unwrap().success());
     world.rustc = Some(program);
@@ -174,11 +208,7 @@ fn another_rustc(world: &mut World, version: String) {
 /// Nothing says where rustc's libraries are, as in a shell. Cargo and rustup have told it to this test.
 #[when(regex = "^I run `module-bindgen (.+)` in this folder$")]
 fn run_in_the_package(world: &mut World, crate_name: String) {
-    let sysroot = Command::new("rustc")
-        .arg("--print=sysroot")
-        .output()
-        .unwrap();
-    let sysroot = PathBuf::from(str::from_utf8(&sysroot.stdout).unwrap().trim());
+    let sysroot = sysroot();
     let programs = sysroot.join("bin");
     let mut program = Command::new(env!("CARGO_BIN_EXE_module-bindgen"));
     for variable in ["PATH", "LD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH"] {
@@ -186,16 +216,12 @@ fn run_in_the_package(world: &mut World, crate_name: String) {
         let others = env::split_paths(&folders).filter(|folder| !folder.starts_with(&sysroot));
         program.env(variable, env::join_paths(others).unwrap());
     }
+    let rustc = world.rustc.clone().unwrap_or(programs.join("rustc"));
     program
         .arg(crate_name)
         .current_dir(world.dir.path().join("package"))
         .env("CARGO", programs.join("cargo"))
-        .env(
-            "RUSTC",
-            world.rustc.clone().unwrap_or(programs.join("rustc")),
-        )
-        .env("CARGO_NET_OFFLINE", "true")
-        .env("CARGO_TARGET_DIR", TARGET);
+        .env("RUSTC", rustc);
     world.output = Some(program.output().unwrap());
 }
 
@@ -241,15 +267,12 @@ fn main() {
     let run = World::cucumber()
         .fail_on_skipped()
         // `crates/neoc-cli/tests/features.rs` runs the other scenarios.
-        .filter_run(
-            format!("{REPOSITORY}/requirements/features"),
-            |feature, rule, scenario| {
-                let rule = rule.iter().flat_map(|rule| &rule.tags);
-                let tags: Vec<_> = rule.chain(&feature.tags).chain(&scenario.tags).collect();
-                let has_tag = |tag| tags.iter().any(|other| *other == tag);
-                has_tag("module-bindgen") && !has_tag("next")
-            },
-        );
+        .filter_run(FEATURES, |feature, rule, scenario| {
+            let rule = rule.iter().flat_map(|rule| &rule.tags);
+            let tags: Vec<_> = rule.chain(&feature.tags).chain(&scenario.tags).collect();
+            let has_tag = |tag| tags.iter().any(|other| *other == tag);
+            has_tag("module-bindgen") && !has_tag("next")
+        });
     let result = futures::executor::block_on(run);
     assert!(!result.execution_has_failed(), "the spec is not met");
     assert!(result.passed_steps() > 0, "no scenario ran");

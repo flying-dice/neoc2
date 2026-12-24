@@ -45,7 +45,8 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
     let lines = cargo::rustc_arguments(Path::new("."))?.join("\n");
     rustc_arguments.write_all(lines.as_bytes())?;
     let status = driver()?
-        .arg(crate_name)
+        // As in Rust source, where the crate of the package `my-shop` is `my_shop`.
+        .arg(crate_name.to_string_lossy().replace('-', "_"))
         .arg(format!("@{}", rustc_arguments.path().display()))
         .status()?;
     match status.code() {
@@ -57,7 +58,8 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
 }
 
 fn refuse_another_rustc() -> Result<(), Box<dyn Error>> {
-    let rustc = ask_rustc("--version")?;
+    let version = ask_rustc("--version")?;
+    let rustc = format!("{version} for {}", ask_rustc("--print=host-tuple")?);
     if rustc == RUSTC_OF_THE_DRIVER {
         return Ok(());
     }

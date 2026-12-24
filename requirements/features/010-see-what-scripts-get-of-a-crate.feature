@@ -350,9 +350,9 @@ Feature: See what scripts get of a crate
       Then the report has the line "- function `shop::price`: offered as `() -> u32`"
 
     Scenario: The package has another name for the crate
-      Given a package that uses `shop` as `store`, and `luau-vm`
-      When I run `module-bindgen store` in this folder
-      Then the report has the line "- function `store::price`: offered as `() -> u32`"
+      Given a package that uses `shop` as `my-store`, and `luau-vm`
+      When I run `module-bindgen my-store` in this folder
+      Then the report has the line "- function `my_store::price`: offered as `() -> u32`"
 
     Scenario: The bindings that the package lacks do not prevent the report
       Given a package that uses `shop` and `luau-vm`
@@ -360,11 +360,41 @@ Feature: See what scripts get of a crate
       When I run `module-bindgen shop` in this folder
       Then the report has the line "- function `shop::price`: offered as `() -> u32`"
 
+    Scenario: A build script that fails does not prevent it either
+      Given a package that uses `shop` and `luau-vm`
+      But its build script does not compile
+      When I run `module-bindgen shop` in this folder
+      Then the report has the line "- function `shop::price`: offered as `() -> u32`"
+
+    Scenario: The report is about the crate as the program uses it, and not as a build script does
+      Given a package that uses `shop` and `luau-vm`
+      And its build script uses `shop` too, with a feature
+      When I run `module-bindgen shop` in this folder
+      Then the report has the line "- function `shop::price`: offered as `() -> u32`"
+
+    Scenario: The report is about the system on which I run it
+      Given a package that uses `shop` and `luau-vm`
+      And its settings build it for `wasm32-unknown-unknown`
+      When I run `module-bindgen shop` in this folder
+      Then the report has the line "- function `shop::price`: offered as `() -> u32`"
+
+    Scenario: A crate of macros has a report too, whatever they print
+      Given a package that uses `shop` and `luau-vm`
+      And it uses the macro `loud::shout`, which prints something
+      When I run `module-bindgen loud` in this folder
+      Then the report has the line "- macro `loud::shout`: not available: scripts only get functions"
+
     Scenario: Another Rust version cannot read the crates
       Given a package that uses `shop` and `luau-vm`
-      But its rustc is `rustc 1.92.0`
+      But its `rustc --version` says `rustc 1.92.0`
       When I run `module-bindgen shop` in this folder
-      Then it fails with "this folder has rustc 1.92.0, but module-bindgen was built with rustc 1."
+      Then it fails with "this folder has rustc 1.92.0 for "
+
+    Scenario: The same version for another system has other libraries
+      Given a package that uses `shop` and `luau-vm`
+      But its `rustc --print=host-tuple` says `sparc-unknown-linux-gnu`
+      When I run `module-bindgen shop` in this folder
+      Then it fails with " for sparc-unknown-linux-gnu, but module-bindgen was built with rustc 1."
 
     Scenario: Without a package, nothing says where the crate is
       Given an empty folder
