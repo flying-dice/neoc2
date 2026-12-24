@@ -58,9 +58,7 @@ impl Crates {
         Ok(Self::join(crates))
     }
 
-    fn join(mut crates: Vec<Crate>) -> Self {
-        // So that the order in which they were given does not matter.
-        crates[1..].sort_by(|a, b| name_of(a).cmp(name_of(b)));
+    fn join(crates: Vec<Crate>) -> Self {
         let ambiguous = ambiguous_names(&crates);
         let mut by_path = HashMap::new();
         let mut primitives: BTreeMap<String, Vec<Place>> = BTreeMap::new();
@@ -85,9 +83,6 @@ impl Crates {
                     *known = place.min(*known);
                 }
             }
-        }
-        for places in primitives.values_mut() {
-            places.sort();
         }
         Self {
             crates,

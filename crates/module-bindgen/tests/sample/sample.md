@@ -2,14 +2,14 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 154 | 161 | 38 |
+| all | 158 | 163 | 40 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
 | crate | 0 | 2 | 0 |
-| enum | 0 | 4 | 0 |
-| field | 0 | 8 | 0 |
-| function | 87 | 88 | 25 |
+| enum | 1 | 4 | 0 |
+| field | 0 | 9 | 0 |
+| function | 89 | 89 | 27 |
 | macro | 0 | 0 | 1 |
 | module | 59 | 3 | 5 |
 | primitive type | 1 | 0 | 0 |
@@ -18,7 +18,7 @@
 | struct | 7 | 25 | 2 |
 | trait | 0 | 3 | 0 |
 | type alias | 0 | 7 | 0 |
-| union | 0 | 1 | 0 |
+| union | 1 | 1 | 0 |
 | variant | 0 | 6 | 0 |
 
 An item has one line for each different answer that its paths have.
@@ -27,8 +27,8 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available, because | listed |
 |---|---|
-| rustc refuses it | 16 |
-| it is not in stable Rust | 12 |
+| rustc refuses it | 17 |
+| it is not in stable Rust | 13 |
 | it is unsafe | 5 |
 | it is a macro, which only Rust source can use | 2 |
 | it needs a processor with special features | 1 |
@@ -37,15 +37,15 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available yet, because | listed | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 66 | 53 |
+| it is or uses a Rust object | 67 | 54 |
 | rustdoc's JSON, as it was given, says too little about it | 17 | 17 |
 | it takes or returns a function | 10 | 4 |
 | it is or uses a trait | 9 | 9 |
+| the compiled crate does not have it, as on another system or without a feature | 9 | 7 |
 | it holds or returns a value of any type | 8 | 1 |
 | it uses a reference to a plain value, or one that can change it | 8 | 4 |
 | it uses an `Option` | 8 | 2 |
 | it fails with a type that does not always implement `Error` | 8 | 6 |
-| the compiled crate does not have it, as on another system or without a feature | 8 | 6 |
 | it uses a `bool` | 7 | 1 |
 | it is another name for a type | 7 | 7 |
 | another item has the same path | 7 | 7 |
@@ -157,6 +157,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::features::is_on` (only on `feature = "on"`): offered as `() -> ()`
 - module `sample::features::module_or_function`: not available yet: the compiled crate does not have it, as on another system or without a feature
 - function `sample::features::module_or_function`: offered as `() -> ()`
+- function `sample::features::module_or_function::inside`: not available yet: the compiled crate does not have it, as on another system or without a feature
 - module `sample::features::module_that_is_off`: not available yet: the compiled crate does not have it, as on another system or without a feature
 - struct `sample::features::module_that_is_off::Object`: not available yet: it is or uses a Rust object, and the compiled crate does not have it, as on another system or without a feature
 - function `sample::features::module_that_is_off::inside`: not available yet: the compiled crate does not have it, as on another system or without a feature
@@ -276,9 +277,14 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::wide`: not available yet: it uses a 128-bit integer
 - macro `sample::nothing`: not available: it is a macro, which only Rust source can use
 - module `sample::offered`: offered
+- enum `sample::offered::EnumWithFunction`: offered
+- function `sample::offered::EnumWithFunction::count`: offered as `() -> u32`
 - struct `sample::offered::Fixed`: offered
 - function `sample::offered::Fixed::count`: offered as `() -> u32`
 - type alias `sample::offered::Lent`: not available yet: it is another name for a type
+- union `sample::offered::UnionWithFunction`: offered
+- function `sample::offered::UnionWithFunction::count`: offered as `() -> u32`
+- field `sample::offered::UnionWithFunction::whole`: not available yet: it is or uses a Rust object
 - struct `sample::offered::WithField`: offered
 - field `sample::offered::WithField::count`: not available yet: it is or uses a Rust object
 - function `sample::offered::WithField::count`: offered as `() -> u32`
@@ -329,6 +335,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::refused::keeps_a_text`: not available: rustc refuses it: borrowed data escapes outside of function
 - function `sample::refused::names_a_type`: not available: rustc refuses it: type annotations needed
 - function `sample::refused::never_holds`: not available: rustc refuses it: the trait bound `for<'x> BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, &'x str>>>>>>>>>: Copy` is not satisfied
+- function `sample::refused::with_a_wrong_error_too`: not available: rustc refuses it: the trait bound `&u8: Rare` is not satisfied
 - module `sample::refused_twice`: offered
 - module `sample::refused_twice::by_another_name`: offered
 - function `sample::refused_twice::by_another_name::one`: offered as `() -> ()`
@@ -348,6 +355,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - module `sample::stability::area`: not available: it is not in stable Rust (`insides`)
 - function `sample::stability::area`: offered as `() -> ()`
 - function `sample::stability::arrives`: offered as `() -> ()`
+- function `sample::stability::nowhere`: not available: it is not in stable Rust (`insides`)
 - module `sample::stability::one`: not available: it is not in stable Rust (`one`)
 - struct `sample::stability::one::Object`: not available: it is not in stable Rust (`one`)
 - function `sample::stability::one::function`: not available: it is not in stable Rust (`one`)

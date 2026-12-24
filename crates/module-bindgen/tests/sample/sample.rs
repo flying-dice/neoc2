@@ -72,6 +72,24 @@ pub mod offered {
         pub fn method(&self) {}
     }
 
+    pub enum EnumWithFunction {}
+
+    impl EnumWithFunction {
+        pub fn count() -> u32 {
+            0
+        }
+    }
+
+    pub union UnionWithFunction {
+        pub whole: u32,
+    }
+
+    impl UnionWithFunction {
+        pub fn count() -> u32 {
+            0
+        }
+    }
+
     /// A value has the field, and the type has the function.
     pub struct WithField {
         pub count: u32,
@@ -419,7 +437,9 @@ pub mod features {
 
     /// Only the functions are always there.
     #[cfg(feature = "off")]
-    pub mod module_or_function {}
+    pub mod module_or_function {
+        pub fn inside() {}
+    }
     pub fn module_or_function() {}
     #[cfg(feature = "off")]
     pub struct TypeOrFunction {}
@@ -498,7 +518,7 @@ pub mod refused {
     impl Rare for &'static str {}
 
     /// rustc says of one function that it exists, and of the other that it was found for another type.
-    /// None is missing from the crate.
+    /// The crate has both.
     pub struct Picky<'a>(&'a str);
 
     impl<'a> Picky<'a>
@@ -527,6 +547,14 @@ pub mod refused {
         for<'x> &'x str: Rare,
     {
         pub fn needs_every_text() {}
+    }
+
+    /// The call is refused, so it does not matter that the error does not implement `Error`.
+    pub fn with_a_wrong_error_too<'a>(_: &'a str) -> Result<(), super::not_yet::Object>
+    where
+        &'a u8: Rare,
+    {
+        Ok(())
     }
 
     /// Two types have a function of this name.
@@ -928,7 +956,11 @@ pub mod hidden_by_private {
 
 /// `as _` gives no name.
 pub mod nameless {
-    pub use super::not_yet::Trait as _;
+    pub use self::hidden::OnlyForItsMethods as _;
+
+    mod hidden {
+        pub trait OnlyForItsMethods {}
+    }
 }
 
 /// Two versions of `prices`, and the file of the new one is given. It does not say which one it is of.

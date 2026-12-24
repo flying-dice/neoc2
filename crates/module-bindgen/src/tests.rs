@@ -106,8 +106,9 @@ fn a_crate_can_use_another_version_of_itself() {
     arguments.push(format!("--extern=prices={}", library.display()).into());
     let report = plan(&[sample.prices()], &arguments).unwrap().to_string();
     for answer in [
-        "- function `prices::price`: offered as `() -> i32`\n",
-        "- re-export `prices::old_price`: not available yet: rustdoc's JSON",
+        // The conditions of the crate's root hold for all of it.
+        "- function `prices::price` (only on `feature = \"prices\"`): offered as `() -> i32`\n",
+        "- re-export `prices::old_price` (only on `feature = \"prices\"`): not available yet: rustdoc's JSON",
     ] {
         assert!(report.contains(answer), "{report}");
     }
@@ -179,6 +180,30 @@ fn an_alias_of_itself_in_a_damaged_file_stops_nothing() {
     assert!(report.contains(answer), "{report}");
 }
 
+/// The names get into source, and rustc would compile the rest of such a one.
+#[test]
+fn no_kind_of_name_can_be_source() {
+    let sample = Sample::new();
+    // The sample has no primitive type, but `base` has.
+    for (file, kind, name) in [
+        (0, "function", "/name"),
+        (0, "use", "/inner/use/name"),
+        (0, "extern_crate", "/inner/extern_crate/name"),
+        (1, "primitive", "/inner/primitive/name"),
+    ] {
+        let file = &sample.files[file];
+        let before = fs::read_to_string(file).unwrap();
+        let mut description: Value = parse(&before).unwrap();
+        let mut items = description["index"].as_object_mut().unwrap().values_mut();
+        let item = items.find(|item| item["inner"].get(kind).is_some());
+        *item.unwrap().pointer_mut(name).unwrap() = "a; mod b".into();
+        fs::write(file, description.to_string()).unwrap();
+        let refused = plan(&[file], &[]).err().unwrap().to_string();
+        assert!(refused.contains("`a; mod b` cannot be a name"), "{refused}");
+        fs::write(file, before).unwrap();
+    }
+}
+
 /// Every later step can go as deep as the types, and has no more than the usual stack for that.
 #[test]
 fn a_file_with_too_many_levels_is_refused() {
@@ -202,11 +227,13 @@ fn nothing_can_follow_the_json() {
 /// Else rustc would seem to have accepted all.
 #[test]
 fn what_keeps_rustc_from_judging_stops_everything() {
-    let arguments = ["--print=cfg".into()];
+    let unknown = ["--no-such-argument".into()];
+    let other_task = ["--print=cfg".into()];
     for (crate_name, arguments, error) in [
         // rustc goes on after this name, and refuses the path too.
         ("self", &[][..], "extern crate"),
-        ("core", &arguments, "compiled nothing"),
+        ("core", &unknown, "no-such-argument"),
+        ("core", &other_task, "compiled nothing"),
     ] {
         let rustc = Rustc {
             crate_name,

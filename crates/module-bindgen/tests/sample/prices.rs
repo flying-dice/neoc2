@@ -1,4 +1,6 @@
-//! Two versions of one crate, which only `cfg(new)` tells apart.
+//! Two versions of one crate, which only `cfg(new)` tells apart. All of it has a condition.
+#![feature(doc_cfg)]
+#![doc(cfg(feature = "prices"))]
 
 #[cfg(not(new))]
 pub fn price() -> u32 {

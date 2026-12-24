@@ -105,6 +105,11 @@ pub mod stability {
     #[stable(feature = "base", since = "1.0.0")]
     pub fn area() {}
 
+    /// rustc cannot find it, but it would be unstable anywhere.
+    #[cfg(feature = "off")]
+    #[unstable(feature = "insides", issue = "none")]
+    pub fn nowhere() {}
+
     /// Two unstable ways, each with a feature of its own.
     #[unstable(feature = "one", issue = "none")]
     pub mod one {
