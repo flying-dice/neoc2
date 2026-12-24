@@ -31,8 +31,7 @@ pub fn propose(
     if function.header.is_unsafe {
         return Err(Answer::Never(Never::Unsafe));
     }
-    let features = processor_features(crates.item(place));
-    if !features.is_empty() {
+    if let Some(features) = processor_features(crates.item(place)) {
         return Err(Answer::Never(Never::Processor { features }));
     }
     if let Owner::Trait = owner {

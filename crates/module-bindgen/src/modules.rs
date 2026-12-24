@@ -93,9 +93,8 @@ impl Module {
             let place = Place { id, ..place };
             let item = crates.item(place);
             if let ItemEnum::Use(Use { is_glob: true, .. }) = item.inner {
-                if is_public(item) {
-                    module.add_glob(crates, place);
-                }
+                // rustdoc only has the public ones, even if it was asked for private items.
+                module.add_glob(crates, place);
             } else if let Some(name) = crates.name_in_module(place) {
                 module.add_own(crates, place, name);
             }

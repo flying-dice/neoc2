@@ -309,14 +309,10 @@ pub fn unstable_feature(item: &Item) -> Option<&str> {
     matches!(stability.level, StabilityLevel::Unstable).then_some(&stability.feature)
 }
 
-/// The features of a processor that a function needs, which can be in several attributes.
-pub fn processor_features(item: &Item) -> Vec<String> {
-    let attributes = item.attrs.iter().filter_map(|attribute| match attribute {
-        Attribute::TargetFeature { enable } => Some(enable),
+/// The features of a processor that a function needs. rustdoc makes one attribute of several.
+pub fn processor_features(item: &Item) -> Option<Vec<String>> {
+    item.attrs.iter().find_map(|attribute| match attribute {
+        Attribute::TargetFeature { enable } => Some(enable.clone()),
         _ => None,
-    });
-    let mut features: Vec<String> = attributes.flatten().cloned().collect();
-    let mut seen = HashSet::new();
-    features.retain(|feature| seen.insert(feature.clone()));
-    features
+    })
 }
