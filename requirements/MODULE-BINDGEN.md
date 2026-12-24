@@ -53,7 +53,7 @@ In the folder of a package that uses `luau-vm` and a crate `shop`, this prints t
 
 It takes the name that the package has for the crate. `std`, `core` and `alloc` are always there. In a workspace, an optional crate can be there
 too that only another package turns on. The package must have the Rust version of our `rust-toolchain.toml`, and the report is about the system on
-which you run it.
+which you run it. If cargo's settings name another rustc for the package, set `RUSTC` to that one.
 
 These are two programs. `module-bindgen` has cargo build the package, and asks it where the compiled crates are. Then it starts
 `module-bindgen-driver`, which links rustc, and tells it where rustc's libraries are. The driver also works without cargo: what follows the name of
@@ -71,8 +71,8 @@ A line of the report says one of these:
   - "a call does not meet its conditions for lifetimes": as with an argument `&'static str`. A script's text only lives for the call.
     A function can return one.
 
-An item has one line, under its best path: a stable one first, then the one with the fewest names, then the first in the alphabet. A function first
-leaves the paths that a module or a type has to them. Different items can have the same path. Then each has a line. `S::convert` can only be one
+An item has one line, under its best path: a stable one first, then the one with the fewest names, then the first in the alphabet. For a function,
+the paths of the tables in the report do not count. Different items can have the same path. Then each has a line. `S::convert` can only be one
 function in Luau, so if `S<u8>` and `S<u16>` each have one, neither is available there, but an alias such as `type Byte = S<u8>` gives one of them a
 path of its own.
 

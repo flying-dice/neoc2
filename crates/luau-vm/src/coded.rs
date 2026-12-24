@@ -10,8 +10,8 @@ use heck::ToSnakeCase;
 
 use crate::ErrorCode;
 
-/// An error of another crate, with a code. Rust lets nobody else implement [`ErrorCode`] for its
-/// type, so a function around it wraps the error, written by hand or generated:
+/// An error of another crate, with a code. Your crate cannot implement [`ErrorCode`] for its type,
+/// so a function around it wraps the error, written by hand or generated:
 ///
 /// ```
 /// use luau_vm::{Coded, Vm};

@@ -82,7 +82,8 @@ fn driver() -> Result<Command, Box<dyn Error>> {
     Ok(driver)
 }
 
-/// The rustc with which cargo builds the crates of this folder.
+/// The rustc with which cargo builds the crates of this folder. Cargo also takes one from its settings, but
+/// has no stable way to say which. `RUSTC` comes before that, for cargo too.
 fn ask_rustc(question: &str) -> Result<String, Box<dyn Error>> {
     let mut rustc = Command::new(env::var_os("RUSTC").unwrap_or("rustc".into()));
     let output = rustc.arg(question).stderr(Stdio::inherit()).output();
