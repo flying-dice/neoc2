@@ -21,7 +21,7 @@ fail() {
 # shellcheck disable=SC2034 # the other scripts use it
 command_of() {
     local folder=$here/$1 release start=() extensions='' extension file override
-    release=$(realpath -m -- "$here/../target/release")
+    release=$(realpath -m -- "${CARGO_TARGET_DIR:-$here/../target}/release")
     case $2 in
     neoc | before)
         if [ "$2" = before ]; then
