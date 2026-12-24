@@ -4,7 +4,7 @@
 Fails if neoc takes TOLERANCE times as long as before the change, or more. These benchmarks are also in results/slower.txt, one per line, and in
 results/code-quality.json, for GitLab.
 """
-import json, os, shlex, statistics, sys
+import json, os, statistics, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
@@ -31,7 +31,7 @@ def read(benchmark, folder):
     """One benchmark on one number of cores, from the files of all turns."""
     runs, commands = {}, {}
     for turn in sorted(folder.glob("turn-*.json")):
-        for result in json.loads(turn.read_text())["results"]:
+        for result in json.loads(turn.read_text())["results"]:  # each has a name, because run.sh gives one, and always its command and measurements
             runs.setdefault(result["name"], []).extend(result["measurements"])
             commands[result["name"]] = result["command"]
     if min(map(len, runs.values()), default=0) < 2:  # the percentiles need two
@@ -136,18 +136,22 @@ def details(result):
 
 def finding(result):
     """A benchmark that became slower, as GitLab wants it for a merge request: https://docs.gitlab.com/ci/testing/code_quality/."""
-    program = Path(shlex.split(result["runtimes"]["neoc"]["command"])[-1]).name  # every command ends with the path of the benchmark's program
     return {
         "description": f"{label(result)}: neoc takes {change(result):.2f} times as long as before the change",
         "check_name": "slower than before",
         "fingerprint": label(result),
         "severity": "critical",
-        "location": {"path": f"benchmarks/{result['benchmark']}/{program}", "lines": {"begin": 1}},  # GitLab insists on a line
+        "location": {"path": f"benchmarks/{result['benchmark']}/{program(result)}", "lines": {"begin": 1}},  # GitLab insists on a line
     }
 
 
 def label(result):
     return f"{result['benchmark']} on {result['cores']} of 2 cores"
+
+
+def program(result):
+    """The benchmark's file that neoc ran. hyperfine recorded the command, which ends with its path, in quotes."""
+    return result["runtimes"]["neoc"]["command"].rpartition("/")[2].strip("'")
 
 
 def main(benchmarks):
