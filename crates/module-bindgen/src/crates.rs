@@ -32,6 +32,8 @@ pub struct Crates {
     /// Several crates can add methods to a primitive type: `f64` has some from core and some from
     /// std.
     primitives: BTreeMap<String, Vec<Place>>,
+    /// The `impl` block or the trait of each item that is in one.
+    blocks: HashMap<Place, Place>,
 }
 
 impl Crates {
@@ -62,14 +64,15 @@ impl Crates {
         let ambiguous = ambiguous_names(&crates);
         let mut by_path = HashMap::new();
         let mut primitives: BTreeMap<String, Vec<Place>> = BTreeMap::new();
+        let mut blocks = HashMap::new();
         for (krate, description) in crates.iter().enumerate() {
-            let in_implementations = in_implementations(description);
+            blocks.extend(items_in_blocks(krate, description));
             for (&id, item) in &description.index {
+                let place = Place { krate, id };
                 // Methods of primitive types have a path as if they were functions of a module.
-                if item.crate_id != 0 || in_implementations.contains(&id) {
+                if item.crate_id != 0 || blocks.contains_key(&place) {
                     continue;
                 }
-                let place = Place { krate, id };
                 if let ItemEnum::Primitive(primitive) = &item.inner {
                     let places = primitives.entry(primitive.name.clone()).or_default();
                     places.push(place);
@@ -88,6 +91,7 @@ impl Crates {
             crates,
             by_path,
             primitives,
+            blocks,
         }
     }
 
@@ -112,6 +116,12 @@ impl Crates {
     pub fn item(&self, place: Place) -> &Item {
         let item = self.crates[place.krate].index.get(&place.id);
         item.expect("`file::read` refuses a file that names an item without describing it")
+    }
+
+    /// The `impl` block or the trait that an item is in, if it is in one.
+    pub fn block_of(&self, place: Place) -> Option<&ItemEnum> {
+        let &block = self.blocks.get(&place)?;
+        Some(&self.item(block).inner)
     }
 
     /// The path and kind of what has this id in the file of `krate`.
@@ -237,14 +247,17 @@ fn ambiguous_names(crates: &[Crate]) -> HashSet<&str> {
     ambiguous
 }
 
-/// What is in the `impl` blocks of a crate.
-fn in_implementations(description: &Crate) -> HashSet<Id> {
-    let items = description.index.values();
-    let implementations = items.filter_map(|item| match &item.inner {
-        ItemEnum::Impl(implementation) => Some(&implementation.items),
-        _ => None,
-    });
-    implementations.flatten().copied().collect()
+/// What is in the `impl` blocks and the traits of a crate, each with the one that it is in.
+fn items_in_blocks(krate: usize, description: &Crate) -> impl Iterator<Item = (Place, Place)> {
+    description.index.iter().flat_map(move |(&block, item)| {
+        let ids = match &item.inner {
+            ItemEnum::Impl(implementation) => &implementation.items[..],
+            ItemEnum::Trait(item) => &item.items,
+            _ => &[],
+        };
+        let block = Place { krate, id: block };
+        ids.iter().map(move |&id| (Place { krate, id }, block))
+    })
 }
 
 /// The name at the end of a path.

@@ -459,6 +459,45 @@ pub mod features {
     impl Always {
         #[cfg(feature = "off")]
         pub fn is_off(_: impl ToString) {}
+        /// No script can call this one, so only its path is asked about. So it is below.
+        #[cfg(feature = "off")]
+        pub fn is_off_and_a_method(&self) {}
+        #[cfg(feature = "off")]
+        pub const IS_OFF: u32 = 0;
+    }
+
+    pub trait AlwaysATrait {
+        #[cfg(feature = "off")]
+        fn is_off(&self);
+        fn is_on(&self);
+        #[cfg(feature = "off")]
+        const IS_OFF: u32;
+        const IS_ON: u32;
+        #[cfg(feature = "off")]
+        type IsOff;
+        type IsOn;
+    }
+
+    /// There is no path to a field in source, but rustc knows which ones a type has.
+    pub struct WithFields<T> {
+        #[cfg(feature = "off")]
+        pub is_off: u32,
+        pub is_on: T,
+    }
+    pub struct WithNumbers(pub u32, #[cfg(feature = "off")] pub u32);
+    pub union OneField {
+        #[cfg(feature = "off")]
+        pub is_off: u32,
+        pub is_on: u32,
+    }
+    pub enum InAVariant {
+        Fields {
+            #[cfg(feature = "off")]
+            is_off: u32,
+            is_on: u32,
+        },
+        #[cfg(feature = "off")]
+        IsOff { inside: u32 },
     }
 
     #[cfg(feature = "on")]

@@ -59,8 +59,7 @@ Three of the reasons are for you:
   If it has one, that path has a line of its own.
 - "the compiled crate does not have it": rustdoc describes it, but rustc does not find it. For what comes with another system or a feature, compile
   and describe the crate again, both with the same `--target` or `--features`. It can also be there for the documentation only, as with `#[cfg(doc)]`,
-  or the compiled crate is of older sources than the description. rustc is not asked about the parts of a type that no script can use yet, such as
-  its fields and most of its methods. So their lines do not say this.
+  or the compiled crate is of older sources than the description.
 
 After a path, `(only on ..)` has the conditions that the crate tells with `#[doc(cfg(..))]`, but not those of a private module, which rustdoc leaves
 out. They decide nothing.

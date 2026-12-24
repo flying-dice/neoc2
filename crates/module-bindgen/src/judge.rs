@@ -30,6 +30,8 @@ pub enum Part {
 pub struct Refusal {
     pub part: Part,
     pub cause: Cause,
+    /// What rustc says.
+    pub message: String,
 }
 
 #[derive(Clone)]
@@ -38,8 +40,10 @@ pub enum Cause {
     NotFound,
     /// It is there, but not for everybody, or rustc cannot tell which one is meant.
     Path(Never),
-    /// It is there, and something else is wrong, in rustc's words.
-    Other(String),
+    /// The type has several functions of that name, and the path does not tell which one is meant.
+    Several,
+    /// It is there, and something else is wrong.
+    Other,
 }
 
 /// The compiler, and how it finds the crate.
@@ -92,7 +96,9 @@ impl Rustc<'_> {
         }
         let output = self.compile(&source.text)?;
         let messages = String::from_utf8_lossy(&output.stderr);
-        let errors: Vec<Message> = messages.lines().filter_map(Message::read).collect();
+        let mut errors: Vec<Message> = messages.lines().filter_map(Message::read).collect();
+        // Of several errors in one line, one about the path counts.
+        errors.sort_by_key(|error| matches!(error.cause, Cause::Other));
         for error in &errors {
             for &line in &error.lines {
                 let Some((index, part)) = source.asked_in(line) else {
@@ -100,8 +106,12 @@ impl Rustc<'_> {
                 };
                 let known = refusals.get(&index);
                 if known.is_none_or(|known| part < known.part) {
-                    let cause = error.cause.clone();
-                    refusals.insert(index, Refusal { part, cause });
+                    let refusal = Refusal {
+                        part,
+                        cause: error.cause.clone(),
+                        message: error.message.clone(),
+                    };
+                    refusals.insert(index, refusal);
                 }
             }
         }
@@ -155,10 +165,20 @@ impl Question {
                 format!("use {path}::{{self as _}};")
             }
             Some(
-                ItemKind::Struct | ItemKind::Union | ItemKind::TypeAlias | ItemKind::ExternType,
+                ItemKind::Struct
+                | ItemKind::Union
+                | ItemKind::TypeAlias
+                | ItemKind::ExternType
+                | ItemKind::AssocType,
             ) => format!("const _: () = {{ let _: *const {path}; }};"),
-            Some(ItemKind::Function | ItemKind::Constant | ItemKind::Static) => {
-                format!("const _: () = {{ let _ = {path}; }};")
+            Some(
+                ItemKind::Function | ItemKind::Constant | ItemKind::AssocConst | ItemKind::Static,
+            ) => format!("const _: () = {{ let _ = {path}; }};"),
+            Some(ItemKind::StructField) => {
+                let (container, field) = path.rsplit_once("::").unwrap_or_default();
+                format!(
+                    "const _: () = {{ |of| if let {container} {{ {field}: _, .. }} = of {{}}; }};"
+                )
             }
             _ => format!("use {path} as _;"),
         };
@@ -240,7 +260,8 @@ struct Message {
     /// The lines of the questions that it is about, counted from 1.
     lines: Vec<usize>,
     cause: Cause,
-    /// All that rustc has to say about it.
+    message: String,
+    /// The message with all that rustc has to say about it.
     text: String,
 }
 
@@ -251,7 +272,8 @@ impl Message {
         let Ok(json) = serde_json::from_str::<Value>(line) else {
             return Some(Self {
                 lines: Vec::new(),
-                cause: Cause::Other(line.to_owned()),
+                cause: Cause::Other,
+                message: line.to_owned(),
                 text: line.to_owned(),
             });
         };
@@ -261,22 +283,27 @@ impl Message {
         let spans = json["spans"].as_array().into_iter().flatten();
         let here = spans.filter(|span| span["file_name"] == SOURCE && span["is_primary"] == true);
         let lines = here.filter_map(|span| span["line_start"].as_u64()?.try_into().ok());
+        let words = json["message"].as_str()?.split_whitespace();
+        let message = words.collect::<Vec<_>>().join(" ");
         Some(Self {
             lines: lines.collect(),
-            cause: Cause::read(&json),
+            cause: Cause::read(&json, &message),
+            message,
             text: json["rendered"].as_str()?.to_owned(),
         })
     }
 }
 
 impl Cause {
-    fn read(error: &Value) -> Self {
-        let words = error["message"].as_str().unwrap_or_default();
-        let message = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    fn read(error: &Value, message: &str) -> Self {
         match error["code"]["code"].as_str().unwrap_or_default() {
-            // The name leads nowhere, or only to something of another kind. It should be a value (E0423,
-            // E0425), be in a `use` (E0432) or before `::` (E0433), or be a type (E0573).
-            "E0423" | "E0425" | "E0432" | "E0433" | "E0573" => Self::NotFound,
+            // The name leads nowhere, or only to something of another kind. It should be a field (E0026), be
+            // before the fields (E0422), be a value (E0423, E0425), be in a `use` (E0432) or before `::`
+            // (E0433), be a type (E0573), or be in a trait (E0782).
+            "E0026" | "E0422" | "E0423" | "E0425" | "E0432" | "E0433" | "E0573" | "E0782" => {
+                Self::NotFound
+            }
+            "E0034" => Self::Several,
             // The type has no such function. Where the crate has it for other arguments of the type, rustc
             // says that it "exists", or in a note where it "was found".
             "E0599"
@@ -293,10 +320,10 @@ impl Cause {
                     Some((feature, _)) => Never::Unstable {
                         feature: feature.to_owned(),
                     },
-                    None => Never::Refused(message),
+                    None => Never::Refused(message.to_owned()),
                 })
             }
-            _ => Self::Other(message),
+            _ => Self::Other,
         }
     }
 }

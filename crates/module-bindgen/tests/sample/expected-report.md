@@ -2,24 +2,24 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 192 | 197 | 41 |
-| associated constant | 0 | 1 | 0 |
-| associated type | 0 | 1 | 0 |
+| all | 192 | 221 | 42 |
+| associated constant | 0 | 4 | 0 |
+| associated type | 0 | 3 | 0 |
 | constant | 0 | 2 | 0 |
 | crate | 0 | 2 | 0 |
-| enum | 1 | 5 | 0 |
-| field | 0 | 11 | 0 |
-| function | 103 | 115 | 28 |
+| enum | 1 | 6 | 0 |
+| field | 0 | 20 | 0 |
+| function | 103 | 118 | 29 |
 | macro | 0 | 0 | 1 |
 | module | 78 | 3 | 5 |
 | primitive type | 2 | 0 | 0 |
 | re-export | 0 | 10 | 3 |
 | static | 0 | 1 | 2 |
-| struct | 7 | 26 | 2 |
-| trait | 0 | 3 | 0 |
+| struct | 7 | 28 | 2 |
+| trait | 0 | 4 | 0 |
 | type alias | 0 | 10 | 0 |
-| union | 1 | 1 | 0 |
-| variant | 0 | 6 | 0 |
+| union | 1 | 2 | 0 |
+| variant | 0 | 8 | 0 |
 
 An item has one line for each different answer that its paths have. Different items with the same path have a line each, even if the lines are the same.
 Implementations of traits are not listed. What they give to a type is not available yet.
@@ -27,7 +27,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available, because | listed |
 |---|---|
-| rustc refuses it | 17 |
+| rustc refuses it | 18 |
 | it is not in stable Rust | 13 |
 | it is unsafe | 6 |
 | it is a macro, which only Rust source can use | 2 |
@@ -37,21 +37,21 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available yet, because | listed | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 88 | 64 |
+| it is or uses a Rust object | 104 | 73 |
+| the compiled crate does not have it, as on another system or without a feature | 23 | 8 |
 | it holds or returns a value of any type | 22 | 1 |
 | rustdoc's JSON, as it was given, says too little about it | 18 | 17 |
+| it is or uses a trait | 16 | 12 |
 | it uses an `Option` | 16 | 2 |
 | it takes or returns a function | 14 | 6 |
-| the compiled crate does not have it, as on another system or without a feature | 12 | 8 |
-| it is or uses a trait | 11 | 9 |
 | it uses a reference to a plain value, or one that can change it | 11 | 4 |
 | it is another name for a type | 10 | 10 |
 | it uses a `bool` | 8 | 1 |
 | it fails with a type that does not always implement `Error` | 8 | 6 |
+| it is a constant or a static | 7 | 4 |
 | another item has the same path | 7 | 7 |
 | it uses a slice or an array | 4 | 1 |
 | it uses a tuple | 4 | 2 |
-| it is a constant or a static | 4 | 3 |
 | it uses a type that depends on another one, as in `I::Item` | 3 | 1 |
 | its caller chooses a type, and rustc refuses the call with `f64` as well as with `&str` | 3 | 3 |
 | it can take more than 8 arguments | 2 | 2 |
@@ -67,6 +67,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 - primitive type `array`: offered
 - function `array::length_of_an_array`: not available yet: it holds or returns a value of any type, and it uses a slice or an array
+- function `array::length_of_every_array`: not available: rustc refuses it: cannot find module or crate `array` in this scope
 - module `sample`: offered; also `sample::itself`
 - enum `sample::Direction`: not available yet: it is or uses a Rust object
 - variant `sample::Direction::Up`: not available yet: it is or uses a Rust object; also `sample::directions::Up`
@@ -151,12 +152,36 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::errors::only_fails`: offered as `() -> (), or the error 'http_parse_error'`
 - module `sample::features`: offered
 - struct `sample::features::Always`: offered
+- associated constant `sample::features::Always::IS_OFF`: not available yet: it is a constant or a static, and the compiled crate does not have it, as on another system or without a feature
 - function `sample::features::Always::is_off`: not available yet: the compiled crate does not have it, as on another system or without a feature
+- function `sample::features::Always::is_off_and_a_method`: not available yet: it is or uses a Rust object, and the compiled crate does not have it, as on another system or without a feature
 - function `sample::features::Always::is_on` (only on `feature = "on"` and `windows`): offered as `() -> ()`
+- trait `sample::features::AlwaysATrait`: not available yet: it is or uses a trait
+- associated constant `sample::features::AlwaysATrait::IS_OFF`: not available yet: it is a constant or a static, and the compiled crate does not have it, as on another system or without a feature
+- associated constant `sample::features::AlwaysATrait::IS_ON`: not available yet: it is a constant or a static
+- associated type `sample::features::AlwaysATrait::IsOff`: not available yet: it is or uses a trait, and the compiled crate does not have it, as on another system or without a feature
+- associated type `sample::features::AlwaysATrait::IsOn`: not available yet: it is or uses a trait
+- function `sample::features::AlwaysATrait::is_off`: not available yet: it is or uses a trait, and the compiled crate does not have it, as on another system or without a feature
+- function `sample::features::AlwaysATrait::is_on`: not available yet: it is or uses a trait
 - enum `sample::features::EnumOrFunction`: not available yet: it is or uses a Rust object, and the compiled crate does not have it, as on another system or without a feature
 - function `sample::features::EnumOrFunction`: offered as `() -> ()`
+- enum `sample::features::InAVariant`: not available yet: it is or uses a Rust object
+- variant `sample::features::InAVariant::Fields`: not available yet: it is or uses a Rust object
+- field `sample::features::InAVariant::Fields::is_off`: not available yet: it is or uses a Rust object, and the compiled crate does not have it, as on another system or without a feature
+- field `sample::features::InAVariant::Fields::is_on`: not available yet: it is or uses a Rust object
+- variant `sample::features::InAVariant::IsOff`: not available yet: it is or uses a Rust object, and the compiled crate does not have it, as on another system or without a feature
+- field `sample::features::InAVariant::IsOff::inside`: not available yet: it is or uses a Rust object, and the compiled crate does not have it, as on another system or without a feature
+- union `sample::features::OneField`: not available yet: it is or uses a Rust object
+- field `sample::features::OneField::is_off`: not available yet: it is or uses a Rust object, and the compiled crate does not have it, as on another system or without a feature
+- field `sample::features::OneField::is_on`: not available yet: it is or uses a Rust object
 - struct `sample::features::TypeOrFunction`: not available yet: it is or uses a Rust object, and the compiled crate does not have it, as on another system or without a feature
 - function `sample::features::TypeOrFunction`: offered as `() -> ()`
+- struct `sample::features::WithFields`: not available yet: it is or uses a Rust object
+- field `sample::features::WithFields::is_off`: not available yet: it is or uses a Rust object, and the compiled crate does not have it, as on another system or without a feature
+- field `sample::features::WithFields::is_on`: not available yet: it is or uses a Rust object
+- struct `sample::features::WithNumbers`: not available yet: it is or uses a Rust object
+- field `sample::features::WithNumbers::0`: not available yet: it is or uses a Rust object
+- field `sample::features::WithNumbers::1`: not available yet: it is or uses a Rust object, and the compiled crate does not have it, as on another system or without a feature
 - function `sample::features::condition_that_rustc_cannot_read` (only on `1.0.0`): offered as `() -> ()`
 - function `sample::features::is_off` (only on `feature = "off"`): not available yet: the compiled crate does not have it, as on another system or without a feature
 - function `sample::features::is_on` (only on `feature = "on"`): offered as `() -> ()`

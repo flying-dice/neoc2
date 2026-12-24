@@ -21,6 +21,13 @@ mod methods {
         pub fn length_of_an_array(&self) -> usize {
             LENGTH
         }
+
+        /// The crate has this function too, but only `<[T; LENGTH]>` leads to it.
+        #[rustc_allow_incoherent_impl]
+        #[stable(feature = "base", since = "1.0.0")]
+        pub fn length_of_every_array() -> usize {
+            LENGTH
+        }
     }
 
     impl bool {

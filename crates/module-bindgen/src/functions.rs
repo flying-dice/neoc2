@@ -9,7 +9,6 @@ use rustdoc_types::{
 use crate::{
     crates::{Crates, Place, last_segment, processor_features},
     plan::{Answer, Binding, ErrorCode, Gives, MOST_PARAMETERS, Missing, NUMBERS, Never, Takes},
-    public::Owner,
     types::{Meanings, Named, OwnValue, Reader, Type, is_callable},
 };
 
@@ -22,19 +21,14 @@ pub struct Proposal {
 }
 
 /// If neoc cannot call the function, this gives the reason.
-pub fn propose(
-    crates: &Crates,
-    place: Place,
-    function: &Function,
-    owner: Owner,
-) -> Result<Proposal, Answer> {
+pub fn propose(crates: &Crates, place: Place, function: &Function) -> Result<Proposal, Answer> {
     if function.header.is_unsafe {
         return Err(Answer::Never(Never::Unsafe));
     }
     if let Some(features) = processor_features(crates.item(place)) {
         return Err(Answer::Never(Never::Processor { features }));
     }
-    if let Owner::Trait = owner {
+    if let Some(ItemEnum::Trait(_)) = crates.block_of(place) {
         return Err(Answer::NotYet(BTreeSet::from([Missing::Traits])));
     }
     let mut gaps = Gaps::default();
@@ -44,7 +38,7 @@ pub fn propose(
     if function.sig.is_c_variadic || function.sig.inputs.len() > MOST_PARAMETERS {
         gaps.miss(Missing::ManyParameters);
     }
-    let signatures = Signature::read(crates, place, function, owner).with_every_choice();
+    let signatures = Signature::read(crates, place, function).with_every_choice();
     let otherwise = match bind_all(&signatures, &gaps) {
         Ok(bindings) => {
             return Ok(Proposal {
@@ -80,12 +74,10 @@ struct Signature {
 }
 
 impl Signature {
-    fn read(crates: &Crates, place: Place, function: &Function, owner: Owner) -> Self {
+    fn read(crates: &Crates, place: Place, function: &Function) -> Self {
         let mut meanings = Meanings::new();
         meanings.extend(callbacks(&function.generics));
-        if let Owner::Implementation(block) = owner
-            && let ItemEnum::Impl(block) = &crates.item(block).inner
-        {
+        if let Some(ItemEnum::Impl(block)) = crates.block_of(place) {
             meanings.extend(callbacks(&block.generics));
             let itself = Reader::new(crates, place.krate, meanings.clone()).read(&block.for_);
             meanings.insert("Self".to_owned(), itself);

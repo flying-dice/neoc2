@@ -15,7 +15,7 @@ use crate::{
     judge::{Cause, Part, Question, Refusal, Rustc},
     modules::{Namespace, namespace},
     plan::{Answer, Binding, ErrorCode, Item, Location, Missing, Never, Offer, Plan},
-    public::{Found, Owner, public_items},
+    public::{Found, public_items},
     route::{Obstacle, Route},
 };
 
@@ -29,23 +29,24 @@ pub fn plan(crates: &Crates, rustc_arguments: &[OsString]) -> Result<Plan, Box<d
     let mut items = Vec::new();
     let mut calls = Vec::new();
     for (&place, found) in &found {
-        match propose(crates, place, found.owner) {
-            Err(answer) => {
-                let ways = found.best_routes();
-                let answers = ways.map(|way| (way.location(), answer_on(way, answer.clone())));
-                items.extend(group(crates, place, answers));
-            }
-            Ok(proposal) => {
-                for way in found.best_routes() {
+        let answer = match propose(crates, place) {
+            Ok(proposal) if found.best_route().obstacle() < Obstacle::Refused => {
+                for location in found.locations() {
                     calls.extend(proposal.bindings.iter().map(|binding| Call {
                         function: place,
-                        way,
+                        location: location.clone(),
                         binding: binding.clone(),
                         otherwise: proposal.otherwise.clone(),
                     }));
                 }
+                continue;
             }
-        }
+            Ok(_) => not_yet(Missing::NotCompiled),
+            Err(answer) => answer,
+        };
+        let ways = found.best_routes();
+        let answers = ways.map(|way| (way.location(), answer_on(way, answer.clone())));
+        items.extend(group(crates, place, answers));
     }
     let judged = judge(&rustc, calls)?;
     items.extend(answer_functions(crates, &found, &judged));
@@ -82,11 +83,9 @@ fn group(
 
 /// What the rules say about an item, whichever way leads to it. rustc has to say which of the proposed
 /// calls work.
-fn propose(crates: &Crates, place: Place, owner: Owner) -> Result<Proposal, Answer> {
+fn propose(crates: &Crates, place: Place) -> Result<Proposal, Answer> {
     Err(match &crates.item(place).inner {
-        ItemEnum::Function(function) => {
-            return functions::propose(crates, place, function, owner);
-        }
+        ItemEnum::Function(function) => return functions::propose(crates, place, function),
         ItemEnum::Module(module) if module.is_stripped => not_yet(Missing::Description),
         ItemEnum::Module(_) | ItemEnum::Primitive(_) => Answer::Offered(Offer::Table),
         ItemEnum::Macro(_) | ItemEnum::ProcMacro(_) => Answer::Never(Never::Macro),
@@ -135,9 +134,9 @@ fn not_yet(missing: Missing) -> Answer {
 }
 
 /// A function on one of the ways to it, with one choice of types.
-struct Call<'a> {
+struct Call {
     function: Place,
-    way: &'a Route,
+    location: Location,
     binding: Binding,
     /// See [`Proposal::otherwise`].
     otherwise: Option<Answer>,
@@ -156,7 +155,7 @@ type JudgedCalls = HashMap<(Place, String), Judged>;
 
 fn judge(rustc: &Rustc, calls: Vec<Call>) -> Result<JudgedCalls, Box<dyn Error>> {
     let mut judged = JudgedCalls::new();
-    let question = |call: &Call| Question::call(&call.way.location(), &call.binding);
+    let question = |call: &Call| Question::call(&call.location, &call.binding);
     let accepted = rustc.settle(calls, question, |mut call, refusal| {
         if refusal.part == Part::Kind
             && let Some(ErrorCode::Kind { otherwise }) = call.binding.error.take()
@@ -164,17 +163,13 @@ fn judge(rustc: &Rustc, calls: Vec<Call>) -> Result<JudgedCalls, Box<dyn Error>>
             call.binding.error = Some(ErrorCode::Fixed(otherwise));
             return Some(call);
         }
-        let judged = judged.entry((call.function, call.way.location().path));
-        let refused = &mut judged.or_default().refused;
-        if !matches!(refusal.cause, Cause::Other(_)) {
-            // The path is refused, and so every choice for the same reason.
-            refused.clear();
-        }
-        refused.push(answer_to(refusal, call));
+        let judged = judged.entry((call.function, call.location.path));
+        let answer = answer_to(refusal, call.otherwise);
+        judged.or_default().refused.push(answer);
         None
     })?;
     for call in accepted {
-        let judged = judged.entry((call.function, call.way.location().path));
+        let judged = judged.entry((call.function, call.location.path));
         judged.or_default().accepted.push(call.binding);
     }
     Ok(judged)
@@ -235,16 +230,11 @@ fn items_by_path(
 }
 
 /// The answer to a function, if rustc refuses the only call.
-fn answer_to(refusal: Refusal, call: Call) -> Answer {
-    match refusal.cause {
-        Cause::NotFound => answer_on(call.way, not_yet(Missing::NotCompiled)),
-        Cause::Path(reason) => Answer::Never(reason),
-        Cause::Other(_) if refusal.part == Part::Error => not_yet(Missing::ErrorValues),
-        Cause::Other(reason) => {
-            let refused = Answer::Never(Never::Refused(reason));
-            call.otherwise.unwrap_or(refused)
-        }
+fn answer_to(refusal: Refusal, otherwise: Option<Answer>) -> Answer {
+    if refusal.part == Part::Error {
+        return not_yet(Missing::ErrorValues);
     }
+    otherwise.unwrap_or(Answer::Never(Never::Refused(refusal.message)))
 }
 
 /// The answer to a function of which rustc refuses the call with every choice of types.

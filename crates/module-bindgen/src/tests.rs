@@ -514,11 +514,9 @@ impl<'a> Checked<'a> {
         };
         let mut wrong = Vec::new();
         let accepted = rustc.settle(self.refused(), question, |item, refusal| {
-            // Without a call, only the path counts, and rustc has found it if something else is wrong. But of
-            // several functions with one name, nobody can tell which one is meant.
+            // Without a call, only the path counts, and rustc has found it if something else is wrong.
             if item.call.is_none()
-                && let Cause::Other(reason) = refusal.cause
-                && !reason.starts_with("multiple applicable items")
+                && let Cause::Other = refusal.cause
             {
                 wrong.push(item.location.path);
             }
@@ -558,16 +556,12 @@ impl<'a> Checked<'a> {
         for (&place, found) in &self.found {
             let item = &self.crates.item(place).inner;
             let kind = item.item_kind();
-            if let ItemKind::StructField
-            | ItemKind::AssocConst
-            | ItemKind::AssocType
-            | ItemKind::Primitive = kind
-            {
+            if kind == ItemKind::Primitive {
                 continue;
             }
             let mut calls = vec![None];
             if let ItemEnum::Function(function) = item
-                && let Ok(proposal) = propose(&self.crates, place, function, found.owner)
+                && let Ok(proposal) = propose(&self.crates, place, function)
             {
                 calls = proposal.bindings.into_iter().map(Some).collect();
             }
