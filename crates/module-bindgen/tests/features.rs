@@ -176,7 +176,11 @@ fn manifest_of_uses(members: &[&str], dependencies: &str) -> String {
 
 /// Other tables can follow.
 fn manifest(name: &str) -> String {
-    format!("[package]\nname = '{name}'\nversion = '0.1.0'\nedition = '2024'\n")
+    manifest_of_version("0.1.0", name)
+}
+
+fn manifest_of_version(version: &str, name: &str) -> String {
+    format!("[package]\nname = '{name}'\nversion = '{version}'\nedition = '2024'\n")
 }
 
 /// It is built all the same, for a third package.
@@ -210,10 +214,9 @@ fn a_crate_with_the_same_name(world: &mut World, name: String, renamed: String) 
 
 #[given(regex = r"^there are two versions of `(\w+)`, and only the newer one has `(\w+)`$")]
 fn a_crate_with_two_versions(world: &mut World, name: String, function: String) {
-    let newer = manifest(&name).replace("0.1.0", "0.1.1");
-    for (folder, manifest) in [("older", manifest(&name)), ("newer", newer)] {
+    for (folder, version) in [("older", "0.1.0"), ("newer", "0.1.1")] {
         let folder = format!("source/{folder}");
-        world.write_package(&folder, &manifest);
+        world.write_package(&folder, &manifest_of_version(version, &name));
         world.write(
             &format!("{folder}/.cargo-checksum.json"),
             r#"{"files": {}}"#,

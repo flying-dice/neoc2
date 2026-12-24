@@ -82,7 +82,7 @@ fn plan(folder: &Path, selection: &[&str]) -> Result<Value, Box<dyn Error>> {
 }
 
 fn dependencies(plan: &Value) -> Result<Vec<Dependency<'_>>, Box<dyn Error>> {
-    let unit_at = |index: &Value| plan.pointer(&format!("/units/{index}"));
+    let unit_at = |index: &Value| plan["units"].get(index.as_u64()? as usize);
     let roots: Vec<_> = list(&plan["roots"]).filter_map(unit_at).collect();
     let is_for_target = |unit: &Value| unit["platform"].is_string();
     // The library and the programs of a package use the same crates. Only for a library of macros, cargo
