@@ -16,7 +16,8 @@ use std::{
 
 use tempfile::NamedTempFile;
 
-/// Where rustc has its libraries, and where the system looks for those of a program.
+/// Where rustc has its libraries, and where the system looks for those of a program. On macOS, cargo takes the
+/// fallback too: `DYLD_LIBRARY_PATH` would also replace the system's own libraries.
 const LIBRARIES: (&str, &str) = if cfg!(windows) {
     ("bin", "PATH")
 } else if cfg!(target_os = "macos") {

@@ -217,8 +217,8 @@ fn main() {
         .fail_on_skipped_with(|_, _, _| true)
         .filter_run(FEATURES, |feature, rule, scenario| {
             let rule = rule.iter().flat_map(|rule| &rule.tags);
-            let tags: Vec<_> = rule.chain(&feature.tags).chain(&scenario.tags).collect();
-            let has_tag = |tag| tags.iter().any(|other| *other == tag);
+            let tags = rule.chain(&feature.tags).chain(&scenario.tags);
+            let has_tag = |tag| tags.clone().any(|other| other == tag);
             // `crates/module-bindgen/tests/features.rs` runs the scenarios with `@module-bindgen`.
             let is_of_neoc = !has_tag("module-bindgen");
             let is_next = has_tag("next");

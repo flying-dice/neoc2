@@ -101,7 +101,7 @@ struct Names<'tcx> {
     tcx: TyCtxt<'tcx>,
     krate: CrateNum,
     known_crates: Vec<CrateNum>,
-    /// An item has a line for each way that leads to it.
+    /// What gets a line in the report: an item, once for each `Through`. The best of its paths comes first.
     found: FxIndexMap<(Target, Through), BTreeSet<Path>>,
 }
 

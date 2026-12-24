@@ -1,8 +1,8 @@
 //! Turns a compiled Rust crate into a plan for a Luau module: what scripts get of it, and why not the
 //! rest. `requirements/MODULE-BINDGEN.md` says what for.
 //!
-//! What uses this library needs the first two lines of `module-bindgen-driver.rs` too, and its name in
-//! `.cargo/config.toml`. Otherwise it does not link.
+//! What uses this library needs `#![feature(rustc_private)]` and `extern crate rustc_driver;` too, and its name
+//! in `.cargo/config.toml`. Otherwise it does not link.
 #![feature(rustc_private)]
 
 extern crate rustc_data_structures;

@@ -32,7 +32,8 @@ component `rustc-dev`, and `RUSTC_BOOTSTRAP`.
 hold. Then rustc builds every binding, and only what it accepts is offered. What rustc knows, we do not work out again.
 
 It is built as [the projects that have linked rustc for years](../.journal/2026-12-24-how-others-link-rustc.md) are: a front end on stable Rust
-starts a driver, and only the driver links rustc. Where the compiled crates are, cargo says. We do not read its folders.
+starts a driver, and only the driver links rustc. Where the compiled crates are, cargo says. We do not search its folders, and only rely on their
+form [to tell a crate for the target from one for the host](2026-12-24-ask-cargo-for-its-build-plan.md).
 
 These decisions stay ours, because rustc has no answer to them:
 

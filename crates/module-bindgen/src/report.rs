@@ -20,9 +20,12 @@ impl Plan {
     fn write_totals(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut totals: BTreeMap<&str, [usize; 2]> = BTreeMap::new();
         for item in &self.items {
-            let column = usize::from(matches!(item.answer, Answer::NotAvailable(_)));
             for row in [item.kind, "all"] {
-                totals.entry(row).or_default()[column] += 1;
+                let [offered, not_available] = totals.entry(row).or_default();
+                *match item.answer {
+                    Answer::Offered(_) => offered,
+                    Answer::NotAvailable(_) => not_available,
+                } += 1;
             }
         }
         writeln!(
