@@ -268,7 +268,7 @@ pub mod built {
             2
         }
     }
-    /// Whether `count` is there for it has no end either.
+    /// rustc already gives up when it is asked whether the `impl` with `count` is for this type.
     pub type PairOfNumbers = Pair<f64, u8>;
 
     pub fn type_without_end<T: Display>(value: T) -> usize {

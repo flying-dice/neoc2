@@ -1,4 +1,5 @@
-//! Runs rustc in this process, on source that is only in memory.
+//! Runs rustc in this process, on source that is only in memory. Also has what the other modules use while it
+//! runs: types and bounds as text, and questions to the trait solver.
 
 use std::{
     error::Error,
@@ -34,7 +35,7 @@ pub fn short<'tcx>(
     tcx.string_with_limit(of, LONGEST_TYPE, Namespace::TypeNS)
 }
 
-/// Asks the trait solver. `None` if rustc gives up, because it finds no end to a bound or a type.
+/// Asks the trait solver. `None` if rustc gives up with a fatal error, as on a bound without an end.
 pub fn solve<'tcx, T>(tcx: TyCtxt<'tcx>, ask: impl FnOnce(&InferCtxt<'tcx>) -> T) -> Option<T> {
     catch_fatal_errors(|| ask(&tcx.infer_ctxt().build(TypingMode::non_body_analysis()))).ok()
 }

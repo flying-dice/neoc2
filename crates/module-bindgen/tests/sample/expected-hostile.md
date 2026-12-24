@@ -68,7 +68,7 @@
 - struct `hostile::built::Pair`: a table
 - associated function `hostile::built::Pair::count`: not available: nothing in a call tells rustc its type parameter `T`
 - type alias `hostile::built::PairOfNumbers`: a table
-- associated function `hostile::built::PairOfNumbers::count`: not available: rustc finds no end to its bounds
+- associated function `hostile::built::PairOfNumbers::count`: not available: rustc gives up on its bounds
 - struct `hostile::built::Wrapped`: a table
 - function `hostile::built::bound_without_end_for_numbers`: offered as `(&str) -> ()`
 - function `hostile::built::fails_deep_inside`: offered as `(&str) -> ()`

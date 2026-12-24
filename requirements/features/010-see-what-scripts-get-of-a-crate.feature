@@ -109,7 +109,7 @@ Feature: See what scripts get of a crate
         """
       When I ask for the report of `mirrors`
       Then the report has the line "- function `mirrors::count`: offered as `() -> u32`"
-      And the report has the line "- function `mirrors::look`: not available: rustc finds no end to its bounds"
+      And the report has the line "- function `mirrors::look`: not available: rustc gives up on its bounds"
 
   Rule: Scripts use the names of the crate
 
@@ -247,7 +247,7 @@ Feature: See what scripts get of a crate
         - trait `shapes::Shape`: not available: scripts only get functions
         """
 
-    Scenario: What a crate that it does not use adds to a type is not listed
+    Scenario: What `alloc` adds to a type is not listed for a crate that only uses `core`
       Given a Rust crate `words` containing:
         """
         #![no_std]

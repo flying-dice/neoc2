@@ -185,7 +185,7 @@ impl<'tcx> Names<'tcx> {
     fn known_as(&self, alias: DefId) -> Option<SimplifiedType> {
         let of = self.tcx.type_of(alias).instantiate_identity();
         let env = TypingEnv::non_body_analysis(self.tcx, alias);
-        // Nobody can use an alias for a type without an end.
+        // Nobody can use an alias on which rustc gives up.
         let of = solve(self.tcx, |_| {
             self.tcx.try_normalize_erasing_regions(env, of)
         })?

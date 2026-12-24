@@ -51,6 +51,13 @@ enum Stop<'tcx> {
     StillOpen,
 }
 
+/// What an attempt does about an argument whose type rustc does not know yet.
+#[derive(Clone, Copy, PartialEq)]
+enum Choice<'tcx> {
+    Type(Ty<'tcx>),
+    LeftToOthers,
+}
+
 impl<'tcx> Calls<'tcx> {
     pub fn new(tcx: TyCtxt<'tcx>, luau_vm: CrateNum) -> Result<Self, String> {
         let find = |name: &str| {
@@ -81,11 +88,11 @@ impl<'tcx> Calls<'tcx> {
             let bindings = solve(self.tcx, |infcx| {
                 Call::new(self, infcx, id, path).bindings(through, &chosen)
             });
-            let without_end = || {
-                let reason = "rustc finds no end to its bounds".to_owned();
+            let gives_up = || {
+                let reason = "rustc gives up on its bounds".to_owned();
                 Err(Stop::Refused(Stage::Arguments, reason))
             };
-            match bindings.unwrap_or_else(without_end) {
+            match bindings.unwrap_or_else(gives_up) {
                 Ok(bindings) => {
                     // One choice can leave to rustc what another one tries.
                     let mut others = found.iter().map(|other| &other.best.source);
@@ -94,13 +101,17 @@ impl<'tcx> Calls<'tcx> {
                     }
                 }
                 Err(Stop::Open(types)) => {
-                    let with = |of| [&chosen[..], &[of]].concat();
-                    let choices = types.into_iter().map(Some).chain([None]);
+                    // Even a later argument can decide the type, so each is also left to the others. That
+                    // is cheap enough: `luau-vm` passes at most eight, so 9,841 attempts in half a second.
+                    let choices = types.into_iter().map(Choice::Type);
+                    let choices = choices.chain([Choice::LeftToOthers]);
+                    let with = |choice| [&chosen[..], &[choice]].concat();
                     ahead.extend(choices.rev().map(with));
                 }
                 Err(Stop::StillOpen) => {}
                 // The attempts that choose every type give the reasons.
-                Err(Stop::Unfit(bound)) if chosen.contains(&None) || unfit.contains(&bound) => {}
+                Err(Stop::Unfit(bound))
+                    if chosen.contains(&Choice::LeftToOthers) || unfit.contains(&bound) => {}
                 Err(Stop::Unfit(bound)) => unfit.push(bound),
                 // Of several choices, the one that comes furthest says most.
                 Err(Stop::Refused(stage, reason)) => {
@@ -216,7 +227,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     fn bindings(
         self,
         through: Through,
-        chosen: &[Option<Ty<'tcx>>],
+        chosen: &[Choice<'tcx>],
     ) -> Result<Alternatives, Stop<'tcx>> {
         let arguments = self.infcx.fresh_args_for_item(DUMMY_SP, self.id);
         if let Through::Alias(alias) = through {
@@ -259,7 +270,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     fn signature(
         &self,
         arguments: GenericArgsRef<'tcx>,
-        chosen: &[Option<Ty<'tcx>>],
+        chosen: &[Choice<'tcx>],
     ) -> Result<FnSig<'tcx>, Stop<'tcx>> {
         let signature = self
             .tcx
@@ -291,14 +302,10 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     }
 
     /// Where Rust lets the caller choose the type of an argument, a script has numbers and texts. So
-    /// we decide to try `f64` and `&str`. `None` leaves it to the other arguments.
+    /// we decide to try `f64` and `&str`.
     ///
     /// Each attempt makes the choices of the one before it again, and ends at the next argument without one.
-    fn choose(
-        &self,
-        signature: FnSig<'tcx>,
-        chosen: &[Option<Ty<'tcx>>],
-    ) -> Result<(), Stop<'tcx>> {
+    fn choose(&self, signature: FnSig<'tcx>, chosen: &[Choice<'tcx>]) -> Result<(), Stop<'tcx>> {
         let mut chosen = chosen.iter();
         for &input in signature.inputs() {
             // Each choice can tell rustc other types, and what it knows is not ours to choose.
@@ -308,8 +315,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             };
             match chosen.next() {
                 None => return Err(Stop::Open(choices)),
-                Some(None) => {}
-                Some(&Some(of)) => {
+                Some(Choice::LeftToOthers) => {}
+                Some(&Choice::Type(of)) => {
                     let _ = self.ocx.eq(&self.cause, self.env, open, of);
                 }
             }
