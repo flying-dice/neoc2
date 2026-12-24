@@ -21,7 +21,7 @@
 | union | 1 | 1 | 0 |
 | variant | 0 | 6 | 0 |
 
-An item has one line for each different answer that its paths have.
+An item has one line for each different answer that its paths have. Different items with the same path have a line each, even if the lines are the same.
 Implementations of traits are not listed. What they give to a type is not available yet.
 Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, methods in `impl dyn Trait`, and what a crate adds to slices, arrays, references and raw pointers of another one.
 

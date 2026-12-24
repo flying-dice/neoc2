@@ -71,7 +71,8 @@ The bindgen only asks for `Config::size()`, where Rust does not take the default
 A function can fail with a type that implements `Error`: a script gets a code, and what the error displays as the message.
 
 What is inside a module or a type is listed once, under the first path to that. If several modules offer an item, its line has a path through each of
-them that works as well.
+them that works as well. An item has one line for each different answer that its paths have. Different items with the same path have a line each, even
+if the lines are the same.
 
 Names stay as they are in Rust. One that Luau does not take after a dot, such as `end`, is written `module["end"]`, and the report says so.
 

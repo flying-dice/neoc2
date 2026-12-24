@@ -142,6 +142,23 @@ Feature: See what scripts get of a crate
         - function `drawing::shapes::area`: offered as `(f64) -> f64`
         """
 
+    Scenario: Different items with the same path have a line each
+      Given a Rust crate `shelf` containing:
+        """
+        pub struct Box<T>(T);
+        impl Box<u32> { pub fn size() -> u32 { 4 } }
+        impl Box<f64> { pub fn size() -> u32 { 8 } }
+        """
+      When I ask for the report of `shelf`
+      Then the report lists only:
+        """
+        - module `shelf`: offered
+        - struct `shelf::Box`: not available yet: it is or uses a Rust object
+        - function `shelf::Box::size`: not available: rustc refuses it: multiple applicable items in scope
+        - function `shelf::Box::size`: not available: rustc refuses it: multiple applicable items in scope
+        """
+      And the report has the line "An item has one line for each different answer that its paths have. Different items with the same path have a line each, even if the lines are the same."
+
     Scenario: A crate can have a keyword of Rust as its name
       Given a Rust crate `gen` containing:
         """

@@ -39,7 +39,8 @@ impl Plan {
         }
         writeln!(
             f,
-            "\nAn item has one line for each different answer that its paths have."
+            "\nAn item has one line for each different answer that its paths have. Different items with \
+             the same path have a line each, even if the lines are the same."
         )?;
         writeln!(
             f,
