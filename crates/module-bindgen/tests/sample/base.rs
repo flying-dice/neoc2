@@ -10,12 +10,22 @@ extern crate lower;
 /// The primitive type.
 const _: () = ();
 
-impl bool {
-    #[rustc_allow_incoherent_impl]
-    #[stable(feature = "base", since = "1.0.0")]
-    pub fn count() -> u32 {
-        2
+mod methods {
+    impl bool {
+        #[rustc_allow_incoherent_impl]
+        #[stable(feature = "base", since = "1.0.0")]
+        pub fn count() -> u32 {
+            2
+        }
     }
+}
+
+#[stable(feature = "base", since = "1.0.0")]
+pub mod bool {
+    /// Not [`bool::count`]. With this link, rustdoc gives the method the path of this function, as in core
+    /// with `from_u32` of `char`.
+    #[stable(feature = "base", since = "1.0.0")]
+    pub fn count(_: u32) {}
 }
 
 #[stable(feature = "base", since = "1.0.0")]

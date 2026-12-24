@@ -1078,6 +1078,10 @@ pub mod unresolved {
     }
 }
 
+pub mod like_a_method {
+    pub use base::bool::count;
+}
+
 /// rustdoc tells only the names here, and the second one is that of another type.
 pub mod renamed_primitives {
     pub use self::names::bool as not_bool;
