@@ -1301,6 +1301,7 @@ pub mod renamed {
     pub use crate::offered::nothing as nought;
     pub use crate::offered::nothing as end;
     pub use base as used_crate;
-    /// Both crates list the primitive type `array`, and it still has its own name only once.
+    /// Both crates list the primitive type `array`. It has its own name only once, and without this condition.
+    #[doc(cfg(feature = "off"))]
     pub use hashbrown as other_crate;
 }

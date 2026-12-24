@@ -415,7 +415,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::refused_twice::by_its_name::one`: not available: rustc refuses it: `one` is ambiguous
 - function `sample::refused_twice::by_its_name::other`: offered as `() -> ()`
 - module `sample::renamed`: offered
-- module `sample::renamed::other_crate`: offered
+- module `sample::renamed::other_crate` (only on `feature = "off"`): offered
 - module `sample::renamed_primitives`: offered
 - re-export `sample::renamed_primitives::not_bool`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - module `sample::stability`: offered; also `sample::whole_crate::stability`
@@ -490,7 +490,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - re-export `sample::unresolved::println`: not available: it is a macro, which only Rust source can use
 - module `sample::unresolved::without_contents`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - module `sample::versions`: offered
-- function `sample::versions::capacity`: offered as `() -> u32`; also `sample::renamed::other_crate::capacity`
+- function `sample::versions::capacity`: offered as `() -> u32`; also `sample::renamed::other_crate::capacity` (only on `feature = "off"`)
 - re-export `sample::versions::new_price`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - re-export `sample::versions::old_price`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - crate `sample::versions::old_version`: not available yet: rustdoc's JSON, as it was given, says too little about it
