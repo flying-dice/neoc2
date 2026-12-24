@@ -86,17 +86,26 @@ impl Navigator {
 
     /// The path of the module that this file is: without a suffix, and without the `init` of a folder.
     fn module_path(&self, mut file: PathBuf) -> PathBuf {
-        let mut suffixes = SUFFIXES.iter();
-        if suffixes.any(|suffix| self.is_same_but_for_case(&file, &file.with_extension(suffix))) {
-            // As in `find_file`, a file in a root is not the one of its folder.
-            let has_folder = file.parent().and_then(Path::file_name).is_some();
-            if has_folder && self.is_named(&file, INIT) {
-                file.pop();
-            } else {
-                file.set_extension("");
-            }
+        if !self.has_suffix(&file) {
+            return file;
+        }
+        // As in `find_file`, a file in a root is not the one of its folder.
+        let has_folder = file.parent().and_then(Path::file_name).is_some();
+        // Without its suffix, `..luau` would be a `.`, which is not a name but the folder.
+        let name = file.file_stem().map(Path::new).and_then(Path::file_name);
+        if has_folder && self.is_named(&file, INIT) {
+            file.pop();
+        } else if name.is_some() {
+            file.set_extension("");
         }
         file
+    }
+
+    /// Whether this is the path of a file with a suffix of Luau.
+    fn has_suffix(&self, file: &Path) -> bool {
+        let path = file.with_file_name(file.file_stem().unwrap_or_default());
+        let mut suffixes = SUFFIXES.iter();
+        suffixes.any(|suffix| self.is_same_but_for_case(file, &with_suffix(&path, suffix)))
     }
 
     /// Whether the file has this name in front of its suffix.
@@ -152,17 +161,16 @@ impl Navigator {
         let Some(path) = self.files.locate(path) else {
             return NAVIGATE_NOT_FOUND;
         };
-        let module = self.module_path(path.clone());
+        // A folder can have a name with such a suffix too.
         let file = self.file_at(path.clone());
-        // Only a file with a suffix of Luau has another path as a module. A folder can have such a name too.
-        let Some(file) = file.filter(|_| module != path) else {
+        let Some(file) = file.filter(|_| self.has_suffix(&path)) else {
             return self.go_to(path, Place::Files);
         };
         if self.is_configuration(&path) {
             return NAVIGATE_NOT_FOUND;
         }
         // The path names this file, so another one with the same name and the other suffix does not matter.
-        self.arrive(module, Place::Files, Found::File(file));
+        self.arrive(self.module_path(path), Place::Files, Found::File(file));
         NAVIGATE_SUCCESS
     }
 
@@ -258,13 +266,8 @@ impl Navigator {
 
     /// The files that there are for this path without a suffix.
     fn with_suffixes(&self, path: &Path) -> Vec<File> {
-        let files = SUFFIXES.iter().filter_map(|suffix| {
-            let mut path = OsString::from(path);
-            path.push(".");
-            path.push(suffix);
-            self.file_at(path.into())
-        });
-        files.collect()
+        let paths = SUFFIXES.iter().map(|suffix| with_suffix(path, suffix));
+        paths.filter_map(|path| self.file_at(path)).collect()
     }
 
     fn file_at(&self, path: PathBuf) -> Option<File> {
@@ -306,6 +309,14 @@ impl Navigator {
         self.configuration = self.files.read(&file.real_path).ok();
         status
     }
+}
+
+/// Unlike `Path::with_extension`, this keeps every dot that the path has.
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut path = OsString::from(path);
+    path.push(".");
+    path.push(suffix);
+    path.into()
 }
 
 /// The path that a text of Luau's library is. On Windows `None` if it is not UTF-8.

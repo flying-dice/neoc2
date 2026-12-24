@@ -14,14 +14,15 @@ const LIBRARY: [(&str, &str); 3] = [
 
 const VENDORED: &str = "../../vendor/";
 
+/// As much as Linux gives. It must be at least `Vm::STACK_SIZE`, and Windows only gives a program 1 MB by itself.
+const WINDOWS_STACK_SIZE: usize = 8 << 20;
+
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
-    // Luau's compiler needs more for deeply nested source than the 1 MB that Windows gives a program.
-    // Now it has what Linux gives.
     if env::var("CARGO_CFG_TARGET_OS").unwrap() == "windows" {
         let is_msvc = env::var("CARGO_CFG_TARGET_ENV").unwrap() == "msvc";
         let option = if is_msvc { "/STACK:" } else { "-Wl,--stack," };
-        println!("cargo::rustc-link-arg={option}8388608");
+        println!("cargo::rustc-link-arg={option}{WINDOWS_STACK_SIZE}");
     }
     list_library();
 }

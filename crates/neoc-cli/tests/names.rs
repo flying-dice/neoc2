@@ -121,7 +121,7 @@ fn an_alias_can_be_in_the_home_folder_or_name_a_whole_file() {
 /// As for the system and in Lute.
 #[cfg(unix)]
 #[test]
-fn an_alias_that_leads_above_the_root_stays_in_it() {
+fn an_absolute_alias_that_leads_above_the_root_stays_in_it() {
     let dir = TempDir::new().unwrap();
     let dir = dir.path();
     let aliases = serde_json::json!({ "aliases": { "shop": format!("/..{}", dir.display()) } });

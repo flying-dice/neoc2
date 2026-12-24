@@ -7,7 +7,7 @@ use std::{fs, process::Command};
 use tempfile::TempDir;
 
 #[test]
-fn a_nested_script_is_an_error_even_if_programs_get_little_stack() {
+fn source_nested_too_deeply_is_an_error_even_with_little_stack() {
     let dir = TempDir::new().unwrap();
     let script = "local function f() ".repeat(2000);
     fs::write(dir.path().join("main.luau"), script).unwrap();

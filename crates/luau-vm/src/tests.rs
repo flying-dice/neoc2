@@ -1128,6 +1128,27 @@ fn a_script_in_the_root_of_a_disk_can_require() {
     .unwrap();
 }
 
+/// Without its suffix, the first is the folder itself, and the second the one around it.
+#[test]
+fn a_file_can_have_a_name_of_dots() {
+    for script in ["..luau", "...luau"] {
+        let path = format!("/home/shop/{script}");
+        let aliases = format!(r#"{{ "aliases": {{ "dots": "{path}" }} }}"#);
+        let files = Memory::new(&[
+            (&path, "return require('./pears')"),
+            ("/home/shop/.luaurc", &aliases),
+            ("/home/shop/pears.luau", "return 'mine'"),
+            ("/home/pears.luau", "return 'of another folder'"),
+            ("/pears.luau", "return 'of another folder'"),
+        ]);
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(files, &[]).unwrap();
+        let name = CString::new(format!("@{script}")).unwrap();
+        let source = b"assert(require('./pears') == 'mine' and require('@dots') == 'mine')";
+        vm.run(&name, source).unwrap();
+    }
+}
+
 /// There is no folder for it to be the module of.
 #[test]
 fn an_init_file_in_the_root_of_a_disk_can_require() {
@@ -1143,7 +1164,7 @@ fn an_init_file_in_the_root_of_a_disk_can_require() {
 }
 
 #[test]
-fn an_alias_can_lead_up_but_not_above_the_root() {
+fn a_relative_alias_can_lead_up_but_not_above_the_root() {
     let files = Memory::new(&[
         (
             "/home/shop/.luaurc",

@@ -136,7 +136,7 @@ Feature: Run my Lute project
       | full     |
       | relative |
 
-  Scenario: Lute's batteries are for its own library only
+  Scenario: A project can have its own `@batteries`, because Lute's are only for its library
     Given a file `main.luau` containing:
       """
       print(require("@batteries/toml"))
