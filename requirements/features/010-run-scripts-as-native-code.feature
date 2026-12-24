@@ -5,9 +5,11 @@ Feature: Run scripts as native code
 
   neoc compiles every script to native code before it runs. Where Luau cannot make native code, its interpreter runs the script.
 
-  The limits are first targets. They are for release builds, on machines where Luau can make native code: ARM64, or x86-64 with AVX.
-  The interpreter misses the first one, and native code the second.
+  It can on ARM64, and on x86-64 with AVX. A scenario with `@native` is only for these machines.
 
+  The limits are first targets. They are for release builds. The interpreter misses the first one, and native code the second.
+
+  @native
   Scenario: Ten million rounds of arithmetic
     Given a file `main.luau` containing:
       """
@@ -37,7 +39,7 @@ Feature: Run scripts as native code
     Then it exits with status 1
     And stderr contains "main.luau:2: attempt to index nil with 'price'"
 
-  Scenario: A large script starts sooner without native code
+  Scenario: A large script is done soon without native code
     Given a file `main.luau` with 8000 functions one after another
     When I run `neoc --no-native main.luau`
     Then it exits with status 0

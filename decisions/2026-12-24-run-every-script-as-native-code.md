@@ -4,7 +4,7 @@ Date: 2026-12-24
 
 ## Status
 
-Proposed
+Accepted
 
 ## Context
 
@@ -16,8 +16,8 @@ allocates nothing stays in the interpreter for good.
 
 ## Decision
 
-`luau-vm` compiles each script to native code before it runs, for every host. A host can turn this off, and `neoc` does so
-with `--no-native`. Where Luau cannot make native code, on an x86-64 processor without AVX for example, the interpreter runs the script as before.
+`luau-vm` compiles each script to native code before it runs, unless the host turns this off, as `neoc` does with `--no-native`. Where Luau
+cannot make native code, on an x86-64 processor without AVX for example, the interpreter runs the script as before.
 
 We leave Luau's new inliner off. With native code it gains nothing yet.
 

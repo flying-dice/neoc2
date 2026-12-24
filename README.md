@@ -13,7 +13,8 @@ cargo build --release
 target/release/neoc main.luau
 ```
 
-neoc compiles a script to native code before it runs. `neoc --no-native main.luau` leaves that out, so that a large script starts sooner.
+Where Luau can, neoc compiles a script to native code before it runs. `neoc --no-native main.luau` leaves that out: a large script then starts sooner,
+but a busy one takes longer.
 
 `cargo test` runs the unit tests, then the spec against release builds, and prints the times the spec limits.
 

@@ -127,9 +127,10 @@ fn a_script_that_ended(world: &mut World, script: String, error: String) {
     stderr_contains(world, error);
 }
 
-#[when(regex = "^I run `neoc (.+)`$")]
-fn run_neoc(world: &mut World, arguments: String) {
-    world.run("neoc", &arguments.split(' ').collect::<Vec<_>>());
+#[when(regex = "^I run `neoc (--no-native |)(.+)`$")]
+fn run_neoc(world: &mut World, flag: String, file: String) {
+    let flag = flag.split_whitespace();
+    world.run("neoc", &flag.chain([&*file]).collect::<Vec<_>>());
 }
 
 #[when("I run the script")]
@@ -207,6 +208,14 @@ fn finishes_within(world: &mut World, limit: u64) {
     assert!(median <= Duration::from_millis(limit));
 }
 
+/// Whether Luau can make native code here. Otherwise its interpreter runs every script.
+fn has_native_code() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    return is_x86_feature_detected!("avx");
+    #[cfg(not(target_arch = "x86_64"))]
+    cfg!(target_arch = "aarch64")
+}
+
 fn build_programs() {
     let status = Command::new(env!("CARGO"))
         .args(["build", "--release"])
@@ -223,22 +232,23 @@ fn main() {
     static LEFT_OUT: AtomicUsize = AtomicUsize::new(0);
 
     build_programs();
+    let native = has_native_code();
     let run = World::cucumber()
         .max_concurrent_scenarios(1) // Nothing else may run while one is timed.
         .fail_on_skipped_with(|_, _, _| true)
-        .filter_run(FEATURES, |feature, _, scenario| {
-            let next = feature
+        .filter_run(FEATURES, move |feature, _, scenario| {
+            let left_out = feature
                 .tags
                 .iter()
                 .chain(&scenario.tags)
-                .any(|tag| tag == "next");
-            LEFT_OUT.fetch_add(next.into(), Ordering::Relaxed);
-            !next
+                .any(|tag| tag == "next" || (tag == "native" && !native));
+            LEFT_OUT.fetch_add(left_out.into(), Ordering::Relaxed);
+            !left_out
         });
     let result = futures::executor::block_on(run);
 
     println!(
-        "{} scenarios left out: @next",
+        "{} scenarios left out: @next, and @native where Luau makes no native code",
         LEFT_OUT.load(Ordering::Relaxed)
     );
     assert!(!result.execution_has_failed(), "the spec is not met");
