@@ -82,6 +82,7 @@ impl Rustc<'_> {
     /// Builds the source as far as it goes without a linker, and gives what rustc refuses.
     pub fn build(&self, source: String) -> Result<Vec<Refusal>, Box<dyn Error>> {
         let mut is_checked = false;
+        // As stable Rust builds the bindings, whatever `RUSTC_BOOTSTRAP` says.
         let refusals = self.run(source, UnstableFeatures::Disallow, |_| {
             is_checked = true;
             Compilation::Continue

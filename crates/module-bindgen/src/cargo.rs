@@ -64,14 +64,6 @@ pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     // After the build, so that the versions in `Cargo.lock` are never the choice of an unstable setting.
     let plan = plan(folder, &selection)?;
     let dependencies = dependencies(&plan)?;
-    if dependencies
-        .iter()
-        .any(|dependency| dependency.name == "std")
-    {
-        return Err(
-            "this package calls another crate `std`, but bindings need the one of Rust".into(),
-        );
-    }
     Ok(arguments_for(&messages, &dependencies, build_folder))
 }
 
@@ -106,7 +98,7 @@ fn dependencies(plan: &Value) -> Result<Vec<Dependency<'_>>, Box<dyn Error>> {
     let for_target = roots.iter().find(|root| is_for_target(root));
     let root = for_target.or(roots.first());
     let root = root.ok_or("cargo builds nothing of this package")?;
-    let dependencies = list(&root["dependencies"])
+    let dependencies: Vec<_> = list(&root["dependencies"])
         .filter_map(|dependency| {
             let unit = unit_at(&dependency["index"])?;
             Some(Dependency {
@@ -116,8 +108,17 @@ fn dependencies(plan: &Value) -> Result<Vec<Dependency<'_>>, Box<dyn Error>> {
             })
         })
         // What is its own is there too, such as its build script, and the library beside a program.
-        .filter(|dependency| root["pkg_id"] != dependency.package_id);
-    Ok(dependencies.collect())
+        .filter(|dependency| root["pkg_id"] != dependency.package_id)
+        .collect();
+    if dependencies
+        .iter()
+        .any(|dependency| dependency.name == "std")
+    {
+        return Err(
+            "this package calls another crate `std`, but bindings need the one of Rust".into(),
+        );
+    }
+    Ok(dependencies)
 }
 
 /// Where rustc finds the crates that cargo has built.
