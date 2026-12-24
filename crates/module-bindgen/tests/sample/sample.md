@@ -2,20 +2,20 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 190 | 221 | 41 |
+| all | 190 | 230 | 41 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 2 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 1 | 6 | 0 |
-| field | 0 | 19 | 0 |
-| function | 101 | 122 | 28 |
+| field | 0 | 23 | 0 |
+| function | 101 | 125 | 28 |
 | macro | 0 | 0 | 1 |
 | module | 78 | 3 | 5 |
 | primitive type | 2 | 0 | 0 |
 | re-export | 0 | 10 | 3 |
 | static | 0 | 1 | 2 |
-| struct | 7 | 30 | 2 |
+| struct | 7 | 32 | 2 |
 | trait | 0 | 3 | 0 |
 | type alias | 0 | 11 | 0 |
 | union | 1 | 2 | 0 |
@@ -37,11 +37,11 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available yet, because | listed | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 111 | 73 |
-| it holds or returns a value of any type | 29 | 1 |
+| it is or uses a Rust object | 120 | 79 |
+| it holds or returns a value of any type | 32 | 1 |
+| it uses a generic type for one type of value, as in `Vec<u8>` | 18 | 0 |
 | rustdoc's JSON, as it was given, says too little about it | 18 | 17 |
 | it uses an `Option` | 16 | 2 |
-| it uses a generic type for one type of value, as in `Vec<u8>` | 15 | 0 |
 | it takes or returns a function | 14 | 6 |
 | the compiled crate does not have it, as on another system or without a feature | 12 | 8 |
 | it is or uses a trait | 11 | 9 |
@@ -233,11 +233,17 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - struct `sample::not_yet::Endless`: not available yet: it is or uses a Rust object
 - field `sample::not_yet::Endless::0`: not available yet: it is or uses a Rust object
 - struct `sample::not_yet::Grid`: not available yet: it is or uses a Rust object
+- struct `sample::not_yet::Inner`: not available yet: it is or uses a Rust object
+- field `sample::not_yet::Inner::0`: not available yet: it is or uses a Rust object
 - struct `sample::not_yet::Object`: not available yet: it is or uses a Rust object
 - function `sample::not_yet::Object::consumed`: not available yet: it is or uses a Rust object
 - field `sample::not_yet::Object::field`: not available yet: it is or uses a Rust object
 - type alias `sample::not_yet::Often`: not available yet: it is another name for a type
 - type alias `sample::not_yet::OptionalRow`: not available yet: it is another name for a type
+- struct `sample::not_yet::Outer`: not available yet: it is or uses a Rust object
+- field `sample::not_yet::Outer::0`: not available yet: it is or uses a Rust object
+- field `sample::not_yet::Outer::1`: not available yet: it is or uses a Rust object
+- field `sample::not_yet::Outer::2`: not available yet: it is or uses a Rust object
 - union `sample::not_yet::Overlap`: not available yet: it is or uses a Rust object
 - field `sample::not_yet::Overlap::whole`: not available yet: it is or uses a Rust object
 - static `sample::not_yet::STATIC`: not available yet: it is a constant or a static
@@ -281,6 +287,9 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::not_the_default`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type, and it uses a generic type for one type of value, as in `Vec<u8>`
 - function `sample::not_yet::not_the_default_array`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type, and it uses a generic type for one type of value, as in `Vec<u8>`
 - function `sample::not_yet::not_the_default_length`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type, and it uses a generic type for one type of value, as in `Vec<u8>`
+- function `sample::not_yet::not_the_default_object`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type, and it uses a generic type for one type of value, as in `Vec<u8>`
+- function `sample::not_yet::not_the_second_default`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type, and it uses a generic type for one type of value, as in `Vec<u8>`
+- function `sample::not_yet::not_the_third_default`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type, and it uses a generic type for one type of value, as in `Vec<u8>`
 - function `sample::not_yet::nothing_as_error`: not available yet: it fails with a type that does not always implement `Error`
 - function `sample::not_yet::number_as_error`: not available yet: it fails with a type that does not always implement `Error`
 - function `sample::not_yet::object_as_error`: not available yet: it fails with a type that does not always implement `Error`

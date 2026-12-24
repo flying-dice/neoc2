@@ -607,6 +607,12 @@ pub mod not_yet {
     pub fn not_the_default_length<T>(_: Defaults<T, u8, 4>) {}
     /// An array of another length than the default one.
     pub fn not_the_default_array<T>(_: DefaultArray<T, Vec<[u8; 4]>>) {}
+    pub fn not_the_default_object<T>(_: base::Attempt<T, Object>) {}
+    /// The default is `Inner<u8>` for the second parameter, and `Inner<u16>` for the third.
+    pub fn not_the_second_default<T>(_: Outer<T, Inner<u16>>) {}
+    pub fn not_the_third_default<T>(_: Outer<T, Inner, Inner>) {}
+    pub struct Outer<T, A = Inner, B = Inner<u16>>(pub T, pub A, pub B);
+    pub struct Inner<T = u8>(pub T);
     pub struct Defaults<T, S = u8, const N: usize = 3>(pub [(T, S); N]);
     pub struct DefaultArray<T, S = Vec<[u8; 3]>>(pub T, pub S);
 
