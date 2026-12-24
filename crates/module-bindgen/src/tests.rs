@@ -59,7 +59,8 @@ fn every_public_item_of_the_sample_has_an_answer() {
     let checked = Checked::new(&sample.files, &sample.rustc_arguments);
     assert_eq!(checked.without_answer(), <[String; 0]>::default());
     assert_eq!(checked.lost_paths(), <[String; 0]>::default());
-    assert_eq!(checked.kept_from_scripts(), <[String; 0]>::default());
+    assert_eq!(checked.wrongly_refused(), <[String; 0]>::default());
+    assert_eq!(checked.wrongly_shared(), <[String; 0]>::default());
 }
 
 /// Each module and type of the sample's `written_in_two_ways` has the same function twice.
@@ -290,7 +291,8 @@ fn every_public_item_of_std_has_an_answer() {
         let checked = Checked::new(&files, &[]);
         assert_eq!(checked.without_answer(), hidden);
         assert_eq!(checked.lost_paths(), <[String; 0]>::default());
-        assert_eq!(checked.kept_from_scripts(), <[String; 0]>::default());
+        assert_eq!(checked.wrongly_refused(), <[String; 0]>::default());
+        assert_eq!(checked.wrongly_shared(), <[String; 0]>::default());
         let report = checked.plan.to_string();
         assert_eq!(report, plan(&files, &[]).unwrap().to_string());
         // core adds these to primitive types. std's file repeats them, and alloc has no such types.
@@ -500,9 +502,8 @@ impl<'a> Checked<'a> {
             .collect()
     }
 
-    /// The items that the report keeps from scripts for no reason: rustc accepts the call or the path, or
-    /// nothing else is found where another item is said to have the same path.
-    fn kept_from_scripts(&self) -> Vec<String> {
+    /// The paths that rustc accepts, alone or in a call, although the report says that it refuses them.
+    fn wrongly_refused(&self) -> Vec<String> {
         let rustc = Rustc {
             crate_name: self.crates.name(),
             arguments: self.rustc_arguments,
@@ -511,33 +512,33 @@ impl<'a> Checked<'a> {
             Some(binding) => Question::call(&item.location, binding),
             None => Question::path(&item.location, Some(item.kind)),
         };
-        let mut kept = Vec::new();
+        let mut wrong = Vec::new();
         let accepted = rustc.settle(self.refused(), question, |item, refusal| {
-            // Without a call, the arguments are missing. Of several functions with one name, nobody can
-            // tell then which one is meant.
+            // Without a call, only the path counts, and rustc has found it if something else is wrong. But of
+            // several functions with one name, nobody can tell which one is meant.
             if item.call.is_none()
                 && let Cause::Other(reason) = refusal.cause
                 && !reason.starts_with("multiple applicable items")
             {
-                kept.push(item.location.path);
+                wrong.push(item.location.path);
             }
             None
         });
-        kept.extend(accepted.unwrap().into_iter().map(|item| item.location.path));
+        wrong.extend(accepted.unwrap().into_iter().map(|item| item.location.path));
+        wrong
+    }
 
+    /// The paths under which only one item is there, although the report says that another one has the same.
+    fn wrongly_shared(&self) -> Vec<String> {
         let mut items_at: HashMap<&str, usize> = HashMap::new();
         for (location, _) in self.listed().filter(|(_, item)| !is_refused(&item.answer)) {
             *items_at.entry(&location.path).or_default() += 1;
         }
-        for (location, item) in self.listed() {
-            if let Answer::NotYet(missing) = &item.answer
-                && missing.contains(&Missing::SharedName)
+        let shared = self.listed().filter(|(location, item)| {
+            matches!(&item.answer, Answer::NotYet(missing) if missing.contains(&Missing::SharedName))
                 && items_at[&*location.path] == 1
-            {
-                kept.push(location.path.clone());
-            }
-        }
-        kept
+        });
+        shared.map(|(location, _)| location.path.clone()).collect()
     }
 
     /// All that rustc is said to refuse, and that has a path to ask about. Where a module or a type is not
@@ -600,7 +601,7 @@ impl<'a> Checked<'a> {
 struct Refused {
     location: Location,
     kind: ItemKind,
-    /// One that the rules know.
+    /// The call, if the rules propose one.
     call: Option<Binding>,
 }
 
