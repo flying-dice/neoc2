@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
-use rustdoc_types::{Item, ItemEnum, ItemKind, Use, Visibility};
+use rustdoc_types::{Item, ItemEnum, ItemKind, StructKind, Use, VariantKind, Visibility};
 
 use crate::{
     crates::{Crates, Place},
@@ -127,6 +127,9 @@ impl Module {
         if !is_primitive {
             self.own_names.insert(own_name.clone());
         }
+        if has_constructor(&crates.item(target).inner) {
+            self.own_names.insert((name.to_owned(), Namespace::Values));
+        }
         if is_public(item) {
             let route = Route::default().step(name).pass(item);
             let mut route = route.pass(crates.item(target));
@@ -165,7 +168,16 @@ pub fn is_public(item: &Item) -> bool {
     matches!(item.visibility, Visibility::Public | Visibility::Default)
 }
 
-/// Where an item takes its name. A unit struct takes it as a value too, but rustc notices that.
+/// Whether an item takes its name as a value too, as in `struct Meters(f64)`.
+fn has_constructor(item: &ItemEnum) -> bool {
+    match item {
+        ItemEnum::Struct(item) => !matches!(item.kind, StructKind::Plain { .. }),
+        ItemEnum::Variant(item) => !matches!(item.kind, VariantKind::Struct { .. }),
+        _ => false,
+    }
+}
+
+/// Where an item takes its name.
 pub fn namespace(crates: &Crates, place: Place) -> Namespace {
     match crates.kind(place) {
         // A field has no name of this sort. It is in a value.

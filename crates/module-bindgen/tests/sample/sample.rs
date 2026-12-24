@@ -1154,6 +1154,40 @@ pub mod hidden_by_private {
     fn private() {}
 }
 
+/// Only the functions of `others` arrive here: in `first`, what has a constructor hides the functions that
+/// `*` brings.
+pub mod hidden_by_constructors {
+    pub use self::{first::*, others::*};
+
+    mod first {
+        pub use super::functions::*;
+        #[expect(unused_imports)]
+        use super::Shape::{Circle, Square};
+        #[expect(dead_code, non_camel_case_types)]
+        struct unit;
+        #[expect(dead_code, non_camel_case_types)]
+        struct tuple(u8);
+    }
+    pub enum Shape {
+        Circle,
+        Square(f64),
+    }
+    #[expect(non_snake_case)]
+    mod functions {
+        pub fn unit() {}
+        pub fn tuple() {}
+        pub fn Circle() {}
+        pub fn Square() {}
+    }
+    #[expect(non_snake_case)]
+    mod others {
+        pub fn unit() {}
+        pub fn tuple() {}
+        pub fn Circle() {}
+        pub fn Square() {}
+    }
+}
+
 /// `as _` gives no name.
 pub mod nameless {
     pub use self::hidden::OnlyForItsMethods as _;
