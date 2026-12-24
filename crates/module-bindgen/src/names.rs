@@ -106,7 +106,8 @@ struct Names<'tcx> {
 }
 
 impl<'tcx> Names<'tcx> {
-    /// Each module is entered once, by its best path.
+    /// Each module is entered once, by its best path, since scripts get it as one table. So a function in it that
+    /// shares its name with a module or a type gets no path through another name of the module.
     fn enter_modules(&mut self, name: &str) {
         let root = self.krate.as_def_id();
         let source = Ident::with_dummy_span(Symbol::intern(name)).to_string();

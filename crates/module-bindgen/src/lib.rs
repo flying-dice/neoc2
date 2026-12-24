@@ -181,8 +181,10 @@ fn add_calls(
 
 /// The function that makes a variant, if its fields have no names.
 fn constructor(tcx: TyCtxt<'_>, id: DefId) -> Option<DefId> {
-    let is_variant = tcx.def_kind(id) == DefKind::Variant;
-    match is_variant.then(|| tcx.adt_def(tcx.parent(id)).variant_with_id(id).ctor)? {
+    if tcx.def_kind(id) != DefKind::Variant {
+        return None;
+    }
+    match tcx.adt_def(tcx.parent(id)).variant_with_id(id).ctor {
         Some((CtorKind::Fn, constructor)) => Some(constructor),
         _ => None,
     }
