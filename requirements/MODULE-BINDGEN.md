@@ -26,8 +26,11 @@ to offer functions of their own puts them into a crate, and it goes the same way
 
 ## Now
 
-The plan and [the report](features/010-see-what-scripts-get-of-a-crate.feature). In the folder of a crate `shop`, with the Rust version of
-`rust-toolchain.toml`, Bash prints its report with:
+The plan and [the report](features/010-see-what-scripts-get-of-a-crate.feature). In a checkout of this repository, this installs the program:
+
+    cargo install --locked --path crates/module-bindgen
+
+In the folder of a crate `shop`, with the Rust version of `rust-toolchain.toml`, Bash prints its report with:
 
     RUSTC_BOOTSTRAP=1 cargo rustdoc -- -Zunstable-options --output-format json
     cargo build
@@ -53,9 +56,8 @@ refuses a file that it cannot work with, such as a damaged one or one of another
 is not Rust's own.
 
 - **offered**: a script can use it. A module or a type is a table with what is offered inside. For a function, rustc has compiled the call, with what
-  `luau-vm` takes and gives today. Where the caller chooses a type, there is one signature for
-  each choice of `f64` and `&str` that rustc accepts. A check that a generic function makes with `const { assert!(..) }` only runs when the bindings
-  are built.
+  `luau-vm` takes and gives today. Where the caller chooses a type, there is one signature for each choice of `f64` and `&str` that rustc accepts. A
+  check that a generic function makes with `const { assert!(..) }` only runs when the bindings are built.
 - **not available yet**: the report says what neoc has to learn first, as far as the signature shows, and counts what one more thing would bring.
   A script only sees an object as a whole. So fixed types inside one add nothing, as in `Vec<bool>`. What is not fixed counts, such as `T` in
   `Vec<(bool, T)>`. The signatures of a trait's methods are not looked at.
@@ -65,9 +67,10 @@ is not Rust's own.
 Three of the reasons are for you:
 
 - "rustdoc's JSON, as it was given, says too little about it". It can be one of these:
-  - It comes from another crate, or uses a type of one. `cargo rustdoc -p OTHER -- ..` writes the file of that crate, which goes after the first.
+  - It comes from another crate, or uses a type alias of one, such as `io::Result`. `cargo rustdoc -p OTHER -- ..` writes the file of that crate,
+    which goes after the first.
   - It uses a private type. With `--document-private-items`, rustdoc describes that too, and the report can say more.
-  - It is in a module inside a `#[doc(hidden)]` one. rustdoc describes that with `--document-hidden-items`.
+  - It is a module inside a `#[doc(hidden)]` one. rustdoc describes that with `--document-hidden-items`.
   - It comes from a crate of which two versions are used. A file can have the version of its own crate, but not of those that it takes items from. So
     no file helps, and two files of one crate are refused.
   - It is `pub extern crate` of a crate that `--extern` gave another name. That name is all that rustdoc tells, so no file helps.
@@ -87,10 +90,11 @@ The bindgen only asks for `Config::size()`, where Rust does not take the default
 
 A function can fail with a type that implements `Error`: a script gets a code, and what the error displays as the message.
 
-What is inside a module or a type is listed once, under the first path to that: the one with the fewest names, and of several such the first in the
-alphabet. If several modules offer an item, its line has a path through each of
-them that works as well. An item has one line for each different answer that its paths have. Paths that do not work are only listed if none does.
-Different items with the same path have a line each, even if the lines are the same.
+What is inside a module or a type is listed once, under the best path to that. One that works comes before one that is unstable, and that before one
+that rustc refuses. Of equal ones, the one with the fewest names is the best, and then the first in the alphabet.
+
+If several modules offer an item, its line has a path through each of them that works as well. An item has one line for each different answer that its
+paths have. Paths that do not work are only listed if none does. Different items with the same path have a line each, even if the lines are the same.
 
 Names stay as they are in Rust. One that Luau does not take after a dot, such as `end`, is written `module["end"]`, and the report says so.
 
