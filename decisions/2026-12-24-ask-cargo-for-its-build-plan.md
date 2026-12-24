@@ -22,8 +22,10 @@ turns on, but has no package IDs. So we matched them by name and version, and co
 
 ## Decision
 
-The names come from cargo's build plan, the files from the messages of the build, and both are joined by the package ID. Cargo also says which rustc
-its settings name. We do not match packages by name and version.
+The names come from cargo's build plan, the files from the messages of the build, and both are joined by the package ID, not by name and version.
+Cargo builds a package a second time if a build script uses it too. The messages do not say which one is which, so the folder tells it.
+
+Cargo also says which rustc its settings name.
 
 ## Consequences
 
@@ -32,5 +34,4 @@ its settings name. We do not match packages by name and version.
 - With `RUSTC_BOOTSTRAP`, cargo also obeys unstable settings, which the build ignores. For `feature-unification` we prevent that, because the plan
   would name crates that the package does not turn on. `build-std` cannot be prevented: if cargo makes no plan with it, it says why, and there is no
   report.
-- The messages do not say whether a crate was built for the package or for a build script. So we still look at the folder it is in.
 - Our library stays one call from an ordinary process, which is how other crates use it.

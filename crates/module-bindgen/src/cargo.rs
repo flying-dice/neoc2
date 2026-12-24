@@ -4,7 +4,7 @@
 use std::{
     env,
     error::Error,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
@@ -37,9 +37,14 @@ pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     // The package itself can fail, since its bindings can be what is missing. Cargo says what fails, and
     // rustc which crate is not there.
     let messages = build.output()?.stdout;
-    let folder_of_programs = metadata["build_directory"].as_str();
-    let folder_of_programs = Path::new(folder_of_programs.unwrap_or_default()).join(SYSTEM);
-    Ok(arguments_for(&messages, &dependencies, &folder_of_programs))
+    // Settings can keep what cargo builds on the way apart from its results.
+    let folders_of_the_system = ["build_directory", "target_directory"]
+        .map(|folder| Path::new(metadata[folder].as_str().unwrap_or_default()).join(SYSTEM));
+    Ok(arguments_for(
+        &messages,
+        &dependencies,
+        &folders_of_the_system,
+    ))
 }
 
 /// The crates that the package uses in cargo's plan, each with the name that the package has for it.
@@ -65,7 +70,7 @@ fn dependencies(plan: &Value) -> Result<Vec<(&str, &Value)>, Box<dyn Error>> {
 fn arguments_for(
     messages: &[u8],
     dependencies: &[(&str, &Value)],
-    folder_of_programs: &Path,
+    folders_of_the_system: &[PathBuf],
 ) -> Vec<String> {
     let mut arguments = Vec::new();
     for line in messages.split(|&byte| byte == b'\n') {
@@ -73,15 +78,18 @@ fn arguments_for(
         let Ok(message) = serde_json::from_slice::<Value>(line) else {
             continue;
         };
-        // Only the message about something that is built has files.
+        if message["reason"] != "compiler-artifact" {
+            continue;
+        }
         let files = list(&message["filenames"]).filter_map(Value::as_str);
         for library in files.map(Path::new).filter(|file| is_library(file)) {
             // What macros and build scripts use, cargo builds once more, into another folder. In the plan, it
             // has no platform.
-            let is_for_programs = library.starts_with(folder_of_programs);
+            let mut folders = folders_of_the_system.iter();
+            let is_for_the_system = folders.any(|folder| library.starts_with(folder));
             let names = dependencies.iter().filter(|(_, dependency)| {
                 dependency["pkg_id"] == message["package_id"]
-                    && dependency["platform"].is_string() == is_for_programs
+                    && dependency["platform"].is_string() == is_for_the_system
             });
             let file = library.display();
             arguments.extend(names.map(|(name, _)| format!("--extern={name}={file}")));

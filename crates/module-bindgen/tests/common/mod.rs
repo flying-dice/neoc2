@@ -1,7 +1,6 @@
 //! What the tests of the programs have in common: compiled crates, and a way to run the driver.
 
 use std::{
-    env,
     path::{Path, PathBuf},
     process::{Command, Output},
     sync::LazyLock,
@@ -17,12 +16,11 @@ const NEOC_CLI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../neoc-cli");
 pub static LUAU_VM: LazyLock<Vec<String>> =
     LazyLock::new(|| cargo::rustc_arguments(Path::new(NEOC_CLI)).unwrap());
 
-/// The one that cargo takes too.
 pub fn rustc() -> Command {
-    Command::new(env::var_os("RUSTC").unwrap_or("rustc".into()))
+    Command::new(sysroot().join("bin/rustc"))
 }
 
-/// The folder of rustc, with its programs in `bin`.
+/// The folder of the rustc that cargo takes, with its programs in `bin`.
 pub fn sysroot() -> PathBuf {
     let sysroot = cargo::ask_rustc(Path::new(NEOC_CLI), "--print=sysroot");
     sysroot.unwrap().into()

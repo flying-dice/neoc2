@@ -442,6 +442,12 @@ Feature: See what scripts get of a crate
       When I run `module-bindgen shop` in this folder
       Then the report has the line "- function `shop::price`: offered as `() -> u32`"
 
+    Scenario: The crate is found where cargo's settings have it put
+      Given a package that uses `shop` and `luau-vm`
+      And cargo puts the dynamic library `shop` into another folder than the rest
+      When I run `module-bindgen shop` in this folder
+      Then the report has the line "- function `shop::price`: offered as `() -> u32`"
+
     Scenario: The report is about the system on which I run it
       Given a package that uses `shop` and `luau-vm`
       And its settings build it for `wasm32-unknown-unknown`

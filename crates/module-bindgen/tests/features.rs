@@ -30,7 +30,7 @@ struct World {
     dir: TempDir,
     /// For rustc, to find the crates that have another name for others.
     renamed: Vec<String>,
-    /// What takes the place of our programs, by the variable that names each.
+    /// Other programs and folders for cargo, by the variable that names each.
     others: HashMap<&'static str, PathBuf>,
     output: Option<Output>,
 }
@@ -196,6 +196,15 @@ fn unstable_settings(world: &mut World) {
     let settings =
         "[unstable]\nfeature-unification = true\n[resolver]\nfeature-unification = 'workspace'\n";
     world.append("package/.cargo/config.toml", settings);
+}
+
+#[given(regex = r"^cargo puts the dynamic library `\w+` into another folder than the rest$")]
+fn a_library_elsewhere(world: &mut World) {
+    // The last table there is `[lib]`.
+    world.append("used/Cargo.toml", "crate-type = ['dylib']\n");
+    let results = world.dir.path().join("results");
+    world.others.insert("CARGO_TARGET_DIR", results);
+    world.others.insert("CARGO_BUILD_BUILD_DIR", TARGET.into());
 }
 
 #[given("the package is a crate of macros itself")]
