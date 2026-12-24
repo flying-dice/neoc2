@@ -110,6 +110,11 @@ pub mod stability {
     #[unstable(feature = "insides", issue = "none")]
     pub fn nowhere() {}
 
+    /// This one would not be: rustc looks at the function, and not at the `use`.
+    #[cfg(feature = "off")]
+    #[unstable(feature = "insides", issue = "none")]
+    pub use self::behind::nowhere_either;
+
     /// Two unstable ways, each with a feature of its own.
     #[unstable(feature = "one", issue = "none")]
     pub mod one {
@@ -123,13 +128,15 @@ pub mod stability {
     }
     mod behind {
         #[stable(feature = "base", since = "1.0.0")]
+        pub fn nowhere_either() {}
+        #[stable(feature = "base", since = "1.0.0")]
         pub fn function() {}
         #[stable(feature = "base", since = "1.0.0")]
         pub struct Object;
     }
 }
 
-/// Only an unstable module leads to these stable functions. rustc lets one through.
+/// Only an unstable module leads to these stable functions. rustc lets two through.
 #[unstable(feature = "insides", issue = "none")]
 pub mod insides {
     #[stable(feature = "base", since = "1.0.0")]
@@ -137,4 +144,7 @@ pub mod insides {
     #[stable(feature = "base", since = "1.0.0")]
     #[rustc_allowed_through_unstable_modules(message = "use `text`", module = "text")]
     pub unsafe fn let_through() {}
+    #[stable(feature = "base", since = "1.0.0")]
+    #[rustc_allowed_through_unstable_modules(message = "use `text`", module = "text")]
+    pub unsafe fn generic_let_through<T>() {}
 }

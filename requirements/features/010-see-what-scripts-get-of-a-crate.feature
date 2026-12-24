@@ -169,8 +169,9 @@ Feature: See what scripts get of a crate
       When I ask for the report of `shop`
       Then it fails with "it names an item that it does not describe"
 
-      Examples: A function, and a method
+      Examples: The crate itself, a function, and a method
         | item  |
+        | shop  |
         | shout |
         | close |
 

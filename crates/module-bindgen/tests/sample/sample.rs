@@ -430,10 +430,14 @@ pub mod features {
         pub unsafe fn unsafe_function() {}
     }
 
-    /// Only the module is always there.
+    /// Only the modules are always there.
     pub mod name {}
     #[cfg(feature = "off")]
     pub fn name() {}
+    pub mod module_or_constant {}
+    #[cfg(feature = "off")]
+    #[expect(non_upper_case_globals)]
+    pub const module_or_constant: u32 = 0;
 
     /// Only the functions are always there.
     #[cfg(feature = "off")]
@@ -445,6 +449,10 @@ pub mod features {
     pub struct TypeOrFunction {}
     #[expect(non_snake_case)]
     pub fn TypeOrFunction() {}
+    #[cfg(feature = "off")]
+    pub enum EnumOrFunction {}
+    #[expect(non_snake_case)]
+    pub fn EnumOrFunction() {}
 
     pub struct Always;
 
@@ -581,6 +589,11 @@ pub mod not_yet {
         text.parse().ok()
     }
 
+    /// Unlike for `&T`, a text does not fit.
+    pub fn any_value_to_change<T>(_: &mut T) {}
+
+    pub fn option_to_change(_: &mut Option<u32>) {}
+
     pub fn fixed_generic(_: Vec<u8>) {}
 
     pub fn trait_object(_: &dyn ToString) {}
@@ -642,6 +655,10 @@ pub mod not_yet {
     pub struct Grid<const SIZE: usize>;
 
     pub fn generic_with_a_number(_: Grid<3>) {}
+
+    pub type OptionalRow<const LENGTH: usize, T> = Option<[T; LENGTH]>;
+
+    pub fn alias_with_a_number(_: OptionalRow<3, bool>) {}
 
     pub fn nested(_: Result<u32, u32>) {}
 
@@ -924,7 +941,9 @@ pub mod function_and_table {
     pub mod name {
         pub fn inside() {}
     }
-    pub struct Type {}
+    pub struct Type<T> {
+        pub value: T,
+    }
 }
 
 /// What the module names itself hides what `*` brings, so this is no clash.
