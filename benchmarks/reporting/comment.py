@@ -9,6 +9,8 @@ from pathlib import Path
 MARKER = "<!-- neoc benchmarks -->"  # how the next job finds this comment
 
 
+# TODO: clean-code - 0.95 - BOUNDARY: merge request code can read this token. Left on purpose: the owner wants the comment, and what GitLab offers
+# without a token does not show the whole table. See the decision "Compare every change with other runtimes".
 def call(method, path, body=None):
     """One request to GitLab."""
     headers = {"PRIVATE-TOKEN": os.environ["BENCH_COMMENT_TOKEN"], "Content-Type": "application/json"}
