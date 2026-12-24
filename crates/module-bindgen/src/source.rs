@@ -42,12 +42,12 @@ impl Fitting<'_> {
         let typed = typed.collect::<Vec<_>>().join(", ");
         let call = format!("::{}({})", self.path, names.join(", "));
         match &self.code {
-            Some(code) => self.that_can_fail(&typed, &call, code),
-            None => self.that_cannot_fail(&typed, &call),
+            Some(code) => self.for_fallible_result(&typed, &call, code),
+            None => self.for_plain_result(&typed, &call),
         }
     }
 
-    fn that_cannot_fail(&self, typed: &str, call: &str) -> Alternatives {
+    fn for_plain_result(&self, typed: &str, call: &str) -> Alternatives {
         let closure = match &self.result_in_source {
             Returns::Never => format!("|{typed}| -> () {{ {call} }}"),
             Returns::Text => format!("|{typed}| ::std::borrow::ToOwned::to_owned({call})"),
@@ -68,7 +68,7 @@ impl Fitting<'_> {
 
     /// Only some errors have a `kind()` that a binding can call and print. The binding names `Result`, so that
     /// rustc refuses it if the path leads to something else, such as a variant that hides the function.
-    fn that_can_fail(&self, typed: &str, call: &str, code: &str) -> Alternatives {
+    fn for_fallible_result(&self, typed: &str, call: &str, code: &str) -> Alternatives {
         let with_value = |of_value: &str| format!("::std::result::Result::map({call}, {of_value})");
         let call = match self.result_in_source {
             Returns::Never => with_value("|never| -> () { never }"),
