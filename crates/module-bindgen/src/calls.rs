@@ -141,7 +141,7 @@ impl<'tcx> Calls<'tcx> {
         if signature.c_variadic() {
             return Some("it takes any number of arguments, as in C".to_owned());
         }
-        if !self.passes_so_many(signature.inputs().len()) {
+        if !self.supports_arity(signature.inputs().len()) {
             return Some("it takes more arguments than `luau-vm` passes".to_owned());
         }
         None
@@ -154,9 +154,9 @@ impl<'tcx> Calls<'tcx> {
     }
 
     /// Whether `luau-vm` calls functions with so many arguments.
-    fn passes_so_many(&self, count: usize) -> bool {
+    fn supports_arity(&self, arity: usize) -> bool {
         let tcx = self.tcx;
-        let numbers = vec![tcx.types.f64; count];
+        let numbers = vec![tcx.types.f64; arity];
         let signature = tcx.mk_fn_sig_safe_rust_abi(numbers.iter().copied(), tcx.types.unit);
         let function = Ty::new_fn_ptr(tcx, ty::Binder::dummy(signature));
         let of: [GenericArg<'tcx>; 4] = [

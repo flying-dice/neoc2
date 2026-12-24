@@ -89,6 +89,7 @@ pub fn public_items(tcx: TyCtxt<'_>, krate: CrateNum, name: &str) -> Vec<Named> 
             .chain([krate])
             .collect(),
         found: FxIndexMap::default(),
+        types: HashSet::new(),
     };
     names.enter_modules(name);
     names.enter_types();
@@ -103,6 +104,8 @@ struct Names<'tcx> {
     known_crates: Vec<CrateNum>,
     /// What gets a line in the report: an item, once for each `Through`. The best of its paths comes first.
     found: FxIndexMap<(Target, Through), BTreeSet<Path>>,
+    /// Those of them that are a type, or an alias that is a table.
+    types: HashSet<Target>,
 }
 
 impl<'tcx> Names<'tcx> {
@@ -154,9 +157,12 @@ impl<'tcx> Names<'tcx> {
     fn enter_types(&mut self) {
         let named = self.found.iter();
         let named: Vec<_> = named
-            .filter_map(|(&(item, _), paths)| Some((self.type_of(item)?, paths.first()?.clone())))
+            .filter_map(|(&(item, _), paths)| {
+                Some((item, self.type_of(item)?, paths.first()?.clone()))
+            })
             .collect();
-        for ((of, through), path) in named {
+        for (item, (of, through), path) in named {
+            self.types.insert(item);
             self.enter_type(of, &path, through);
         }
     }
@@ -422,7 +428,7 @@ impl<'tcx> Names<'tcx> {
 
     fn is_table(&self, item: Target) -> bool {
         matches!(item, Target::Defined(id) if self.tcx.def_kind(id) == DefKind::Mod)
-            || self.type_of(item).is_some()
+            || self.types.contains(&item)
     }
 }
 

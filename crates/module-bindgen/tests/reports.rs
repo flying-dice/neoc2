@@ -33,7 +33,7 @@ fn hostile() {
     check_sample("hostile");
 }
 
-/// All that scripts get of std, except in `os` and `arch`, and none of it lost.
+/// Each function that std offers outside `os` and `arch`, with its signatures, so that none is lost.
 #[test]
 fn std_offers() {
     let report = report("std", &LUAU_VM);
