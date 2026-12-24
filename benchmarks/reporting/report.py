@@ -4,7 +4,7 @@
 Fails if neoc takes TOLERANCE times as long as before the change, or more. These benchmarks are also in results/slower.txt, one per line, and in
 results/code-quality.json, for GitLab.
 """
-import json, os, statistics, sys
+import json, os, shlex, statistics, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
@@ -29,16 +29,17 @@ def summary(runs):
 
 def read(benchmark, folder):
     """One benchmark on one number of cores, from the files of all turns."""
-    runs = {}
+    runs, commands = {}, {}
     for turn in sorted(folder.glob("turn-*.json")):
         for result in json.loads(turn.read_text())["results"]:
             runs.setdefault(result["name"], []).extend(result["measurements"])
+            commands[result["name"]] = result["command"]
     if min(map(len, runs.values()), default=0) < 2:  # the percentiles need two
         sys.exit(f"{benchmark} has too few runs for a report. Start run.sh again.")
     # There is a program, or run.sh would have measured nothing. The first line of each says what it does, by convention.
     source = min(path for path in (HERE / benchmark).iterdir() if path.name.startswith("benchmark.") or path.suffix == ".sh")
     what = next(iter(source.read_text().splitlines()), "no description").lstrip("/#- ")
-    runtimes = {name: summary(runs[name]) for name in NAMES if name in runs}
+    runtimes = {name: {"command": commands[name], **summary(runs[name])} for name in NAMES if name in runs}
     skipped = "before" not in runtimes and (folder.parent / "before.out").exists()  # run.sh tried it, and it failed or printed something else
     return {"benchmark": benchmark, "what": what, "cores": int(folder.name.split("-")[0]), "before_skipped": skipped, "runtimes": runtimes}
 
@@ -135,14 +136,13 @@ def details(result):
 
 def finding(result):
     """A benchmark that became slower, as GitLab wants it for a merge request: https://docs.gitlab.com/ci/testing/code_quality/."""
-    folder = HERE / result["benchmark"]
-    program = next(folder / name for name in ("neoc.sh", "benchmark.luau", "benchmark.lua") if (folder / name).exists())  # as in common.sh
+    program = Path(shlex.split(result["runtimes"]["neoc"]["command"])[-1]).name  # every command ends with the path of the benchmark's program
     return {
         "description": f"{label(result)}: neoc takes {change(result):.2f} times as long as before the change",
         "check_name": "slower than before",
         "fingerprint": label(result),
         "severity": "critical",
-        "location": {"path": program.relative_to(HERE.parent).as_posix(), "lines": {"begin": 1}},  # GitLab insists on a line
+        "location": {"path": f"benchmarks/{result['benchmark']}/{program}", "lines": {"begin": 1}},  # GitLab insists on a line
     }
 
 
