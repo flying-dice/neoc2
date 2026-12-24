@@ -41,7 +41,7 @@ code](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md).
 
 ## Now
 
-The plan and [the report](features/010-see-what-scripts-get-of-a-crate.feature). In a checkout of this repository, this installs it:
+The plan and [the report](features/011-see-what-scripts-get-of-a-crate.feature). In a checkout of this repository, this installs it:
 
     cargo install --debug --locked --path crates/module-bindgen
 

@@ -19,9 +19,24 @@ pub type Error = String;
 
 impl Vm {
     /// A VM with Luau's own libraries, which scripts cannot change.
+    ///
+    /// It compiles each script to native code before it runs. What Luau cannot compile, such as
+    /// everything on an x86-64 processor without AVX, its interpreter runs.
     pub fn new() -> Result<Self, Error> {
+        Self::without_native_code()?.with_native_code()
+    }
+
+    /// Like [`new`](Self::new), but the interpreter runs everything. A large script starts sooner,
+    /// and a busy one takes longer.
+    pub fn without_native_code() -> Result<Self, Error> {
         // SAFETY: needs nothing, and nobody else has the new state.
         unsafe { Self::open(luaL_newstate()) }
+    }
+
+    /// Whether Luau can make native code on this machine.
+    pub fn supports_native_code() -> bool {
+        // SAFETY: it only looks at the processor.
+        unsafe { luau_codegen_supported() != 0 }
     }
 
     /// # Safety
@@ -39,6 +54,18 @@ impl Vm {
             })?;
         }
         Ok(vm)
+    }
+
+    pub(crate) fn with_native_code(self) -> Result<Self, Error> {
+        // SAFETY: the VM is open, and owning it means it is idle. `l` is running a protected call.
+        unsafe {
+            protect(self.0, |l| {
+                if Self::supports_native_code() {
+                    luau_codegen_create(l);
+                }
+            })?;
+        }
+        Ok(self)
     }
 
     /// Gives every script that runs from now on an ordinary Rust function as a global.
@@ -204,6 +231,10 @@ unsafe fn run_or_raise(l: *mut lua_State, name: &CStr, source: &[u8]) {
         let bytecode = Bytecode::compile(source);
         // Leaves the script on top, or what is wrong with it.
         let loaded = luau_load(l, name.as_ptr(), bytecode.data, bytecode.size, 0) == LUA_OK;
+        if loaded {
+            // Does nothing in a VM without native code.
+            luau_codegen_compile(l, -1);
+        }
         if !loaded || lua_pcall(l, 0, 0, 0) != LUA_OK {
             luaL_tolstring(l, -1, ptr::null_mut());
             lua_error(l);
