@@ -304,8 +304,10 @@ fn main() {
     let run = World::cucumber()
         .max_concurrent_scenarios(1) // Nothing else may run while one is timed.
         .fail_on_skipped_with(|_, _, _| true)
-        .filter_run(FEATURES, |feature, _, scenario| {
-            let has_tag = |tag| feature.tags.iter().chain(&scenario.tags).any(|t| t == tag);
+        .filter_run(FEATURES, |feature, rule, scenario| {
+            let rule = rule.iter().flat_map(|rule| &rule.tags);
+            let tags: Vec<_> = rule.chain(&feature.tags).chain(&scenario.tags).collect();
+            let has_tag = |tag| tags.iter().any(|other| *other == tag);
             LEFT_OUT.fetch_add(has_tag("next").into(), Ordering::Relaxed);
             // `crates/module-bindgen/tests/features.rs` runs the scenarios with `@module-bindgen`.
             !has_tag("next") && !has_tag("module-bindgen")

@@ -1,6 +1,6 @@
 # 2026-12-23: the plan of std
 
-What tripped the bindgen's first part, on Rust 1.100.0.
+What tripped the bindgen's first part, which read rustdoc's JSON, on Rust 1.100.0.
 
 - **`rustdoc-types` 0.61 is format 61**: the minor version is the format. `serde_json` stops at 128 levels of JSON, which 21 `Box` in each other need.
 - **Methods of primitive types are in `paths` as functions of a module.** So `core::char::from_u32` is there twice: the function, and the method of
@@ -16,5 +16,5 @@ What tripped the bindgen's first part, on Rust 1.100.0.
 - **For `extern crate base as other`, rustdoc writes `name: other, rename: base`**, the reverse of what `rustdoc-types` documents.
 - **Not in the JSON at all:** `impl dyn Trait { .. }`, and what alloc adds to slices. What it adds to `str` is only in std's file. A file can tell its
   own version, but not the version of a crate that it refers to.
-- **Rules that predict rustc need a fix for every review.** They were about names that clash, private types, lifetimes and bounds, and 30,000 generated
-  signatures found more each time. Now rules only propose, and rustc judges. A test asks it about all that it should refuse, and all proposed calls.
+- **Rules that predict rustc need a fix for every review.** They were about names that clash, private types, lifetimes and bounds, and 30,000
+  generated signatures found more each time. So [rustc decides](2026-12-24-the-panel-about-the-bindgen.md) now, and nothing reads the JSON.

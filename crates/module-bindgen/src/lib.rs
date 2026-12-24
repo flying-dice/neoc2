@@ -1,33 +1,196 @@
-//! Plans what a Luau module offers of a Rust crate.
+//! Turns a compiled Rust crate into a plan for a Luau module: what scripts get of it, and why not the
+//! rest. `requirements/MODULE-BINDGEN.md` says what for.
 //!
-//! Reads what rustdoc says about the crate, asks rustc what compiles, and gives every public item an
-//! answer: scripts get it, or the reason why not. The bindings and the Luau types will be printed from
-//! the same [`Plan`].
+//! What uses this library needs the first two lines of `module-bindgen-driver.rs` too, and its name in
+//! `.cargo/config.toml`. Otherwise it does not link.
+#![feature(rustc_private)]
 
-mod crates;
-mod decide;
-mod file;
-mod functions;
-mod judge;
-mod modules;
+extern crate rustc_data_structures;
+extern crate rustc_driver;
+extern crate rustc_errors;
+extern crate rustc_hir;
+extern crate rustc_infer;
+extern crate rustc_interface;
+extern crate rustc_lexer;
+extern crate rustc_lint_defs;
+extern crate rustc_middle;
+extern crate rustc_session;
+extern crate rustc_span;
+extern crate rustc_structures;
+extern crate rustc_trait_selection;
+
+mod build;
+mod calls;
+pub mod cargo;
+pub mod coded;
+mod names;
 pub mod plan;
-mod public;
 mod report;
-mod route;
+mod rustc;
+mod source;
 #[cfg(test)]
 mod tests;
-mod types;
 
-use std::{error::Error, ffi::OsString, path::Path};
+use std::{collections::BTreeSet, error::Error};
 
-pub use plan::Plan;
+use rustc_hir::{
+    def::{CtorKind, DefKind},
+    def_id::{CrateNum, DefId},
+};
+use rustc_middle::ty::TyCtxt;
 
-/// The plan of the crate whose JSON is the first file. The others, in any order, are of the crates that
-/// it takes items from, or whose types it uses. With `rustc_arguments`, rustc must find the crate and
-/// those that it uses.
-pub fn plan(
-    files: &[impl AsRef<Path>],
-    rustc_arguments: &[OsString],
-) -> Result<Plan, Box<dyn Error>> {
-    decide::plan(&crates::Crates::read(files)?, rustc_arguments)
+use calls::Calls;
+use names::{Named, Target};
+use plan::{Answer, Binding, Item, Offer, Plan};
+use rustc::Rustc;
+use source::Alternatives;
+
+const LUAU_VM: &str = "luau_vm";
+
+/// Plans the module of a compiled crate. The arguments are for rustc, which must find the crate,
+/// `luau_vm`, and those that they use.
+pub fn plan(crate_name: &str, rustc_arguments: &[String]) -> Result<Plan, Box<dyn Error>> {
+    if !rustc_lexer::is_ident(crate_name) {
+        return Err(format!("`{crate_name}` cannot be the name of a crate").into());
+    }
+    let rustc = Rustc {
+        arguments: rustc_arguments,
+    };
+    let names = BTreeSet::from([crate_name, LUAU_VM]);
+    let crates: String = names
+        .iter()
+        .map(|name| format!("extern crate r#{name};"))
+        .collect();
+    let list = rustc.analyze(crates.clone(), |tcx| list(tcx, crate_name))??;
+    let mut built = build::build(&rustc, crate_name, &crates, list.calls)?.into_iter();
+    let items = list.items.into_iter().map(|(named, kind, found)| Item {
+        path: named,
+        kind,
+        answer: match found {
+            Found::Table => Answer::Offered(Offer::Table),
+            Found::Calls(count) => answer_of_function(built.by_ref().take(count)),
+            Found::Nothing(reason) => Answer::NotAvailable(reason),
+        },
+    });
+    let mut items: Vec<_> = items.collect();
+    // Items with the same path stay in the order that the crate gives them.
+    items.sort_by(|one, other| one.names().cmp(other.names()));
+    Ok(Plan {
+        crate_name: crate_name.to_owned(),
+        items,
+    })
+}
+
+fn answer_of_function(built: impl Iterator<Item = Result<Binding, String>>) -> Answer {
+    let mut accepted = Vec::new();
+    let mut refused = None;
+    for answer in built {
+        match answer {
+            Ok(binding) => accepted.push(binding),
+            Err(message) => refused = refused.or(Some(message)),
+        }
+    }
+    match refused {
+        Some(message) if accepted.is_empty() => {
+            Answer::NotAvailable(format!("rustc refuses it: {message}"))
+        }
+        _ => Answer::Offered(Offer::Function(accepted)),
+    }
+}
+
+/// What rustc knows of the crate, before it has built anything.
+struct List {
+    /// Each with its path and what rustc calls it.
+    items: Vec<(String, &'static str, Found)>,
+    calls: Vec<Alternatives>,
+}
+
+enum Found {
+    Table,
+    /// So many of the calls, from where those of the item before end.
+    Calls(usize),
+    Nothing(String),
+}
+
+/// Without the whole crates, rustc would refuse each call for the same reason.
+fn check_crates(tcx: TyCtxt<'_>) -> Result<(), String> {
+    for &krate in tcx.crates(()) {
+        let source = tcx.used_crate_source(krate);
+        if source.rlib.is_none() && source.dylib.is_none() {
+            let name = tcx.crate_name(krate);
+            return Err(format!(
+                "of the crate `{name}`, rustc only finds the metadata that `cargo check` writes"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn list(tcx: TyCtxt<'_>, crate_name: &str) -> Result<List, String> {
+    check_crates(tcx)?;
+    let calls = Calls::new(tcx, find(tcx, LUAU_VM)?)?;
+    let mut list = List {
+        items: Vec::new(),
+        calls: Vec::new(),
+    };
+    for named in names::public_items(tcx, find(tcx, crate_name)?, crate_name) {
+        let kind = match named.target {
+            Target::Defined(id) => tcx.def_descr(id),
+            Target::Primitive(_) => "primitive type",
+        };
+        let found = look_at(tcx, &calls, &named, &mut list.calls);
+        list.items.push((named.path, kind, found));
+    }
+    Ok(list)
+}
+
+/// Adds the calls of a function to the others.
+fn look_at(
+    tcx: TyCtxt<'_>,
+    calls: &Calls<'_>,
+    named: &Named,
+    others: &mut Vec<Alternatives>,
+) -> Found {
+    if let Some(problem) = &named.problem {
+        return Found::Nothing(problem.clone());
+    }
+    if named.is_table {
+        return Found::Table;
+    }
+    let function = match named.target {
+        Target::Defined(id) if tcx.def_kind(id).is_fn_like() => Some(id),
+        Target::Defined(id) => constructor(tcx, id),
+        Target::Primitive(_) => None,
+    };
+    let Some(id) = function else {
+        return Found::Nothing("scripts only get functions".to_owned());
+    };
+    match calls.of(id, &named.path, named.through) {
+        Ok(alternatives) => {
+            let count = alternatives.len();
+            others.extend(alternatives);
+            Found::Calls(count)
+        }
+        Err(reason) => Found::Nothing(reason),
+    }
+}
+
+/// The function that makes a variant, if its fields have no names.
+fn constructor(tcx: TyCtxt<'_>, id: DefId) -> Option<DefId> {
+    let is_variant = tcx.def_kind(id) == DefKind::Variant;
+    match is_variant.then(|| tcx.adt_def(tcx.parent(id)).variant_with_id(id).ctor)? {
+        Some((CtorKind::Fn, constructor)) => Some(constructor),
+        _ => None,
+    }
+}
+
+/// A crate that the source names.
+fn find(tcx: TyCtxt<'_>, name: &str) -> Result<CrateNum, String> {
+    let mut items = tcx.hir_crate_items(()).free_items();
+    let found = items.find_map(|item| {
+        let id = item.owner_id.def_id;
+        tcx.extern_mod_stmt_cnum(id)
+            .filter(|_| tcx.item_name(id.to_def_id()).as_str() == name)
+    });
+    found.ok_or_else(|| format!("rustc has not loaded the crate `{name}`"))
 }

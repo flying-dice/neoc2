@@ -1,0 +1,810 @@
+- function `std::any::type_name_of_val`: offered as `(&str) -> &str`
+- function `std::cmp::max`: offered as `(&str, &str) -> &str`
+- function `std::cmp::min`: offered as `(&str, &str) -> &str`
+- function `std::convert::identity`: offered as `(f64) -> f64` or `(&str) -> &str`
+- function `std::env::set_current_dir`: offered as `(&str) -> (), or an error by its kind, else 'error'`
+- function `std::env::var`: offered as `(&str) -> String, or the error 'var_error'`
+- function `std::fs::copy`: offered as `(&str, &str) -> u64, or an error by its kind, else 'error'`
+- function `std::fs::create_dir`: offered as `(&str) -> (), or an error by its kind, else 'error'`
+- function `std::fs::create_dir_all`: offered as `(&str) -> (), or an error by its kind, else 'error'`
+- function `std::fs::hard_link`: offered as `(&str, &str) -> (), or an error by its kind, else 'error'`
+- function `std::fs::read_to_string`: offered as `(&str) -> String, or an error by its kind, else 'error'`
+- function `std::fs::remove_dir`: offered as `(&str) -> (), or an error by its kind, else 'error'`
+- function `std::fs::remove_dir_all`: offered as `(&str) -> (), or an error by its kind, else 'error'`
+- function `std::fs::remove_file`: offered as `(&str) -> (), or an error by its kind, else 'error'`
+- function `std::fs::rename`: offered as `(&str, &str) -> (), or an error by its kind, else 'error'`
+- function `std::fs::soft_link`: offered as `(&str, &str) -> (), or an error by its kind, else 'error'`
+- function `std::fs::write`: offered as `(&str, &str) -> (), or an error by its kind, else 'error'`
+- function `std::hint::black_box`: offered as `(f64) -> f64` or `(&str) -> &str`
+- function `std::hint::cold_path`: offered as `() -> ()`
+- function `std::hint::spin_loop`: offered as `() -> ()`
+- function `std::mem::align_of_val`: offered as `(&str) -> usize`
+- function `std::mem::drop`: offered as `(f64) -> ()` or `(&str) -> ()`
+- function `std::mem::forget`: offered as `(f64) -> ()` or `(&str) -> ()`
+- function `std::mem::min_align_of_val`: offered as `(&str) -> usize`
+- function `std::mem::size_of_val`: offered as `(&str) -> usize`
+- function `std::panic::panic_any`: offered as `(f64) -> ()`
+- method `std::primitive::f64::abs`: offered as `(f64) -> f64`
+- method `std::primitive::f64::abs_sub`: offered as `(f64, f64) -> f64`
+- method `std::primitive::f64::acos`: offered as `(f64) -> f64`
+- method `std::primitive::f64::acosh`: offered as `(f64) -> f64`
+- method `std::primitive::f64::algebraic_add`: offered as `(f64, f64) -> f64`
+- method `std::primitive::f64::algebraic_div`: offered as `(f64, f64) -> f64`
+- method `std::primitive::f64::algebraic_mul`: offered as `(f64, f64) -> f64`
+- method `std::primitive::f64::algebraic_rem`: offered as `(f64, f64) -> f64`
+- method `std::primitive::f64::algebraic_sub`: offered as `(f64, f64) -> f64`
+- method `std::primitive::f64::asin`: offered as `(f64) -> f64`
+- method `std::primitive::f64::asinh`: offered as `(f64) -> f64`
+- method `std::primitive::f64::atan`: offered as `(f64) -> f64`
+- method `std::primitive::f64::atan2`: offered as `(f64, f64) -> f64`
+- method `std::primitive::f64::atanh`: offered as `(f64) -> f64`
+- method `std::primitive::f64::cbrt`: offered as `(f64) -> f64`
+- method `std::primitive::f64::ceil`: offered as `(f64) -> f64`
+- method `std::primitive::f64::clamp`: offered as `(f64, f64, f64) -> f64`
+- method `std::primitive::f64::copysign`: offered as `(f64, f64) -> f64`
+- method `std::primitive::f64::cos`: offered as `(f64) -> f64`
+- method `std::primitive::f64::cosh`: offered as `(f64) -> f64`
+- method `std::primitive::f64::div_euclid`: offered as `(f64, f64) -> f64`
+- method `std::primitive::f64::exp`: offered as `(f64) -> f64`
+- method `std::primitive::f64::exp2`: offered as `(f64) -> f64`
+- method `std::primitive::f64::exp_m1`: offered as `(f64) -> f64`
+- method `std::primitive::f64::floor`: offered as `(f64) -> f64`
+- method `std::primitive::f64::fract`: offered as `(f64) -> f64`
+- associated function `std::primitive::f64::from_bits`: offered as `(u64) -> f64`
+- method `std::primitive::f64::hypot`: offered as `(f64, f64) -> f64`
+- method `std::primitive::f64::ln`: offered as `(f64) -> f64`
+- method `std::primitive::f64::ln_1p`: offered as `(f64) -> f64`
+- method `std::primitive::f64::log`: offered as `(f64, f64) -> f64`
+- method `std::primitive::f64::log10`: offered as `(f64) -> f64`
+- method `std::primitive::f64::log2`: offered as `(f64) -> f64`
+- method `std::primitive::f64::max`: offered as `(f64, f64) -> f64`
+- method `std::primitive::f64::midpoint`: offered as `(f64, f64) -> f64`
+- method `std::primitive::f64::min`: offered as `(f64, f64) -> f64`
+- method `std::primitive::f64::mul_add`: offered as `(f64, f64, f64) -> f64`
+- method `std::primitive::f64::next_down`: offered as `(f64) -> f64`
+- method `std::primitive::f64::next_up`: offered as `(f64) -> f64`
+- method `std::primitive::f64::powf`: offered as `(f64, f64) -> f64`
+- method `std::primitive::f64::powi`: offered as `(f64, i32) -> f64`
+- method `std::primitive::f64::recip`: offered as `(f64) -> f64`
+- method `std::primitive::f64::rem_euclid`: offered as `(f64, f64) -> f64`
+- method `std::primitive::f64::round`: offered as `(f64) -> f64`
+- method `std::primitive::f64::round_ties_even`: offered as `(f64) -> f64`
+- method `std::primitive::f64::signum`: offered as `(f64) -> f64`
+- method `std::primitive::f64::sin`: offered as `(f64) -> f64`
+- method `std::primitive::f64::sinh`: offered as `(f64) -> f64`
+- method `std::primitive::f64::sqrt`: offered as `(f64) -> f64`
+- method `std::primitive::f64::tan`: offered as `(f64) -> f64`
+- method `std::primitive::f64::tanh`: offered as `(f64) -> f64`
+- method `std::primitive::f64::to_bits`: offered as `(f64) -> u64`
+- method `std::primitive::f64::to_degrees`: offered as `(f64) -> f64`
+- method `std::primitive::f64::to_radians`: offered as `(f64) -> f64`
+- method `std::primitive::f64::trunc`: offered as `(f64) -> f64`
+- method `std::primitive::i16::abs`: offered as `(i16) -> i16`
+- method `std::primitive::i16::abs_diff`: offered as `(i16, i16) -> u16`
+- method `std::primitive::i16::cast_unsigned`: offered as `(i16) -> u16`
+- method `std::primitive::i16::count_ones`: offered as `(i16) -> u32`
+- method `std::primitive::i16::count_zeros`: offered as `(i16) -> u32`
+- method `std::primitive::i16::div_euclid`: offered as `(i16, i16) -> i16`
+- associated function `std::primitive::i16::from_be`: offered as `(i16) -> i16`
+- associated function `std::primitive::i16::from_le`: offered as `(i16) -> i16`
+- associated function `std::primitive::i16::from_str_radix`: offered as `(&str, u32) -> i16, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::i16::ilog`: offered as `(i16, i16) -> u32`
+- method `std::primitive::i16::ilog10`: offered as `(i16) -> u32`
+- method `std::primitive::i16::ilog2`: offered as `(i16) -> u32`
+- method `std::primitive::i16::isolate_highest_one`: offered as `(i16) -> i16`
+- method `std::primitive::i16::isolate_lowest_one`: offered as `(i16) -> i16`
+- method `std::primitive::i16::isqrt`: offered as `(i16) -> i16`
+- method `std::primitive::i16::leading_ones`: offered as `(i16) -> u32`
+- method `std::primitive::i16::leading_zeros`: offered as `(i16) -> u32`
+- associated function `std::primitive::i16::max_value`: offered as `() -> i16`
+- method `std::primitive::i16::midpoint`: offered as `(i16, i16) -> i16`
+- associated function `std::primitive::i16::min_value`: offered as `() -> i16`
+- method `std::primitive::i16::pow`: offered as `(i16, u32) -> i16`
+- method `std::primitive::i16::rem_euclid`: offered as `(i16, i16) -> i16`
+- method `std::primitive::i16::reverse_bits`: offered as `(i16) -> i16`
+- method `std::primitive::i16::rotate_left`: offered as `(i16, u32) -> i16`
+- method `std::primitive::i16::rotate_right`: offered as `(i16, u32) -> i16`
+- method `std::primitive::i16::saturating_abs`: offered as `(i16) -> i16`
+- method `std::primitive::i16::saturating_add`: offered as `(i16, i16) -> i16`
+- method `std::primitive::i16::saturating_add_unsigned`: offered as `(i16, u16) -> i16`
+- method `std::primitive::i16::saturating_div`: offered as `(i16, i16) -> i16`
+- method `std::primitive::i16::saturating_mul`: offered as `(i16, i16) -> i16`
+- method `std::primitive::i16::saturating_neg`: offered as `(i16) -> i16`
+- method `std::primitive::i16::saturating_pow`: offered as `(i16, u32) -> i16`
+- method `std::primitive::i16::saturating_sub`: offered as `(i16, i16) -> i16`
+- method `std::primitive::i16::saturating_sub_unsigned`: offered as `(i16, u16) -> i16`
+- method `std::primitive::i16::signum`: offered as `(i16) -> i16`
+- method `std::primitive::i16::strict_abs`: offered as `(i16) -> i16`
+- method `std::primitive::i16::strict_add`: offered as `(i16, i16) -> i16`
+- method `std::primitive::i16::strict_add_unsigned`: offered as `(i16, u16) -> i16`
+- method `std::primitive::i16::strict_div`: offered as `(i16, i16) -> i16`
+- method `std::primitive::i16::strict_div_euclid`: offered as `(i16, i16) -> i16`
+- method `std::primitive::i16::strict_mul`: offered as `(i16, i16) -> i16`
+- method `std::primitive::i16::strict_neg`: offered as `(i16) -> i16`
+- method `std::primitive::i16::strict_pow`: offered as `(i16, u32) -> i16`
+- method `std::primitive::i16::strict_rem`: offered as `(i16, i16) -> i16`
+- method `std::primitive::i16::strict_rem_euclid`: offered as `(i16, i16) -> i16`
+- method `std::primitive::i16::strict_shl`: offered as `(i16, u32) -> i16`
+- method `std::primitive::i16::strict_shr`: offered as `(i16, u32) -> i16`
+- method `std::primitive::i16::strict_sub`: offered as `(i16, i16) -> i16`
+- method `std::primitive::i16::strict_sub_unsigned`: offered as `(i16, u16) -> i16`
+- method `std::primitive::i16::swap_bytes`: offered as `(i16) -> i16`
+- method `std::primitive::i16::to_be`: offered as `(i16) -> i16`
+- method `std::primitive::i16::to_le`: offered as `(i16) -> i16`
+- method `std::primitive::i16::trailing_ones`: offered as `(i16) -> u32`
+- method `std::primitive::i16::trailing_zeros`: offered as `(i16) -> u32`
+- method `std::primitive::i16::unbounded_shl`: offered as `(i16, u32) -> i16`
+- method `std::primitive::i16::unbounded_shr`: offered as `(i16, u32) -> i16`
+- method `std::primitive::i16::unsigned_abs`: offered as `(i16) -> u16`
+- method `std::primitive::i16::wrapping_abs`: offered as `(i16) -> i16`
+- method `std::primitive::i16::wrapping_add`: offered as `(i16, i16) -> i16`
+- method `std::primitive::i16::wrapping_add_unsigned`: offered as `(i16, u16) -> i16`
+- method `std::primitive::i16::wrapping_div`: offered as `(i16, i16) -> i16`
+- method `std::primitive::i16::wrapping_div_euclid`: offered as `(i16, i16) -> i16`
+- method `std::primitive::i16::wrapping_mul`: offered as `(i16, i16) -> i16`
+- method `std::primitive::i16::wrapping_neg`: offered as `(i16) -> i16`
+- method `std::primitive::i16::wrapping_pow`: offered as `(i16, u32) -> i16`
+- method `std::primitive::i16::wrapping_rem`: offered as `(i16, i16) -> i16`
+- method `std::primitive::i16::wrapping_rem_euclid`: offered as `(i16, i16) -> i16`
+- method `std::primitive::i16::wrapping_shl`: offered as `(i16, u32) -> i16`
+- method `std::primitive::i16::wrapping_shr`: offered as `(i16, u32) -> i16`
+- method `std::primitive::i16::wrapping_sub`: offered as `(i16, i16) -> i16`
+- method `std::primitive::i16::wrapping_sub_unsigned`: offered as `(i16, u16) -> i16`
+- method `std::primitive::i32::abs`: offered as `(i32) -> i32`
+- method `std::primitive::i32::abs_diff`: offered as `(i32, i32) -> u32`
+- method `std::primitive::i32::cast_unsigned`: offered as `(i32) -> u32`
+- method `std::primitive::i32::count_ones`: offered as `(i32) -> u32`
+- method `std::primitive::i32::count_zeros`: offered as `(i32) -> u32`
+- method `std::primitive::i32::div_euclid`: offered as `(i32, i32) -> i32`
+- associated function `std::primitive::i32::from_be`: offered as `(i32) -> i32`
+- associated function `std::primitive::i32::from_le`: offered as `(i32) -> i32`
+- associated function `std::primitive::i32::from_str_radix`: offered as `(&str, u32) -> i32, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::i32::ilog`: offered as `(i32, i32) -> u32`
+- method `std::primitive::i32::ilog10`: offered as `(i32) -> u32`
+- method `std::primitive::i32::ilog2`: offered as `(i32) -> u32`
+- method `std::primitive::i32::isolate_highest_one`: offered as `(i32) -> i32`
+- method `std::primitive::i32::isolate_lowest_one`: offered as `(i32) -> i32`
+- method `std::primitive::i32::isqrt`: offered as `(i32) -> i32`
+- method `std::primitive::i32::leading_ones`: offered as `(i32) -> u32`
+- method `std::primitive::i32::leading_zeros`: offered as `(i32) -> u32`
+- associated function `std::primitive::i32::max_value`: offered as `() -> i32`
+- method `std::primitive::i32::midpoint`: offered as `(i32, i32) -> i32`
+- associated function `std::primitive::i32::min_value`: offered as `() -> i32`
+- method `std::primitive::i32::pow`: offered as `(i32, u32) -> i32`
+- method `std::primitive::i32::rem_euclid`: offered as `(i32, i32) -> i32`
+- method `std::primitive::i32::reverse_bits`: offered as `(i32) -> i32`
+- method `std::primitive::i32::rotate_left`: offered as `(i32, u32) -> i32`
+- method `std::primitive::i32::rotate_right`: offered as `(i32, u32) -> i32`
+- method `std::primitive::i32::saturating_abs`: offered as `(i32) -> i32`
+- method `std::primitive::i32::saturating_add`: offered as `(i32, i32) -> i32`
+- method `std::primitive::i32::saturating_add_unsigned`: offered as `(i32, u32) -> i32`
+- method `std::primitive::i32::saturating_div`: offered as `(i32, i32) -> i32`
+- method `std::primitive::i32::saturating_mul`: offered as `(i32, i32) -> i32`
+- method `std::primitive::i32::saturating_neg`: offered as `(i32) -> i32`
+- method `std::primitive::i32::saturating_pow`: offered as `(i32, u32) -> i32`
+- method `std::primitive::i32::saturating_sub`: offered as `(i32, i32) -> i32`
+- method `std::primitive::i32::saturating_sub_unsigned`: offered as `(i32, u32) -> i32`
+- method `std::primitive::i32::signum`: offered as `(i32) -> i32`
+- method `std::primitive::i32::strict_abs`: offered as `(i32) -> i32`
+- method `std::primitive::i32::strict_add`: offered as `(i32, i32) -> i32`
+- method `std::primitive::i32::strict_add_unsigned`: offered as `(i32, u32) -> i32`
+- method `std::primitive::i32::strict_div`: offered as `(i32, i32) -> i32`
+- method `std::primitive::i32::strict_div_euclid`: offered as `(i32, i32) -> i32`
+- method `std::primitive::i32::strict_mul`: offered as `(i32, i32) -> i32`
+- method `std::primitive::i32::strict_neg`: offered as `(i32) -> i32`
+- method `std::primitive::i32::strict_pow`: offered as `(i32, u32) -> i32`
+- method `std::primitive::i32::strict_rem`: offered as `(i32, i32) -> i32`
+- method `std::primitive::i32::strict_rem_euclid`: offered as `(i32, i32) -> i32`
+- method `std::primitive::i32::strict_shl`: offered as `(i32, u32) -> i32`
+- method `std::primitive::i32::strict_shr`: offered as `(i32, u32) -> i32`
+- method `std::primitive::i32::strict_sub`: offered as `(i32, i32) -> i32`
+- method `std::primitive::i32::strict_sub_unsigned`: offered as `(i32, u32) -> i32`
+- method `std::primitive::i32::swap_bytes`: offered as `(i32) -> i32`
+- method `std::primitive::i32::to_be`: offered as `(i32) -> i32`
+- method `std::primitive::i32::to_le`: offered as `(i32) -> i32`
+- method `std::primitive::i32::trailing_ones`: offered as `(i32) -> u32`
+- method `std::primitive::i32::trailing_zeros`: offered as `(i32) -> u32`
+- method `std::primitive::i32::unbounded_shl`: offered as `(i32, u32) -> i32`
+- method `std::primitive::i32::unbounded_shr`: offered as `(i32, u32) -> i32`
+- method `std::primitive::i32::unsigned_abs`: offered as `(i32) -> u32`
+- method `std::primitive::i32::wrapping_abs`: offered as `(i32) -> i32`
+- method `std::primitive::i32::wrapping_add`: offered as `(i32, i32) -> i32`
+- method `std::primitive::i32::wrapping_add_unsigned`: offered as `(i32, u32) -> i32`
+- method `std::primitive::i32::wrapping_div`: offered as `(i32, i32) -> i32`
+- method `std::primitive::i32::wrapping_div_euclid`: offered as `(i32, i32) -> i32`
+- method `std::primitive::i32::wrapping_mul`: offered as `(i32, i32) -> i32`
+- method `std::primitive::i32::wrapping_neg`: offered as `(i32) -> i32`
+- method `std::primitive::i32::wrapping_pow`: offered as `(i32, u32) -> i32`
+- method `std::primitive::i32::wrapping_rem`: offered as `(i32, i32) -> i32`
+- method `std::primitive::i32::wrapping_rem_euclid`: offered as `(i32, i32) -> i32`
+- method `std::primitive::i32::wrapping_shl`: offered as `(i32, u32) -> i32`
+- method `std::primitive::i32::wrapping_shr`: offered as `(i32, u32) -> i32`
+- method `std::primitive::i32::wrapping_sub`: offered as `(i32, i32) -> i32`
+- method `std::primitive::i32::wrapping_sub_unsigned`: offered as `(i32, u32) -> i32`
+- method `std::primitive::i64::abs`: offered as `(i64) -> i64`
+- method `std::primitive::i64::abs_diff`: offered as `(i64, i64) -> u64`
+- method `std::primitive::i64::cast_unsigned`: offered as `(i64) -> u64`
+- method `std::primitive::i64::count_ones`: offered as `(i64) -> u32`
+- method `std::primitive::i64::count_zeros`: offered as `(i64) -> u32`
+- method `std::primitive::i64::div_euclid`: offered as `(i64, i64) -> i64`
+- associated function `std::primitive::i64::from_be`: offered as `(i64) -> i64`
+- associated function `std::primitive::i64::from_le`: offered as `(i64) -> i64`
+- associated function `std::primitive::i64::from_str_radix`: offered as `(&str, u32) -> i64, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::i64::ilog`: offered as `(i64, i64) -> u32`
+- method `std::primitive::i64::ilog10`: offered as `(i64) -> u32`
+- method `std::primitive::i64::ilog2`: offered as `(i64) -> u32`
+- method `std::primitive::i64::isolate_highest_one`: offered as `(i64) -> i64`
+- method `std::primitive::i64::isolate_lowest_one`: offered as `(i64) -> i64`
+- method `std::primitive::i64::isqrt`: offered as `(i64) -> i64`
+- method `std::primitive::i64::leading_ones`: offered as `(i64) -> u32`
+- method `std::primitive::i64::leading_zeros`: offered as `(i64) -> u32`
+- associated function `std::primitive::i64::max_value`: offered as `() -> i64`
+- method `std::primitive::i64::midpoint`: offered as `(i64, i64) -> i64`
+- associated function `std::primitive::i64::min_value`: offered as `() -> i64`
+- method `std::primitive::i64::pow`: offered as `(i64, u32) -> i64`
+- method `std::primitive::i64::rem_euclid`: offered as `(i64, i64) -> i64`
+- method `std::primitive::i64::reverse_bits`: offered as `(i64) -> i64`
+- method `std::primitive::i64::rotate_left`: offered as `(i64, u32) -> i64`
+- method `std::primitive::i64::rotate_right`: offered as `(i64, u32) -> i64`
+- method `std::primitive::i64::saturating_abs`: offered as `(i64) -> i64`
+- method `std::primitive::i64::saturating_add`: offered as `(i64, i64) -> i64`
+- method `std::primitive::i64::saturating_add_unsigned`: offered as `(i64, u64) -> i64`
+- method `std::primitive::i64::saturating_div`: offered as `(i64, i64) -> i64`
+- method `std::primitive::i64::saturating_mul`: offered as `(i64, i64) -> i64`
+- method `std::primitive::i64::saturating_neg`: offered as `(i64) -> i64`
+- method `std::primitive::i64::saturating_pow`: offered as `(i64, u32) -> i64`
+- method `std::primitive::i64::saturating_sub`: offered as `(i64, i64) -> i64`
+- method `std::primitive::i64::saturating_sub_unsigned`: offered as `(i64, u64) -> i64`
+- method `std::primitive::i64::signum`: offered as `(i64) -> i64`
+- method `std::primitive::i64::strict_abs`: offered as `(i64) -> i64`
+- method `std::primitive::i64::strict_add`: offered as `(i64, i64) -> i64`
+- method `std::primitive::i64::strict_add_unsigned`: offered as `(i64, u64) -> i64`
+- method `std::primitive::i64::strict_div`: offered as `(i64, i64) -> i64`
+- method `std::primitive::i64::strict_div_euclid`: offered as `(i64, i64) -> i64`
+- method `std::primitive::i64::strict_mul`: offered as `(i64, i64) -> i64`
+- method `std::primitive::i64::strict_neg`: offered as `(i64) -> i64`
+- method `std::primitive::i64::strict_pow`: offered as `(i64, u32) -> i64`
+- method `std::primitive::i64::strict_rem`: offered as `(i64, i64) -> i64`
+- method `std::primitive::i64::strict_rem_euclid`: offered as `(i64, i64) -> i64`
+- method `std::primitive::i64::strict_shl`: offered as `(i64, u32) -> i64`
+- method `std::primitive::i64::strict_shr`: offered as `(i64, u32) -> i64`
+- method `std::primitive::i64::strict_sub`: offered as `(i64, i64) -> i64`
+- method `std::primitive::i64::strict_sub_unsigned`: offered as `(i64, u64) -> i64`
+- method `std::primitive::i64::swap_bytes`: offered as `(i64) -> i64`
+- method `std::primitive::i64::to_be`: offered as `(i64) -> i64`
+- method `std::primitive::i64::to_le`: offered as `(i64) -> i64`
+- method `std::primitive::i64::trailing_ones`: offered as `(i64) -> u32`
+- method `std::primitive::i64::trailing_zeros`: offered as `(i64) -> u32`
+- method `std::primitive::i64::unbounded_shl`: offered as `(i64, u32) -> i64`
+- method `std::primitive::i64::unbounded_shr`: offered as `(i64, u32) -> i64`
+- method `std::primitive::i64::unsigned_abs`: offered as `(i64) -> u64`
+- method `std::primitive::i64::wrapping_abs`: offered as `(i64) -> i64`
+- method `std::primitive::i64::wrapping_add`: offered as `(i64, i64) -> i64`
+- method `std::primitive::i64::wrapping_add_unsigned`: offered as `(i64, u64) -> i64`
+- method `std::primitive::i64::wrapping_div`: offered as `(i64, i64) -> i64`
+- method `std::primitive::i64::wrapping_div_euclid`: offered as `(i64, i64) -> i64`
+- method `std::primitive::i64::wrapping_mul`: offered as `(i64, i64) -> i64`
+- method `std::primitive::i64::wrapping_neg`: offered as `(i64) -> i64`
+- method `std::primitive::i64::wrapping_pow`: offered as `(i64, u32) -> i64`
+- method `std::primitive::i64::wrapping_rem`: offered as `(i64, i64) -> i64`
+- method `std::primitive::i64::wrapping_rem_euclid`: offered as `(i64, i64) -> i64`
+- method `std::primitive::i64::wrapping_shl`: offered as `(i64, u32) -> i64`
+- method `std::primitive::i64::wrapping_shr`: offered as `(i64, u32) -> i64`
+- method `std::primitive::i64::wrapping_sub`: offered as `(i64, i64) -> i64`
+- method `std::primitive::i64::wrapping_sub_unsigned`: offered as `(i64, u64) -> i64`
+- method `std::primitive::i8::abs`: offered as `(i8) -> i8`
+- method `std::primitive::i8::abs_diff`: offered as `(i8, i8) -> u8`
+- method `std::primitive::i8::cast_unsigned`: offered as `(i8) -> u8`
+- method `std::primitive::i8::count_ones`: offered as `(i8) -> u32`
+- method `std::primitive::i8::count_zeros`: offered as `(i8) -> u32`
+- method `std::primitive::i8::div_euclid`: offered as `(i8, i8) -> i8`
+- associated function `std::primitive::i8::from_be`: offered as `(i8) -> i8`
+- associated function `std::primitive::i8::from_le`: offered as `(i8) -> i8`
+- associated function `std::primitive::i8::from_str_radix`: offered as `(&str, u32) -> i8, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::i8::ilog`: offered as `(i8, i8) -> u32`
+- method `std::primitive::i8::ilog10`: offered as `(i8) -> u32`
+- method `std::primitive::i8::ilog2`: offered as `(i8) -> u32`
+- method `std::primitive::i8::isolate_highest_one`: offered as `(i8) -> i8`
+- method `std::primitive::i8::isolate_lowest_one`: offered as `(i8) -> i8`
+- method `std::primitive::i8::isqrt`: offered as `(i8) -> i8`
+- method `std::primitive::i8::leading_ones`: offered as `(i8) -> u32`
+- method `std::primitive::i8::leading_zeros`: offered as `(i8) -> u32`
+- associated function `std::primitive::i8::max_value`: offered as `() -> i8`
+- method `std::primitive::i8::midpoint`: offered as `(i8, i8) -> i8`
+- associated function `std::primitive::i8::min_value`: offered as `() -> i8`
+- method `std::primitive::i8::pow`: offered as `(i8, u32) -> i8`
+- method `std::primitive::i8::rem_euclid`: offered as `(i8, i8) -> i8`
+- method `std::primitive::i8::reverse_bits`: offered as `(i8) -> i8`
+- method `std::primitive::i8::rotate_left`: offered as `(i8, u32) -> i8`
+- method `std::primitive::i8::rotate_right`: offered as `(i8, u32) -> i8`
+- method `std::primitive::i8::saturating_abs`: offered as `(i8) -> i8`
+- method `std::primitive::i8::saturating_add`: offered as `(i8, i8) -> i8`
+- method `std::primitive::i8::saturating_add_unsigned`: offered as `(i8, u8) -> i8`
+- method `std::primitive::i8::saturating_div`: offered as `(i8, i8) -> i8`
+- method `std::primitive::i8::saturating_mul`: offered as `(i8, i8) -> i8`
+- method `std::primitive::i8::saturating_neg`: offered as `(i8) -> i8`
+- method `std::primitive::i8::saturating_pow`: offered as `(i8, u32) -> i8`
+- method `std::primitive::i8::saturating_sub`: offered as `(i8, i8) -> i8`
+- method `std::primitive::i8::saturating_sub_unsigned`: offered as `(i8, u8) -> i8`
+- method `std::primitive::i8::signum`: offered as `(i8) -> i8`
+- method `std::primitive::i8::strict_abs`: offered as `(i8) -> i8`
+- method `std::primitive::i8::strict_add`: offered as `(i8, i8) -> i8`
+- method `std::primitive::i8::strict_add_unsigned`: offered as `(i8, u8) -> i8`
+- method `std::primitive::i8::strict_div`: offered as `(i8, i8) -> i8`
+- method `std::primitive::i8::strict_div_euclid`: offered as `(i8, i8) -> i8`
+- method `std::primitive::i8::strict_mul`: offered as `(i8, i8) -> i8`
+- method `std::primitive::i8::strict_neg`: offered as `(i8) -> i8`
+- method `std::primitive::i8::strict_pow`: offered as `(i8, u32) -> i8`
+- method `std::primitive::i8::strict_rem`: offered as `(i8, i8) -> i8`
+- method `std::primitive::i8::strict_rem_euclid`: offered as `(i8, i8) -> i8`
+- method `std::primitive::i8::strict_shl`: offered as `(i8, u32) -> i8`
+- method `std::primitive::i8::strict_shr`: offered as `(i8, u32) -> i8`
+- method `std::primitive::i8::strict_sub`: offered as `(i8, i8) -> i8`
+- method `std::primitive::i8::strict_sub_unsigned`: offered as `(i8, u8) -> i8`
+- method `std::primitive::i8::swap_bytes`: offered as `(i8) -> i8`
+- method `std::primitive::i8::to_be`: offered as `(i8) -> i8`
+- method `std::primitive::i8::to_le`: offered as `(i8) -> i8`
+- method `std::primitive::i8::trailing_ones`: offered as `(i8) -> u32`
+- method `std::primitive::i8::trailing_zeros`: offered as `(i8) -> u32`
+- method `std::primitive::i8::unbounded_shl`: offered as `(i8, u32) -> i8`
+- method `std::primitive::i8::unbounded_shr`: offered as `(i8, u32) -> i8`
+- method `std::primitive::i8::unsigned_abs`: offered as `(i8) -> u8`
+- method `std::primitive::i8::wrapping_abs`: offered as `(i8) -> i8`
+- method `std::primitive::i8::wrapping_add`: offered as `(i8, i8) -> i8`
+- method `std::primitive::i8::wrapping_add_unsigned`: offered as `(i8, u8) -> i8`
+- method `std::primitive::i8::wrapping_div`: offered as `(i8, i8) -> i8`
+- method `std::primitive::i8::wrapping_div_euclid`: offered as `(i8, i8) -> i8`
+- method `std::primitive::i8::wrapping_mul`: offered as `(i8, i8) -> i8`
+- method `std::primitive::i8::wrapping_neg`: offered as `(i8) -> i8`
+- method `std::primitive::i8::wrapping_pow`: offered as `(i8, u32) -> i8`
+- method `std::primitive::i8::wrapping_rem`: offered as `(i8, i8) -> i8`
+- method `std::primitive::i8::wrapping_rem_euclid`: offered as `(i8, i8) -> i8`
+- method `std::primitive::i8::wrapping_shl`: offered as `(i8, u32) -> i8`
+- method `std::primitive::i8::wrapping_shr`: offered as `(i8, u32) -> i8`
+- method `std::primitive::i8::wrapping_sub`: offered as `(i8, i8) -> i8`
+- method `std::primitive::i8::wrapping_sub_unsigned`: offered as `(i8, u8) -> i8`
+- method `std::primitive::isize::abs`: offered as `(isize) -> isize`
+- method `std::primitive::isize::abs_diff`: offered as `(isize, isize) -> usize`
+- method `std::primitive::isize::cast_unsigned`: offered as `(isize) -> usize`
+- method `std::primitive::isize::count_ones`: offered as `(isize) -> u32`
+- method `std::primitive::isize::count_zeros`: offered as `(isize) -> u32`
+- method `std::primitive::isize::div_euclid`: offered as `(isize, isize) -> isize`
+- associated function `std::primitive::isize::from_be`: offered as `(isize) -> isize`
+- associated function `std::primitive::isize::from_le`: offered as `(isize) -> isize`
+- associated function `std::primitive::isize::from_str_radix`: offered as `(&str, u32) -> isize, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::isize::ilog`: offered as `(isize, isize) -> u32`
+- method `std::primitive::isize::ilog10`: offered as `(isize) -> u32`
+- method `std::primitive::isize::ilog2`: offered as `(isize) -> u32`
+- method `std::primitive::isize::isolate_highest_one`: offered as `(isize) -> isize`
+- method `std::primitive::isize::isolate_lowest_one`: offered as `(isize) -> isize`
+- method `std::primitive::isize::isqrt`: offered as `(isize) -> isize`
+- method `std::primitive::isize::leading_ones`: offered as `(isize) -> u32`
+- method `std::primitive::isize::leading_zeros`: offered as `(isize) -> u32`
+- associated function `std::primitive::isize::max_value`: offered as `() -> isize`
+- method `std::primitive::isize::midpoint`: offered as `(isize, isize) -> isize`
+- associated function `std::primitive::isize::min_value`: offered as `() -> isize`
+- method `std::primitive::isize::pow`: offered as `(isize, u32) -> isize`
+- method `std::primitive::isize::rem_euclid`: offered as `(isize, isize) -> isize`
+- method `std::primitive::isize::reverse_bits`: offered as `(isize) -> isize`
+- method `std::primitive::isize::rotate_left`: offered as `(isize, u32) -> isize`
+- method `std::primitive::isize::rotate_right`: offered as `(isize, u32) -> isize`
+- method `std::primitive::isize::saturating_abs`: offered as `(isize) -> isize`
+- method `std::primitive::isize::saturating_add`: offered as `(isize, isize) -> isize`
+- method `std::primitive::isize::saturating_add_unsigned`: offered as `(isize, usize) -> isize`
+- method `std::primitive::isize::saturating_div`: offered as `(isize, isize) -> isize`
+- method `std::primitive::isize::saturating_mul`: offered as `(isize, isize) -> isize`
+- method `std::primitive::isize::saturating_neg`: offered as `(isize) -> isize`
+- method `std::primitive::isize::saturating_pow`: offered as `(isize, u32) -> isize`
+- method `std::primitive::isize::saturating_sub`: offered as `(isize, isize) -> isize`
+- method `std::primitive::isize::saturating_sub_unsigned`: offered as `(isize, usize) -> isize`
+- method `std::primitive::isize::signum`: offered as `(isize) -> isize`
+- method `std::primitive::isize::strict_abs`: offered as `(isize) -> isize`
+- method `std::primitive::isize::strict_add`: offered as `(isize, isize) -> isize`
+- method `std::primitive::isize::strict_add_unsigned`: offered as `(isize, usize) -> isize`
+- method `std::primitive::isize::strict_div`: offered as `(isize, isize) -> isize`
+- method `std::primitive::isize::strict_div_euclid`: offered as `(isize, isize) -> isize`
+- method `std::primitive::isize::strict_mul`: offered as `(isize, isize) -> isize`
+- method `std::primitive::isize::strict_neg`: offered as `(isize) -> isize`
+- method `std::primitive::isize::strict_pow`: offered as `(isize, u32) -> isize`
+- method `std::primitive::isize::strict_rem`: offered as `(isize, isize) -> isize`
+- method `std::primitive::isize::strict_rem_euclid`: offered as `(isize, isize) -> isize`
+- method `std::primitive::isize::strict_shl`: offered as `(isize, u32) -> isize`
+- method `std::primitive::isize::strict_shr`: offered as `(isize, u32) -> isize`
+- method `std::primitive::isize::strict_sub`: offered as `(isize, isize) -> isize`
+- method `std::primitive::isize::strict_sub_unsigned`: offered as `(isize, usize) -> isize`
+- method `std::primitive::isize::swap_bytes`: offered as `(isize) -> isize`
+- method `std::primitive::isize::to_be`: offered as `(isize) -> isize`
+- method `std::primitive::isize::to_le`: offered as `(isize) -> isize`
+- method `std::primitive::isize::trailing_ones`: offered as `(isize) -> u32`
+- method `std::primitive::isize::trailing_zeros`: offered as `(isize) -> u32`
+- method `std::primitive::isize::unbounded_shl`: offered as `(isize, u32) -> isize`
+- method `std::primitive::isize::unbounded_shr`: offered as `(isize, u32) -> isize`
+- method `std::primitive::isize::unsigned_abs`: offered as `(isize) -> usize`
+- method `std::primitive::isize::wrapping_abs`: offered as `(isize) -> isize`
+- method `std::primitive::isize::wrapping_add`: offered as `(isize, isize) -> isize`
+- method `std::primitive::isize::wrapping_add_unsigned`: offered as `(isize, usize) -> isize`
+- method `std::primitive::isize::wrapping_div`: offered as `(isize, isize) -> isize`
+- method `std::primitive::isize::wrapping_div_euclid`: offered as `(isize, isize) -> isize`
+- method `std::primitive::isize::wrapping_mul`: offered as `(isize, isize) -> isize`
+- method `std::primitive::isize::wrapping_neg`: offered as `(isize) -> isize`
+- method `std::primitive::isize::wrapping_pow`: offered as `(isize, u32) -> isize`
+- method `std::primitive::isize::wrapping_rem`: offered as `(isize, isize) -> isize`
+- method `std::primitive::isize::wrapping_rem_euclid`: offered as `(isize, isize) -> isize`
+- method `std::primitive::isize::wrapping_shl`: offered as `(isize, u32) -> isize`
+- method `std::primitive::isize::wrapping_shr`: offered as `(isize, u32) -> isize`
+- method `std::primitive::isize::wrapping_sub`: offered as `(isize, isize) -> isize`
+- method `std::primitive::isize::wrapping_sub_unsigned`: offered as `(isize, usize) -> isize`
+- method `std::primitive::str::ceil_char_boundary`: offered as `(&str, usize) -> usize`
+- method `std::primitive::str::floor_char_boundary`: offered as `(&str, usize) -> usize`
+- method `std::primitive::str::len`: offered as `(&str) -> usize`
+- method `std::primitive::str::repeat`: offered as `(&str, usize) -> String`, which a script writes as `["repeat"]`
+- method `std::primitive::str::replace`: offered as `(&str, &str, &str) -> String`
+- method `std::primitive::str::replacen`: offered as `(&str, &str, &str, usize) -> String`
+- method `std::primitive::str::to_ascii_lowercase`: offered as `(&str) -> String`
+- method `std::primitive::str::to_ascii_uppercase`: offered as `(&str) -> String`
+- method `std::primitive::str::to_lowercase`: offered as `(&str) -> String`
+- method `std::primitive::str::to_uppercase`: offered as `(&str) -> String`
+- method `std::primitive::str::trim`: offered as `(&str) -> &str`
+- method `std::primitive::str::trim_ascii`: offered as `(&str) -> &str`
+- method `std::primitive::str::trim_ascii_end`: offered as `(&str) -> &str`
+- method `std::primitive::str::trim_ascii_start`: offered as `(&str) -> &str`
+- method `std::primitive::str::trim_end`: offered as `(&str) -> &str`
+- method `std::primitive::str::trim_end_matches`: offered as `(&str, &str) -> &str`
+- method `std::primitive::str::trim_left`: offered as `(&str) -> &str`
+- method `std::primitive::str::trim_left_matches`: offered as `(&str, &str) -> &str`
+- method `std::primitive::str::trim_prefix`: offered as `(&str, &str) -> &str`
+- method `std::primitive::str::trim_right`: offered as `(&str) -> &str`
+- method `std::primitive::str::trim_right_matches`: offered as `(&str, &str) -> &str`
+- method `std::primitive::str::trim_start`: offered as `(&str) -> &str`
+- method `std::primitive::str::trim_start_matches`: offered as `(&str, &str) -> &str`
+- method `std::primitive::str::trim_suffix`: offered as `(&str, &str) -> &str`
+- method `std::primitive::u16::abs_diff`: offered as `(u16, u16) -> u16`
+- method `std::primitive::u16::bit_width`: offered as `(u16) -> u32`
+- method `std::primitive::u16::cast_signed`: offered as `(u16) -> i16`
+- method `std::primitive::u16::count_ones`: offered as `(u16) -> u32`
+- method `std::primitive::u16::count_zeros`: offered as `(u16) -> u32`
+- method `std::primitive::u16::div_ceil`: offered as `(u16, u16) -> u16`
+- method `std::primitive::u16::div_euclid`: offered as `(u16, u16) -> u16`
+- associated function `std::primitive::u16::from_be`: offered as `(u16) -> u16`
+- associated function `std::primitive::u16::from_le`: offered as `(u16) -> u16`
+- associated function `std::primitive::u16::from_str_radix`: offered as `(&str, u32) -> u16, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::u16::ilog`: offered as `(u16, u16) -> u32`
+- method `std::primitive::u16::ilog10`: offered as `(u16) -> u32`
+- method `std::primitive::u16::ilog2`: offered as `(u16) -> u32`
+- method `std::primitive::u16::isolate_highest_one`: offered as `(u16) -> u16`
+- method `std::primitive::u16::isolate_lowest_one`: offered as `(u16) -> u16`
+- method `std::primitive::u16::isqrt`: offered as `(u16) -> u16`
+- method `std::primitive::u16::leading_ones`: offered as `(u16) -> u32`
+- method `std::primitive::u16::leading_zeros`: offered as `(u16) -> u32`
+- associated function `std::primitive::u16::max_value`: offered as `() -> u16`
+- method `std::primitive::u16::midpoint`: offered as `(u16, u16) -> u16`
+- associated function `std::primitive::u16::min_value`: offered as `() -> u16`
+- method `std::primitive::u16::next_multiple_of`: offered as `(u16, u16) -> u16`
+- method `std::primitive::u16::next_power_of_two`: offered as `(u16) -> u16`
+- method `std::primitive::u16::pow`: offered as `(u16, u32) -> u16`
+- method `std::primitive::u16::rem_euclid`: offered as `(u16, u16) -> u16`
+- method `std::primitive::u16::reverse_bits`: offered as `(u16) -> u16`
+- method `std::primitive::u16::rotate_left`: offered as `(u16, u32) -> u16`
+- method `std::primitive::u16::rotate_right`: offered as `(u16, u32) -> u16`
+- method `std::primitive::u16::saturating_add`: offered as `(u16, u16) -> u16`
+- method `std::primitive::u16::saturating_add_signed`: offered as `(u16, i16) -> u16`
+- method `std::primitive::u16::saturating_div`: offered as `(u16, u16) -> u16`
+- method `std::primitive::u16::saturating_mul`: offered as `(u16, u16) -> u16`
+- method `std::primitive::u16::saturating_pow`: offered as `(u16, u32) -> u16`
+- method `std::primitive::u16::saturating_sub`: offered as `(u16, u16) -> u16`
+- method `std::primitive::u16::saturating_sub_signed`: offered as `(u16, i16) -> u16`
+- method `std::primitive::u16::strict_add`: offered as `(u16, u16) -> u16`
+- method `std::primitive::u16::strict_add_signed`: offered as `(u16, i16) -> u16`
+- method `std::primitive::u16::strict_div`: offered as `(u16, u16) -> u16`
+- method `std::primitive::u16::strict_div_euclid`: offered as `(u16, u16) -> u16`
+- method `std::primitive::u16::strict_mul`: offered as `(u16, u16) -> u16`
+- method `std::primitive::u16::strict_neg`: offered as `(u16) -> u16`
+- method `std::primitive::u16::strict_pow`: offered as `(u16, u32) -> u16`
+- method `std::primitive::u16::strict_rem`: offered as `(u16, u16) -> u16`
+- method `std::primitive::u16::strict_rem_euclid`: offered as `(u16, u16) -> u16`
+- method `std::primitive::u16::strict_shl`: offered as `(u16, u32) -> u16`
+- method `std::primitive::u16::strict_shr`: offered as `(u16, u32) -> u16`
+- method `std::primitive::u16::strict_sub`: offered as `(u16, u16) -> u16`
+- method `std::primitive::u16::strict_sub_signed`: offered as `(u16, i16) -> u16`
+- method `std::primitive::u16::swap_bytes`: offered as `(u16) -> u16`
+- method `std::primitive::u16::to_be`: offered as `(u16) -> u16`
+- method `std::primitive::u16::to_le`: offered as `(u16) -> u16`
+- method `std::primitive::u16::trailing_ones`: offered as `(u16) -> u32`
+- method `std::primitive::u16::trailing_zeros`: offered as `(u16) -> u32`
+- method `std::primitive::u16::unbounded_shl`: offered as `(u16, u32) -> u16`
+- method `std::primitive::u16::unbounded_shr`: offered as `(u16, u32) -> u16`
+- method `std::primitive::u16::wrapping_add`: offered as `(u16, u16) -> u16`
+- method `std::primitive::u16::wrapping_add_signed`: offered as `(u16, i16) -> u16`
+- method `std::primitive::u16::wrapping_div`: offered as `(u16, u16) -> u16`
+- method `std::primitive::u16::wrapping_div_euclid`: offered as `(u16, u16) -> u16`
+- method `std::primitive::u16::wrapping_mul`: offered as `(u16, u16) -> u16`
+- method `std::primitive::u16::wrapping_neg`: offered as `(u16) -> u16`
+- method `std::primitive::u16::wrapping_pow`: offered as `(u16, u32) -> u16`
+- method `std::primitive::u16::wrapping_rem`: offered as `(u16, u16) -> u16`
+- method `std::primitive::u16::wrapping_rem_euclid`: offered as `(u16, u16) -> u16`
+- method `std::primitive::u16::wrapping_shl`: offered as `(u16, u32) -> u16`
+- method `std::primitive::u16::wrapping_shr`: offered as `(u16, u32) -> u16`
+- method `std::primitive::u16::wrapping_sub`: offered as `(u16, u16) -> u16`
+- method `std::primitive::u16::wrapping_sub_signed`: offered as `(u16, i16) -> u16`
+- method `std::primitive::u32::abs_diff`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::bit_width`: offered as `(u32) -> u32`
+- method `std::primitive::u32::cast_signed`: offered as `(u32) -> i32`
+- method `std::primitive::u32::count_ones`: offered as `(u32) -> u32`
+- method `std::primitive::u32::count_zeros`: offered as `(u32) -> u32`
+- method `std::primitive::u32::div_ceil`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::div_euclid`: offered as `(u32, u32) -> u32`
+- associated function `std::primitive::u32::from_be`: offered as `(u32) -> u32`
+- associated function `std::primitive::u32::from_le`: offered as `(u32) -> u32`
+- associated function `std::primitive::u32::from_str_radix`: offered as `(&str, u32) -> u32, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::u32::ilog`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::ilog10`: offered as `(u32) -> u32`
+- method `std::primitive::u32::ilog2`: offered as `(u32) -> u32`
+- method `std::primitive::u32::isolate_highest_one`: offered as `(u32) -> u32`
+- method `std::primitive::u32::isolate_lowest_one`: offered as `(u32) -> u32`
+- method `std::primitive::u32::isqrt`: offered as `(u32) -> u32`
+- method `std::primitive::u32::leading_ones`: offered as `(u32) -> u32`
+- method `std::primitive::u32::leading_zeros`: offered as `(u32) -> u32`
+- associated function `std::primitive::u32::max_value`: offered as `() -> u32`
+- method `std::primitive::u32::midpoint`: offered as `(u32, u32) -> u32`
+- associated function `std::primitive::u32::min_value`: offered as `() -> u32`
+- method `std::primitive::u32::next_multiple_of`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::next_power_of_two`: offered as `(u32) -> u32`
+- method `std::primitive::u32::pow`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::rem_euclid`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::reverse_bits`: offered as `(u32) -> u32`
+- method `std::primitive::u32::rotate_left`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::rotate_right`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::saturating_add`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::saturating_add_signed`: offered as `(u32, i32) -> u32`
+- method `std::primitive::u32::saturating_div`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::saturating_mul`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::saturating_pow`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::saturating_sub`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::saturating_sub_signed`: offered as `(u32, i32) -> u32`
+- method `std::primitive::u32::strict_add`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::strict_add_signed`: offered as `(u32, i32) -> u32`
+- method `std::primitive::u32::strict_div`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::strict_div_euclid`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::strict_mul`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::strict_neg`: offered as `(u32) -> u32`
+- method `std::primitive::u32::strict_pow`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::strict_rem`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::strict_rem_euclid`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::strict_shl`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::strict_shr`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::strict_sub`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::strict_sub_signed`: offered as `(u32, i32) -> u32`
+- method `std::primitive::u32::swap_bytes`: offered as `(u32) -> u32`
+- method `std::primitive::u32::to_be`: offered as `(u32) -> u32`
+- method `std::primitive::u32::to_le`: offered as `(u32) -> u32`
+- method `std::primitive::u32::trailing_ones`: offered as `(u32) -> u32`
+- method `std::primitive::u32::trailing_zeros`: offered as `(u32) -> u32`
+- method `std::primitive::u32::unbounded_shl`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::unbounded_shr`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::wrapping_add`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::wrapping_add_signed`: offered as `(u32, i32) -> u32`
+- method `std::primitive::u32::wrapping_div`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::wrapping_div_euclid`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::wrapping_mul`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::wrapping_neg`: offered as `(u32) -> u32`
+- method `std::primitive::u32::wrapping_pow`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::wrapping_rem`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::wrapping_rem_euclid`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::wrapping_shl`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::wrapping_shr`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::wrapping_sub`: offered as `(u32, u32) -> u32`
+- method `std::primitive::u32::wrapping_sub_signed`: offered as `(u32, i32) -> u32`
+- method `std::primitive::u64::abs_diff`: offered as `(u64, u64) -> u64`
+- method `std::primitive::u64::bit_width`: offered as `(u64) -> u32`
+- method `std::primitive::u64::cast_signed`: offered as `(u64) -> i64`
+- method `std::primitive::u64::count_ones`: offered as `(u64) -> u32`
+- method `std::primitive::u64::count_zeros`: offered as `(u64) -> u32`
+- method `std::primitive::u64::div_ceil`: offered as `(u64, u64) -> u64`
+- method `std::primitive::u64::div_euclid`: offered as `(u64, u64) -> u64`
+- associated function `std::primitive::u64::from_be`: offered as `(u64) -> u64`
+- associated function `std::primitive::u64::from_le`: offered as `(u64) -> u64`
+- associated function `std::primitive::u64::from_str_radix`: offered as `(&str, u32) -> u64, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::u64::ilog`: offered as `(u64, u64) -> u32`
+- method `std::primitive::u64::ilog10`: offered as `(u64) -> u32`
+- method `std::primitive::u64::ilog2`: offered as `(u64) -> u32`
+- method `std::primitive::u64::isolate_highest_one`: offered as `(u64) -> u64`
+- method `std::primitive::u64::isolate_lowest_one`: offered as `(u64) -> u64`
+- method `std::primitive::u64::isqrt`: offered as `(u64) -> u64`
+- method `std::primitive::u64::leading_ones`: offered as `(u64) -> u32`
+- method `std::primitive::u64::leading_zeros`: offered as `(u64) -> u32`
+- associated function `std::primitive::u64::max_value`: offered as `() -> u64`
+- method `std::primitive::u64::midpoint`: offered as `(u64, u64) -> u64`
+- associated function `std::primitive::u64::min_value`: offered as `() -> u64`
+- method `std::primitive::u64::next_multiple_of`: offered as `(u64, u64) -> u64`
+- method `std::primitive::u64::next_power_of_two`: offered as `(u64) -> u64`
+- method `std::primitive::u64::pow`: offered as `(u64, u32) -> u64`
+- method `std::primitive::u64::rem_euclid`: offered as `(u64, u64) -> u64`
+- method `std::primitive::u64::reverse_bits`: offered as `(u64) -> u64`
+- method `std::primitive::u64::rotate_left`: offered as `(u64, u32) -> u64`
+- method `std::primitive::u64::rotate_right`: offered as `(u64, u32) -> u64`
+- method `std::primitive::u64::saturating_add`: offered as `(u64, u64) -> u64`
+- method `std::primitive::u64::saturating_add_signed`: offered as `(u64, i64) -> u64`
+- method `std::primitive::u64::saturating_div`: offered as `(u64, u64) -> u64`
+- method `std::primitive::u64::saturating_mul`: offered as `(u64, u64) -> u64`
+- method `std::primitive::u64::saturating_pow`: offered as `(u64, u32) -> u64`
+- method `std::primitive::u64::saturating_sub`: offered as `(u64, u64) -> u64`
+- method `std::primitive::u64::saturating_sub_signed`: offered as `(u64, i64) -> u64`
+- method `std::primitive::u64::strict_add`: offered as `(u64, u64) -> u64`
+- method `std::primitive::u64::strict_add_signed`: offered as `(u64, i64) -> u64`
+- method `std::primitive::u64::strict_div`: offered as `(u64, u64) -> u64`
+- method `std::primitive::u64::strict_div_euclid`: offered as `(u64, u64) -> u64`
+- method `std::primitive::u64::strict_mul`: offered as `(u64, u64) -> u64`
+- method `std::primitive::u64::strict_neg`: offered as `(u64) -> u64`
+- method `std::primitive::u64::strict_pow`: offered as `(u64, u32) -> u64`
+- method `std::primitive::u64::strict_rem`: offered as `(u64, u64) -> u64`
+- method `std::primitive::u64::strict_rem_euclid`: offered as `(u64, u64) -> u64`
+- method `std::primitive::u64::strict_shl`: offered as `(u64, u32) -> u64`
+- method `std::primitive::u64::strict_shr`: offered as `(u64, u32) -> u64`
+- method `std::primitive::u64::strict_sub`: offered as `(u64, u64) -> u64`
+- method `std::primitive::u64::strict_sub_signed`: offered as `(u64, i64) -> u64`
+- method `std::primitive::u64::swap_bytes`: offered as `(u64) -> u64`
+- method `std::primitive::u64::to_be`: offered as `(u64) -> u64`
+- method `std::primitive::u64::to_le`: offered as `(u64) -> u64`
+- method `std::primitive::u64::trailing_ones`: offered as `(u64) -> u32`
+- method `std::primitive::u64::trailing_zeros`: offered as `(u64) -> u32`
+- method `std::primitive::u64::unbounded_shl`: offered as `(u64, u32) -> u64`
+- method `std::primitive::u64::unbounded_shr`: offered as `(u64, u32) -> u64`
+- method `std::primitive::u64::wrapping_add`: offered as `(u64, u64) -> u64`
+- method `std::primitive::u64::wrapping_add_signed`: offered as `(u64, i64) -> u64`
+- method `std::primitive::u64::wrapping_div`: offered as `(u64, u64) -> u64`
+- method `std::primitive::u64::wrapping_div_euclid`: offered as `(u64, u64) -> u64`
+- method `std::primitive::u64::wrapping_mul`: offered as `(u64, u64) -> u64`
+- method `std::primitive::u64::wrapping_neg`: offered as `(u64) -> u64`
+- method `std::primitive::u64::wrapping_pow`: offered as `(u64, u32) -> u64`
+- method `std::primitive::u64::wrapping_rem`: offered as `(u64, u64) -> u64`
+- method `std::primitive::u64::wrapping_rem_euclid`: offered as `(u64, u64) -> u64`
+- method `std::primitive::u64::wrapping_shl`: offered as `(u64, u32) -> u64`
+- method `std::primitive::u64::wrapping_shr`: offered as `(u64, u32) -> u64`
+- method `std::primitive::u64::wrapping_sub`: offered as `(u64, u64) -> u64`
+- method `std::primitive::u64::wrapping_sub_signed`: offered as `(u64, i64) -> u64`
+- method `std::primitive::u8::abs_diff`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::bit_width`: offered as `(u8) -> u32`
+- method `std::primitive::u8::cast_signed`: offered as `(u8) -> i8`
+- method `std::primitive::u8::count_ones`: offered as `(u8) -> u32`
+- method `std::primitive::u8::count_zeros`: offered as `(u8) -> u32`
+- method `std::primitive::u8::div_ceil`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::div_euclid`: offered as `(u8, u8) -> u8`
+- associated function `std::primitive::u8::from_be`: offered as `(u8) -> u8`
+- associated function `std::primitive::u8::from_le`: offered as `(u8) -> u8`
+- associated function `std::primitive::u8::from_str_radix`: offered as `(&str, u32) -> u8, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::u8::ilog`: offered as `(u8, u8) -> u32`
+- method `std::primitive::u8::ilog10`: offered as `(u8) -> u32`
+- method `std::primitive::u8::ilog2`: offered as `(u8) -> u32`
+- method `std::primitive::u8::isolate_highest_one`: offered as `(u8) -> u8`
+- method `std::primitive::u8::isolate_lowest_one`: offered as `(u8) -> u8`
+- method `std::primitive::u8::isqrt`: offered as `(u8) -> u8`
+- method `std::primitive::u8::leading_ones`: offered as `(u8) -> u32`
+- method `std::primitive::u8::leading_zeros`: offered as `(u8) -> u32`
+- associated function `std::primitive::u8::max_value`: offered as `() -> u8`
+- method `std::primitive::u8::midpoint`: offered as `(u8, u8) -> u8`
+- associated function `std::primitive::u8::min_value`: offered as `() -> u8`
+- method `std::primitive::u8::next_multiple_of`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::next_power_of_two`: offered as `(u8) -> u8`
+- method `std::primitive::u8::pow`: offered as `(u8, u32) -> u8`
+- method `std::primitive::u8::rem_euclid`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::reverse_bits`: offered as `(u8) -> u8`
+- method `std::primitive::u8::rotate_left`: offered as `(u8, u32) -> u8`
+- method `std::primitive::u8::rotate_right`: offered as `(u8, u32) -> u8`
+- method `std::primitive::u8::saturating_add`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::saturating_add_signed`: offered as `(u8, i8) -> u8`
+- method `std::primitive::u8::saturating_div`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::saturating_mul`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::saturating_pow`: offered as `(u8, u32) -> u8`
+- method `std::primitive::u8::saturating_sub`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::saturating_sub_signed`: offered as `(u8, i8) -> u8`
+- method `std::primitive::u8::strict_add`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::strict_add_signed`: offered as `(u8, i8) -> u8`
+- method `std::primitive::u8::strict_div`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::strict_div_euclid`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::strict_mul`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::strict_neg`: offered as `(u8) -> u8`
+- method `std::primitive::u8::strict_pow`: offered as `(u8, u32) -> u8`
+- method `std::primitive::u8::strict_rem`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::strict_rem_euclid`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::strict_shl`: offered as `(u8, u32) -> u8`
+- method `std::primitive::u8::strict_shr`: offered as `(u8, u32) -> u8`
+- method `std::primitive::u8::strict_sub`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::strict_sub_signed`: offered as `(u8, i8) -> u8`
+- method `std::primitive::u8::swap_bytes`: offered as `(u8) -> u8`
+- method `std::primitive::u8::to_be`: offered as `(u8) -> u8`
+- method `std::primitive::u8::to_le`: offered as `(u8) -> u8`
+- method `std::primitive::u8::trailing_ones`: offered as `(u8) -> u32`
+- method `std::primitive::u8::trailing_zeros`: offered as `(u8) -> u32`
+- method `std::primitive::u8::unbounded_shl`: offered as `(u8, u32) -> u8`
+- method `std::primitive::u8::unbounded_shr`: offered as `(u8, u32) -> u8`
+- method `std::primitive::u8::wrapping_add`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::wrapping_add_signed`: offered as `(u8, i8) -> u8`
+- method `std::primitive::u8::wrapping_div`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::wrapping_div_euclid`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::wrapping_mul`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::wrapping_neg`: offered as `(u8) -> u8`
+- method `std::primitive::u8::wrapping_pow`: offered as `(u8, u32) -> u8`
+- method `std::primitive::u8::wrapping_rem`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::wrapping_rem_euclid`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::wrapping_shl`: offered as `(u8, u32) -> u8`
+- method `std::primitive::u8::wrapping_shr`: offered as `(u8, u32) -> u8`
+- method `std::primitive::u8::wrapping_sub`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::wrapping_sub_signed`: offered as `(u8, i8) -> u8`
+- method `std::primitive::usize::abs_diff`: offered as `(usize, usize) -> usize`
+- method `std::primitive::usize::bit_width`: offered as `(usize) -> u32`
+- method `std::primitive::usize::cast_signed`: offered as `(usize) -> isize`
+- method `std::primitive::usize::count_ones`: offered as `(usize) -> u32`
+- method `std::primitive::usize::count_zeros`: offered as `(usize) -> u32`
+- method `std::primitive::usize::div_ceil`: offered as `(usize, usize) -> usize`
+- method `std::primitive::usize::div_euclid`: offered as `(usize, usize) -> usize`
+- associated function `std::primitive::usize::from_be`: offered as `(usize) -> usize`
+- associated function `std::primitive::usize::from_le`: offered as `(usize) -> usize`
+- associated function `std::primitive::usize::from_str_radix`: offered as `(&str, u32) -> usize, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::usize::ilog`: offered as `(usize, usize) -> u32`
+- method `std::primitive::usize::ilog10`: offered as `(usize) -> u32`
+- method `std::primitive::usize::ilog2`: offered as `(usize) -> u32`
+- method `std::primitive::usize::isolate_highest_one`: offered as `(usize) -> usize`
+- method `std::primitive::usize::isolate_lowest_one`: offered as `(usize) -> usize`
+- method `std::primitive::usize::isqrt`: offered as `(usize) -> usize`
+- method `std::primitive::usize::leading_ones`: offered as `(usize) -> u32`
+- method `std::primitive::usize::leading_zeros`: offered as `(usize) -> u32`
+- associated function `std::primitive::usize::max_value`: offered as `() -> usize`
+- method `std::primitive::usize::midpoint`: offered as `(usize, usize) -> usize`
+- associated function `std::primitive::usize::min_value`: offered as `() -> usize`
+- method `std::primitive::usize::next_multiple_of`: offered as `(usize, usize) -> usize`
+- method `std::primitive::usize::next_power_of_two`: offered as `(usize) -> usize`
+- method `std::primitive::usize::pow`: offered as `(usize, u32) -> usize`
+- method `std::primitive::usize::rem_euclid`: offered as `(usize, usize) -> usize`
+- method `std::primitive::usize::reverse_bits`: offered as `(usize) -> usize`
+- method `std::primitive::usize::rotate_left`: offered as `(usize, u32) -> usize`
+- method `std::primitive::usize::rotate_right`: offered as `(usize, u32) -> usize`
+- method `std::primitive::usize::saturating_add`: offered as `(usize, usize) -> usize`
+- method `std::primitive::usize::saturating_add_signed`: offered as `(usize, isize) -> usize`
+- method `std::primitive::usize::saturating_div`: offered as `(usize, usize) -> usize`
+- method `std::primitive::usize::saturating_mul`: offered as `(usize, usize) -> usize`
+- method `std::primitive::usize::saturating_pow`: offered as `(usize, u32) -> usize`
+- method `std::primitive::usize::saturating_sub`: offered as `(usize, usize) -> usize`
+- method `std::primitive::usize::saturating_sub_signed`: offered as `(usize, isize) -> usize`
+- method `std::primitive::usize::strict_add`: offered as `(usize, usize) -> usize`
+- method `std::primitive::usize::strict_add_signed`: offered as `(usize, isize) -> usize`
+- method `std::primitive::usize::strict_div`: offered as `(usize, usize) -> usize`
+- method `std::primitive::usize::strict_div_euclid`: offered as `(usize, usize) -> usize`
+- method `std::primitive::usize::strict_mul`: offered as `(usize, usize) -> usize`
+- method `std::primitive::usize::strict_neg`: offered as `(usize) -> usize`
+- method `std::primitive::usize::strict_pow`: offered as `(usize, u32) -> usize`
+- method `std::primitive::usize::strict_rem`: offered as `(usize, usize) -> usize`
+- method `std::primitive::usize::strict_rem_euclid`: offered as `(usize, usize) -> usize`
+- method `std::primitive::usize::strict_shl`: offered as `(usize, u32) -> usize`
+- method `std::primitive::usize::strict_shr`: offered as `(usize, u32) -> usize`
+- method `std::primitive::usize::strict_sub`: offered as `(usize, usize) -> usize`
+- method `std::primitive::usize::strict_sub_signed`: offered as `(usize, isize) -> usize`
+- method `std::primitive::usize::swap_bytes`: offered as `(usize) -> usize`
+- method `std::primitive::usize::to_be`: offered as `(usize) -> usize`
+- method `std::primitive::usize::to_le`: offered as `(usize) -> usize`
+- method `std::primitive::usize::trailing_ones`: offered as `(usize) -> u32`
+- method `std::primitive::usize::trailing_zeros`: offered as `(usize) -> u32`
+- method `std::primitive::usize::unbounded_shl`: offered as `(usize, u32) -> usize`
+- method `std::primitive::usize::unbounded_shr`: offered as `(usize, u32) -> usize`
+- method `std::primitive::usize::wrapping_add`: offered as `(usize, usize) -> usize`
+- method `std::primitive::usize::wrapping_add_signed`: offered as `(usize, isize) -> usize`
+- method `std::primitive::usize::wrapping_div`: offered as `(usize, usize) -> usize`
+- method `std::primitive::usize::wrapping_div_euclid`: offered as `(usize, usize) -> usize`
+- method `std::primitive::usize::wrapping_mul`: offered as `(usize, usize) -> usize`
+- method `std::primitive::usize::wrapping_neg`: offered as `(usize) -> usize`
+- method `std::primitive::usize::wrapping_pow`: offered as `(usize, u32) -> usize`
+- method `std::primitive::usize::wrapping_rem`: offered as `(usize, usize) -> usize`
+- method `std::primitive::usize::wrapping_rem_euclid`: offered as `(usize, usize) -> usize`
+- method `std::primitive::usize::wrapping_shl`: offered as `(usize, u32) -> usize`
+- method `std::primitive::usize::wrapping_shr`: offered as `(usize, u32) -> usize`
+- method `std::primitive::usize::wrapping_sub`: offered as `(usize, usize) -> usize`
+- method `std::primitive::usize::wrapping_sub_signed`: offered as `(usize, isize) -> usize`
+- function `std::process::abort`: offered as `() -> ()`
+- function `std::process::exit`: offered as `(i32) -> ()`
+- function `std::process::id`: offered as `() -> u32`
+- associated function `std::string::String::new`: offered as `() -> String`
+- associated function `std::string::String::with_capacity`: offered as `(usize) -> String`
+- function `std::sync::atomic::spin_loop_hint`: offered as `() -> ()`
+- function `std::thread::park`: offered as `() -> ()`
+- function `std::thread::park_timeout_ms`: offered as `(u32) -> ()`
+- function `std::thread::sleep_ms`: offered as `(u32) -> ()`
+- function `std::thread::yield_now`: offered as `() -> ()`

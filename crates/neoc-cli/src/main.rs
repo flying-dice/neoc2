@@ -1,4 +1,3 @@
-mod coded;
 mod files;
 mod lute;
 mod program;

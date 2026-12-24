@@ -1,5 +1,10 @@
 //! Runs the features of the module bindgen from outside, as a developer would run it.
 
+// Without rustc's libraries, this test cannot use the library of the bindgen.
+#[path = "../src/cargo.rs"]
+mod cargo;
+mod common;
+
 use std::{
     env, fs,
     path::PathBuf,
@@ -7,8 +12,9 @@ use std::{
 };
 
 use cucumber::{World as _, gherkin::Step, given, then, when, writer::Stats as _};
-use serde_json::Value;
 use tempfile::TempDir;
+
+use common::{LUAU_VM, ask, compile, manifest, rustc, sysroot, write, write_package};
 
 const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/features");
 
@@ -16,6 +22,10 @@ const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/
 #[world(init = Self::new)]
 struct World {
     dir: TempDir,
+    /// For rustc, to find the crates that have another name for others.
+    renamed: Vec<String>,
+    /// Another rustc than ours.
+    rustc: Option<PathBuf>,
     output: Option<Output>,
 }
 
@@ -23,28 +33,38 @@ impl World {
     fn new() -> Self {
         Self {
             dir: TempDir::new().unwrap(),
+            renamed: Vec::new(),
+            rustc: None,
             output: None,
         }
     }
 
-    /// Where rustdoc writes what it knows about a crate.
-    fn json(&self, name: &str) -> PathBuf {
-        self.dir.path().join(name).with_extension("json")
+    fn write(&self, file: &str, text: &str) {
+        write(&self.dir.path().join(file), text);
     }
 
-    /// Asks for the report of the crate that the first of these files describes.
-    fn ask(&mut self, files: &[PathBuf]) {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_module-bindgen"));
-        command.args(files);
-        command.args(["--", "-L"]).arg(self.dir.path());
-        self.output = Some(command.output().unwrap());
+    fn append(&self, file: &str, text: &str) {
+        let before = fs::read_to_string(self.dir.path().join(file)).unwrap();
+        self.write(file, &(before + text));
     }
 
-    fn change_json(&self, name: &str, change: impl FnOnce(&mut Value)) {
-        let json = self.json(name);
-        let mut description = serde_json::from_slice(&fs::read(&json).unwrap()).unwrap();
-        change(&mut description);
-        fs::write(json, description.to_string()).unwrap();
+    fn source(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name).with_extension("rs")
+    }
+
+    fn library(&self, name: &str) -> PathBuf {
+        self.dir.path().join(format!("lib{name}.rlib"))
+    }
+
+    fn compile(&self, name: &str, step: &Step, arguments: &[String]) {
+        let source = step.docstring().expect("the step has no text");
+        write(&self.source(name), source);
+        compile(&self.source(name), self.dir.path(), arguments);
+    }
+
+    fn ask(&mut self, name: &str, more: &[String]) {
+        let folder = format!("-L{}", self.dir.path().display());
+        self.output = Some(ask(name, &[&[folder], more].concat()));
     }
 
     fn output(&self) -> &Output {
@@ -60,81 +80,165 @@ impl World {
 // The name gets into the paths of files, so it can only be a name.
 #[given(regex = r"^a Rust crate `(\w+)` containing:$")]
 fn a_crate(world: &mut World, name: String, step: &Step) {
-    let source = world.dir.path().join(&name).with_extension("rs");
-    fs::write(&source, step.docstring().expect("the step has no text")).unwrap();
-    let run = |program: &str, output: &[&str]| {
-        let status = Command::new(program)
-            .args(["--edition=2024", "--crate-type=lib"])
-            .args(output)
-            .arg("--out-dir")
-            .arg(world.dir.path())
-            .arg(&source)
-            .env("RUSTC_BOOTSTRAP", "1")
-            .status()
-            .unwrap();
-        assert!(status.success(), "{program} failed");
-    };
-    run("rustc", &["--emit=metadata"]);
-    let json = ["-Zunstable-options", "--output-format", "json"];
-    run("rustdoc", &json);
+    world.compile(&name, step, &world.renamed);
+}
+
+#[given(regex = r"^a Rust crate `(\w+)` of edition ([0-9]+) containing:$")]
+fn a_crate_of_edition(world: &mut World, name: String, edition: u32, step: &Step) {
+    world.compile(&name, step, &[format!("--edition={edition}")]);
+}
+
+#[given(regex = r"^a Rust crate `(\w+)`, which `\w+` calls `(\w+)`, containing:$")]
+fn a_renamed_crate(world: &mut World, name: String, renamed: String, step: &Step) {
+    let its_own = [
+        format!("--crate-name={name}"),
+        format!("-Cmetadata={renamed}"),
+        format!("-Cextra-filename=-{renamed}"),
+    ];
+    world.compile(&name, step, &its_own);
+    let library = world.library(&format!("{name}-{renamed}"));
+    world
+        .renamed
+        .push(format!("--extern={renamed}={}", library.display()));
 }
 
 #[given(regex = r"^the compiled `(\w+)` is lost$")]
 fn a_lost_library(world: &mut World, name: String) {
-    let library = world.dir.path().join(format!("lib{name}.rmeta"));
-    fs::remove_file(library).unwrap();
+    fs::remove_file(world.library(&name)).unwrap();
 }
 
-#[given(regex = r"^rustdoc's file for `(\w+)` has format version ([0-9]+)$")]
-fn a_format_version(world: &mut World, name: String, version: u32) {
-    world.change_json(&name, |description| {
-        description["format_version"] = version.into();
-    });
+#[given(regex = r"^`(\w+)` is only checked, and not built$")]
+fn a_checked_crate(world: &mut World, name: String) {
+    a_lost_library(world, name.clone());
+    compile(
+        &world.source(&name),
+        world.dir.path(),
+        &["--emit=metadata".to_owned()],
+    );
 }
 
-/// The id of the only item that has this name.
-fn id_of(description: &Value, name: &str) -> String {
-    let items = description["index"].as_object().unwrap().iter();
-    let ids: Vec<&String> = items
-        .filter(|(_, item)| item["name"] == name)
-        .map(|(id, _)| id)
-        .collect();
-    let [id] = ids[..] else {
-        panic!("{} items are called `{name}`", ids.len());
-    };
-    id.clone()
+#[given(regex = r"^a package that uses `(\w+)` and `luau-vm`$")]
+fn a_package(world: &mut World, name: String) {
+    a_package_with_another_name(world, name.clone(), name);
 }
 
-#[given(regex = r"^rustdoc's file for `(\w+)` has lost the description of `(\w+)`$")]
-fn a_lost_description(world: &mut World, name: String, lost: String) {
-    world.change_json(&name, |description| {
-        let id = id_of(description, &lost);
-        description["index"].as_object_mut().unwrap().remove(&id);
-    });
+#[given(regex = r"^a package that uses `(\w+)` as `([\w-]+)`, and `luau-vm`$")]
+fn a_package_with_another_name(world: &mut World, name: String, renamed: String) {
+    let library = format!("{}[lib]\npath = '../{name}.rs'\n", manifest(&name));
+    world.write("used/Cargo.toml", &library);
+    let used = format!("{renamed} = {{ package = '{name}', path = '../used' }}");
+    write_package(&world.dir.path().join("package"), &used);
 }
 
-#[given(regex = r"^rustdoc's file for `(\w+)` calls `(\w+)` `(.+)`$")]
-fn a_wrong_name(world: &mut World, name: String, item: String, wrong: String) {
-    world.change_json(&name, |description| {
-        let id = id_of(description, &item);
-        description["index"][&id]["name"] = wrong.clone().into();
-        let path = description["paths"][&id]["path"].as_array_mut().unwrap();
-        *path.last_mut().unwrap() = wrong.into();
-    });
+#[given("the package itself does not compile")]
+fn a_broken_package(world: &mut World) {
+    world.write("package/src/lib.rs", "mod bindings;");
 }
 
-#[when(regex = r"^I ask for the report of `(\w+)`$")]
+#[given("its build script does not compile")]
+fn a_broken_build_script(world: &mut World) {
+    world.write("package/build.rs", "mod bindings;");
+    // So cargo comes to the crate only after the failure.
+    world.write("used/build.rs", "fn main() {}");
+}
+
+#[given(regex = r"^its build script uses `(\w+)` too, with the feature `(\w+)`$")]
+fn a_crate_for_the_build_script(world: &mut World, name: String, feature: String) {
+    world.append("used/Cargo.toml", &format!("[features]\n{feature} = []\n"));
+    let used = format!(
+        "[build-dependencies]\n{name} = {{ path = '../used', features = ['{feature}'] }}\n"
+    );
+    world.append("package/Cargo.toml", &used);
+    world.write("package/build.rs", "fn main() {}");
+}
+
+#[given(regex = r"^its settings build it for `(.+)`$")]
+fn a_package_for_another_system(world: &mut World, system: String) {
+    // The last table there is `[build]`.
+    let system = format!("target = '{system}'\n");
+    world.append("package/.cargo/config.toml", &system);
+}
+
+#[given(regex = r"^it uses the macro `(\w+)::(\w+)`, which prints something$")]
+fn a_macro_that_prints(world: &mut World, name: String, called: String) {
+    let library = format!("{}[lib]\nproc-macro = true\n", manifest(&name));
+    world.write("macros/Cargo.toml", &library);
+    let source = format!(
+        "use proc_macro::TokenStream;\n\
+         #[proc_macro]\n\
+         pub fn {called}(_: TokenStream) -> TokenStream {{ println!(\"hello\"); TokenStream::new() }}"
+    );
+    world.write("macros/src/lib.rs", &source);
+    let used = format!("{name} = {{ path = '../macros' }}\n");
+    world.append("package/Cargo.toml", &used);
+    world.write("package/src/lib.rs", &format!("{name}::{called}!();"));
+}
+
+#[given("a workspace without a package of its own")]
+fn a_workspace(world: &mut World) {
+    world.write("package/Cargo.toml", "[workspace]\nmembers = ['member']\n");
+    world.write("package/member/Cargo.toml", &manifest("member"));
+    world.write("package/member/src/lib.rs", "");
+}
+
+#[given("an empty folder")]
+fn an_empty_folder(world: &mut World) {
+    fs::create_dir(world.dir.path().join("package")).unwrap();
+}
+
+/// To all other questions, it gives the answers of ours.
+#[given(regex = "^its `rustc (.+)` says `(.+)`$")]
+fn another_rustc(world: &mut World, question: String, answer: String) {
+    let program = format!("other-rustc{}", env::consts::EXE_SUFFIX);
+    let program = world.dir.path().join(program);
+    let ours = sysroot().join("bin/rustc");
+    let source = format!(
+        "fn main() {{
+            let arguments: Vec<_> = std::env::args().skip(1).collect();
+            if arguments == [{question:?}] {{ return println!({answer:?}); }}
+            std::process::Command::new({ours:?}).args(arguments).status().unwrap();
+        }}"
+    );
+    world.write("rustc.rs", &source);
+    let mut rustc = rustc();
+    rustc.arg(world.source("rustc")).arg("-o").arg(&program);
+    assert!(rustc.status().unwrap().success());
+    world.rustc = Some(program);
+}
+
+/// Nothing says where rustc's libraries are, as in a shell. Cargo and rustup have told it to this test.
+#[when(regex = "^I run `module-bindgen (.+)` in this folder$")]
+fn run_in_the_package(world: &mut World, crate_name: String) {
+    let sysroot = sysroot();
+    let programs = sysroot.join("bin");
+    let mut program = Command::new(env!("CARGO_BIN_EXE_module-bindgen"));
+    for variable in ["PATH", "LD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH"] {
+        let folders = env::var_os(variable).unwrap_or_default();
+        let others = env::split_paths(&folders).filter(|folder| !folder.starts_with(&sysroot));
+        program.env(variable, env::join_paths(others).unwrap());
+    }
+    let rustc = world.rustc.clone().unwrap_or(programs.join("rustc"));
+    program
+        .arg(crate_name)
+        .current_dir(world.dir.path().join("package"))
+        .env("CARGO", programs.join("cargo"))
+        .env("RUSTC", rustc);
+    world.output = Some(program.output().unwrap());
+}
+
+#[when(regex = "^I ask for the report of `([^`]+)`$")]
 fn ask_for_the_report(world: &mut World, name: String) {
-    world.ask(&[world.json(&name)]);
+    world.ask(&name, &LUAU_VM);
 }
 
-#[when(regex = r"^I ask for the report of `(\w+)` with another file of `(\w+)`$")]
-fn ask_with_another_file(world: &mut World, name: String, other: String) {
-    let folder = world.dir.path().join("another");
-    fs::create_dir(&folder).unwrap();
-    let copy = folder.join(&other).with_extension("json");
-    fs::copy(world.json(&other), &copy).unwrap();
-    world.ask(&[world.json(&name), copy]);
+#[when(regex = "^I ask for the report of `([^`]+)` with the argument `(.+)`$")]
+fn ask_with_an_argument(world: &mut World, name: String, argument: String) {
+    world.ask(&name, &[&LUAU_VM[..], &[argument]].concat());
+}
+
+#[when(regex = "^I ask for the report of `([^`]+)` without `luau-vm`$")]
+fn ask_without_luau_vm(world: &mut World, name: String) {
+    world.ask(&name, &[]);
 }
 
 #[then(regex = "^the report has the line \"(.+)\"$")]
@@ -164,8 +268,10 @@ fn main() {
     let run = World::cucumber()
         .fail_on_skipped()
         // `crates/neoc-cli/tests/features.rs` runs the other scenarios.
-        .filter_run(FEATURES, |feature, _, scenario| {
-            let has_tag = |tag| feature.tags.iter().chain(&scenario.tags).any(|t| t == tag);
+        .filter_run(FEATURES, |feature, rule, scenario| {
+            let rule = rule.iter().flat_map(|rule| &rule.tags);
+            let tags: Vec<_> = rule.chain(&feature.tags).chain(&scenario.tags).collect();
+            let has_tag = |tag| tags.iter().any(|other| *other == tag);
             has_tag("module-bindgen") && !has_tag("next")
         });
     let result = futures::executor::block_on(run);

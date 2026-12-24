@@ -6,30 +6,7 @@
 
 extern crate lower;
 
-#[rustc_doc_primitive = "bool"]
-/// The primitive type.
-const _: () = ();
-
-#[rustc_doc_primitive = "array"]
-/// Rust has no such name, so rustc cannot be asked about it.
-const _: () = ();
-
 mod methods {
-    impl<T, const LENGTH: usize> [T; LENGTH] {
-        #[rustc_allow_incoherent_impl]
-        #[stable(feature = "base", since = "1.0.0")]
-        pub fn length_of_an_array(&self) -> usize {
-            LENGTH
-        }
-
-        /// The crate has this function too, but only `<[T; LENGTH]>` leads to it.
-        #[rustc_allow_incoherent_impl]
-        #[stable(feature = "base", since = "1.0.0")]
-        pub fn length_of_every_array() -> usize {
-            LENGTH
-        }
-    }
-
     impl bool {
         #[rustc_allow_incoherent_impl]
         #[stable(feature = "base", since = "1.0.0")]
@@ -41,8 +18,7 @@ mod methods {
 
 #[stable(feature = "base", since = "1.0.0")]
 pub mod bool {
-    /// Not [`bool::count`]. With this link, rustdoc gives the method the path of this function, as in core
-    /// with `from_u32` of `char`.
+    /// Not the function of the type.
     #[stable(feature = "base", since = "1.0.0")]
     pub fn count(_: u32) {}
 }
@@ -70,10 +46,20 @@ pub mod text {
     #[non_exhaustive]
     pub struct Unfinished;
 
-    /// It has two functions of one name, and rustc cannot tell which of them `Voice::is_low` is. So only
-    /// rustdoc says that they are unstable.
+    /// It has two functions of one name, and both are unstable.
     #[stable(feature = "base", since = "1.0.0")]
     pub struct Voice<T>(T);
+
+    /// As core has `NonZeroU8`, which std passes on.
+    #[stable(feature = "base", since = "1.0.0")]
+    pub type ByteVoice = Voice<u8>;
+
+    impl<T> Voice<T> {
+        #[stable(feature = "base", since = "1.0.0")]
+        pub fn size() -> f64 {
+            1.0
+        }
+    }
 
     impl Voice<u8> {
         #[unstable(feature = "whisper", issue = "none")]
@@ -87,38 +73,6 @@ pub mod text {
         pub fn is_low() -> bool {
             false
         }
-    }
-}
-
-/// An alias that only this crate's JSON explains.
-#[stable(feature = "base", since = "1.0.0")]
-pub type Outcome<T> = Result<T, Failure>;
-
-#[stable(feature = "base", since = "1.0.0")]
-#[derive(Debug)]
-pub struct Failure;
-
-#[stable(feature = "base", since = "1.0.0")]
-impl std::fmt::Display for Failure {
-    fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        Ok(())
-    }
-}
-
-#[stable(feature = "base", since = "1.0.0")]
-impl std::error::Error for Failure {}
-
-#[stable(feature = "base", since = "1.0.0")]
-#[derive(Debug)]
-pub enum Kind {
-    #[stable(feature = "base", since = "1.0.0")]
-    Broken,
-}
-
-impl Failure {
-    #[stable(feature = "base", since = "1.0.0")]
-    pub fn kind(&self) -> Kind {
-        Kind::Broken
     }
 }
 
@@ -158,17 +112,6 @@ pub mod stability {
     #[stable(feature = "base", since = "1.0.0")]
     pub fn area() {}
 
-    /// rustc cannot find it, but it would be unstable anywhere.
-    #[cfg(feature = "off")]
-    #[unstable(feature = "insides", issue = "none")]
-    pub fn nowhere() {}
-
-    /// rustc cannot find it either, but it would be stable: rustc looks at the function, and not at the
-    /// `use`.
-    #[cfg(feature = "off")]
-    #[unstable(feature = "insides", issue = "none")]
-    pub use self::behind::nowhere_either;
-
     /// Two unstable ways, each with a feature of its own.
     #[unstable(feature = "one", issue = "none")]
     pub mod one {
@@ -182,23 +125,15 @@ pub mod stability {
     }
     mod behind {
         #[stable(feature = "base", since = "1.0.0")]
-        pub fn nowhere_either() {}
-        #[stable(feature = "base", since = "1.0.0")]
         pub fn function() {}
         #[stable(feature = "base", since = "1.0.0")]
         pub struct Object;
     }
 }
 
-/// Only an unstable module leads to these stable functions. rustc lets two through.
+/// Only an unstable module leads to this stable function.
 #[unstable(feature = "insides", issue = "none")]
 pub mod insides {
     #[stable(feature = "base", since = "1.0.0")]
     pub fn hidden_away() {}
-    #[stable(feature = "base", since = "1.0.0")]
-    #[rustc_allowed_through_unstable_modules(message = "use `text`", module = "text")]
-    pub unsafe fn let_through() {}
-    #[stable(feature = "base", since = "1.0.0")]
-    #[rustc_allowed_through_unstable_modules(message = "use `text`", module = "text")]
-    pub unsafe fn generic_let_through<T>() {}
 }

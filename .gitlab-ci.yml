@@ -8,7 +8,7 @@ include:
       codex-effort: high
 
 .rust:
-  image: rust:1.100.0-bookworm
+  image: rust:1.100.0-bookworm # as in .devcontainer/Dockerfile
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
   variables:
@@ -27,49 +27,90 @@ test:
     - cargo test --workspace
     - cargo test --package luau-vm --lib --config "target.'cfg(unix)'.runner = '$VALGRIND'"
 
-# Checks that every public item of core, alloc and std has an answer from `module-bindgen`, and that rustc accepts what is offered of std.
-# Slow, so only when the rules or Rust change.
-standard-library:
-  extends: .rust
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes: [crates/module-bindgen/**/*, rust-toolchain.toml, Cargo.lock, .gitlab-ci.yml]
-  before_script:
-    - rustup toolchain install --no-self-update
-    - rustup component add rust-src
-  script:
-    - cargo test --release --package module-bindgen --lib -- --ignored --nocapture
-
 cost:
   extends: .rust
   script:
     - bash bench/check.sh
 
-.runtimes:
+# On the two cores of our server that nothing else uses: benchmarks/server.
+.benchmarks:
   extends: .rust
+  tags: [bench]
+  resource_group: bench # one job at a time on these cores, whatever the number of runners
+  interruptible: true
   variables:
     BENCH_TOOLS: $CI_PROJECT_DIR/.bench-tools
   cache:
     key:
-      files: [bench/runtimes/pins.txt]
+      files: [benchmarks/pins.txt]
     paths: [.bench-tools]
+  artifacts:
+    when: always
+    paths: [benchmarks/results/]
+
+# Compares every change with the neoc before it and with other runtimes, and puts the report on the merge request.
+benchmarks:
+  extends: .benchmarks
+  artifacts:
+    paths: [benchmarks/results/, before/, target/release/neoc, target/release/bench]
+    reports:
+      codequality: benchmarks/results/code-quality.json
   before_script:
+    - benchmarks/server/check-cores.sh
     - rustup toolchain install --no-self-update
-    - bash bench/runtimes/setup.sh --guard
-    - cargo build --release -p neoc-cli
-
-runtimes:
-  extends: .runtimes
+    - benchmarks/setup.sh
+    - git fetch --depth 1 origin $CI_MERGE_REQUEST_DIFF_BASE_SHA
+    - git checkout $CI_MERGE_REQUEST_DIFF_BASE_SHA
+    - git submodule update --init --recursive
+    - &build cargo build --release -p neoc-cli -p bench
+    - mkdir -p before
+    - cp target/release/neoc target/release/bench before
+    - git checkout $CI_COMMIT_SHA
+    - git submodule update --init --recursive
+    - *build
   script:
-    - python3 bench/runtimes/guard.py
+    - BEFORE=before benchmarks/run.sh || failed=$?
+    - python3 benchmarks/reporting/comment.py benchmarks/results/report.md # also when neoc became slower
+    - exit ${failed:-0}
 
-# Measures guard.json on the runner that checks it. Commit the file it leaves as bench/runtimes/guard.json.
-runtimes-baseline:
-  extends: .runtimes
+# Finds out why neoc became slower. Starts by itself when `benchmarks` fails, with the same two builds of neoc.
+investigate:
+  extends: .benchmarks
+  needs: [benchmarks]
+  when: on_failure
+  variables:
+    BEFORE: before
+    RUNTIMES: neoc before
+  artifacts:
+    expose_as: Why neoc became slower
+  before_script:
+    - benchmarks=${BENCHMARK:-$(grep . benchmarks/results/slower.txt)} # fails if `benchmarks` failed for another reason
+    - benchmarks/server/check-cores.sh
+    - apt-get update && apt-get install --yes --no-install-recommends heaptrack linux-perf strace time
+    - benchmarks/setup.sh
+  script:
+    - |
+      for benchmark in $benchmarks; do
+        benchmarks/trace.sh $benchmark $RUNTIMES
+        benchmarks/profile.sh $benchmark $RUNTIMES
+      done
+
+# The same for any benchmark and any runtimes. Start it by hand with other values.
+investigate-by-hand:
+  extends: investigate
   when: manual
   allow_failure: true
-  script:
-    - rm -f bench/runtimes/guard.json
-    - for pass in 1 2 3; do python3 bench/runtimes/guard.py --baseline; done
+  variables:
+    BENCHMARK: compute/method-calls
+    RUNTIMES: neoc node
   artifacts:
-    paths: [bench/runtimes/guard.json]
+    expose_as: Investigated by hand
+
+# GitLab shows which benchmarks became slower only if the commit of main that a merge request starts from has a pipeline, whatever is in it.
+code-quality-base:
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    GIT_STRATEGY: none
+  script:
+    - echo "Merge requests that start from this commit are compared with it."
