@@ -150,7 +150,7 @@
 - associated constant `signatures::not_yet::Trait::CONSTANT`: not available: scripts only get functions
 - associated type `signatures::not_yet::Trait::Type`: not available: scripts only get functions
 - method `signatures::not_yet::Trait::method`: not available: it belongs to a trait
-- function `signatures::not_yet::any_error`: not available: it fails with `Box<dyn std::error::Error>`, which is no `Error`
+- function `signatures::not_yet::any_error`: not available: it fails with `Box<dyn core::error::Error>`, which is no `Error`
 - function `signatures::not_yet::any_value`: not available: it takes `Vec<T>`
 - function `signatures::not_yet::any_value_as_result`: not available: it gives `Option<T>`
 - function `signatures::not_yet::any_value_to_change`: not available: it takes `&mut T`

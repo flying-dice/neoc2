@@ -247,6 +247,16 @@ Feature: See what scripts get of a crate
         - trait `shapes::Shape`: not available: scripts only get functions
         """
 
+    Scenario: What only other crates add to a type is not listed
+      Given a Rust crate `words` containing:
+        """
+        #![no_std]
+        pub use core::primitive::str as text;
+        """
+      When I ask for the report of `words`
+      Then the report has the line "- method `words::text::is_empty`: not available: it gives `bool`"
+      But the report does not mention "words::text::to_uppercase"
+
     Scenario: A crate can have a keyword of Rust as its name, and an old one can have them inside
       Given a Rust crate `gen` of edition 2015 containing:
         """

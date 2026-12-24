@@ -247,6 +247,12 @@ fn the_report_has_the_line(world: &mut World, line: String) {
     assert!(report.lines().any(|other| other == line), "{report}");
 }
 
+#[then(regex = "^the report does not mention \"(.+)\"$")]
+fn the_report_does_not_mention(world: &mut World, text: String) {
+    let report = world.report();
+    assert!(!report.contains(&text), "{report}");
+}
+
 #[then("the report lists only:")]
 fn the_report_lists_only(world: &mut World, step: &Step) {
     let report = world.report();

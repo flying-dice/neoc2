@@ -19,9 +19,9 @@
 
 ## Every public item
 
-- associated function `<dyn hostile::nameless::Shape + std::marker::Send>::unit_to_send`: not available: the crate has no name for the type that it is in
+- associated function `<dyn hostile::nameless::Shape + core::marker::Send>::unit_to_send`: not available: the crate has no name for the type that it is in
 - associated function `<dyn hostile::nameless::Shape>::unit`: not available: the crate has no name for the type that it is in
-- associated function `<dyn hostile::nameless::but_for_an_alias::Named + std::marker::Send>::unit_to_send`: not available: the crate has no name for the type that it is in
+- associated function `<dyn hostile::nameless::but_for_an_alias::Named + core::marker::Send>::unit_to_send`: not available: the crate has no name for the type that it is in
 - crate `hostile`: a table
 - module `hostile::aliases`: a table
 - type alias `hostile::aliases::Associated`: a table

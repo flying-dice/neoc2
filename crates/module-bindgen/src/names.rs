@@ -81,7 +81,7 @@ impl Path {
 
 /// All public items of a crate, in an order that only depends on the crate.
 pub fn public_items(tcx: TyCtxt<'_>, krate: CrateNum, name: &str) -> Vec<Named> {
-    // They are sorted so that a crate comes after those that it uses.
+    // Our source names the crate first, so only those that it uses come before it.
     let others = tcx.postorder_cnums(()).iter().copied();
     let mut names = Names {
         tcx,
@@ -255,6 +255,7 @@ impl<'tcx> Names<'tcx> {
 
     /// What the crate adds to types that it has no name for.
     fn enter_types_without_a_name(&mut self) {
+        // Only Rust's own crates can add to these. As of Rust 1.100, they add to no others.
         let built_in = [
             SimplifiedType::Slice,
             SimplifiedType::Array,
