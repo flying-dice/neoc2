@@ -901,12 +901,18 @@ fn an_alias_that_no_configuration_has_is_an_error() {
 fn a_path_that_is_not_utf_8_is_not_another_one() {
     let mut vm = Vm::new().unwrap();
     vm.add_require(
-        Memory::new(&[("/home/shop/\u{fffd}.luau", "return 3")]),
+        Memory::new(&[
+            ("/home/shop/\u{fffd}.luau", "return 3"),
+            ("/home/shop/\u{10000}.luau", "return 4"),
+        ]),
         &[],
     )
     .unwrap();
     let source = br"assert(require('./\u{fffd}') == 3)
-        assert(not pcall(require, './\xff'))";
+        assert(not pcall(require, './\xff'))
+        assert(require('./\u{10000}') == 4)
+        -- The same letter as its two halves in UTF-16.
+        assert(not pcall(require, './\xed\xa0\x80\xed\xb0\x80'))";
     vm.run(c"@main.luau", source).unwrap();
 }
 

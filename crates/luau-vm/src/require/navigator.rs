@@ -335,12 +335,16 @@ pub(super) fn path_of(text: &CStr) -> Option<Cow<'_, Path>> {
     Some(Path::new(OsStr::from_bytes(text.to_bytes())).into())
 }
 
-/// On Windows these bytes are UTF-8, but a name can also have one half of a pair in UTF-16, which then has three
-/// bytes, as if it were a letter. Only an `unsafe` function of Rust reads that, and it trusts the bytes.
+/// On Windows these bytes are WTF-8: UTF-8, but a name can also have one half of a pair in UTF-16, which then has
+/// three bytes, as if it were a letter. Of Rust's own functions only `OsStr::from_encoded_bytes_unchecked` reads
+/// that, which is `unsafe` and trusts the bytes.
 #[cfg(windows)]
 pub(super) fn path_of(text: &CStr) -> Option<Cow<'_, Path>> {
     use std::os::windows::ffi::OsStringExt;
 
+    if let Ok(text) = text.to_str() {
+        return Some(Path::new(text).into());
+    }
     let mut units = Vec::new();
     let mut bytes = text.to_bytes();
     while let Err(error) = str::from_utf8(bytes) {
@@ -353,5 +357,8 @@ pub(super) fn path_of(text: &CStr) -> Option<Cow<'_, Path>> {
         bytes = rest;
     }
     units.extend(str::from_utf8(bytes).ok()?.encode_utf16());
-    Some(PathBuf::from(OsString::from_wide(&units)).into())
+    let path = OsString::from_wide(&units);
+    // Two halves behind each other are one letter now, which has other bytes.
+    let is_same = path.as_encoded_bytes() == text.to_bytes();
+    is_same.then(|| PathBuf::from(path).into())
 }
