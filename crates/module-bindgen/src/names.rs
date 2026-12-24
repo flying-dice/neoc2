@@ -3,17 +3,15 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use rustc_data_structures::fx::FxIndexMap;
-use rustc_driver::catch_fatal_errors;
 use rustc_hir::{
     Mutability, PrimTy,
     def::{DefKind, Res},
     def_id::{CrateNum, DefId},
 };
-use rustc_infer::infer::TyCtxtInferExt;
 use rustc_middle::{
     middle::{resolve::ModChild, stability::EvalResult},
     ty::{
-        self, TyCtxt, TypingEnv, TypingMode,
+        self, TyCtxt, TypingEnv,
         fast_reject::{SimplifiedType, TreatParams, simplify_type},
         print::with_no_trimmed_paths,
         util::CheckRegions,
@@ -22,7 +20,7 @@ use rustc_middle::{
 use rustc_span::{DUMMY_SP, Ident, Symbol, kw};
 use rustc_trait_selection::traits::{ObligationCause, ObligationCtxt};
 
-use crate::rustc::short;
+use crate::rustc::{short, solve};
 
 /// A public item, under the best of its paths.
 pub struct Named {
@@ -47,7 +45,7 @@ pub enum Target {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Through {
     ItsOwnNames,
-    /// It is in a type that only aliases lead to, and this is one of them.
+    /// It is in the type of this alias. Only aliases lead there, or this one chooses its type parameters.
     Alias(DefId),
     /// It is in a type such as `[T]`.
     NoName,
@@ -68,12 +66,12 @@ struct Path {
 }
 
 impl Path {
-    fn of_one_name(name: String) -> Self {
+    fn of_one_name(text: String, source: String) -> Self {
         Self {
             is_unstable: false,
             length: 1,
-            text: name.clone(),
-            source: name,
+            text,
+            source,
             feature: None,
         }
     }
@@ -81,7 +79,7 @@ impl Path {
 
 /// All public items of a crate, in an order that only depends on the crate.
 pub fn public_items(tcx: TyCtxt<'_>, krate: CrateNum, name: &str) -> Vec<Named> {
-    // They are sorted so that a crate comes after those that it uses.
+    // Our source names the crate first, so only those that it uses come before it.
     let others = tcx.postorder_cnums(()).iter().copied();
     let mut names = Names {
         tcx,
@@ -111,8 +109,8 @@ impl<'tcx> Names<'tcx> {
     /// Each module is entered once, by its best path.
     fn enter_modules(&mut self, name: &str) {
         let root = self.krate.as_def_id();
-        let name = Ident::with_dummy_span(Symbol::intern(name));
-        let path = Path::of_one_name(name.to_string());
+        let source = Ident::with_dummy_span(Symbol::intern(name)).to_string();
+        let path = Path::of_one_name(name.to_owned(), source);
         self.add(Target::Defined(root), path.clone(), Through::ItsOwnNames);
         let mut ahead = BTreeMap::from([(path, root)]);
         let mut entered = HashSet::new();
@@ -187,9 +185,11 @@ impl<'tcx> Names<'tcx> {
     fn known_as(&self, alias: DefId) -> Option<SimplifiedType> {
         let of = self.tcx.type_of(alias).instantiate_identity();
         let env = TypingEnv::non_body_analysis(self.tcx, alias);
-        // rustc gives up on a type without an end. Then nobody can use the alias.
-        let of = catch_fatal_errors(|| self.tcx.try_normalize_erasing_regions(env, of).ok());
-        let of = of.ok()??;
+        // Nobody can use an alias for a type without an end.
+        let of = solve(self.tcx, |_| {
+            self.tcx.try_normalize_erasing_regions(env, of)
+        })?
+        .ok()?;
         let chooses = |all| {
             self.tcx
                 .uses_unique_generic_params(all, CheckRegions::No)
@@ -241,20 +241,25 @@ impl<'tcx> Names<'tcx> {
         }
     }
 
-    /// Whether the functions of the `impl` are there for the type that the alias stands for.
+    /// Whether the functions of the `impl` are there for the type that the alias stands for. This leaves out
+    /// the bounds of the `impl`, so that a function that they rule out has a line, which names the bound.
     fn is_for(&self, block: DefId, alias: DefId) -> bool {
-        let infcx = self.tcx.infer_ctxt().build(TypingMode::non_body_analysis());
-        let ocx = ObligationCtxt::new(&infcx);
-        let (cause, env) = (ObligationCause::dummy(), ty::ParamEnv::empty());
-        let [one, other] = [block, alias].map(|id| {
-            let any = infcx.fresh_args_for_item(DUMMY_SP, id);
-            ocx.normalize(&cause, env, self.tcx.type_of(id).instantiate(self.tcx, any))
+        let is_equal = solve(self.tcx, |infcx| {
+            let ocx = ObligationCtxt::new(infcx);
+            let (cause, env) = (ObligationCause::dummy(), ty::ParamEnv::empty());
+            let [one, other] = [block, alias].map(|id| {
+                let any = infcx.fresh_args_for_item(DUMMY_SP, id);
+                ocx.normalize(&cause, env, self.tcx.type_of(id).instantiate(self.tcx, any))
+            });
+            ocx.eq(&cause, env, one, other).is_ok() && ocx.try_evaluate_obligations().no_errors()
         });
-        ocx.eq(&cause, env, one, other).is_ok() && ocx.try_evaluate_obligations().no_errors()
+        // If rustc gives up here, it does so for each function too, which then has a line that says it.
+        is_equal.unwrap_or(true)
     }
 
     /// What the crate adds to types that it has no name for.
     fn enter_types_without_a_name(&mut self) {
+        // Only Rust's own crates can add to these. As of Rust 1.100, they add to no others.
         let built_in = [
             SimplifiedType::Slice,
             SimplifiedType::Array,
@@ -289,8 +294,8 @@ impl<'tcx> Names<'tcx> {
                 .instantiate_identity()
                 .skip_norm_wip();
             let of = self.tcx.erase_and_anonymize_regions(of);
-            let of = with_no_trimmed_paths!(short(self.tcx, of));
-            let path = Path::of_one_name(format!("<{of}>"));
+            let name = format!("<{}>", with_no_trimmed_paths!(short(self.tcx, of)));
+            let path = Path::of_one_name(name.clone(), name);
             self.add_inside(block, &path, Through::NoName);
         }
     }

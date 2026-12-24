@@ -14,9 +14,12 @@ use std::{
 use cucumber::{World as _, gherkin::Step, given, then, when, writer::Stats as _};
 use tempfile::TempDir;
 
-use common::{LUAU_VM, ask, compile, manifest, rustc, sysroot, write, write_package};
+use common::{LUAU_VM, ask, compile, rustc, sysroot};
 
+const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/features");
+/// All packages are built here, so that cargo builds Luau only once for them.
+const TARGET: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/packages");
 
 #[derive(Debug, cucumber::World)]
 #[world(init = Self::new)]
@@ -40,12 +43,17 @@ impl World {
     }
 
     fn write(&self, file: &str, text: &str) {
-        write(&self.dir.path().join(file), text);
+        let file = self.dir.path().join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+
+    fn read(&self, file: &str) -> String {
+        fs::read_to_string(self.dir.path().join(file)).unwrap()
     }
 
     fn append(&self, file: &str, text: &str) {
-        let before = fs::read_to_string(self.dir.path().join(file)).unwrap();
-        self.write(file, &(before + text));
+        self.write(file, &(self.read(file) + text));
     }
 
     fn source(&self, name: &str) -> PathBuf {
@@ -58,7 +66,7 @@ impl World {
 
     fn compile(&self, name: &str, step: &Step, arguments: &[String]) {
         let source = step.docstring().expect("the step has no text");
-        write(&self.source(name), source);
+        self.write(&format!("{name}.rs"), source);
         compile(&self.source(name), self.dir.path(), arguments);
     }
 
@@ -126,8 +134,40 @@ fn a_package(world: &mut World, name: String) {
 fn a_package_with_another_name(world: &mut World, name: String, renamed: String) {
     let library = format!("{}[lib]\npath = '../{name}.rs'\n", manifest(&name));
     world.write("used/Cargo.toml", &library);
-    let used = format!("{renamed} = {{ package = '{name}', path = '../used' }}");
-    write_package(&world.dir.path().join("package"), &used);
+    let luau_vm = format!("{REPOSITORY}/crates/luau-vm");
+    let package = format!(
+        "[workspace]\n{}[dependencies]\nluau-vm = {{ path = {luau_vm:?} }}\n{renamed} = {{ package = '{name}', path = '../used' }}\n",
+        manifest("uses")
+    );
+    world.write("package/Cargo.toml", &package);
+    world.write("package/src/lib.rs", "");
+    // With the same versions, cargo has nothing to download.
+    let versions = fs::read_to_string(format!("{REPOSITORY}/Cargo.lock")).unwrap();
+    world.write("package/Cargo.lock", &versions);
+    let settings = format!("[net]\noffline = true\n[build]\ntarget-dir = {TARGET:?}\n");
+    world.write("package/.cargo/config.toml", &settings);
+}
+
+/// Other tables can follow.
+fn manifest(name: &str) -> String {
+    format!("[package]\nname = '{name}'\nversion = '0.1.0'\nedition = '2024'\n")
+}
+
+/// It is built all the same, for a third package.
+#[given(regex = r"^only another package of the workspace turns `(\w+)` on$")]
+fn an_optional_crate(world: &mut World, name: String) {
+    let package = world.read("package/Cargo.toml");
+    let package = package.replace("[workspace]", "[workspace]\nmembers = ['other']");
+    let package = package.replace("'../used'", "'../used', optional = true");
+    world.write("package/Cargo.toml", &package);
+    world.append("package/Cargo.toml", "third = { path = 'third' }\n");
+    let turns_on = format!("uses = {{ path = '..', features = ['{name}'] }}");
+    let uses = format!("{name} = {{ path = '../../used' }}");
+    for (other, used) in [("other", turns_on), ("third", uses)] {
+        let manifest = manifest(other) + "[dependencies]\n" + &used;
+        world.write(&format!("package/{other}/Cargo.toml"), &manifest);
+        world.write(&format!("package/{other}/src/lib.rs"), "");
+    }
 }
 
 #[given("the package itself does not compile")]
@@ -245,6 +285,12 @@ fn ask_without_luau_vm(world: &mut World, name: String) {
 fn the_report_has_the_line(world: &mut World, line: String) {
     let report = world.report();
     assert!(report.lines().any(|other| other == line), "{report}");
+}
+
+#[then(regex = "^the report does not mention \"(.+)\"$")]
+fn the_report_does_not_mention(world: &mut World, text: String) {
+    let report = world.report();
+    assert!(!report.contains(&text), "{report}");
 }
 
 #[then("the report lists only:")]

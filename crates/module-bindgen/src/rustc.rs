@@ -10,10 +10,11 @@ use std::{
 use rustc_driver::{Callbacks, Compilation, catch_fatal_errors, run_compiler};
 use rustc_errors::{DiagInner, emitter::Emitter, formatting::format_diag_messages};
 use rustc_hir::def::Namespace;
+use rustc_infer::infer::{InferCtxt, TyCtxtInferExt};
 use rustc_interface::interface::{Compiler, Config};
 use rustc_lint_defs::Level;
 use rustc_middle::ty::{
-    TyCtxt,
+    TyCtxt, TypingMode,
     print::{FmtPrinter, Print},
 };
 use rustc_session::config::{Input, OutputType, OutputTypes};
@@ -31,6 +32,11 @@ pub fn short<'tcx>(
     of: impl Copy + for<'a> Print<FmtPrinter<'a, 'tcx>>,
 ) -> String {
     tcx.string_with_limit(of, LONGEST_TYPE, Namespace::TypeNS)
+}
+
+/// Asks the trait solver. `None` if rustc gives up, because it finds no end to a bound or a type.
+pub fn solve<'tcx, T>(tcx: TyCtxt<'tcx>, ask: impl FnOnce(&InferCtxt<'tcx>) -> T) -> Option<T> {
+    catch_fatal_errors(|| ask(&tcx.infer_ctxt().build(TypingMode::non_body_analysis()))).ok()
 }
 
 /// What rustc says against the source.
@@ -186,7 +192,7 @@ impl Emitter for Listener {
     }
 }
 
-/// A list stays whole if a thread panics that adds to it.
+/// Also after a panic, what is in the list is whole: a refusal is made before it gets there.
 fn lock(refusals: &Mutex<Vec<Refusal>>) -> std::sync::MutexGuard<'_, Vec<Refusal>> {
     refusals.lock().unwrap_or_else(PoisonError::into_inner)
 }

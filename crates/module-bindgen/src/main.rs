@@ -16,8 +16,6 @@ use std::{
 
 use tempfile::NamedTempFile;
 
-const RUSTC_OF_THE_DRIVER: &str = env!("RUSTC_OF_THE_DRIVER");
-
 /// Where rustc has its libraries, and where the system looks for those of a program.
 const LIBRARIES: (&str, &str) = if cfg!(windows) {
     ("bin", "PATH")
@@ -58,13 +56,14 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
 }
 
 fn refuse_another_rustc() -> Result<(), Box<dyn Error>> {
-    let version = ask_rustc("--version")?;
-    let rustc = format!("{version} for {}", ask_rustc("--print=host-tuple")?);
-    if rustc == RUSTC_OF_THE_DRIVER {
+    let here = [ask_rustc("--version")?, ask_rustc("--print=host-tuple")?];
+    let of_the_driver = [env!("RUSTC_OF_THE_DRIVER"), env!("SYSTEM")];
+    if here == of_the_driver {
         return Ok(());
     }
+    let [here, of_the_driver] = [here.join(" for "), of_the_driver.join(" for ")];
     Err(format!(
-        "this folder has {rustc}, but module-bindgen was built with {RUSTC_OF_THE_DRIVER}: \
+        "this folder has {here}, but module-bindgen was built with {of_the_driver}: \
          use that one here, or install module-bindgen again with the one of this folder"
     )
     .into())
@@ -83,7 +82,8 @@ fn driver() -> Result<Command, Box<dyn Error>> {
     Ok(driver)
 }
 
-/// The rustc with which cargo builds the crates of this folder.
+/// The rustc with which cargo builds the crates of this folder. Cargo also takes one from its settings, but
+/// has no stable way to say which. `RUSTC` comes before that, for cargo too.
 fn ask_rustc(question: &str) -> Result<String, Box<dyn Error>> {
     let mut rustc = Command::new(env::var_os("RUSTC").unwrap_or("rustc".into()));
     let output = rustc.arg(question).stderr(Stdio::inherit()).output();

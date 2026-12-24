@@ -1,7 +1,7 @@
-//! What the tests of the programs have in common: packages, compiled crates, and a way to run the driver.
+//! What the tests of the programs have in common: compiled crates, and a way to run the driver.
 
 use std::{
-    env, fs,
+    env,
     path::{Path, PathBuf},
     process::{Command, Output},
     sync::LazyLock,
@@ -10,43 +10,12 @@ use std::{
 // The one of the library, or only its file where a test does not link rustc.
 use super::cargo;
 
-const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-/// All packages are built here, so that cargo builds Luau only once.
-const TARGET: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/packages");
+/// A package that uses `luau-vm`.
+const NEOC_CLI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../neoc-cli");
 
-/// The arguments with which rustc finds `luau-vm`. The first one who asks has cargo build it. The package
-/// stays, because a relative `CARGO_TARGET_DIR` has cargo build inside it.
-pub static LUAU_VM: LazyLock<Vec<String>> = LazyLock::new(|| {
-    let package = Path::new(env!("CARGO_TARGET_TMPDIR")).join("uses-luau-vm");
-    write_package(&package, "");
-    cargo::rustc_arguments(&package).unwrap()
-});
-
-/// A package that uses `luau-vm`, and what these lines name.
-pub fn write_package(folder: &Path, dependencies: &str) {
-    let luau_vm = format!("{REPOSITORY}/crates/luau-vm");
-    let manifest = format!(
-        "[workspace]\n{}[dependencies]\nluau-vm = {{ path = {luau_vm:?} }}\n{dependencies}\n",
-        manifest("uses")
-    );
-    write(&folder.join("Cargo.toml"), &manifest);
-    write(&folder.join("src/lib.rs"), "");
-    // With the same versions, cargo has nothing to download.
-    let versions = fs::read_to_string(format!("{REPOSITORY}/Cargo.lock")).unwrap();
-    write(&folder.join("Cargo.lock"), &versions);
-    let settings = format!("[net]\noffline = true\n[build]\ntarget-dir = {TARGET:?}\n");
-    write(&folder.join(".cargo/config.toml"), &settings);
-}
-
-/// Other tables can follow.
-pub fn manifest(name: &str) -> String {
-    format!("[package]\nname = '{name}'\nversion = '0.1.0'\nedition = '2024'\n")
-}
-
-pub fn write(file: &Path, text: &str) {
-    fs::create_dir_all(file.parent().unwrap()).unwrap();
-    fs::write(file, text).unwrap();
-}
+/// The arguments with which rustc finds `luau-vm`. The first one who asks has cargo build it.
+pub static LUAU_VM: LazyLock<Vec<String>> =
+    LazyLock::new(|| cargo::rustc_arguments(Path::new(NEOC_CLI)).unwrap());
 
 /// The one that cargo takes too.
 pub fn rustc() -> Command {

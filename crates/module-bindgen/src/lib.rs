@@ -30,8 +30,9 @@ mod source;
 #[cfg(test)]
 mod tests;
 
-use std::{collections::BTreeSet, error::Error};
+use std::error::Error;
 
+use rustc_data_structures::fx::FxIndexSet;
 use rustc_hir::{
     def::{CtorKind, DefKind},
     def_id::{CrateNum, DefId},
@@ -55,15 +56,18 @@ pub fn plan(crate_name: &str, rustc_arguments: &[String]) -> Result<Plan, Box<dy
     let rustc = Rustc {
         arguments: rustc_arguments,
     };
-    let names = BTreeSet::from([crate_name, LUAU_VM]);
+    // rustc sorts crates so that each comes after those that it uses, and otherwise as the source names them.
+    // So what comes before this crate is all that it uses. Without `no_std`, all crates of `std` would come
+    // before it. The last name is for reasons with `String` in them, and not `alloc::string::String`.
+    let names = FxIndexSet::from_iter([crate_name, LUAU_VM, "std"]);
     let crates: String = names
         .iter()
         .map(|name| format!("extern crate r#{name};"))
         .collect();
-    let list = rustc.analyze(crates.clone(), |tcx| list(tcx, crate_name))??;
+    let list = rustc.analyze(format!("#![no_std] {crates}"), |tcx| list(tcx, crate_name))??;
     let mut built = build::build(&rustc, &crates, list.calls)?.into_iter();
-    let items = list.items.into_iter().map(|(named, kind, found)| Item {
-        path: named,
+    let items = list.items.into_iter().map(|(path, kind, found)| Item {
+        path,
         kind,
         answer: match found {
             Found::Table => Answer::Offered(Offer::Table),

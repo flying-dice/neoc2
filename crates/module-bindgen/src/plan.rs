@@ -32,7 +32,8 @@ pub enum Offer {
     Function(Vec<Binding>),
 }
 
-/// How a script calls a function. The types are as Rust source has them.
+/// How a script calls a function. The types are for people, with short names. Only `source` is there to be
+/// compiled.
 pub struct Binding {
     pub parameters: Vec<String>,
     pub result: String,
@@ -41,7 +42,8 @@ pub struct Binding {
     /// closure around the call. It works wherever `luau_vm` and the crate can be used.
     ///
     /// Nobody corrects what is generated, and it can have warnings, such as about a function that Rust no
-    /// longer recommends. So a file of bindings begins with `#![allow(warnings, clippy::all)]`.
+    /// longer recommends. So a file of bindings begins with `#![allow(warnings, clippy::all)]`. It has no
+    /// `use`, which could bring a trait with a `kind()` of its own, and so another code for an error.
     pub source: String,
 }
 

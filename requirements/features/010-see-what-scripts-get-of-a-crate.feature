@@ -247,6 +247,16 @@ Feature: See what scripts get of a crate
         - trait `shapes::Shape`: not available: scripts only get functions
         """
 
+    Scenario: What a crate that it does not use adds to a type is not listed
+      Given a Rust crate `words` containing:
+        """
+        #![no_std]
+        pub use core::primitive::str as text;
+        """
+      When I ask for the report of `words`
+      Then the report has the line "- method `words::text::is_empty`: not available: it gives `bool`"
+      But the report does not mention "words::text::to_uppercase"
+
     Scenario: A crate can have a keyword of Rust as its name, and an old one can have them inside
       Given a Rust crate `gen` of edition 2015 containing:
         """
@@ -276,11 +286,11 @@ Feature: See what scripts get of a crate
       Then the report has the line "- function `<name>::check`: offered as `(&str) -> (), or the error 'error'`"
 
       Examples:
-        | name                  |
-        | String                |
-        | Coded                 |
-        | bindings_of_the_crate |
-        | offer_0               |
+        | name    |
+        | String  |
+        | Coded   |
+        | vm      |
+        | offer_0 |
 
     Scenario: A crate can have its own name for a type of Rust
       Given a Rust crate `shop` containing:
@@ -386,6 +396,12 @@ Feature: See what scripts get of a crate
       Given a package that uses `shop` as `my-store`, and `luau-vm`
       When I run `module-bindgen my-store` in this folder
       Then the report has the line "- function `my_store::price`: offered as `() -> u32`"
+
+    Scenario: A crate is not there if only another package turns it on
+      Given a package that uses `shop` and `luau-vm`
+      But only another package of the workspace turns `shop` on
+      When I run `module-bindgen shop` in this folder
+      Then it fails with "can't find crate for `shop`"
 
     Scenario: The bindings that the package lacks do not prevent the report
       Given a package that uses `shop` and `luau-vm`

@@ -10,8 +10,8 @@ use heck::ToSnakeCase;
 
 use crate::ErrorCode;
 
-/// An error of another crate, with a code. Rust lets nobody else implement [`ErrorCode`] for its
-/// type, so a function around it wraps the error, written by hand or generated:
+/// An error of another crate, with a code. Your crate cannot implement [`ErrorCode`] for its type,
+/// so a function around it wraps the error, written by hand or generated:
 ///
 /// ```
 /// use luau_vm::{Coded, Vm};
@@ -39,8 +39,21 @@ impl Coded {
     }
 
     /// The code is the name that `{:?}` prints for what the error's method `kind()` returns:
-    /// without quotes, and alone or before `(` or ` {`. If there is none, it is `otherwise`. The
+    /// without quotes, and alone or before `(` or `{`. It gets small letters and `_`. If there is
+    /// no name, or only `Some`, `None`, `Ok`, `Err`, `true` or `false`, the code is `otherwise`. The
     /// message comes first, because `kind()` can take the error away.
+    ///
+    /// ```
+    /// use luau_vm::{Coded, ErrorCode};
+    ///
+    /// #[derive(Debug)]
+    /// struct BadPear(u32);
+    ///
+    /// let error = Coded::of_kind("too small".to_owned(), &BadPear(3), "fruit_error");
+    /// assert_eq!(error.code(), "bad_pear");
+    /// let error = Coded::of_kind("too small".to_owned(), &Some(BadPear(3)), "fruit_error");
+    /// assert_eq!(error.code(), "fruit_error");
+    /// ```
     pub fn of_kind(message: String, kind: &dyn Debug, otherwise: &str) -> Self {
         let kind = format!("{kind:?}");
         let kind = kind.trim_matches('"');
