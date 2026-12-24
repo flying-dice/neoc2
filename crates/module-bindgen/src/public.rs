@@ -169,19 +169,18 @@ impl Search<'_> {
     }
 
     fn members_of(&self, container: Place, route: &Route) -> Vec<(Place, Route)> {
-        let item = self.crates.item(container);
+        let crates = self.crates;
+        let item = crates.item(container);
         let name = item.name.as_deref().unwrap_or_default();
         let members = members(&item.inner);
         let own = members.own.into_iter();
         let mut ways: Vec<(Id, Route)> = own.map(|id| (id, route.clone())).collect();
         for &id in members.implementations {
-            let block = self.crates.item(Place { id, ..container });
+            let block = crates.item(Place { id, ..container });
             // Only a primitive type has `impl` blocks in more than one crate.
             if let ItemEnum::Impl(implementation) = &block.inner
                 && implementation.trait_.is_none()
-                && self
-                    .crates
-                    .should_include_primitive_impl(container.krate, name, block)
+                && crates.should_include_primitive_impl(container.krate, name, block)
             {
                 let route = route.clone().pass(block);
                 ways.extend(implementation.items.iter().map(|&id| (id, route.clone())));
@@ -189,7 +188,7 @@ impl Search<'_> {
         }
         let members = ways.into_iter().filter_map(|(id, route)| {
             let place = Place { id, ..container };
-            let item = self.crates.item(place);
+            let item = crates.item(place);
             let name = item.name.as_deref().filter(|_| is_public(item))?;
             Some((place, route.step(name).pass(item)))
         });

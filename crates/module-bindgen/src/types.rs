@@ -54,25 +54,25 @@ impl Type {
         }
     }
 
-    /// The same with other types where `replace` gives one, at every depth but inside of an object. One
+    /// The same with other types where `other` gives one, at every depth but inside of an object. One
     /// Rust type will stand for all that a script puts in there:
     /// `decisions/2026-12-23-compile-containers-for-one-type-of-value.md`.
-    pub fn with(&self, replace: &impl Fn(&Self) -> Option<Self>) -> Self {
-        let with = |inner: &Self| inner.with(replace);
-        if let Some(other) = replace(self) {
+    pub fn replace_outside_objects(&self, other: &impl Fn(&Self) -> Option<Self>) -> Self {
+        let replace = |inner: &Self| inner.replace_outside_objects(other);
+        if let Some(other) = other(self) {
             return other;
         }
         match self {
             Self::Named(named) if OwnValue::of(named).is_some() => Self::Named(Named {
                 path: named.path.clone(),
-                arguments: named.arguments.iter().map(with).collect(),
+                arguments: named.arguments.iter().map(replace).collect(),
             }),
             Self::Reference { is_mutable, to } => Self::Reference {
                 is_mutable: *is_mutable,
-                to: Box::new(with(to)),
+                to: Box::new(replace(to)),
             },
-            Self::List(inner) => Self::List(Box::new(with(inner))),
-            Self::Tuple(inner) => Self::Tuple(inner.iter().map(with).collect()),
+            Self::List(inner) => Self::List(Box::new(replace(inner))),
+            Self::Tuple(inner) => Self::Tuple(inner.iter().map(replace).collect()),
             other => other.clone(),
         }
     }
@@ -286,8 +286,6 @@ pub fn is_callable(bounds: &[GenericBound]) -> bool {
 
 /// Only the traits of functions are written with parentheses.
 fn is_callable_trait(path: &Path) -> bool {
-    matches!(
-        path.args.as_deref(),
-        Some(GenericArgs::Parenthesized { .. })
-    )
+    let arguments = path.args.as_deref();
+    matches!(arguments, Some(GenericArgs::Parenthesized { .. }))
 }

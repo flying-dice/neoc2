@@ -41,7 +41,7 @@ pub enum Answer {
     Offered(Offer),
     /// neoc cannot do it, before all of this has changed. Never empty.
     NotYet(BTreeSet<Missing>),
-    /// neoc cannot do it, whatever it learns.
+    /// neoc cannot do it with this version of Rust and the calls that it makes, whatever it learns.
     Never(Never),
 }
 

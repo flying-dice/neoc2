@@ -79,9 +79,8 @@ impl Crates {
                 } else if let Some(summary) = description.paths.get(&id)
                     && !ambiguous.contains(name_of(description))
                 {
-                    let known = by_path
-                        .entry((summary.path.join("::"), summary.kind))
-                        .or_insert(place);
+                    let key = (summary.path.join("::"), summary.kind);
+                    let known = by_path.entry(key).or_insert(place);
                     // The index has no order, and the result may not depend on it.
                     *known = place.min(*known);
                 }
@@ -227,8 +226,8 @@ impl Crates {
 
 fn name_of(description: &Crate) -> &str {
     let root = description.index.get(&description.root);
-    root.and_then(|root| root.name.as_deref())
-        .unwrap_or_default()
+    let name = root.and_then(|root| root.name.as_deref());
+    name.unwrap_or_default()
 }
 
 /// The names that a file has for two crates, as for two versions of one. A file has the version of its own

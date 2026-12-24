@@ -20,7 +20,7 @@ pub struct Proposal {
     pub otherwise: Option<Answer>,
 }
 
-/// If neoc cannot call the function, this gives the reason.
+/// The calls that rustc has to judge, or in `Err` the reason why neoc can make none.
 pub fn propose(crates: &Crates, place: Place, function: &Function) -> Result<Proposal, Answer> {
     if function.header.is_unsafe {
         return Err(Answer::Never(Never::Unsafe));
@@ -40,33 +40,27 @@ pub fn propose(crates: &Crates, place: Place, function: &Function) -> Result<Pro
         gaps.miss(Missing::ManyParameters);
     }
     let signatures = Signature::read(crates, place, function).with_every_choice();
-    let otherwise = match bind_all(&signatures, &gaps) {
-        Ok(bindings) => {
-            return Ok(Proposal {
-                bindings,
-                otherwise: None,
-            });
+    let (bindings, otherwise) = match bind_all(&signatures, &gaps) {
+        Ok(bindings) => (bindings, None),
+        // A script has a value for `&T` if that can be `&str`. Only rustc can say so, and if neoc cannot make
+        // that call either, it is not asked. Then the reasons are those of `&T`, even if a text needs fewer.
+        Err(answer) => {
+            let with_texts = signatures.iter().map(Signature::with_borrowed_texts);
+            match bind_all(&with_texts.collect::<Vec<_>>(), &gaps) {
+                Ok(bindings) => (bindings, Some(answer)),
+                Err(_) => return Err(answer),
+            }
         }
-        Err(answer) => answer,
     };
-    // A script has a value for `&T` if that can be `&str`.
-    let with_texts = signatures.iter().map(Signature::with_borrowed_texts);
-    match bind_all(&with_texts.collect::<Vec<_>>(), &gaps) {
-        Ok(bindings) => Ok(Proposal {
-            bindings,
-            otherwise: Some(otherwise),
-        }),
-        // Only rustc could say whether `&str` fits, and neoc cannot make that call either. So the reasons are
-        // those of `&T`, even if a text needs fewer.
-        Err(_) => Err(otherwise),
-    }
+    Ok(Proposal {
+        bindings,
+        otherwise,
+    })
 }
 
 fn bind_all(signatures: &[Signature], gaps: &Gaps) -> Result<Vec<Binding>, Answer> {
-    let bindings = signatures
-        .iter()
-        .map(|signature| signature.bind(gaps.clone()));
-    bindings.collect()
+    let bind = |signature: &Signature| signature.bind(gaps.clone());
+    signatures.iter().map(bind).collect()
 }
 
 struct Signature {
@@ -131,7 +125,7 @@ impl Signature {
             let mut with_choice = Vec::new();
             for choice in &choices {
                 for signature in &signatures {
-                    with_choice.push(signature.with(&|of| match of {
+                    with_choice.push(signature.replace(&|of| match of {
                         Type::Parameter(other) if other == name => Some(choice.clone()),
                         _ => None,
                     }));
@@ -144,7 +138,7 @@ impl Signature {
 
     /// The same with `&str` for each `&T`.
     fn with_borrowed_texts(&self) -> Self {
-        self.with(&|of| match of {
+        self.replace(&|of| match of {
             Type::Reference {
                 is_mutable: false,
                 to,
@@ -153,12 +147,13 @@ impl Signature {
         })
     }
 
-    /// The same with other types where `replace` gives one.
-    fn with(&self, replace: &impl Fn(&Type) -> Option<Type>) -> Self {
+    /// The same with other types where `other` gives one.
+    fn replace(&self, other: &impl Fn(&Type) -> Option<Type>) -> Self {
+        let replace = |of: &Type| of.replace_outside_objects(other);
         Self {
-            parameters: self.parameters.iter().map(|of| of.with(replace)).collect(),
-            result: self.result.with(replace),
-            error: self.error.as_ref().map(|error| error.with(replace)),
+            parameters: self.parameters.iter().map(replace).collect(),
+            result: replace(&self.result),
+            error: self.error.as_ref().map(replace),
         }
     }
 
@@ -282,10 +277,8 @@ impl Gaps {
                 "char" => self.miss(Missing::Characters),
                 "f16" | "f32" | "f128" => self.miss(Missing::OtherFloats),
                 "i128" | "u128" => self.miss(Missing::WideIntegers),
-                // A `str` is only here inside another type, and that type is what is missing.
-                "str" => {}
-                // Inside another type, it only says that a part of that is never there.
-                "never" => {}
+                // These are only here inside another type, and that type is what is missing.
+                "str" | "never" => {}
                 name if is_supported_number(name) => {}
                 _ => self.miss(Missing::Objects),
             },
@@ -316,17 +309,19 @@ impl Gaps {
     }
 
     fn inspect_named(&mut self, named: &Named) {
-        match OwnValue::of(named) {
+        let missing = match OwnValue::of(named) {
             // A `String` is only here inside another type, and that type is what is missing.
-            Some(OwnValue::Text) => {}
-            Some(OwnValue::Path) => self.miss(Missing::Paths),
-            Some(OwnValue::Option) => self.inspect_with_arguments(Missing::Optional, named),
-            Some(OwnValue::Result) => self.inspect_with_arguments(Missing::NestedResults, named),
-            None => {
-                self.miss(Missing::Objects);
-                for argument in &named.arguments {
-                    self.inspect_in_object(argument);
-                }
+            Some(OwnValue::Text) => return,
+            Some(OwnValue::Path) => Missing::Paths,
+            Some(OwnValue::Option) => Missing::Optional,
+            Some(OwnValue::Result) => Missing::NestedResults,
+            None => Missing::Objects,
+        };
+        self.miss(missing);
+        for argument in &named.arguments {
+            match missing {
+                Missing::Objects => self.inspect_in_object(argument),
+                _ => self.inspect_type(argument),
             }
         }
     }
@@ -341,18 +336,10 @@ impl Gaps {
             | Type::TraitObject
             | Type::Associated
             | Type::Undescribed => self.inspect_type(of),
-            _ => {
-                for part in of.parts() {
-                    self.inspect_in_object(part);
-                }
-            }
-        }
-    }
-
-    fn inspect_with_arguments(&mut self, what: Missing, named: &Named) {
-        self.miss(what);
-        for argument in &named.arguments {
-            self.inspect_type(argument);
+            _ => of
+                .parts()
+                .iter()
+                .for_each(|part| self.inspect_in_object(part)),
         }
     }
 }
@@ -379,9 +366,8 @@ fn snake_case(name: &str) -> String {
     let mut snake = String::new();
     for (index, letter) in letters.iter().enumerate() {
         let after_small = index > 0 && !letters[index - 1].is_uppercase();
-        let before_small = letters
-            .get(index + 1)
-            .is_some_and(|next| next.is_lowercase());
+        let next = letters.get(index + 1);
+        let before_small = next.is_some_and(|next| next.is_lowercase());
         if index > 0 && letter.is_uppercase() && (after_small || before_small) {
             snake.push('_');
         }

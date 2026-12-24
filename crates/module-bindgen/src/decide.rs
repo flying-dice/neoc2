@@ -12,7 +12,7 @@ use rustdoc_types::{ItemEnum, ItemKind};
 use crate::{
     crates::{Crates, Place},
     functions::{self, Proposal},
-    judge::{Cause, Part, Question, Refusal, Rustc},
+    judge::{Cause, Part, Question, Rustc},
     modules::{Namespace, namespace},
     plan::{Answer, Binding, ErrorCode, Item, Location, Missing, Never, Offer, Plan},
     public::{Found, public_items},
@@ -81,8 +81,8 @@ fn group(
     items
 }
 
-/// What the rules say about an item, whichever way leads to it. rustc has to say which of the proposed
-/// calls work.
+/// What the rules say about an item, whichever way leads to it: the calls of a function that rustc has to
+/// judge, or in `Err` the answer, if there is nothing to call.
 fn propose(crates: &Crates, place: Place) -> Result<Proposal, Answer> {
     Err(match &crates.item(place).inner {
         ItemEnum::Function(function) => return functions::propose(crates, place, function),
@@ -163,8 +163,13 @@ fn judge(rustc: &Rustc, calls: Vec<Call>) -> Result<JudgedCalls, Box<dyn Error>>
             call.binding.error = Some(ErrorCode::Fixed(otherwise));
             return Some(call);
         }
+        let answer = match refusal.part {
+            Part::Error => not_yet(Missing::ErrorValues),
+            _ => call
+                .otherwise
+                .unwrap_or(Answer::Never(Never::Refused(refusal.message))),
+        };
         let judged = judged.entry((call.function, call.location.path));
-        let answer = answer_to(refusal, call.otherwise);
         judged.or_default().refused.push(answer);
         None
     })?;
@@ -189,14 +194,11 @@ fn answer_functions(
             let judged = judged.get(&(place, location.path.clone()))?;
             let answer = if judged.accepted.is_empty() {
                 without_call(&judged.refused)
+            } else if items_at[&location.path] > 1 {
+                // `items_by_path` has counted this function too.
+                not_yet(Missing::SharedName)
             } else {
-                // `items_by_path` has counted this function too, so there is an entry.
-                let items_here = items_at[&location.path];
-                if items_here > 1 {
-                    not_yet(Missing::SharedName)
-                } else {
-                    Answer::Offered(Offer::Function(judged.accepted.clone()))
-                }
+                Answer::Offered(Offer::Function(judged.accepted.clone()))
             };
             Some((location, answer))
         });
@@ -229,27 +231,15 @@ fn items_by_path(
     items
 }
 
-/// The answer to a function, if rustc refuses the only call.
-fn answer_to(refusal: Refusal, otherwise: Option<Answer>) -> Answer {
-    if refusal.part == Part::Error {
-        return not_yet(Missing::ErrorValues);
-    }
-    otherwise.unwrap_or(Answer::Never(Never::Refused(refusal.message)))
-}
-
 /// The answer to a function of which rustc refuses the call with every choice of types.
 fn without_call(refused: &[Answer]) -> Answer {
     if let [only] = refused {
         return only.clone();
     }
-    let mut not_yet_offered = refused
-        .iter()
-        .filter(|answer| matches!(answer, Answer::NotYet(_)));
     // Whatever rustc says about two types, it can still accept another one.
-    not_yet_offered
-        .next()
-        .cloned()
-        .unwrap_or_else(|| not_yet(Missing::FittingType))
+    let is_not_yet = |answer: &&Answer| matches!(answer, Answer::NotYet(_));
+    let known = refused.iter().find(is_not_yet).cloned();
+    known.unwrap_or_else(|| not_yet(Missing::FittingType))
 }
 
 /// Offers every type that has an offered function, as the table that its functions are in.

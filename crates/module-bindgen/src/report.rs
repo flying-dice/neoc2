@@ -19,39 +19,37 @@ impl fmt::Display for Plan {
 
 impl Plan {
     fn write_totals(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut totals: BTreeMap<&str, [usize; 3]> = BTreeMap::new();
+        let mut totals: BTreeMap<&str, Totals> = BTreeMap::new();
         for item in &self.items {
-            let column = match item.answer {
-                Answer::Offered(_) => 0,
-                Answer::NotYet(_) => 1,
-                Answer::Never(_) => 2,
-            };
             for row in [kind_name(item.kind), "all"] {
-                totals.entry(row).or_default()[column] += 1;
+                let row = totals.entry(row).or_default();
+                match item.answer {
+                    Answer::Offered(_) => row.offered += 1,
+                    Answer::NotYet(_) => row.not_yet += 1,
+                    Answer::Never(_) => row.never += 1,
+                }
             }
         }
         writeln!(
             f,
             "| listed below | offered | not available yet | not available |\n|---|---|---|---|"
         )?;
-        for (kind, [offered, not_yet, never]) in totals {
-            writeln!(f, "| {kind} | {offered} | {not_yet} | {never} |")?;
+        for (kind, row) in totals {
+            writeln!(
+                f,
+                "| {kind} | {} | {} | {} |",
+                row.offered, row.not_yet, row.never
+            )?;
         }
         writeln!(
             f,
             "\nAn item has one line for each different answer that its paths have. Paths that do not work \
              are only listed if none does. Different items with the same path have a line each, even if \
-             the lines are the same."
-        )?;
-        writeln!(
-            f,
-            "Implementations of traits are not listed. What they give to a type is not available yet."
-        )?;
-        writeln!(
-            f,
-            "Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, methods \
-             in `impl dyn Trait`, and what a crate adds to slices, arrays, references and raw \
-             pointers of another one."
+             the lines are the same.\n\
+             Implementations of traits are not listed. What they give to a type is not available yet.\n\
+             Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, methods in \
+             `impl dyn Trait`, and what a crate adds to slices, arrays, references and raw pointers of \
+             another one."
         )
     }
 
@@ -74,9 +72,9 @@ impl Plan {
         for item in &self.items {
             if let Answer::NotYet(missing) = &item.answer {
                 for &reason in missing {
-                    let waiting = waiting.entry(reason).or_default();
-                    waiting.all += 1;
-                    waiting.for_this_only += usize::from(missing.len() == 1);
+                    let row = waiting.entry(reason).or_default();
+                    row.all += 1;
+                    row.for_this_only += usize::from(missing.len() == 1);
                 }
             }
         }
@@ -84,15 +82,19 @@ impl Plan {
             f,
             "\n| not available yet, because | listed | for no other reason |\n|---|---|---|"
         )?;
-        for (reason, waiting) in most_first(waiting, |waiting| waiting.all) {
-            writeln!(
-                f,
-                "| {reason} | {} | {} |",
-                waiting.all, waiting.for_this_only
-            )?;
+        for (reason, row) in most_first(waiting, |row| row.all) {
+            writeln!(f, "| {reason} | {} | {} |", row.all, row.for_this_only)?;
         }
         Ok(())
     }
+}
+
+/// How many items have each answer.
+#[derive(Default)]
+struct Totals {
+    offered: usize,
+    not_yet: usize,
+    never: usize,
 }
 
 /// How many items are not available yet for one reason.

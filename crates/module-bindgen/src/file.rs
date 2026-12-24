@@ -30,9 +30,8 @@ pub fn read(file: &Path) -> Result<Crate, Box<dyn Error>> {
     // JSON of another version may not even be a `Crate`, so the version comes first.
     let Version { format_version } = parse(&text)?;
     if format_version != FORMAT_VERSION {
-        return Err(
-            format!("format version {FORMAT_VERSION} expected, got {format_version}").into(),
-        );
+        let error = format!("format version {FORMAT_VERSION} expected, got {format_version}");
+        return Err(error.into());
     }
     let description: Crate = parse(&text)?;
     if let Some(name) = description.index.values().find_map(wrong_name) {

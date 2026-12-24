@@ -17,6 +17,7 @@ use crate::plan::{Binding, ErrorCode, Gives, Location, Never, in_one_line, in_ru
 /// What to ask, in parts. Each has lines of its own, so the line of an error tells what is refused.
 pub struct Question(Vec<(Part, String)>);
 
+/// If rustc refuses more than one part, the first of these counts.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Part {
     /// The path, or the call with its arguments and its result.
@@ -134,18 +135,14 @@ impl Rustc<'_> {
             .map_err(|error| format!("cannot run rustc: {error}"))?;
         // The input is dropped at once, which tells rustc that this is all. If rustc has not read all of it,
         // it says why.
-        let written = rustc
-            .stdin
-            .take()
-            .map(|mut stdin| stdin.write_all(source.as_bytes()));
+        let input = rustc.stdin.take();
+        let written = input.map(|mut input| input.write_all(source.as_bytes()));
         let output = rustc.wait_with_output()?;
         if output.status.success() {
             written.transpose()?;
             // An argument such as `--print=cfg` makes rustc do something else.
             if !output.stdout.starts_with(METADATA) {
-                return Err(
-                    "rustc has compiled nothing: an argument tells it to stop before".into(),
-                );
+                return Err("rustc has compiled nothing: an argument made it stop early".into());
             }
         }
         Ok(output)
@@ -173,9 +170,8 @@ impl Question {
             ) => format!("const _: () = {{ let _ = {path}; }};"),
             Some(ItemKind::StructField) => {
                 let (container, field) = path.rsplit_once("::").unwrap_or_default();
-                format!(
-                    "fn field() {{ if let {container} {{ {field}: _, .. }} = None.unwrap() {{}} }}"
-                )
+                let pattern = format!("{container} {{ {field}: _, .. }}");
+                format!("fn field() {{ if let {pattern} = None.unwrap() {{}} }}")
             }
             _ => format!("use {path} as _;"),
         };
@@ -236,8 +232,7 @@ impl Source {
         let mut text = format!("extern crate {};\n", in_rust(crate_name));
         let mut lines = vec![None];
         for (index, Question(parts)) in questions.iter().enumerate() {
-            text += &format!("mod {crate_name}_{index} {{\n");
-            lines.push(None);
+            text += &format!("mod {crate_name}_{index} {{ ");
             for (part, line) in parts {
                 text += &format!("{line}\n");
                 lines.push(Some((index, *part)));
@@ -283,18 +278,20 @@ impl Message {
         let here = spans.filter(|span| span["file_name"] == SOURCE && span["is_primary"] == true);
         let lines = here.filter_map(|span| span["line_start"].as_u64()?.try_into().ok());
         let message = in_one_line(json["message"].as_str()?);
+        let text = json["rendered"].as_str()?.to_owned();
         Some(Self {
             lines: lines.collect(),
-            cause: Cause::read(&json, &message),
+            cause: Cause::read(json["code"]["code"].as_str(), &message, &text),
             message,
-            text: json["rendered"].as_str()?.to_owned(),
+            text,
         })
     }
 }
 
 impl Cause {
-    fn read(error: &Value, message: &str) -> Self {
-        match error["code"]["code"].as_str().unwrap_or_default() {
+    /// See [`Message`] for the message and the text.
+    fn read(code: Option<&str>, message: &str, text: &str) -> Self {
+        match code.unwrap_or_default() {
             // The name leads nowhere, or only to something of another kind. It should be a field (E0026), be
             // before the fields (E0422), be a value (E0423, E0425), be in a `use` (E0432) or before `::`
             // (E0433), be a type (E0573), or be in a trait (E0782).
@@ -304,10 +301,7 @@ impl Cause {
             "E0034" => Self::Several,
             // The type has no such function. Where the crate has it for other arguments of the type, rustc
             // says that it "exists", or in a note where it "was found".
-            "E0599"
-                if message.starts_with("no ")
-                    && !error["children"].to_string().contains(" was found for") =>
-            {
+            "E0599" if message.starts_with("no ") && !text.contains(" was found for") => {
                 Self::NotFound
             }
             // It is there, but private (E0603), unstable (E0658), or one of several with this name (E0659).
