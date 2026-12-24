@@ -83,6 +83,17 @@ fn a_nested_file(world: &mut World, file: String, depth: usize) {
     world.write(&file, &text);
 }
 
+#[given(regex = "^a file `(.+)` with ([0-9]+) functions one after another$")]
+fn a_long_file(world: &mut World, file: String, count: usize) {
+    let function = |n| {
+        format!(
+            "function all.f{n}(a, b)\n    local t = {{ x = a }}\n    for i = 1, 3 do t.x += i * b end\n    return t.x\nend\n"
+        )
+    };
+    let text: String = (0..count).map(function).collect();
+    world.write(&file, &format!("local all = {{}}\n{text}"));
+}
+
 /// The example `program` of `luau-vm` has these functions.
 #[given("a Rust function `add` that adds two numbers")]
 #[given("a Rust function `size` that counts the bytes of a text")]
@@ -116,9 +127,10 @@ fn a_script_that_ended(world: &mut World, script: String, error: String) {
     stderr_contains(world, error);
 }
 
-#[when(regex = "^I run `neoc (.+)`$")]
-fn run_neoc(world: &mut World, file: String) {
-    world.run("neoc", &[&file]);
+#[when(regex = "^I run `neoc (--no-native |)(.+)`$")]
+fn run_neoc(world: &mut World, flag: String, file: String) {
+    let flag = flag.split_whitespace();
+    world.run("neoc", &flag.chain([&*file]).collect::<Vec<_>>());
 }
 
 #[when("I run the script")]
@@ -212,22 +224,23 @@ fn main() {
     static LEFT_OUT: AtomicUsize = AtomicUsize::new(0);
 
     build_programs();
+    let native = luau_vm::Vm::supports_native_code();
     let run = World::cucumber()
         .max_concurrent_scenarios(1) // Nothing else may run while one is timed.
         .fail_on_skipped_with(|_, _, _| true)
-        .filter_run(FEATURES, |feature, _, scenario| {
-            let next = feature
+        .filter_run(FEATURES, move |feature, _, scenario| {
+            let left_out = feature
                 .tags
                 .iter()
                 .chain(&scenario.tags)
-                .any(|tag| tag == "next");
-            LEFT_OUT.fetch_add(next.into(), Ordering::Relaxed);
-            !next
+                .any(|tag| tag == "next" || (tag == "native" && !native));
+            LEFT_OUT.fetch_add(left_out.into(), Ordering::Relaxed);
+            !left_out
         });
     let result = futures::executor::block_on(run);
 
     println!(
-        "{} scenarios left out: @next",
+        "{} scenarios left out: @next, and @native where Luau makes no native code",
         LEFT_OUT.load(Ordering::Relaxed)
     );
     assert!(!result.execution_has_failed(), "the spec is not met");

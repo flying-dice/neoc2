@@ -12,6 +12,7 @@ fn main() {
         .define("NDEBUG", None)
         .define("LUA_API", "extern \"C\"")
         .define("LUACODE_API", "extern \"C\"")
+        .define("LUACODEGEN_API", "extern \"C\"")
         .flag_if_supported("-fno-math-errno");
     if build.get_compiler().is_like_msvc() {
         build.flag("/EHs");
@@ -19,6 +20,7 @@ fn main() {
     build
         .include("../vendor/luau/VM/include")
         .include("../vendor/luau/Compiler/include")
+        .include("../vendor/luau/CodeGen/include")
         .file("twin.cpp")
         .compile("twin");
 }

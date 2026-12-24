@@ -73,6 +73,9 @@ unsafe extern "C-unwind" {
     pub fn luaL_typename(l: *mut lua_State, index: c_int) -> *const c_char;
     pub fn luaL_where(l: *mut lua_State, level: c_int);
 
+    pub fn luau_codegen_compile(l: *mut lua_State, index: c_int);
+    pub fn luau_codegen_create(l: *mut lua_State);
+    pub fn luau_codegen_supported() -> c_int;
     pub fn luau_compile(
         source: *const c_char,
         size: usize,
