@@ -66,8 +66,8 @@ pub fn plan(crate_name: &str, rustc_arguments: &[String]) -> Result<Plan, Box<dy
         .collect();
     let list = rustc.analyze(format!("#![no_std] {crates}"), |tcx| list(tcx, crate_name))??;
     let mut built = build::build(&rustc, &crates, list.calls)?.into_iter();
-    let items = list.items.into_iter().map(|(named, kind, found)| Item {
-        path: named,
+    let items = list.items.into_iter().map(|(path, kind, found)| Item {
+        path,
         kind,
         answer: match found {
             Found::Table => Answer::Offered(Offer::Table),

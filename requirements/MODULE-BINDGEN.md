@@ -51,16 +51,18 @@ In the folder of a package that uses `luau-vm` and a crate `shop`, this prints t
 
     module-bindgen shop
 
-It takes the name that the package has for the crate. `std`, `core` and `alloc` are always there. The package must have the Rust version of our
-`rust-toolchain.toml`, and the report is about the system on which you run it.
+It takes the name that the package has for the crate. `std`, `core` and `alloc` are always there. In a workspace, an optional crate can be there
+too that only another package turns on. The package must have the Rust version of our `rust-toolchain.toml`, and the report is about the system on
+which you run it.
 
 These are two programs. `module-bindgen` has cargo build the package, and asks it where the compiled crates are. Then it starts
 `module-bindgen-driver`, which links rustc, and tells it where rustc's libraries are. The driver also works without cargo: what follows the name of
-the crate is for rustc, which must find the crate, `luau_vm`, and those that they use.
+the crate is for rustc, which must find the crate, `luau_vm`, and those that they use. Started by hand, it finds rustc's libraries with
+`rustup run VERSION module-bindgen-driver shop ..`, where the version is the one of our `rust-toolchain.toml`.
 
 A line of the report says one of these:
 
-- **a table**: a module or a type, with what is inside.
+- **a table**: a module or a type, with what is inside. If nothing there is for scripts, the bindings will leave it out.
 - **offered as** a signature: a script can call the function. There is one signature for each choice of types that fits. If the function can fail,
   its error must implement `Error`. A script gets a code, and what the error displays as the message.
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
@@ -69,9 +71,10 @@ A line of the report says one of these:
   - "a call does not meet its conditions for lifetimes": as with an argument `&'static str`. A script's text only lives for the call.
     A function can return one.
 
-An item has one line, under its best path: a stable one first, then the one with the fewest names, then the first in the alphabet. Different items
-can have the same path. Then each has a line. `S::convert` can only be one function in Luau, so if `S<u8>` and `S<u16>` each have one, neither is
-available there, but an alias such as `type Byte = S<u8>` gives one of them a path of its own.
+An item has one line, under its best path: a stable one first, then the one with the fewest names, then the first in the alphabet. A function first
+leaves the paths that a module or a type has to them. Different items can have the same path. Then each has a line. `S::convert` can only be one
+function in Luau, so if `S<u8>` and `S<u16>` each have one, neither is available there, but an alias such as `type Byte = S<u8>` gives one of them a
+path of its own.
 
 Only what is inside a type can have more lines: one under each alias of the type that is a table. An alias is a table if its type comes from the
 same crate, and either only aliases lead to that type, as they always do to `dyn Shape`, or the alias chooses a type parameter, as

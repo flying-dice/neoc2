@@ -10,7 +10,7 @@ use std::{collections::BTreeMap, env, fs, path::Path, process::Command};
 
 use module_bindgen::{
     cargo,
-    plan::{Answer, Offer},
+    plan::{Answer, Binding, Offer},
 };
 use tempfile::TempDir;
 
@@ -50,18 +50,16 @@ fn std_offers() {
     );
 }
 
-/// std passes on most of these two. So a function that is lost in one of them has another answer there.
+/// std passes on most of these two. So a function that is lost in one of them has other signatures there.
 #[test]
 fn core_and_alloc_offer_the_same_as_std() {
-    let std = functions("std");
+    let std = signatures_in("std");
     for part in ["core", "alloc"] {
         let mut offers = 0;
-        for (path, answer) in functions(part) {
-            let in_std = std.get(&path.replacen(part, "std", 1)).map(String::as_str);
-            let [offer, offer_of_std] = [Some(&*answer), in_std]
-                .map(|of| of.filter(|answer| answer.starts_with("offered")));
-            assert_eq!(offer, offer_of_std, "{path}: {answer}, but {in_std:?}");
-            offers += usize::from(offer.is_some());
+        for ((kind, path), signatures) in signatures_in(part) {
+            let in_std = std.get(&(kind, path.replacen(part, "std", 1)));
+            assert_eq!(signatures, in_std.cloned().unwrap_or_default(), "{path}");
+            offers += signatures.len();
         }
         assert!(offers > 0, "{part} offers nothing");
     }
@@ -96,16 +94,18 @@ fn a_file_with_bindings_has_no_warnings() {
     assert!(output.status.success(), "{output:?}");
 }
 
-/// What the report says of each function of one of Rust's own crates.
-fn functions(crate_name: &str) -> BTreeMap<String, String> {
-    let report = report(crate_name, &LUAU_VM);
-    let functions = report.lines().filter_map(|line| {
-        let (kind, rest) = line.strip_prefix("- ")?.split_once('`')?;
-        let (path, answer) = rest.split_once("`: ")?;
-        let is_function = matches!(kind, "function " | "method " | "associated function ");
-        is_function.then(|| (path.to_owned(), answer.to_owned()))
+/// The signatures that scripts get for each item of one of Rust's own crates. Most items have none.
+fn signatures_in(crate_name: &str) -> BTreeMap<(&'static str, String), Vec<String>> {
+    let plan = module_bindgen::plan(crate_name, &LUAU_VM).unwrap();
+    let items = plan.items.into_iter().map(|item| {
+        let bindings = match item.answer {
+            Answer::Offered(Offer::Function(bindings)) => bindings,
+            _ => Vec::new(),
+        };
+        let signatures = bindings.iter().map(Binding::to_string).collect();
+        ((item.kind, item.path), signatures)
     });
-    functions.collect()
+    items.collect()
 }
 
 fn check_sample(name: &str) {

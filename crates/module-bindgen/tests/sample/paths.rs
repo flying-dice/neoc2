@@ -121,7 +121,7 @@ pub mod one_item_twice {
     }
 }
 
-/// In the alphabet, `type` comes after `sun`.
+/// In the alphabet, `type` comes after `sun`. In Rust source it is `r#type`, which would come before.
 pub mod keyword {
     pub use self::hidden::shines as sun;
     pub use self::hidden::shines as r#type;

@@ -14,6 +14,9 @@ const SYSTEM: &str = env!("SYSTEM");
 
 /// Has cargo build the package in this folder, for this system. With the arguments, rustc finds the
 /// crates that the package uses, under the names that it has for them.
+///
+/// `cargo metadata` looks at a whole workspace. So an optional crate that only another package there turns
+/// on seems to be used here too.
 pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     let metadata = metadata(folder)?;
     let resolved = &metadata["resolve"];
@@ -34,6 +37,11 @@ pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     // Cargo builds a crate a second time if a build script uses it, but not into this folder.
     let folder_of_programs = metadata["build_directory"].as_str();
     let folder_of_programs = Path::new(folder_of_programs.unwrap_or_default()).join(SYSTEM);
+    Ok(arguments_for(&messages, &used, &folder_of_programs))
+}
+
+/// What cargo's messages say about the crates that it has built.
+fn arguments_for(messages: &[u8], used: &[&Value], folder_of_programs: &Path) -> Vec<String> {
     let mut arguments = Vec::new();
     for line in messages.split(|&byte| byte == b'\n') {
         // What a macro prints is there too.
@@ -49,15 +57,15 @@ pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
         // Only the message about something that is built has files.
         let files = list(&message["filenames"]).filter_map(Value::as_str);
         for library in files.map(Path::new).filter(|file| is_library(file)) {
-            if is_macro || library.starts_with(&folder_of_programs) {
+            if is_macro || library.starts_with(folder_of_programs) {
                 let file = library.display();
                 arguments.extend(names.iter().map(|name| format!("--extern={name}={file}")));
             }
-            let folder = library.parent().unwrap_or(folder);
+            let folder = library.parent().unwrap_or(library);
             arguments.push(format!("-Ldependency={}", folder.display()));
         }
     }
-    Ok(arguments)
+    arguments
 }
 
 fn metadata(folder: &Path) -> Result<Value, Box<dyn Error>> {

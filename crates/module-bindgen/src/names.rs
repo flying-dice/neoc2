@@ -68,12 +68,12 @@ struct Path {
 }
 
 impl Path {
-    fn of_one_name(name: String) -> Self {
+    fn of_one_name(text: String, source: String) -> Self {
         Self {
             is_unstable: false,
             length: 1,
-            text: name.clone(),
-            source: name,
+            text,
+            source,
             feature: None,
         }
     }
@@ -111,8 +111,8 @@ impl<'tcx> Names<'tcx> {
     /// Each module is entered once, by its best path.
     fn enter_modules(&mut self, name: &str) {
         let root = self.krate.as_def_id();
-        let name = Ident::with_dummy_span(Symbol::intern(name));
-        let path = Path::of_one_name(name.to_string());
+        let source = Ident::with_dummy_span(Symbol::intern(name)).to_string();
+        let path = Path::of_one_name(name.to_owned(), source);
         self.add(Target::Defined(root), path.clone(), Through::ItsOwnNames);
         let mut ahead = BTreeMap::from([(path, root)]);
         let mut entered = HashSet::new();
@@ -241,7 +241,8 @@ impl<'tcx> Names<'tcx> {
         }
     }
 
-    /// Whether the functions of the `impl` are there for the type that the alias stands for.
+    /// Whether the functions of the `impl` are there for the type that the alias stands for. This leaves out
+    /// the bounds of the `impl`, so that a function that they rule out has a line, which names the bound.
     fn is_for(&self, block: DefId, alias: DefId) -> bool {
         let infcx = self.tcx.infer_ctxt().build(TypingMode::non_body_analysis());
         let ocx = ObligationCtxt::new(&infcx);
@@ -290,8 +291,8 @@ impl<'tcx> Names<'tcx> {
                 .instantiate_identity()
                 .skip_norm_wip();
             let of = self.tcx.erase_and_anonymize_regions(of);
-            let of = with_no_trimmed_paths!(short(self.tcx, of));
-            let path = Path::of_one_name(format!("<{of}>"));
+            let name = format!("<{}>", with_no_trimmed_paths!(short(self.tcx, of)));
+            let path = Path::of_one_name(name.clone(), name);
             self.add_inside(block, &path, Through::NoName);
         }
     }

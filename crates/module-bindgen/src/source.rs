@@ -13,6 +13,7 @@ pub struct Alternatives {
 pub struct Fitting<'a> {
     pub path: &'a str,
     pub parameters: Vec<String>,
+    /// As people read it, with short names. Rust source needs `returns`.
     pub result: String,
     pub returns: Returns,
     /// The name of the error's type as a code, if the function can fail.
@@ -73,12 +74,13 @@ impl Fitting<'_> {
             Returns::Text => ".map(::std::borrow::ToOwned::to_owned)",
             Returns::Other(_) => "",
         };
-        let by_kind = format!(
-            "|{typed}| {call}{value}.map_err(|mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), {code:?}))"
-        );
-        let by_type = format!(
-            "|{typed}| {call}{value}.map_err(|error| ::luau_vm::Coded::new(&error, {code:?}))"
-        );
+        let [by_kind, by_type] = [
+            format!(
+                "|mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), {code:?})"
+            ),
+            format!("|error| ::luau_vm::Coded::new(&error, {code:?})"),
+        ]
+        .map(|coded| format!("|{typed}| {call}{value}.map_err({coded})"));
         let kind = ErrorCode::Kind {
             otherwise: code.to_owned(),
         };

@@ -286,11 +286,11 @@ Feature: See what scripts get of a crate
       Then the report has the line "- function `<name>::check`: offered as `(&str) -> (), or the error 'error'`"
 
       Examples:
-        | name                  |
-        | String                |
-        | Coded                 |
-        | bindings_of_the_crate |
-        | offer_0               |
+        | name    |
+        | String  |
+        | Coded   |
+        | vm      |
+        | offer_0 |
 
     Scenario: A crate can have its own name for a type of Rust
       Given a Rust crate `shop` containing:

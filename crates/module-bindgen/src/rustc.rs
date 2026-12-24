@@ -186,7 +186,7 @@ impl Emitter for Listener {
     }
 }
 
-/// A list stays whole if a thread panics that adds to it.
+/// Also after a panic, what is in the list is whole: a refusal is made before it gets there.
 fn lock(refusals: &Mutex<Vec<Refusal>>) -> std::sync::MutexGuard<'_, Vec<Refusal>> {
     refusals.lock().unwrap_or_else(PoisonError::into_inner)
 }

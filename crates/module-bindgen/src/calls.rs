@@ -457,19 +457,19 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     }
 
     /// A type as a signature has it.
-    fn full(&self, of: Ty<'tcx>, written: Ty<'tcx>) -> String {
-        self.told_or(of, written).to_string()
+    fn full(&self, inferred: Ty<'tcx>, written: Ty<'tcx>) -> String {
+        self.inferred_or_written(inferred, written).to_string()
     }
 
     /// A type as a reason has it.
-    fn short(&self, of: Ty<'tcx>, written: Ty<'tcx>) -> String {
-        short(self.tcx, self.told_or(of, written))
+    fn short(&self, inferred: Ty<'tcx>, written: Ty<'tcx>) -> String {
+        short(self.tcx, self.inferred_or_written(inferred, written))
     }
 
-    /// As the crate has it, where rustc cannot tell all of it.
-    fn told_or(&self, of: Ty<'tcx>, written: Ty<'tcx>) -> Ty<'tcx> {
-        let is_told = !of.has_non_region_infer();
-        let of = if is_told { of } else { written };
+    /// The type as the crate has it, where rustc cannot infer all of it.
+    fn inferred_or_written(&self, inferred: Ty<'tcx>, written: Ty<'tcx>) -> Ty<'tcx> {
+        let is_inferred = !inferred.has_non_region_infer();
+        let of = if is_inferred { inferred } else { written };
         self.tcx.erase_and_anonymize_regions(of)
     }
 }
