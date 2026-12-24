@@ -1158,37 +1158,33 @@ pub mod hidden_by_private {
     fn private() {}
 }
 
-/// Only the functions of `others` arrive here: in `first`, what has a constructor hides the functions that
-/// `*` brings.
+/// A constructor is a value, so it hides the function that `*` brings. What has braces has none, so the
+/// function is there too.
 pub mod hidden_by_constructors {
-    pub use self::{first::*, others::*};
+    pub use self::{
+        Shape::{Circle, Cube, Square},
+        functions::*,
+    };
 
-    mod first {
-        pub use super::functions::*;
-        #[expect(unused_imports)]
-        use super::Shape::{Circle, Square};
-        #[expect(dead_code, non_camel_case_types)]
-        struct unit;
-        #[expect(dead_code, non_camel_case_types)]
-        struct tuple(u8);
-    }
+    #[expect(non_camel_case_types)]
+    pub struct unit;
+    #[expect(non_camel_case_types)]
+    pub struct tuple(pub u8);
+    #[expect(non_camel_case_types)]
+    pub struct braces {}
     pub enum Shape {
         Circle,
         Square(f64),
+        Cube {},
     }
     #[expect(non_snake_case)]
-    mod functions {
+    pub mod functions {
         pub fn unit() {}
         pub fn tuple() {}
+        pub fn braces() {}
         pub fn Circle() {}
         pub fn Square() {}
-    }
-    #[expect(non_snake_case)]
-    mod others {
-        pub fn unit() {}
-        pub fn tuple() {}
-        pub fn Circle() {}
-        pub fn Square() {}
+        pub fn Cube() {}
     }
 }
 

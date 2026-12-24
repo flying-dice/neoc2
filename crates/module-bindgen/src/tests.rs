@@ -148,6 +148,26 @@ fn a_primitive_type_can_have_a_path_in_the_root() {
     assert!(report.contains(answer), "{report}");
 }
 
+/// The way without a condition is so long that the last module has already taken the function with one.
+#[test]
+fn a_long_way_can_end_a_condition() {
+    // rustdoc counts items in the order in which it finds them, so `last` is read before `both`.
+    let source = "
+        #![feature(doc_cfg)]
+        pub mod first { pub use super::last::*; }
+        pub mod last { pub use super::both::*; }
+        pub mod both { #[doc(cfg(windows))] pub use super::item::*; pub use super::far1::*; }
+        mod far1 { pub use super::far2::*; }
+        mod far2 { pub use super::far3::*; }
+        mod far3 { pub use super::item::*; }
+        pub mod item { pub fn f() {} }
+    ";
+    let report = report_of("ways", source);
+    let paths = "also `ways::first::f`; also `ways::item::f`; also `ways::last::f`\n";
+    let answer = format!("- function `ways::both::f`: offered as `() -> ()`; {paths}");
+    assert!(report.contains(&answer), "{report}");
+}
+
 /// Private items explain more, but give nobody more.
 #[test]
 fn private_items_can_be_described() {

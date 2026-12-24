@@ -2,24 +2,24 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 198 | 229 | 44 |
+| all | 201 | 236 | 44 |
 | associated constant | 0 | 4 | 0 |
 | associated type | 0 | 3 | 0 |
 | constant | 0 | 2 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 1 | 7 | 0 |
-| field | 0 | 21 | 0 |
-| function | 107 | 120 | 31 |
+| field | 0 | 22 | 0 |
+| function | 109 | 122 | 31 |
 | macro | 0 | 0 | 1 |
-| module | 80 | 3 | 5 |
+| module | 81 | 3 | 5 |
 | primitive type | 2 | 0 | 0 |
 | re-export | 0 | 10 | 3 |
 | static | 0 | 1 | 2 |
-| struct | 7 | 29 | 2 |
+| struct | 7 | 32 | 2 |
 | trait | 0 | 4 | 0 |
 | type alias | 0 | 11 | 0 |
 | union | 1 | 2 | 0 |
-| variant | 0 | 10 | 0 |
+| variant | 0 | 11 | 0 |
 
 An item has one line for each different answer that its paths have. Paths that do not work are only listed if none does. Different items with the same path have a line each, even if the lines are the same.
 Implementations of traits are not listed. What they give to a type is not available yet.
@@ -37,7 +37,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available yet, because | listed | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 109 | 78 |
+| it is or uses a Rust object | 114 | 83 |
 | the compiled crate does not have it, as on another system or without a feature | 23 | 8 |
 | it holds or returns a value of any type | 22 | 1 |
 | rustdoc's JSON, as it was given, says too little about it | 18 | 17 |
@@ -47,9 +47,9 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | it uses a reference to a plain value, or one that can change it | 11 | 4 |
 | it is another name for a type | 11 | 11 |
 | it uses a `bool` | 9 | 1 |
+| another item has the same path | 9 | 9 |
 | it fails with a type that does not always implement `Error` | 8 | 5 |
 | it is a constant or a static | 7 | 4 |
-| another item has the same path | 7 | 7 |
 | it uses a tuple | 6 | 4 |
 | it uses a slice or an array | 4 | 1 |
 | it uses a type that depends on another one, as in `I::Item` | 3 | 1 |
@@ -211,14 +211,24 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - module `sample::glob_back::inner`: offered; also `sample::glob_back::inner::inner`
 - function `sample::glob_back::inside`: offered as `() -> ()`; also `sample::glob_back::inner::inside`
 - module `sample::hidden_by_constructors`: offered
-- function `sample::hidden_by_constructors::Circle`: offered as `() -> ()`
+- variant `sample::hidden_by_constructors::Circle`: not available yet: it is or uses a Rust object; also `sample::hidden_by_constructors::Shape::Circle`
+- variant `sample::hidden_by_constructors::Cube`: not available yet: it is or uses a Rust object; also `sample::hidden_by_constructors::Shape::Cube`
+- function `sample::hidden_by_constructors::Cube`: not available yet: another item has the same path
 - enum `sample::hidden_by_constructors::Shape`: not available yet: it is or uses a Rust object
-- variant `sample::hidden_by_constructors::Shape::Circle`: not available yet: it is or uses a Rust object
-- variant `sample::hidden_by_constructors::Shape::Square`: not available yet: it is or uses a Rust object
-- field `sample::hidden_by_constructors::Shape::Square::0`: not available yet: it is or uses a Rust object
-- function `sample::hidden_by_constructors::Square`: offered as `() -> ()`
-- function `sample::hidden_by_constructors::tuple`: offered as `() -> ()`
-- function `sample::hidden_by_constructors::unit`: offered as `() -> ()`
+- variant `sample::hidden_by_constructors::Square`: not available yet: it is or uses a Rust object; also `sample::hidden_by_constructors::Shape::Square`
+- field `sample::hidden_by_constructors::Square::0`: not available yet: it is or uses a Rust object
+- struct `sample::hidden_by_constructors::braces`: not available yet: it is or uses a Rust object
+- function `sample::hidden_by_constructors::braces`: not available yet: another item has the same path
+- module `sample::hidden_by_constructors::functions`: offered
+- function `sample::hidden_by_constructors::functions::Circle`: offered as `() -> ()`
+- function `sample::hidden_by_constructors::functions::Cube`: offered as `() -> ()`
+- function `sample::hidden_by_constructors::functions::Square`: offered as `() -> ()`
+- function `sample::hidden_by_constructors::functions::braces`: offered as `() -> ()`
+- function `sample::hidden_by_constructors::functions::tuple`: offered as `() -> ()`
+- function `sample::hidden_by_constructors::functions::unit`: offered as `() -> ()`
+- struct `sample::hidden_by_constructors::tuple`: not available yet: it is or uses a Rust object
+- field `sample::hidden_by_constructors::tuple::0`: not available yet: it is or uses a Rust object
+- struct `sample::hidden_by_constructors::unit`: not available yet: it is or uses a Rust object
 - module `sample::hidden_by_private`: offered
 - module `sample::hidden_by_private::functions`: offered
 - module `sample::hidden_by_private::functions::only_a_module`: offered
