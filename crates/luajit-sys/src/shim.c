@@ -204,8 +204,13 @@ void nc_luaL_openlibs(lua_State *L)
         lua_pushstring(L, LIBRARIES[i].name);
         lua_call(L, 1, 0);
     }
+    /* Lets the heap grow to three times what is in use, not twice, before the next collection. Large programs spent up to half their time collecting. */
+    lua_gc(L, LUA_GCSETPAUSE, 300);
     lua_register(L, "__typename", typename_of); /* for typeof in prelude.lua */
-    static const char *const GLOBALS[] = {"dofile", "load", "loadfile", "loadstring", "jit", "module", "require"};
+    lua_pushcfunction(L, luaopen_ffi); /* for prelude.lua, which takes both away again: jit and __ffi */
+    lua_call(L, 0, 1);
+    lua_setglobal(L, "__ffi");
+    static const char *const GLOBALS[] = {"dofile", "load", "loadfile", "loadstring", "module", "require"};
     for (size_t i = 0; i < sizeof GLOBALS / sizeof *GLOBALS; i++) {
         lua_pushnil(L);
         lua_setglobal(L, GLOBALS[i]);

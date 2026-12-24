@@ -204,7 +204,14 @@ unsafe fn run_or_raise(l: *mut lua_State, name: &CStr, source: &[u8]) {
     unsafe {
         luaL_sandboxthread(l);
         #[cfg(feature = "luajit")]
-        let source = &crate::convert::to_luajit(source)[..];
+        let converted;
+        #[cfg(feature = "luajit")]
+        let source = if is_plain_lua(l, source) {
+            source
+        } else {
+            converted = crate::convert::to_luajit(source);
+            &converted
+        };
         let bytecode = Bytecode::compile(source);
         // Leaves the script on top, or what is wrong with it.
         let loaded = luau_load(l, name.as_ptr(), bytecode.data, bytecode.size, 0) == LUA_OK;
@@ -212,6 +219,23 @@ unsafe fn run_or_raise(l: *mut lua_State, name: &CStr, source: &[u8]) {
             luaL_tolstring(l, -1, ptr::null_mut());
             lua_error(l);
         }
+    }
+}
+
+/// Whether LuaJIT runs the source as it is, which saves the slow conversion.
+///
+/// # Safety
+/// As for `run_or_raise`.
+#[cfg(feature = "luajit")]
+unsafe fn is_plain_lua(l: *mut lua_State, source: &[u8]) -> bool {
+    if crate::convert::may_loop_over_table(source) {
+        return false;
+    }
+    // SAFETY: as above. What is loaded, or the error, is taken off again.
+    unsafe {
+        let status = luau_load(l, c"=".as_ptr(), source.as_ptr().cast(), source.len(), 0);
+        lua_settop(l, 0);
+        status == LUA_OK
     }
 }
 

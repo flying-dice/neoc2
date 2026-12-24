@@ -27,6 +27,21 @@ pub(crate) fn to_luajit(source: &[u8]) -> Vec<u8> {
         .map_or_else(|| source.to_owned(), String::into_bytes)
 }
 
+/// Whether a `for` may loop straight over a table. LuaJIT reads that too, and fails only when it runs.
+///
+/// It looks at each word `in`, also in texts and comments. There it can only be wrong by converting for nothing.
+pub(crate) fn may_loop_over_table(source: &[u8]) -> bool {
+    let mut words = source
+        .split(|byte| !byte.is_ascii_alphanumeric() && *byte != b'_')
+        .filter(|word| !word.is_empty());
+    while words.any(|word| word == b"in") {
+        if !matches!(words.next(), Some(b"pairs" | b"ipairs" | b"next")) {
+            return true;
+        }
+    }
+    false
+}
+
 fn convert(source: &str) -> Option<String> {
     const FILE: &str = "script.luau";
     let rules: [Box<dyn Rule>; 8] = [

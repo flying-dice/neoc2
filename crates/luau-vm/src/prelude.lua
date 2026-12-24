@@ -91,26 +91,103 @@ function math.round(number)
 	return number < 0 and math.ceil(number - 0.5) or floor(number + 0.5)
 end
 
+-- LuaJIT cannot compile a comparison that its own `table.sort` calls from C. In Lua it can, and that is several times as fast.
+local c_sort = table.sort
+
+local function insertion_sort(t, first, last, less)
+	for i = first + 1, last do
+		local value, j = t[i], i - 1
+		while j >= first and less(value, t[j]) do
+			t[j + 1] = t[j]
+			j = j - 1
+		end
+		t[j + 1] = value
+	end
+end
+
+-- Quicksort. Gives up, with everything still in `t`, when it splits `t` badly or `less` contradicts itself.
+local function quick_sort(t, first, last, less, splits_left)
+	while last - first > 12 do
+		if splits_left == 0 then
+			return false
+		end
+		splits_left = splits_left - 1
+		local middle = floor((first + last) / 2)
+		local a, pivot, c = t[first], t[middle], t[last]
+		if less(pivot, a) then
+			a, pivot = pivot, a
+		end
+		if less(c, pivot) then
+			pivot, c = c, pivot
+			if less(pivot, a) then
+				a, pivot = pivot, a
+			end
+		end
+		t[first], t[middle], t[last] = a, pivot, c
+		local left, right = first, last
+		while true do
+			repeat
+				left = left + 1
+			until left >= last or not less(t[left], pivot)
+			repeat
+				right = right - 1
+			until right <= first or not less(pivot, t[right])
+			if left >= right then
+				break
+			end
+			t[left], t[right] = t[right], t[left]
+		end
+		-- The smaller part first, so that this stays shallow.
+		if right - first < last - right then
+			if not quick_sort(t, first, right, less, splits_left) then
+				return false
+			end
+			first = right + 1
+		else
+			if not quick_sort(t, right + 1, last, less, splits_left) then
+				return false
+			end
+			last = right
+		end
+	end
+	insertion_sort(t, first, last, less)
+	return true
+end
+
+function table.sort(t, less)
+	if not less or not quick_sort(t, 1, #t, less, 64) then
+		c_sort(t, less)
+	end
+end
+
 -- LuaJIT's `bit` gives numbers below 2^31, some of them negative. Luau's `bit32` gives them from 0 to 2^32 - 1.
+-- Going through memory as an unsigned integer is what LuaJIT compiles best: `% 4294967296` leaves its fast integers.
+local slot = __ffi.new("union { int32_t as_signed; uint32_t as_unsigned; }")
+local function unsigned(a)
+	slot.as_signed = a
+	return slot.as_unsigned
+end
+
+
 local bnot, lshift, rshift, arshift = bit.bnot, bit.lshift, bit.rshift, bit.arshift
 local rol, ror, bswap = bit.rol, bit.ror, bit.bswap
 
 bit32 = {
-	band = function(...) return band(...) % 4294967296 end,
-	bor = function(...) return bor(...) % 4294967296 end,
-	bxor = function(...) return bxor(...) % 4294967296 end,
+	band = function(...) return unsigned(band(...)) end,
+	bor = function(...) return unsigned(bor(...)) end,
+	bxor = function(...) return unsigned(bxor(...)) end,
 	btest = function(...) return band(...) ~= 0 end,
-	bnot = function(a) return bnot(a) % 4294967296 end,
-	lshift = function(a, n) return n > 31 and 0 or lshift(a, n) % 4294967296 end,
-	rshift = function(a, n) return n > 31 and 0 or rshift(a, n) % 4294967296 end,
-	arshift = function(a, n) return arshift(a, n > 31 and 31 or n) % 4294967296 end,
-	lrotate = function(a, n) return rol(a, n) % 4294967296 end,
-	rrotate = function(a, n) return ror(a, n) % 4294967296 end,
-	byteswap = function(a) return bswap(a) % 4294967296 end,
+	bnot = function(a) return unsigned(bnot(a)) end,
+	lshift = function(a, n) return n > 31 and 0 or unsigned(lshift(a, n)) end,
+	rshift = function(a, n) return n > 31 and 0 or unsigned(rshift(a, n)) end,
+	arshift = function(a, n) return unsigned(arshift(a, n > 31 and 31 or n)) end,
+	lrotate = function(a, n) return unsigned(rol(a, n)) end,
+	rrotate = function(a, n) return unsigned(ror(a, n)) end,
+	byteswap = function(a) return unsigned(bswap(a)) end,
 	extract = function(a, from, width) return floor(a % 4294967296 / 2 ^ from) % 2 ^ (width or 1) end,
 	replace = function(a, value, from, width)
 		local mask = 2 ^ (width or 1) - 1
-		return bor(band(a, bnot(lshift(mask, from))), lshift(band(value, mask), from)) % 4294967296
+		return unsigned(bor(band(a, bnot(lshift(mask, from))), lshift(band(value, mask), from)))
 	end,
 	countlz = function(a)
 		a = a % 4294967296
@@ -130,4 +207,9 @@ bit32 = {
 		return count
 	end,
 }
-bit = nil
+
+-- Lets LuaJIT unroll larger loops inside the code it compiles. By default it gives up on those, and then on the code around them.
+jit.opt.start("loopunroll=60", "instunroll=16")
+
+-- Not for scripts: `ffi` can touch any memory.
+bit, jit, __ffi = nil, nil, nil
