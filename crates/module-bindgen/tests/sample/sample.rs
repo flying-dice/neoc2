@@ -596,6 +596,22 @@ pub mod not_yet {
 
     pub fn fixed_generic(_: Vec<u8>) {}
 
+    /// A script only sees the object, and not what it is made of.
+    pub fn of_fixed_types(_: Vec<(bool, Option<&'static [char]>)>) {}
+
+    /// What is not a fixed type counts, however deep it is.
+    pub fn any_value_deep_in_an_object(_: Vec<Vec<impl Copy>>) {}
+
+    pub fn trait_object_in_an_object(_: Box<dyn ToString>) {}
+
+    pub fn implementors_in_an_object() -> Vec<impl Copy> {
+        vec![0]
+    }
+
+    pub fn associated_in_an_object<I: Iterator>(_: Vec<I::Item>, _: &I) {}
+
+    pub fn undescribed_in_an_object(_: Vec<std::io::Result<()>>) {}
+
     pub fn trait_object(_: &dyn ToString) {}
 
     pub fn implementor() -> impl Copy {}
@@ -619,18 +635,6 @@ pub mod not_yet {
     pub fn callback_pointer(_: fn()) {}
 
     pub fn callback_in_a_box(_: Box<dyn Fn(u32)>) {}
-
-    pub struct Holder<F>(pub F);
-
-    impl<F: Fn(u32)> Holder<F> {
-        pub fn callback_as_itself(callback: F) -> Self {
-            Self(callback)
-        }
-
-        pub fn callback_by_its_name(callback: F) -> Holder<F> {
-            Self(callback)
-        }
-    }
 
     pub fn changes_a_number(_: &mut u32) {}
 
@@ -775,6 +779,86 @@ pub mod not_yet {
 
     pub union Overlap {
         pub whole: u32,
+    }
+}
+
+/// Each module and type in here has one signature, written in two ways. So both get the same answer.
+pub mod written_in_two_ways {
+    pub mod any_value {
+        pub fn unnamed(_: impl ToString) {}
+        pub fn named<T: ToString>(_: T) {}
+    }
+
+    pub mod any_value_behind_a_reference {
+        pub fn unnamed(_: &(impl AsRef<str> + ?Sized)) {}
+        pub fn named<T: AsRef<str> + ?Sized>(_: &T) {}
+    }
+
+    pub mod any_value_in_an_object {
+        pub fn unnamed(_: Vec<impl ToString>) {}
+        pub fn named<T: ToString>(_: Vec<T>) {}
+    }
+
+    pub mod any_value_in_an_option {
+        pub fn unnamed(_: Option<impl ToString>) {}
+        pub fn named<T: ToString>(_: Option<T>) {}
+    }
+
+    pub mod any_value_deep_inside {
+        pub fn unnamed(_: Option<Vec<(bool, &impl ToString)>>) {}
+        pub fn named<T: ToString>(_: Option<Vec<(bool, &T)>>) {}
+    }
+
+    pub mod bound {
+        pub fn at_the_name<T: Into<f64>>(_: T) {}
+        pub fn after_where<T>(_: T)
+        where
+            T: Into<f64>,
+        {
+        }
+    }
+
+    pub mod callback {
+        pub fn unnamed(_: impl Fn(u32)) {}
+        pub fn named<F: Fn(u32)>(_: F) {}
+    }
+
+    pub mod callback_in_an_object {
+        pub fn unnamed(_: Vec<impl Fn(u32)>) {}
+        pub fn after_where<F>(_: Vec<F>)
+        where
+            F: Fn(u32),
+        {
+        }
+    }
+
+    pub mod alias {
+        pub type Names<T> = Option<Vec<(T, String)>>;
+        pub fn by_its_name(_: Names<impl ToString>) {}
+        pub fn written_out(_: Option<Vec<(impl ToString, String)>>) {}
+    }
+
+    pub mod result_of_an_alias {
+        use super::super::errors::HTTPParseError;
+
+        pub type Outcome<T> = Result<T, HTTPParseError>;
+        pub fn by_its_name() -> Outcome<u32> {
+            Ok(0)
+        }
+        pub fn written_out() -> Result<u32, HTTPParseError> {
+            Ok(0)
+        }
+    }
+
+    pub struct Holder<F>(pub F);
+
+    impl<F: Fn(u32)> Holder<F> {
+        pub fn as_itself(callback: F) -> Self {
+            Self(callback)
+        }
+        pub fn by_its_name(callback: F) -> Holder<F> {
+            Self(callback)
+        }
     }
 }
 

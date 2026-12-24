@@ -92,13 +92,8 @@ impl Signature {
         }
         let reader = Reader::new(crates, place.krate, meanings);
         let inputs = function.sig.inputs.iter().enumerate();
-        let parameters = inputs.map(|(index, (_, source))| {
-            // The caller chooses what `impl Trait` is, as with a type parameter.
-            reader.read(source).with(&|of| match of {
-                Type::Implementor => Some(Type::Parameter(format!("impl {index}"))),
-                _ => None,
-            })
-        });
+        let parameters =
+            inputs.map(|(position, (_, source))| reader.read_parameter(position, source));
         let output = match &function.sig.output {
             Some(source) => reader.read(source),
             None => Type::Tuple(Vec::new()),
@@ -330,11 +325,27 @@ impl Gaps {
             None => {
                 self.miss(Missing::Objects);
                 for argument in &named.arguments {
-                    match argument {
-                        Type::Parameter(_) => self.miss(Missing::AnyValue),
-                        Type::Function => self.miss(Missing::Functions),
-                        _ => self.miss(Missing::FixedGeneric),
-                    }
+                    self.inspect_in_object(argument);
+                }
+            }
+        }
+    }
+
+    /// Notes what neoc must learn for a type inside an object. A script only sees the object, so it does not
+    /// matter what a fixed type in it is made of: neoc only needs the object for that one type. What is not
+    /// a fixed type counts as it does anywhere else, however deep it is.
+    fn inspect_in_object(&mut self, of: &Type) {
+        match of {
+            Type::Parameter(_)
+            | Type::Function
+            | Type::Implementor
+            | Type::TraitObject
+            | Type::Associated
+            | Type::Undescribed => self.inspect_type(of),
+            _ => {
+                self.miss(Missing::FixedGeneric);
+                for part in of.parts() {
+                    self.inspect_in_object(part);
                 }
             }
         }

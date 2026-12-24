@@ -43,7 +43,8 @@ refuses a file that it cannot work with, such as a damaged one or one of another
 - **offered**: rustc has compiled the call, with what `luau-vm` takes and gives today. Where the caller chooses a type, there is one signature for
   each choice of `f64` and `&str` that rustc accepts.
 - **not available yet**: the report says what neoc has to learn first, as far as the signature shows, and counts what one more thing would bring.
-  The types inside an object and the signatures of a trait's methods are not looked at.
+  A script only sees an object as a whole. So a type inside one counts only if it is not a fixed type, such as `T` in `Vec<(bool, T)>`. The
+  signatures of a trait's methods are not looked at.
 - **not available**: neoc cannot offer it with this version of Rust, whatever it learns. It needs unsafe code, Rust source or an unstable feature, or
   rustc refuses the call, and then the report has rustc's reason.
 

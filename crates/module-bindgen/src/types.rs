@@ -24,7 +24,7 @@ pub enum Type {
     Tuple(Vec<Type>),
     RawPointer,
     Function,
-    /// `impl Trait`
+    /// `impl Trait` in a result: the function decides what it is.
     Implementor,
     /// `dyn Trait`
     TraitObject,
@@ -77,15 +77,19 @@ impl Type {
         }
     }
 
-    /// How many parts it has: itself and all types in it.
-    fn size(&self) -> usize {
-        let inner = match self {
+    /// The types that it is made of.
+    pub fn parts(&self) -> &[Self] {
+        match self {
             Self::Reference { to: inner, .. } | Self::List(inner) => slice::from_ref(&**inner),
             Self::Tuple(inner) => inner,
             Self::Named(named) => &named.arguments,
             _ => &[],
-        };
-        1 + inner.iter().map(Self::size).sum::<usize>()
+        }
+    }
+
+    /// How many types it is, with itself and all that are in it.
+    fn size(&self) -> usize {
+        1 + self.parts().iter().map(Self::size).sum::<usize>()
     }
 
     pub fn is_borrowed_text(&self) -> bool {
@@ -125,8 +129,11 @@ impl OwnValue {
     }
 }
 
-/// What the type parameters in a signature or an alias stand for, and `Self`.
+/// What the type parameters in a signature or an alias stand for, `Self`, and [`IMPL_TRAIT`].
 pub type Meanings = HashMap<String, Type>;
+
+/// Stands for every `impl Trait` in a parameter. No type parameter can have this name.
+const IMPL_TRAIT: &str = "impl Trait";
 
 /// The most parts that a type can have, with those that its aliases stand for. The largest of `typenum`
 /// has 130. This ends aliases that lead to themselves or double, and no type can use up the stack.
@@ -146,6 +153,15 @@ impl<'a> Reader<'a> {
             krate,
             meanings,
         }
+    }
+
+    /// Reads the type of a function's parameter at this position. The caller chooses what `impl Trait` is
+    /// there, at any depth, as with a type parameter.
+    pub fn read_parameter(&self, position: usize, source: &SourceType) -> Type {
+        let chosen = Type::Parameter(format!("impl {position}"));
+        let mut meanings = self.meanings.clone();
+        meanings.insert(IMPL_TRAIT.to_owned(), chosen);
+        Self::new(self.crates, self.krate, meanings).read(source)
     }
 
     pub fn read(&self, source: &SourceType) -> Type {
@@ -184,7 +200,10 @@ impl<'a> Reader<'a> {
             SourceType::RawPointer { .. } => Type::RawPointer,
             SourceType::FunctionPointer(_) => Type::Function,
             SourceType::ImplTrait(bounds) if is_callable(bounds) => Type::Function,
-            SourceType::ImplTrait(_) => Type::Implementor,
+            SourceType::ImplTrait(_) => {
+                let meaning = self.meanings.get(IMPL_TRAIT);
+                meaning.cloned().unwrap_or(Type::Implementor)
+            }
             SourceType::DynTrait(object)
                 if object.traits.iter().any(|t| is_callable_trait(&t.trait_)) =>
             {

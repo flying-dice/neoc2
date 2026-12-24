@@ -62,6 +62,31 @@ fn every_public_item_of_the_sample_has_an_answer() {
     assert_eq!(checked.kept_from_scripts(), <[String; 0]>::default());
 }
 
+/// Each module and type of the sample's `written_in_two_ways` has the same function twice.
+#[test]
+fn one_signature_has_one_answer_in_whatever_way_it_is_written() {
+    let plan = Sample::new().plan();
+    let mut signatures: BTreeMap<&str, Vec<&Item>> = BTreeMap::new();
+    for item in &plan.items {
+        let (container, _) = item.location.path.rsplit_once("::").unwrap_or_default();
+        if item.kind == ItemKind::Function && container.starts_with("sample::written_in_two_ways::")
+        {
+            signatures.entry(container).or_default().push(item);
+        }
+    }
+    assert!(!signatures.is_empty());
+    let mut different = String::new();
+    for (signature, functions) in signatures {
+        let [one, other] = functions[..] else {
+            panic!("{signature} has not two functions");
+        };
+        if one.answer != other.answer {
+            different += &format!("{one}\n{other}\n");
+        }
+    }
+    assert_eq!(different, "");
+}
+
 /// Following every way would never end.
 #[test]
 fn many_ways_lead_to_one_module() {
