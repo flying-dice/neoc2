@@ -162,7 +162,7 @@ impl Crates {
             ItemEnum::Use(reexport) => match reexport.id {
                 Some(id) => self.resolve(place.krate, id),
                 // rustdoc gives none for a primitive type. If another `use` has given the type a new
-                // name, this finds none or the wrong one, which rustc then refuses.
+                // name, this finds none or the wrong one, and the search asks rustc.
                 None => self.primitive(last_segment(&reexport.source)),
             },
             // `rustdoc-types` says that `name` is the crate and `rename` its new name, but for

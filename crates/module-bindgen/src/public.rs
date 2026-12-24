@@ -121,6 +121,10 @@ impl Search<'_> {
         let accepted = self
             .rustc
             .settle(open, question, |(place, mut route), refusal| {
+                if let Some(reexport) = route.guessed_by.take() {
+                    // The name is that of another type, and rustdoc does not tell which.
+                    return Some((reexport, route));
+                }
                 route.refused = Some(refusal);
                 judged.push((place, route));
                 None

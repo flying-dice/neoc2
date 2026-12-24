@@ -32,14 +32,18 @@ impl Plan {
         }
         writeln!(
             f,
-            "| public items | offered | not available yet | not available |\n|---|---|---|---|"
+            "| listed below | offered | not available yet | not available |\n|---|---|---|---|"
         )?;
         for (kind, [offered, not_yet, never]) in totals {
             writeln!(f, "| {kind} | {offered} | {not_yet} | {never} |")?;
         }
         writeln!(
             f,
-            "\nImplementations of traits are not listed. What they give to a type is not available yet."
+            "\nA function has one line for each different answer that its paths have."
+        )?;
+        writeln!(
+            f,
+            "Implementations of traits are not listed. What they give to a type is not available yet."
         )?;
         writeln!(
             f,
@@ -56,7 +60,7 @@ impl Plan {
                 *items.entry(reason.group()).or_default() += 1;
             }
         }
-        writeln!(f, "\n| not available, because | items |\n|---|---|")?;
+        writeln!(f, "\n| not available, because | listed |\n|---|---|")?;
         for (reason, items) in most_first(items, |&items| items) {
             writeln!(f, "| {reason} | {items} |")?;
         }
@@ -76,7 +80,7 @@ impl Plan {
         }
         writeln!(
             f,
-            "\n| not available yet, because | items | for no other reason |\n|---|---|---|"
+            "\n| not available yet, because | listed | for no other reason |\n|---|---|---|"
         )?;
         for (reason, waiting) in most_first(waiting, |waiting| waiting.all) {
             writeln!(

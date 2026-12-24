@@ -18,3 +18,17 @@ impl std::fmt::Display for Broken {
         f.write_str("broken")
     }
 }
+
+/// Only the `name` of `second` is here: `first` keeps its own, and that hides the one of `third`.
+pub use self::{first::*, second::*};
+
+mod first {
+    pub use super::third::*;
+    fn name() {}
+}
+mod second {
+    pub fn name() {}
+}
+mod third {
+    pub fn name() {}
+}

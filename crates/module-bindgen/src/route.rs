@@ -5,7 +5,7 @@ use std::cmp::Ordering;
 use rustdoc_types::Item;
 
 use crate::{
-    crates::{cfg_conditions, unstable_feature},
+    crates::{Place, cfg_conditions, unstable_feature},
     judge::Refusal,
     plan::Location,
 };
@@ -19,6 +19,9 @@ pub struct Route {
     pub listed_only: bool,
     /// The first unstable feature that is needed on the way.
     pub unstable: Option<String>,
+    /// The `use` that leads here, if only a name in it tells that: rustdoc gives no id for a primitive
+    /// type.
+    pub guessed_by: Option<Place>,
     /// What rustc says, if it refuses the path.
     pub refused: Option<Refusal>,
     only_on: Vec<String>,
@@ -55,6 +58,7 @@ impl Route {
         let mut route = self.clone();
         route.segments.extend_from_slice(&next.segments);
         route.listed_only |= next.listed_only;
+        route.guessed_by = next.guessed_by;
         route.unstable = route.unstable.or_else(|| next.unstable.clone());
         route.add_conditions(next.only_on.iter().map(String::as_str));
         route

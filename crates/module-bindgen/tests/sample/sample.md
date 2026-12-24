@@ -1,8 +1,8 @@
 # What scripts get of `sample`
 
-| public items | offered | not available yet | not available |
+| listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 129 | 132 | 18 |
+| all | 129 | 133 | 18 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
@@ -13,7 +13,7 @@
 | macro | 0 | 0 | 1 |
 | module | 52 | 2 | 1 |
 | primitive type | 1 | 0 | 0 |
-| re-export | 0 | 7 | 1 |
+| re-export | 0 | 8 | 1 |
 | static | 0 | 1 | 2 |
 | struct | 5 | 18 | 0 |
 | trait | 0 | 2 | 0 |
@@ -21,10 +21,11 @@
 | union | 0 | 1 | 0 |
 | variant | 0 | 6 | 0 |
 
+A function has one line for each different answer that its paths have.
 Implementations of traits are not listed. What they give to a type is not available yet.
 Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, methods in `impl dyn Trait`, and what a crate adds to slices, arrays, references and raw pointers of another one.
 
-| not available, because | items |
+| not available, because | listed |
 |---|---|
 | rustc refuses it | 6 |
 | it is unsafe | 4 |
@@ -34,10 +35,10 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | it takes a value of the type `!`, and there is none | 1 |
 | it uses a raw pointer, which only unsafe code can follow | 1 |
 
-| not available yet, because | items | for no other reason |
+| not available yet, because | listed | for no other reason |
 |---|---|---|
 | it is or uses a Rust object | 53 | 44 |
-| rustdoc's JSON, as it was given, says too little about it | 13 | 13 |
+| rustdoc's JSON, as it was given, says too little about it | 14 | 14 |
 | it takes or returns a function | 8 | 4 |
 | it fails with a type that does not always implement `Error` | 8 | 6 |
 | it is or uses a trait | 7 | 7 |
@@ -296,6 +297,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::refused::never_holds`: not available: rustc refuses it: the trait bound `for<'x> BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, &'x str>>>>>>>>>: Copy` is not satisfied
 - module `sample::renamed`: offered
 - module `sample::renamed_primitives`: offered
+- re-export `sample::renamed_primitives::not_bool`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - re-export `sample::swap`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - module `sample::text`: offered; also `sample::whole_crate::text`
 - function `sample::text::shout`: offered as `(&str) -> String`

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
-use rustdoc_types::{Item, ItemEnum, ItemKind, Visibility};
+use rustdoc_types::{Item, ItemEnum, ItemKind, Use, Visibility};
 
 use crate::{
     crates::{Crates, Place},
@@ -23,7 +23,7 @@ type Name = (String, Namespace);
 /// A module, or an enum that a `*` leads to.
 #[derive(Default)]
 pub struct Module {
-    /// What it names itself. This hides what its `*` bring.
+    /// What it names itself, for others or not. This hides what its `*` bring.
     own_names: BTreeSet<Name>,
     /// Where each name leads, those that its `*` bring included, and the route from the module to there.
     pub offers: BTreeMap<(Name, Place), Route>,
@@ -92,35 +92,50 @@ impl Module {
         for &id in ids {
             let place = Place { id, ..place };
             let item = crates.item(place);
-            if !is_public(item) {
-                continue;
-            }
-            let leads_to = crates.leads_to(place);
-            let target = leads_to.unwrap_or(place);
-            if let ItemEnum::Use(reexport) = &item.inner
-                && reexport.is_glob
-            {
-                if leads_to.is_some() {
-                    module.globs.push((target, Route::default().pass(item)));
-                } else {
-                    let mut route = Route::default().step("*").pass(item);
-                    route.listed_only = true;
-                    let name = ("*".to_owned(), Namespace::Types);
-                    module.offers.insert((name, target), route);
+            if let ItemEnum::Use(Use { is_glob: true, .. }) = item.inner {
+                if is_public(item) {
+                    module.add_glob(crates, place);
                 }
             } else if let Some(name) = crates.name_in_module(place) {
-                let route = Route::default().step(name).pass(item);
-                let mut route = route.pass(crates.item(target));
-                let name = (name.to_owned(), namespace(crates, target));
-                if let ItemEnum::Primitive(_) = item.inner {
-                    route.listed_only = true;
-                } else {
-                    module.own_names.insert(name.clone());
-                }
-                module.offers.insert((name, target), route);
+                module.add_own(crates, place, name);
             }
         }
         module
+    }
+
+    fn add_glob(&mut self, crates: &Crates, place: Place) {
+        let route = Route::default();
+        let item = crates.item(place);
+        if let Some(target) = crates.leads_to(place) {
+            self.globs.push((target, route.pass(item)));
+        } else {
+            let mut route = route.step("*").pass(item);
+            route.listed_only = true;
+            let name = ("*".to_owned(), Namespace::Types);
+            self.offers.insert((name, place), route);
+        }
+    }
+
+    /// Adds what has a name here. A private item is not offered, but it hides what a `*` brings too.
+    fn add_own(&mut self, crates: &Crates, place: Place, name: &str) {
+        let item = crates.item(place);
+        let target = crates.leads_to(place).unwrap_or(place);
+        let own_name = (name.to_owned(), namespace(crates, target));
+        let is_primitive = matches!(item.inner, ItemEnum::Primitive(_));
+        if !is_primitive {
+            self.own_names.insert(own_name.clone());
+        }
+        if is_public(item) {
+            let route = Route::default().step(name).pass(item);
+            let mut route = route.pass(crates.item(target));
+            route.listed_only = is_primitive;
+            if target != place
+                && let ItemEnum::Use(Use { id: None, .. }) = item.inner
+            {
+                route.guessed_by = Some(place);
+            }
+            self.offers.insert((own_name, target), route);
+        }
     }
 
     /// Takes in what a `*` brings. Returns whether anything has changed.

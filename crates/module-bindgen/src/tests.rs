@@ -112,9 +112,9 @@ fn a_crate_can_use_another_version_of_itself() {
     }
 }
 
-/// The rules see nothing wrong with the type, so rustc has to refuse it.
+/// Private items explain more, but give nobody more.
 #[test]
-fn a_described_private_type_is_still_private() {
+fn private_items_can_be_described() {
     let dir = TempDir::new().unwrap();
     let arguments = [format!("-L{}", dir.path().display()).into()];
     let private = ["--document-private-items"];
@@ -123,7 +123,9 @@ fn a_described_private_type_is_still_private() {
     let items = report.lines().filter(|line| line.starts_with("- "));
     let expected = [
         "- module `private`: offered",
+        // The rules see nothing wrong with the type, so rustc has to refuse it.
         "- function `private::fail`: not available: rustc refuses it: type `private::Broken` is private",
+        "- function `private::name`: offered as `() -> ()`",
     ];
     assert_eq!(items.collect::<Vec<_>>(), expected);
 }
@@ -369,22 +371,24 @@ fn search(
     (crates, found)
 }
 
-/// The paths that the search found and that are not in the plan.
+/// The paths that the plan has more or less often than the search has found them.
 fn lost_paths(files: &[impl AsRef<Path>], rustc_arguments: &[OsString]) -> Vec<String> {
-    let plan = plan(files, rustc_arguments).unwrap();
-    let locations = plan.items.iter().flat_map(|item| {
-        let locations = iter::once(&item.location).chain(&item.also);
-        locations.map(|location| (item.kind, location.path.as_str()))
-    });
-    let planned: HashSet<_> = locations.collect();
-
+    let mut times: BTreeMap<(String, u8), isize> = BTreeMap::new();
     let (crates, found) = search(files, rustc_arguments);
-    let paths = found.iter().flat_map(|(&place, found)| {
-        let kind = crates.item(place).inner.item_kind();
-        found.locations().map(move |location| (kind, location.path))
-    });
-    let lost = paths.filter(|(kind, path)| !planned.contains(&(*kind, path.as_str())));
-    lost.map(|(_, path)| path).collect()
+    for (&place, found) in &found {
+        let kind = crates.item(place).inner.item_kind() as u8;
+        for location in found.locations() {
+            *times.entry((location.path, kind)).or_default() += 1;
+        }
+    }
+    for item in plan(files, rustc_arguments).unwrap().items {
+        for location in iter::once(item.location).chain(item.also) {
+            *times.entry((location.path, item.kind as u8)).or_default() -= 1;
+        }
+    }
+    let lost = times.into_iter().filter(|(_, times)| *times != 0);
+    lost.map(|((path, _), times)| format!("{path}: {times}"))
+        .collect()
 }
 
 /// The public items that the search missed. It takes one step from everything that was found, instead
@@ -408,6 +412,7 @@ fn without_answer(files: &[impl AsRef<Path>], rustc_arguments: &[OsString]) -> V
                     containers.push(module);
                 }
                 _ if found.contains_key(&target.unwrap_or(place)) => {}
+                _ if is_repeated(crates, container, place, &found) => {}
                 _ => {
                     let [item, container] =
                         [place, container].map(|place| crates.name_in_module(place).unwrap());
@@ -419,8 +424,22 @@ fn without_answer(files: &[impl AsRef<Path>], rustc_arguments: &[OsString]) -> V
     missed
 }
 
-/// The public items that are written in this one or in its `impl` blocks. Files also repeat items of
-/// other crates, which are left out here.
+/// Whether the search found what this one repeats: each file has what other crates add to a primitive
+/// type, and one of them is enough.
+fn is_repeated(
+    crates: &Crates,
+    primitive: Place,
+    method: Place,
+    found: &BTreeMap<Place, Found>,
+) -> bool {
+    let name = crates.name_in_module(method);
+    let places = crates.every_place(primitive).into_iter();
+    let mut methods = places.flat_map(|place| contents(crates, place));
+    crates.item(method).crate_id != 0
+        && methods.any(|other| found.contains_key(&other) && crates.name_in_module(other) == name)
+}
+
+/// The public items that are written in this one or in its `impl` blocks.
 fn contents(crates: &Crates, container: Place) -> Vec<Place> {
     let item = &crates.item(container).inner;
     let parts = members(item);
@@ -436,9 +455,6 @@ fn contents(crates: &Crates, container: Place) -> Vec<Place> {
         }
     }
     let mut places: Vec<Place> = ids.iter().map(|&id| Place { id, ..container }).collect();
-    places.retain(|&place| {
-        let item = crates.item(place);
-        item.crate_id == 0 && is_public(item) && crates.name_in_module(place).is_some()
-    });
+    places.retain(|&place| is_public(crates.item(place)) && crates.name_in_module(place).is_some());
     places
 }
