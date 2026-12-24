@@ -15,7 +15,8 @@ use tempfile::TempDir;
 
 use crate::{
     Plan,
-    crates::{Crates, Place, members, parse},
+    crates::{Crates, Place, members},
+    file::parse,
     judge::{Question, Rustc},
     modules::is_public,
     plan,
@@ -174,27 +175,48 @@ fn an_alias_of_itself_in_a_damaged_file_stops_nothing() {
     assert!(report.contains(answer), "{report}");
 }
 
+/// Every later step can go as deep as the types, and has no more than the usual stack for that.
+#[test]
+fn a_file_with_too_many_levels_is_refused() {
+    let dir = TempDir::new().unwrap();
+    let file = dir.path().join("deep.json");
+    for (levels, error) in [(512, "missing field"), (513, "more than 512 levels deep")] {
+        let list = "[".repeat(levels - 1) + &"]".repeat(levels - 1);
+        // What is in a text does not count.
+        fs::write(&file, format!(r#"{{ "\"[[": {list} }}"#)).unwrap();
+        let refused = plan(&[&file], &[]).err().unwrap().to_string();
+        assert!(refused.contains(error), "{refused}");
+    }
+}
+
 #[test]
 fn nothing_can_follow_the_json() {
     assert!(parse::<Value>("{}").is_ok());
     assert!(parse::<Value>("{} {}").is_err());
 }
 
+/// Else rustc would seem to have accepted all.
 #[test]
-fn an_error_about_the_crate_itself_stops_everything() {
-    // rustc goes on after this name, and refuses the path too.
-    let rustc = Rustc {
-        crate_name: "self",
-        arguments: &[],
-    };
-    let path = Location {
-        path: "core::nothing".to_owned(),
-        only_on: Vec::new(),
-    };
-    let question = |path: &Location| Question::path(path, &ItemEnum::ExternType);
-    let settled = rustc.settle(vec![path], question, |_, _| None);
-    let error = settled.err().unwrap().to_string();
-    assert!(error.contains("extern crate"), "{error}");
+fn what_keeps_rustc_from_judging_stops_everything() {
+    let arguments = ["--print=cfg".into()];
+    for (crate_name, arguments, error) in [
+        // rustc goes on after this name, and refuses the path too.
+        ("self", &[][..], "extern crate"),
+        ("core", &arguments, "compiled nothing"),
+    ] {
+        let rustc = Rustc {
+            crate_name,
+            arguments,
+        };
+        let path = Location {
+            path: "core::nothing".to_owned(),
+            only_on: Vec::new(),
+        };
+        let question = |path: &Location| Question::path(path, &ItemEnum::ExternType);
+        let settled = rustc.settle(vec![path], question, |_, _| None);
+        let stopped = settled.err().unwrap().to_string();
+        assert!(stopped.contains(error), "{stopped}");
+    }
 }
 
 /// Takes a minute, 1.3 GB of memory and the component `rust-src`.

@@ -37,6 +37,9 @@ rustdoc describes the crate. The bindgen's rules read the signatures and propose
 for rustc, which must find the crate and those that it uses. `$(printf ..)` gives it the folder of each compiled dependency, so a crate without
 dependencies does not need that.
 
+The crate, its files and these arguments are the developer's own, and the bindgen trusts them as `cargo build` does, which runs code of the crate. It
+refuses a file that it cannot work with, such as a damaged one or one of another version.
+
 - **offered**: rustc has compiled the call, with what `luau-vm` takes and gives today. Where the caller chooses a type, there is one signature for
   each choice of `f64` and `&str` that rustc accepts.
 - **not available yet**: the report says what neoc has to learn first, as far as the signature shows, and counts what one more thing would bring.

@@ -2,14 +2,14 @@
 
 | public items | offered | not available yet | not available |
 |---|---|---|---|
-| all | 129 | 129 | 18 |
+| all | 129 | 132 | 18 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 0 | 4 | 0 |
 | field | 0 | 7 | 0 |
-| function | 71 | 71 | 13 |
+| function | 71 | 72 | 13 |
 | macro | 0 | 0 | 1 |
 | module | 52 | 2 | 1 |
 | primitive type | 1 | 0 | 0 |
@@ -17,7 +17,7 @@
 | static | 0 | 1 | 2 |
 | struct | 5 | 18 | 0 |
 | trait | 0 | 2 | 0 |
-| type alias | 0 | 5 | 0 |
+| type alias | 0 | 7 | 0 |
 | union | 0 | 1 | 0 |
 | variant | 0 | 6 | 0 |
 
@@ -37,16 +37,16 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | not available yet, because | items | for no other reason |
 |---|---|---|
 | it is or uses a Rust object | 53 | 44 |
-| rustdoc's JSON, as it was given, says too little about it | 12 | 12 |
+| rustdoc's JSON, as it was given, says too little about it | 13 | 13 |
 | it takes or returns a function | 8 | 4 |
 | it fails with a type that does not always implement `Error` | 8 | 6 |
 | it is or uses a trait | 7 | 7 |
 | it uses an `Option` | 7 | 2 |
+| it is another name for a type | 7 | 7 |
 | it holds or returns a value of any type | 6 | 0 |
 | it uses a reference to a plain value, or one that can change it | 6 | 3 |
 | it uses a `bool` | 6 | 1 |
 | the compiled crate does not have it, as on another system or without a feature | 6 | 5 |
-| it is another name for a type | 5 | 5 |
 | another item has the same path | 5 | 5 |
 | it uses a generic type for one type of value, as in `Vec<u8>` | 4 | 0 |
 | it is a constant or a static | 3 | 3 |
@@ -199,6 +199,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - struct `sample::not_yet::Object`: not available yet: it is or uses a Rust object
 - function `sample::not_yet::Object::consumed`: not available yet: it is or uses a Rust object
 - field `sample::not_yet::Object::field`: not available yet: it is or uses a Rust object
+- type alias `sample::not_yet::Often`: not available yet: it is another name for a type
 - union `sample::not_yet::Overlap`: not available yet: it is or uses a Rust object
 - field `sample::not_yet::Overlap::whole`: not available yet: it is or uses a Rust object
 - static `sample::not_yet::STATIC`: not available yet: it is a constant or a static
@@ -206,6 +207,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - associated constant `sample::not_yet::Trait::CONSTANT`: not available yet: it is a constant or a static
 - associated type `sample::not_yet::Trait::Type`: not available yet: it is or uses a trait
 - function `sample::not_yet::Trait::method`: not available yet: it is or uses a trait
+- type alias `sample::not_yet::Twice`: not available yet: it is another name for a type
 - function `sample::not_yet::any_number_of_arguments`: not available yet: it can take more than 8 arguments
 - function `sample::not_yet::any_value`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type
 - function `sample::not_yet::any_value_as_result`: not available yet: it holds or returns a value of any type, and it uses an `Option`
@@ -239,6 +241,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::slice`: not available yet: it uses a slice or an array
 - function `sample::not_yet::small`: not available yet: it uses a float other than `f64`
 - function `sample::not_yet::text_as_error`: not available yet: it fails with a type that does not always implement `Error`
+- function `sample::not_yet::too_big`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - function `sample::not_yet::trait_object`: not available yet: it is or uses a trait
 - function `sample::not_yet::tuple`: not available yet: it uses a tuple
 - function `sample::not_yet::undescribed_error`: not available yet: rustdoc's JSON, as it was given, says too little about it

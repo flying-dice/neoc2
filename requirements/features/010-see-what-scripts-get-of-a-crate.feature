@@ -136,6 +136,11 @@ Feature: See what scripts get of a crate
       | shout |
       | fmt   |
 
+  Scenario: A file with a name that Rust would not take is refused
+    Given rustdoc's file for `shop` calls `shout` `shout; pub mod more`
+    When I ask for the report of `shop`
+    Then it fails with "`shout; pub mod more` cannot be a name in Rust"
+
   Scenario: Two files of one crate are refused
     When I ask for the report of `shop` with another file of `shop`
     Then it fails with "another file describes a crate `shop` too"

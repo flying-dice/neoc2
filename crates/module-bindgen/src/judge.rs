@@ -45,6 +45,9 @@ pub struct Rustc<'a> {
 /// How rustc names a source that it reads from its standard input.
 const SOURCE: &str = "<anon>";
 
+/// What rustc's metadata starts with.
+const METADATA: &[u8] = b"rust";
+
 impl Rustc<'_> {
     /// Asks about all items together, until rustc refuses nothing any more. What it refuses can hide
     /// other errors, so it has only accepted the items of the last round, which are the result.
@@ -128,6 +131,12 @@ impl Rustc<'_> {
         let output = rustc.wait_with_output()?;
         if output.status.success() {
             written.transpose()?;
+            // Such as `--print=cfg` makes rustc do something else.
+            if !output.stdout.starts_with(METADATA) {
+                return Err(
+                    "rustc has compiled nothing: an argument tells it to stop before".into(),
+                );
+            }
         }
         Ok(output)
     }

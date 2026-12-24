@@ -101,6 +101,15 @@ fn a_lost_description(world: &mut World, name: String, lost: String) {
     });
 }
 
+#[given(regex = "^rustdoc's file for `(.+)` calls `(.+)` `(.+)`$")]
+fn a_wrong_name(world: &mut World, name: String, item: String, wrong: String) {
+    world.change_json(&name, |description| {
+        let mut items = description["index"].as_object_mut().unwrap().values_mut();
+        let item = items.find(|other| other["name"] == item.as_str());
+        item.expect("there is no such item")["name"] = wrong.into();
+    });
+}
+
 #[when(regex = "^I ask for the report of `([^`]+)`$")]
 fn ask_for_the_report(world: &mut World, name: String) {
     world.ask(&[&name]);

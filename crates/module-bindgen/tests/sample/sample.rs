@@ -566,6 +566,11 @@ pub mod not_yet {
     pub type Deep = nested!(----------------------------------------------------------------);
     pub fn deep(_: Deep) {}
 
+    /// Each `Twice` doubles what is in it, and nobody writes a type of so many parts.
+    pub type Twice<T> = (T, T);
+    pub type Often<T> = Twice<Twice<Twice<Twice<Twice<T>>>>>;
+    pub fn too_big(_: Often<Often<u8>>) {}
+
     unsafe extern "C" {
         pub safe fn any_number_of_arguments(_: i32, ...);
     }

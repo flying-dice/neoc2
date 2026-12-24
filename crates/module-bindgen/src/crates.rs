@@ -1,4 +1,4 @@
-//! Reads rustdoc's JSON of a crate and of the crates it takes items from, and joins them.
+//! Joins what rustdoc says about a crate and about the crates that it takes items from.
 //!
 //! Ids count within one file. What they stand for has a path and a kind, and with these it is
 //! found in the file of the crate that defines it.
@@ -6,16 +6,15 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     error::Error,
-    fs,
     path::Path,
 };
 
 use rustdoc_types::{
-    Attribute, Crate, FORMAT_VERSION, Id, Item, ItemEnum, ItemKind, ItemSummary, StabilityLevel,
-    StructKind, VariantKind,
+    Attribute, Crate, Id, Item, ItemEnum, ItemKind, ItemSummary, StabilityLevel, StructKind,
+    VariantKind,
 };
-use serde::de::DeserializeOwned;
-use serde_json::Value;
+
+use crate::file;
 
 /// Where an item is described: the crate whose file has it, by its position in [`Crates`], and the
 /// item's id in that file.
@@ -40,7 +39,8 @@ impl Crates {
         let mut crates: Vec<Crate> = Vec::new();
         for file in files {
             let file = file.as_ref();
-            let description = read(file).map_err(|error| format!("{}: {error}", file.display()))?;
+            let description =
+                file::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
             let name = name_of(&description);
             if crates.iter().any(|other| name_of(other) == name) {
                 return Err(format!(
@@ -116,7 +116,7 @@ impl Crates {
 
     pub fn item(&self, place: Place) -> &Item {
         let item = self.crates[place.krate].index.get(&place.id);
-        item.expect("`read` refuses a file that names an item without describing it")
+        item.expect("`file::read` refuses a file that names an item without describing it")
     }
 
     /// The path and kind of what has this id in the file of `krate`.
@@ -309,47 +309,4 @@ pub fn processor_features(item: &Item) -> Option<Vec<String>> {
         Attribute::TargetFeature { enable } => Some(enable.clone()),
         _ => None,
     })
-}
-
-fn read(file: &Path) -> Result<Crate, Box<dyn Error>> {
-    let text = fs::read_to_string(file)?;
-    let description: Result<Crate, _> = parse(&text);
-    // JSON of another version may not even parse, so the version is the better thing to report.
-    let version = match &description {
-        Ok(description) => description.format_version.into(),
-        Err(_) => parse::<Value>(&text)?["format_version"].clone(),
-    };
-    if version != FORMAT_VERSION {
-        return Err(format!("format version {FORMAT_VERSION} expected, got {version}").into());
-    }
-    let description = description?;
-    if !describes_all_it_names(&description) {
-        return Err("it names an item that it does not describe".into());
-    }
-    Ok(description)
-}
-
-/// Like `serde_json::from_str`, which gives up where types are nested more than 20 deep.
-pub fn parse<T: DeserializeOwned>(text: &str) -> serde_json::Result<T> {
-    let mut json = serde_json::Deserializer::from_str(text);
-    json.disable_recursion_limit();
-    let value = T::deserialize(serde_stacker::Deserializer::new(&mut json))?;
-    json.end()?;
-    Ok(value)
-}
-
-/// Whether the parts of every item are there. [`Crates::item`] relies on it.
-fn describes_all_it_names(description: &Crate) -> bool {
-    let is_there = |id: &Id| description.index.contains_key(id);
-    let mut items = description.index.values();
-    is_there(&description.root)
-        && items.all(|item| match &item.inner {
-            ItemEnum::Module(module) => module.items.iter().all(is_there),
-            ItemEnum::Impl(implementation) => implementation.items.iter().all(is_there),
-            other => {
-                let members = members(other);
-                let mut parts = members.own.iter().chain(members.implementations);
-                parts.all(is_there)
-            }
-        })
 }
