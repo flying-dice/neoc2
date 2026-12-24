@@ -4,6 +4,7 @@
 use std::error::Error;
 
 use crate::{
+    LUAU_VM,
     plan::{AROUND_BINDINGS, Binding},
     rustc::{Refusal, Rustc},
     source::Alternatives,
@@ -12,13 +13,15 @@ use crate::{
 /// For each call the binding that rustc accepts, or what it says against the last one.
 pub fn build(
     rustc: &Rustc<'_>,
+    crate_name: &str,
     crates: &str,
     calls: Vec<Alternatives>,
 ) -> Result<Vec<Result<Binding, String>>, Box<dyn Error>> {
     let builder = Builder {
         rustc,
-        // The names of the crates are not in the way of what is in a module.
-        before: format!("{crates}\npub mod bindings_of_the_crate {{\n{AROUND_BINDINGS}"),
+        // The names of the crates are not in the way of what is in a module. Its own name is longer than
+        // both, so it is none of them.
+        before: format!("{crates}\npub mod {crate_name}_{LUAU_VM} {{\n{AROUND_BINDINGS}"),
     };
     if let Some(Some(message)) = builder.refusals(&["|| {}"])?.pop() {
         // None of the calls can be the reason.

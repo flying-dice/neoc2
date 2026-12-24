@@ -41,12 +41,12 @@ impl Fitting<'_> {
         let typed = typed.collect::<Vec<_>>().join(", ");
         let call = format!("::{}({})", self.path, names.join(", "));
         match &self.code {
-            Some(code) => self.that_fail(&typed, &call, code),
-            None => self.that_succeed(&typed, &call),
+            Some(code) => self.that_can_fail(&typed, &call, code),
+            None => self.that_cannot_fail(&typed, &call),
         }
     }
 
-    fn that_succeed(&self, typed: &str, call: &str) -> Alternatives {
+    fn that_cannot_fail(&self, typed: &str, call: &str) -> Alternatives {
         let closure = match self.returns {
             Returns::Text => format!("|{typed}| {call}.to_owned()"),
             Returns::Never | Returns::Other => {
@@ -67,7 +67,7 @@ impl Fitting<'_> {
     }
 
     /// Only some errors have a `kind()` that a binding can call and print.
-    fn that_fail(&self, typed: &str, call: &str, code: &str) -> Alternatives {
+    fn that_can_fail(&self, typed: &str, call: &str, code: &str) -> Alternatives {
         let value = match self.returns {
             Returns::Never => ".map(|never| -> () { never })",
             Returns::Text => ".map(str::to_owned)",

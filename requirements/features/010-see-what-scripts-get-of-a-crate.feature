@@ -267,7 +267,7 @@ Feature: See what scripts get of a crate
       When I ask for the report of `fmt`
       Then the report has the line "- function `fmt::width`: offered as `() -> u32`"
 
-    Scenario Outline: A crate can have the name of a type that its bindings use
+    Scenario Outline: A crate can have a name that is also in the source around its bindings
       Given a Rust crate `<name>` containing:
         """
         pub fn width(_of: impl ToString) -> u32 { 4 }
@@ -276,9 +276,10 @@ Feature: See what scripts get of a crate
       Then the report has the line "- function `<name>::width`: offered as `(f64) -> u32` or `(&str) -> u32`"
 
       Examples:
-        | name   |
-        | String |
-        | Coded  |
+        | name                  |
+        | String                |
+        | Coded                 |
+        | bindings_of_the_crate |
 
     @next
     Scenario: The Luau types have the documentation of the crate, with its examples as they are
@@ -367,8 +368,15 @@ Feature: See what scripts get of a crate
       Then the report has the line "- function `shop::price`: offered as `() -> u32`"
 
     Scenario: The report is about the crate as the program uses it, and not as a build script does
-      Given a package that uses `shop` and `luau-vm`
-      And its build script uses `shop` too, with a feature
+      Given a Rust crate `shop` containing:
+        """
+        #[cfg(not(feature = "in_words"))]
+        pub fn price() -> u32 { 4 }
+        #[cfg(feature = "in_words")]
+        pub fn price() -> String { "four".to_owned() }
+        """
+      And a package that uses `shop` and `luau-vm`
+      And its build script uses `shop` too, with the feature `in_words`
       When I run `module-bindgen shop` in this folder
       Then the report has the line "- function `shop::price`: offered as `() -> u32`"
 

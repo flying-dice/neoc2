@@ -231,6 +231,17 @@ pub mod hides_variants {
     }
 }
 
+/// The variant has a name, though its type has none.
+pub mod variant_of_a_nameless_type {
+    pub use self::hidden::Shape::Square;
+
+    mod hidden {
+        pub enum Shape {
+            Square { side: f64 },
+        }
+    }
+}
+
 /// `as _` gives no name.
 pub mod nameless {
     pub use self::hidden::OnlyForItsMethods as _;

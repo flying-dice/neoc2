@@ -2,18 +2,18 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 91 | 30 |
+| all | 92 | 32 |
 | associated function | 4 | 3 |
 | crate | 2 | 0 |
 | enum | 3 | 0 |
-| field | 0 | 5 |
+| field | 0 | 6 |
 | function | 35 | 3 |
 | macro | 0 | 1 |
 | method | 0 | 7 |
-| module | 38 | 4 |
+| module | 39 | 4 |
 | primitive type | 1 | 0 |
 | struct | 8 | 1 |
-| variant | 0 | 6 |
+| variant | 0 | 7 |
 
 ## Every public item
 
@@ -136,5 +136,8 @@
 - module `paths::two_names::a`: a table
 - function `paths::two_names::a::inside`: offered as `() -> ()`
 - module `paths::two_names::longer`: a table
+- module `paths::variant_of_a_nameless_type`: a table
+- variant `paths::variant_of_a_nameless_type::Square`: not available: scripts only get functions
+- field `paths::variant_of_a_nameless_type::Square::side`: not available: scripts only get functions
 - crate `paths::whole_crate`: a table
 - module `paths::whole_crate::bool`: a table

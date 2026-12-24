@@ -89,6 +89,7 @@ pub fn public_items(tcx: TyCtxt<'_>, krate: CrateNum, name: &str) -> Vec<Named> 
     };
     names.enter_modules(name);
     names.enter_types();
+    names.enter_variants();
     names.enter_types_without_a_name();
     names.best()
 }
@@ -194,7 +195,24 @@ impl<'tcx> Names<'tcx> {
         self.found.contains_key(&(item, Through::ItsOwnNames))
     }
 
-    /// Functions and constants, fields, and variants with their fields.
+    /// The fields of all variants. A `use` can give a variant a better path than its type has, or the only
+    /// one.
+    fn enter_variants(&mut self) {
+        let found = self.found.iter();
+        let variants: Vec<_> = found
+            .filter_map(|(&(item, through), paths)| match item {
+                Target::Defined(id) if self.tcx.def_kind(id) == DefKind::Variant => {
+                    Some((id, paths.first()?.clone(), through))
+                }
+                _ => None,
+            })
+            .collect();
+        for (id, path, through) in variants {
+            self.add_inside(id, &path, through);
+        }
+    }
+
+    /// Functions and constants, fields and variants.
     fn enter_type(&mut self, of: SimplifiedType, path: &Path, through: Through) {
         if let Some(id) = of.def() {
             self.add_inside(id, path, through);
@@ -289,14 +307,8 @@ impl<'tcx> Names<'tcx> {
                 && self.tcx.visibility(id).is_public()
                 && !self.tcx.is_doc_hidden(id)
             {
-                let item = Target::Defined(id);
-                self.add(item, self.inside(path, name, Some(id)), through);
-                // A `use` can give a variant a better path than its type has.
-                if self.tcx.def_kind(id) == DefKind::Variant
-                    && let Some(best) = self.found[&(item, through)].first().cloned()
-                {
-                    self.add_inside(id, &best, through);
-                }
+                let path = self.inside(path, name, Some(id));
+                self.add(Target::Defined(id), path, through);
             }
         }
     }

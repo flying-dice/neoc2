@@ -66,7 +66,8 @@ A line of the report says one of these:
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
   - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.
-  - "it needs a lifetime that is longer than the call": as in `&'static str`. A script's text only lives for the call.
+  - "it needs a lifetime that is longer than the call": as an argument `&'static str` does. A script's text only lives for the call.
+    A function can return one.
 
 An item has one line, under its best path: a stable one first, then the one with the fewest names, then the first in the alphabet. Different items
 can have the same path. Then each has a line. If only aliases lead to a type of the crate, as they always do to `dyn Shape`, each of them is a table

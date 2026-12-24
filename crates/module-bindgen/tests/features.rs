@@ -142,11 +142,12 @@ fn a_broken_build_script(world: &mut World) {
     world.write("used/build.rs", "fn main() {}");
 }
 
-#[given(regex = r"^its build script uses `(\w+)` too, with a feature$")]
-fn a_crate_for_the_build_script(world: &mut World, name: String) {
-    world.append("used/Cargo.toml", "[features]\nmore = []\n");
-    let used =
-        format!("[build-dependencies]\n{name} = {{ path = '../used', features = ['more'] }}\n");
+#[given(regex = r"^its build script uses `(\w+)` too, with the feature `(\w+)`$")]
+fn a_crate_for_the_build_script(world: &mut World, name: String, feature: String) {
+    world.append("used/Cargo.toml", &format!("[features]\n{feature} = []\n"));
+    let used = format!(
+        "[build-dependencies]\n{name} = {{ path = '../used', features = ['{feature}'] }}\n"
+    );
     world.append("package/Cargo.toml", &used);
     world.write("package/build.rs", "fn main() {}");
 }
