@@ -59,7 +59,10 @@ pub enum Through {
 struct Path {
     is_unstable: bool,
     length: usize,
+    /// Without the `r#` of keywords, which would change the order.
     text: String,
+    /// As Rust source has to write it, with `r#`.
+    source: String,
     /// What a part of it needs that stable Rust does not have.
     feature: Option<String>,
 }
@@ -69,7 +72,8 @@ impl Path {
         Self {
             is_unstable: false,
             length: 1,
-            text: name,
+            text: name.clone(),
+            source: name,
             feature: None,
         }
     }
@@ -227,7 +231,11 @@ impl<'tcx> Names<'tcx> {
             self.add_inside(id, path, through);
         }
         for block in self.blocks(of) {
-            if !matches!(through, Through::Alias(alias) if !self.is_for(block, alias)) {
+            let applies = match through {
+                Through::Alias(alias) => self.is_for(block, alias),
+                Through::ItsOwnNames | Through::NoName => true,
+            };
+            if applies {
                 self.add_inside(block, path, through);
             }
         }
@@ -329,7 +337,8 @@ impl<'tcx> Names<'tcx> {
         Path {
             is_unstable: feature.is_some(),
             length: path.length + 1,
-            text: format!("{}::{name}", path.text),
+            text: format!("{}::{}", path.text, name.name),
+            source: format!("{}::{name}", path.source),
             feature,
         }
     }
@@ -384,7 +393,7 @@ impl<'tcx> Names<'tcx> {
                 .as_ref()
                 .map(|feature| format!("it is not in stable Rust (`{feature}`)")),
         };
-        let path = best.or(paths.first()).map(|path| path.text.clone());
+        let path = best.or(paths.first()).map(|path| path.source.clone());
         Named {
             target,
             path: path.unwrap_or_default(),

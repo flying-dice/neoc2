@@ -142,6 +142,10 @@ pub mod errors {
         Err(KindThatChanges)
     }
 
+    pub fn name_without_a_letter() -> Result<(), __> {
+        Err(__)
+    }
+
     pub fn never() -> Result<u32, !> {
         Ok(0)
     }
@@ -193,6 +197,10 @@ pub mod errors {
     #[derive(Debug)]
     pub struct HTTPParseError;
     implement_error!(HTTPParseError);
+
+    #[derive(Debug)]
+    pub struct __;
+    implement_error!(__);
 
     #[derive(Debug)]
     pub struct HTTP_Error;
@@ -398,6 +406,17 @@ pub mod chosen {
     /// What the call passes does not say what `U` is.
     pub fn times<T: Mul<U, Output = T>, U>(_: T) {}
 
+    /// Every type is its own `Out`, but Rust does not infer `T` from that: `not_inferred(1.0)` is an error.
+    pub fn not_inferred<T>(_: <T as Same>::Out) -> f64 {
+        0.0
+    }
+    pub trait Same {
+        type Out;
+    }
+    impl<T> Same for T {
+        type Out = T;
+    }
+
     pub fn names_a_type<T: Default>() -> usize {
         size_of::<T>()
     }
@@ -419,8 +438,10 @@ pub mod chosen {
 
     type Nested<T> = BTreeMap<String, BTreeMap<String, BTreeMap<String, T>>>;
 
-    /// Two types have a function of this name.
+    /// Two types have a function of this name, but `Two::count` can only be one in Luau. The alias gives one
+    /// of them a path of its own.
     pub struct Two<T>(T);
+    pub type TwoOfBytes = Two<u8>;
 
     impl Two<u8> {
         pub fn count() -> u32 {

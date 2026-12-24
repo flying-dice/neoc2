@@ -4,8 +4,7 @@
 use std::error::Error;
 
 use crate::{
-    LUAU_VM,
-    plan::{AROUND_BINDINGS, Binding},
+    plan::Binding,
     rustc::{Refusal, Rustc},
     source::Alternatives,
 };
@@ -13,32 +12,27 @@ use crate::{
 /// For each call the binding that rustc accepts, or what it says against the last one.
 pub fn build(
     rustc: &Rustc<'_>,
-    crate_name: &str,
     crates: &str,
     calls: Vec<Alternatives>,
 ) -> Result<Vec<Result<Binding, String>>, Box<dyn Error>> {
     let builder = Builder {
         rustc,
-        // The names of the crates are not in the way of what is in a module. Its own name is longer than
-        // both, so it is none of them.
-        before: format!("{crates}\npub mod {crate_name}_{LUAU_VM} {{\n{AROUND_BINDINGS}"),
+        before: format!("{crates}\n"),
     };
     if let Some(Some(message)) = builder.refusals(&["|| {}"])?.pop() {
         // None of the calls can be the reason.
         return Err(message.into());
     }
     let calls = calls.into_iter().map(|call| (call.best, call.otherwise));
-    let (best, others): (Vec<_>, Vec<_>) = calls.unzip();
+    let (best, otherwise): (Vec<_>, Vec<_>) = calls.unzip();
     let mut answers = builder.answers(best)?;
-    let refused = answers
+    let second_tries = answers
         .iter_mut()
-        .zip(others)
-        .filter(|(answer, _)| answer.is_err());
-    let (refused, others): (Vec<_>, Vec<_>) = refused
-        .filter_map(|(answer, other)| Some((answer, other?)))
-        .unzip();
-    for (answer, other) in refused.into_iter().zip(builder.answers(others)?) {
-        *answer = other;
+        .zip(otherwise)
+        .filter_map(|(answer, otherwise)| answer.is_err().then_some((answer, otherwise?)));
+    let (refused, bindings): (Vec<_>, Vec<_>) = second_tries.unzip();
+    for (answer, second) in refused.into_iter().zip(builder.answers(bindings)?) {
+        *answer = second;
     }
     Ok(answers)
 }
@@ -109,7 +103,7 @@ impl Builder<'_> {
                 "pub fn offer_{place}(vm: &mut luau_vm::Vm) {{ let _ = vm.offer(c\"\", {binding}); }}\n"
             )
         });
-        let source = self.before.clone() + &offers.collect::<String>() + "}";
+        let source = self.before.clone() + &offers.collect::<String>();
         let before = self.before.lines().count();
         let mut errors = self.rustc.build(source)?;
         for error in &mut errors {

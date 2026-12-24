@@ -121,6 +121,16 @@ pub mod one_item_twice {
     }
 }
 
+/// In the alphabet, `type` comes after `sun`.
+pub mod keyword {
+    pub use self::hidden::shines as sun;
+    pub use self::hidden::shines as r#type;
+
+    mod hidden {
+        pub fn shines() {}
+    }
+}
+
 /// What is inside a module is listed under the first of its names.
 pub mod two_names {
     pub use self::longer::module as b;

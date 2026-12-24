@@ -7,8 +7,6 @@ use std::{
     sync::LazyLock,
 };
 
-use tempfile::TempDir;
-
 // The one of the library, or only its file where a test does not link rustc.
 use super::cargo;
 
@@ -16,11 +14,12 @@ const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 /// All packages are built here, so that cargo builds Luau only once.
 const TARGET: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/packages");
 
-/// The arguments with which rustc finds `luau-vm`. The first one who asks has cargo build it.
+/// The arguments with which rustc finds `luau-vm`. The first one who asks has cargo build it. The package
+/// stays, because a relative `CARGO_TARGET_DIR` has cargo build inside it.
 pub static LUAU_VM: LazyLock<Vec<String>> = LazyLock::new(|| {
-    let package = TempDir::new().unwrap();
-    write_package(package.path(), "");
-    cargo::rustc_arguments(package.path()).unwrap()
+    let package = Path::new(env!("CARGO_TARGET_TMPDIR")).join("uses-luau-vm");
+    write_package(&package, "");
+    cargo::rustc_arguments(&package).unwrap()
 });
 
 /// A package that uses `luau-vm`, and what these lines name.

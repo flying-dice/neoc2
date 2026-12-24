@@ -2,21 +2,21 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 83 | 91 |
+| all | 87 | 94 |
 | associated constant | 0 | 2 |
-| associated function | 6 | 5 |
-| associated type | 0 | 1 |
+| associated function | 7 | 5 |
+| associated type | 0 | 2 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 3 | 0 |
 | field | 0 | 7 |
-| function | 39 | 48 |
+| function | 40 | 49 |
 | method | 0 | 14 |
 | module | 9 | 0 |
 | static | 0 | 3 |
-| struct | 23 | 0 |
-| trait | 0 | 3 |
-| type alias | 0 | 3 |
+| struct | 24 | 0 |
+| trait | 0 | 4 |
+| type alias | 1 | 3 |
 | union | 2 | 0 |
 | variant | 0 | 4 |
 
@@ -28,10 +28,14 @@
 - associated function `signatures::chosen::Holder::look_at`: offered as `(f64) -> ()` or `(&str) -> ()`
 - struct `signatures::chosen::OfSize`: a table
 - associated function `signatures::chosen::OfSize::size`: not available: nothing in a call tells rustc its const parameter `N`
+- trait `signatures::chosen::Same`: not available: scripts only get functions
+- associated type `signatures::chosen::Same::Out`: not available: scripts only get functions
 - struct `signatures::chosen::Two`: a table
 - associated function `signatures::chosen::Two::count`: not available: rustc refuses it: multiple applicable items in scope
 - associated function `signatures::chosen::Two::count`: not available: rustc refuses it: multiple applicable items in scope
-- function `signatures::chosen::and_a_text_for_ever`: not available: it needs a lifetime that is longer than the call
+- type alias `signatures::chosen::TwoOfBytes`: a table
+- associated function `signatures::chosen::TwoOfBytes::count`: offered as `() -> u32`
+- function `signatures::chosen::and_a_text_for_ever`: not available: a call does not meet its conditions for lifetimes
 - function `signatures::chosen::as_an_error`: not available: it fails with `f64`, which is no `Error`
 - function `signatures::chosen::behind_a_reference`: not available: `str: Sized` does not hold
 - function `signatures::chosen::both`: offered as `(f64) -> ()` or `(&str) -> ()`
@@ -41,6 +45,7 @@
 - function `signatures::chosen::names_a_type`: not available: nothing in a call tells rustc its type parameter `T`
 - function `signatures::chosen::never_holds`: not available: `for<'a> BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, &'a str>>>>>>>>>: Copy` does not hold
 - function `signatures::chosen::none`: not available: none of these holds: `f64: Iterator`, `&str: Iterator`
+- function `signatures::chosen::not_inferred`: not available: it takes `<T as Same>::Out`
 - function `signatures::chosen::number`: offered as `(f64) -> f64`
 - function `signatures::chosen::one_of_each`: offered as `(f64, &str) -> ()`
 - function `signatures::chosen::text`: offered as `(&str) -> ()`
@@ -80,6 +85,7 @@
 - struct `signatures::errors::Unprintable`: a table
 - enum `signatures::errors::Words`: a table
 - variant `signatures::errors::Words::Broken`: not available: scripts only get functions
+- struct `signatures::errors::__`: a table
 - function `signatures::errors::borrowed`: offered as `() -> (), or the error 'http_parse_error'`
 - function `signatures::errors::default_of_an_alias`: offered as `() -> u32, or the error 'http_parse_error'`
 - function `signatures::errors::kind_as_number`: offered as `() -> (), or an error by its kind, else 'kind_as_number'`
@@ -97,20 +103,21 @@
 - function `signatures::errors::kind_with_words_of_its_own`: offered as `() -> (), or an error by its kind, else 'kind_with_words'`
 - function `signatures::errors::name_of_the_type`: offered as `(&str) -> u32, or the error 'http_parse_error'`
 - function `signatures::errors::name_with_a_line`: offered as `() -> (), or the error 'http_error'`
+- function `signatures::errors::name_without_a_letter`: offered as `() -> (), or the error 'error'`
 - function `signatures::errors::never`: offered as `() -> u32, or the error 'error'`
 - function `signatures::errors::only_fails`: offered as `() -> (), or the error 'http_parse_error'`
 - function `signatures::errors::some_error`: offered as `() -> (), or the error 'error'`
 - module `signatures::kept`: a table
 - struct `signatures::kept::Borrows`: a table
 - associated function `signatures::kept::Borrows::needs_a_rare_number`: not available: `&u8: Rare` does not hold
-- associated function `signatures::kept::Borrows::needs_every_text`: not available: it needs a lifetime that is longer than the call
+- associated function `signatures::kept::Borrows::needs_every_text`: not available: a call does not meet its conditions for lifetimes
 - trait `signatures::kept::Rare`: not available: scripts only get functions
-- function `signatures::kept::text`: not available: it needs a lifetime that is longer than the call
+- function `signatures::kept::text`: not available: a call does not meet its conditions for lifetimes
 - function `signatures::kept::value`: offered as `(f64) -> ()`
 - module `signatures::never`: a table
 - static `signatures::never::CHANGES`: not available: scripts only get functions
 - static `signatures::never::UNKNOWN`: not available: scripts only get functions
-- function `signatures::never::any_number_of_arguments`: not available: it takes more arguments than `luau-vm` passes
+- function `signatures::never::any_number_of_arguments`: not available: it takes any number of arguments, as in C
 - function `signatures::never::every_processor`: not available: only code with the same `#[target_feature]` can call it safely
 - function `signatures::never::no_value`: not available: it takes `!`
 - function `signatures::never::pointer`: not available: it takes `*const u8`

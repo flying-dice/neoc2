@@ -2,15 +2,15 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 94 | 34 |
+| all | 96 | 34 |
 | associated function | 5 | 5 |
 | crate | 2 | 0 |
 | enum | 3 | 0 |
 | field | 0 | 6 |
-| function | 35 | 3 |
+| function | 36 | 3 |
 | macro | 0 | 1 |
 | method | 0 | 7 |
-| module | 39 | 4 |
+| module | 40 | 4 |
 | primitive type | 1 | 0 |
 | struct | 8 | 1 |
 | type alias | 1 | 0 |
@@ -78,6 +78,8 @@
 - field `paths::hides_variants::Square::0`: not available: scripts only get functions
 - module `paths::insides`: not available: it is not in stable Rust (`insides`)
 - function `paths::insides::hidden_away`: not available: it is not in stable Rust (`insides`)
+- module `paths::keyword`: a table
+- function `paths::keyword::sun`: offered as `() -> ()`
 - module `paths::like_a_method`: a table
 - function `paths::like_a_method::count`: offered as `(u32) -> ()`
 - module `paths::looks_back`: a table

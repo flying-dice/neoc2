@@ -17,8 +17,10 @@ For generated bindings, the code is the name that `{:?}` prints for what `kind()
 print the result, which needs `Debug`. Otherwise it is the name of the error's type. Both are written as in `not_found` and `parse_float_error`. The
 rule looks at the method, not at the crate or the type.
 
-A name has letters, digits and `_`, does not begin with a digit, and is not only `_`. It stands alone, or before `(` or ` {`. Quotes around it are
-left out first. So `Broken`, `"Broken"` and `Broken(3)` all give `broken`. A number and a sentence are none, such as the `something is broken` that
+[heck](https://docs.rs/heck) writes them so, as it does for clap. `E2BIG` becomes `e2big`, and a `_` at the start or the end is left out.
+
+A name has letters, digits and `_`, and its code begins with a letter. It stands alone, or before `(` or ` {`. Quotes around it are left out
+first. So `Broken`, `"Broken"` and `Broken(3)` all give `broken`. A number and a sentence are none, such as the `something is broken` that
 `Words::Broken` in [the bindgen's sample](../crates/module-bindgen/tests/sample/signatures.rs) prints. `Some`, `None`, `Ok`, `Err`, `true` and `false`
 do not count either, because they do not say what went wrong.
 

@@ -25,7 +25,8 @@ pub enum Returns {
     Never,
     /// It can be a `&'static str`, but `luau-vm` only takes a text that was an argument.
     Text,
-    Other,
+    /// Another type, as Rust source finds it everywhere.
+    Other(String),
 }
 
 impl Fitting<'_> {
@@ -47,11 +48,10 @@ impl Fitting<'_> {
     }
 
     fn that_cannot_fail(&self, typed: &str, call: &str) -> Alternatives {
-        let closure = match self.returns {
+        let closure = match &self.returns {
+            Returns::Never => format!("|{typed}| -> () {{ {call} }}"),
             Returns::Text => format!("|{typed}| {call}.to_owned()"),
-            Returns::Never | Returns::Other => {
-                format!("|{typed}| -> {} {{ {call} }}", self.result)
-            }
+            Returns::Other(result) => format!("|{typed}| -> {result} {{ {call} }}"),
         };
         let closure = self.binding(None, closure);
         if self.is_generic {
@@ -70,14 +70,15 @@ impl Fitting<'_> {
     fn that_can_fail(&self, typed: &str, call: &str, code: &str) -> Alternatives {
         let value = match self.returns {
             Returns::Never => ".map(|never| -> () { never })",
-            Returns::Text => ".map(str::to_owned)",
-            Returns::Other => "",
+            Returns::Text => ".map(::std::borrow::ToOwned::to_owned)",
+            Returns::Other(_) => "",
         };
         let by_kind = format!(
-            "|{typed}| {call}{value}.map_err(|mut error| Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), {code:?}))"
+            "|{typed}| {call}{value}.map_err(|mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), {code:?}))"
         );
-        let by_type =
-            format!("|{typed}| {call}{value}.map_err(|error| Coded::new(&error, {code:?}))");
+        let by_type = format!(
+            "|{typed}| {call}{value}.map_err(|error| ::luau_vm::Coded::new(&error, {code:?}))"
+        );
         let kind = ErrorCode::Kind {
             otherwise: code.to_owned(),
         };

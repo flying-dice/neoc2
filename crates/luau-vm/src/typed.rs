@@ -21,7 +21,7 @@ use crate::{
 /// An error with a code, so that scripts need not match its text to know what failed.
 ///
 /// A script gets a table with `code` and `message`, and `tostring` puts the place in the script
-/// before the message.
+/// before the message. An error of another crate gets its code from a [`Coded`](crate::Coded).
 pub trait ErrorCode: Display {
     fn code(&self) -> &str;
 }
