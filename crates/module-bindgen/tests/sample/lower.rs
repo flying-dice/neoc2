@@ -1,5 +1,4 @@
-//! The crate below `base`, as alloc is below std: it adds to a primitive type that only `base`
-//! describes. So its own JSON has nothing about that, and `base`'s has it.
+//! The crate below `base`, as alloc is below std: it adds to a primitive type too.
 #![feature(rustc_attrs)]
 #![allow(internal_features)]
 

@@ -1,15 +1,13 @@
 //! Runs the features of the module bindgen from outside, as a developer would run it.
 
-use std::{
-    env, fs,
-    path::PathBuf,
-    process::{Command, Output},
-};
+mod common;
+
+use std::{fs, path::PathBuf, process::Output};
 
 use cucumber::{World as _, gherkin::Step, given, then, when, writer::Stats as _};
-use serde::Deserialize as _;
-use serde_json::Value;
 use tempfile::TempDir;
+
+use common::{LUAU_VM, ask, compile};
 
 const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/features");
 
@@ -17,6 +15,8 @@ const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/
 #[world(init = Self::new)]
 struct World {
     dir: TempDir,
+    /// For rustc, to find the crates that have another name for others.
+    renamed: Vec<String>,
     output: Option<Output>,
 }
 
@@ -24,33 +24,31 @@ impl World {
     fn new() -> Self {
         Self {
             dir: TempDir::new().unwrap(),
+            renamed: Vec::new(),
             output: None,
         }
     }
 
-    /// Where rustdoc writes what it knows about a crate.
-    fn json(&self, name: &str) -> PathBuf {
-        self.dir.path().join(name).with_extension("json")
+    fn source(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name).with_extension("rs")
     }
 
-    /// Asks for the report of the crate that the first of these files describes.
-    fn ask(&mut self, files: &[PathBuf]) {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_module-bindgen"));
-        command.args(files);
-        command.args(["--", "-L"]).arg(self.dir.path());
-        self.output = Some(command.output().unwrap());
+    fn library(&self, name: &str) -> PathBuf {
+        self.dir.path().join(format!("lib{name}.rlib"))
     }
 
-    fn change_json(&self, name: &str, change: impl FnOnce(&mut Value)) {
-        let json = self.json(name);
-        let text = fs::read(&json).unwrap();
-        // The bindgen reads them so too: their types can be nested deeper than `from_slice` allows.
-        let mut reader = serde_json::Deserializer::from_slice(&text);
-        reader.disable_recursion_limit();
-        let reader = serde_stacker::Deserializer::new(&mut reader);
-        let mut description = Value::deserialize(reader).unwrap();
-        change(&mut description);
-        fs::write(json, description.to_string()).unwrap();
+    fn compile(&self, name: &str, step: &Step, arguments: &[String]) {
+        fs::write(
+            self.source(name),
+            step.docstring().expect("the step has no text"),
+        )
+        .unwrap();
+        compile(&self.source(name), self.dir.path(), arguments);
+    }
+
+    fn ask(&mut self, name: &str, more: &[String]) {
+        let folder = format!("-L{}", self.dir.path().display());
+        self.output = Some(ask(name, &[&[folder], more].concat()));
     }
 
     fn output(&self) -> &Output {
@@ -66,79 +64,56 @@ impl World {
 // The name gets into the paths of files, so it can only be a name.
 #[given(regex = r"^a Rust crate `(\w+)` containing:$")]
 fn a_crate(world: &mut World, name: String, step: &Step) {
-    let source = world.dir.path().join(&name).with_extension("rs");
-    fs::write(&source, step.docstring().expect("the step has no text")).unwrap();
-    let run = |program: &str, output: &[&str]| {
-        let status = Command::new(program)
-            .args(["--edition=2024", "--crate-type=lib"])
-            .args(output)
-            .arg("--out-dir")
-            .arg(world.dir.path())
-            .arg(&source)
-            .env("RUSTC_BOOTSTRAP", "1")
-            .status()
-            .unwrap();
-        assert!(status.success(), "{program} failed");
-    };
-    run("rustc", &["--emit=metadata"]);
-    let json = ["-Zunstable-options", "--output-format", "json"];
-    run("rustdoc", &json);
+    world.compile(&name, step, &world.renamed);
+}
+
+#[given(regex = r"^a Rust crate `(\w+)` of edition ([0-9]+) containing:$")]
+fn a_crate_of_edition(world: &mut World, name: String, edition: u32, step: &Step) {
+    world.compile(&name, step, &[format!("--edition={edition}")]);
+}
+
+#[given(regex = r"^a Rust crate `(\w+)`, which `\w+` calls `(\w+)`, containing:$")]
+fn a_renamed_crate(world: &mut World, name: String, renamed: String, step: &Step) {
+    let its_own = [
+        format!("--crate-name={name}"),
+        format!("-Cmetadata={renamed}"),
+        format!("-Cextra-filename=-{renamed}"),
+    ];
+    world.compile(&name, step, &its_own);
+    let library = world.library(&format!("{name}-{renamed}"));
+    world
+        .renamed
+        .push(format!("--extern={renamed}={}", library.display()));
 }
 
 #[given(regex = r"^the compiled `(\w+)` is lost$")]
 fn a_lost_library(world: &mut World, name: String) {
-    let library = world.dir.path().join(format!("lib{name}.rmeta"));
-    fs::remove_file(library).unwrap();
+    fs::remove_file(world.library(&name)).unwrap();
 }
 
-#[given(regex = r"^rustdoc's file for `(\w+)` has format version ([0-9]+)$")]
-fn a_format_version(world: &mut World, name: String, version: u32) {
-    world.change_json(&name, |description| {
-        description["format_version"] = version.into();
-    });
+#[given(regex = r"^`(\w+)` is only checked, and not built$")]
+fn a_checked_crate(world: &mut World, name: String) {
+    a_lost_library(world, name.clone());
+    compile(
+        &world.source(&name),
+        world.dir.path(),
+        &["--emit=metadata".to_owned()],
+    );
 }
 
-/// The id of the only item that has this name.
-fn id_of(description: &Value, name: &str) -> String {
-    let items = description["index"].as_object().unwrap().iter();
-    let ids: Vec<&String> = items
-        .filter(|(_, item)| item["name"] == name)
-        .map(|(id, _)| id)
-        .collect();
-    let [id] = ids[..] else {
-        panic!("{} items are called `{name}`", ids.len());
-    };
-    id.clone()
-}
-
-#[given(regex = r"^rustdoc's file for `(\w+)` has lost the description of `(\w+)`$")]
-fn a_lost_description(world: &mut World, name: String, lost: String) {
-    world.change_json(&name, |description| {
-        let id = id_of(description, &lost);
-        description["index"].as_object_mut().unwrap().remove(&id);
-    });
-}
-
-#[given(regex = r"^rustdoc's file for `(\w+)` calls `(\w+)` `(.+)`$")]
-fn a_wrong_name(world: &mut World, name: String, item: String, wrong: String) {
-    world.change_json(&name, |description| {
-        let id = id_of(description, &item);
-        description["index"][&id]["name"] = wrong.into();
-    });
-}
-
-#[when(regex = r"^I ask for the report of `(\w+)`$")]
+#[when(regex = "^I ask for the report of `([^`]+)`$")]
 fn ask_for_the_report(world: &mut World, name: String) {
-    world.ask(&[world.json(&name)]);
+    world.ask(&name, &LUAU_VM);
 }
 
-#[when(regex = r"^I ask for the report of `(\w+)` with another file of `(\w+)`$")]
-fn ask_with_another_file(world: &mut World, name: String, other: String) {
-    let folder = world.dir.path().join("another");
-    fs::create_dir_all(&folder).unwrap();
-    let copy = folder.join(&other).with_extension("json");
-    fs::copy(world.json(&other), &copy).unwrap();
-    world.ask(&[world.json(&name), copy]);
+#[when(regex = "^I ask for the report of `([^`]+)` with the argument `(.+)`$")]
+fn ask_with_an_argument(world: &mut World, name: String, argument: String) {
+    world.ask(&name, &[&LUAU_VM[..], &[argument]].concat());
+}
+
+#[when(regex = "^I ask for the report of `([^`]+)` without `luau-vm`$")]
+fn ask_without_luau_vm(world: &mut World, name: String) {
+    world.ask(&name, &[]);
 }
 
 #[then(regex = "^the report has the line \"(.+)\"$")]

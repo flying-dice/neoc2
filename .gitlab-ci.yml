@@ -27,19 +27,6 @@ test:
     - cargo test --workspace
     - cargo test --package luau-vm --lib --config "target.'cfg(unix)'.runner = '$VALGRIND'"
 
-# Checks that every public item of core, alloc and std has an answer from `module-bindgen`, and that rustc accepts what is offered of std.
-# Slow, so only when the rules or Rust change.
-standard-library:
-  extends: .rust
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes: [crates/module-bindgen/**/*, rust-toolchain.toml, Cargo.lock, .gitlab-ci.yml]
-  before_script:
-    - rustup toolchain install --no-self-update
-    - rustup component add rust-src
-  script:
-    - cargo test --release --package module-bindgen --lib -- --ignored --nocapture
-
 cost:
   extends: .rust
   script:

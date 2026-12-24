@@ -1,0 +1,257 @@
+//! What broke earlier versions of the bindgen, or could: one item for each case.
+
+/// Hidden is hidden, but not what a public path leads to.
+pub mod hidden {
+    pub use self::brought::*;
+
+    /// This one hides the `price` of `brought`. A script must not get it under that name.
+    #[doc(hidden)]
+    pub fn price() -> u32 {
+        1
+    }
+
+    pub mod brought {
+        pub fn price() -> u32 {
+            2
+        }
+    }
+
+    pub struct Till;
+
+    #[doc(hidden)]
+    impl Till {
+        pub fn in_a_hidden_block() {}
+    }
+
+    impl Till {
+        #[doc(hidden)]
+        pub fn itself() {}
+        pub fn open() {}
+    }
+
+    #[doc(hidden)]
+    pub mod module {
+        pub fn inside() {}
+    }
+    #[doc(hidden)]
+    pub use self::brought::price as through_a_hidden_use;
+    pub use self::module::inside as out_of_a_hidden_module;
+}
+
+/// What is inside a type that only an alias leads to.
+pub mod aliases {
+    mod private {
+        pub trait Leads {
+            type To;
+        }
+        impl Leads for u8 {
+            type To = Associated;
+        }
+
+        pub struct Clock;
+        impl Clock {
+            pub fn now() -> u64 {
+                0
+            }
+        }
+
+        pub struct Associated;
+        impl Associated {
+            pub fn count() -> u32 {
+                0
+            }
+        }
+
+        pub struct Of<T>(T);
+        impl Of<u8> {
+            pub fn of_a_byte() {}
+        }
+        impl Of<f64> {
+            pub fn of_a_number() {}
+        }
+    }
+
+    pub type Clock = private::Clock;
+    pub type Associated = <u8 as private::Leads>::To;
+    /// Only one of the functions is there for this type.
+    pub type OfAByte = private::Of<u8>;
+    /// It has nothing of this crate.
+    pub type Outcome<T> = Result<T, std::fmt::Error>;
+}
+
+/// Types that the crate has no name for.
+pub mod nameless {
+    pub trait Shape {
+        fn area(&self) -> f64;
+    }
+
+    impl dyn Shape {
+        pub fn unit() -> f64 {
+            1.0
+        }
+    }
+    impl dyn Shape + Send {
+        pub fn unit_to_send() -> f64 {
+            1.0
+        }
+    }
+}
+
+/// One path, several items.
+pub mod same_path {
+    /// A trait is no table, so the function keeps its name.
+    #[expect(non_camel_case_types)]
+    pub trait price {}
+    pub fn price() -> f64 {
+        0.0
+    }
+
+    /// Rust takes the variant, if it has a constructor.
+    pub enum Shape {
+        Circle(f64),
+        Square { side: f64 },
+    }
+    #[expect(non_snake_case)]
+    impl Shape {
+        pub fn Circle(radius: f64) -> f64 {
+            radius
+        }
+        pub fn Square() -> f64 {
+            0.0
+        }
+    }
+
+    /// Only one of the two is public, but Rust does not look at that first.
+    pub struct Box<T>(T);
+    impl Box<u8> {
+        pub fn size() -> u32 {
+            1
+        }
+    }
+    impl Box<f64> {
+        #[expect(dead_code)]
+        fn size() -> u32 {
+            8
+        }
+    }
+}
+
+/// Bounds and generic code that rustc cannot follow to an end, or refuses only when it builds them.
+pub mod built {
+    use std::fmt::Display;
+
+    pub trait Grows {
+        type Next;
+    }
+    pub trait Endless {}
+    pub struct Wrapped<T>(T);
+    impl<T: Display> Display for Wrapped<T> {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            self.0.fmt(f)
+        }
+    }
+    impl Grows for f64 {
+        type Next = Wrapped<f64>;
+    }
+    impl<T> Grows for Wrapped<T> {
+        type Next = Wrapped<Wrapped<T>>;
+    }
+    impl<T: Grows<Next: Endless>> Endless for T {}
+
+    pub fn bound_without_end<T: Endless>(_: T) {}
+
+    pub trait Leads {
+        type To;
+    }
+    impl<T: Grows<Next: Leads>> Leads for T {
+        type To = <T::Next as Leads>::To;
+    }
+    pub type AliasWithoutEnd = <f64 as Leads>::To;
+
+    pub fn type_without_end<T: Display>(value: T) -> usize {
+        fn wrap<T: Display>(value: T, times: usize) -> usize {
+            if times == 0 {
+                return value.to_string().len();
+            }
+            wrap(Wrapped(value), times - 1)
+        }
+        wrap(value, 3)
+    }
+
+    pub fn fails_directly<T: ToString>(_: T) {
+        const { assert!(size_of::<T>() == 8) }
+    }
+
+    pub fn fails_deep_inside<T: ToString>(value: T) {
+        fn inner<T>(_: T) {
+            const { assert!(size_of::<T>() == 16) }
+        }
+        inner(value);
+    }
+}
+
+/// Values that `luau-vm` does not take from the function itself, but from a closure around the call.
+pub mod results {
+    pub fn text_for_ever(_: f64) -> &'static str {
+        ""
+    }
+
+    pub fn text_for_ever_or_error(_: &str) -> Result<&'static str, std::fmt::Error> {
+        Ok("")
+    }
+
+    pub fn text_of_the_argument_or_error(text: &str) -> Result<&str, std::str::Utf8Error> {
+        Ok(text)
+    }
+
+    pub fn never() -> ! {
+        panic!()
+    }
+
+    /// Its lifetime is a parameter of the function, and not of the type `fn(..)`.
+    pub fn named_lifetime<'a: 'a>(text: &'a str) -> &'a str {
+        text
+    }
+
+    #[derive(Debug)]
+    pub struct Borrows<'a>(&'a str);
+
+    impl std::fmt::Display for Borrows<'_> {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(self.0)
+        }
+    }
+    impl std::error::Error for Borrows<'_> {}
+
+    pub fn error_that_borrows(text: &str) -> Result<(), Borrows<'_>> {
+        Err(Borrows(text))
+    }
+
+    unsafe extern "C" {
+        /// Nothing links this sample.
+        pub safe fn of_another_library(_: f64) -> f64;
+    }
+}
+
+/// Reasons that could be mistaken for something else.
+pub mod reasons {
+    use std::fmt::Display;
+
+    pub struct String;
+
+    pub fn own_string(_: String) {}
+
+    pub fn string_of_rust(_: std::string::String) {}
+
+    pub fn neither_number_nor_text<T: Into<u32>>(_: T) {}
+
+    /// Trying each choice for all of them would take more than a million calls.
+    #[rustfmt::skip]
+    pub fn many_choices(
+        _: impl Display, _: impl Display, _: impl Display, _: impl Display, _: impl Display,
+        _: impl Display, _: impl Display, _: impl Display, _: impl Display, _: impl Display,
+        _: impl Display, _: impl Display, _: impl Display, _: impl Display, _: impl Display,
+        _: impl Display, _: impl Display, _: impl Display, _: impl Display, _: impl Display,
+    ) {
+    }
+}

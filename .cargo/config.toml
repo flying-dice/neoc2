@@ -1,0 +1,3 @@
+# `module-bindgen` uses rustc's own libraries, which are unstable. Every other crate stays on stable Rust.
+[env]
+RUSTC_BOOTSTRAP = "module_bindgen"

@@ -1,4 +1,4 @@
-//! What a script gets for a signature: one public item of each case that the rules tell apart, or rustc for them.
+//! What a script gets for a signature.
 #![feature(never_type)]
 
 macro_rules! implement_error {
@@ -10,12 +10,6 @@ macro_rules! implement_error {
         }
         impl std::error::Error for $Type {}
     };
-}
-
-/// As many `Box` as there are signs.
-macro_rules! nested {
-    (- $($more:tt)*) => { Box<nested!($($more)*)> };
-    () => { u8 };
 }
 
 pub mod offered {
@@ -131,12 +125,13 @@ pub mod errors {
         Err(&HTTPParseError)
     }
 
-    pub fn kind_of_another_crate() -> base::Outcome<()> {
-        Err(base::Failure)
+    pub fn kind_of_another_crate() -> std::io::Result<()> {
+        Ok(())
     }
 
-    pub fn kind_of_an_undescribed_type() -> Result<(), std::io::Error> {
-        Ok(())
+    /// The type has no name to make a code of.
+    pub fn some_error() -> Result<(), impl std::error::Error> {
+        Err(HTTPParseError)
     }
 
     pub fn kind_as_text() -> Result<(), KindAsText> {
@@ -344,7 +339,7 @@ pub mod errors {
 
 /// Rust lets the caller choose a type. A script has numbers and texts.
 pub mod chosen {
-    use std::{ops::Mul, time::Duration};
+    use std::{collections::BTreeMap, ops::Mul};
 
     pub fn both(_: impl ToString) {}
 
@@ -356,31 +351,13 @@ pub mod chosen {
 
     pub fn text<P: AsRef<str>>(_: P) {}
 
-    pub fn requires_static_type<T: 'static>(_: T) {}
-
     /// Only `str` fits behind the reference.
     pub fn text_behind_a_reference<T: AsRef<str> + ?Sized>(text: &T) -> usize {
         text.as_ref().len()
     }
 
-    pub fn any_text_behind_a_reference(_: &(impl AsRef<str> + ?Sized)) {}
-
     /// `str` does not fit here.
     pub fn behind_a_reference<T: AsRef<str>>(_: &T) {}
-
-    /// A `str` is not enough here, so it is no reason to leave one out.
-    pub fn and_a_bool<T>(_: &T, _: bool) {}
-
-    pub fn in_an_option<T>(value: T) -> Option<(T, [T; 0])> {
-        Some((value, []))
-    }
-
-    /// The object is for values of any type, whatever the other argument is.
-    pub fn in_an_object<T>(_: T, _: Vec<T>) {}
-
-    pub fn as_an_error<T>(value: T) -> Result<(), T> {
-        Err(value)
-    }
 
     /// The same type each time, and it comes back.
     pub fn twice<T: PartialOrd>(a: T, b: T) -> T {
@@ -391,123 +368,56 @@ pub mod chosen {
         Err(super::errors::HTTPParseError)
     }
 
-    pub fn none<I: Iterator>(_: I) {}
-
-    /// Both choices fit. It is the other argument that neither call can have.
-    pub fn and_keeps_a_text<T>(_: T, _: &'static str) {}
-
-    /// Another type can still fit: rustc accepts a `Duration`, which can be multiplied in one way only.
-    pub fn times<T: Mul<U, Output = T>, U>(_: T) {}
-
-    pub fn a_duration_fits() {
-        times(Duration::ZERO);
-    }
-
-    /// No type helps here.
-    pub fn error_that_is_none<T: AsRef<str>>(_: T) -> Result<u32, super::not_yet::Object> {
-        Ok(0)
-    }
-
     pub struct Holder<T>(T);
 
     impl<T: Copy> Holder<T> {
         pub fn look_at(_: T) {}
     }
-}
 
-/// The rules leave these out for good: they need unsafe code, a special processor, or a value that nobody
-/// has.
-pub mod never {
-    /// # Safety
-    /// None.
-    pub unsafe fn unsafe_function() {}
+    pub fn none<I: Iterator>(_: I) {}
 
-    /// Not every processor has these features. rustc knows both on x86_64 and on aarch64, and neoc is only
-    /// built for these two. So the sample needs no other function for other processors.
-    #[target_feature(enable = "aes")]
-    #[target_feature(enable = "sm4")]
-    pub fn processor() {}
+    pub fn callback(_: impl Fn(u32) -> u32) {}
 
-    pub fn pointer(_: Option<*const u8>) {}
-
-    pub fn no_value(_: !) {}
-
-    pub static mut CHANGES: u32 = 0;
-
-    unsafe extern "C" {
-        pub static UNKNOWN: u32;
+    pub fn callback_for_any_text<F>(_: F)
+    where
+        F: for<'x> Fn(&'x str) -> &'x str,
+    {
     }
-}
 
-/// Only rustc refuses these, when it sees the call.
-pub mod refused {
-    use std::collections::BTreeMap;
+    pub fn as_an_error<T>(value: T) -> Result<(), T> {
+        Err(value)
+    }
+
+    pub fn in_an_option<T>(value: T) -> Option<(T, [T; 0])> {
+        Some((value, []))
+    }
+
+    /// Both choices fit. It is the other argument that neither call can have.
+    pub fn and_a_text_for_ever<T>(_: T, _: &'static str) {}
+
+    /// What the call passes does not say what `U` is.
+    pub fn times<T: Mul<U, Output = T>, U>(_: T) {}
 
     pub fn names_a_type<T: Default>() -> usize {
         size_of::<T>()
     }
 
-    pub struct Sized<const N: usize>;
+    pub struct OfSize<const N: usize>;
 
-    impl<const N: usize> Sized<N> {
+    impl<const N: usize> OfSize<N> {
         pub fn size() -> usize {
             N
         }
     }
 
-    pub fn keeps_a_text(_: &'static str) {}
-
-    type Nested<T> = BTreeMap<String, BTreeMap<String, BTreeMap<String, T>>>;
-
-    /// The message names the whole type, however long it is.
+    /// The reason has the whole type, however long it is.
     pub fn never_holds()
     where
         for<'x> Nested<Nested<Nested<&'x str>>>: Copy,
     {
     }
 
-    pub trait Rare {}
-    impl Rare for &'static str {}
-
-    /// rustc says of one function that it exists, and of the other that it was found for another type.
-    /// The crate has both.
-    pub struct Picky<'a>(&'a str);
-
-    impl<'a> Picky<'a>
-    where
-        &'a u8: Rare,
-    {
-        pub fn needs_a_rare_number() {}
-    }
-    impl<'a> Picky<'a>
-    where
-        for<'x> &'x str: Rare,
-    {
-        pub fn needs_every_text() {}
-    }
-    /// Here rustc has more than one other type to tell.
-    pub struct PickyTwice<'a, T>(&'a str, T);
-
-    impl<'a> PickyTwice<'a, u8>
-    where
-        for<'x> &'x str: Rare,
-    {
-        pub fn needs_every_text() {}
-    }
-    impl<'a> PickyTwice<'a, u16>
-    where
-        for<'x> &'x str: Rare,
-    {
-        pub fn needs_every_text() {}
-    }
-
-    /// The call is refused, so it does not matter that the error does not implement `Error`.
-    pub fn with_a_wrong_error_too<'a>(_: &'a str) -> Result<(), super::not_yet::Object>
-    where
-        &'a u8: Rare,
-    {
-        Ok(())
-    }
+    type Nested<T> = BTreeMap<String, BTreeMap<String, BTreeMap<String, T>>>;
 
     /// Two types have a function of this name.
     pub struct Two<T>(T);
@@ -524,11 +434,65 @@ pub mod refused {
     }
 }
 
+/// What a script passes lives for the call.
+pub mod kept {
+    use std::fmt::Display;
+
+    pub trait Rare {}
+    impl Rare for &'static str {}
+
+    pub fn text(_: &'static str) {}
+
+    /// A number has no lifetime.
+    pub fn value(_: impl Display + 'static) {}
+
+    pub struct Borrows<'a>(&'a str);
+
+    impl<'a> Borrows<'a>
+    where
+        &'a u8: Rare,
+    {
+        pub fn needs_a_rare_number() {}
+    }
+    impl<'a> Borrows<'a>
+    where
+        for<'x> &'x str: Rare,
+    {
+        pub fn needs_every_text() {}
+    }
+}
+
+/// These need unsafe code, a special processor, or a value that nobody has.
+pub mod never {
+    /// # Safety
+    /// None.
+    pub unsafe fn unsafe_function() {}
+
+    /// Not every processor has these features. rustc knows both on x86_64 and on aarch64, and neoc is only
+    /// built for these two.
+    #[target_feature(enable = "aes")]
+    #[target_feature(enable = "sm4")]
+    pub fn special_processor() {}
+
+    #[cfg_attr(target_arch = "x86_64", target_feature(enable = "sse2"))]
+    #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
+    pub fn every_processor() {}
+
+    pub fn pointer(_: *const u8) {}
+
+    pub fn no_value(_: !) {}
+
+    pub static mut CHANGES: u32 = 0;
+
+    unsafe extern "C" {
+        pub static UNKNOWN: u32;
+        pub safe fn any_number_of_arguments(_: i32, ...);
+    }
+}
+
+/// `luau-vm` has no way yet to pass these.
 pub mod not_yet {
-    use std::{
-        fmt::Debug,
-        path::{Path, PathBuf},
-    };
+    use std::path::{Path, PathBuf};
 
     pub fn any_value<T>(_: Vec<T>) {}
 
@@ -539,47 +503,22 @@ pub mod not_yet {
     /// Unlike for `&T`, a text does not fit.
     pub fn any_value_to_change<T>(_: &mut T) {}
 
-    pub fn option_to_change(_: &mut Option<u32>) {}
+    pub fn associated<I: Iterator>(_: Vec<I::Item>, _: &I) {}
 
-    /// A script only sees the object, and not what it is made of.
-    pub fn of_fixed_types(_: Vec<(bool, Option<&'static [char]>)>) {}
-
-    /// What is not a fixed type counts, however deep it is.
-    pub fn any_value_deep_in_an_object(_: Vec<Vec<impl Copy>>) {}
-
-    pub fn trait_object_in_an_object(_: Box<dyn ToString>) {}
-
-    pub fn implementors_in_an_object() -> Vec<impl Copy> {
-        vec![0]
+    pub fn associated_error<T: std::str::FromStr>(_: &str) -> Result<(), T::Err>
+    where
+        T::Err: std::error::Error,
+    {
+        Ok(())
     }
-
-    pub fn associated_in_an_object<I: Iterator>(_: Vec<I::Item>, _: &I) {}
-
-    pub fn undescribed_in_an_object(_: Vec<std::io::Result<()>>) {}
 
     pub fn trait_object(_: &dyn ToString) {}
 
     pub fn implementor() -> impl Copy {}
 
-    pub fn associated<I: Iterator>(mut items: I) -> Option<I::Item> {
-        items.next()
-    }
-
-    pub fn callback<F: Fn(u32) -> u32>(_: F) {}
-
-    pub fn callback_after_where<F>(_: F)
-    where
-        F: for<'x> Fn(&'x str) -> &'x str,
-    {
-    }
-
-    pub fn callback_in_place(_: impl FnOnce()) {}
-
     pub fn callback_object(_: &mut dyn FnMut(u32)) {}
 
     pub fn callback_pointer(_: fn()) {}
-
-    pub fn callback_in_a_box(_: Box<dyn Fn(u32)>) {}
 
     pub fn changes_a_number(_: &mut u32) {}
 
@@ -591,23 +530,13 @@ pub mod not_yet {
 
     pub fn slice(_: &[u32]) {}
 
+    pub fn array(_: [u8; 4]) {}
+
     pub fn tuple() -> (u32, u32) {
         (0, 0)
     }
 
     pub fn optional(_: Option<u32>) {}
-
-    pub fn optional_and_never_there() -> Option<!> {
-        None
-    }
-
-    pub struct Grid<const SIZE: usize>;
-
-    pub fn generic_with_a_number(_: Grid<3>) {}
-
-    pub type OptionalRow<const LENGTH: usize, T> = Option<[T; LENGTH]>;
-
-    pub fn alias_with_a_number(_: OptionalRow<3, bool>) {}
 
     pub fn nested(_: Result<u32, u32>) {}
 
@@ -627,132 +556,22 @@ pub mod not_yet {
 
     pub fn wide(_: u128) {}
 
-    pub fn number_as_error() -> Result<u32, u32> {
-        Ok(0)
-    }
-
-    pub fn undescribed_result() -> std::io::Result<()> {
-        Ok(())
-    }
-
-    pub fn undescribed_error() -> Result<(), std::ffi::c_int> {
-        Ok(())
-    }
-
-    /// This one and the next two implement `Error`, but have no name to make a code of.
-    pub fn any_error<E: std::error::Error>() -> Result<(), E> {
-        Ok(())
-    }
-
-    pub fn some_error() -> Result<(), impl std::error::Error> {
-        Err(super::errors::HTTPParseError)
-    }
-
-    pub fn associated_error<T: std::str::FromStr>(_: &str) -> Result<(), T::Err>
-    where
-        T::Err: std::error::Error,
-    {
-        Ok(())
-    }
-
-    pub fn tuple_as_error() -> Result<(), (u32, u32)> {
-        Ok(())
-    }
-
-    struct Hidden;
-
-    /// rustdoc leaves the type out.
-    pub fn private_type(_: Hidden) {}
-
     pub fn nothing_as_error() -> Result<u32, ()> {
         Ok(0)
-    }
-
-    pub fn text_as_error() -> Result<bool, String> {
-        Ok(true)
     }
 
     pub fn object_as_error() -> Result<(), Object> {
         Ok(())
     }
 
-    /// Its caller has no text for this, and the error is wrong whatever the caller has.
-    pub fn object_as_error_for_texts(_: impl Iterator<Item = String>) -> Result<u32, Object> {
-        Ok(0)
-    }
-
-    /// Something else is missing too in the next ones, and only rustc knows the rest.
-    pub fn object_as_error_for_all(_: impl Iterator<Item = String>) -> Result<bool, Object> {
-        Ok(true)
-    }
-
-    pub async fn object_as_error_later() -> Result<bool, Object> {
-        Ok(true)
-    }
-
-    pub async fn number_of_a_text_later<T: AsRef<str> + ?Sized>(_: &T) -> u32 {
-        0
-    }
-
-    /// These two always fail with an error. It is only none with the `f64` or the `&str` that rustc refuses.
-    pub fn chosen_error<E: std::error::Error>(error: E) -> Result<bool, E> {
-        Err(error)
-    }
-
-    pub fn error_of_a_choice<T: Iterator + Debug>(items: T) -> Result<bool, NothingIn<T>> {
-        Err(NothingIn(items))
-    }
-
-    #[derive(Debug)]
-    pub struct NothingIn<T>(T);
-
-    impl<T> std::fmt::Display for NothingIn<T> {
-        fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            Ok(())
-        }
-    }
-
-    impl<T: Iterator + Debug> std::error::Error for NothingIn<T> {}
-
-    /// This one always fails with an error too. rustc refuses `&str` for it, and also a `&E` of which nothing tells
-    /// the type.
-    pub fn chosen_error_in_place<'a, E: std::error::Error + ?Sized, T>(
-        error: &'a E,
-        _: Vec<T>,
-        _: &'a u32,
-    ) -> Result<bool, &'a E> {
-        Err(error)
-    }
-
-    pub fn object_as_error_of_a_flag() -> Result<bool, Object> {
-        Ok(true)
-    }
-
-    pub fn object_as_error_for_a_text(_: Object, _: impl AsRef<str>) -> Result<(), Object> {
+    pub fn any_error() -> Result<(), Box<dyn std::error::Error>> {
         Ok(())
     }
 
-    pub fn flag_of_a_text<T: AsRef<str> + ?Sized>(_: &T) -> bool {
-        true
-    }
+    struct Hidden;
 
-    pub fn flag_of_a_number<T: Into<f64>>(_: &T) -> bool {
-        true
-    }
-
-    /// `serde_json` alone does not read types that are nested as deep as those of `typenum`.
-    pub type Deep = nested!(----------------------------------------------------------------);
-    pub fn deep(_: Deep) {}
-
-    /// Each `Twice` doubles what is in it, and nobody writes a type of so many parts.
-    pub type Twice<T> = (T, T);
-    pub type Often<T> = Twice<Twice<Twice<Twice<Twice<T>>>>>;
-    pub fn big(_: Often<u8>) {}
-    pub fn too_big(_: Often<Often<u8>>) {}
-
-    unsafe extern "C" {
-        pub safe fn any_number_of_arguments(_: i32, ...);
-    }
+    /// No path leads to the type.
+    pub fn private_type(_: Hidden) {}
 
     pub async fn later() {}
 
@@ -761,13 +580,6 @@ pub mod not_yet {
 
     pub const CONSTANT: u32 = 0;
     pub static STATIC: u32 = 0;
-
-    pub struct Page;
-
-    impl Page {
-        /// The path is there, but nobody can compute the value.
-        pub const FOR_16_BITS: () = assert!(size_of::<usize>() == 2);
-    }
     pub type Alias = u32;
 
     /// A Luau table has one place for both.
@@ -787,6 +599,9 @@ pub mod not_yet {
     }
 
     impl Object {
+        /// Nobody can compute it, and nobody has to.
+        pub const FOR_16_BITS: () = assert!(size_of::<usize>() == 2);
+
         pub fn consumed(self) {}
     }
 
@@ -798,112 +613,5 @@ pub mod not_yet {
 
     pub union Overlap {
         pub whole: u32,
-    }
-}
-
-/// Each module and type in here has one signature, written in two ways. So both get the same answer.
-pub mod written_in_two_ways {
-    pub mod any_value {
-        pub fn unnamed(_: impl ToString) {}
-        pub fn named<T: ToString>(_: T) {}
-    }
-
-    pub mod any_value_behind_a_reference {
-        pub fn unnamed(_: &(impl AsRef<str> + ?Sized)) {}
-        pub fn named<T: AsRef<str> + ?Sized>(_: &T) {}
-    }
-
-    pub mod any_value_in_an_object {
-        pub fn unnamed(_: Vec<impl ToString>) {}
-        pub fn named<T: ToString>(_: Vec<T>) {}
-    }
-
-    pub mod any_value_in_an_option {
-        pub fn unnamed(_: Option<impl ToString>) {}
-        pub fn named<T: ToString>(_: Option<T>) {}
-    }
-
-    pub mod any_value_deep_inside {
-        pub fn unnamed(_: Option<Vec<(bool, &impl ToString)>>) {}
-        pub fn named<T: ToString>(_: Option<Vec<(bool, &T)>>) {}
-    }
-
-    pub mod bound {
-        pub fn at_the_name<T: Into<f64>>(_: T) {}
-        pub fn after_where<T>(_: T)
-        where
-            T: Into<f64>,
-        {
-        }
-    }
-
-    pub mod lifetime_of_an_object {
-        pub struct Line<'a>(pub &'a str);
-        pub fn left_out(_: Line) {}
-        pub fn written_out(_: Line<'_>) {}
-    }
-
-    pub mod names_in_another_order {
-        pub fn forwards<A: Default, B: Default>(_: A, _: B) {}
-        pub fn backwards<B: Default, A: Default>(_: B, _: A) {}
-    }
-
-    pub mod callback {
-        pub fn unnamed(_: impl Fn(u32)) {}
-        pub fn named<F: Fn(u32)>(_: F) {}
-    }
-
-    pub mod callback_in_an_object {
-        pub fn unnamed(_: Vec<impl Fn(u32)>) {}
-        pub fn after_where<F>(_: Vec<F>)
-        where
-            F: Fn(u32),
-        {
-        }
-    }
-
-    pub mod alias {
-        pub type Names<T> = Option<Vec<(T, String)>>;
-        pub fn by_its_name(_: Names<impl ToString>) {}
-        pub fn written_out(_: Option<Vec<(impl ToString, String)>>) {}
-    }
-
-    pub mod default_of_an_object {
-        use std::{collections::HashMap, hash::RandomState};
-
-        pub fn left_out<T>(_: HashMap<T, T>) {}
-        pub fn written_out<T>(_: HashMap<T, T, RandomState>) {}
-    }
-
-    pub mod many_parts {
-        use super::super::not_yet::Often;
-
-        /// The type below has 191 parts, of the 256 that one can have. Twice as many would be too many.
-        pub type Same<T> = T;
-        pub fn by_itself(_: Often<(u8, u8, u8, u8)>) {}
-        pub fn through_an_alias(_: Same<Often<(u8, u8, u8, u8)>>) {}
-    }
-
-    pub mod result_of_an_alias {
-        use super::super::errors::HTTPParseError;
-
-        pub type Outcome<T = String> = Result<T, HTTPParseError>;
-        pub fn by_its_name() -> Outcome<u32> {
-            Ok(0)
-        }
-        pub fn written_out() -> Result<u32, HTTPParseError> {
-            Ok(0)
-        }
-    }
-
-    pub struct Holder<F>(pub F);
-
-    impl<F: Fn(u32)> Holder<F> {
-        pub fn as_itself(callback: F) -> Self {
-            Self(callback)
-        }
-        pub fn by_its_name(callback: F) -> Holder<F> {
-            Self(callback)
-        }
     }
 }

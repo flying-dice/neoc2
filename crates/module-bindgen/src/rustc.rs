@@ -1,0 +1,174 @@
+//! Runs rustc in this process, on source that is only in memory.
+
+use std::{
+    error::Error,
+    mem,
+    path::Path,
+    sync::{Arc, Mutex, PoisonError},
+};
+
+use rustc_driver::{Callbacks, Compilation, catch_fatal_errors, run_compiler};
+use rustc_errors::{DiagInner, emitter::Emitter, formatting::format_diag_messages};
+use rustc_interface::interface::{Compiler, Config};
+use rustc_lint_defs::Level;
+use rustc_middle::ty::TyCtxt;
+use rustc_session::config::{Input, OutputType, OutputTypes};
+use rustc_span::{FileName, edition::Edition, source_map::SourceMap};
+use rustc_structures::CrateType;
+
+const SOURCE: &str = "the bindgen's source";
+
+/// What rustc says against the source.
+pub struct Refusal {
+    /// Counted from 0. `None` if it is about something else.
+    pub line: Option<usize>,
+    pub message: String,
+}
+
+pub struct Rustc<'a> {
+    /// They tell rustc where the crates are.
+    pub arguments: &'a [String],
+}
+
+impl Rustc<'_> {
+    /// What `look` finds out about the crates that the source names.
+    pub fn analyze<T: Send>(
+        &self,
+        source: String,
+        mut look: impl FnMut(TyCtxt<'_>) -> T + Send,
+    ) -> Result<T, Box<dyn Error>> {
+        let mut found = None;
+        let refusals = self.run(source, None, |tcx| {
+            if tcx.dcx().has_errors().is_none() {
+                found = Some(look(tcx));
+                // rustc shortens the types that it prints, and insists that this is for a message.
+                tcx.dcx().note("the crates are read");
+            }
+            Compilation::Stop
+        });
+        let refused = refusals.into_iter().next().map(|refusal| refusal.message);
+        found.ok_or_else(|| {
+            refused
+                .unwrap_or("rustc has read no crate, because of its arguments".to_owned())
+                .into()
+        })
+    }
+
+    /// Builds the source as far as it goes without a linker, and gives what rustc refuses.
+    pub fn build(&self, source: String) -> Result<Vec<Refusal>, Box<dyn Error>> {
+        let folder = tempfile::tempdir()?;
+        let mut is_checked = false;
+        let refusals = self.run(source, Some(folder.path()), |_| {
+            is_checked = true;
+            Compilation::Continue
+        });
+        if refusals.is_empty() && !is_checked {
+            return Err("rustc has built nothing, because of its arguments".into());
+        }
+        Ok(refusals)
+    }
+
+    fn run(
+        &self,
+        source: String,
+        output: Option<&Path>,
+        after_analysis: impl FnMut(TyCtxt<'_>) -> Compilation + Send,
+    ) -> Vec<Refusal> {
+        let refusals = Arc::default();
+        let mut run = Run {
+            source,
+            output,
+            refusals: Arc::clone(&refusals),
+            after_analysis,
+        };
+        // The first is the name of the program, and the last one that of a file that rustc never reads.
+        let mut arguments = vec!["rustc".to_owned()];
+        arguments.extend_from_slice(self.arguments);
+        arguments.push(SOURCE.to_owned());
+        let result = catch_fatal_errors(|| run_compiler(&arguments, &mut run));
+        let mut refusals = mem::take(&mut *lock(&refusals));
+        if result.is_err() && refusals.is_empty() {
+            // rustc has already printed why.
+            refusals.push(Refusal {
+                line: None,
+                message: "rustc cannot work with its arguments".to_owned(),
+            });
+        }
+        refusals
+    }
+}
+
+struct Run<'a, F> {
+    source: String,
+    output: Option<&'a Path>,
+    refusals: Arc<Mutex<Vec<Refusal>>>,
+    after_analysis: F,
+}
+
+impl<F: FnMut(TyCtxt<'_>) -> Compilation + Send> Callbacks for Run<'_, F> {
+    fn config(&mut self, config: &mut Config) {
+        config.input = Input::Str {
+            name: FileName::Custom(SOURCE.to_owned()),
+            input: mem::take(&mut self.source),
+        };
+        config.output_file = None;
+        config.output_dir = self.output.map(Path::to_owned);
+        config.opts.output_types = OutputTypes::new(&[(OutputType::LlvmAssembly, None)]);
+        // For an rlib, rustc compiles all that is public. For a staticlib, it looks for whole crates, and not
+        // only for their metadata.
+        config.opts.crate_types = vec![CrateType::Rlib, CrateType::StaticLib];
+        config.opts.edition = Edition::Edition2024;
+        config.opts.lint_cap = Some(Level::Allow);
+        // Else rustc cuts long types in its messages, and leaves files with the whole ones.
+        config.opts.diagnostic_width = Some(usize::MAX);
+        // It leaves out the path of a type whose name nothing else has.
+        config.opts.trimmed_def_paths = true;
+        let refusals = Arc::clone(&self.refusals);
+        config.psess_created = Some(Box::new(|session| {
+            let source_map = session.clone_source_map();
+            session.dcx().set_emitter(Box::new(Listener {
+                source_map,
+                refusals,
+            }));
+        }));
+    }
+
+    fn after_analysis(&mut self, _: &Compiler, tcx: TyCtxt<'_>) -> Compilation {
+        (self.after_analysis)(tcx)
+    }
+}
+
+/// Keeps what rustc would print.
+struct Listener {
+    source_map: Arc<SourceMap>,
+    refusals: Arc<Mutex<Vec<Refusal>>>,
+}
+
+impl Emitter for Listener {
+    fn emit_diagnostic(&mut self, diagnostic: DiagInner) {
+        let span = diagnostic
+            .span
+            .primary_span()
+            .map(|span| span.source_callsite());
+        let place = span.map(|span| self.source_map.lookup_char_pos(span.lo()));
+        let own = place.filter(|place| place.file.name == FileName::Custom(SOURCE.to_owned()));
+        let line = own.map(|place| place.line - 1);
+        let mut refusals = lock(&self.refusals);
+        if diagnostic.is_error() {
+            let message = format_diag_messages(&diagnostic.messages, &diagnostic.args);
+            refusals.push(Refusal { line, message });
+        } else if let Some(last) = refusals.last_mut() {
+            // A note after an error in a generic function says which call of it was compiled.
+            last.line = last.line.or(line);
+        }
+    }
+
+    fn source_map(&self) -> Option<&SourceMap> {
+        Some(&self.source_map)
+    }
+}
+
+/// A list stays whole if a thread panics that adds to it.
+fn lock(refusals: &Mutex<Vec<Refusal>>) -> std::sync::MutexGuard<'_, Vec<Refusal>> {
+    refusals.lock().unwrap_or_else(PoisonError::into_inner)
+}
