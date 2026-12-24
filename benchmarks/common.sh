@@ -24,7 +24,10 @@ command_of() {
     release=$(realpath "$here/../target/release")
     case $2 in
     neoc | before)
-        [ "$2" = neoc ] || release=$(realpath "${BEFORE:?is not set}") # neoc from before a change
+        if [ "$2" = before ]; then
+            [ -x "${BEFORE-}/neoc" ] || fail "BEFORE has to name a folder with a neoc from before the change."
+            release=$(realpath "$BEFORE")
+        fi
         start=("$release/neoc") extensions="luau lua"
         ;;
     lute) start=(lute run) extensions="luau lua" ;;

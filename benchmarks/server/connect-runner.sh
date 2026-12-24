@@ -12,7 +12,8 @@ register='read -r CI_SERVER_TOKEN; export CI_SERVER_TOKEN; exec gitlab-runner re
     --url https://gitlab.beluga-sirius.ts.net --limit 1 --executor docker --docker-image rust:1.100.0-bookworm --docker-cgroup-parent /bench
     --docker-cap-add PERFMON --docker-memory 4g --docker-volumes /mnt/cache/appdata/gitlab-runner/cache:/cache
     --docker-dns 100.100.100.100 --docker-dns 1.1.1.1 --docker-dns-search beluga-sirius.ts.net'
-if [ "$(glab api "$project/runners?tag_list=bench" | jq length)" = 0 ]; then
+runners=$(glab api "$project/runners?tag_list=bench" | jq length)
+if [ "$runners" = 0 ]; then
     glab api user/runners -X POST -f runner_type=project_type -F project_id=$project_id -f description=neoc-bench -f tag_list=bench \
         -F run_untagged=false |
         jq --exit-status --raw-output .token | tr -d '\r' |
@@ -23,7 +24,8 @@ fi
 # TODO: clean-code - 0.95 - BOUNDARY: merge request code can read this token. Left for the owner, who decides on it with the decision "Compare
 # every change with other runtimes". Another job would not help, since a merge request also writes .gitlab-ci.yml. Only another project would.
 # The token can do what a reporter of the project may do, for a year. Then this makes a new one, once the variable is deleted.
-if ! glab api "$project/variables/BENCH_COMMENT_TOKEN" >/dev/null 2>&1; then
+variables=$(glab api "$project/variables?per_page=100" | jq 'map(select(.key == "BENCH_COMMENT_TOKEN")) | length')
+if [ "$variables" = 0 ]; then
     token=$(jq -n --arg end "$(date -d '+364 days' +%F)" '{name: "Bench report", scopes: ["api"], access_level: 20, expires_at: $end}' |
         glab api "$project/access_tokens" -X POST -H "Content-Type: application/json" --input - | jq --exit-status --raw-output .token | tr -d '\r')
     printf %s "$token" | glab api "$project/variables" -X POST -f key=BENCH_COMMENT_TOKEN -F value=@- -F masked_and_hidden=true >/dev/null

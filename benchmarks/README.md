@@ -31,10 +31,10 @@ make them on the way. Anything else hides what we want to see, and it can differ
 Make a folder `GROUP/NAME` with a `benchmark.luau`, `.js`, `.py` or `.lua`. There is nothing to configure:
 
 - Both names are lower-case letters, digits and hyphens.
-- Its first line is a comment that says what it does. The report shows it.
+- The first line of each program is a comment that says what it does. The report shows it.
 - neoc and Lute take `benchmark.luau`, or `benchmark.lua` if that will do for them too.
 - A file such as `neoc.sh` replaces the command for that runtime, as in [native](native/).
-- The report takes off what each runtime needs to start.
+- The report takes off what each runtime needs to start, except in a benchmark with such a file, which may start something else.
 
 ## In CI
 
