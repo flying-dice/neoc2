@@ -18,8 +18,17 @@ pub struct Vm(*mut lua_State);
 pub type Error = String;
 
 impl Vm {
-    /// A VM with Luau's own libraries, which scripts cannot change. It runs scripts as native code where Luau can.
+    /// A VM with Luau's own libraries, which scripts cannot change.
+    ///
+    /// It compiles each script to native code before it runs. What Luau cannot compile, such as
+    /// everything on an x86-64 processor without AVX, its interpreter runs.
     pub fn new() -> Result<Self, Error> {
+        Self::without_native_code()?.with_native_code()
+    }
+
+    /// Like [`new`](Self::new), but the interpreter runs everything. A large script starts sooner,
+    /// and a busy one takes longer.
+    pub fn without_native_code() -> Result<Self, Error> {
         // SAFETY: needs nothing, and nobody else has the new state.
         unsafe { Self::open(luaL_newstate()) }
     }
@@ -34,14 +43,23 @@ impl Vm {
         // SAFETY: the VM is open and idle, and `l` is running a protected call.
         unsafe {
             protect(l, |l| {
-                if luau_codegen_supported() != 0 {
-                    luau_codegen_create(l);
-                }
                 luaL_openlibs(l);
                 luaL_sandbox(l);
             })?;
         }
         Ok(vm)
+    }
+
+    pub(crate) fn with_native_code(self) -> Result<Self, Error> {
+        // SAFETY: the VM is open, and owning it means it is idle. `l` is running a protected call.
+        unsafe {
+            protect(self.0, |l| {
+                if luau_codegen_supported() != 0 {
+                    luau_codegen_create(l);
+                }
+            })?;
+        }
+        Ok(self)
     }
 
     /// Gives every script that runs from now on an ordinary Rust function as a global.
@@ -208,7 +226,7 @@ unsafe fn run_or_raise(l: *mut lua_State, name: &CStr, source: &[u8]) {
         // Leaves the script on top, or what is wrong with it.
         let loaded = luau_load(l, name.as_ptr(), bytecode.data, bytecode.size, 0) == LUA_OK;
         if loaded {
-            // Does nothing without the generator. What it cannot compile, the interpreter runs.
+            // Does nothing in a VM without native code.
             luau_codegen_compile(l, -1);
         }
         if !loaded || lua_pcall(l, 0, 0, 0) != LUA_OK {

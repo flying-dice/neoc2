@@ -1,9 +1,12 @@
-Feature: Run busy scripts as native code
+Feature: Run scripts as native code
   As a script author
   I want a script that calculates a lot to run as native code
   So that it is fast without changing it
 
-  The limit is a first target. It is for release builds, on every machine that runs these tests. The interpreter misses it.
+  neoc compiles every script to native code before it runs. Where Luau cannot make native code, its interpreter runs the script.
+
+  The limits are first targets. They are for release builds, on machines where Luau can make native code: ARM64, or x86-64 with AVX.
+  The interpreter misses the first one, and native code the second.
 
   Scenario: Ten million rounds of arithmetic
     Given a file `main.luau` containing:
@@ -33,3 +36,9 @@ Feature: Run busy scripts as native code
     When I run `neoc main.luau`
     Then it exits with status 1
     And stderr contains "main.luau:2: attempt to index nil with 'price'"
+
+  Scenario: A large script starts sooner without native code
+    Given a file `main.luau` with 8000 functions one after another
+    When I run `neoc --no-native main.luau`
+    Then it exits with status 0
+    And it finishes within 150 ms

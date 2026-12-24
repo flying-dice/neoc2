@@ -83,6 +83,17 @@ fn a_nested_file(world: &mut World, file: String, depth: usize) {
     world.write(&file, &text);
 }
 
+#[given(regex = "^a file `(.+)` with ([0-9]+) functions one after another$")]
+fn a_long_file(world: &mut World, file: String, count: usize) {
+    let function = |n| {
+        format!(
+            "function all.f{n}(a, b)\n    local t = {{ x = a }}\n    for i = 1, 3 do t.x += i * b end\n    return t.x\nend\n"
+        )
+    };
+    let text: String = (0..count).map(function).collect();
+    world.write(&file, &format!("local all = {{}}\n{text}"));
+}
+
 /// The example `program` of `luau-vm` has these functions.
 #[given("a Rust function `add` that adds two numbers")]
 #[given("a Rust function `size` that counts the bytes of a text")]
@@ -117,8 +128,8 @@ fn a_script_that_ended(world: &mut World, script: String, error: String) {
 }
 
 #[when(regex = "^I run `neoc (.+)`$")]
-fn run_neoc(world: &mut World, file: String) {
-    world.run("neoc", &[&file]);
+fn run_neoc(world: &mut World, arguments: String) {
+    world.run("neoc", &arguments.split(' ').collect::<Vec<_>>());
 }
 
 #[when("I run the script")]

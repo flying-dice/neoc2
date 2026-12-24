@@ -9,7 +9,7 @@ Every addition is small, tested, and shows what it costs. The spec is in [featur
 
 One Luau VM on one thread, without mlua. Scripts start at once, and can call Rust in a loop without slowing down.
 They call [ordinary Rust functions](features/007-offer-ordinary-rust-functions.feature) at no extra cost, and `u64` and `i64` keep every digit.
-Busy scripts run as [native code](features/010-run-busy-scripts-as-native-code.feature).
+Every script runs as [native code](features/010-run-scripts-as-native-code.feature), unless you turn that off with `--no-native`.
 
 ## Next
 

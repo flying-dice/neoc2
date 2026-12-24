@@ -21,9 +21,9 @@ template<class F> static void protect(lua_State* L, F body) {
 static lua_State* open_vm() {
     lua_State* L = luaL_newstate();
     if (!L) fail("not enough memory");
+    protect(L, [](lua_State* L) { luaL_openlibs(L), luaL_sandbox(L); });
     protect(L, [](lua_State* L) {
         if (luau_codegen_supported()) luau_codegen_create(L);
-        luaL_openlibs(L), luaL_sandbox(L);
     });
     return L;
 }
