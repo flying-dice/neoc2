@@ -10,16 +10,17 @@ local SIZE_OF_VALUE = 100
 local size = 0
 
 -- What is there twice counts twice, because Luau copies it for each.
-local function check(value, depth)
+local function check(value, tablesAround)
 	size += SIZE_OF_VALUE + (if type(value) == "string" then #value else 0)
 	if size > MAX_SIZE then
 		error(`a configuration cannot be larger than {MAX_SIZE} bytes`, 0)
-	elseif depth > MAX_DEPTH then
-		error(`a configuration cannot have more than {MAX_DEPTH} tables inside each other`, 0)
 	elseif type(value) == "table" then
+		if tablesAround == MAX_DEPTH then
+			error(`a configuration cannot have more than {MAX_DEPTH} tables inside each other`, 0)
+		end
 		for key, inner in next, value do
-			check(key, depth + 1)
-			check(inner, depth + 1)
+			check(key, tablesAround + 1)
+			check(inner, tablesAround + 1)
 		end
 	elseif type(value) == "string" and string.find(value, "\0", 1, true) then
 		-- Luau cuts a text there, so that an alias could lead to another file.

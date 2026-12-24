@@ -951,6 +951,26 @@ fn a_text_with_a_zero_byte_in_a_configuration_is_an_error() {
 }
 
 #[test]
+fn a_configuration_can_have_100_tables_inside_each_other() {
+    for innermost in ["{}", "{ 5 }"] {
+        // One table is around these.
+        let run = |tables: usize| {
+            run_with_configuration(&format!(
+                "local inner = {innermost}
+                for _ = 2, {tables} do inner = {{ inner }} end
+                return {{ luau = {{ aliases = {{ fruit = './pears' }} }}, inner = inner }}"
+            ))
+        };
+        run(99).unwrap();
+        let error = run(100).unwrap_err();
+        assert!(
+            error.contains("more than 100 tables"),
+            "{innermost}: {error}"
+        );
+    }
+}
+
+#[test]
 fn a_configuration_runs_as_luau_says_and_never_ends_the_process() {
     run_with_configuration(
         "export type Fruit = string

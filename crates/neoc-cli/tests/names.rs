@@ -94,23 +94,23 @@ fn a_link_stays_in_the_path_of_a_script() {
 
 #[test]
 fn an_alias_can_be_in_the_home_folder_or_name_a_whole_file() {
-    let dir = TempDir::new().unwrap();
-    let dir = dir.path();
-    fs::create_dir(dir.join("shared")).unwrap();
-    fs::write(dir.join("shared/pears.luau"), "return 3").unwrap();
+    let (home, project) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let (home, project) = (home.path(), project.path());
+    fs::create_dir(home.join("shared")).unwrap();
+    fs::write(home.join("shared/pears.luau"), "return 3").unwrap();
     let aliases = r#"{ "aliases": { "home": "~/shared", "file": "~/shared/pears.luau" } }"#;
-    fs::write(dir.join(".luaurc"), aliases).unwrap();
+    fs::write(project.join(".luaurc"), aliases).unwrap();
     fs::write(
-        dir.join("main.luau"),
+        project.join("main.luau"),
         "print(require('@home/pears'), require('@file'))",
     )
     .unwrap();
 
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
-    neoc.arg("main.luau").current_dir(dir);
+    neoc.arg("main.luau").current_dir(project);
     let output = neoc
-        .env("HOME", dir)
-        .env("USERPROFILE", dir)
+        .env("HOME", home)
+        .env("USERPROFILE", home)
         .output()
         .unwrap();
     assert_eq!(
@@ -157,8 +157,8 @@ fn a_file_is_one_module_in_upper_and_lower_case() {
     for name in ["FRUIT/A\u{3a3}", "Fruit/a\u{3c3}"] {
         let main = format!(
             "local pears = require('./{pears}')
-            local found, same = pcall(require, './{name}')
-            print(if found then same == pears else 'not found')"
+            local found, module = pcall(require, './{name}')
+            print(if found then module == pears else 'not found')"
         );
         fs::write(dir.join("main.luau"), main).unwrap();
         let expected = match real_path(name) {
