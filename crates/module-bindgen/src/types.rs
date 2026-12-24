@@ -215,26 +215,7 @@ impl<'a> Reader<'a> {
     }
 
     fn read_path(&self, path: &Path, left: &mut usize) -> Type {
-        let written = match path.args.as_deref() {
-            Some(GenericArgs::AngleBracketed { args, .. }) => &args[..],
-            _ => &[],
-        };
-        let mut parameters = self
-            .parameters(path.id)
-            .iter()
-            .filter(|parameter| !matches!(parameter.kind, GenericParamDefKind::Lifetime { .. }));
-        let arguments = written.iter().filter_map(|argument| {
-            let read = match argument {
-                GenericArg::Lifetime(_) => return None,
-                GenericArg::Type(argument) => self.read_part(argument, left),
-                GenericArg::Const(_) => Type::Constant,
-                GenericArg::Infer => Type::Associated,
-            };
-            let parameter = parameters.next();
-            let is_default = parameter.is_some_and(|parameter| is_default(parameter, argument));
-            (!is_default).then_some(read)
-        });
-        let arguments = arguments.collect();
+        let arguments = self.read_arguments(path, left);
         if let Some(place) = self.crates.resolve(self.krate, path.id)
             && let ItemEnum::TypeAlias(alias) = &self.crates.item(place).inner
         {
@@ -247,6 +228,29 @@ impl<'a> Reader<'a> {
             }),
             _ => Type::Undescribed,
         }
+    }
+
+    /// What is written for the parameters of a type or an alias. See [`Named::arguments`].
+    fn read_arguments(&self, path: &Path, left: &mut usize) -> Vec<Type> {
+        let Some(GenericArgs::AngleBracketed { args, .. }) = path.args.as_deref() else {
+            return Vec::new();
+        };
+        let mut parameters = self
+            .parameters(path.id)
+            .iter()
+            .filter(|parameter| !matches!(parameter.kind, GenericParamDefKind::Lifetime { .. }));
+        let arguments = args.iter().filter_map(|argument| {
+            let read = match argument {
+                GenericArg::Lifetime(_) => return None,
+                GenericArg::Type(argument) => self.read_part(argument, left),
+                GenericArg::Const(_) => Type::Constant,
+                GenericArg::Infer => Type::Associated,
+            };
+            let parameter = parameters.next();
+            let is_default = parameter.is_some_and(|parameter| is_default(parameter, argument));
+            (!is_default).then_some(read)
+        });
+        arguments.collect()
     }
 
     /// The parameters of a type, if the same file defines it. Ids count within one file, so the defaults in
