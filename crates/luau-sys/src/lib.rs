@@ -76,10 +76,10 @@ unsafe extern "C-unwind" {
     pub fn luau_codegen_compile(l: *mut lua_State, index: c_int);
     pub fn luau_codegen_create(l: *mut lua_State);
     pub fn luau_codegen_supported() -> c_int;
-    pub fn luau_compile(
+    /// From `compile.cpp`: `luau_compile` with the options that make scripts fast.
+    pub fn compile_for_speed(
         source: *const c_char,
         size: usize,
-        options: *mut c_void,
         bytecode_size: *mut usize,
     ) -> *mut c_char;
     pub fn luau_load(
@@ -94,6 +94,6 @@ unsafe extern "C-unwind" {
 unsafe extern "C" {
     /// From `stdout.cpp`: writes out what C still holds of what Luau printed.
     pub fn flush_stdout();
-    /// From C, for what `luau_compile` returns.
+    /// From C, for what `compile_for_speed` returns.
     pub fn free(memory: *mut c_void);
 }

@@ -4,9 +4,11 @@
 #include <stdlib.h>
 #include <string>
 #include "lua.h"
-#include "luacode.h"
 #include "luacodegen.h"
 #include "lualib.h"
+
+// From luau-sys, so that both sides run the same bytecode.
+extern "C" char* compile_for_speed(const char* source, size_t size, size_t* bytecode_size);
 
 static void fail(const char* message) { fprintf(stderr, "twin: %s\n", message), exit(1); }
 
@@ -91,7 +93,7 @@ static void run(lua_State* L, const char* name, const char* source, size_t lengt
         protect(script, [=](lua_State* L) {
             luaL_sandboxthread(L);
             size_t code_size = 0;
-            char* code = luau_compile(source, length, nullptr, &code_size);
+            char* code = compile_for_speed(source, length, &code_size);
             if (!code) fail("not enough memory");
             bool loaded = luau_load(L, name, code, code_size, 0) == LUA_OK;
             if (loaded) luau_codegen_compile(L, -1);

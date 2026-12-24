@@ -254,15 +254,8 @@ impl Bytecode {
     /// Must be in a protected call: the compiler throws when it is out of memory.
     unsafe fn compile(source: &[u8]) -> Self {
         let mut size = 0;
-        // SAFETY: the pointers are valid, and null means the default options.
-        let data = unsafe {
-            luau_compile(
-                source.as_ptr().cast(),
-                source.len(),
-                ptr::null_mut(),
-                &mut size,
-            )
-        };
+        // SAFETY: the pointers are valid.
+        let data = unsafe { compile_for_speed(source.as_ptr().cast(), source.len(), &mut size) };
         assert!(!data.is_null(), "not enough memory");
         Self { data, size }
     }
@@ -270,7 +263,7 @@ impl Bytecode {
 
 impl Drop for Bytecode {
     fn drop(&mut self) {
-        // SAFETY: `luau_compile` allocated it for us.
+        // SAFETY: `compile_for_speed` allocated it for us.
         unsafe { free(self.data.cast()) };
     }
 }

@@ -62,7 +62,6 @@ CHECK(luaL_where, void (*)(lua_State*, int));
 CHECK(luau_codegen_compile, void (*)(lua_State*, int));
 CHECK(luau_codegen_create, void (*)(lua_State*));
 CHECK(luau_codegen_supported, int (*)());
-CHECK(luau_compile, char* (*)(const char*, size_t, lua_CompileOptions*, size_t*));
 CHECK(luau_load, int (*)(lua_State*, const char*, const char*, size_t, int));
 
 // These return void, which Rust calls `!`: `[[noreturn]]` is not part of the type everywhere.
