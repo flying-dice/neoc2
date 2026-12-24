@@ -116,7 +116,7 @@ impl Rustc<'_> {
         let mut rustc = Command::new("rustc")
             .args(["--edition=2024", "--crate-type=lib", "--emit=metadata=-"])
             .args(["--error-format=json", "-Awarnings"])
-            // Else it shortens long types in its messages, and leaves files with the whole ones here.
+            // Without this, it shortens long types in its messages, and leaves files with the whole ones.
             .arg("--diagnostic-width=10000")
             .args(self.arguments)
             .arg("-")
@@ -125,7 +125,8 @@ impl Rustc<'_> {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|error| format!("cannot run rustc: {error}"))?;
-        // It is dropped at once, which tells rustc that this is all. If that fails, rustc says why.
+        // The input is dropped at once, which tells rustc that this is all. If rustc has not read all of it,
+        // it says why.
         let written = rustc
             .stdin
             .take()
@@ -133,7 +134,7 @@ impl Rustc<'_> {
         let output = rustc.wait_with_output()?;
         if output.status.success() {
             written.transpose()?;
-            // Such as `--print=cfg` makes rustc do something else.
+            // An argument such as `--print=cfg` makes rustc do something else.
             if !output.stdout.starts_with(METADATA) {
                 return Err(
                     "rustc has compiled nothing: an argument tells it to stop before".into(),
@@ -180,7 +181,7 @@ impl Question {
         let parameters = parameters.collect::<Vec<_>>().join(", ");
         let call = format!("{}({})", location.in_rust(), names.join(", "));
         let result = match &binding.result {
-            // The crate itself can have the name `String`.
+            // `String` alone can mean a crate of that name.
             Gives::Text => "std::string::String".to_owned(),
             other => other.to_string(),
         };
@@ -273,15 +274,19 @@ impl Cause {
         let words = error["message"].as_str().unwrap_or_default();
         let message = words.split_whitespace().collect::<Vec<_>>().join(" ");
         match error["code"]["code"].as_str().unwrap_or_default() {
+            // The name leads nowhere, or only to something of another kind. It should be a value (E0423,
+            // E0425), be in a `use` (E0432) or before `::` (E0433), or be a type (E0573).
             "E0423" | "E0425" | "E0432" | "E0433" | "E0573" => Self::NotFound,
-            // Of what only another type has, rustc says that it "exists", or in a note where it "was found".
+            // The type has no such function. Where the crate has it for other arguments of the type, rustc
+            // says that it "exists", or in a note where it "was found".
             "E0599"
                 if message.starts_with("no ")
                     && !error["children"].to_string().contains(" was found for") =>
             {
                 Self::NotFound
             }
-            // The last one is what rustc calls two `*` that bring the same name.
+            // It is there, but private (E0603), unstable (E0658), or one of several with this name (E0659).
+            // The last one is for several that `*` bring.
             "E0603" | "E0658" | "E0659" | "ambiguous_glob_imports" => {
                 let feature = message.strip_prefix("use of unstable library feature `");
                 Self::Path(match feature.and_then(|rest| rest.split_once('`')) {

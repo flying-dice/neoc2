@@ -391,7 +391,7 @@ pub mod chosen {
     /// Both choices fit. It is the other argument that neither call can have.
     pub fn and_keeps_a_text<T>(_: T, _: &'static str) {}
 
-    /// rustc accepts a `Duration`, which can be multiplied in one way only.
+    /// Another type can still fit: rustc accepts a `Duration`, which can be multiplied in one way only.
     pub fn times<T: Mul<U, Output = T>, U>(_: T) {}
 
     pub fn a_duration_fits() {
@@ -479,7 +479,8 @@ pub mod never {
     /// None.
     pub unsafe fn unsafe_function() {}
 
-    /// neoc is only built for x86_64 and aarch64, and both have these features.
+    /// Not every processor has these features. Rust knows both on x86_64 and on aarch64, so the sample
+    /// compiles on each.
     #[target_feature(enable = "aes")]
     #[target_feature(enable = "sm4")]
     pub fn processor() {}
@@ -495,7 +496,7 @@ pub mod never {
     }
 }
 
-/// Here rustc says so, when it sees the call.
+/// Only rustc refuses these, when it sees the call.
 pub mod refused {
     use std::collections::BTreeMap;
 
@@ -880,7 +881,7 @@ macro_rules! nothing {
 
 mod private {
     pub fn reachable() {}
-    /// `sample` declares one of its own, and rustc could not tell the two apart.
+    /// The function of this name in the root hides this one there. rustc could not tell the two apart.
     pub fn hidden_by_the_other() {}
     pub enum Direction {
         Up { steps: u32 },
@@ -1158,8 +1159,8 @@ pub mod unresolved {
         }
     }
 
-    /// Neither does it say that `Type` is a type, and so the function is there too. The other function
-    /// called `name` is not, and rustc cannot tell us that it calls the wrong one.
+    /// rustdoc does not say that this `Type` is a type, so the function `Type` is listed too. So is `name`
+    /// of `local`, which is hidden, and rustc cannot tell us that it calls the other one.
     pub mod of_the_same_name {
         pub use self::local::*;
         pub use super::left_out::{Type, name};

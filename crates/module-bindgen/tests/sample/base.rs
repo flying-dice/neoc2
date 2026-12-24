@@ -132,7 +132,8 @@ pub mod stability {
     #[unstable(feature = "insides", issue = "none")]
     pub fn nowhere() {}
 
-    /// This one would not be: rustc looks at the function, and not at the `use`.
+    /// rustc cannot find it either, but it would be stable: rustc looks at the function, and not at the
+    /// `use`.
     #[cfg(feature = "off")]
     #[unstable(feature = "insides", issue = "none")]
     pub use self::behind::nowhere_either;

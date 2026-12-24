@@ -94,7 +94,7 @@ fn propose(crates: &Crates, place: Place, owner: Owner) -> Result<Proposal, Answ
         ItemEnum::Constant { .. } | ItemEnum::AssocConst { .. } | ItemEnum::Static(_) => {
             not_yet(Missing::Constants)
         }
-        // An `impl` has no name, so the search does not find it.
+        // The search finds no `Impl`, which has no name.
         ItemEnum::Trait(_)
         | ItemEnum::TraitAlias(_)
         | ItemEnum::AssocType { .. }
@@ -194,11 +194,14 @@ fn answer_functions(
             let judged = judged.get(&(place, location.path.clone()))?;
             let answer = if judged.accepted.is_empty() {
                 without_call(&judged.refused)
-            // Every accepted call is counted, so there is an entry.
-            } else if items_at[&location.path] > 1 {
-                not_yet(Missing::SharedName)
             } else {
-                Answer::Offered(Offer::Function(judged.accepted.clone()))
+                // `items_by_path` has counted this function too, so there is an entry.
+                let items_here = items_at[&location.path];
+                if items_here > 1 {
+                    not_yet(Missing::SharedName)
+                } else {
+                    Answer::Offered(Offer::Function(judged.accepted.clone()))
+                }
             };
             Some((location, answer))
         });

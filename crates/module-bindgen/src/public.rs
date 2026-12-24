@@ -94,7 +94,7 @@ impl Search<'_> {
     fn add_items(&mut self, entered: &BTreeMap<Place, Route>) -> Result<(), Box<dyn Error>> {
         let mut items = Vec::new();
         for (module, route) in entered {
-            // They were entered with what `read_modules` has read.
+            // Only modules that `read_modules` has read were entered.
             for ((_, target), next) in &self.modules[module].offers {
                 if is_module(self.crates, *target) {
                     continue;
@@ -116,7 +116,7 @@ impl Search<'_> {
     /// Asks rustc which of these paths another crate can use, and notes what it says. The compiled crate
     /// need not have all that is documented, for example, or two `*` bring one name.
     fn judge(&self, routes: Vec<(Place, Route)>) -> Result<Vec<(Place, Route)>, Box<dyn Error>> {
-        // Of what is in an unstable module, rustc lets some through.
+        // Unstable ways are open too: rustc lets some of what is in an unstable module through.
         let is_open = |(_, route): &(Place, Route)| route.refused.is_none() && !route.listed_only;
         let (open, mut judged): (Vec<_>, Vec<_>) = routes.into_iter().partition(is_open);
         let question = |(place, route): &(Place, Route)| match &self.crates.item(*place).inner {
@@ -134,7 +134,8 @@ impl Search<'_> {
                 }
                 match refusal.cause {
                     Cause::Path(Never::Unstable { feature }) => route.unstable = Some(feature),
-                    // As that a generic type has no arguments here.
+                    // rustc has found the path and only refuses this use of it, such as of a generic type
+                    // without arguments. So the path is free.
                     Cause::Other(_) => route.unstable = None,
                     cause => route.refused = Some(cause),
                 }

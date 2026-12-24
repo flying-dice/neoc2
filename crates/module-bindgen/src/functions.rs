@@ -374,7 +374,8 @@ fn needs_a_place(to: &Type, is_mutable: bool) -> bool {
     }
 }
 
-/// `ParseFloatError` becomes `parse_float_error`, and `IOError` becomes `io_error`.
+/// The name in small letters, with `_` between its words: `ParseFloatError` becomes `parse_float_error`,
+/// and `IOError` becomes `io_error`.
 fn snake_case(name: &str) -> String {
     let letters: Vec<char> = name.chars().collect();
     let mut snake = String::new();
