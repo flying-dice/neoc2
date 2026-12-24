@@ -112,9 +112,9 @@ impl<'tcx> Names<'tcx> {
         let source = Ident::with_dummy_span(Symbol::intern(name)).to_string();
         let path = Path::of_one_name(name.to_owned(), source);
         self.add(Target::Defined(root), path.clone(), Through::ItsOwnNames);
-        let mut ahead = BTreeMap::from([(path, root)]);
+        let mut pending = BTreeMap::from([(path, root)]);
         let mut entered = HashSet::new();
-        while let Some((path, module)) = ahead.pop_first() {
+        while let Some((path, module)) = pending.pop_first() {
             if !entered.insert(module) {
                 continue;
             }
@@ -124,7 +124,7 @@ impl<'tcx> Names<'tcx> {
                 };
                 let path = self.inside(&path, child.ident, child.res.opt_def_id());
                 if let Some(module) = child.res.module_like_def_id() {
-                    ahead.insert(path.clone(), module);
+                    pending.insert(path.clone(), module);
                 }
                 self.add(item, path, Through::ItsOwnNames);
             }
@@ -365,23 +365,26 @@ impl<'tcx> Names<'tcx> {
     fn best(&self) -> Vec<Named> {
         let found = self.found.iter();
         let found: Vec<_> = found
-            .map(|(&names_of, paths)| (names_of, self.is_table(names_of.0), paths))
+            .map(|(&(item, through), paths)| (item, through, paths, self.is_table(item)))
             .collect();
-        let tables = found.iter().filter(|(_, is_table, _)| *is_table);
-        let places = tables.filter_map(|(_, _, paths)| paths.first());
+        let tables = found.iter().filter(|(.., is_table)| *is_table);
+        let places = tables.filter_map(|(_, _, paths, _)| paths.first());
         let usable = places.filter(|path| !path.is_unstable);
         let taken: HashSet<&str> = usable.map(|path| &*path.text).collect();
         let found = found.into_iter();
         found
-            .map(|(names_of, is_table, paths)| self.named(names_of, is_table, paths, &taken))
+            .map(|(item, through, paths, is_table)| {
+                self.named(item, through, paths, is_table, &taken)
+            })
             .collect()
     }
 
     fn named(
         &self,
-        (target, through): (Target, Through),
-        is_table: bool,
+        target: Target,
+        through: Through,
         paths: &BTreeSet<Path>,
+        is_table: bool,
         taken: &HashSet<&str>,
     ) -> Named {
         let is_function =

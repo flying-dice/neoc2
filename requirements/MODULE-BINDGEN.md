@@ -51,7 +51,7 @@ In the folder of a package that uses `luau-vm` and a crate `shop`, this prints t
 
     module-bindgen shop
 
-It takes the name that the package has for the crate. `std`, `core` and `alloc` are always there, unless it gives such a name to another crate.
+It takes the name that the package has for the crate. `std`, `core` and `alloc` are always there, unless the package gives such a name to another crate.
 The package must have the Rust version of our `rust-toolchain.toml`, and use `luau-vm` under this name, because the bindings do so too. The report is
 about the system on which you run it.
 

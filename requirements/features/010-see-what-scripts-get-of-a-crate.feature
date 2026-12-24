@@ -436,6 +436,22 @@ Feature: See what scripts get of a crate
       When I run `module-bindgen shop` in this folder
       Then the report has the line "- function `shop::price`: offered as `() -> u32`"
 
+    Scenario Outline: The package can call a crate as one of Rust's own is called
+      Given a package that uses `shop` as `<name>`, and `luau-vm`
+      When I run `module-bindgen <name>` in this folder
+      Then the report has the line "- function `<name>::price`: offered as `() -> u32`"
+
+      Examples:
+        | name  |
+        | core  |
+        | alloc |
+
+    Scenario: Such a crate does not get in the way of the others
+      Given a package that uses `shop` and `luau-vm`
+      And the package uses another `shop` of the same version as `core`
+      When I run `module-bindgen shop` in this folder
+      Then the report has the line "- function `shop::price`: offered as `() -> u32`"
+
     Scenario: A crate that does not compile is not mistaken for one of Rust's own
       Given a package that uses `shop` as `core`, and `luau-vm`
       But `shop` does not compile
