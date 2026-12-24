@@ -2,14 +2,14 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 69 | 52 |
+| all | 70 | 52 |
 | associated constant | 0 | 1 |
 | associated function | 17 | 9 |
 | associated type | 0 | 2 |
 | crate | 1 | 2 |
 | enum | 2 | 0 |
 | field | 0 | 7 |
-| function | 14 | 10 |
+| function | 15 | 10 |
 | method | 0 | 4 |
 | module | 12 | 0 |
 | struct | 10 | 0 |
@@ -74,6 +74,7 @@
 - function `hostile::built::fails_deep_inside`: offered as `(&str) -> ()`
 - function `hostile::built::fails_directly`: offered as `(f64) -> ()`
 - function `hostile::built::fails_with_two_lines`: not available: rustc refuses it: evaluation panicked: the first line, and the second
+- function `hostile::built::one_label_for_all`: offered as `(f64) -> std::string::String`
 - function `hostile::built::type_without_end`: not available: rustc refuses it: reached the recursion limit while instantiating `wrap::<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<_>>>>>>>>>>>>>>>>>>>>>>`
 - module `hostile::free_paths`: a table
 - struct `hostile::free_paths::A`: a table

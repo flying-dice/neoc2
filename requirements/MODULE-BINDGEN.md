@@ -96,8 +96,8 @@ Names stay as they are in Rust. One that Luau does not take after a dot, such as
 
 These have no line:
 
-- what is `#[doc(hidden)]`, also where a `pub use` gives it another name. An `extern crate` and what is in an
-  `extern` block have a line even so, because the compiled crate does not say that they are hidden. A `pub use` of such a crate counts as shown
+- what is `#[doc(hidden)]`, also where a `pub use` gives it another name. It has a line if the attribute is on an `extern crate` or on a whole
+  `extern` block, because a compiled crate does not say so. A `pub use` of such a crate counts as shown
 - a name that two `*` bring for different items of one namespace: types and modules, values such as functions, or macros. Rust does not take it
 - what an `impl` of a trait gives to a type: it comes with objects
 - what is inside any other alias, such as `type Old = New`, or a crate's own `type Result<T> = std::result::Result<T, Error>`

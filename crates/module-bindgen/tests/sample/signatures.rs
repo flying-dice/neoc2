@@ -550,6 +550,7 @@ pub mod never {
     #[target_feature(enable = "sm4")]
     pub fn special_processor() {}
 
+    /// Every processor has these, but rustc does not take that into account.
     #[cfg_attr(target_arch = "x86_64", target_feature(enable = "sse2"))]
     #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
     pub fn every_processor() {}

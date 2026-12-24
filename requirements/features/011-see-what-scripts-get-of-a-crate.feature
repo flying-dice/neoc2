@@ -146,7 +146,7 @@ Feature: See what scripts get of a crate
         - associated function `clocks::Clock::now`: offered as `() -> u64`
         """
 
-    Scenario: What is inside a module is listed once, under the module's first path
+    Scenario: What is inside a module is listed once, under the module's shortest path
       Given a Rust crate `house` containing:
         """
         pub mod kitchen { pub fn cook() {} }
@@ -491,7 +491,7 @@ Feature: See what scripts get of a crate
       When I run `module-bindgen shop` in this folder
       Then the report has the line "- function `shop::price`: offered as `() -> u32`"
 
-    Scenario: A build script that fails does not prevent it either
+    Scenario: A build script that does not compile does not prevent it either
       Given a package that uses `shop` and `luau-vm`
       But its build script does not compile
       When I run `module-bindgen shop` in this folder

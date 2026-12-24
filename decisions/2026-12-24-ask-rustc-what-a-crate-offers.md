@@ -60,4 +60,5 @@ Every crate goes the same way: std, somebody else's, or the developer's own.
 - The documentation for the Luau types will come from rustc too. We tried it: `rustc_resolve::rustdoc` joins and unindents the text, and
   `doc_link_resolutions`, which panics for a module without links, says where a link leads. For a link to a method, such as ``[`File::open`]``, it
   only knows `File`.
-- What the accepted decision says about functions that end the program, wait, or ask for too much memory is still true.
+- What [the decision before this one](2026-12-23-generate-modules-from-rustdoc.md) says about functions that end the program, wait, or ask for too
+  much memory is still true.

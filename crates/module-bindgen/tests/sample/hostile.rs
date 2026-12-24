@@ -271,6 +271,13 @@ pub mod built {
     /// rustc already gives up when it is asked whether the `impl` with `count` is for this type.
     pub type PairOfNumbers = Pair<f64, u8>;
 
+    /// Two versions of it cannot be in one program, because both have the label.
+    #[allow(named_asm_labels)]
+    pub fn one_label_for_all<T: Display>(value: T) -> String {
+        unsafe { std::arch::asm!("one_label_for_all: nop") };
+        value.to_string()
+    }
+
     pub fn type_without_end<T: Display>(value: T) -> usize {
         fn wrap<T: Display>(value: T, times: usize) -> usize {
             if times == 0 {
