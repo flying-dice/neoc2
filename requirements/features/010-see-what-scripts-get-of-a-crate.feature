@@ -197,6 +197,19 @@ Feature: See what scripts get of a crate
       When I ask for the report of `shop`
       Then it fails with "`shout; pub mod more` cannot be a name in Rust"
 
+    Scenario Outline: A crate that is called like one of Rust's own is refused
+      Given a Rust crate `<name>` containing:
+        """
+        pub mod string { pub struct String; }
+        """
+      When I ask for the report of `<name>`
+      Then it fails with "a crate called `std`, `core` or `alloc` is not Rust's own"
+
+      Examples:
+        | name  |
+        | alloc |
+        | core  |
+
     Scenario: Two files of one crate are refused
       When I ask for the report of `shop` with another file of `shop`
       Then it fails with "another file describes a crate `shop` too"

@@ -49,10 +49,11 @@ For another target, every command names it. The macros that the crate uses are s
         $(printf -- '-L %s ' target/{$T/,}debug/build/*/*/out)
 
 The crate, its files and these arguments are the developer's own, and the bindgen trusts them as `cargo build` does, which runs code of the crate. It
-refuses a file that it cannot work with, such as a damaged one or one of another version. A crate that is called `std`, `core` or `alloc` is taken for
-Rust's own.
+refuses a file that it cannot work with, such as a damaged one or one of another version. It also refuses a crate called `std`, `core` or `alloc` that
+is not Rust's own.
 
-- **offered**: rustc has compiled the call, with what `luau-vm` takes and gives today. Where the caller chooses a type, there is one signature for
+- **offered**: a script can use it. A module or a type is a table with what is offered inside. For a function, rustc has compiled the call, with what
+  `luau-vm` takes and gives today. Where the caller chooses a type, there is one signature for
   each choice of `f64` and `&str` that rustc accepts. A check that a generic function makes with `const { assert!(..) }` only runs when the bindings
   are built.
 - **not available yet**: the report says what neoc has to learn first, as far as the signature shows, and counts what one more thing would bring.
@@ -63,11 +64,14 @@ Rust's own.
 
 Three of the reasons are for you:
 
-- "rustdoc's JSON, as it was given, says too little about it": it comes from another crate, or uses a type of one. `cargo rustdoc -p OTHER -- ..`
-  writes the file of that crate, which goes after the first. No file helps with a private type, or a module inside a `#[doc(hidden)]` one, both of
-  which rustdoc leaves out, with `pub extern crate` of a crate that `--extern` gave another name, which is all that rustdoc tells of it, or with a
-  type of several hundred parts. A file can have the version of its own crate, but not of those that it takes items from. So what comes from one of
-  two versions stays not available yet, and two files of one crate are refused.
+- "rustdoc's JSON, as it was given, says too little about it". It can be one of these:
+  - It comes from another crate, or uses a type of one. `cargo rustdoc -p OTHER -- ..` writes the file of that crate, which goes after the first.
+  - It uses a private type. With `--document-private-items`, rustdoc describes that too, and the report can say more.
+  - It is in a module inside a `#[doc(hidden)]` one. rustdoc describes that with `--document-hidden-items`.
+  - It comes from a crate of which two versions are used. A file can have the version of its own crate, but not of those that it takes items from. So
+    no file helps, and two files of one crate are refused.
+  - It is `pub extern crate` of a crate that `--extern` gave another name. That name is all that rustdoc tells, so no file helps.
+  - It uses a type of several hundred parts. No file helps.
 - "another item has the same path": a Luau table has one place for a function and a module or a type. The function needs another path.
   If it has one, that path has a line of its own.
 - "the compiled crate does not have it": rustdoc describes it, but rustc does not find it. For what comes with another system or a feature, compile
@@ -83,7 +87,8 @@ The bindgen only asks for `Config::size()`, where Rust does not take the default
 
 A function can fail with a type that implements `Error`: a script gets a code, and what the error displays as the message.
 
-What is inside a module or a type is listed once, under the first path to that. If several modules offer an item, its line has a path through each of
+What is inside a module or a type is listed once, under the first path to that: the one with the fewest names, and of several such the first in the
+alphabet. If several modules offer an item, its line has a path through each of
 them that works as well. An item has one line for each different answer that its paths have. Paths that do not work are only listed if none does.
 Different items with the same path have a line each, even if the lines are the same.
 

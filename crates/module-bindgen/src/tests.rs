@@ -23,9 +23,11 @@ use crate::{
     modules::is_public,
     plan,
     plan::{
-        Answer, Binding, ErrorCode, Item, Location, MOST_PARAMETERS, Missing, NUMBERS, Never, Offer,
+        Answer, Binding, ErrorCode, Item, Location, MOST_PARAMETERS, Missing, NUMBERS, Never,
+        Offer, in_one_line,
     },
     public::{Found, public_items},
+    types::{Meanings, Reader},
 };
 
 const SAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sample");
@@ -289,20 +291,24 @@ fn an_alias_of_itself_in_a_damaged_file_stops_nothing() {
     }
 }
 
-/// rustdoc gives all features of a processor in one attribute, and each condition in one line.
+/// rustdoc gives all in one attribute, without line breaks.
 #[test]
-fn attributes_can_be_written_in_another_way() {
+fn several_attributes_can_tell_the_features_of_a_processor() {
     let sample = Sample::new("signatures");
     let expected = sample.plan().to_string();
     let needs_features = |item: &Value| item["name"] == "processor";
     change_item(&sample.files[0], needs_features, |item| {
         item["attrs"] = json!([
-            { "target_feature": { "enable": ["aes"] } },
+            { "target_feature": { "enable": ["\naes"] } },
             { "target_feature": { "enable": ["sm4"] } },
         ]);
     });
     assert_eq!(sample.plan().to_string(), expected);
+}
 
+/// rustdoc gives each in one line.
+#[test]
+fn a_condition_can_have_several_lines() {
     let sample = Sample::new("paths");
     let expected = sample.plan().to_string();
     let has_condition = |item: &Value| item["attrs"][0]["other"] == "#[doc(cfg(windows))]";
@@ -310,6 +316,8 @@ fn attributes_can_be_written_in_another_way() {
         item["attrs"][0]["other"] = "#[doc(cfg(\n    windows\n))]".into();
     });
     assert_eq!(sample.plan().to_string(), expected);
+    let condition = "all(\r\n    windows,\n    feature = \"a  b\")";
+    assert_eq!(in_one_line(condition), "all( windows, feature = \"a  b\")");
 }
 
 /// The names get into source, and rustc would compile the rest of such a one.
@@ -317,22 +325,65 @@ fn attributes_can_be_written_in_another_way() {
 fn no_kind_of_name_can_be_source() {
     let sample = Sample::new("paths");
     // The sample has no primitive type, but `base` has.
-    for (file, kind, name) in [
+    let kinds = [
         (0, "function", "/name"),
         (0, "use", "/inner/use/name"),
         (0, "extern_crate", "/inner/extern_crate/name"),
         (0, "struct_field", "/name"),
         (1, "primitive", "/inner/primitive/name"),
-    ] {
-        let file = &sample.files[file];
+    ];
+    for ((file, kind, name), wrong) in kinds
+        .iter()
+        .flat_map(|kind| [(kind, "a; mod b"), (kind, "")])
+    {
+        let file = &sample.files[*file];
         let before = fs::read_to_string(file).unwrap();
-        let is_of_kind = |item: &Value| item["inner"].get(kind).is_some();
+        // Nothing uses what rustdoc calls a `*`.
+        let is_of_kind = |item: &Value| {
+            let item = item["inner"].get(kind);
+            item.is_some_and(|item| item["is_glob"] != true)
+        };
         change_item(file, is_of_kind, |item| {
-            *item.pointer_mut(name).unwrap() = "a; mod b".into();
+            *item.pointer_mut(name).unwrap() = wrong.into();
         });
         let refused = plan(&[file], &[]).err().unwrap().to_string();
-        assert!(refused.contains("`a; mod b` cannot be a name"), "{refused}");
+        let error = format!("`{wrong}` cannot be a name");
+        assert!(refused.contains(&error), "{kind}: {refused}");
         fs::write(file, before).unwrap();
+    }
+}
+
+/// Else everything outside of that module would be missing in silence.
+#[test]
+fn a_file_with_a_module_as_its_root_is_refused() {
+    let sample = Sample::new("paths");
+    change_item(
+        &sample.files[0],
+        |item| item["name"] == "paths",
+        |root| {
+            root["inner"]["module"]["is_crate"] = false.into();
+        },
+    );
+    let refused = plan(&sample.files, &[]).err().unwrap().to_string();
+    assert!(refused.contains("does not describe"), "{refused}");
+}
+
+/// The rules know the types of Rust's own by their paths.
+#[test]
+fn a_crate_called_like_one_of_rusts_own_is_refused() {
+    let dir = TempDir::new().unwrap();
+    let library = dir.path().join("liballoc.rmeta");
+    let mut arguments: Vec<OsString> = Vec::new();
+    for (name, source) in [
+        ("alloc", "pub mod string { pub struct String; }"),
+        ("user", "pub fn f(_: alloc::string::String) {}"),
+    ] {
+        let file = dir.path().join(name).with_extension("rs");
+        fs::write(&file, source).unwrap();
+        let json = compile(&file, dir.path(), &arguments, &[]);
+        let refused = plan(&[json], &arguments).err().unwrap().to_string();
+        assert!(refused.contains("not Rust's own"), "{refused}");
+        arguments.push(format!("--extern=alloc={}", library.display()).into());
     }
 }
 
@@ -646,21 +697,23 @@ impl<'a> Checked<'a> {
 
     /// The paths that the report has more or less often than the search has found them.
     fn miscounted_paths(&self) -> Vec<String> {
-        let mut times: BTreeMap<(String, u8), isize> = BTreeMap::new();
+        let mut times: BTreeMap<String, isize> = BTreeMap::new();
         for (&place, found) in &self.found {
-            let kind = self.crates.item(place).inner.item_kind() as u8;
+            let kind = self.crates.item(place).inner.item_kind();
             for location in found.locations() {
-                *times.entry((location.path, kind)).or_default() += 1;
+                *times
+                    .entry(format!("{kind:?} {}", location.path))
+                    .or_default() += 1;
             }
         }
         for (location, item) in self.listed() {
-            let path = location.path.clone();
-            *times.entry((path, item.kind as u8)).or_default() -= 1;
+            let entry = format!("{:?} {}", item.kind, location.path);
+            *times.entry(entry).or_default() -= 1;
         }
         let wrong = times.into_iter().filter(|(_, times)| *times != 0);
-        let wrong = wrong.map(|((path, _), times)| {
+        let wrong = wrong.map(|(entry, times)| {
             let what = if times > 0 { "missing" } else { "too many" };
-            format!("{path}: {} {what}", times.abs())
+            format!("{entry}: {} {what}", times.abs())
         });
         wrong.collect()
     }
@@ -847,23 +900,31 @@ fn is_in_a_table(item: &Item) -> bool {
 }
 
 /// Whether the search found what this one repeats: each file has what other crates add to a primitive
-/// type, and one of them is enough. Both are written at the same place.
+/// type, and one of them is enough. The name alone does not tell which method it is: the receiver does,
+/// with the place in the source, which is in one crate. Methods that a macro makes can have that in common.
 fn is_repeated(
     crates: &Crates,
     primitive: Place,
     method: Place,
     found: &BTreeMap<Place, Found>,
 ) -> bool {
-    let written_at = |place| {
+    let written = |place: Place| {
         let item = crates.item(place);
-        let span = item.span.as_ref().unwrap();
-        (&item.name, &span.filename, span.begin)
+        let receiver = match crates.block_of(place) {
+            Some(ItemEnum::Impl(block)) => Some(&block.for_),
+            _ => None,
+        };
+        let reader = Reader::new(crates, place.krate, Meanings::new());
+        let receiver = receiver.map(|receiver| reader.read(receiver));
+        let span = item.span.as_ref();
+        let source = span.map(|span| (&span.filename, span.begin));
+        (&item.name, receiver, source)
     };
     let places = crates.every_place(primitive).into_iter();
     let mut methods = places.flat_map(|place| contents(crates, place));
+    let this = written(method);
     crates.item(method).crate_id != 0
-        && methods
-            .any(|other| found.contains_key(&other) && written_at(other) == written_at(method))
+        && methods.any(|other| found.contains_key(&other) && written(other) == this)
 }
 
 /// The public items that are written in this one or in its `impl` blocks.

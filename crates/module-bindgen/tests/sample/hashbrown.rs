@@ -6,6 +6,10 @@
 /// `base` describes the type too.
 const _: () = ();
 
+#[rustc_doc_primitive = "bool"]
+/// `base` describes this one too, and so repeats what core adds to it, such as `then`.
+const _: () = ();
+
 pub fn capacity() -> u32 {
     0
 }

@@ -104,11 +104,7 @@ impl Crates {
 
     /// The name of the first crate.
     pub fn name(&self) -> &str {
-        self.crate_name(0)
-    }
-
-    fn crate_name(&self, krate: usize) -> &str {
-        name_of(&self.crates[krate])
+        name_of(&self.crates[0])
     }
 
     pub fn item(&self, place: Place) -> &Item {
@@ -198,8 +194,8 @@ impl Crates {
     }
 
     /// Whether to take an `impl` block of a primitive type from the file of `describing_crate`. Each file
-    /// repeats the blocks of other crates. Such a copy only counts if no file of the crate that has the
-    /// block describes the type.
+    /// repeats the blocks of the crates that it knows. Such a copy only counts if no file of the crate that
+    /// has the block describes the type, and only once.
     pub fn should_include_primitive_impl(
         &self,
         describing_crate: usize,
@@ -210,9 +206,14 @@ impl Crates {
         let Some(other) = external_crates.get(&block.crate_id) else {
             return true; // It is this crate's own.
         };
-        let places = self.primitives.get(primitive).into_iter().flatten();
-        let mut names = places.map(|place| self.crate_name(place.krate));
-        !names.any(|name| name == other.name)
+        let mut places = self.primitives.get(primitive).into_iter().flatten();
+        let has_block = |place: &Place| {
+            let description = &self.crates[place.krate];
+            let mut known = description.external_crates.values();
+            name_of(description) == other.name
+                || place.krate < describing_crate && known.any(|known| known.name == other.name)
+        };
+        !places.any(has_block)
     }
 
     /// Every place that describes the same item as this one.
@@ -225,7 +226,7 @@ impl Crates {
     }
 }
 
-fn name_of(description: &Crate) -> &str {
+pub fn name_of(description: &Crate) -> &str {
     let root = description.index.get(&description.root);
     let name = root.and_then(|root| root.name.as_deref());
     name.unwrap_or_default()
@@ -237,8 +238,7 @@ fn ambiguous_names(crates: &[Crate]) -> HashSet<&str> {
     let mut ambiguous = HashSet::new();
     for description in crates {
         let others = description.external_crates.values();
-        // std brings crates that only it can use, in the folder where core is too. So another crate that is
-        // called `std`, `core` or `alloc` is taken for Rust's own.
+        // std brings crates that only it can use, in the folder where core is too.
         let core = others.clone().find(|other| other.name == "core");
         let toolchain = core.and_then(|core| core.path.parent());
         let usable = others.filter(|other| toolchain.is_none() || other.path.parent() != toolchain);
@@ -332,5 +332,5 @@ pub fn processor_features(item: &Item) -> Vec<String> {
         Attribute::TargetFeature { enable } => Some(enable),
         _ => None,
     });
-    features.flatten().cloned().collect()
+    features.flatten().map(|name| in_one_line(name)).collect()
 }

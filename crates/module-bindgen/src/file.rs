@@ -5,13 +5,13 @@
 //! They are no protection: the files and the arguments are the developer's own, like the crate, whose code
 //! `cargo build` runs.
 
-use std::{error::Error, fs, path::Path};
+use std::{collections::HashSet, error::Error, fs, path::Path};
 
 use rustdoc_types::{Crate, FORMAT_VERSION, Id, Item, ItemEnum};
 use serde::{Deserialize, de::DeserializeOwned};
 use unicode_ident::{is_xid_continue, is_xid_start};
 
-use crate::crates::members;
+use crate::crates::{members, name_of};
 
 /// How deep the JSON can be nested. Of the crates that we measured, `typenum` needs the most: 390 levels.
 /// With 1,000, a debug build can use up its stack on Windows.
@@ -39,6 +39,9 @@ pub fn read(file: &Path) -> Result<Crate, Box<dyn Error>> {
     }
     if !describes_all_it_names(&description) {
         return Err("it names an item that it does not describe".into());
+    }
+    if !has_rusts_own_library(&description) {
+        return Err("a crate called `std`, `core` or `alloc` is not Rust's own".into());
     }
     Ok(description)
 }
@@ -83,8 +86,8 @@ pub fn parse<T: DeserializeOwned>(text: &str) -> serde_json::Result<T> {
     Ok(value)
 }
 
-/// The first name of an item that is none. Every name can get into a source for rustc, but not what rustdoc
-/// calls a `*`, such as `$crate`.
+/// The first name that cannot be one in Rust. Every name can get into a source for rustc, but not what rustdoc
+/// calls a `*`, such as `$crate`. The fields of a tuple have numbers.
 fn wrong_name(item: &Item) -> Option<&String> {
     let other = match &item.inner {
         ItemEnum::Use(reexport) if !reexport.is_glob => Some(&reexport.name),
@@ -93,9 +96,8 @@ fn wrong_name(item: &Item) -> Option<&String> {
         _ => None,
     };
     let is_field = matches!(item.inner, ItemEnum::StructField(_));
-    let is_number = |name: &str| name.bytes().all(|letter| letter.is_ascii_digit());
     let mut names = item.name.iter().chain(other);
-    names.find(|name| !(is_name(name) || is_field && is_number(name)))
+    names.find(|name| !(is_name(name) || is_field && name.parse::<u32>().is_ok()))
 }
 
 fn is_name(name: &str) -> bool {
@@ -104,11 +106,12 @@ fn is_name(name: &str) -> bool {
     letters.next().is_some_and(is_first) && letters.all(is_xid_continue)
 }
 
-/// Whether the parts of every item are there. [`crate::crates::Crates::item`] relies on it.
+/// Whether the crate and the parts of every item are there. [`crate::crates::Crates::item`] relies on it.
 fn describes_all_it_names(description: &Crate) -> bool {
     let is_there = |id: &Id| description.index.contains_key(id);
+    let root = description.index.get(&description.root);
     let mut items = description.index.values();
-    is_there(&description.root)
+    matches!(root.map(|root| &root.inner), Some(ItemEnum::Module(root)) if root.is_crate)
         && items.all(|item| match &item.inner {
             ItemEnum::Module(module) => module.items.iter().all(is_there),
             ItemEnum::Impl(implementation) => implementation.items.iter().all(is_there),
@@ -118,4 +121,17 @@ fn describes_all_it_names(description: &Crate) -> bool {
                 parts.all(is_there)
             }
         })
+}
+
+/// The rules know the types of Rust's own library by their paths. Only its crates say in their root how stable
+/// they are, and all of them have the same place for their documentation. If the library was built from source,
+/// that is no place, and another crate can pass for one of its own.
+fn has_rusts_own_library(description: &Crate) -> bool {
+    let is_library = |name: &str| ["std", "core", "alloc"].contains(&name);
+    let root = &description.index[&description.root];
+    let is_own = root.stability.is_some() || !is_library(name_of(description));
+    let others = description.external_crates.values();
+    let others = others.filter(|other| is_library(&other.name));
+    let places: HashSet<_> = others.map(|other| &other.html_root_url).collect();
+    is_own && places.len() < 2
 }

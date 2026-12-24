@@ -11,7 +11,7 @@ extern crate lower;
 const _: () = ();
 
 #[rustc_doc_primitive = "array"]
-/// Rust has no such name, so rustc cannot be asked about it.
+/// Only rustdoc calls it so. Rust source needs a type such as `<[u8; 4]>`.
 const _: () = ();
 
 mod methods {

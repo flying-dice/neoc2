@@ -115,6 +115,10 @@ pub mod errors {
         Err(HTTPParseError)
     }
 
+    pub fn name_with_a_line() -> Result<(), HTTP_Error> {
+        Err(HTTP_Error)
+    }
+
     pub fn only_fails() -> Result<!, HTTPParseError> {
         Err(HTTPParseError)
     }
@@ -165,7 +169,7 @@ pub mod errors {
         Err(KindOrNone)
     }
 
-    /// Here and below, a binding cannot call `kind()`.
+    /// Here and below, the code comes from the name of the type. Mostly since a binding cannot call `kind()`.
     pub fn kind_of_a_trait() -> Result<(), KindOfTrait> {
         Err(KindOfTrait)
     }
@@ -186,6 +190,7 @@ pub mod errors {
         Err(KindForOne(0))
     }
 
+    /// It can call this one, but what it returns has no `Debug`.
     pub fn kind_that_nothing_prints() -> Result<(), KindWithoutDebug> {
         Err(KindWithoutDebug)
     }
@@ -193,6 +198,10 @@ pub mod errors {
     #[derive(Debug)]
     pub struct HTTPParseError;
     implement_error!(HTTPParseError);
+
+    #[derive(Debug)]
+    pub struct HTTP_Error;
+    implement_error!(HTTP_Error);
 
     #[derive(Debug)]
     pub struct KindAsText;
@@ -819,6 +828,7 @@ pub mod written_in_two_ways {
     pub mod many_parts {
         use super::super::not_yet::Often;
 
+        /// The type below has 191 parts, of the 256 that one can have. Twice as many would be too many.
         pub type Same<T> = T;
         pub fn by_itself(_: Often<(u8, u8, u8, u8)>) {}
         pub fn through_an_alias(_: Same<Often<(u8, u8, u8, u8)>>) {}

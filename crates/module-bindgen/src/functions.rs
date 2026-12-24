@@ -368,16 +368,17 @@ fn needs_a_place(to: &Type, is_mutable: bool) -> bool {
 /// The name in small letters, with `_` between its words: `ParseFloatError` becomes `parse_float_error`,
 /// and `IOError` becomes `io_error`.
 fn snake_case(name: &str) -> String {
-    let letters: Vec<char> = name.chars().collect();
+    let mut letters = name.chars().peekable();
     let mut snake = String::new();
-    for (index, letter) in letters.iter().enumerate() {
-        let after_small = index > 0 && !letters[index - 1].is_uppercase();
-        let next = letters.get(index + 1);
-        let before_small = next.is_some_and(|next| next.is_lowercase());
-        if index > 0 && letter.is_uppercase() && (after_small || before_small) {
+    let mut before = '_';
+    while let Some(letter) = letters.next() {
+        let is_before_small = letters.peek().is_some_and(|next| next.is_lowercase());
+        let starts_word = letter.is_uppercase() && (!before.is_uppercase() || is_before_small);
+        if starts_word && before != '_' {
             snake.push('_');
         }
         snake.extend(letter.to_lowercase());
+        before = letter;
     }
     snake
 }

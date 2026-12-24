@@ -185,7 +185,9 @@ pub(crate) fn in_rust(path: &str) -> String {
 
 /// The report has one line for each item, so what others have written may not bring more.
 pub(crate) fn in_one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    let lines = text.split(['\r', '\n']).map(str::trim);
+    let lines: Vec<_> = lines.filter(|line| !line.is_empty()).collect();
+    lines.join(" ")
 }
 
 impl Location {

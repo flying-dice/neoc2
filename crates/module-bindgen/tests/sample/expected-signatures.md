@@ -2,16 +2,16 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 87 | 158 | 17 |
+| all | 88 | 159 | 17 |
 | associated constant | 0 | 2 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
 | enum | 1 | 2 | 0 |
 | field | 0 | 9 | 0 |
-| function | 56 | 101 | 15 |
+| function | 57 | 101 | 15 |
 | module | 25 | 0 | 0 |
 | static | 0 | 1 | 2 |
-| struct | 4 | 23 | 0 |
+| struct | 4 | 24 | 0 |
 | trait | 0 | 3 | 0 |
 | type alias | 0 | 10 | 0 |
 | union | 1 | 1 | 0 |
@@ -31,7 +31,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available yet, because | listed | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 77 | 55 |
+| it is or uses a Rust object | 78 | 56 |
 | it holds or returns a value of any type | 20 | 1 |
 | it uses an `Option` | 14 | 2 |
 | it takes or returns a function | 12 | 6 |
@@ -83,6 +83,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `signatures::chosen::two`: offered as `(f64, f64) -> f64, or the error 'http_parse_error'` or `(&str, f64) -> &str, or the error 'http_parse_error'` or `(f64, &str) -> f64, or the error 'http_parse_error'` or `(&str, &str) -> &str, or the error 'http_parse_error'`
 - module `signatures::errors`: offered
 - struct `signatures::errors::HTTPParseError`: not available yet: it is or uses a Rust object
+- struct `signatures::errors::HTTP_Error`: not available yet: it is or uses a Rust object
 - trait `signatures::errors::HasKind`: not available yet: it is or uses a trait
 - function `signatures::errors::HasKind::kind`: not available yet: it is or uses a trait
 - struct `signatures::errors::KindAsNumber`: not available yet: it is or uses a Rust object
@@ -129,6 +130,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `signatures::errors::kind_that_nothing_prints`: offered as `() -> (), or the error 'kind_without_debug'`
 - function `signatures::errors::kind_with_words_of_its_own`: offered as `() -> (), or an error by its kind, else 'kind_with_words'`
 - function `signatures::errors::name_of_the_type`: offered as `(&str) -> u32, or the error 'http_parse_error'`
+- function `signatures::errors::name_with_a_line`: offered as `() -> (), or the error 'http_error'`
 - function `signatures::errors::never`: offered as `() -> u32, or the error 'never'`
 - function `signatures::errors::only_fails`: offered as `() -> (), or the error 'http_parse_error'`
 - module `signatures::never`: offered
