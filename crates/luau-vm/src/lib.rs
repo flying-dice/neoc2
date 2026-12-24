@@ -12,6 +12,13 @@ compile_error!(
     "luau-vm needs panic = \"unwind\": Luau's errors must be able to unwind through Rust"
 );
 
+#[cfg(feature = "luajit")]
+use luajit_sys as sys;
+#[cfg(not(feature = "luajit"))]
+use luau_sys as sys;
+
+#[cfg(feature = "luajit")]
+mod convert;
 mod integer;
 mod state;
 #[cfg(test)]

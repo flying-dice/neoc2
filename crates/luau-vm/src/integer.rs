@@ -13,7 +13,7 @@ use std::{
     ptr,
 };
 
-use luau_sys::*;
+use crate::sys::*;
 
 use crate::state::{Returned, State, c_function, set_function};
 

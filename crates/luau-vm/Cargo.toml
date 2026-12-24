@@ -4,5 +4,12 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+# Runs scripts on OpenResty's LuaJIT instead of Luau. A trial: many scripts and tests need Luau.
+luajit = ["dep:luajit-sys", "dep:darklua"]
+
 [dependencies]
+darklua = { version = "0.19", optional = true }
+luajit-sys = { path = "../luajit-sys", optional = true }
+# Not used with the feature `luajit`, but a feature cannot take a dependency away.
 luau-sys = { path = "../luau-sys" }

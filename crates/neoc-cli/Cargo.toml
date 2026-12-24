@@ -8,6 +8,9 @@ publish.workspace = true
 name = "neoc"
 path = "src/main.rs"
 
+[features]
+luajit = ["luau-vm/luajit"]
+
 [dependencies]
 luau-vm = { path = "../luau-vm" }
 

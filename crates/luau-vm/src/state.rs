@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use luau_sys::*;
+use crate::sys::*;
 
 use crate::integer::{Integer, Kind};
 

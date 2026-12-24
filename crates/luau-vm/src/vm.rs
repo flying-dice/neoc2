@@ -3,7 +3,7 @@ use std::{
     ptr, thread,
 };
 
-use luau_sys::*;
+use crate::sys::*;
 
 use crate::{
     integer::add_types,
@@ -35,6 +35,8 @@ impl Vm {
         unsafe {
             protect(l, |l| {
                 luaL_openlibs(l);
+                #[cfg(feature = "luajit")]
+                load_prelude(l);
                 luaL_sandbox(l);
             })?;
         }
@@ -201,11 +203,28 @@ unsafe fn run_or_raise(l: *mut lua_State, name: &CStr, source: &[u8]) {
     // SAFETY: `l` is running a protected call, and has room for the few values pushed here.
     unsafe {
         luaL_sandboxthread(l);
+        #[cfg(feature = "luajit")]
+        let source = &crate::convert::to_luajit(source)[..];
         let bytecode = Bytecode::compile(source);
         // Leaves the script on top, or what is wrong with it.
         let loaded = luau_load(l, name.as_ptr(), bytecode.data, bytecode.size, 0) == LUA_OK;
         if !loaded || lua_pcall(l, 0, 0, 0) != LUA_OK {
             luaL_tolstring(l, -1, ptr::null_mut());
+            lua_error(l);
+        }
+    }
+}
+
+/// # Safety
+/// As for `run_or_raise`, in a VM that no script has run in.
+#[cfg(feature = "luajit")]
+unsafe fn load_prelude(l: *mut lua_State) {
+    let source = crate::convert::PRELUDE;
+    // SAFETY: as above.
+    unsafe {
+        let name = c"=prelude".as_ptr();
+        let loaded = luau_load(l, name, source.as_ptr().cast(), source.len(), 0) == LUA_OK;
+        if !loaded || lua_pcall(l, 0, 0, 0) != LUA_OK {
             lua_error(l);
         }
     }

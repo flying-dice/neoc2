@@ -11,7 +11,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use luau_sys::lua_newstate;
+use crate::sys::lua_newstate;
 
 use crate::{
     ErrorCode, Vm,

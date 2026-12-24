@@ -202,6 +202,7 @@ fn build_programs() {
         .args(["--package", "neoc-cli", "--bin", "neoc"])
         .args(["--package", "luau-vm", "--example", "program"])
         .args(["--target-dir", TARGET])
+        .args(cfg!(feature = "luajit").then_some("--features=neoc-cli/luajit"))
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .status()
         .unwrap();

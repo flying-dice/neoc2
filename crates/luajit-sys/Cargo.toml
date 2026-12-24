@@ -1,0 +1,9 @@
+[package]
+name = "luajit-sys"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+links = "luajit"
+
+[build-dependencies]
+cc = "1"
