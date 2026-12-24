@@ -40,7 +40,8 @@ pub enum Type {
 pub struct Named {
     /// Where the type is defined.
     pub path: String,
-    /// Without those that have a default and are not written.
+    /// Without those that have a default and are not written: `Vec<T>` is `Vec<T, Global>`, and with
+    /// `Global` every `Vec<T>` would be one for a single type of value.
     pub arguments: Vec<Type>,
 }
 

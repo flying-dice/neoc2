@@ -31,7 +31,8 @@ pub fn propose(
     if function.header.is_unsafe {
         return Err(Answer::Never(Never::Unsafe));
     }
-    if let Some(features) = processor_features(crates.item(place)) {
+    let features = processor_features(crates.item(place));
+    if !features.is_empty() {
         return Err(Answer::Never(Never::Processor { features }));
     }
     if let Owner::Trait = owner {
@@ -236,7 +237,7 @@ impl Gaps {
             _ if parameter.is_borrowed_text() => return Some(Takes::Text),
             Type::Named(named) if named.is_text() => self.miss(Missing::OwnedText),
             Type::Primitive(name) if name == "never" => self.never = Some(Never::NoValue),
-            _ => self.note(parameter),
+            _ => self.inspect_type(parameter),
         }
         None
     }
@@ -251,7 +252,7 @@ impl Gaps {
             Type::Named(named) if named.is_text() => Some(Gives::Text),
             _ if result.is_borrowed_text() => Some(Gives::BorrowedText),
             _ => {
-                self.note(result);
+                self.inspect_type(result);
                 None
             }
         }
@@ -272,14 +273,14 @@ impl Gaps {
             Type::Tuple(inner) if inner.is_empty() => self.miss(Missing::ErrorValues),
             _ => {
                 self.miss(Missing::ErrorValues);
-                self.note(error);
+                self.inspect_type(error);
             }
         }
         None
     }
 
     /// Notes what neoc must learn for a type that it cannot take or give as it is.
-    fn note(&mut self, of: &Type) {
+    fn inspect_type(&mut self, of: &Type) {
         match of {
             Type::Primitive(name) => match name.as_str() {
                 "bool" => self.miss(Missing::Booleans),
@@ -293,21 +294,21 @@ impl Gaps {
                 name if is_supported_number(name) => {}
                 _ => self.miss(Missing::Objects),
             },
-            Type::Named(named) => self.note_named(named),
+            Type::Named(named) => self.inspect_named(named),
             Type::Parameter(_) => self.miss(Missing::AnyValue),
             Type::Reference { is_mutable, to } => {
                 if needs_a_place(to, *is_mutable) {
                     self.miss(Missing::References);
                 }
-                self.note(to);
+                self.inspect_type(to);
             }
             Type::List(inner) => {
                 self.miss(Missing::Lists);
-                self.note(inner);
+                self.inspect_type(inner);
             }
             Type::Tuple(inner) => {
                 self.miss(Missing::Tuples);
-                inner.iter().for_each(|inner| self.note(inner));
+                inner.iter().for_each(|inner| self.inspect_type(inner));
             }
             Type::RawPointer => self.never = Some(Never::RawPointer),
             Type::Function => self.miss(Missing::Functions),
@@ -319,13 +320,13 @@ impl Gaps {
         }
     }
 
-    fn note_named(&mut self, named: &Named) {
+    fn inspect_named(&mut self, named: &Named) {
         match OwnValue::of(named) {
             // A `String` is only here inside another type, and that type is what is missing.
             Some(OwnValue::Text) => {}
             Some(OwnValue::Path) => self.miss(Missing::Paths),
-            Some(OwnValue::Option) => self.note_with_arguments(Missing::Optional, named),
-            Some(OwnValue::Result) => self.note_with_arguments(Missing::NestedResults, named),
+            Some(OwnValue::Option) => self.inspect_with_arguments(Missing::Optional, named),
+            Some(OwnValue::Result) => self.inspect_with_arguments(Missing::NestedResults, named),
             None => {
                 self.miss(Missing::Objects);
                 for argument in &named.arguments {
@@ -339,10 +340,10 @@ impl Gaps {
         }
     }
 
-    fn note_with_arguments(&mut self, what: Missing, named: &Named) {
+    fn inspect_with_arguments(&mut self, what: Missing, named: &Named) {
         self.miss(what);
         for argument in &named.arguments {
-            self.note(argument);
+            self.inspect_type(argument);
         }
     }
 }

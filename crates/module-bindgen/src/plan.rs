@@ -41,7 +41,7 @@ pub enum Answer {
     Offered(Offer),
     /// neoc cannot do it, before all of this has changed. Never empty.
     NotYet(BTreeSet<Missing>),
-    /// Rust does not allow it.
+    /// neoc cannot do it, whatever it learns.
     Never(Never),
 }
 
@@ -106,7 +106,8 @@ pub enum ErrorCode {
     Fixed(String),
 }
 
-/// Why Rust, in this version, does not allow it.
+/// Why neoc can never offer an item with this version of Rust: the bindings have no unsafe code and use
+/// stable Rust, macros are only for Rust source, and rustc refuses some calls.
 #[derive(Clone, PartialEq)]
 pub enum Never {
     Unstable {

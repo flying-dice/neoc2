@@ -270,7 +270,10 @@ impl Sample {
             let mut arguments = rustc_arguments.clone();
             arguments.push(format!("--cfg={version}").into());
             arguments.push(format!("-Cmetadata={version}").into());
-            files = vec![compile(&source("prices"), &folder, &arguments, &[])];
+            let file = compile(&source("prices"), &folder, &arguments, &[]);
+            if version == "new" {
+                files.push(file); // Two files of one crate are refused.
+            }
             rustc_arguments.push(format!("-L{}", folder.display()).into());
             let library = folder.join("libprices.rmeta");
             rustc_arguments.push(format!("--extern={version}={}", library.display()).into());

@@ -413,8 +413,9 @@ pub mod never {
     /// None.
     pub unsafe fn unsafe_function() {}
 
-    /// Processors of more than one kind have this feature.
+    /// neoc is only built for x86_64 and aarch64, and both have these features.
     #[target_feature(enable = "aes")]
+    #[target_feature(enable = "sm4")]
     pub fn processor() {}
 
     pub fn pointer(_: Option<*const u8>) {}

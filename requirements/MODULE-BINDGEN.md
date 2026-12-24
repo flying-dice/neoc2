@@ -34,8 +34,8 @@ The plan and [the report](features/010-see-what-scripts-get-of-a-crate.feature).
     module-bindgen target/doc/shop.json -- --extern shop=target/debug/libshop.rlib $(printf -- '-L %s ' target/debug/build/*/*/out)
 
 rustdoc describes the crate. The bindgen's rules read the signatures and propose calls, and rustc compiles all of them at once. What follows `--` is
-for rustc, which must find the crate and those that it uses. `$(printf ..)` gives it the folder of each compiled dependency, so a crate without
-dependencies does not need that.
+for rustc, which must find the crate and those that it uses. `$(printf ..)` gives it the folder of each compiled dependency, since cargo 1.100 has no
+`deps` folder for all of them. A crate without dependencies does not need that.
 
 The crate, its files and these arguments are the developer's own, and the bindgen trusts them as `cargo build` does, which runs code of the crate. It
 refuses a file that it cannot work with, such as a damaged one or one of another version.
@@ -44,14 +44,16 @@ refuses a file that it cannot work with, such as a damaged one or one of another
   each choice of `f64` and `&str` that rustc accepts.
 - **not available yet**: the report says what neoc has to learn first, as far as the signature shows, and counts what one more thing would bring.
   The types inside an object and the signatures of a trait's methods are not looked at.
-- **not available**: this version of Rust does not let a script have it. If rustc refuses the call, the report has rustc's reason.
+- **not available**: neoc cannot offer it with this version of Rust, whatever it learns. It needs unsafe code, Rust source or an unstable feature, or
+  rustc refuses the call, and then the report has rustc's reason.
 
 Three of the reasons are for you:
 
 - "rustdoc's JSON, as it was given, says too little about it": it comes from another crate, or uses a type of one. `cargo rustdoc -p OTHER -- ..`
   writes the file of that crate, which goes after the first. It can also be a private type, or a module inside a `#[doc(hidden)]` one, both of which
-  rustdoc leaves out. No file says which version of a crate it describes, so what comes from one of two versions stays not available yet, and two
-  files of one crate are refused.
+  rustdoc leaves out, or a crate that `--extern` gave another name, which is all that rustdoc tells of it. A file can have the version of its own
+  crate, but not of those that it takes items from. So what comes from one of two versions stays not available yet, and two files of one crate are
+  refused.
 - "another item has the same path": a Luau table has one place for a function and a module or a type. The function needs another path.
   If it has one, that path has a line of its own.
 - "the compiled crate does not have it": rustdoc describes it, but rustc does not find it. For what comes with another system or a feature, compile

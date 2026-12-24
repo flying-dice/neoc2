@@ -56,7 +56,8 @@ struct Search<'a> {
 }
 
 impl Search<'_> {
-    /// Enters each module once, by its best path, and finds every path to a module on the way.
+    /// Enters each module once, by its best path, so what is inside is found under that one only. The
+    /// other paths to the module itself are kept too.
     fn enter_modules(&mut self) -> Result<BTreeMap<Place, Route>, Box<dyn Error>> {
         let root = self.crates.root();
         let to_root = Route::default()
@@ -170,7 +171,9 @@ impl Search<'_> {
             // Only a primitive type has `impl` blocks in more than one crate.
             if let ItemEnum::Impl(implementation) = &item.inner
                 && implementation.trait_.is_none()
-                && self.crates.is_told_by(container.krate, name, item)
+                && self
+                    .crates
+                    .should_include_primitive_impl(container.krate, name, item)
             {
                 let route = route.clone().pass(item);
                 for &id in &implementation.items {

@@ -160,7 +160,7 @@ struct Call {
     otherwise: Option<Answer>,
 }
 
-/// What came of the calls of a function under one of its paths. There is one for each choice of types.
+/// What rustc says about a function under one of its paths: all choices of types together.
 #[derive(Default)]
 struct Judged {
     accepted: Vec<Binding>,
@@ -168,12 +168,11 @@ struct Judged {
     refused: Vec<Answer>,
 }
 
-/// Asks rustc about the calls. The keys are the functions and their paths.
-fn judge(
-    rustc: &Rustc,
-    calls: Vec<Call>,
-) -> Result<HashMap<(Place, String), Judged>, Box<dyn Error>> {
-    let mut judged: HashMap<_, Judged> = HashMap::new();
+/// By the function, and the path to it.
+type JudgedCalls = HashMap<(Place, String), Judged>;
+
+fn judge(rustc: &Rustc, calls: Vec<Call>) -> Result<JudgedCalls, Box<dyn Error>> {
+    let mut judged = JudgedCalls::new();
     let question = |call: &Call| Question::call(&call.location, &call.binding);
     let accepted = rustc.settle(calls, question, |mut call, refusal| {
         if refusal.part == Part::Kind
@@ -199,7 +198,7 @@ fn judge(
 fn answer_functions(
     crates: &Crates,
     found: &BTreeMap<Place, Found>,
-    judged: &HashMap<(Place, String), Judged>,
+    judged: &JudgedCalls,
 ) -> Vec<Item> {
     let items_at = items_by_path(crates, found, judged);
     let mut items = Vec::new();
@@ -225,7 +224,7 @@ fn answer_functions(
 fn items_by_path(
     crates: &Crates,
     found: &BTreeMap<Place, Found>,
-    judged: &HashMap<(Place, String), Judged>,
+    judged: &JudgedCalls,
 ) -> HashMap<String, usize> {
     let mut items: HashMap<String, usize> = HashMap::new();
     for (&place, found) in found {

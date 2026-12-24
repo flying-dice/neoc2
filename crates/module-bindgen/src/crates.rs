@@ -191,11 +191,17 @@ impl Crates {
         }
     }
 
-    /// Whether to take a method of a primitive type from the file of `krate`. Each file repeats the
-    /// methods that other crates add to the type. Such a copy only counts if no file of the crate that
-    /// adds the method describes the type.
-    pub fn is_told_by(&self, krate: usize, primitive: &str, item: &Item) -> bool {
-        let Some(other) = self.crates[krate].external_crates.get(&item.crate_id) else {
+    /// Whether to take an `impl` block of a primitive type from the file of `describing_crate`. Each file
+    /// repeats the blocks of other crates. Such a copy only counts if no file of the crate that has the
+    /// block describes the type.
+    pub fn should_include_primitive_impl(
+        &self,
+        describing_crate: usize,
+        primitive: &str,
+        block: &Item,
+    ) -> bool {
+        let external_crates = &self.crates[describing_crate].external_crates;
+        let Some(other) = external_crates.get(&block.crate_id) else {
             return true; // It is this crate's own.
         };
         let places = self.primitives.get(primitive).into_iter().flatten();
@@ -303,10 +309,14 @@ pub fn unstable_feature(item: &Item) -> Option<&str> {
     matches!(stability.level, StabilityLevel::Unstable).then_some(&stability.feature)
 }
 
-/// The features of a processor that a function needs.
-pub fn processor_features(item: &Item) -> Option<Vec<String>> {
-    item.attrs.iter().find_map(|attribute| match attribute {
-        Attribute::TargetFeature { enable } => Some(enable.clone()),
+/// The features of a processor that a function needs, which can be in several attributes.
+pub fn processor_features(item: &Item) -> Vec<String> {
+    let attributes = item.attrs.iter().filter_map(|attribute| match attribute {
+        Attribute::TargetFeature { enable } => Some(enable),
         _ => None,
-    })
+    });
+    let mut features: Vec<String> = attributes.flatten().cloned().collect();
+    let mut seen = HashSet::new();
+    features.retain(|feature| seen.insert(feature.clone()));
+    features
 }

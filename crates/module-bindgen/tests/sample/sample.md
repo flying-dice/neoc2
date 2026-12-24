@@ -185,7 +185,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - static `sample::never::UNKNOWN`: not available: it is unsafe
 - function `sample::never::no_value`: not available: it takes a value of the type `!`, and there is none
 - function `sample::never::pointer`: not available: it uses a raw pointer, which only unsafe code can follow
-- function `sample::never::processor`: not available: it needs a processor with aes
+- function `sample::never::processor`: not available: it needs a processor with aes, sm4
 - function `sample::never::unsafe_function`: not available: it is unsafe
 - module `sample::not_yet`: offered
 - type alias `sample::not_yet::Alias`: not available yet: it is another name for a type

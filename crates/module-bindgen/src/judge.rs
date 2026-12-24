@@ -235,10 +235,10 @@ struct Message {
 }
 
 impl Message {
-    /// `None` for what is no error.
+    /// `None` for a message below an error. A line that is no message is kept, as when an argument is
+    /// wrong.
     fn read(line: &str) -> Option<Self> {
         let Ok(json) = serde_json::from_str::<Value>(line) else {
-            // As when an argument is wrong.
             return Some(Self {
                 lines: Vec::new(),
                 is_missing: false,
