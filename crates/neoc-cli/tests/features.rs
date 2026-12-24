@@ -208,14 +208,6 @@ fn finishes_within(world: &mut World, limit: u64) {
     assert!(median <= Duration::from_millis(limit));
 }
 
-/// Whether Luau can make native code here. Otherwise its interpreter runs every script.
-fn has_native_code() -> bool {
-    #[cfg(target_arch = "x86_64")]
-    return is_x86_feature_detected!("avx");
-    #[cfg(not(target_arch = "x86_64"))]
-    cfg!(target_arch = "aarch64")
-}
-
 fn build_programs() {
     let status = Command::new(env!("CARGO"))
         .args(["build", "--release"])
@@ -232,7 +224,7 @@ fn main() {
     static LEFT_OUT: AtomicUsize = AtomicUsize::new(0);
 
     build_programs();
-    let native = has_native_code();
+    let native = luau_vm::Vm::supports_native_code();
     let run = World::cucumber()
         .max_concurrent_scenarios(1) // Nothing else may run while one is timed.
         .fail_on_skipped_with(|_, _, _| true)

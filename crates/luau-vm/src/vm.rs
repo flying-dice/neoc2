@@ -33,6 +33,12 @@ impl Vm {
         unsafe { Self::open(luaL_newstate()) }
     }
 
+    /// Whether Luau can make native code on this machine.
+    pub fn supports_native_code() -> bool {
+        // SAFETY: it only looks at the processor.
+        unsafe { luau_codegen_supported() != 0 }
+    }
+
     /// # Safety
     /// `l` must be null or a new main state, which this VM then owns.
     pub(crate) unsafe fn open(l: *mut lua_State) -> Result<Self, Error> {
@@ -54,7 +60,7 @@ impl Vm {
         // SAFETY: the VM is open, and owning it means it is idle. `l` is running a protected call.
         unsafe {
             protect(self.0, |l| {
-                if luau_codegen_supported() != 0 {
+                if Self::supports_native_code() {
                     luau_codegen_create(l);
                 }
             })?;

@@ -5,7 +5,7 @@ Feature: Run scripts as native code
 
   neoc compiles every script to native code before it runs. Where Luau cannot make native code, its interpreter runs the script.
 
-  It can on ARM64, and on x86-64 with AVX. A scenario with `@native` is only for these machines.
+  Luau can make native code on ARM64, and on x86-64 with AVX. A scenario with `@native` is only for these machines.
 
   The limits are first targets. They are for release builds. The interpreter misses the first one, and native code the second.
 
