@@ -21,7 +21,8 @@ def main(report):
     source = "Commit {CI_COMMIT_SHORT_SHA}. [Job]({CI_JOB_URL}), [all files]({CI_JOB_URL}/artifacts/browse).".format_map(os.environ)
     text = "\n".join([MARKER, report.read_text(), source])
     merge_request = "/projects/{CI_PROJECT_ID}/merge_requests/{CI_MERGE_REQUEST_IID}".format_map(os.environ)
-    if call("GET", merge_request)["sha"] != os.environ["CI_COMMIT_SHA"]:
+    measured = os.environ.get("CI_MERGE_REQUEST_SOURCE_BRANCH_SHA") or os.environ["CI_COMMIT_SHA"]  # the first one if CI tests a merge
+    if call("GET", merge_request)["sha"] != measured:
         return print("The merge request has a newer commit, so its report stays.")
     comments = f"{merge_request}/notes"
     me = call("GET", "/user")["id"]  # each new token is another user, who may not change the comments of the last one

@@ -20,7 +20,9 @@ if [ "$(glab api "$project/runners?tag_list=bench" | jq length)" = 0 ]; then
         { echo "That failed. Delete the runner neoc-bench in GitLab before you run this again." >&2 && exit 1; }
 fi
 
-# The token can read the project and comment on it, for a year. Then this makes a new one, once the variable is deleted.
+# TODO: clean-code - 0.95 - BOUNDARY: merge request code can read this token. Left for the owner, who decides on it with the decision "Compare
+# every change with other runtimes". Another job would not help, since a merge request also writes .gitlab-ci.yml. Only another project would.
+# The token can do what a reporter of the project may do, for a year. Then this makes a new one, once the variable is deleted.
 if ! glab api "$project/variables/BENCH_COMMENT_TOKEN" >/dev/null 2>&1; then
     token=$(jq -n --arg end "$(date -d '+364 days' +%F)" '{name: "Bench report", scopes: ["api"], access_level: 20, expires_at: $end}' |
         glab api "$project/access_tokens" -X POST -H "Content-Type: application/json" --input - | jq --exit-status --raw-output .token | tr -d '\r')

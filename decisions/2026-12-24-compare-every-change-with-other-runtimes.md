@@ -28,7 +28,8 @@ fixed, and each runs one thread instead of two, because this processor [stalls](
 
 - The rest of the server has four cores left. One merge request is measured at a time, and the others wait.
 - Every benchmark runs on one core and then on two, so that trouble which only several threads have shows up too.
-- A change that slows neoc by less than that passes. The report shows it, and how far neoc is from the others by now.
-- The code of a merge request can read the token that writes the report, because it also decides what CI does. The token can only read this project
-  and comment on it, which is less than anyone who can push a branch may do already.
+- A change that slows neoc by less than the limit of 1.1 times passes. The report shows it, and how far neoc is from the others by now.
+- The code of a merge request can read the token that writes the report, because it also decides what CI does. Until it expires, after a year at most,
+  whoever has the token can do in this project what a reporter may do: read everything, comment, and write and change issues. A project of its own
+  that only posts reports would keep the token out of reach, but it would be one more thing to look after.
 - Only times from the same report can be compared: the memory of the server is still shared.

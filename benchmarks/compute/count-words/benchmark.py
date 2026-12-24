@@ -1,6 +1,6 @@
 # count 1,000 words 3,000 times each, in one table
 def main():
-    words = ["w" + str(i) for i in range(1000)]
+    words = ["w" + str(i) for i in range(1, 1001)]
 
     counts = {}
     for _ in range(3000):

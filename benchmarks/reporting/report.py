@@ -23,7 +23,7 @@ def summary(runs):
     times = {"avg": statistics.fmean(ms), "min": min(ms), "med": statistics.median(ms), "max": max(ms)}
     times |= {f"p({p})": cuts[p - 1] for p in (90, 95, 99)}
     others = {key: statistics.median(run[key]["value"] for run in runs) for key in ["memory_peak_resident", *COUNTERS] if key in runs[0]}
-    return {"runs": len(runs), "ms": times, **others}
+    return {"runs": len(runs), "ms": times, **others, "too_short": False}
 
 
 def read(benchmark, folder):
@@ -49,13 +49,18 @@ def take_off_start(result, start):
             own_start = start["runtimes"][name]
             figures["ms"] = {key: value - time(own_start) for key, value in figures["ms"].items()}
             figures |= {key: figures[key] - own_start[key] for key in COUNTERS if key in figures}
-            figures["too_short"] = time(figures) < time(own_start) / 10  # the start varies too much to compare so little work
+            # The start varies too much to compare so little work.
+            figures["too_short"] = time(figures) < time(own_start) / 10 or fastest(figures) <= 0
 
 
 def factor(result, other, figure):
-    """How many times as much neoc needs as another runtime."""
-    runtimes = result["runtimes"]
-    return figure(runtimes["neoc"]) / figure(runtimes[other]) if {"neoc", other} <= runtimes.keys() else None
+    """How many times as much neoc needs as another runtime. None if one was not measured, or if its time is too short."""
+    neoc, theirs = (result["runtimes"].get(name) for name in ("neoc", other))
+    if not neoc or not theirs:
+        return None
+    if figure is not memory and (neoc["too_short"] or theirs["too_short"]):
+        return None
+    return figure(neoc) / figure(theirs)
 
 
 def time(runtime):
@@ -77,15 +82,10 @@ def memory(runtime):
     return runtime["memory_peak_resident"]
 
 
-def time_to(result, other):
-    """The cell that compares neoc's time with another runtime's."""
-    too_short = any(result["runtimes"].get(name, {}).get("too_short") for name in ("neoc", other))
-    return "too short" if too_short else marked(factor(result, other, time))
-
-
-def marked(value, much_more=MUCH_MORE):
+def cell(result, other, value, much_more=MUCH_MORE):
+    """How neoc compares with another runtime, for the table."""
     if value is None:
-        return ""
+        return "too short" if other in result["runtimes"] else ""
     return f"{value:.2f}x" + (" 🔴" if value >= much_more else " 🟠" if value >= MORE else " 🟢" if value <= LESS else "")
 
 
@@ -97,6 +97,10 @@ def ms(value):
     return f"{value:.2f} ms" if value < 10 else f"{value:.1f} ms"
 
 
+def mebibytes(runtime):
+    return f"{memory(runtime) / 2**20:.1f} MiB"
+
+
 def glance(results):
     """One row per benchmark: neoc's time and memory, and how they compare."""
     rows = []
@@ -104,9 +108,9 @@ def glance(results):
         neoc = result["runtimes"].get("neoc")
         if not neoc:
             continue
-        before = "🔴 not comparable" if result["before_skipped"] else marked(change(result), TOLERANCE)
-        times = [before, *(time_to(result, other) for other in ("node", "lute", "cpp"))]
-        memories = [f"{memory(neoc) / 2**20:.1f} MB", *(marked(factor(result, other, memory)) for other in ("node", "lute"))]
+        before = "🔴 not comparable" if result["before_skipped"] else cell(result, "before", change(result), TOLERANCE)
+        times = [before, *(cell(result, other, factor(result, other, time)) for other in ("node", "lute", "cpp"))]
+        memories = [mebibytes(neoc), *(cell(result, other, factor(result, other, memory)) for other in ("node", "lute"))]
         rows.append([f"**{result['benchmark']}**", ms(time(neoc)), *times, *memories])
     return table(["Benchmark", "neoc", "to before", "to Node.js", "to Lute", "to C++", "memory", "memory to Node.js", "memory to Lute"], rows)
 
@@ -118,7 +122,7 @@ def details(result):
     counters = {key: label for key, label in COUNTERS.items() if all(key in figures for figures in runtimes.values())}
     title = f"{result['benchmark']}, {result['cores']} of 2 cores: {result['what']}"
     times = [[name, *(ms(r["ms"][c]) for c in columns), str(r["runs"])] for name, r in runtimes.items()]
-    needs = [[name, f"{memory(r) / 2**20:.1f} MB", *(f"{r[key] / 1e6:,.2f} M" for key in counters)] for name, r in runtimes.items()]
+    needs = [[name, mebibytes(r), *(f"{r[key] / 1e6:,.2f} M" for key in counters)] for name, r in runtimes.items()]
     tables = [*table(["", *columns, "runs"], times), *table(["", "memory", *counters.values()], needs)]
     return [f"<details><summary>{title}</summary>", *tables, "</details>"]
 
@@ -133,6 +137,7 @@ def main(benchmarks):
     (RESULTS / "report.json").write_text(json.dumps({"results": results}, indent=1) + "\n")
     lines = ["## Benchmarks", "", "neoc needs this many times as much as the others."]
     lines[-1] += f" 🔴 is {MUCH_MORE}x or more, or {TOLERANCE}x of before the change. 🟠 is {MORE}x or more, 🟢 is {LESS}x or less."
+    lines += ["", "The change to before is the smaller one of the median and the fastest run, or 1x if one is slower and the other faster."]
     with_start = sorted({f"`{result['benchmark']}`" for result in results if not result["without_start"]})
     lines += ["", f"The times are without the start of the runtime, except for {', '.join(with_start)}."]
     for cores in sorted({result["cores"] for result in results}):

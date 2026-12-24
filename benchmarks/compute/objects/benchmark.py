@@ -11,7 +11,7 @@ def main():
     used = [None] * 10000
     for turn in range(1, 51):
         for i in range(10000):
-            used[i] = Point(i, turn)
+            used[i] = Point(turn, turn)
     print(used[9999].y)
 
 

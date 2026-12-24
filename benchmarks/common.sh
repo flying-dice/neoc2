@@ -23,8 +23,10 @@ command_of() {
     local folder=$here/$1 release start=() extensions='' extension file override
     release=$(realpath "$here/../target/release")
     case $2 in
-    neoc) start=("$release/neoc") extensions="luau lua" ;;
-    before) release=$(realpath "${BEFORE:?is not set}") && start=("$release/neoc") extensions="luau lua" ;; # neoc from before a change
+    neoc | before)
+        [ "$2" = neoc ] || release=$(realpath "${BEFORE:?is not set}") # neoc from before a change
+        start=("$release/neoc") extensions="luau lua"
+        ;;
     lute) start=(lute run) extensions="luau lua" ;;
     node | bun) start=("$2") extensions=js ;;
     python) start=(python) extensions=py ;;
@@ -53,6 +55,9 @@ command_of() {
 # results_of GROUP/NAME TOOL: a new, empty folder for what a tool finds out about a benchmark.
 results_of() {
     [[ $1 =~ ^[a-z0-9-]+/[a-z0-9-]+$ && -d $here/$1 ]] || fail "There is no benchmark $1."
-    local folder=${BENCH_RESULTS:-$here/results}/$1/$2
+    local root folder
+    root=$(realpath -m "${BENCH_RESULTS:-$here/results}")
+    folder=$(realpath -m "$root/$1/$2")
+    [[ $folder == "$root"/* ]] || fail "$folder is not in $root."
     rm -rf "$folder" && mkdir -p "$folder" && echo "$folder"
 }

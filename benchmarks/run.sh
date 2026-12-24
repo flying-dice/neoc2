@@ -23,9 +23,8 @@ metrics=all
 hyperfine --style=none --shell=none --runs=1 --metrics=all true >/dev/null 2>&1 || metrics=default
 mapfile -t processors < <(python3 -c 'import os; print(*sorted(os.sched_getaffinity(0)), sep="\n")')
 : "${CORES:=1 2}"
-for cores in $CORES; do
-    [ "$cores" -le ${#processors[@]} ] || fail "There are not $cores cores to run on, but ${#processors[@]}. Set CORES."
-done
+[[ $CORES =~ ^(1|2|1 2)$ ]] || fail "CORES has to be 1, 2 or '1 2'."
+[ "${CORES##* }" -le ${#processors[@]} ] || fail "There are not ${CORES##* } cores to run on, but ${#processors[@]}. Set CORES."
 
 for benchmark in "${benchmarks[@]}"; do
     out=$(results_of "$benchmark" run)

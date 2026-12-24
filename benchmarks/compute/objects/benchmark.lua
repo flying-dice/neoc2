@@ -9,7 +9,7 @@ end
 local used = {}
 for round = 1, 50 do
 	for i = 1, 10000 do
-		used[i] = Point.new(i, round)
+		used[i] = Point.new(round, round)
 	end
 end
 print(used[10000].y)

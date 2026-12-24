@@ -8,6 +8,6 @@ class Point {
 
 const used = [];
 for (let round = 1; round <= 50; round++) {
-  for (let i = 0; i < 10000; i++) used[i] = new Point(i, round);
+  for (let i = 0; i < 10000; i++) used[i] = new Point(round, round);
 }
 console.log(used[9999].y);
