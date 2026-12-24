@@ -1,7 +1,5 @@
 use std::{
-    env,
-    ffi::{OsStr, OsString},
-    fs, io,
+    env, fs, io,
     path::{self, Component, Path, PathBuf},
 };
 
@@ -19,7 +17,7 @@ pub struct FilesAndLibrary {
 impl FilesAndLibrary {
     pub fn new() -> Self {
         Self {
-            current_directory: as_the_disk_spells_it(&env::current_dir().unwrap_or_default()),
+            current_directory: env::current_dir().unwrap_or_default(),
         }
     }
 }
@@ -65,9 +63,12 @@ impl Files for FilesAndLibrary {
 
     fn file(&self, path: &Path) -> Option<PathBuf> {
         if has_library_prefix(path) {
-            library_source(path).map(|_| path.to_owned())
+            // On Windows the path asked for can have a `\` in it.
+            library_file(path).map(|(file, _)| file.into())
         } else {
-            path.is_file().then(|| as_the_disk_spells_it(path))
+            // The system knows every way to write a path: links, upper and lower case, and drives.
+            path.is_file()
+                .then(|| fs::canonicalize(path).unwrap_or(path.to_owned()))
         }
     }
 
@@ -83,7 +84,7 @@ impl Files for FilesAndLibrary {
 
     fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
         if has_library_prefix(file) {
-            let source = library_source(file).ok_or(io::ErrorKind::NotFound)?;
+            let (_, source) = library_file(file).ok_or(io::ErrorKind::NotFound)?;
             Ok(source.into())
         } else {
             fs::read(file)
@@ -121,48 +122,14 @@ pub fn path_of_script(file: &Path) -> PathBuf {
             path.push(part);
         }
     }
-    as_the_disk_spells_it(&path)
-}
-
-/// The path in the upper and lower case that the disk has it in, so that a file has one path. Links stay in
-/// it. On Linux it stays as it is, because its disks rarely have two names for a file.
-fn as_the_disk_spells_it(path: &Path) -> PathBuf {
-    let Some((folder, name)) = path.parent().zip(path.file_name()) else {
-        // A drive or a share. `/` stays as it is.
-        return path.as_os_str().to_ascii_uppercase().into();
-    };
-    let Ok(on_disk) = fs::canonicalize(path) else {
-        return path.to_owned();
-    };
-    if on_disk == path {
-        return on_disk;
-    }
-    let name = if path.is_symlink() {
-        name_of_link(folder, name)
-    } else {
-        on_disk.file_name().unwrap_or(name).to_owned()
-    };
-    as_the_disk_spells_it(folder).join(name)
-}
-
-/// The system only says how the file behind a link is spelled, so this looks for the link in its folder.
-fn name_of_link(folder: &Path, name: &OsStr) -> OsString {
-    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
-    let names: Vec<_> = entries.map(|entry| entry.file_name()).collect();
-    if names.iter().any(|other| other == name) {
-        return name.to_owned();
-    }
-    let in_lower_case = |name: &OsStr| name.to_string_lossy().to_lowercase();
-    let mut names = names.into_iter();
-    let alike = names.find(|other| in_lower_case(other) == in_lower_case(name));
-    alike.unwrap_or(name.to_owned())
+    path
 }
 
 fn has_library_prefix(path: &Path) -> bool {
     path.as_os_str().as_encoded_bytes().starts_with(b"@")
 }
 
-fn library_source(path: &Path) -> Option<&'static str> {
+fn library_file(path: &Path) -> Option<(&'static str, &'static str)> {
     let index = LIBRARY.binary_search_by_key(&path, |(file, _)| Path::new(file));
-    Some(LIBRARY[index.ok()?].1)
+    Some(LIBRARY[index.ok()?])
 }

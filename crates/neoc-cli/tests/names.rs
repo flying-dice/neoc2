@@ -48,59 +48,45 @@ fn a_script_behind_a_link_loads_the_files_next_to_it() {
     );
 }
 
-/// The folder in front of the `..` is no link, so the link before it stays.
 #[cfg(unix)]
 #[test]
-fn dots_after_a_folder_behind_a_link_stay_behind_the_link() {
+fn a_file_behind_a_link_is_one_module() {
+    use std::os::unix::fs::symlink;
+
+    let dir = TempDir::new().unwrap();
+    let dir = dir.path();
+    fs::create_dir(dir.join("fruit")).unwrap();
+    fs::write(dir.join("fruit/pears.luau"), "return {}").unwrap();
+    symlink(dir.join("fruit"), dir.join("shop")).unwrap();
+    symlink(dir.join("fruit/pears.luau"), dir.join("apples.luau")).unwrap();
+    let main = "local pears = require('./fruit/pears')
+        print(pears == require('./shop/pears') and pears == require('./apples'))";
+    fs::write(dir.join("main.luau"), main).unwrap();
+
+    let (stdout, stderr) = run(dir, Path::new("main.luau"));
+    assert_eq!(stdout, "true\n", "{stderr}");
+}
+
+/// Only a `..` after a link leads out of the folder behind it. Everywhere else the link stays.
+#[cfg(unix)]
+#[test]
+fn a_link_stays_in_the_path_of_a_script() {
     use std::os::unix::fs::symlink;
 
     let dir = TempDir::new().unwrap();
     let dir = dir.path();
     fs::create_dir_all(dir.join("far/shop/sub")).unwrap();
-    symlink(dir.join("far/shop"), dir.join("shop")).unwrap();
-    fs::write(dir.join("far/shop/main.luau"), "print(require('../pears'))").unwrap();
-    fs::write(dir.join("far/pears.luau"), "return 'far'").unwrap();
-    fs::write(dir.join("pears.luau"), "return 'near'").unwrap();
-
-    let (stdout, stderr) = run(dir, Path::new("shop/sub/../main.luau"));
-    assert_eq!(stdout, "near\n", "{stderr}");
-}
-
-#[cfg(unix)]
-#[test]
-fn a_link_is_one_module_in_upper_and_lower_case() {
-    use std::os::unix::fs::symlink;
-
-    let dir = TempDir::new().unwrap();
-    let dir = dir.path();
-    fs::write(dir.join("fruit.luau"), "return {}").unwrap();
-    symlink(dir.join("fruit.luau"), dir.join("pears.luau")).unwrap();
-    let main = "local found, same = pcall(require, './PEARS')
-        print(if found then same == require('./pears') else 'not found')";
-    fs::write(dir.join("main.luau"), main).unwrap();
-
-    let is_one_file = dir.join("PEARS.luau").exists();
-    let (stdout, stderr) = run(dir, Path::new("main.luau"));
-    let expected = if is_one_file { "true\n" } else { "not found\n" };
-    assert_eq!(stdout, expected, "{stderr}");
-}
-
-/// Only the `..` changes where a path leads, not a link after it.
-#[cfg(unix)]
-#[test]
-fn dots_before_a_link_do_not_change_what_a_script_loads() {
-    use std::os::unix::fs::symlink;
-
-    let dir = TempDir::new().unwrap();
-    let dir = dir.path();
-    fs::create_dir_all(dir.join("far/shop")).unwrap();
     fs::create_dir(dir.join("fruit")).unwrap();
     symlink(dir.join("far/shop"), dir.join("shop")).unwrap();
     fs::write(dir.join("far/shop/main.luau"), "print(require('../pears'))").unwrap();
     fs::write(dir.join("far/pears.luau"), "return 'far'").unwrap();
     fs::write(dir.join("pears.luau"), "return 'near'").unwrap();
 
-    for script in ["shop/main.luau", "fruit/../shop/main.luau"] {
+    for script in [
+        "shop/main.luau",
+        "fruit/../shop/main.luau",
+        "shop/sub/../main.luau",
+    ] {
         let (stdout, stderr) = run(dir, Path::new(script));
         assert_eq!(stdout, "near\n", "{script}: {stderr}");
     }
@@ -135,6 +121,17 @@ fn an_alias_can_be_in_the_home_folder_or_name_a_whole_file() {
         "3\t3",
         "{output:?}"
     );
+}
+
+/// `@std/test` itself loads this file as `@self/env`.
+#[test]
+fn a_file_of_the_library_is_one_module() {
+    let dir = TempDir::new().unwrap();
+    let main = "require('@std/test').case('pears', function() end)
+        print(#require('@std/test/env').anonymous)";
+    fs::write(dir.path().join("main.luau"), main).unwrap();
+    let (stdout, stderr) = run(dir.path(), Path::new("main.luau"));
+    assert_eq!(stdout.trim_end(), "1", "{stderr}");
 }
 
 /// `~` is the home folder in an alias, but not here.
@@ -191,6 +188,8 @@ fn a_script_loads_its_files_however_windows_writes_the_path() {
 
     let whole = dir.join("main.luau").to_str().unwrap().to_owned();
     let mut scripts = vec![whole.clone(), whole.to_uppercase(), r".\main.luau".into()];
+    let verbatim = fs::canonicalize(&whole).unwrap();
+    scripts.push(verbatim.to_str().unwrap().to_owned());
     if let Some(Component::Prefix(prefix)) = dir.components().next()
         && let Prefix::Disk(letter) = prefix.kind()
     {

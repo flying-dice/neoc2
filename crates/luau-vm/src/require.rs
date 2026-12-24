@@ -9,12 +9,13 @@ use std::{
     ptr,
 };
 
+mod configuration;
 mod navigator;
 
 use luau_sys::*;
 
 pub(crate) use navigator::Navigator;
-use navigator::{Found, MAX_ALIASES, path_of};
+use navigator::{Found, path_of};
 
 use crate::{
     integer::add_types,
@@ -25,8 +26,7 @@ use crate::{
 /// Where [`Vm::add_require`](crate::Vm::add_require) finds the files that scripts `require`.
 ///
 /// Every path it gets comes from [`Self::locate`] or [`Self::alias`], or is made from one of those by
-/// adding names and taking them away. It is empty where nothing is left to take away. `require` compares
-/// paths to tell files apart, so there must be one for each file.
+/// adding names and taking them away. It is empty where nothing is left to take away.
 ///
 /// A panic in any of these functions ends the process. `read` can return an error instead.
 pub trait Files {
@@ -37,8 +37,8 @@ pub trait Files {
     /// The name of a file, which errors show. [`Self::locate`] must find the file by it.
     fn name(&self, file: &Path) -> PathBuf;
 
-    /// The path of this file, or `None` if there is no such file. It differs from the one asked for only
-    /// if the file can be spelled in more than one way, as in upper and lower case on Windows.
+    /// What tells this file from all others, or `None` if there is no such file. If two paths give the same, a
+    /// script gets one module for both, which finds other files from the one that came first.
     fn file(&self, path: &Path) -> Option<PathBuf>;
 
     fn is_directory(&self, path: &Path) -> bool;
@@ -123,7 +123,7 @@ unsafe extern "C-unwind" fn configure(configuration: *mut luarequire_Configurati
                 get_config_status: Some(get_config_status),
                 get_alias: None,
                 get_config: Some(get_config),
-                get_luau_config_timeout: None,
+                get_luau_config_timeout: Some(get_luau_config_timeout),
                 load: Some(load),
             },
         );
@@ -208,11 +208,7 @@ unsafe extern "C-unwind" fn to_alias_override(
         let Ok(name) = CStr::from_ptr(name).to_str() else {
             return NAVIGATE_NOT_FOUND;
         };
-        let count = with_navigator(context, |navigator| {
-            navigator.aliases += 1;
-            navigator.aliases
-        });
-        if count > MAX_ALIASES {
+        if !with_navigator(context, Navigator::count_alias) {
             raise(l, "too many aliases that name another alias");
         }
         with_navigator(context, |navigator| navigator.go_to_alias(name))
@@ -275,12 +271,18 @@ unsafe extern "C-unwind" fn get_cache_key(
     }
 }
 
+/// `l` is not the VM of the script here, but the one of the configuration.
+unsafe extern "C-unwind" fn get_luau_config_timeout(l: *mut lua_State, _: *mut c_void) -> c_int {
+    // SAFETY: called by Luau's library, right before it runs the configuration.
+    abort_on_panic(|| unsafe { configuration::prepare(l) })
+}
+
 unsafe extern "C-unwind" fn get_config_status(
     _: *mut lua_State,
     context: *mut c_void,
 ) -> ConfigStatus {
     // SAFETY: called by Luau's library.
-    unsafe { with_navigator(context, |navigator| navigator.read_configuration()) }
+    unsafe { with_navigator(context, Navigator::read_configuration) }
 }
 
 unsafe extern "C-unwind" fn get_config(
@@ -344,9 +346,9 @@ unsafe extern "C-unwind" fn load(
         let source = with_navigator(context, |navigator| match &navigator.found {
             Found::Rust(module) => Ok(Loaded::Rust(module)),
             Found::File(file) => {
-                let source = navigator.files.read(file).map(Loaded::Source);
+                let source = navigator.files.read(&file.path).map(Loaded::Source);
                 // The error is not ours. A panic in its text must not get past `with_navigator`.
-                source.map_err(|error| format!("could not read '{}': {error}", file.display()))
+                source.map_err(|error| format!("could not read '{}': {error}", file.path.display()))
             }
             Found::Nothing | Found::Folder | Found::Several => Err("no module".to_owned()),
         });

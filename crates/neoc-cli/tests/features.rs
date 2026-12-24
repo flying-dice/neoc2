@@ -68,7 +68,7 @@ impl World {
 
     /// What it printed, without the last line ending.
     fn stdout(&self) -> String {
-        without_last_line_ending(&String::from_utf8(self.output().stdout.clone()).unwrap())
+        normalized_output(&String::from_utf8(self.output().stdout.clone()).unwrap())
     }
 
     fn stderr(&self) -> String {
@@ -76,8 +76,8 @@ impl World {
     }
 }
 
-/// Windows ends a line with two characters.
-fn without_last_line_ending(text: &str) -> String {
+/// With the line endings of Unix, also on Windows, and without the last one.
+fn normalized_output(text: &str) -> String {
     let text = text.replace("\r\n", "\n");
     text.strip_suffix('\n').unwrap_or(&text).to_owned()
 }
@@ -250,7 +250,7 @@ fn stdout_is(world: &mut World, text: String) {
 
 #[then("stdout is:")]
 fn stdout_is_text(world: &mut World, step: &Step) {
-    stdout_is(world, without_last_line_ending(text_of(step)));
+    stdout_is(world, normalized_output(text_of(step)));
 }
 
 #[then("stdout is empty")]

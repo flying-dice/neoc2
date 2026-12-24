@@ -20,6 +20,15 @@ pub type lua_Alloc = unsafe extern "C-unwind" fn(
 pub type lua_CFunction = unsafe extern "C-unwind" fn(*mut lua_State) -> c_int;
 pub type lua_Continuation = unsafe extern "C-unwind" fn(*mut lua_State, c_int) -> c_int;
 
+/// Only the first fields. Luau makes it, and has more behind them.
+#[repr(C)]
+pub struct lua_Callbacks {
+    pub userdata: *mut c_void,
+    pub interrupt: Option<unsafe extern "C-unwind" fn(*mut lua_State, c_int)>,
+    pub panic: Option<unsafe extern "C-unwind" fn(*mut lua_State, c_int)>,
+    pub userthread: Option<unsafe extern "C-unwind" fn(*mut lua_State, *mut lua_State)>,
+}
+
 pub const LUA_GLOBALSINDEX: c_int = -10002;
 /// `lua_upvalueindex(1)`.
 pub const FIRST_UPVALUE: c_int = LUA_GLOBALSINDEX - 1;
@@ -33,12 +42,14 @@ mod require;
 pub use require::*;
 
 unsafe extern "C-unwind" {
+    pub fn lua_callbacks(l: *mut lua_State) -> *mut lua_Callbacks;
     pub fn lua_close(l: *mut lua_State);
     pub fn lua_concat(l: *mut lua_State, n: c_int);
     pub fn lua_cpcall(l: *mut lua_State, f: Option<lua_CFunction>, data: *mut c_void) -> c_int;
     pub fn lua_createtable(l: *mut lua_State, items: c_int, fields: c_int);
     pub fn lua_error(l: *mut lua_State) -> !;
     pub fn lua_getlightuserdataname(l: *mut lua_State, tag: c_int) -> *const c_char;
+    pub fn lua_getthreaddata(l: *mut lua_State) -> *mut c_void;
     pub fn lua_gettop(l: *mut lua_State) -> c_int;
     pub fn lua_mainthread(l: *mut lua_State) -> *mut lua_State;
     pub fn lua_lightuserdatatag(l: *mut lua_State, index: c_int) -> c_int;
@@ -64,6 +75,7 @@ unsafe extern "C-unwind" {
     pub fn lua_setlightuserdataname(l: *mut lua_State, tag: c_int, name: *const c_char);
     pub fn lua_setmetatable(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_setreadonly(l: *mut lua_State, index: c_int, enabled: c_int);
+    pub fn lua_setthreaddata(l: *mut lua_State, data: *mut c_void);
     pub fn lua_settop(l: *mut lua_State, index: c_int);
     pub fn lua_tolightuserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
     pub fn lua_tolstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;

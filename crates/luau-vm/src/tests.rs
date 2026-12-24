@@ -934,33 +934,74 @@ fn a_file_is_never_taken_for_a_rust_module() {
     vm.run(c"@main.luau", source).unwrap();
 }
 
+/// Loads `pears.luau` by an alias in this `.config.luau`.
+fn run_with_configuration(configuration: &str) -> Result<(), crate::Error> {
+    let files = Memory::new(&[
+        ("/home/shop/.config.luau", configuration),
+        ("/home/shop/pears.luau", "return 3"),
+    ]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[]).unwrap();
+    vm.run(c"@main.luau", b"assert(require('@fruit') == 3)")
+}
+
 #[test]
 fn a_text_with_a_zero_byte_in_a_configuration_is_an_error() {
-    let run = |configuration| {
-        let files = Memory::new(&[
-            ("/home/shop/.config.luau", configuration),
-            ("/home/shop/pears.luau", "return 3"),
-        ]);
-        let mut vm = Vm::new().unwrap();
-        vm.add_require(files, &[]).unwrap();
-        vm.run(c"@main.luau", b"assert(require('@fruit') == 3)")
-    };
-    run("return { luau = { aliases = { fruit = './pears' } } } -- the end").unwrap();
+    let configuration = r"return { luau = { aliases = { fruit = './pears\0x' } } }";
+    let error = run_with_configuration(configuration).unwrap_err();
+    assert!(error.contains("zero byte"), "{error}");
+}
+
+#[test]
+fn a_configuration_runs_as_luau_says_and_never_ends_the_process() {
+    run_with_configuration(
+        "export type Fruit = string
+        local shared = coroutine.wrap(function(): { [string]: Fruit } return { fruit = './pears' } end)()
+        return { luau = { aliases = shared }, again = shared } -- the end",
+    )
+    .unwrap();
     for (configuration, problem) in [
         (
-            r"return { luau = { aliases = { fruit = './pears\0x' } } }",
-            "zero byte",
-        ),
-        (
             "local fruit = {} fruit.fruit = fruit return fruit",
-            "stack overflow",
+            "inside itself",
         ),
         ("return {}, {}", "exactly one value"),
-        ("\nlocal = 1", ":2:"),
+        ("\nlocal = 1", ":2: Expected identifier"),
+        ("return {} end)()) --", "Expected <eof>"),
+        ("\nerror('sold out')", ":2: sold out"),
+        ("error({})", "must be a text"),
+        ("error()", "must be a text"),
+        ("coroutine.yield()", "cannot yield"),
+        (
+            "coroutine.wrap(function() while true do end end)()",
+            "timed out",
+        ),
     ] {
-        let error = run(configuration).unwrap_err();
+        let error = run_with_configuration(configuration).unwrap_err();
         assert!(error.contains(problem), "{configuration}: {error}");
     }
+}
+
+#[test]
+fn an_alias_to_a_whole_file_is_that_file() {
+    let files = Memory::new(&[
+        (
+            "/home/shop/.luaurc",
+            r#"{ "aliases": { "pears": "/shop/pears.lua", "plums": "/shop/plums" } }"#,
+        ),
+        ("/shop/pears.lua", "return require('./apples')"),
+        ("/shop/pears.luau", "return 'another file'"),
+        ("/shop/apples.luau", "return 5"),
+        ("/shop/plums", "not a script"),
+        ("/shop/plums.luau", "return 7"),
+    ]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[]).unwrap();
+    vm.run(
+        c"@main.luau",
+        b"assert(require('@pears') == 5 and require('@plums') == 7)",
+    )
+    .unwrap();
 }
 
 #[test]
@@ -1041,7 +1082,7 @@ impl Files for AnyCase {
     }
 
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
-        self.0.read(path)
+        self.0.read(&self.file(path).unwrap())
     }
 
     fn alias(&self, name: &str, from: &Path) -> Option<PathBuf> {

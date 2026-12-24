@@ -24,23 +24,36 @@ pub(crate) struct Navigator {
     modules: &'static [Module],
     /// Its path, without the suffix of its file.
     path: PathBuf,
-    /// Whether it is the path of a Rust module, and not one of [`Files`].
-    is_rust: bool,
+    place: Place,
     pub(super) found: Found,
     /// How many aliases the running `require` has followed.
-    pub(super) aliases: usize,
+    aliases: usize,
     /// What is in the last configuration that `read_configuration` found, or `None` if it cannot be read.
     pub(super) configuration: Option<Vec<u8>>,
 }
 
 /// Luau's library calls itself for an alias that names another alias, and has no limit of its own.
-pub(super) const MAX_ALIASES: usize = 100;
+const MAX_ALIASES: usize = 100;
+
+/// Where a path belongs. The two are never mixed up, even if a file has a path like a Rust module.
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    Files,
+    Rust,
+}
+
+/// A file that is there.
+pub(super) struct File {
+    pub(super) path: PathBuf,
+    /// The same for every path that leads to it.
+    identity: PathBuf,
+}
 
 /// What there is at the path of a module.
 pub(super) enum Found {
     Nothing,
     Folder,
-    File(PathBuf),
+    File(File),
     Rust(&'static Module),
     Several,
 }
@@ -51,7 +64,7 @@ impl Navigator {
             files,
             modules,
             path: PathBuf::new(),
-            is_rust: false,
+            place: Place::Files,
             found: Found::Nothing,
             aliases: 0,
             configuration: None,
@@ -63,7 +76,7 @@ impl Navigator {
             return NAVIGATE_NOT_FOUND;
         };
         self.path = self.module_path(file);
-        self.is_rust = false;
+        self.place = Place::Files;
         // Not looked for. Only `require("@self")` asks for the file of the script itself, which has no
         // result yet, so that is an error.
         self.found = Found::Nothing;
@@ -95,14 +108,17 @@ impl Navigator {
         // On a disk that has names in any case they are the same but for that, which saves asking.
         let names = file.file_name().zip(other.file_name());
         let is_alike = names.is_some_and(|(name, other)| name.eq_ignore_ascii_case(other));
-        file == other || is_alike && self.files.file(other).as_deref() == Some(file)
+        let is_one_file = || {
+            let identity = self.files.file(file);
+            identity.is_some() && identity == self.files.file(other)
+        };
+        file == other || is_alike && is_one_file()
     }
 
-    fn go_to(&mut self, path: PathBuf, is_rust: bool) -> NavigateResult {
-        let found = if is_rust {
-            self.find_rust(&path)
-        } else {
-            self.find(&path)
+    fn go_to(&mut self, path: PathBuf, place: Place) -> NavigateResult {
+        let found = match place {
+            Place::Files => self.find_file(&path),
+            Place::Rust => self.find_rust(&path),
         };
         let result = match found {
             // Stays where it was, because Luau's library may go on from there.
@@ -112,7 +128,7 @@ impl Navigator {
         };
         self.found = found;
         self.path = path;
-        self.is_rust = is_rust;
+        self.place = place;
         result
     }
 
@@ -126,12 +142,24 @@ impl Navigator {
         let Some(path) = self.files.locate(path) else {
             return NAVIGATE_NOT_FOUND;
         };
-        // A folder can have a name like the one of a file.
-        let path = match self.files.file(&path) {
-            Some(file) => self.module_path(file),
-            None => path,
-        };
-        self.go_to(path, false)
+        let module = self.module_path(path.clone());
+        match self.existing(path.clone()) {
+            // This names one file, so another one with the same name and the other suffix does not matter.
+            Some(file) if module != path => {
+                self.path = module;
+                self.place = Place::Files;
+                self.found = Found::File(file);
+                NAVIGATE_SUCCESS
+            }
+            // A folder can have a name like the one of a file.
+            _ => self.go_to(path, Place::Files),
+        }
+    }
+
+    /// Counts one more alias for the running `require`, and says whether that many are allowed.
+    pub(super) fn count_alias(&mut self) -> bool {
+        self.aliases += 1;
+        self.aliases <= MAX_ALIASES
     }
 
     /// Goes to what the program itself has behind this alias, if anything.
@@ -140,10 +168,10 @@ impl Navigator {
         let name = &name.to_ascii_lowercase();
         let rust_path = PathBuf::from(format!("@{name}"));
         if self.is_rust_folder(&rust_path) {
-            return self.go_to(rust_path, true);
+            return self.go_to(rust_path, Place::Rust);
         }
         let path = self.files.alias(name, &self.path);
-        path.map_or(NAVIGATE_NOT_FOUND, |path| self.go_to(path, false))
+        path.map_or(NAVIGATE_NOT_FOUND, |path| self.go_to(path, Place::Files))
     }
 
     fn is_rust_folder(&self, path: &Path) -> bool {
@@ -169,7 +197,7 @@ impl Navigator {
         let Some(parent) = self.path.parent().map(Path::to_owned) else {
             return NAVIGATE_NOT_FOUND;
         };
-        match self.go_to(parent, self.is_rust) {
+        match self.go_to(parent, self.place) {
             // On the way up it does not matter which file a folder has for itself.
             NAVIGATE_AMBIGUOUS => NAVIGATE_SUCCESS,
             result => result,
@@ -178,7 +206,7 @@ impl Navigator {
 
     pub(super) fn go_to_child(&mut self, name: &Path) -> NavigateResult {
         let mut path = self.path.clone();
-        // It is more than one name if an alias on Windows has a `\` in it.
+        // An alias in a configuration can have more than one name in it.
         for part in name.components() {
             match part {
                 Component::Normal(name) => path.push(name),
@@ -189,17 +217,19 @@ impl Navigator {
                 Component::Prefix(_) | Component::RootDir => return NAVIGATE_NOT_FOUND,
             }
         }
-        self.go_to(path, self.is_rust)
+        self.go_to(path, self.place)
     }
 
-    fn find(&self, path: &Path) -> Found {
+    fn find_file(&self, path: &Path) -> Found {
         let is_folder = self.files.is_directory(path);
         let mut files = Vec::new();
         // A root has no name, and so no file next to it.
         if path.file_name().is_some() {
             files = self.with_suffixes(path);
             // These two belong to their folder, and are no modules of their own.
-            files.retain(|file| !self.is_named(file, INIT) && !self.is_named(file, CONFIGURATION));
+            files.retain(|File { path, .. }| {
+                !self.is_named(path, INIT) && !self.is_named(path, CONFIGURATION)
+            });
         }
         if is_folder {
             if !files.is_empty() {
@@ -216,29 +246,33 @@ impl Navigator {
     }
 
     /// The files that there are for this path without a suffix.
-    fn with_suffixes(&self, path: &Path) -> Vec<PathBuf> {
+    fn with_suffixes(&self, path: &Path) -> Vec<File> {
         let files = SUFFIXES.iter().filter_map(|suffix| {
             let mut path = OsString::from(path);
             path.push(".");
             path.push(suffix);
-            self.files.file(Path::new(&path))
+            self.existing(path.into())
         });
         files.collect()
     }
 
+    fn existing(&self, path: PathBuf) -> Option<File> {
+        let identity = self.files.file(&path)?;
+        Some(File { path, identity })
+    }
+
     /// How errors show the module. For a file it is also how `start_at_script` gets it back.
     pub(super) fn chunk_name(&self) -> Option<Vec<u8>> {
-        self.tagged_name(|file| self.files.name(file))
+        self.tagged_name(|file| self.files.name(&file.path))
     }
 
     /// What tells the module from all others.
     pub(super) fn cache_key(&self) -> Option<Vec<u8>> {
-        self.tagged_name(Path::to_owned)
+        self.tagged_name(|file| file.identity.clone())
     }
 
-    /// The name of the module behind a sign: `@` for a file, and `=` for a Rust module. So the two are never
-    /// taken for each other, whatever their names are.
-    fn tagged_name(&self, name_of: impl FnOnce(&Path) -> PathBuf) -> Option<Vec<u8>> {
+    /// The name of the module behind a sign: `@` for a file, and `=` for a Rust module.
+    fn tagged_name(&self, name_of: impl FnOnce(&File) -> PathBuf) -> Option<Vec<u8>> {
         match &self.found {
             Found::File(file) => {
                 Some([b"@", name_of(file).as_os_str().as_encoded_bytes()].concat())
@@ -250,45 +284,20 @@ impl Navigator {
 
     /// Looks for the file with the aliases of this folder, and reads it if there is exactly one.
     pub(super) fn read_configuration(&mut self) -> ConfigStatus {
-        if self.is_rust {
+        if self.place == Place::Rust {
             return CONFIG_ABSENT;
         }
-        let file = |name: &str| self.files.file(&self.path.join(name));
+        let file = |name: &str| self.existing(self.path.join(name));
         let luau = file(&format!("{CONFIGURATION}.luau"));
-        let (status, path) = match (file(".luaurc"), luau) {
+        let (status, file) = match (file(".luaurc"), luau) {
             (Some(_), Some(_)) => return CONFIG_AMBIGUOUS,
             (Some(json), None) => (CONFIG_PRESENT_JSON, json),
             (None, Some(luau)) => (CONFIG_PRESENT_LUAU, luau),
             (None, None) => return CONFIG_ABSENT,
         };
-        let content = self.files.read(&path).ok();
-        self.configuration = if status == CONFIG_PRESENT_LUAU {
-            content.map(with_check)
-        } else {
-            content
-        };
+        self.configuration = self.files.read(&file.path).ok();
         status
     }
-}
-
-/// Luau runs a configuration in a VM of its own, and cuts each text in its result at a zero byte before
-/// anything here sees it, so that an alias could lead to another file. This makes it an error there. It
-/// is on the first line, so the lines in errors stay the same.
-const CHECK: &str = "return (function(...) \
-    local function check(value) \
-        if type(value) == 'string' and string.find(value, '\\0', 1, true) then \
-            error('a text in a configuration cannot have a zero byte', 0) \
-        elseif type(value) == 'table' then \
-            for key, inner in value do check(key) check(inner) end \
-        end \
-    end \
-    check((...)) \
-    return ... \
-end)((function(...) ";
-
-fn with_check(configuration: Vec<u8>) -> Vec<u8> {
-    // The last line can be a comment.
-    [CHECK.as_bytes(), &configuration, b"\nend)())"].concat()
 }
 
 /// The path that a text of Luau's library is. On Windows `None` if it is not UTF-8.
