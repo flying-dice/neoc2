@@ -12,25 +12,50 @@ use crate::{
     types::{Meanings, Named, OwnValue, Reader, Type, is_callable},
 };
 
-/// How neoc would call a function, before rustc has judged that.
-pub struct Proposal {
-    /// One, or one for each choice if the caller chooses a type. Never empty.
-    pub bindings: Vec<Binding>,
-    /// The answer if rustc refuses them. `None` if only rustc knows it.
-    pub otherwise: Option<Answer>,
+/// What the rules say about an item, whichever way leads to it.
+pub enum Proposal {
+    Decided(Answer),
+    /// The calls of a function that rustc has to judge, one for each choice of types. Never empty.
+    NeedsCheck(Vec<Attempt>),
 }
 
-/// The calls that rustc has to judge, or in `Err` the reason why neoc can make none.
-pub fn propose(crates: &Crates, place: Place, function: &Function) -> Result<Proposal, Answer> {
+/// A call of a function, even if neoc cannot make it yet: rustc can tell more about the reasons.
+#[derive(Clone)]
+pub struct Attempt {
+    /// `None` for each argument that neoc does not have.
+    pub parameters: Vec<Option<Takes>>,
+    /// `None` if neoc does not take what the function gives.
+    pub result: Option<Gives>,
+    pub error: Option<ErrorCode>,
+    /// What neoc must learn before it can make the call.
+    pub missing: BTreeSet<Missing>,
+}
+
+impl Attempt {
+    /// `Err` is what neoc must learn first.
+    pub fn into_binding(self) -> Result<Binding, BTreeSet<Missing>> {
+        let parameters = self.parameters.into_iter().collect();
+        match (parameters, self.result) {
+            (Some(parameters), Some(result)) if self.missing.is_empty() => Ok(Binding {
+                parameters,
+                result,
+                error: self.error,
+            }),
+            _ => Err(self.missing),
+        }
+    }
+}
+
+pub fn propose(crates: &Crates, place: Place, function: &Function) -> Proposal {
     if function.header.is_unsafe {
-        return Err(Answer::Never(Never::Unsafe));
+        return Proposal::Decided(Answer::Never(Never::Unsafe));
     }
     let features = processor_features(crates.item(place));
     if !features.is_empty() {
-        return Err(Answer::Never(Never::Processor { features }));
+        return Proposal::Decided(Answer::Never(Never::Processor { features }));
     }
     if let Some(ItemEnum::Trait(_)) = crates.block_of(place) {
-        return Err(Answer::NotYet(BTreeSet::from([Missing::Traits])));
+        return Proposal::Decided(Answer::NotYet(BTreeSet::from([Missing::Traits])));
     }
     let mut gaps = Gaps::default();
     if function.header.is_async {
@@ -40,29 +65,20 @@ pub fn propose(crates: &Crates, place: Place, function: &Function) -> Result<Pro
         gaps.miss(Missing::ManyParameters);
     }
     let signatures = Signature::read(crates, place, function).with_every_choice();
-    let (bindings, otherwise) = match bind_all(&signatures, &gaps) {
-        Ok(bindings) => (bindings, None),
-        // A script has a value for `&T` if that can be `&str`. Only rustc can say so, and if neoc cannot make
-        // that call either, it is not asked. Then the reasons are those of `&T`, even if a text needs fewer.
-        Err(answer) => {
-            let with_texts = signatures.iter().map(Signature::with_borrowed_texts);
-            match bind_all(&with_texts.collect::<Vec<_>>(), &gaps) {
-                Ok(bindings) => (bindings, Some(answer)),
-                Err(_) => return Err(answer),
-            }
-        }
-    };
-    Ok(Proposal {
-        bindings,
-        otherwise,
-    })
-}
-
-fn bind_all(signatures: &[Signature], gaps: &Gaps) -> Result<Vec<Binding>, Answer> {
     let bind = |signature: &Signature| signature.bind(gaps.clone());
-    signatures.iter().map(bind).collect()
+    let attempts: Vec<Attempt> = match signatures.iter().map(bind).collect() {
+        Ok(attempts) => attempts,
+        Err(reason) => return Proposal::Decided(Answer::Never(reason)),
+    };
+    let missing = &attempts[0].missing;
+    let is_known = |call: &Attempt| call.missing == *missing && call.error.is_none();
+    if !missing.is_empty() && attempts.iter().all(is_known) {
+        return Proposal::Decided(Answer::NotYet(missing.clone()));
+    }
+    Proposal::NeedsCheck(attempts)
 }
 
+#[derive(Clone)]
 struct Signature {
     parameters: Vec<Type>,
     result: Type,
@@ -104,52 +120,42 @@ impl Signature {
     }
 
     /// Puts a type that Luau has by itself where the caller chooses one by what it passes: the
-    /// signature once for every choice, or just as it is if there is nothing to choose.
+    /// signature once for every choice, or just as it is if there is nothing to choose. What the first one
+    /// misses is the reason if rustc refuses all.
     fn with_every_choice(self) -> Vec<Self> {
-        let mut choices = vec![Type::Primitive("f64".to_owned()), Type::borrowed_text()];
-        if self.parameters.len() > MOST_PARAMETERS {
-            // neoc cannot offer it, and one choice is enough to see what else is missing.
-            choices.truncate(1);
-        }
-        // In the order of the parameters, whatever their types are called.
-        let mut chosen = Vec::new();
-        for parameter in &self.parameters {
-            if let Type::Parameter(name) = parameter
-                && !chosen.contains(name)
-            {
-                chosen.push(name.clone());
-            }
-        }
-        let mut signatures = vec![self];
-        for name in &chosen {
-            let mut with_choice = Vec::new();
-            for choice in &choices {
-                for signature in &signatures {
-                    with_choice.push(signature.replace(&|of| match of {
-                        Type::Parameter(other) if other == name => Some(choice.clone()),
-                        _ => None,
-                    }));
+        let mut chosen: Vec<Type> = Vec::new();
+        let mut signatures = vec![self.clone()];
+        for parameter in self.parameters {
+            let mut choices = match &parameter {
+                _ if chosen.contains(&parameter) => continue,
+                Type::Parameter(_) => {
+                    vec![Type::Primitive("f64".to_owned()), Type::borrowed_text()]
                 }
+                // A script has a value for `&T` if that can be `&str`. Only rustc can say so.
+                Type::Reference {
+                    is_mutable: false,
+                    to,
+                } if matches!(**to, Type::Parameter(_)) => {
+                    vec![parameter.clone(), Type::borrowed_text()]
+                }
+                _ => continue,
+            };
+            if signatures[0].parameters.len() > MOST_PARAMETERS {
+                // neoc cannot offer it, and one choice is enough to see what else is missing.
+                choices.truncate(1);
             }
-            signatures = with_choice;
+            let with_choice = choices.iter().flat_map(|choice| {
+                let signatures = signatures.iter();
+                signatures.map(|signature| signature.replace(&parameter, choice))
+            });
+            signatures = with_choice.collect();
+            chosen.push(parameter);
         }
         signatures
     }
 
-    /// The same with `&str` for each `&T`.
-    fn with_borrowed_texts(&self) -> Self {
-        self.replace(&|of| match of {
-            Type::Reference {
-                is_mutable: false,
-                to,
-            } if matches!(**to, Type::Parameter(_)) => Some(Type::borrowed_text()),
-            _ => None,
-        })
-    }
-
-    /// The same with other types where `other` gives one.
-    fn replace(&self, other: &impl Fn(&Type) -> Option<Type>) -> Self {
-        let replace = |of: &Type| of.replace_outside_objects(other);
+    fn replace(&self, old: &Type, new: &Type) -> Self {
+        let replace = |of: &Type| of.replace_outside_objects(old, new);
         Self {
             parameters: self.parameters.iter().map(replace).collect(),
             result: replace(&self.result),
@@ -158,18 +164,18 @@ impl Signature {
     }
 
     /// Looks at every type, to find all that is missing.
-    fn bind(&self, mut gaps: Gaps) -> Result<Binding, Answer> {
-        let parameters: Vec<_> = self.parameters.iter().map(|of| gaps.takes(of)).collect();
+    fn bind(&self, mut gaps: Gaps) -> Result<Attempt, Never> {
+        let parameters = self.parameters.iter().map(|of| gaps.takes(of)).collect();
         let result = gaps.gives(&self.result);
         let error = self.error.as_ref().and_then(|error| gaps.code(error));
-        match (gaps.never, parameters.into_iter().collect(), result) {
-            (Some(reason), ..) => Err(Answer::Never(reason)),
-            (None, Some(parameters), Some(result)) if gaps.missing.is_empty() => Ok(Binding {
+        match gaps.never {
+            Some(reason) => Err(reason),
+            None => Ok(Attempt {
                 parameters,
                 result,
                 error,
+                missing: gaps.missing,
             }),
-            _ => Err(Answer::NotYet(gaps.missing)),
         }
     }
 }
@@ -241,7 +247,7 @@ impl Gaps {
     }
 
     /// Where the code of an error comes from. If there can be none, it notes why. Only rustc can say whether
-    /// an object implements `Error` and has a `kind()`, and it is asked once neoc misses nothing else.
+    /// an object implements `Error` and has a `kind()`.
     fn code(&mut self, error: &Type) -> Option<ErrorCode> {
         match error {
             Type::Named(object) if OwnValue::of(object).is_none() => {

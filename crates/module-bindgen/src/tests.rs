@@ -18,11 +18,13 @@ use crate::{
     Plan,
     crates::{Crates, Place, members},
     file::parse,
-    functions::propose,
+    functions::{Attempt, Proposal, propose},
     judge::{Cause, Question, Rustc},
     modules::is_public,
     plan,
-    plan::{Answer, Binding, ErrorCode, Item, Location, MOST_PARAMETERS, Missing, NUMBERS, Never},
+    plan::{
+        Answer, Binding, ErrorCode, Item, Location, MOST_PARAMETERS, Missing, NUMBERS, Never, Offer,
+    },
     public::{Found, public_items},
 };
 
@@ -583,6 +585,7 @@ impl<'a> Checked<'a> {
         assert_eq!(self.miscounted_paths(), none);
         assert_eq!(self.repeated_paths(), none);
         assert_eq!(self.wrongly_refused(), none);
+        assert_eq!(self.wrongly_called(), none);
         assert_eq!(self.wrongly_shared(), none);
     }
 
@@ -671,28 +674,127 @@ impl<'a> Checked<'a> {
         repeated.map(|location| location.path.clone()).collect()
     }
 
-    /// The paths that rustc accepts, alone or in a call, although the report says that it refuses them.
+    /// The paths that rustc accepts, although the report says that it refuses them. A function that neoc can
+    /// call is not here, but in [`Self::wrongly_called`].
     fn wrongly_refused(&self) -> Vec<String> {
-        let rustc = Rustc {
+        let answers = self.answers();
+        let refused = self.ways().filter(|(place, location)| {
+            let kind = self.crates.item(*place).inner.item_kind();
+            let mut answers = answers[&(&*location.path, kind as u8)].iter();
+            kind != ItemKind::Primitive
+                && self.calls(*place).is_empty()
+                && answers.any(|answer| is_refused(answer))
+        });
+        let mut wrong = Vec::new();
+        let question = |(place, location): &(Place, Location)| {
+            let kind = self.crates.item(*place).inner.item_kind();
+            Question::path(location, Some(kind))
+        };
+        let accepted =
+            self.rustc()
+                .settle(refused.collect(), question, |(_, location), refusal| {
+                    // rustc has found the path if something else is wrong.
+                    if let Cause::Other = refusal.cause {
+                        wrong.push(location.path);
+                    }
+                    None
+                });
+        wrong.extend(
+            accepted
+                .unwrap()
+                .into_iter()
+                .map(|(_, location)| location.path),
+        );
+        wrong
+    }
+
+    /// The functions of which the report does not offer just the calls that rustc accepts. If another item has
+    /// the same path, it offers none.
+    fn wrongly_called(&self) -> Vec<String> {
+        let ways = self.ways();
+        let calls = ways.flat_map(|(place, location)| {
+            let calls = self.calls(place).into_iter();
+            calls.map(move |call| (place, location.clone(), call))
+        });
+        let calls: Vec<_> = calls.collect();
+        let mut accepted: BTreeMap<(Place, String), Vec<Binding>> = BTreeMap::new();
+        for (place, location, _) in &calls {
+            accepted.insert((*place, location.path.clone()), Vec::new());
+        }
+        let question =
+            |(_, location, call): &(Place, Location, Attempt)| Question::call(location, call);
+        let settled = self.rustc().settle(calls, question, |_, _| None);
+        for (place, location, call) in settled.unwrap() {
+            let accepted = accepted.get_mut(&(place, location.path)).unwrap();
+            accepted.push(call.into_binding().ok().unwrap());
+        }
+        let answers = self.answers();
+        let wrong = accepted.into_iter().filter(|((_, path), accepted)| {
+            let is_right = |answer: &&Answer| match answer {
+                Answer::Offered(Offer::Function(offered)) => {
+                    let offered = offered.iter().map(|call| &call.parameters);
+                    offered.eq(accepted.iter().map(|call| &call.parameters))
+                }
+                _ => accepted.is_empty() != is_missing(answer, Missing::SharedName),
+            };
+            !answers[&(&**path, ItemKind::Function as u8)]
+                .iter()
+                .any(is_right)
+        });
+        wrong.map(|((_, path), _)| path).collect()
+    }
+
+    fn rustc(&self) -> Rustc<'_> {
+        Rustc {
             crate_name: self.crates.name(),
             arguments: self.rustc_arguments,
-        };
-        let question = |item: &Refused| match &item.call {
-            Some(binding) => Question::call(&item.location, binding),
-            None => Question::path(&item.location, Some(item.kind)),
-        };
-        let mut wrong = Vec::new();
-        let accepted = rustc.settle(self.refused(), question, |item, refusal| {
-            // Without a call, only the path counts, and rustc has found it if something else is wrong.
-            if item.call.is_none()
-                && let Cause::Other = refusal.cause
-            {
-                wrong.push(item.location.path);
-            }
-            None
+        }
+    }
+
+    /// The answers in the report by the path and the kind. Several items can have both.
+    fn answers(&self) -> HashMap<(&str, u8), Vec<&Answer>> {
+        let mut answers: HashMap<_, Vec<_>> = HashMap::new();
+        for (location, item) in self.listed() {
+            let key = (&*location.path, item.kind as u8);
+            answers.entry(key).or_default().push(&item.answer);
+        }
+        answers
+    }
+
+    /// Every item with every path, but not what is in a module or a type that is not there: std has 15,000
+    /// functions for other processors.
+    fn ways(&self) -> impl Iterator<Item = (Place, Location)> {
+        let not_there = self.listed().filter(|(_, item)| {
+            is_missing(&item.answer, Missing::NotCompiled) && item.kind != ItemKind::Function
         });
-        wrong.extend(accepted.unwrap().into_iter().map(|item| item.location.path));
-        wrong
+        let not_there: HashSet<&str> = not_there.map(|(location, _)| &*location.path).collect();
+        let found = self.found.iter();
+        let ways = found.flat_map(|(&place, found)| {
+            let locations = found.locations();
+            locations.map(move |location| (place, location))
+        });
+        ways.filter(move |(_, location)| {
+            let container = location.path.rsplit_once("::");
+            !container.is_some_and(|(container, _)| not_there.contains(container))
+        })
+    }
+
+    /// The calls that the rules propose, if it is a function and nothing is missing. Whether the error has a
+    /// `kind()` does not matter here.
+    fn calls(&self, place: Place) -> Vec<Attempt> {
+        let ItemEnum::Function(function) = &self.crates.item(place).inner else {
+            return Vec::new();
+        };
+        let Proposal::NeedsCheck(mut calls) = propose(&self.crates, place, function) else {
+            return Vec::new();
+        };
+        calls.retain(|call| call.missing.is_empty());
+        for call in &mut calls {
+            if let Some(ErrorCode::Kind { otherwise }) = &call.error {
+                call.error = Some(ErrorCode::Fixed(otherwise.clone()));
+            }
+        }
+        calls
     }
 
     /// The paths under which only one item would be in a Luau table, although the report says that another one
@@ -707,68 +809,6 @@ impl<'a> Checked<'a> {
         });
         shared.map(|(location, _)| location.path.clone()).collect()
     }
-
-    /// All that rustc is said to refuse, and that has a path to ask about. Where a module or a type is not
-    /// there, that is enough: std has 15,000 functions for other processors.
-    fn refused(&self) -> Vec<Refused> {
-        let mut refused = HashSet::new();
-        let mut not_called = HashSet::new();
-        let mut not_there = HashSet::new();
-        for (location, item) in self.listed() {
-            if is_refused(&item.answer) {
-                refused.insert((&*location.path, item.kind as u8));
-            }
-            if item.kind == ItemKind::Function && !is_in_a_table(item) {
-                not_called.insert(&*location.path);
-            }
-            if is_missing(&item.answer, Missing::NotCompiled) && item.kind != ItemKind::Function {
-                not_there.insert(&*location.path);
-            }
-        }
-        let mut asked = Vec::new();
-        for (&place, found) in &self.found {
-            let item = &self.crates.item(place).inner;
-            let kind = item.item_kind();
-            if kind == ItemKind::Primitive {
-                continue;
-            }
-            let mut calls = vec![None];
-            if let ItemEnum::Function(function) = item
-                && let Ok(proposal) = propose(&self.crates, place, function)
-            {
-                calls = proposal.bindings.into_iter().map(Some).collect();
-            }
-            for call in calls.iter_mut().flatten() {
-                // Whether the error has a `kind()` decides nothing here.
-                if let Some(ErrorCode::Kind { otherwise }) = &call.error {
-                    call.error = Some(ErrorCode::Fixed(otherwise.clone()));
-                }
-            }
-            for location in found.locations() {
-                let path = &*location.path;
-                let container = path.rsplit_once("::").map(|(container, _)| container);
-                // Every call that the rules propose must be refused, whatever the answer makes of that.
-                let is_refused = refused.contains(&(path, kind as u8))
-                    || calls[0].is_some() && not_called.contains(path);
-                if is_refused && !container.is_some_and(|container| not_there.contains(container)) {
-                    asked.extend(calls.iter().map(|call| Refused {
-                        location: location.clone(),
-                        kind,
-                        call: call.clone(),
-                    }));
-                }
-            }
-        }
-        asked
-    }
-}
-
-/// What rustc is said to refuse.
-struct Refused {
-    location: Location,
-    kind: ItemKind,
-    /// The call, if the rules propose one.
-    call: Option<Binding>,
 }
 
 /// Whether the answer says that rustc refuses the item.

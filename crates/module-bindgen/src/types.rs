@@ -9,7 +9,7 @@ use rustdoc_types::{
 
 use crate::crates::{Crates, Place};
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub enum Type {
     Primitive(String),
     /// A struct, an enum or a union.
@@ -36,7 +36,7 @@ pub enum Type {
     Undescribed,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Named {
     /// Where the type is defined.
     pub path: String,
@@ -54,13 +54,13 @@ impl Type {
         }
     }
 
-    /// The same with other types where `other` gives one, at every depth but inside of an object. One
-    /// Rust type will stand for all that a script puts in there:
+    /// The same with one type in place of another, at every depth but inside of an object. One Rust type
+    /// will stand for all that a script puts in there:
     /// `decisions/2026-12-23-compile-containers-for-one-type-of-value.md`.
-    pub fn replace_outside_objects(&self, other: &impl Fn(&Self) -> Option<Self>) -> Self {
-        let replace = |inner: &Self| inner.replace_outside_objects(other);
-        if let Some(other) = other(self) {
-            return other;
+    pub fn replace_outside_objects(&self, old: &Self, new: &Self) -> Self {
+        let replace = |inner: &Self| inner.replace_outside_objects(old, new);
+        if self == old {
+            return new.clone();
         }
         match self {
             Self::Named(named) if OwnValue::of(named).is_some() => Self::Named(Named {
@@ -73,7 +73,7 @@ impl Type {
             },
             Self::List(inner) => Self::List(Box::new(replace(inner))),
             Self::Tuple(inner) => Self::Tuple(inner.iter().map(replace).collect()),
-            other => other.clone(),
+            unchanged => unchanged.clone(),
         }
     }
 

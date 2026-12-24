@@ -664,6 +664,23 @@ pub mod not_yet {
         Ok(())
     }
 
+    /// In the next four, something else is missing too, and only rustc knows the rest.
+    pub fn object_as_error_of_a_flag() -> Result<bool, Object> {
+        Ok(true)
+    }
+
+    pub fn object_as_error_for_a_text(_: Object, _: impl AsRef<str>) -> Result<(), Object> {
+        Ok(())
+    }
+
+    pub fn flag_of_a_text<T: AsRef<str> + ?Sized>(_: &T) -> bool {
+        true
+    }
+
+    pub fn flag_of_a_number<T: Into<f64>>(_: &T) -> bool {
+        true
+    }
+
     /// `serde_json` alone does not read types that are nested as deep as those of `typenum`.
     pub type Deep = nested!(----------------------------------------------------------------);
     pub fn deep(_: Deep) {}

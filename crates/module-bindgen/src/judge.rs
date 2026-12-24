@@ -12,7 +12,10 @@ use std::{
 use rustdoc_types::ItemKind;
 use serde_json::Value;
 
-use crate::plan::{Binding, ErrorCode, Gives, Location, Never, in_one_line, in_rust};
+use crate::{
+    functions::Attempt,
+    plan::{ErrorCode, Gives, Location, Never, Takes, in_one_line, in_rust},
+};
 
 /// What to ask, in parts. Each has lines of its own, so the line of an error tells what is refused.
 pub struct Question(Vec<(Part, String)>);
@@ -40,8 +43,6 @@ pub enum Cause {
     Path(Never),
     /// The type has several functions of that name, and the path does not tell which one is meant.
     Several,
-    /// rustdoc has a name for the type that Rust source does not have, as in `slice::len`.
-    NoSuchType,
     /// It is there, and something else is wrong.
     Other,
 }
@@ -175,27 +176,31 @@ impl Question {
     }
 
     /// Whether the path is that of this primitive type.
-    pub fn primitive(location: &Location, name: &str) -> Self {
-        let (path, name) = (location.in_rust(), in_rust(name));
+    pub fn primitive(path: &str, name: &str) -> Self {
+        let (path, name) = (in_rust(path), in_rust(name));
         let itself = format!("fn same(value: &{path}) -> &{name} {{ value }}");
         Self(vec![(Part::Itself, itself)])
     }
 
-    /// Whether another crate can call the function there with what a script has.
-    pub fn call(location: &Location, binding: &Binding) -> Self {
-        let names = 0..binding.parameters.len();
+    /// Whether another crate can call the function there with what a script has. What neoc does not have is a `!`,
+    /// which fits every type.
+    pub fn call(location: &Location, attempt: &Attempt) -> Self {
+        let names = 0..attempt.parameters.len();
         let names: Vec<String> = names.map(|index| format!("a{index}")).collect();
-        let parameters = iter::zip(&names, &binding.parameters);
-        let parameters = parameters.map(|(name, takes)| format!("{name}: {takes}"));
+        let parameters = iter::zip(&names, &attempt.parameters).map(|(name, takes)| {
+            let takes = takes.as_ref().map_or("!".to_owned(), Takes::to_string);
+            format!("{name}: {takes}")
+        });
         let parameters = parameters.collect::<Vec<_>>().join(", ");
         let call = format!("{}({})", location.in_rust(), names.join(", "));
-        let result = match &binding.result {
+        let result = match &attempt.result {
+            None => "_".to_owned(),
             // `String` alone can mean a crate of that name.
-            Gives::Text => "std::string::String".to_owned(),
-            other => other.to_string(),
+            Some(Gives::Text) => "std::string::String".to_owned(),
+            Some(other) => other.to_string(),
         };
         let start = format!("fn call({parameters}) {{");
-        let Some(code) = &binding.error else {
+        let Some(code) = &attempt.error else {
             let itself = format!("{start} let result: {result} = {call}; }}");
             return Self(vec![(Part::Itself, itself)]);
         };
@@ -289,11 +294,9 @@ impl Cause {
     fn read(code: Option<&str>, message: &str, text: &str) -> Self {
         match code.unwrap_or_default() {
             // The name leads nowhere, or only to something of another kind. It should be a field (E0026), be a
-            // value (E0423, E0425), be in a `use` (E0432), be a type (E0573), or be in a trait (E0782).
-            "E0026" | "E0423" | "E0425" | "E0432" | "E0573" | "E0782" => Self::NotFound,
-            // A module or a type of the crate has been found before what is in it, so this is before `::` in the
-            // path of something in a primitive type.
-            "E0433" => Self::NoSuchType,
+            // value (E0423, E0425), be in a `use` (E0432) or before `::` (E0433), be a type (E0573), or be in
+            // a trait (E0782).
+            "E0026" | "E0423" | "E0425" | "E0432" | "E0433" | "E0573" | "E0782" => Self::NotFound,
             "E0034" => Self::Several,
             // The type has no such function. Where the crate has it for other arguments of the type, rustc
             // says that it "exists", or in a note where it "was found".

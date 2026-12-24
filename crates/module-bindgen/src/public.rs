@@ -22,9 +22,12 @@ pub fn public_items(
     crates: &Crates,
     rustc: &Rustc,
 ) -> Result<BTreeMap<Place, Found>, Box<dyn Error>> {
+    let question = |&(name, _): &(&str, Place)| Question::primitive(name, name);
+    let primitives = rustc.settle(crates.primitives().collect(), question, |_, _| None)?;
     let mut search = Search {
         crates,
         rustc,
+        primitives: primitives.into_iter().collect(),
         modules: read_modules(crates),
         found: BTreeMap::new(),
     };
@@ -39,6 +42,8 @@ pub fn public_items(
 struct Search<'a> {
     crates: &'a Crates,
     rustc: &'a Rustc<'a>,
+    /// Those that Rust source has a name for. It has none for `array` or `slice`, which only rustdoc calls so.
+    primitives: BTreeMap<&'a str, Place>,
     modules: BTreeMap<Place, Module>,
     found: BTreeMap<Place, Found>,
 }
@@ -100,21 +105,20 @@ impl Search<'_> {
         self.add_judged(items)
     }
 
-    /// rustdoc does not tell which primitive type a `use` names. So rustc is asked about every one, and accepts
-    /// none if no file describes it.
+    /// rustdoc does not tell which primitive type a `use` names. So rustc is asked about every one that a file
+    /// describes.
     fn find_primitives(&self, items: &mut [(Place, Route)]) -> Result<(), Box<dyn Error>> {
         let mut asked = Vec::new();
         for (index, (place, route)) in items.iter().enumerate() {
             if let ItemEnum::Use(Use { id: None, .. }) = self.crates.item(*place).inner {
-                let primitives = self.crates.primitives();
-                asked.extend(primitives.map(|primitive| (index, route.location(), primitive)));
+                let path = route.location().path;
+                let names = self.primitives.keys();
+                asked.extend(names.map(|&name| (index, path.clone(), name)));
             }
         }
-        let question = |(_, location, (name, _)): &(usize, Location, (&str, Place))| {
-            Question::primitive(location, name)
-        };
-        for (index, _, (_, primitive)) in self.rustc.settle(asked, question, |_, _| None)? {
-            items[index].0 = primitive;
+        let question = |(_, path, name): &(usize, String, &str)| Question::primitive(path, name);
+        for (index, _, name) in self.rustc.settle(asked, question, |_, _| None)? {
+            items[index].0 = self.primitives[name];
         }
         Ok(())
     }
@@ -129,11 +133,12 @@ impl Search<'_> {
     /// Asks rustc which of these paths another crate can use, and notes what it says. The compiled crate
     /// need not have all that is documented, for example, or two `*` bring one name.
     fn judge(&self, routes: Vec<(Place, Route)>) -> Result<Vec<(Place, Route)>, Box<dyn Error>> {
-        // Unstable ways are open too: rustc lets some of what is in an unstable module through. What is in a type
-        // that is only listed, as in `bool`, can have a path all the same.
+        // Unstable ways are open too: rustc lets some of what is in an unstable module through. What is in `bool`
+        // has a path, even if no module offers the type.
         let is_open = |(place, route): &(Place, Route)| {
-            let is_member = self.crates.block_of(*place).is_some();
-            route.refused.is_none() && (!route.listed_only || is_member)
+            let is_in_named_type = self.crates.block_of(*place).is_some()
+                && self.primitives.contains_key(&*route.segments[0]);
+            route.refused.is_none() && (!route.listed_only || is_in_named_type)
         };
         let (open, mut judged): (Vec<_>, Vec<_>) = routes.into_iter().partition(is_open);
         let question = |(place, route): &(Place, Route)| {
@@ -145,7 +150,7 @@ impl Search<'_> {
                 match refusal.cause {
                     Cause::Path(Never::Unstable { feature }) => route.unstable = Some(feature),
                     // Then only rustdoc tells whether this one is unstable.
-                    Cause::Several | Cause::NoSuchType => {}
+                    Cause::Several => {}
                     // rustc has found the path and only refuses this use of it, such as of a generic type
                     // without arguments. So the path is free.
                     Cause::Other => route.unstable = None,

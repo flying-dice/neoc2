@@ -30,6 +30,7 @@ pub enum Obstacle {
     ListedOnly,
     Unstable,
     Refused,
+    RefusedAndUnstable,
 }
 
 impl Route {
@@ -99,16 +100,13 @@ impl Route {
         (self.obstacle(), self.segments.len())
     }
 
-    /// The worst, if there is more than one.
     pub fn obstacle(&self) -> Obstacle {
-        if self.refused.is_some() {
-            Obstacle::Refused
-        } else if self.unstable.is_some() {
-            Obstacle::Unstable
-        } else if self.listed_only {
-            Obstacle::ListedOnly
-        } else {
-            Obstacle::None
+        match (&self.refused, &self.unstable) {
+            (Some(_), Some(_)) => Obstacle::RefusedAndUnstable,
+            (Some(_), None) => Obstacle::Refused,
+            (None, Some(_)) => Obstacle::Unstable,
+            (None, None) if self.listed_only => Obstacle::ListedOnly,
+            (None, None) => Obstacle::None,
         }
     }
 }
