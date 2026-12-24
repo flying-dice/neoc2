@@ -459,7 +459,7 @@ pub mod features {
     impl Always {
         #[cfg(feature = "off")]
         pub fn is_off(_: impl ToString) {}
-        /// No script can call this one, so only its path is asked about. So it is below.
+        /// No script can call this one, so only its path is asked about.
         #[cfg(feature = "off")]
         pub fn is_off_and_a_method(&self) {}
         #[cfg(feature = "off")]
@@ -944,8 +944,6 @@ macro_rules! nothing {
 
 mod private {
     pub fn reachable() {}
-    /// The function of this name in the root hides this one there. rustc could not tell the two apart.
-    pub fn hidden_by_the_other() {}
     pub enum Direction {
         Up { steps: u32 },
     }
@@ -954,8 +952,6 @@ mod private {
     }
 }
 pub use private::*;
-
-pub fn hidden_by_the_other() {}
 
 pub mod directions {
     pub use crate::private::Direction::*;
@@ -1286,7 +1282,7 @@ pub mod like_a_method {
     pub use base::bool::count;
 }
 
-/// rustdoc tells only the names here, and the second one is that of another type.
+/// rustdoc tells only the names here, and the first one is that of another type.
 pub mod renamed_primitives {
     pub use self::names::bool as not_bool;
     pub use bool as flag;

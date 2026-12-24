@@ -29,19 +29,22 @@ to offer functions of their own puts them into a crate, and it goes the same way
 The plan and [the report](features/010-see-what-scripts-get-of-a-crate.feature). In the folder of a crate `shop`, with the Rust version of
 `rust-toolchain.toml`, Bash prints its report with:
 
-    cargo build
     RUSTC_BOOTSTRAP=1 cargo rustdoc -- -Zunstable-options --output-format json
+    cargo build
     module-bindgen target/doc/shop.json -- --extern shop=target/debug/libshop.rlib $(printf -- '-L %s ' target/debug/build/*/*/out)
 
 rustdoc describes the crate. The bindgen's rules read the signatures and propose calls, and rustc compiles all of them at once. What follows `--` is
 for rustc, which must find the crate and those that it uses. `$(printf ..)` gives it the folder of each compiled dependency, since cargo 1.100 has no
 `deps` folder for all of them. A crate without dependencies does not need that.
 
+`cargo build` comes last, also after `cargo rustdoc -p OTHER`: some build scripts, such as that of `thiserror`, look at `RUSTC_BOOTSTRAP`, so with it
+cargo builds their crates again, and what was built before no longer fits.
+
 For another target, every command names it. The macros that the crate uses are still in `target/debug`, since they run on this computer:
 
     T=aarch64-apple-darwin
-    cargo build --target $T
     RUSTC_BOOTSTRAP=1 cargo rustdoc --target $T -- -Zunstable-options --output-format json
+    cargo build --target $T
     module-bindgen target/$T/doc/shop.json -- --target $T --extern shop=target/$T/debug/libshop.rlib \
         $(printf -- '-L %s ' target/{$T/,}debug/build/*/*/out)
 
@@ -50,20 +53,21 @@ refuses a file that it cannot work with, such as a damaged one or one of another
 Rust's own.
 
 - **offered**: rustc has compiled the call, with what `luau-vm` takes and gives today. Where the caller chooses a type, there is one signature for
-  each choice of `f64` and `&str` that rustc accepts.
+  each choice of `f64` and `&str` that rustc accepts. A check that a generic function makes with `const { assert!(..) }` only runs when the bindings
+  are built.
 - **not available yet**: the report says what neoc has to learn first, as far as the signature shows, and counts what one more thing would bring.
   A script only sees an object as a whole. So fixed types inside one add nothing, as in `Vec<bool>`. What is not fixed counts, such as `T` in
   `Vec<(bool, T)>`. The signatures of a trait's methods are not looked at.
 - **not available**: neoc cannot offer it with this version of Rust and the calls that it makes, whatever it learns. It needs unsafe code, Rust
-  source or an unstable feature, or rustc refuses the call, and then the report has rustc's reason.
+  source, an unstable feature or a value of the type `!`, or rustc refuses the call, and then the report has rustc's reason.
 
 Three of the reasons are for you:
 
 - "rustdoc's JSON, as it was given, says too little about it": it comes from another crate, or uses a type of one. `cargo rustdoc -p OTHER -- ..`
   writes the file of that crate, which goes after the first. No file helps with a private type, or a module inside a `#[doc(hidden)]` one, both of
-  which rustdoc leaves out, with a crate that `--extern` gave another name, which is all that rustdoc tells of it, or with a type of several hundred
-  parts. A file can have the version of its own crate, but not of those that it takes items from. So what comes from one of two versions stays not
-  available yet, and two files of one crate are refused.
+  which rustdoc leaves out, with `pub extern crate` of a crate that `--extern` gave another name, which is all that rustdoc tells of it, or with a
+  type of several hundred parts. A file can have the version of its own crate, but not of those that it takes items from. So what comes from one of
+  two versions stays not available yet, and two files of one crate are refused.
 - "another item has the same path": a Luau table has one place for a function and a module or a type. The function needs another path.
   If it has one, that path has a line of its own.
 - "the compiled crate does not have it": rustdoc describes it, but rustc does not find it. For what comes with another system or a feature, compile

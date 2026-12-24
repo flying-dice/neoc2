@@ -17,4 +17,4 @@ What tripped the bindgen's first part, on Rust 1.100.0.
 - **Not in the JSON at all:** `impl dyn Trait { .. }`, and what alloc adds to slices. What it adds to `str` is only in std's file. A file can tell its
   own version, but not the version of a crate that it refers to.
 - **Rules that predict rustc need a fix for every review.** They were about names that clash, private types, lifetimes and bounds, and 30,000 generated
-  signatures found more each time. Now rules only propose, and rustc judges all of std in seconds. A test asks it about all that we refuse too.
+  signatures found more each time. Now rules only propose, and rustc judges. A test asks it about all that it should refuse, and all proposed calls.

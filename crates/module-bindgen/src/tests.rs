@@ -113,7 +113,7 @@ fn many_ways_lead_to_one_module() {
     }
 }
 
-/// As when an old version of a crate passes on what a new one has.
+/// As when the new version of a crate passes on what the old one has.
 #[test]
 fn a_crate_can_use_another_version_of_itself() {
     let sample = Sample::new();

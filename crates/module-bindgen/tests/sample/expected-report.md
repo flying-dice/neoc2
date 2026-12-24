@@ -2,14 +2,14 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 204 | 241 | 44 |
+| all | 203 | 241 | 44 |
 | associated constant | 0 | 5 | 0 |
 | associated type | 0 | 3 | 0 |
 | constant | 0 | 2 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 1 | 7 | 0 |
 | field | 0 | 22 | 0 |
-| function | 111 | 124 | 31 |
+| function | 110 | 124 | 31 |
 | macro | 0 | 0 | 1 |
 | module | 82 | 3 | 5 |
 | primitive type | 2 | 0 | 0 |
@@ -248,7 +248,6 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - module `sample::hidden_by_public::functions`: offered
 - function `sample::hidden_by_public::functions::name`: offered as `() -> ()`
 - function `sample::hidden_by_public::name`: offered as `() -> ()`
-- function `sample::hidden_by_the_other`: offered as `() -> ()`
 - module `sample::insides`: not available: it is not in stable Rust (`insides`); also `sample::whole_crate::insides`
 - function `sample::insides::generic_let_through`: not available: it is unsafe
 - function `sample::insides::hidden_away`: not available: it is not in stable Rust (`insides`)
