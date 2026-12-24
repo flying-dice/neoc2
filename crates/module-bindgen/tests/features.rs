@@ -6,6 +6,7 @@ mod cargo;
 mod common;
 
 use std::{
+    collections::HashMap,
     env, fs,
     path::PathBuf,
     process::{Command, Output},
@@ -27,8 +28,8 @@ struct World {
     dir: TempDir,
     /// For rustc, to find the crates that have another name for others.
     renamed: Vec<String>,
-    /// Another rustc than ours.
-    rustc: Option<PathBuf>,
+    /// What takes the place of our programs, by the variable that names each.
+    others: HashMap<&'static str, PathBuf>,
     output: Option<Output>,
 }
 
@@ -37,7 +38,7 @@ impl World {
         Self {
             dir: TempDir::new().unwrap(),
             renamed: Vec::new(),
-            rustc: None,
+            others: HashMap::new(),
             output: None,
         }
     }
@@ -173,6 +174,41 @@ fn an_optional_crate(world: &mut World, name: String) {
     }
 }
 
+/// From another source, since cargo takes only one folder for a name and a version.
+#[given(regex = r"^the package uses another `(\w+)` of the same version as `(\w+)`$")]
+fn a_crate_with_the_same_name(world: &mut World, name: String, renamed: String) {
+    world.write("source/other/Cargo.toml", &manifest(&name));
+    world.write("source/other/src/lib.rs", "");
+    world.write("source/other/.cargo-checksum.json", r#"{"files": {}}"#);
+    let settings = "[registries.other]\nindex = 'https://example.com'\n\
+                    [source.other]\nregistry = 'https://example.com'\nreplace-with = 'folder'\n\
+                    [source.folder]\ndirectory = '../source'\n";
+    world.append("package/.cargo/config.toml", settings);
+    let dependency =
+        format!("{renamed} = {{ package = '{name}', version = '0.1.0', registry = 'other' }}\n");
+    world.append("package/Cargo.toml", &dependency);
+}
+
+#[given("its settings let an unstable cargo turn on what any package of the workspace does")]
+fn unstable_settings(world: &mut World) {
+    let settings =
+        "[unstable]\nfeature-unification = true\n[resolver]\nfeature-unification = 'workspace'\n";
+    world.append("package/.cargo/config.toml", settings);
+}
+
+#[given("the package is a crate of macros itself")]
+fn a_package_of_macros(world: &mut World) {
+    world.append("package/Cargo.toml", "[lib]\nproc-macro = true\n");
+}
+
+#[given("the package only has a program, which needs a feature that is off")]
+fn a_package_without_anything_to_build(world: &mut World) {
+    fs::remove_file(world.dir.path().join("package/src/lib.rs")).unwrap();
+    world.write("package/src/main.rs", "");
+    let program = "[features]\noff = []\n[[bin]]\nname = 'uses'\nrequired-features = ['off']\n";
+    world.append("package/Cargo.toml", program);
+}
+
 #[given("the package itself does not compile")]
 fn a_broken_package(world: &mut World) {
     world.write("package/src/lib.rs", "mod bindings;");
@@ -229,23 +265,26 @@ fn an_empty_folder(world: &mut World) {
 }
 
 /// To all other questions, it gives the answers of ours.
-#[given(regex = "^its `rustc (.+)` says `(.+)`$")]
-fn another_rustc(world: &mut World, question: String, answer: String) {
-    let program = format!("other-rustc{}", env::consts::EXE_SUFFIX);
+#[given(regex = "^its `(rustc|cargo)` answers `(.+)` with `(.+)`$")]
+fn another_program(world: &mut World, name: String, question: String, answer: String) {
+    let program = format!("other-{name}{}", env::consts::EXE_SUFFIX);
     let program = world.dir.path().join(program);
-    let ours = sysroot().join("bin/rustc");
+    let ours = sysroot().join("bin").join(&name);
     let source = format!(
         "fn main() {{
             let arguments: Vec<_> = std::env::args().skip(1).collect();
-            if arguments == [{question:?}] {{ return println!({answer:?}); }}
+            if arguments.iter().any(|argument| argument == {question:?}) {{
+                return println!(\"{{}}\", {answer:?});
+            }}
             std::process::Command::new({ours:?}).args(arguments).status().unwrap();
         }}"
     );
-    world.write("rustc.rs", &source);
+    world.write("other.rs", &source);
     let mut rustc = rustc();
-    rustc.arg(world.source("rustc")).arg("-o").arg(&program);
+    rustc.arg(world.source("other")).arg("-o").arg(&program);
     assert!(rustc.status().unwrap().success());
-    world.rustc = Some(program);
+    let variable = if name == "cargo" { "CARGO" } else { "RUSTC" };
+    world.others.insert(variable, program);
 }
 
 /// Nothing says where rustc's libraries are, as in a shell. Cargo and rustup have told it to this test.
@@ -259,13 +298,13 @@ fn run_in_the_package(world: &mut World, crate_name: String) {
         let others = env::split_paths(&folders).filter(|folder| !folder.starts_with(&sysroot));
         program.env(variable, env::join_paths(others).unwrap());
     }
-    let rustc = world.rustc.clone().unwrap_or(programs.join("rustc"));
     program
         .arg(crate_name)
         .current_dir(world.dir.path().join("package"))
         .env("CARGO", programs.join("cargo"))
         .env("CARGO_TARGET_DIR", TARGET)
-        .env("RUSTC", rustc);
+        .env("RUSTC", programs.join("rustc"))
+        .envs(&world.others);
     world.output = Some(program.output().unwrap());
 }
 

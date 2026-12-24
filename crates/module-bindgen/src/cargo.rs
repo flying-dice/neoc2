@@ -20,71 +20,70 @@ pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     let metadata: Value = serde_json::from_slice(&answer(metadata)?)?;
     let package = metadata["resolve"]["root"].as_str();
     let package = package.ok_or("this is not the folder of a package, but of a workspace")?;
-    let used = used(folder, &metadata, package)?;
+
+    // An unstable setting also turns on what other packages of the workspace do. The plan would obey it,
+    // but the build does not.
+    let alone = "unstable.feature-unification=false";
+    let selection = ["--package", package, "--target", SYSTEM, "--config", alone];
+    let mut plan = unstable(folder, "build");
+    plan.args(selection).arg("--unit-graph");
+    let plan = serde_json::from_slice(&answer(plan)?)?;
+    let dependencies = dependencies(&plan)?;
 
     let mut build = cargo(folder, "build");
+    build.args(selection);
     build.args(["--message-format=json-render-diagnostics", "--keep-going"]);
-    build.args(["--target", SYSTEM, "--package", package]);
     // The package itself can fail, since its bindings can be what is missing. Cargo says what fails, and
     // rustc which crate is not there.
     let messages = build.output()?.stdout;
-    // Cargo builds a crate a second time if a build script uses it, but not into this folder.
     let folder_of_programs = metadata["build_directory"].as_str();
     let folder_of_programs = Path::new(folder_of_programs.unwrap_or_default()).join(SYSTEM);
-    Ok(arguments_for(&messages, &used, &folder_of_programs))
+    Ok(arguments_for(&messages, &dependencies, &folder_of_programs))
 }
 
-/// The crates that the package uses. The metadata has their names there, but is about the whole workspace,
-/// where another package can turn on an optional crate of this one. So only what is in the tree counts.
-/// The tree has no IDs. So of two crates with the same name and version, from two sources, both count if
-/// one does. Nobody uses both in one package.
-fn used<'a>(
-    folder: &Path,
-    metadata: &'a Value,
-    package: &str,
-) -> Result<Vec<&'a Value>, Box<dyn Error>> {
-    let mut tree = cargo(folder, "tree");
-    tree.args(["--package", package, "--target", SYSTEM, "--edges=normal"]);
-    tree.args(["--depth=1", "--prefix=none", "--format={p} "]);
-    let tree = String::from_utf8(answer(tree)?)?;
-    let is_in_the_tree = |id: &Value| {
-        let mut packages = list(&metadata["packages"]).filter(|package| package["id"] == *id);
-        packages.any(|package| {
-            let [name, version] = [&package["name"], &package["version"]]
-                .map(|value| value.as_str().unwrap_or_default());
-            let package = format!("{name} v{version} ");
-            tree.lines().any(|line| line.starts_with(&package))
+/// The crates that the package uses in cargo's plan, each with the name that the package has for it.
+fn dependencies(plan: &Value) -> Result<Vec<(&str, &Value)>, Box<dyn Error>> {
+    if plan["version"] != 1 {
+        return Err("this version of cargo has another form of its build plan".into());
+    }
+    let unit = |index: &Value| plan.pointer(&format!("/units/{index}"));
+    // The library and the programs of a package use the same crates.
+    let root = list(&plan["roots"]).find_map(unit);
+    let root = root.ok_or("cargo builds nothing of this package")?;
+    let dependencies = list(&root["dependencies"])
+        .filter_map(|dependency| {
+            let name = dependency["extern_crate_name"].as_str();
+            name.zip(unit(&dependency["index"]))
         })
-    };
-    let used = list(&metadata["resolve"]["nodes"])
-        .filter(|node| node["id"] == package)
-        .flat_map(|node| list(&node["deps"]))
-        .filter(|used| list(&used["dep_kinds"]).any(|kind| kind["kind"].is_null()))
-        .filter(|used| is_in_the_tree(&used["pkg"]));
-    Ok(used.collect())
+        // Its own build script is there too, and its library for a program.
+        .filter(|(_, dependency)| dependency["pkg_id"] != root["pkg_id"]);
+    Ok(dependencies.collect())
 }
 
 /// What cargo's messages say about the crates that it has built.
-fn arguments_for(messages: &[u8], used: &[&Value], folder_of_programs: &Path) -> Vec<String> {
+fn arguments_for(
+    messages: &[u8],
+    dependencies: &[(&str, &Value)],
+    folder_of_programs: &Path,
+) -> Vec<String> {
     let mut arguments = Vec::new();
     for line in messages.split(|&byte| byte == b'\n') {
         // What a macro prints is there too.
         let Ok(message) = serde_json::from_slice::<Value>(line) else {
             continue;
         };
-        let is_macro = list(&message["target"]["kind"]).any(|kind| kind == "proc-macro");
-        let names: Vec<_> = used
-            .iter()
-            .filter(|used| used["pkg"] == message["package_id"])
-            .filter_map(|used| used["name"].as_str())
-            .collect();
         // Only the message about something that is built has files.
         let files = list(&message["filenames"]).filter_map(Value::as_str);
         for library in files.map(Path::new).filter(|file| is_library(file)) {
-            if is_macro || library.starts_with(folder_of_programs) {
-                let file = library.display();
-                arguments.extend(names.iter().map(|name| format!("--extern={name}={file}")));
-            }
+            // What macros and build scripts use, cargo builds once more, into another folder. In the plan, it
+            // has no platform.
+            let is_for_programs = library.starts_with(folder_of_programs);
+            let names = dependencies.iter().filter(|(_, dependency)| {
+                dependency["pkg_id"] == message["package_id"]
+                    && dependency["platform"].is_string() == is_for_programs
+            });
+            let file = library.display();
+            arguments.extend(names.map(|(name, _)| format!("--extern={name}={file}")));
             let folder = library.parent().unwrap_or(library);
             arguments.push(format!("-Ldependency={}", folder.display()));
         }
@@ -105,6 +104,17 @@ fn answer(mut cargo: Command) -> Result<Vec<u8>, Box<dyn Error>> {
 fn is_library(file: &Path) -> bool {
     let kind = file.extension().unwrap_or_default();
     kind == "rlib" || kind == "rmeta" || kind == env::consts::DLL_EXTENSION
+}
+
+/// For questions that are not stable in cargo, and never for a build: with unstable things allowed, rustc says
+/// more about a system, and cargo would keep that for later builds.
+fn unstable(folder: &Path, command: &str) -> Command {
+    let mut cargo = cargo(folder, command);
+    cargo
+        .args(["--quiet", "-Zunstable-options"])
+        .env("RUSTC_BOOTSTRAP", "1")
+        .env("CARGO_CACHE_RUSTC_INFO", "0");
+    cargo
 }
 
 /// What cargo says to people, it prints itself.

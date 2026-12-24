@@ -403,6 +403,20 @@ Feature: See what scripts get of a crate
       When I run `module-bindgen shop` in this folder
       Then it fails with "can't find crate for `shop`"
 
+    Scenario: A crate is not there if only an unstable cargo turns it on
+      Given a package that uses `shop` and `luau-vm`
+      But only another package of the workspace turns `shop` on
+      And its settings let an unstable cargo turn on what any package of the workspace does
+      When I run `module-bindgen shop` in this folder
+      Then it fails with "can't find crate for `shop`"
+
+    Scenario: Of two crates with the same name and version, only the one that the package turns on is there
+      Given a package that uses `shop` and `luau-vm`
+      But only another package of the workspace turns `shop` on
+      And the package uses another `shop` of the same version as `fork`
+      When I run `module-bindgen shop` in this folder
+      Then it fails with "can't find crate for `shop`"
+
     Scenario: The bindings that the package lacks do not prevent the report
       Given a package that uses `shop` and `luau-vm`
       But the package itself does not compile
@@ -440,17 +454,35 @@ Feature: See what scripts get of a crate
       When I run `module-bindgen loud` in this folder
       Then the report has the line "- macro `loud::shout`: not available: scripts only get functions"
 
+    Scenario: A crate of macros can use the crate too
+      Given a package that uses `shop` and `luau-vm`
+      And the package is a crate of macros itself
+      When I run `module-bindgen shop` in this folder
+      Then the report has the line "- function `shop::price`: offered as `() -> u32`"
+
     Scenario: Another Rust version cannot read the crates
       Given a package that uses `shop` and `luau-vm`
-      But its `rustc --version` says `rustc 1.92.0`
+      But its `rustc` answers `--version` with `rustc 1.92.0`
       When I run `module-bindgen shop` in this folder
       Then it fails with "this folder has rustc 1.92.0 for "
 
     Scenario: The same version for another system has other libraries
       Given a package that uses `shop` and `luau-vm`
-      But its `rustc --print=host-tuple` says `sparc-unknown-linux-gnu`
+      But its `rustc` answers `--print=host-tuple` with `sparc-unknown-linux-gnu`
       When I run `module-bindgen shop` in this folder
       Then it fails with " for sparc-unknown-linux-gnu, but module-bindgen was built with rustc 1."
+
+    Scenario: Another cargo can say in another form which crates the package uses
+      Given a package that uses `shop` and `luau-vm`
+      But its `cargo` answers `--unit-graph` with `{"version":2}`
+      When I run `module-bindgen shop` in this folder
+      Then it fails with "this version of cargo has another form of its build plan"
+
+    Scenario: A package of which cargo builds nothing uses no crate
+      Given a package that uses `shop` and `luau-vm`
+      But the package only has a program, which needs a feature that is off
+      When I run `module-bindgen shop` in this folder
+      Then it fails with "cargo builds nothing of this package"
 
     Scenario: Without a package, nothing says where the crate is
       Given an empty folder
