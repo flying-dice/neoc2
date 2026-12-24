@@ -2,19 +2,19 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 117 | 87 | 27 |
+| all | 117 | 88 | 30 |
 | associated constant | 0 | 3 | 0 |
 | associated type | 0 | 2 | 0 |
 | constant | 0 | 1 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 0 | 5 | 0 |
 | field | 0 | 13 | 0 |
-| function | 54 | 27 | 16 |
+| function | 54 | 27 | 18 |
 | macro | 0 | 0 | 1 |
-| module | 58 | 3 | 5 |
+| module | 58 | 3 | 6 |
 | primitive type | 2 | 0 | 0 |
 | re-export | 0 | 10 | 3 |
-| struct | 3 | 11 | 2 |
+| struct | 3 | 12 | 2 |
 | trait | 0 | 1 | 0 |
 | type alias | 0 | 1 | 0 |
 | union | 0 | 1 | 0 |
@@ -26,14 +26,14 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available, because | listed |
 |---|---|
-| it is not in stable Rust | 15 |
-| rustc refuses it | 7 |
+| it is not in stable Rust | 17 |
+| rustc refuses it | 8 |
 | it is unsafe | 3 |
 | it is a macro, which only Rust source can use | 2 |
 
 | not available yet, because | listed | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 40 | 30 |
+| it is or uses a Rust object | 41 | 31 |
 | the compiled crate does not have it, as on another system or without a feature | 23 | 8 |
 | rustdoc's JSON, as it was given, says too little about it | 13 | 13 |
 | another item has the same path | 10 | 10 |
@@ -78,6 +78,8 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `paths::features::AlwaysATrait::is_on`: not available yet: it is or uses a trait
 - enum `paths::features::EnumOrFunction`: not available yet: it is or uses a Rust object, and the compiled crate does not have it, as on another system or without a feature
 - function `paths::features::EnumOrFunction`: offered as `() -> ()`
+- struct `paths::features::Guarded`: not available yet: it is or uses a Rust object
+- function `paths::features::Guarded::is_private`: not available: rustc refuses it: associated function `is_private` is private
 - enum `paths::features::InAVariant`: not available yet: it is or uses a Rust object
 - variant `paths::features::InAVariant::Fields`: not available yet: it is or uses a Rust object
 - field `paths::features::InAVariant::Fields::is_off`: not available yet: it is or uses a Rust object, and the compiled crate does not have it, as on another system or without a feature
@@ -177,7 +179,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `paths::one_item_twice::same`: offered as `() -> ()`; also `paths::one_item_twice::first::same`; also `paths::one_item_twice::second::same`
 - module `paths::one_item_twice::second`: offered
 - module `paths::primitive`: offered; also `paths::whole_crate::primitive`
-- primitive type `paths::primitive::bool`: offered; also `paths::renamed_primitives::flag`
+- primitive type `paths::primitive::bool`: offered; also `paths::renamed_primitives::flag`; also `paths::renamed_primitives::truth`
 - function `paths::primitive::bool::count`: offered as `() -> u32`
 - function `paths::primitive::bool::count_below`: offered as `() -> u32`
 - function `paths::primitive::bool::ok_or`: not available yet: it uses a `bool`, and it fails with a type that does not always implement `Error`
@@ -213,6 +215,8 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - struct `paths::stability::one::Object`: not available: it is not in stable Rust (`one`)
 - function `paths::stability::one::function`: not available: it is not in stable Rust (`one`)
 - function `paths::stability::renamed`: offered as `(&str) -> String`; also `paths::text::shout`
+- module `paths::stability::somewhere`: not available: it is not in stable Rust (`insides`)
+- function `paths::stability::somewhere::found_once`: not available: it is not in stable Rust (`insides`)
 - module `paths::stability::two`: not available: it is not in stable Rust (`two`)
 - struct `paths::stability::two::Object`: not available: it is not in stable Rust (`two`)
 - function `paths::stability::two::function`: not available: it is not in stable Rust (`two`)

@@ -144,8 +144,14 @@ impl Crates {
     }
 
     /// The first place of a primitive type, which stands for all of them.
-    pub fn primitive(&self, name: &str) -> Option<Place> {
+    fn primitive(&self, name: &str) -> Option<Place> {
         self.primitives.get(name)?.first().copied()
+    }
+
+    /// Every primitive type that a file describes, by its name.
+    pub fn primitives(&self) -> impl Iterator<Item = (&str, Place)> {
+        let primitives = self.primitives.iter();
+        primitives.map(|(name, places)| (name.as_str(), places[0]))
     }
 
     /// The name that an item gives in its module. An `impl` and `_` give none.
@@ -162,12 +168,8 @@ impl Crates {
     /// What an item stands for, if it is not that itself and a file tells.
     pub fn leads_to(&self, place: Place) -> Option<Place> {
         match &self.item(place).inner {
-            ItemEnum::Use(reexport) => match reexport.id {
-                Some(id) => self.resolve(place.krate, id),
-                // rustdoc gives none for a primitive type. If another `use` has given the type a new
-                // name, this can be the wrong one. So the search asks rustc, which decides.
-                None => self.primitive(last_segment(&reexport.source)),
-            },
+            // rustdoc gives no id for a primitive type, and does not tell which one it is. rustc does.
+            ItemEnum::Use(reexport) => self.resolve(place.krate, reexport.id?),
             // `rustdoc-types` says that `name` is the crate and `rename` its new name, but for
             // `extern crate base as other` rustdoc writes the name `other` and the rename `base`.
             ItemEnum::ExternCrate { rename, .. } if rename.as_deref() == Some("self") => {

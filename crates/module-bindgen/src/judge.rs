@@ -40,6 +40,8 @@ pub enum Cause {
     Path(Never),
     /// The type has several functions of that name, and the path does not tell which one is meant.
     Several,
+    /// rustdoc has a name for the type that Rust source does not have, as in `slice::len`.
+    NoSuchType,
     /// It is there, and something else is wrong.
     Other,
 }
@@ -172,9 +174,9 @@ impl Question {
         Self(vec![(Part::Itself, format!("fn ask() {{ {ask} }}"))])
     }
 
-    /// Whether the path is that of this primitive type. rustdoc may have told the wrong one.
+    /// Whether the path is that of this primitive type.
     pub fn primitive(location: &Location, name: &str) -> Self {
-        let path = location.in_rust();
+        let (path, name) = (location.in_rust(), in_rust(name));
         let itself = format!("fn same(value: &{path}) -> &{name} {{ value }}");
         Self(vec![(Part::Itself, itself)])
     }
@@ -287,18 +289,20 @@ impl Cause {
     fn read(code: Option<&str>, message: &str, text: &str) -> Self {
         match code.unwrap_or_default() {
             // The name leads nowhere, or only to something of another kind. It should be a field (E0026), be a
-            // value (E0423, E0425), be in a `use` (E0432) or before `::` (E0433), be a type (E0573), or be in
-            // a trait (E0782).
-            "E0026" | "E0423" | "E0425" | "E0432" | "E0433" | "E0573" | "E0782" => Self::NotFound,
+            // value (E0423, E0425), be in a `use` (E0432), be a type (E0573), or be in a trait (E0782).
+            "E0026" | "E0423" | "E0425" | "E0432" | "E0573" | "E0782" => Self::NotFound,
+            // A module or a type of the crate has been found before what is in it, so this is before `::` in the
+            // path of something in a primitive type.
+            "E0433" => Self::NoSuchType,
             "E0034" => Self::Several,
             // The type has no such function. Where the crate has it for other arguments of the type, rustc
             // says that it "exists", or in a note where it "was found".
             "E0599" if message.starts_with("no ") && !text.contains(" was found for") => {
                 Self::NotFound
             }
-            // It is there, but private (E0603), unstable (E0658), or one of several with this name (E0659).
-            // The last one is for several that `*` bring.
-            "E0603" | "E0658" | "E0659" | "ambiguous_glob_imports" => {
+            // It is there, but private (E0603, or E0624 in a type), unstable (E0658), or one of several with this
+            // name (E0659). The last one is for several that `*` bring.
+            "E0603" | "E0624" | "E0658" | "E0659" | "ambiguous_glob_imports" => {
                 let feature = message.strip_prefix("use of unstable library feature `");
                 Self::Path(match feature.and_then(|rest| rest.split_once('`')) {
                     Some((feature, _)) => Never::Unstable {

@@ -30,7 +30,7 @@ pub fn plan(crates: &Crates, rustc_arguments: &[OsString]) -> Result<Plan, Box<d
     let mut calls = Vec::new();
     for (&place, found) in &found {
         let answer = match propose(crates, place) {
-            Ok(proposal) if found.best_route().obstacle() < Obstacle::Refused => {
+            Ok(proposal) if found.best_route().obstacle() < Obstacle::Unstable => {
                 for location in found.locations() {
                     calls.extend(proposal.bindings.iter().map(|binding| Call {
                         function: place,

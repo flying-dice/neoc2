@@ -3,7 +3,7 @@
 use rustdoc_types::Item;
 
 use crate::{
-    crates::{Place, cfg_conditions, unstable_feature},
+    crates::{cfg_conditions, unstable_feature},
     judge::Cause,
     plan::Location,
 };
@@ -18,9 +18,6 @@ pub struct Route {
     /// The first unstable feature that is needed on the way, as rustdoc tells it. Once rustc has found the
     /// path, it is what rustc says.
     pub unstable: Option<String>,
-    /// The `use` that leads here, if only a name in it tells that: rustdoc gives no id for a primitive
-    /// type.
-    pub guessed_by: Option<Place>,
     /// What rustc has against the path itself.
     pub refused: Option<Cause>,
     only_on: Vec<String>,
@@ -31,8 +28,8 @@ pub struct Route {
 pub enum Obstacle {
     None,
     ListedOnly,
-    Refused,
     Unstable,
+    Refused,
 }
 
 impl Route {
@@ -56,7 +53,6 @@ impl Route {
         let mut route = self.clone();
         route.segments.extend_from_slice(&next.segments);
         route.listed_only |= next.listed_only;
-        route.guessed_by = next.guessed_by;
         route.unstable = route.unstable.or_else(|| next.unstable.clone());
         route.add_conditions(next.only_on.iter().cloned());
         route
@@ -75,11 +71,11 @@ impl Route {
     /// Returns whether that changes this one.
     pub fn merge(&mut self, other: &Self) -> bool {
         if self.listed_only != other.listed_only {
-            let is_better = self.listed_only;
-            if is_better {
+            let other_is_better = self.listed_only;
+            if other_is_better {
                 self.clone_from(other);
             }
-            return is_better;
+            return other_is_better;
         }
         let before = self.only_on.len();
         self.only_on.retain(|known| other.only_on.contains(known));
@@ -105,10 +101,10 @@ impl Route {
 
     /// The worst, if there is more than one.
     pub fn obstacle(&self) -> Obstacle {
-        if self.unstable.is_some() {
-            Obstacle::Unstable
-        } else if self.refused.is_some() {
+        if self.refused.is_some() {
             Obstacle::Refused
+        } else if self.unstable.is_some() {
+            Obstacle::Unstable
         } else if self.listed_only {
             Obstacle::ListedOnly
         } else {

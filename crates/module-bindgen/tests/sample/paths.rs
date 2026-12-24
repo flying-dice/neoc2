@@ -26,6 +26,23 @@ pub mod features {
         pub unsafe fn unsafe_function() {}
     }
 
+    /// The compiled crate has it too, but for itself.
+    #[cfg(feature = "off")]
+    pub struct Guarded;
+    #[cfg(not(feature = "off"))]
+    pub struct Guarded;
+    impl Guarded {
+        #[cfg(feature = "off")]
+        pub fn is_private() -> bool {
+            true
+        }
+        #[cfg(not(feature = "off"))]
+        #[expect(dead_code)]
+        fn is_private() -> bool {
+            true
+        }
+    }
+
     /// Only the modules are always there.
     pub mod name {}
     #[cfg(feature = "off")]
@@ -453,13 +470,17 @@ pub mod like_a_method {
     pub use base::bool::count;
 }
 
-/// rustdoc tells only the names here, and the first one is that of another type.
+/// rustdoc tells only the names here. The first one is that of another type, and the second one of none.
 pub mod renamed_primitives {
     pub use self::names::bool as not_bool;
+    pub use self::own_name::truth;
     pub use bool as flag;
 
     mod names {
         pub use char as bool;
+    }
+    mod own_name {
+        pub use bool as truth;
     }
 }
 

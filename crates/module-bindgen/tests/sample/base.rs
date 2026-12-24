@@ -169,6 +169,15 @@ pub mod stability {
     #[unstable(feature = "insides", issue = "none")]
     pub use self::behind::nowhere_either;
 
+    /// rustc finds the first way only, and that it is unstable tells more.
+    #[unstable(feature = "insides", issue = "none")]
+    pub mod somewhere {
+        #[stable(feature = "base", since = "1.0.0")]
+        pub use super::behind::found_once;
+    }
+    #[cfg(feature = "off")]
+    pub use self::behind::found_once;
+
     /// Two unstable ways, each with a feature of its own.
     #[unstable(feature = "one", issue = "none")]
     pub mod one {
@@ -183,6 +192,8 @@ pub mod stability {
     mod behind {
         #[stable(feature = "base", since = "1.0.0")]
         pub fn nowhere_either() {}
+        #[stable(feature = "base", since = "1.0.0")]
+        pub fn found_once() {}
         #[stable(feature = "base", since = "1.0.0")]
         pub fn function() {}
         #[stable(feature = "base", since = "1.0.0")]

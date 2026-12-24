@@ -5,7 +5,7 @@ use std::{
     error::Error,
 };
 
-use rustdoc_types::{Id, ItemEnum, ItemKind};
+use rustdoc_types::{Id, ItemEnum, ItemKind, Use};
 
 use crate::{
     crates::{Crates, Place, members},
@@ -96,7 +96,27 @@ impl Search<'_> {
                 items.push((*target, route));
             }
         }
+        self.find_primitives(&mut items)?;
         self.add_judged(items)
+    }
+
+    /// rustdoc does not tell which primitive type a `use` names. So rustc is asked about every one, and accepts
+    /// none if no file describes it.
+    fn find_primitives(&self, items: &mut [(Place, Route)]) -> Result<(), Box<dyn Error>> {
+        let mut asked = Vec::new();
+        for (index, (place, route)) in items.iter().enumerate() {
+            if let ItemEnum::Use(Use { id: None, .. }) = self.crates.item(*place).inner {
+                let primitives = self.crates.primitives();
+                asked.extend(primitives.map(|primitive| (index, route.location(), primitive)));
+            }
+        }
+        let question = |(_, location, (name, _)): &(usize, Location, (&str, Place))| {
+            Question::primitive(location, name)
+        };
+        for (index, _, (_, primitive)) in self.rustc.settle(asked, question, |_, _| None)? {
+            items[index].0 = primitive;
+        }
+        Ok(())
     }
 
     fn add_judged(&mut self, routes: Vec<(Place, Route)>) -> Result<(), Box<dyn Error>> {
@@ -109,26 +129,23 @@ impl Search<'_> {
     /// Asks rustc which of these paths another crate can use, and notes what it says. The compiled crate
     /// need not have all that is documented, for example, or two `*` bring one name.
     fn judge(&self, routes: Vec<(Place, Route)>) -> Result<Vec<(Place, Route)>, Box<dyn Error>> {
-        // Unstable ways are open too: rustc lets some of what is in an unstable module through.
-        let is_open = |(_, route): &(Place, Route)| route.refused.is_none() && !route.listed_only;
+        // Unstable ways are open too: rustc lets some of what is in an unstable module through. What is in a type
+        // that is only listed, as in `bool`, can have a path all the same.
+        let is_open = |(place, route): &(Place, Route)| {
+            let is_member = self.crates.block_of(*place).is_some();
+            route.refused.is_none() && (!route.listed_only || is_member)
+        };
         let (open, mut judged): (Vec<_>, Vec<_>) = routes.into_iter().partition(is_open);
-        let question = |(place, route): &(Place, Route)| match &self.crates.item(*place).inner {
-            ItemEnum::Primitive(primitive) => {
-                Question::primitive(&route.location(), &primitive.name)
-            }
-            _ => Question::path(&route.location(), self.crates.kind(*place)),
+        let question = |(place, route): &(Place, Route)| {
+            Question::path(&route.location(), self.crates.kind(*place))
         };
         let accepted = self
             .rustc
             .settle(open, question, |(place, mut route), refusal| {
-                if let Some(reexport) = route.guessed_by.take() {
-                    // The name is that of another type, and rustdoc does not tell which.
-                    return Some((reexport, route));
-                }
                 match refusal.cause {
                     Cause::Path(Never::Unstable { feature }) => route.unstable = Some(feature),
                     // Then only rustdoc tells whether this one is unstable.
-                    Cause::Several => {}
+                    Cause::Several | Cause::NoSuchType => {}
                     // rustc has found the path and only refuses this use of it, such as of a generic type
                     // without arguments. So the path is free.
                     Cause::Other => route.unstable = None,
@@ -139,7 +156,6 @@ impl Search<'_> {
             })?;
         judged.extend(accepted.into_iter().map(|(place, mut route)| {
             route.unstable = None;
-            route.guessed_by = None;
             (place, route)
         }));
         Ok(judged)

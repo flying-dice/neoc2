@@ -155,6 +155,27 @@ fn a_primitive_type_can_have_a_path_in_the_root() {
     assert!(report.contains(answer), "{report}");
 }
 
+/// No module offers the type, but Rust source has its name, unlike that of `array`.
+#[test]
+fn what_a_primitive_type_has_is_asked_about_too() {
+    let source = r#"
+        #![feature(rustc_attrs)]
+        #![allow(internal_features)]
+        #[rustc_doc_primitive = "bool"]
+        /// The primitive type.
+        const _: () = ();
+        #[cfg(doc)]
+        impl bool {
+            #[rustc_allow_incoherent_impl]
+            pub fn check() -> bool { true }
+        }
+    "#;
+    let report = report_of("checks", source);
+    let answer =
+        "- function `bool::check`: not available yet: it uses a `bool`, and the compiled crate";
+    assert!(report.contains(answer), "{report}");
+}
+
 /// The way without a condition is so long that the last module has already taken the function with one.
 #[test]
 fn a_long_way_can_end_a_condition() {
@@ -593,6 +614,9 @@ impl<'a> Checked<'a> {
                     (ItemEnum::Use(reexport), Some(module)) if reexport.is_glob => {
                         containers.push(module);
                     }
+                    // rustdoc does not tell which primitive type this is, so only the name counts.
+                    (ItemEnum::Use(reexport), None)
+                        if self.is_listed(container, &reexport.name) => {}
                     _ if found.contains_key(&target.unwrap_or(place)) => {}
                     _ if is_repeated(crates, container, place, found) => {}
                     _ => {
@@ -604,6 +628,17 @@ impl<'a> Checked<'a> {
             }
         }
         missed
+    }
+
+    /// Whether the report has something of this name in the module. If only a `*` leads there, the module has
+    /// no path.
+    fn is_listed(&self, module: Place, name: &str) -> bool {
+        let module = self.found.get(&module).map(|found| found.best_route());
+        let path = module.map(|route| route.clone().step(name).location().path);
+        self.listed().any(|(location, _)| match &path {
+            Some(path) => location.path == *path,
+            None => location.name() == name,
+        })
     }
 
     /// The paths that the report has more or less often than the search has found them.

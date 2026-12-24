@@ -115,11 +115,6 @@ impl Module {
             let route = Route::default().step(name).pass(item);
             let mut route = route.pass(crates.item(target));
             route.listed_only = is_primitive;
-            if target != place
-                && let ItemEnum::Use(Use { id: None, .. }) = item.inner
-            {
-                route.guessed_by = Some(place);
-            }
             self.offers.insert((own_name, target), route);
         }
     }
