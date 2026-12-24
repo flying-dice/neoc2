@@ -456,6 +456,26 @@ pub mod refused {
     {
     }
 
+    pub trait Rare {}
+    impl Rare for &'static str {}
+
+    /// rustc says of one function that it exists, and of the other that it was found for another type.
+    /// None is missing from the crate.
+    pub struct Picky<'a>(&'a str);
+
+    impl<'a> Picky<'a>
+    where
+        &'a u8: Rare,
+    {
+        pub fn needs_a_rare_number() {}
+    }
+    impl<'a> Picky<'a>
+    where
+        for<'x> &'x str: Rare,
+    {
+        pub fn needs_every_text() {}
+    }
+
     /// Two types have a function of this name.
     pub struct Two<T>(T);
 

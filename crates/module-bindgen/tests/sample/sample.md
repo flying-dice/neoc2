@@ -2,21 +2,21 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 129 | 133 | 18 |
+| all | 129 | 135 | 20 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 0 | 4 | 0 |
 | field | 0 | 7 | 0 |
-| function | 71 | 72 | 13 |
+| function | 71 | 72 | 15 |
 | macro | 0 | 0 | 1 |
 | module | 52 | 2 | 1 |
 | primitive type | 1 | 0 | 0 |
 | re-export | 0 | 8 | 1 |
 | static | 0 | 1 | 2 |
-| struct | 5 | 18 | 0 |
-| trait | 0 | 2 | 0 |
+| struct | 5 | 19 | 0 |
+| trait | 0 | 3 | 0 |
 | type alias | 0 | 7 | 0 |
 | union | 0 | 1 | 0 |
 | variant | 0 | 6 | 0 |
@@ -27,7 +27,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available, because | listed |
 |---|---|
-| rustc refuses it | 6 |
+| rustc refuses it | 8 |
 | it is unsafe | 4 |
 | it is not in stable Rust | 3 |
 | it is a macro, which only Rust source can use | 2 |
@@ -37,11 +37,11 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available yet, because | listed | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 53 | 44 |
+| it is or uses a Rust object | 54 | 45 |
 | rustdoc's JSON, as it was given, says too little about it | 14 | 14 |
+| it is or uses a trait | 8 | 8 |
 | it takes or returns a function | 8 | 4 |
 | it fails with a type that does not always implement `Error` | 8 | 6 |
-| it is or uses a trait | 7 | 7 |
 | it uses an `Option` | 7 | 2 |
 | it is another name for a type | 7 | 7 |
 | it holds or returns a value of any type | 6 | 0 |
@@ -287,6 +287,10 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - module `sample::private_loop`: offered; also `sample::looks_back::private_loop`
 - function `sample::reachable`: offered as `() -> ()`
 - module `sample::refused`: offered
+- struct `sample::refused::Picky`: not available yet: it is or uses a Rust object
+- function `sample::refused::Picky::needs_a_rare_number`: not available: rustc refuses it: the associated function or constant `needs_a_rare_number` exists for struct `Picky<'_>`, but its trait bounds were not satisfied
+- function `sample::refused::Picky::needs_every_text`: not available: rustc refuses it: no associated function or constant named `needs_every_text` found for struct `Picky<'_>` in the current scope
+- trait `sample::refused::Rare`: not available yet: it is or uses a trait
 - struct `sample::refused::Sized`: not available yet: it is or uses a Rust object
 - function `sample::refused::Sized::size`: not available: rustc refuses it: type annotations needed
 - struct `sample::refused::Two`: not available yet: it is or uses a Rust object

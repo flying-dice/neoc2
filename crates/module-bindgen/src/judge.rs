@@ -256,14 +256,23 @@ impl Message {
         let reason = words.collect::<Vec<_>>().join(" ");
         Some(Self {
             lines: lines.collect(),
-            is_missing: match json["code"]["code"].as_str() {
-                Some("E0423" | "E0425" | "E0432" | "E0433") => true,
-                // Else a function of that name exists, but not for this type.
-                Some("E0599") => reason.starts_with("no "),
-                _ => false,
-            },
+            is_missing: is_missing(&json),
             reason,
             text: json["rendered"].as_str()?.to_owned(),
         })
+    }
+}
+
+/// Whether the error says that there is nothing of that name.
+fn is_missing(error: &Value) -> bool {
+    match error["code"]["code"].as_str() {
+        Some("E0423" | "E0425" | "E0432" | "E0433") => true,
+        // Of what only another type has, rustc says that it "exists", or in a note where it "was found".
+        Some("E0599") => {
+            let message = error["message"].as_str().unwrap_or_default();
+            let notes = error["children"].to_string();
+            message.starts_with("no ") && !notes.contains(" was found for ")
+        }
+        _ => false,
     }
 }
