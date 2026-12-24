@@ -30,7 +30,8 @@ pub struct Location {
     /// [`Self::is_luau_name`] tell what source needs around them. A primitive type that no module
     /// offers has only its own name.
     pub path: String,
-    /// The conditions of `#[doc(cfg(..))]`, all of which must hold for the path to exist.
+    /// The conditions of `#[doc(cfg(..))]` that all ways to the path have. They are only for the reader:
+    /// rustc says what is there.
     pub only_on: Vec<String>,
 }
 
@@ -40,7 +41,7 @@ pub enum Answer {
     Offered(Offer),
     /// neoc cannot do it, before all of this has changed. Never empty.
     NotYet(BTreeSet<Missing>),
-    /// Rust does not allow it.
+    /// neoc cannot do it with this version of Rust and the calls that it makes, whatever it learns.
     Never(Never),
 }
 
@@ -95,17 +96,18 @@ pub enum Gives {
 /// Where the code of a function's error comes from. Every code is a name as in `not_found`.
 #[derive(Clone, PartialEq)]
 pub enum ErrorCode {
-    /// From what the method `kind()` of the error returns: a `&str` or a `String` as it is, or an enum
-    /// as `{:?}` prints it. If that is a name as Rust writes it, alone or with `(` or ` {` after it, the
-    /// name is the code. If it is anything else, such as a sentence, the code is `otherwise`, from the
-    /// name of the error's type. The crate decides what is printed, so only the binding can tell, when
-    /// the error is there.
+    /// The name that `{:?}` prints for what the error's method `kind()` returns: without quotes, and alone
+    /// or before `(` or ` {`. If it prints anything else, or `Some`, `None`, `Ok`, `Err`, `true` or `false`,
+    /// which do not say what went wrong, the code is `otherwise`, from the name of the error's type. Only
+    /// the binding can tell, when the error is there. `kind()` can take the error away, so what the error
+    /// displays has to be read first.
     Kind { otherwise: String },
     /// It is always this one, from the name of the error's type.
     Fixed(String),
 }
 
-/// Why Rust, in this version, does not allow it.
+/// Why neoc can never offer an item with this version of Rust: the bindings have no unsafe code and use
+/// stable Rust, macros are only for Rust source, and rustc refuses some calls.
 #[derive(Clone, PartialEq)]
 pub enum Never {
     Unstable {
@@ -124,13 +126,12 @@ pub enum Never {
 }
 
 /// Why an item is not offered yet: what neoc must learn first. Three are nothing to learn: the crate can
-/// settle `SharedName`, more files `Description`, and a run on that system or with that feature
-/// `OtherConditions`.
+/// settle `SharedName`, more files `Description`, and a crate that is described and compiled for that
+/// system or with that feature `NotCompiled`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Missing {
     Objects,
     AnyValue,
-    FixedGeneric,
     Traits,
     AssociatedTypes,
     Functions,
@@ -150,7 +151,7 @@ pub enum Missing {
     ErrorValues,
     Async,
     FittingType,
-    OtherConditions,
+    NotCompiled,
     ManyParameters,
     SharedName,
     Description,
@@ -180,6 +181,11 @@ pub(crate) fn in_rust(path: &str) -> String {
         }
     });
     names.collect::<Vec<_>>().join("::")
+}
+
+/// The report has one line for each item, so what others have written may not bring more.
+pub(crate) fn in_one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 impl Location {
@@ -236,7 +242,6 @@ impl fmt::Display for Missing {
         let reason = match self {
             Self::Objects => "it is or uses a Rust object",
             Self::AnyValue => "it holds or returns a value of any type",
-            Self::FixedGeneric => "it uses a generic type for one type of value, as in `Vec<u8>`",
             Self::Traits => "it is or uses a trait",
             Self::AssociatedTypes => "it uses a type that depends on another one, as in `I::Item`",
             Self::Functions => "it takes or returns a function",
@@ -256,10 +261,10 @@ impl fmt::Display for Missing {
             Self::ErrorValues => "it fails with a type that does not always implement `Error`",
             Self::Async => "it is async",
             Self::FittingType => {
-                "its caller chooses a type, and rustc accepts neither `f64` nor `&str` for it"
+                "its caller chooses a type, and rustc refuses the call with `f64` as well as with `&str`"
             }
-            Self::OtherConditions => {
-                "it is only on another system or with another feature, so rustc cannot judge it here"
+            Self::NotCompiled => {
+                "the compiled crate does not have it, as on another system or without a feature"
             }
             Self::ManyParameters => {
                 return write!(f, "it can take more than {MOST_PARAMETERS} arguments");
@@ -287,7 +292,9 @@ impl fmt::Display for Binding {
         write!(f, "({}) -> {}", parameters.join(", "), self.result)?;
         match &self.error {
             None => Ok(()),
-            Some(ErrorCode::Kind { .. }) => f.write_str(", or an error by its kind"),
+            Some(ErrorCode::Kind { otherwise }) => {
+                write!(f, ", or an error by its kind, else '{otherwise}'")
+            }
             Some(ErrorCode::Fixed(code)) => write!(f, ", or the error '{code}'"),
         }
     }

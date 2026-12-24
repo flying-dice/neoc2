@@ -6,9 +6,10 @@ publish.workspace = true
 
 [dependencies]
 rustdoc-types = "0.61"
-serde = "1"
+serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["unbounded_depth"] }
 serde_stacker = "0.1"
+unicode-ident = "1"
 
 [dev-dependencies]
 cucumber = "0.23"

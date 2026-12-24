@@ -9,28 +9,39 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
-use rustdoc_types::ItemEnum;
+use rustdoc_types::ItemKind;
 use serde_json::Value;
 
-use crate::plan::{Binding, ErrorCode, Gives, Location, in_rust};
+use crate::plan::{Binding, ErrorCode, Gives, Location, Never, in_one_line, in_rust};
 
 /// What to ask, in parts. Each has lines of its own, so the line of an error tells what is refused.
 pub struct Question(Vec<(Part, String)>);
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Part {
-    /// The condition, the path, or the call with its arguments and its result.
+    /// The path, or the call with its arguments and its result.
     Itself,
-    /// That what it fails with implements `Error`.
+    /// That what it fails with implements `Error`, and has a `kind()` to print if the binding uses that.
     Error,
-    /// The use of the error's `kind()`.
-    Kind,
 }
 
 pub struct Refusal {
     pub part: Part,
-    /// In rustc's words.
-    pub reason: String,
+    pub cause: Cause,
+    /// What rustc says.
+    pub message: String,
+}
+
+#[derive(Clone)]
+pub enum Cause {
+    /// The compiled crate has nothing of that name, whatever rustdoc says.
+    NotFound,
+    /// It is there, but not for everybody, or rustc cannot tell which one is meant.
+    Path(Never),
+    /// The type has several functions of that name, and the path does not tell which one is meant.
+    Several,
+    /// It is there, and something else is wrong.
+    Other,
 }
 
 /// The compiler, and how it finds the crate.
@@ -41,6 +52,9 @@ pub struct Rustc<'a> {
 
 /// How rustc names a source that it reads from its standard input.
 const SOURCE: &str = "<anon>";
+
+/// What rustc's metadata starts with, before the number of its version.
+const METADATA: &[u8] = b"rust\0\0\0";
 
 impl Rustc<'_> {
     /// Asks about all items together, until rustc refuses nothing any more. What it refuses can hide
@@ -74,23 +88,22 @@ impl Rustc<'_> {
         if questions.is_empty() {
             return Ok(refusals);
         }
-        let mut source = Source::new(self.crate_name);
-        for (index, question) in questions.iter().enumerate() {
-            source.add(index, question);
-        }
+        let source = Source::new(self.crate_name, questions);
         let output = self.compile(&source.text)?;
         let messages = String::from_utf8_lossy(&output.stderr);
-        let errors: Vec<Message> = messages.lines().filter_map(Message::read).collect();
+        let mut errors: Vec<Message> = messages.lines().filter_map(Message::read).collect();
+        // Of several errors in one line, one about the path counts.
+        errors.sort_by_key(|error| matches!(error.cause, Cause::Other));
         for error in &errors {
             for &line in &error.lines {
                 let Some((index, part)) = source.asked_in(line) else {
                     return Err(format!("rustc failed:\n{}", error.text).into());
                 };
-                let known = refusals.get(&index);
-                if known.is_none_or(|known| part < known.part) {
-                    let reason = error.reason.clone();
-                    refusals.insert(index, Refusal { part, reason });
-                }
+                refusals.entry(index).or_insert_with(|| Refusal {
+                    part,
+                    cause: error.cause.clone(),
+                    message: error.message.clone(),
+                });
             }
         }
         if !output.status.success() && refusals.is_empty() {
@@ -104,7 +117,7 @@ impl Rustc<'_> {
         let mut rustc = Command::new("rustc")
             .args(["--edition=2024", "--crate-type=lib", "--emit=metadata=-"])
             .args(["--error-format=json", "-Awarnings"])
-            // Else it shortens long types in its messages, and leaves files with the whole ones here.
+            // Without this, it shortens long types in its messages, and leaves files with the whole ones.
             .arg("--diagnostic-width=10000")
             .args(self.arguments)
             .arg("-")
@@ -113,39 +126,56 @@ impl Rustc<'_> {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|error| format!("cannot run rustc: {error}"))?;
-        // It is dropped at once, which tells rustc that this is all. If that fails, rustc says why.
-        let written = rustc
-            .stdin
-            .take()
-            .map(|mut stdin| stdin.write_all(source.as_bytes()));
+        // The input is dropped at once, which tells rustc that this is all. If rustc has not read all of it,
+        // it says why.
+        let input = rustc.stdin.take();
+        let written = input.map(|mut input| input.write_all(source.as_bytes()));
         let output = rustc.wait_with_output()?;
         if output.status.success() {
             written.transpose()?;
+            // An argument such as `--print=cfg` makes rustc do something else.
+            if !output.stdout.starts_with(METADATA) {
+                return Err("rustc has compiled nothing: an argument made it stop early".into());
+            }
         }
         Ok(output)
     }
 }
 
 impl Question {
-    /// Whether a condition of `cfg` holds here. Where it does not, the wrong type is refused.
-    pub fn condition(condition: &str) -> Self {
-        let holds = format!("#[cfg(not({condition}))] const _: () = 0;");
-        Self(vec![(Part::Itself, holds)])
-    }
-
-    /// Whether another crate can use the path for this item.
-    pub fn path(location: &Location, item: &ItemEnum) -> Self {
+    /// Whether another crate can use the path for an item of this kind. Something else can have the same
+    /// path, so rustc is asked about types only, or about values only, where source can say that.
+    pub fn path(location: &Location, kind: Option<ItemKind>) -> Self {
         let path = location.in_rust();
-        let itself = match item {
-            // A function can have the same path.
-            ItemEnum::Module(_) => format!("use {path}::{{self as _}};"),
-            // rustdoc may have told the wrong one.
-            ItemEnum::Primitive(primitive) => format!(
-                "const _: () = {{ fn same(value: &{path}) -> &{} {{ value }} }};",
-                primitive.name
-            ),
+        let ask = match kind {
+            Some(ItemKind::Module | ItemKind::ExternCrate | ItemKind::Enum | ItemKind::Trait) => {
+                format!("use {path}::{{self as _}};")
+            }
+            Some(
+                ItemKind::Struct
+                | ItemKind::Union
+                | ItemKind::TypeAlias
+                | ItemKind::ExternType
+                | ItemKind::AssocType,
+            ) => format!("let _: *const {path};"),
+            Some(
+                ItemKind::Function | ItemKind::Constant | ItemKind::AssocConst | ItemKind::Static,
+            ) => format!("let _ = {path};"),
+            Some(ItemKind::StructField) => {
+                let (container, field) = path.rsplit_once("::").unwrap_or_default();
+                format!("if let {container} {{ {field}: _, .. }} = None.unwrap() {{}}")
+            }
             _ => format!("use {path} as _;"),
         };
+        // rustc computes no constant for a function that nobody calls. If it cannot, that would be an error in the
+        // crate's own source.
+        Self(vec![(Part::Itself, format!("fn ask() {{ {ask} }}"))])
+    }
+
+    /// Whether the path is that of this primitive type. rustdoc may have told the wrong one.
+    pub fn primitive(location: &Location, name: &str) -> Self {
+        let path = location.in_rust();
+        let itself = format!("fn same(value: &{path}) -> &{name} {{ value }}");
         Self(vec![(Part::Itself, itself)])
     }
 
@@ -158,13 +188,13 @@ impl Question {
         let parameters = parameters.collect::<Vec<_>>().join(", ");
         let call = format!("{}({})", location.in_rust(), names.join(", "));
         let result = match &binding.result {
-            // A crate can have a `String` of its own.
+            // `String` alone can mean a crate of that name.
             Gives::Text => "std::string::String".to_owned(),
             other => other.to_string(),
         };
-        let start = format!("const _: () = {{ fn call({parameters}) {{");
+        let start = format!("fn call({parameters}) {{");
         let Some(code) = &binding.error else {
-            let itself = format!("{start} let result: {result} = {call}; }} }};");
+            let itself = format!("{start} let result: {result} = {call}; }}");
             return Self(vec![(Part::Itself, itself)]);
         };
         let before = format!(
@@ -175,9 +205,9 @@ impl Question {
         let mut parts = vec![(Part::Itself, before), (Part::Error, error.to_owned())];
         if let ErrorCode::Kind { .. } = code {
             let kind = "let _: &dyn std::fmt::Debug = &error.kind();";
-            parts.push((Part::Kind, kind.to_owned()));
+            parts.push((Part::Error, kind.to_owned()));
         }
-        parts.push((Part::Itself, "} } } };".to_owned()));
+        parts.push((Part::Itself, "} } }".to_owned()));
         Self(parts)
     }
 }
@@ -185,25 +215,26 @@ impl Question {
 /// What rustc compiles: one line about the crate, and then the questions.
 struct Source {
     text: String,
-    /// What each line is about: a part of the question with this index. The first one is about none.
+    /// What each line is about, if it is about a question: a part of the one with this index.
     lines: Vec<Option<(usize, Part)>>,
 }
 
 impl Source {
-    fn new(crate_name: &str) -> Self {
-        Self {
-            text: format!("extern crate {};\n", in_rust(crate_name)),
-            lines: vec![None],
+    /// Each question is in a module, so that its names are free. In a `const _: () = { .. }` they would be too,
+    /// but there rustc needs half a minute for the functions of 15,000 questions, and one second here.
+    fn new(crate_name: &str, questions: &[Question]) -> Self {
+        let mut text = format!("extern crate {};\n", in_rust(crate_name));
+        let mut lines = vec![None];
+        for (index, Question(parts)) in questions.iter().enumerate() {
+            text += &format!("mod {crate_name}_{index} {{ ");
+            for (part, line) in parts {
+                text += &format!("{line}\n");
+                lines.push(Some((index, *part)));
+            }
+            text += "}\n";
+            lines.push(None);
         }
-    }
-
-    fn add(&mut self, index: usize, Question(parts): &Question) {
-        for (part, text) in parts {
-            self.text += text;
-            self.text.push('\n');
-            let lines = text.lines().map(|_| Some((index, *part)));
-            self.lines.extend(lines);
-        }
+        Self { text, lines }
     }
 
     /// What is asked in a line. rustc counts them from 1.
@@ -216,20 +247,21 @@ impl Source {
 struct Message {
     /// The lines of the questions that it is about, counted from 1.
     lines: Vec<usize>,
-    /// What is wrong, in one line.
-    reason: String,
-    /// All that rustc has to say about it.
+    cause: Cause,
+    message: String,
+    /// The message with all that rustc has to say about it.
     text: String,
 }
 
 impl Message {
-    /// `None` for what is no error.
+    /// `None` for a message below an error. A line that is no message is kept, as when an argument is
+    /// wrong.
     fn read(line: &str) -> Option<Self> {
         let Ok(json) = serde_json::from_str::<Value>(line) else {
-            // As when an argument is wrong.
             return Some(Self {
                 lines: Vec::new(),
-                reason: line.to_owned(),
+                cause: Cause::Other,
+                message: line.to_owned(),
                 text: line.to_owned(),
             });
         };
@@ -239,11 +271,43 @@ impl Message {
         let spans = json["spans"].as_array().into_iter().flatten();
         let here = spans.filter(|span| span["file_name"] == SOURCE && span["is_primary"] == true);
         let lines = here.filter_map(|span| span["line_start"].as_u64()?.try_into().ok());
-        let words = json["message"].as_str()?.split_whitespace();
+        let message = in_one_line(json["message"].as_str()?);
+        let text = json["rendered"].as_str()?.to_owned();
         Some(Self {
             lines: lines.collect(),
-            reason: words.collect::<Vec<_>>().join(" "),
-            text: json["rendered"].as_str()?.to_owned(),
+            cause: Cause::read(json["code"]["code"].as_str(), &message, &text),
+            message,
+            text,
         })
+    }
+}
+
+impl Cause {
+    /// See [`Message`] for the message and the text.
+    fn read(code: Option<&str>, message: &str, text: &str) -> Self {
+        match code.unwrap_or_default() {
+            // The name leads nowhere, or only to something of another kind. It should be a field (E0026), be a
+            // value (E0423, E0425), be in a `use` (E0432) or before `::` (E0433), be a type (E0573), or be in
+            // a trait (E0782).
+            "E0026" | "E0423" | "E0425" | "E0432" | "E0433" | "E0573" | "E0782" => Self::NotFound,
+            "E0034" => Self::Several,
+            // The type has no such function. Where the crate has it for other arguments of the type, rustc
+            // says that it "exists", or in a note where it "was found".
+            "E0599" if message.starts_with("no ") && !text.contains(" was found for") => {
+                Self::NotFound
+            }
+            // It is there, but private (E0603), unstable (E0658), or one of several with this name (E0659).
+            // The last one is for several that `*` bring.
+            "E0603" | "E0658" | "E0659" | "ambiguous_glob_imports" => {
+                let feature = message.strip_prefix("use of unstable library feature `");
+                Self::Path(match feature.and_then(|rest| rest.split_once('`')) {
+                    Some((feature, _)) => Never::Unstable {
+                        feature: feature.to_owned(),
+                    },
+                    None => Never::Refused(message.to_owned()),
+                })
+            }
+            _ => Self::Other,
+        }
     }
 }

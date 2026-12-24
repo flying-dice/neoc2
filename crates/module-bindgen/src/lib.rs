@@ -6,7 +6,7 @@
 
 mod crates;
 mod decide;
-mod errors;
+mod file;
 mod functions;
 mod judge;
 mod modules;

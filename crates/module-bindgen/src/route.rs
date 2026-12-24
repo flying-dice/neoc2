@@ -1,11 +1,10 @@
 //! The ways to an item, and which of them is the best.
 
-use std::collections::HashSet;
-
 use rustdoc_types::Item;
 
 use crate::{
-    crates::{cfg_conditions, unstable_feature},
+    crates::{Place, cfg_conditions, unstable_feature},
+    judge::Cause,
     plan::Location,
 };
 
@@ -16,12 +15,14 @@ pub struct Route {
     /// The item is there, but no path leads to it: rustdoc lists primitive types in the root of a
     /// crate, and what a `*` brings can be unknown.
     pub listed_only: bool,
-    /// The first unstable feature that is needed on the way.
+    /// The first unstable feature that is needed on the way, as rustdoc tells it. Once rustc has found the
+    /// path, it is what rustc says.
     pub unstable: Option<String>,
-    /// Whether a condition of the path does not hold here, so that rustc cannot see it.
-    pub is_elsewhere: bool,
-    /// Why rustc refuses the path.
-    pub refused: Option<String>,
+    /// The `use` that leads here, if only a name in it tells that: rustdoc gives no id for a primitive
+    /// type.
+    pub guessed_by: Option<Place>,
+    /// What rustc has against the path itself.
+    pub refused: Option<Cause>,
     only_on: Vec<String>,
 }
 
@@ -30,7 +31,6 @@ pub struct Route {
 pub enum Obstacle {
     None,
     ListedOnly,
-    Elsewhere,
     Refused,
     Unstable,
 }
@@ -42,12 +42,11 @@ impl Route {
         self
     }
 
-    /// The way on through this item, or to it. `met` are the conditions that hold here.
-    pub fn pass(mut self, item: &Item, met: &HashSet<&str>) -> Self {
+    /// The way on through this item, or to it.
+    pub fn pass(mut self, item: &Item) -> Self {
         if self.unstable.is_none() {
             self.unstable = unstable_feature(item).map(str::to_owned);
         }
-        self.is_elsewhere |= cfg_conditions(item).any(|condition| !met.contains(condition));
         self.add_conditions(cfg_conditions(item));
         self
     }
@@ -57,18 +56,34 @@ impl Route {
         let mut route = self.clone();
         route.segments.extend_from_slice(&next.segments);
         route.listed_only |= next.listed_only;
-        route.is_elsewhere |= next.is_elsewhere;
+        route.guessed_by = next.guessed_by;
         route.unstable = route.unstable.or_else(|| next.unstable.clone());
-        route.add_conditions(next.only_on.iter().map(String::as_str));
+        route.add_conditions(next.only_on.iter().cloned());
         route
     }
 
-    fn add_conditions<'a>(&mut self, conditions: impl Iterator<Item = &'a str>) {
+    fn add_conditions(&mut self, conditions: impl Iterator<Item = String>) {
         for condition in conditions {
-            if !self.only_on.iter().any(|known| known == condition) {
-                self.only_on.push(condition.to_owned());
+            if !self.only_on.contains(&condition) {
+                self.only_on.push(condition);
             }
         }
+    }
+
+    /// Takes in another way to the same item under the same name. A way that a script can use counts more than
+    /// one that rustdoc only lists. Of several such ways, only the conditions that all have must hold.
+    /// Returns whether that changes this one.
+    pub fn merge(&mut self, other: &Self) -> bool {
+        if self.listed_only != other.listed_only {
+            let is_better = self.listed_only;
+            if is_better {
+                self.clone_from(other);
+            }
+            return is_better;
+        }
+        let before = self.only_on.len();
+        self.only_on.retain(|known| other.only_on.contains(known));
+        self.only_on.len() < before
     }
 
     pub fn location(&self) -> Location {
@@ -78,13 +93,13 @@ impl Route {
         }
     }
 
-    /// The key to sort by, so that the way to use comes first. No condition is better than any.
+    /// The key to sort by, so that the way to use comes first.
     pub fn rank(&self) -> impl Ord {
-        (self.distance(), &self.segments, &self.only_on)
+        (self.cost(), &self.segments)
     }
 
-    /// First what keeps a script from this way, then its length.
-    pub fn distance(&self) -> (Obstacle, usize) {
+    /// First what keeps a script from this way, then its length. The best way has the lowest.
+    pub fn cost(&self) -> (Obstacle, usize) {
         (self.obstacle(), self.segments.len())
     }
 
@@ -94,8 +109,6 @@ impl Route {
             Obstacle::Unstable
         } else if self.refused.is_some() {
             Obstacle::Refused
-        } else if self.is_elsewhere {
-            Obstacle::Elsewhere
         } else if self.listed_only {
             Obstacle::ListedOnly
         } else {

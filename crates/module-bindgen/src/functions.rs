@@ -7,28 +7,29 @@ use rustdoc_types::{
 };
 
 use crate::{
-    crates::{Crates, Place, processor_features},
-    errors,
+    crates::{Crates, Place, last_segment, processor_features},
     plan::{Answer, Binding, ErrorCode, Gives, MOST_PARAMETERS, Missing, NUMBERS, Never, Takes},
-    public::Owner,
     types::{Meanings, Named, OwnValue, Reader, Type, is_callable},
 };
 
-/// The calls that neoc can make: one, or one for each choice if the caller chooses a type. Without any,
-/// the reason.
-pub fn propose(
-    crates: &Crates,
-    place: Place,
-    function: &Function,
-    owner: Owner,
-) -> Result<Vec<Binding>, Answer> {
+/// How neoc would call a function, before rustc has judged that.
+pub struct Proposal {
+    /// One, or one for each choice if the caller chooses a type. Never empty.
+    pub bindings: Vec<Binding>,
+    /// The answer if rustc refuses them. `None` if only rustc knows it.
+    pub otherwise: Option<Answer>,
+}
+
+/// The calls that rustc has to judge, or in `Err` the reason why neoc can make none.
+pub fn propose(crates: &Crates, place: Place, function: &Function) -> Result<Proposal, Answer> {
     if function.header.is_unsafe {
         return Err(Answer::Never(Never::Unsafe));
     }
-    if let Some(features) = processor_features(crates.item(place)) {
+    let features = processor_features(crates.item(place));
+    if !features.is_empty() {
         return Err(Answer::Never(Never::Processor { features }));
     }
-    if let Owner::Trait = owner {
+    if let Some(ItemEnum::Trait(_)) = crates.block_of(place) {
         return Err(Answer::NotYet(BTreeSet::from([Missing::Traits])));
     }
     let mut gaps = Gaps::default();
@@ -38,10 +39,28 @@ pub fn propose(
     if function.sig.is_c_variadic || function.sig.inputs.len() > MOST_PARAMETERS {
         gaps.miss(Missing::ManyParameters);
     }
-    let signature = Signature::read(crates, place, function, owner);
-    let signatures = signature.with_every_choice().into_iter();
-    let bindings = signatures.map(|signature| signature.bind(crates, gaps.clone()));
-    bindings.collect()
+    let signatures = Signature::read(crates, place, function).with_every_choice();
+    let (bindings, otherwise) = match bind_all(&signatures, &gaps) {
+        Ok(bindings) => (bindings, None),
+        // A script has a value for `&T` if that can be `&str`. Only rustc can say so, and if neoc cannot make
+        // that call either, it is not asked. Then the reasons are those of `&T`, even if a text needs fewer.
+        Err(answer) => {
+            let with_texts = signatures.iter().map(Signature::with_borrowed_texts);
+            match bind_all(&with_texts.collect::<Vec<_>>(), &gaps) {
+                Ok(bindings) => (bindings, Some(answer)),
+                Err(_) => return Err(answer),
+            }
+        }
+    };
+    Ok(Proposal {
+        bindings,
+        otherwise,
+    })
+}
+
+fn bind_all(signatures: &[Signature], gaps: &Gaps) -> Result<Vec<Binding>, Answer> {
+    let bind = |signature: &Signature| signature.bind(gaps.clone());
+    signatures.iter().map(bind).collect()
 }
 
 struct Signature {
@@ -52,23 +71,18 @@ struct Signature {
 }
 
 impl Signature {
-    fn read(crates: &Crates, place: Place, function: &Function, owner: Owner) -> Self {
+    fn read(crates: &Crates, place: Place, function: &Function) -> Self {
         let mut meanings = Meanings::new();
         meanings.extend(callbacks(&function.generics));
-        if let Owner::Implementation(block) = owner
-            && let ItemEnum::Impl(block) = &crates.item(block).inner
-        {
+        if let Some(ItemEnum::Impl(block)) = crates.block_of(place) {
             meanings.extend(callbacks(&block.generics));
-            let itself = Reader::new(crates, place.krate, Meanings::new()).read(&block.for_);
+            let itself = Reader::new(crates, place.krate, meanings.clone()).read(&block.for_);
             meanings.insert("Self".to_owned(), itself);
         }
         let reader = Reader::new(crates, place.krate, meanings);
         let inputs = function.sig.inputs.iter().enumerate();
-        let parameters = inputs.map(|(index, (_, source))| match reader.read(source) {
-            // The caller chooses each of them on its own.
-            Type::Implementor => Type::Parameter(format!("impl {index}")),
-            other => other,
-        });
+        let parameters =
+            inputs.map(|(position, (_, source))| reader.read_parameter(position, source));
         let output = match &function.sig.output {
             Some(source) => reader.read(source),
             None => Type::Tuple(Vec::new()),
@@ -92,27 +106,29 @@ impl Signature {
     /// Puts a type that Luau has by itself where the caller chooses one by what it passes: the
     /// signature once for every choice, or just as it is if there is nothing to choose.
     fn with_every_choice(self) -> Vec<Self> {
-        let number = Type::Primitive("f64".to_owned());
-        let text = Type::Reference {
-            is_mutable: false,
-            to: Box::new(Type::Primitive("str".to_owned())),
-        };
-        let mut choices = vec![number, text];
+        let mut choices = vec![Type::Primitive("f64".to_owned()), Type::borrowed_text()];
         if self.parameters.len() > MOST_PARAMETERS {
             // neoc cannot offer it, and one choice is enough to see what else is missing.
             choices.truncate(1);
         }
-        let chosen = self.parameters.iter().filter_map(|of| match of {
-            Type::Parameter(name) => Some(name.clone()),
-            _ => None,
-        });
-        let chosen: BTreeSet<String> = chosen.collect();
+        // In the order of the parameters, whatever their types are called.
+        let mut chosen = Vec::new();
+        for parameter in &self.parameters {
+            if let Type::Parameter(name) = parameter
+                && !chosen.contains(name)
+            {
+                chosen.push(name.clone());
+            }
+        }
         let mut signatures = vec![self];
         for name in &chosen {
             let mut with_choice = Vec::new();
             for choice in &choices {
                 for signature in &signatures {
-                    with_choice.push(signature.with(name, choice));
+                    with_choice.push(signature.replace(&|of| match of {
+                        Type::Parameter(other) if other == name => Some(choice.clone()),
+                        _ => None,
+                    }));
                 }
             }
             signatures = with_choice;
@@ -120,24 +136,32 @@ impl Signature {
         signatures
     }
 
-    /// The same with `choice` for the type parameter `name`, where it is an argument or the result.
-    fn with(&self, name: &str, choice: &Type) -> Self {
-        let replace = |of: &Type| match of {
-            Type::Parameter(other) if other == name => choice.clone(),
-            _ => of.clone(),
-        };
+    /// The same with `&str` for each `&T`.
+    fn with_borrowed_texts(&self) -> Self {
+        self.replace(&|of| match of {
+            Type::Reference {
+                is_mutable: false,
+                to,
+            } if matches!(**to, Type::Parameter(_)) => Some(Type::borrowed_text()),
+            _ => None,
+        })
+    }
+
+    /// The same with other types where `other` gives one.
+    fn replace(&self, other: &impl Fn(&Type) -> Option<Type>) -> Self {
+        let replace = |of: &Type| of.replace_outside_objects(other);
         Self {
             parameters: self.parameters.iter().map(replace).collect(),
             result: replace(&self.result),
-            error: self.error.clone(),
+            error: self.error.as_ref().map(replace),
         }
     }
 
     /// Looks at every type, to find all that is missing.
-    fn bind(self, crates: &Crates, mut gaps: Gaps) -> Result<Binding, Answer> {
+    fn bind(&self, mut gaps: Gaps) -> Result<Binding, Answer> {
         let parameters: Vec<_> = self.parameters.iter().map(|of| gaps.takes(of)).collect();
         let result = gaps.gives(&self.result);
-        let error = self.error.and_then(|error| gaps.code(crates, &error));
+        let error = self.error.as_ref().and_then(|error| gaps.code(error));
         match (gaps.never, parameters.into_iter().collect(), result) {
             (Some(reason), ..) => Err(Answer::Never(reason)),
             (None, Some(parameters), Some(result)) if gaps.missing.is_empty() => Ok(Binding {
@@ -195,7 +219,7 @@ impl Gaps {
             _ if parameter.is_borrowed_text() => return Some(Takes::Text),
             Type::Named(named) if named.is_text() => self.miss(Missing::OwnedText),
             Type::Primitive(name) if name == "never" => self.never = Some(Never::NoValue),
-            _ => self.note(parameter),
+            _ => self.inspect_type(parameter),
         }
         None
     }
@@ -210,57 +234,69 @@ impl Gaps {
             Type::Named(named) if named.is_text() => Some(Gives::Text),
             _ if result.is_borrowed_text() => Some(Gives::BorrowedText),
             _ => {
-                self.note(result);
+                self.inspect_type(result);
                 None
             }
         }
     }
 
-    /// Where the code of an error comes from. If there is none, it notes why.
-    fn code(&mut self, crates: &Crates, error: &Type) -> Option<ErrorCode> {
-        let code = match error {
-            Type::Named(error) => errors::code(crates, error),
-            Type::Primitive(name) if name == "never" => Ok(ErrorCode::Fixed(name.clone())),
-            Type::Undescribed => Err(Missing::Description),
-            Type::Tuple(inner) if inner.is_empty() => Err(Missing::ErrorValues),
-            _ => {
-                self.note(error);
-                Err(Missing::ErrorValues)
+    /// Where the code of an error comes from. If there can be none, it notes why. Only rustc can say whether
+    /// an object implements `Error` and has a `kind()`, and it is asked once neoc misses nothing else.
+    fn code(&mut self, error: &Type) -> Option<ErrorCode> {
+        match error {
+            Type::Named(object) if OwnValue::of(object).is_none() => {
+                let otherwise = snake_case(last_segment(&object.path));
+                return Some(ErrorCode::Kind { otherwise });
             }
-        };
-        code.map_err(|missing| self.miss(missing)).ok()
+            Type::Primitive(name) if name == "never" => {
+                return Some(ErrorCode::Fixed(name.clone()));
+            }
+            // If a type implements `Error`, so does a reference to it.
+            Type::Reference { to, .. } => return self.code(to),
+            Type::Tuple(inner) if inner.is_empty() => self.miss(Missing::ErrorValues),
+            Type::Named(_)
+            | Type::Primitive(_)
+            | Type::Tuple(_)
+            | Type::List(_)
+            | Type::RawPointer
+            | Type::Function => {
+                self.miss(Missing::ErrorValues);
+                self.inspect_type(error);
+            }
+            // It could implement `Error`, but has no name for a code.
+            _ => self.inspect_type(error),
+        }
+        None
     }
 
     /// Notes what neoc must learn for a type that it cannot take or give as it is.
-    fn note(&mut self, of: &Type) {
+    fn inspect_type(&mut self, of: &Type) {
         match of {
             Type::Primitive(name) => match name.as_str() {
                 "bool" => self.miss(Missing::Booleans),
                 "char" => self.miss(Missing::Characters),
                 "f16" | "f32" | "f128" => self.miss(Missing::OtherFloats),
                 "i128" | "u128" => self.miss(Missing::WideIntegers),
-                // A `str` is only here inside another type, and that type is what is missing.
-                "str" => {}
-                // Inside another type, it only says that a part of that is never there.
-                "never" => {}
+                // These are only here inside another type, and that type is what is missing.
+                "str" | "never" => {}
                 name if is_supported_number(name) => {}
                 _ => self.miss(Missing::Objects),
             },
-            Type::Named(named) => self.note_named(named),
+            Type::Named(named) => self.inspect_named(named),
             Type::Parameter(_) => self.miss(Missing::AnyValue),
             Type::Reference { is_mutable, to } => {
                 if needs_a_place(to, *is_mutable) {
                     self.miss(Missing::References);
                 }
-                self.note(to);
+                self.inspect_type(to);
             }
             Type::List(inner) => {
                 self.miss(Missing::Lists);
-                self.note(inner);
+                self.inspect_type(inner);
             }
             Type::Tuple(inner) => {
                 self.miss(Missing::Tuples);
-                inner.iter().for_each(|inner| self.note(inner));
+                inner.iter().for_each(|inner| self.inspect_type(inner));
             }
             Type::RawPointer => self.never = Some(Never::RawPointer),
             Type::Function => self.miss(Missing::Functions),
@@ -272,30 +308,38 @@ impl Gaps {
         }
     }
 
-    fn note_named(&mut self, named: &Named) {
-        match OwnValue::of(named) {
+    fn inspect_named(&mut self, named: &Named) {
+        let missing = match OwnValue::of(named) {
             // A `String` is only here inside another type, and that type is what is missing.
-            Some(OwnValue::Text) => {}
-            Some(OwnValue::Path) => self.miss(Missing::Paths),
-            Some(OwnValue::Option) => self.note_with_arguments(Missing::Optional, named),
-            Some(OwnValue::Result) => self.note_with_arguments(Missing::NestedResults, named),
-            None => {
-                self.miss(Missing::Objects);
-                for argument in &named.arguments {
-                    match argument {
-                        Type::Parameter(_) => self.miss(Missing::AnyValue),
-                        Type::Function => self.miss(Missing::Functions),
-                        _ => self.miss(Missing::FixedGeneric),
-                    }
-                }
+            Some(OwnValue::Text) => return,
+            Some(OwnValue::Path) => Missing::Paths,
+            Some(OwnValue::Option) => Missing::Optional,
+            Some(OwnValue::Result) => Missing::NestedResults,
+            None => Missing::Objects,
+        };
+        self.miss(missing);
+        for argument in &named.arguments {
+            match missing {
+                Missing::Objects => self.inspect_in_object(argument),
+                _ => self.inspect_type(argument),
             }
         }
     }
 
-    fn note_with_arguments(&mut self, what: Missing, named: &Named) {
-        self.miss(what);
-        for argument in &named.arguments {
-            self.note(argument);
+    /// Notes what is not a fixed type inside an object, however deep it is. A script only sees the object, so
+    /// it does not matter what the fixed types in it are.
+    fn inspect_in_object(&mut self, of: &Type) {
+        match of {
+            Type::Parameter(_)
+            | Type::Function
+            | Type::Implementor
+            | Type::TraitObject
+            | Type::Associated
+            | Type::Undescribed => self.inspect_type(of),
+            _ => of
+                .parts()
+                .iter()
+                .for_each(|part| self.inspect_in_object(part)),
         }
     }
 }
@@ -313,4 +357,21 @@ fn needs_a_place(to: &Type, is_mutable: bool) -> bool {
         },
         _ => is_mutable,
     }
+}
+
+/// The name in small letters, with `_` between its words: `ParseFloatError` becomes `parse_float_error`,
+/// and `IOError` becomes `io_error`.
+fn snake_case(name: &str) -> String {
+    let letters: Vec<char> = name.chars().collect();
+    let mut snake = String::new();
+    for (index, letter) in letters.iter().enumerate() {
+        let after_small = index > 0 && !letters[index - 1].is_uppercase();
+        let next = letters.get(index + 1);
+        let before_small = next.is_some_and(|next| next.is_lowercase());
+        if index > 0 && letter.is_uppercase() && (after_small || before_small) {
+            snake.push('_');
+        }
+        snake.extend(letter.to_lowercase());
+    }
+    snake
 }
