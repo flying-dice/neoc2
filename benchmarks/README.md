@@ -54,7 +54,8 @@ And renews it there before it runs out, which ends the old token at once and kee
 glab token rotate "Bench report" --duration 52w | glab variable update BENCH_COMMENT_TOKEN --masked
 ```
 
-Once it has run out, delete the variable in GitLab and make a new one.
+Once it has run out, delete the variable in GitLab and make a new one. That is another author, who cannot change the old comments, so delete those on
+open merge requests.
 
 The job `investigate` runs `trace.sh` and `profile.sh` there: start it by hand, with `BENCHMARK` and `RUNTIMES`.
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """comment.py FILE: puts a report on the merge request of this CI job, in place of the last one.
 
-It needs the CI variable BENCH_COMMENT_TOKEN, because GitLab lets the token of a job only read merge requests. That token is valid for a year:
-benchmarks/README.md says how to renew it.
+It needs the CI variable BENCH_COMMENT_TOKEN, because GitLab lets the token of a job only read merge requests. The token in this
+variable is valid for a year: benchmarks/README.md says how to renew it.
 """
 import json, os, sys, urllib.request
 from pathlib import Path
@@ -29,7 +29,7 @@ def main(report):
     if call("GET", merge_request)["sha"] != source_sha:
         return print("The merge request has a newer commit, so its report stays.")
     comments = f"{merge_request}/notes"
-    me = call("GET", "/user")["id"]  # each new token is another user, who may not change the comments of the last one
+    me = call("GET", "/user")["id"]  # a token made anew, not renewed, is another user, who may not change the old comments
     page, old = 1, None
     while old is None and (notes := call("GET", f"{comments}?per_page=100&page={page}")):
         old = next((note["id"] for note in notes if note["author"]["id"] == me and note["body"].startswith(MARKER)), None)
