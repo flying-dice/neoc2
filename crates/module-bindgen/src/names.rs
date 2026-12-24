@@ -198,8 +198,8 @@ impl<'tcx> Names<'tcx> {
         let is_choice = matches!(of.kind(), ty::Adt(_, all) if chooses(all));
         let of = simplify_type(self.tcx, of, TreatParams::AsRigid)?;
         let id = of.def()?;
-        // A trait has a name of its own, but `dyn Trait` has none. A name that is not in stable Rust counts too:
-        // only Rust's own crates have such ones, and as of Rust 1.100, none of them has a stable alias for one.
+        // A trait has a name of its own, but `dyn Trait` has none. A name that is not in stable Rust counts too.
+        // As of Rust 1.100, the only stable aliases for such a type choose its parameter, as `AtomicU8` does.
         let is_named =
             !matches!(of, SimplifiedType::Trait(_)) && self.has_a_name(Target::Defined(id));
         (id.krate == alias.krate && (is_choice || !is_named)).then_some(of)
@@ -363,16 +363,16 @@ impl<'tcx> Names<'tcx> {
     /// Rust tells a function from a type of the same name, but a table in Luau has one place for both. The
     /// type gets it, under its best path, and the function needs another path.
     fn best(&self) -> Vec<Named> {
-        let found = self.found.iter();
-        let found: Vec<_> = found
+        let lines = self.found.iter();
+        let lines: Vec<_> = lines
             .map(|(&(item, through), paths)| (item, through, paths, self.is_table(item)))
             .collect();
-        let tables = found.iter().filter(|(.., is_table)| *is_table);
+        let tables = lines.iter().filter(|(.., is_table)| *is_table);
         let places = tables.filter_map(|(_, _, paths, _)| paths.first());
         let usable = places.filter(|path| !path.is_unstable);
         let taken: HashSet<&str> = usable.map(|path| &*path.text).collect();
-        let found = found.into_iter();
-        found
+        lines
+            .into_iter()
             .map(|(item, through, paths, is_table)| {
                 self.named(item, through, paths, is_table, &taken)
             })

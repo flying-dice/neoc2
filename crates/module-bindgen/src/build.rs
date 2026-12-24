@@ -31,8 +31,8 @@ pub fn build(
         .zip(otherwise)
         .filter(|(answer, _)| answer.is_err());
     let second_tries = refused.filter_map(|(answer, otherwise)| Some((answer, otherwise?)));
-    let (refused, bindings): (Vec<_>, Vec<_>) = second_tries.unzip();
-    for (answer, second) in refused.into_iter().zip(builder.answers(bindings)?) {
+    let (to_replace, bindings): (Vec<_>, Vec<_>) = second_tries.unzip();
+    for (answer, second) in to_replace.into_iter().zip(builder.answers(bindings)?) {
         *answer = second;
     }
     Ok(answers)

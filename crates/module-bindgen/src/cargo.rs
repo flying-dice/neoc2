@@ -64,6 +64,14 @@ pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     // After the build, so that the versions in `Cargo.lock` are never the choice of an unstable setting.
     let plan = plan(folder, &selection)?;
     let dependencies = dependencies(&plan)?;
+    if dependencies
+        .iter()
+        .any(|dependency| dependency.name == "std")
+    {
+        return Err(
+            "this package calls another crate `std`, but bindings need the one of Rust".into(),
+        );
+    }
     Ok(arguments_for(&messages, &dependencies, build_folder))
 }
 

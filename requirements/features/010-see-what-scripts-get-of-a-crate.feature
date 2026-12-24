@@ -446,7 +446,12 @@ Feature: See what scripts get of a crate
         | core  |
         | alloc |
 
-    Scenario: Such a crate does not get in the way of the others
+    Scenario: The package cannot call a crate `std`, since the bindings use the one of Rust
+      Given a package that uses `shop` as `std`, and `luau-vm`
+      When I run `module-bindgen std` in this folder
+      Then it fails with "this package calls another crate `std`, but bindings need the one of Rust"
+
+    Scenario: A crate called `core` does not get in the way of the others
       Given a package that uses `shop` and `luau-vm`
       And the package uses another `shop` of the same version as `core`
       When I run `module-bindgen shop` in this folder
