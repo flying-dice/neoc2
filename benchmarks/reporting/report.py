@@ -135,16 +135,18 @@ def details(result):
 
 def finding(result):
     """A benchmark that became slower, as GitLab wants it for a merge request: https://docs.gitlab.com/ci/testing/code_quality/."""
+    folder = HERE / result["benchmark"]
+    program = next(folder / name for name in ("neoc.sh", "benchmark.luau", "benchmark.lua") if (folder / name).exists())  # as in common.sh
     return {
-        "description": f"{place(result)}: neoc takes {change(result):.2f} times as long as before the change",
+        "description": f"{label(result)}: neoc takes {change(result):.2f} times as long as before the change",
         "check_name": "slower than before",
-        "fingerprint": place(result),
+        "fingerprint": label(result),
         "severity": "critical",
-        "location": {"path": f"benchmarks/{result['benchmark']}", "lines": {"begin": 1}},  # GitLab insists on a line
+        "location": {"path": program.relative_to(HERE.parent).as_posix(), "lines": {"begin": 1}},  # GitLab insists on a line
     }
 
 
-def place(result):
+def label(result):
     return f"{result['benchmark']} on {result['cores']} of 2 cores"
 
 
@@ -174,7 +176,7 @@ def main(benchmarks):
     (RESULTS / "slower.txt").write_text("".join(f"{benchmark}\n" for benchmark in sorted({result["benchmark"] for result in slower})))
     (RESULTS / "code-quality.json").write_text(json.dumps([finding(result) for result in slower], indent=1) + "\n")
     if slower:
-        sys.exit(f"FAIL: neoc became slower: {', '.join(map(place, slower))}")
+        sys.exit(f"FAIL: neoc became slower: {', '.join(map(label, slower))}")
 
 
 if __name__ == "__main__":

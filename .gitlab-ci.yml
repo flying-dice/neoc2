@@ -84,13 +84,13 @@ investigate:
   artifacts:
     expose_as: Why neoc became slower
   before_script:
-    - slower=${BENCHMARK:-$(grep . benchmarks/results/slower.txt)} # fails if `benchmarks` failed for another reason
+    - benchmarks=${BENCHMARK:-$(grep . benchmarks/results/slower.txt)} # fails if `benchmarks` failed for another reason
     - benchmarks/server/check-cores.sh
     - apt-get update && apt-get install --yes --no-install-recommends heaptrack linux-perf strace time
     - benchmarks/setup.sh
   script:
     - |
-      for benchmark in $slower; do
+      for benchmark in $benchmarks; do
         benchmarks/trace.sh $benchmark $RUNTIMES
         benchmarks/profile.sh $benchmark $RUNTIMES
       done
@@ -107,7 +107,7 @@ investigate-by-hand:
     expose_as: Investigated by hand
 
 # GitLab shows which benchmarks became slower only if the commit of main that a merge request starts from has a pipeline, whatever is in it.
-base:
+code-quality-base:
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   variables:
