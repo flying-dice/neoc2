@@ -315,7 +315,7 @@ impl Gaps {
             Type::Associated => self.miss(Missing::AssociatedTypes),
             Type::Undescribed => self.miss(Missing::Description),
             // It is an argument of a generic type, and that type is what is missing.
-            Type::Constant(_) => {}
+            Type::Constant => {}
         }
     }
 

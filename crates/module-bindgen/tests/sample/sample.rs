@@ -603,23 +603,6 @@ pub mod not_yet {
     /// What is not a fixed type counts, however deep it is.
     pub fn any_value_deep_in_an_object(_: Vec<Vec<impl Copy>>) {}
 
-    pub fn not_the_default<T>(_: Defaults<T, f64>) {}
-    pub fn not_the_default_length<T>(_: Defaults<T, u8, 4>) {}
-    /// An array of another length than the default one.
-    pub fn not_the_default_array<T>(_: DefaultArray<T, Vec<[u8; 4]>>) {}
-    pub fn not_the_default_object<T>(_: base::Attempt<T, Object>) {}
-    /// The default is `Inner<u8>` for the second parameter, and `Inner<u16>` for the third.
-    pub fn not_the_second_default<T>(_: Outer<T, Inner<u16>>) {}
-    pub fn not_the_third_default<T>(_: Outer<T, Inner, Inner>) {}
-    pub struct Outer<T, A = Inner, B = Inner<u16>>(pub T, pub A, pub B);
-    pub struct Inner<T = u8>(pub T);
-    pub struct Defaults<T, S = u8, const N: usize = 3>(pub [(T, S); N]);
-    pub struct DefaultArray<T, S = Vec<[u8; 3]>>(pub T, pub S);
-
-    /// The default has a default, and so on.
-    pub fn default_in_itself(_: Endless<u8>) {}
-    pub struct Endless<T = Endless<u8>>(pub std::marker::PhantomData<T>);
-
     pub fn trait_object_in_an_object(_: Box<dyn ToString>) {}
 
     pub fn implementors_in_an_object() -> Vec<impl Copy> {
@@ -882,28 +865,6 @@ pub mod written_in_two_ways {
         pub fn by_its_name(callback: F) -> Holder<F> {
             Self(callback)
         }
-    }
-
-    pub mod default_arguments {
-        pub struct Red;
-        pub type Color = Red;
-        pub struct Paint<'a, T, S = u8, C = Color, const N: usize = 3>(pub &'a [(T, S, C); N]);
-        pub fn left_out<T>(_: Paint<T>) {}
-        pub fn written_out<T>(_: Paint<'_, T, u8, Red, 3>) {}
-    }
-
-    pub mod default_argument_of_a_union {
-        pub union Bits<T: Copy, S: Copy = u8> {
-            pub all: T,
-            pub first: S,
-        }
-        pub fn left_out<T: Copy>(_: Bits<T>) {}
-        pub fn written_out<T: Copy>(_: Bits<T, u8>) {}
-    }
-
-    pub mod default_argument_of_another_crate {
-        pub fn left_out<T>(_: base::Attempt<T>) {}
-        pub fn written_out<T>(_: base::Attempt<T, base::Failure>) {}
     }
 }
 

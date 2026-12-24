@@ -44,7 +44,8 @@ refuses a file that it cannot work with, such as a damaged one or one of another
   each choice of `f64` and `&str` that rustc accepts.
 - **not available yet**: the report says what neoc has to learn first, as far as the signature shows, and counts what one more thing would bring.
   A script only sees an object as a whole. So a fixed type inside one adds only that neoc needs the object for that one type, as in `Vec<u8>`.
-  What is not fixed counts by itself, such as `T` in `Vec<(bool, T)>`. The signatures of a trait's methods are not looked at.
+  A default that the source writes out counts as well, as `RandomState` in `HashMap<K, V, RandomState>`. What is not fixed counts by itself, such
+  as `T` in `Vec<(bool, T)>`. The signatures of a trait's methods are not looked at.
 - **not available**: neoc cannot offer it with this version of Rust, whatever it learns. It needs unsafe code, Rust source or an unstable feature, or
   rustc refuses the call, and then the report has rustc's reason.
 
