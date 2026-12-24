@@ -9,16 +9,17 @@ use std::{
     process::Command,
 };
 
-use rustdoc_types::{Id, Item, ItemEnum};
+use rustdoc_types::ItemEnum;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use crate::{
     Plan,
     crates::{Crates, Place, members},
-    judge::Rustc,
+    judge::{Question, Rustc},
     plan,
-    public::{Found, Namespace, is_public, namespaces, public_items},
+    plan::Location,
+    public::{is_public, public_items},
 };
 
 const SAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sample");
@@ -76,21 +77,41 @@ fn an_alias_of_itself_in_a_damaged_file_stops_nothing() {
     assert!(report.contains(answer), "{report}");
 }
 
+#[test]
+fn an_error_about_the_crate_itself_stops_everything() {
+    // rustc goes on after this name, and refuses the path too.
+    let rustc = Rustc {
+        crate_name: "self",
+        arguments: &[],
+    };
+    let path = Location {
+        path: "core::nothing".to_owned(),
+        only_on: Vec::new(),
+    };
+    let question = |path: &Location| Question::path(path, &ItemEnum::ExternType);
+    let settled = rustc.settle(vec![path], question, |_, _| None);
+    let error = settled.err().unwrap().to_string();
+    assert!(error.contains("extern crate"), "{error}");
+}
+
 /// Takes half a minute, 1.3 GB of memory and the component `rust-src`.
 #[test]
 #[ignore = "describes all of std, which is slow"]
 fn every_public_item_of_std_has_an_answer() {
     let [core, alloc, std] = describe_std();
-    for files in [vec![&core], vec![&alloc, &core], vec![&std, &core, &alloc]] {
-        assert_eq!(without_answer(&files, &[]), <[String; 0]>::default());
+    // Its prelude takes everything from core's with `*`, but has a `panic!` of its own.
+    let hidden_in_std = ["panic in v1"];
+    for (files, hidden) in [
+        (vec![&core], &[][..]),
+        (vec![&alloc, &core], &[]),
+        (vec![&std, &core, &alloc], &hidden_in_std),
+    ] {
+        assert_eq!(without_answer(&files, &[]), hidden);
         let report = plan(&files, &[]).unwrap().to_string();
         assert_eq!(report, plan(&files, &[]).unwrap().to_string());
-        // std's file repeats what core adds to a primitive type.
-        let method = "::primitive::bool::then`: ";
-        assert!(
-            report.matches(method).count() <= 1,
-            "{method} is there twice"
-        );
+        // core adds this one to a primitive type. std's file repeats it, and alloc has no such type.
+        let times = report.matches("::primitive::bool::then`: ").count();
+        assert_eq!(times, usize::from(files[0] != &alloc));
         fs::write(files[0].with_extension("md"), report).unwrap();
         println!("{}", files[0].with_extension("md").display());
     }
@@ -173,8 +194,8 @@ fn run(command: &mut Command) {
     assert!(status.success(), "{command:?} failed");
 }
 
-/// The public items that the search missed, by name. It takes one step from everything that was
-/// found, instead of following paths as the search does: what is in something public is public.
+/// The public items that the search missed. It takes one step from everything that was found, instead
+/// of following paths as the search does: what is in something public is public.
 fn without_answer(files: &[impl AsRef<Path>], rustc_arguments: &[OsString]) -> Vec<String> {
     let crates = &Crates::read(files).unwrap();
     let rustc = Rustc {
@@ -182,85 +203,53 @@ fn without_answer(files: &[impl AsRef<Path>], rustc_arguments: &[OsString]) -> V
         arguments: rustc_arguments,
     };
     let found = public_items(crates, &rustc).unwrap();
-    let name = |place| crates.item(place).name.as_deref().unwrap_or_default();
-    // Another file can say the same about what a third crate adds to a primitive type.
-    let found_paths = found.values().flat_map(Found::locations);
-    let found_ends: HashSet<String> = found_paths
-        .map(|location| {
-            let end: Vec<&str> = location.path.rsplitn(3, "::").take(2).collect();
-            end.join(" of ")
-        })
-        .collect();
     let places = found.keys().flat_map(|&place| crates.every_place(place));
-    // What is inside the last one is public, unless one of those before it, which take it over with
-    // `*`, has the name for itself.
-    let mut inside: Vec<Vec<Place>> = places.map(|place| vec![place]).collect();
+    let mut containers: Vec<Place> = places.collect();
+    let mut seen = HashSet::new();
     let mut missed = Vec::new();
-    while let Some(modules) = inside.pop() {
-        let (&container, importers) = modules.split_last().unwrap();
+    while let Some(container) = containers.pop() {
+        if !seen.insert(container) {
+            continue;
+        }
         for place in contents(crates, container) {
-            let target = crates.leads_to(place).unwrap_or(place);
-            if is_glob(crates.item(place)) && target != place {
-                if !modules.contains(&target) {
-                    inside.push([&modules[..], &[target]].concat());
+            let target = crates.leads_to(place);
+            match (&crates.item(place).inner, target) {
+                // The module need not be public, but what is in there is.
+                (ItemEnum::Use(reexport), Some(module)) if reexport.is_glob => {
+                    containers.push(module);
                 }
-                continue;
-            }
-            let names = names(crates, place);
-            let is_hidden = importers
-                .iter()
-                .flat_map(|&importer| contents(crates, importer))
-                .any(|other| {
-                    self::names(crates, other)
-                        .iter()
-                        .any(|name| names.contains(name))
-                });
-            let end = format!("{} of {}", name(place), name(container));
-            let is_told_twice = crates.item(place).crate_id != 0 && found_ends.contains(&end);
-            if !is_hidden && !found.contains_key(&target) && !is_told_twice {
-                missed.push(end);
+                _ if found.contains_key(&target.unwrap_or(place)) => {}
+                _ => {
+                    let [item, container] =
+                        [place, container].map(|place| crates.name_in_module(place).unwrap());
+                    missed.push(format!("{item} in {container}"));
+                }
             }
         }
     }
     missed
 }
 
-/// The public items that are written in this one, and those of its `impl` blocks, whichever crate
-/// has them.
+/// The public items that are written in this one or in its `impl` blocks. Files also repeat items of
+/// other crates, which are left out here.
 fn contents(crates: &Crates, container: Place) -> Vec<Place> {
-    let place = |&id: &Id| Place { id, ..container };
     let item = &crates.item(container).inner;
     let parts = members(item);
-    let mut items: Vec<Place> = match item {
-        ItemEnum::Module(module) => module.items.iter().map(place).collect(),
-        _ => parts.own.iter().map(place).collect(),
+    let mut ids = match item {
+        ItemEnum::Module(module) => module.items.clone(),
+        _ => parts.own,
     };
-    for block in parts.implementations {
-        if let ItemEnum::Impl(block) = &crates.item(place(block)).inner
+    for &id in parts.implementations {
+        if let ItemEnum::Impl(block) = &crates.item(Place { id, ..container }).inner
             && block.trait_.is_none()
         {
-            items.extend(block.items.iter().map(place));
+            ids.extend(&block.items);
         }
     }
-    items.retain(|&place| {
+    let mut places: Vec<Place> = ids.iter().map(|&id| Place { id, ..container }).collect();
+    places.retain(|&place| {
         let item = crates.item(place);
-        is_public(item) && (is_glob(item) || crates.name_in_module(place).is_some())
+        item.crate_id == 0 && is_public(item) && crates.name_in_module(place).is_some()
     });
-    items
-}
-
-/// The names that a named item takes in its module.
-fn names(crates: &Crates, place: Place) -> Vec<(&str, Namespace)> {
-    let target = crates.leads_to(place).unwrap_or(place);
-    let name = crates
-        .name_in_module(place)
-        .filter(|_| !is_glob(crates.item(place)));
-    let namespaces = namespaces(crates, target).iter();
-    name.into_iter()
-        .flat_map(|name| namespaces.clone().map(move |&namespace| (name, namespace)))
-        .collect()
-}
-
-fn is_glob(item: &Item) -> bool {
-    matches!(&item.inner, ItemEnum::Use(reexport) if reexport.is_glob)
+    places
 }

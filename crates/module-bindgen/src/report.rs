@@ -17,37 +17,24 @@ impl fmt::Display for Plan {
     }
 }
 
-/// How many items of one kind have each answer.
-#[derive(Default)]
-struct Answers {
-    offered: usize,
-    not_yet: usize,
-    never: usize,
-}
-
 impl Plan {
     fn write_totals(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut totals: BTreeMap<&str, Answers> = BTreeMap::new();
+        let mut totals: BTreeMap<&str, [usize; 3]> = BTreeMap::new();
         for item in &self.items {
+            let column = match item.answer {
+                Answer::Offered(_) => 0,
+                Answer::NotYet(_) => 1,
+                Answer::Never(_) => 2,
+            };
             for row in [kind_name(item.kind), "all"] {
-                let answers = totals.entry(row).or_default();
-                match item.answer {
-                    Answer::Offered(_) => answers.offered += 1,
-                    Answer::NotYet(_) => answers.not_yet += 1,
-                    Answer::Never(_) => answers.never += 1,
-                }
+                totals.entry(row).or_default()[column] += 1;
             }
         }
         writeln!(
             f,
             "| public items | offered | not available yet | not available |\n|---|---|---|---|"
         )?;
-        for (kind, answers) in totals {
-            let Answers {
-                offered,
-                not_yet,
-                never,
-            } = answers;
+        for (kind, [offered, not_yet, never]) in totals {
             writeln!(f, "| {kind} | {offered} | {not_yet} | {never} |")?;
         }
         writeln!(

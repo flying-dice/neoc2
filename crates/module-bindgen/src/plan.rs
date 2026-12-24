@@ -96,6 +96,7 @@ pub enum ErrorCode {
 }
 
 /// Why Rust, in this version, does not allow it.
+#[derive(Clone)]
 pub enum Never {
     Unstable {
         feature: String,
@@ -156,17 +157,22 @@ const LUAU_KEYWORDS: &[&str] = &[
     "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
 ];
 
+/// A path with `r#` before the names that are keywords.
+pub(crate) fn in_rust(path: &str) -> String {
+    let names = path.split("::").map(|name| {
+        if RUST_KEYWORDS.contains(&name) {
+            format!("r#{name}")
+        } else {
+            name.to_owned()
+        }
+    });
+    names.collect::<Vec<_>>().join("::")
+}
+
 impl Location {
-    /// The path as Rust source has to write it, with `r#` before names that are keywords.
+    /// The path as Rust source has to write it.
     pub fn in_rust(&self) -> String {
-        let names = self.path.split("::").map(|name| {
-            if RUST_KEYWORDS.contains(&name) {
-                format!("r#{name}")
-            } else {
-                name.to_owned()
-            }
-        });
-        names.collect::<Vec<_>>().join("::")
+        in_rust(&self.path)
     }
 
     /// The last part of the path, which is the name in a Luau table.

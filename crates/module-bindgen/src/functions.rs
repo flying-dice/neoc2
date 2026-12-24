@@ -18,8 +18,6 @@ use crate::{
 #[derive(Clone)]
 pub struct Proposal {
     pub binding: Binding,
-    /// Whether the caller chooses a type. Then this is one of several calls.
-    pub has_chosen_types: bool,
     /// The code to take if rustc refuses the `kind()` of the error.
     pub code_without_kind: Option<ErrorCode>,
 }
@@ -41,9 +39,6 @@ pub fn propose(
     if let Owner::Trait = owner {
         return Err(Answer::NotYet(BTreeSet::from([Missing::Traits])));
     }
-
-    let signature = Signature::read(crates, place, function, owner);
-    // Every type is looked at, to find all that is missing.
     let mut gaps = Gaps::default();
     if function.header.is_async {
         gaps.miss(Missing::Async);
@@ -51,49 +46,10 @@ pub fn propose(
     if function.sig.is_c_variadic || function.sig.inputs.len() > MOST_PARAMETERS {
         gaps.miss(Missing::ManyParameters);
     }
-    for parameter in &signature.parameters {
-        if !signature.is_chosen(parameter) && takes(parameter).is_none() {
-            gaps.note_parameter(parameter);
-        }
-    }
-    if !signature.is_chosen(&signature.result) && gives(&signature.result).is_none() {
-        gaps.note(&signature.result);
-    }
-    let mut code = None;
-    let mut code_without_kind = None;
-    match &signature.error {
-        None => {}
-        Some(Type::Named(error)) => match errors::code(crates, error) {
-            Ok(own) => {
-                code = Some(own);
-                code_without_kind = Some(errors::code_of_type(error));
-            }
-            Err(missing) => gaps.miss(missing),
-        },
-        Some(Type::Undescribed) => gaps.miss(Missing::Description),
-        Some(error) => {
-            gaps.miss(Missing::ErrorValues);
-            gaps.note(error);
-        }
-    }
-    gaps.into_result()?;
-
-    let choices = signature.choices();
-    let proposals = choices.iter().filter_map(|choice| {
-        let parameters = signature.parameters.iter();
-        Some(Proposal {
-            binding: Binding {
-                parameters: parameters
-                    .map(|of| takes(chosen(of, choice)))
-                    .collect::<Option<_>>()?,
-                result: gives(chosen(&signature.result, choice))?,
-                error: code.clone(),
-            },
-            has_chosen_types: !choice.is_empty(),
-            code_without_kind: code_without_kind.clone(),
-        })
-    });
-    Ok(proposals.collect())
+    let signature = Signature::read(crates, place, function, owner);
+    let signatures = signature.with_every_choice().into_iter();
+    let proposals = signatures.map(|signature| signature.propose(crates, gaps.clone()));
+    proposals.collect()
 }
 
 struct Signature {
@@ -141,41 +97,68 @@ impl Signature {
         }
     }
 
-    /// Whether the caller chooses this type, by what it passes.
-    fn is_chosen(&self, of: &Type) -> bool {
-        matches!(of, Type::Parameter(name) if self.chosen_types().contains(name))
-    }
-
-    fn chosen_types(&self) -> BTreeSet<&String> {
-        let parameters = self.parameters.iter();
-        let names = parameters.filter_map(|of| match of {
-            Type::Parameter(name) => Some(name),
-            _ => None,
-        });
-        names.collect()
-    }
-
-    /// Every choice of the types that a Luau value has by itself. There is one, an empty one, if the
-    /// caller has nothing to choose.
-    fn choices(&self) -> Vec<Meanings> {
+    /// Puts a type that Luau has by itself where the caller chooses one by what it passes: the
+    /// signature once for every choice, or just as it is if there is nothing to choose.
+    fn with_every_choice(self) -> Vec<Self> {
         let number = Type::Primitive("f64".to_owned());
         let text = Type::Reference {
             is_mutable: false,
             to: Box::new(Type::Primitive("str".to_owned())),
         };
-        let mut choices = vec![Meanings::new()];
-        for name in self.chosen_types() {
-            let with = |of: &Type| {
-                let of = of.clone();
-                let choices = choices.iter().cloned();
-                choices.map(move |mut choice| {
-                    choice.insert(name.clone(), of.clone());
-                    choice
-                })
-            };
-            choices = with(&number).chain(with(&text)).collect();
+        let mut choices = vec![number, text];
+        if self.parameters.len() > MOST_PARAMETERS {
+            // neoc cannot offer it, and one choice is enough to see what else is missing.
+            choices.truncate(1);
         }
-        choices
+        let chosen = self.parameters.iter().filter_map(|of| match of {
+            Type::Parameter(name) => Some(name.clone()),
+            _ => None,
+        });
+        let chosen: BTreeSet<String> = chosen.collect();
+        let mut signatures = vec![self];
+        for name in &chosen {
+            let mut with_choice = Vec::new();
+            for choice in &choices {
+                for signature in &signatures {
+                    with_choice.push(signature.with(name, choice));
+                }
+            }
+            signatures = with_choice;
+        }
+        signatures
+    }
+
+    /// The same with `choice` for the type parameter `name`, where it is an argument or the result.
+    fn with(&self, name: &str, choice: &Type) -> Self {
+        let replace = |of: &Type| match of {
+            Type::Parameter(other) if other == name => choice.clone(),
+            _ => of.clone(),
+        };
+        Self {
+            parameters: self.parameters.iter().map(replace).collect(),
+            result: replace(&self.result),
+            error: self.error.clone(),
+        }
+    }
+
+    /// Looks at every type, to find all that is missing.
+    fn propose(self, crates: &Crates, mut gaps: Gaps) -> Result<Proposal, Answer> {
+        let parameters: Vec<_> = self.parameters.iter().map(|of| gaps.takes(of)).collect();
+        let result = gaps.gives(&self.result);
+        let codes = self.error.and_then(|error| gaps.codes(crates, &error));
+        let (error, code_without_kind) = codes.unzip();
+        let proposal = match (parameters.into_iter().collect(), result) {
+            (Some(parameters), Some(result)) => Some(Proposal {
+                binding: Binding {
+                    parameters,
+                    result,
+                    error,
+                },
+                code_without_kind,
+            }),
+            _ => None,
+        };
+        gaps.into_result(proposal)
     }
 }
 
@@ -199,35 +182,6 @@ fn callbacks(generics: &Generics) -> impl Iterator<Item = (String, Type)> {
     names.map(|name| (name.clone(), Type::Function))
 }
 
-fn chosen<'a>(of: &'a Type, choice: &'a Meanings) -> &'a Type {
-    match of {
-        Type::Parameter(name) => choice.get(name).unwrap_or(of),
-        _ => of,
-    }
-}
-
-/// `None` if neoc cannot take a value of this type.
-fn takes(parameter: &Type) -> Option<Takes> {
-    match parameter {
-        Type::Primitive(name) if is_supported_number(name) => Some(Takes::Number(name.clone())),
-        _ if parameter.is_borrowed_text() => Some(Takes::Text),
-        _ => None,
-    }
-}
-
-/// `None` if neoc cannot give a value of this type.
-fn gives(result: &Type) -> Option<Gives> {
-    match result {
-        Type::Primitive(name) if is_supported_number(name) => Some(Gives::Number(name.clone())),
-        // A function that never returns gives nothing either.
-        Type::Primitive(name) if name == "never" => Some(Gives::Nothing),
-        Type::Tuple(inner) if inner.is_empty() => Some(Gives::Nothing),
-        Type::Named(named) if named.is_text() => Some(Gives::Text),
-        _ if result.is_borrowed_text() => Some(Gives::BorrowedText),
-        _ => None,
-    }
-}
-
 fn is_supported_number(primitive: &str) -> bool {
     matches!(
         primitive,
@@ -236,20 +190,18 @@ fn is_supported_number(primitive: &str) -> bool {
 }
 
 /// Why neoc cannot call a function.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Gaps {
     never: Option<Never>,
     missing: BTreeSet<Missing>,
 }
 
 impl Gaps {
-    fn into_result(self) -> Result<(), Answer> {
-        if let Some(reason) = self.never {
-            Err(Answer::Never(reason))
-        } else if self.missing.is_empty() {
-            Ok(())
-        } else {
-            Err(Answer::NotYet(self.missing))
+    fn into_result<T>(self, value: Option<T>) -> Result<T, Answer> {
+        match (self.never, value) {
+            (Some(reason), _) => Err(Answer::Never(reason)),
+            (None, Some(value)) if self.missing.is_empty() => Ok(value),
+            (None, _) => Err(Answer::NotYet(self.missing)),
         }
     }
 
@@ -257,11 +209,50 @@ impl Gaps {
         self.missing.insert(what);
     }
 
-    fn note_parameter(&mut self, of: &Type) {
-        match of {
+    /// How neoc takes a value of this type. If it cannot, it notes why.
+    fn takes(&mut self, parameter: &Type) -> Option<Takes> {
+        match parameter {
+            Type::Primitive(name) if is_supported_number(name) => {
+                return Some(Takes::Number(name.clone()));
+            }
+            _ if parameter.is_borrowed_text() => return Some(Takes::Text),
             Type::Named(named) if named.is_text() => self.miss(Missing::OwnedText),
-            _ => self.note(of),
+            _ => self.note(parameter),
         }
+        None
+    }
+
+    /// How neoc gives a value of this type. If it cannot, it notes why.
+    fn gives(&mut self, result: &Type) -> Option<Gives> {
+        match result {
+            Type::Primitive(name) if is_supported_number(name) => Some(Gives::Number(name.clone())),
+            // A function that never returns gives nothing either.
+            Type::Primitive(name) if name == "never" => Some(Gives::Nothing),
+            Type::Tuple(inner) if inner.is_empty() => Some(Gives::Nothing),
+            Type::Named(named) if named.is_text() => Some(Gives::Text),
+            _ if result.is_borrowed_text() => Some(Gives::BorrowedText),
+            _ => {
+                self.note(result);
+                None
+            }
+        }
+    }
+
+    /// The code of an error, and the one to take if nobody can call `kind()`. Without any, it notes
+    /// why.
+    fn codes(&mut self, crates: &Crates, error: &Type) -> Option<(ErrorCode, ErrorCode)> {
+        match error {
+            Type::Named(error) => match errors::code(crates, error) {
+                Ok(code) => return Some((code, errors::code_of_type(error))),
+                Err(missing) => self.miss(missing),
+            },
+            Type::Undescribed => self.miss(Missing::Description),
+            _ => {
+                self.miss(Missing::ErrorValues);
+                self.note(error);
+            }
+        }
+        None
     }
 
     /// Notes what neoc must learn for a type that it cannot take or give as it is.
@@ -280,7 +271,7 @@ impl Gaps {
             Type::Named(named) => self.note_named(named),
             Type::Parameter(_) => self.miss(Missing::AnyValue),
             Type::Reference { is_mutable, to } => {
-                if !of.is_borrowed_text() && (*is_mutable && !is_object(to) || is_plain(to)) {
+                if needs_a_place(to, *is_mutable) {
                     self.miss(Missing::References);
                 }
                 self.note(to);
@@ -332,20 +323,17 @@ impl Gaps {
     }
 }
 
-/// Whether Luau copies such a value, so that a reference to it needs a place of its own.
-fn is_plain(of: &Type) -> bool {
-    match of {
-        Type::Primitive(name) => name != "str",
-        Type::Named(named) => named.is_text(),
-        Type::Parameter(_) | Type::Reference { .. } => true,
-        _ => false,
-    }
-}
-
-fn is_object(of: &Type) -> bool {
-    match of {
-        Type::Named(named) => OwnValue::of(named).is_none(),
-        Type::TraitObject => true,
-        _ => false,
+/// Whether a reference to such a value needs a place of its own for the value, since Luau copies it.
+fn needs_a_place(to: &Type, is_mutable: bool) -> bool {
+    match to {
+        Type::Primitive(name) if name == "str" => is_mutable,
+        Type::Primitive(_) | Type::Parameter(_) | Type::Reference { .. } => true,
+        Type::TraitObject => false,
+        Type::Named(named) => match OwnValue::of(named) {
+            None => false,
+            Some(OwnValue::Text) => true,
+            Some(_) => is_mutable,
+        },
+        _ => is_mutable,
     }
 }

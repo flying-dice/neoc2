@@ -10,12 +10,12 @@ use rustdoc_types::{Item, ItemEnum, ItemKind, Visibility};
 
 use crate::{
     crates::{Crates, Place, cfg_conditions, members, unstable_feature},
-    judge::{Part, Question, Rustc, Usage},
+    judge::{Part, Question, Rustc},
     plan::Location,
 };
 
 /// A way to an item.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Route {
     segments: Vec<String>,
     /// The item is there, but no path leads to it: rustdoc lists primitive types in the root of a
@@ -65,17 +65,11 @@ pub fn public_items(
         entered: Vec::new(),
         globs: Vec::new(),
     };
-    let start = Route {
-        segments: Vec::new(),
-        listed_only: false,
-        unstable: None,
-        is_elsewhere: false,
-        refused: None,
-        only_on: Vec::new(),
-    };
     let root = crates.root();
-    search.add_named(root, start.step(crates.name(), &[crates.item(root)]));
-    search.check_paths(rustc)?;
+    let start = Route::default().step(crates.name(), &[crates.item(root)]);
+    search.add_named(root, start);
+    check_paths(crates, &mut search.found, rustc)?;
+    search.found.values_mut().for_each(Found::sort_routes);
 
     let best = |(&place, found): (&Place, &Found)| (place, found.best_route().clone());
     let in_modules: Vec<_> = search.found.iter().map(best).collect();
@@ -85,6 +79,31 @@ pub fn public_items(
     // A variant can be in a module too, by `use`.
     search.found.values_mut().for_each(Found::sort_routes);
     Ok(search.found)
+}
+
+/// Asks rustc which paths another crate can use. Two `*` can bring one name, for example, or the crate
+/// keeps an item of that name for itself.
+fn check_paths(
+    crates: &Crates,
+    found: &mut BTreeMap<Place, Found>,
+    rustc: &Rustc,
+) -> Result<(), Box<dyn Error>> {
+    let routes = found.iter_mut().flat_map(|(&place, found)| {
+        let routes = found.routes.iter_mut();
+        routes.map(move |route| (&crates.item(place).inner, route))
+    });
+    let usable = routes.filter(|(_, route)| route.unstable.is_none() && !route.listed_only);
+    let question =
+        |(item, route): &(&ItemEnum, &mut Route)| Question::path(&route.location(), item);
+    rustc.settle(usable.collect(), question, |(_, route), refusal| {
+        if refusal.part == Part::Conditions {
+            route.is_elsewhere = true;
+        } else {
+            route.refused = Some(refusal.reason);
+        }
+        None
+    })?;
+    Ok(())
 }
 
 impl Found {
@@ -201,44 +220,6 @@ impl Search<'_> {
             self.add_module(target, &route, hidden);
             self.globs.pop();
         }
-    }
-
-    /// Asks rustc which paths another crate can use, and puts the best route of each item first. Two
-    /// `*` can bring one name, for example, or the crate keeps an item of that name for itself.
-    fn check_paths(&mut self, rustc: &Rustc) -> Result<(), Box<dyn Error>> {
-        self.found.values_mut().for_each(Found::sort_routes);
-        let mut routes: Vec<(&mut Route, Usage)> = Vec::new();
-        for (&place, found) in &mut self.found {
-            let usage = match &self.crates.item(place).inner {
-                ItemEnum::Module(_) => Usage::Module,
-                ItemEnum::Primitive(primitive) => Usage::Primitive(&primitive.name),
-                _ => Usage::Path,
-            };
-            let usable = found.routes.iter_mut();
-            let usable = usable.filter(|route| route.unstable.is_none() && !route.listed_only);
-            routes.extend(usable.map(|route| (route, usage)));
-        }
-        loop {
-            let questions = routes.iter().map(|(route, usage)| Question {
-                location: route.location(),
-                usage: *usage,
-            });
-            let refusals = rustc.refusals(&questions.collect::<Vec<_>>())?;
-            if refusals.is_empty() {
-                break;
-            }
-            // From the last one, so that the positions of the others stay.
-            for (position, refusal) in refusals.into_iter().rev() {
-                let (route, _) = routes.remove(position);
-                if refusal.part == Part::Conditions {
-                    route.is_elsewhere = true;
-                } else {
-                    route.refused = Some(refusal.reason);
-                }
-            }
-        }
-        self.found.values_mut().for_each(Found::sort_routes);
-        Ok(())
     }
 
     /// Adds what is inside a type or a trait.
