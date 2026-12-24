@@ -61,14 +61,14 @@ impl Files for FilesAndLibrary {
         }
     }
 
-    fn file(&self, path: &Path) -> Option<PathBuf> {
+    fn real_path(&self, path: &Path) -> Option<PathBuf> {
         if has_library_prefix(path) {
             // On Windows the path asked for can have a `\` in it.
             library_file(path).map(|(file, _)| file.into())
         } else {
             // The system knows every way to write a path: links, upper and lower case, and drives.
             path.is_file()
-                .then(|| fs::canonicalize(path).unwrap_or(path.to_owned()))
+                .then(|| fs::canonicalize(path).unwrap_or_else(|_| path.to_owned()))
         }
     }
 

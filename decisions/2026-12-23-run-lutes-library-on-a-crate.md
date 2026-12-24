@@ -37,9 +37,10 @@ We tried to link that C++. It works with a newer Lute only, brings a second runt
 - `luau-vm` still opens no files, and takes no path apart as a text. But it now knows Luau's rules for modules, such as `init.luau` and `.luaurc`. That
   is an exception from [the VM knows nothing of files](2026-12-23-keep-the-vm-apart-from-its-hosts.md), because every host would need the same rules. What a path means on this system, such as drives,
   links, the home folder, and upper and lower case, is up to the host, which leaves it to Rust's `std::path` and the disk.
-- A file is one module, however a script gets to it: by a link, by a name in another case, or by another way to write a drive. The system says which
-  file it is. Lute compares the texts of paths, and so loads such a file twice. As in Lute, a module behind a link finds the files next to the link. If it
-  is loaded by two links, the first one counts.
+- Paths with one real path, as the system gives it, are one module: through a link, in another case on Windows or macOS, or with another way to write
+  a drive. Lute compares the texts of paths, and so loads such a file twice. As in Lute, a module behind a link finds the files next to the link. If it is
+  loaded by two links, the first one counts. A file with two real paths stays two modules: a hard link, a server with two names, or a name in another
+  case on a disk that Linux has mounted.
 - The crate has no generated types yet. They come with the bindgen.
 - Lute changes. Another version is a change of its own, with the tests of that version.
 - What is not built yet is `nil` in the modules of `@lute`, not an error with a reason as in modules from the bindgen, because Lute's library reads

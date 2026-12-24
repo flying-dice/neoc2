@@ -300,7 +300,10 @@ unsafe fn run_or_raise(l: *mut lua_State, name: &CStr, source: &[u8]) {
 pub(crate) unsafe fn load_source(l: *mut lua_State, name: &CStr, source: &[u8]) -> bool {
     // SAFETY: as above.
     unsafe {
-        let bytecode = Bytecode::compile(source);
+        let Some(bytecode) = Bytecode::compile(source) else {
+            lua_pushstring(l, c"not enough memory".as_ptr());
+            return false;
+        };
         luau_load(l, name.as_ptr(), bytecode.data, bytecode.size, 0) == LUA_OK
     }
 }
@@ -311,11 +314,11 @@ struct Bytecode {
 }
 
 impl Bytecode {
-    /// A mistake in the source is found by `luau_load`, in the bytecode.
+    /// A mistake in the source is found by `luau_load`, in the bytecode. `None` if there is not enough memory.
     ///
     /// # Safety
     /// Must be in a protected call: the compiler throws when it is out of memory.
-    unsafe fn compile(source: &[u8]) -> Self {
+    unsafe fn compile(source: &[u8]) -> Option<Self> {
         let mut size = 0;
         // SAFETY: the pointers are valid, and null means the default options.
         let data = unsafe {
@@ -326,8 +329,11 @@ impl Bytecode {
                 &mut size,
             )
         };
-        assert!(!data.is_null(), "not enough memory");
-        Self { data, size }
+        if data.is_null() {
+            None
+        } else {
+            Some(Self { data, size })
+        }
     }
 }
 

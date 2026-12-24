@@ -7,24 +7,26 @@ use luau_sys::*;
 use crate::vm::load_source;
 
 /// The most milliseconds that a configuration can take. It is what the library has as its default.
-const TIMEOUT: c_int = 2000;
+pub(super) const TIMEOUT: c_int = 2000;
 
-/// Prepares the VM that the library has made for a configuration. Returns [`TIMEOUT`].
+/// Prepares the VM that the library has made for a configuration. Without enough memory it leaves a text to
+/// run, which is an error for the script.
 ///
 /// # Safety
-/// `l` must be that VM, before it runs, with the configuration as the function on top.
-pub(super) unsafe fn prepare(l: *mut lua_State) -> c_int {
-    // SAFETY: as above. The VM is new, so it has room. Only a lack of memory makes one of these fail, and
-    // ends the process, as in the library itself.
+/// `l` must be that VM, before it runs, and there must be a protected call around it, also in another VM.
+pub(crate) unsafe fn prepare(l: *mut lua_State) {
+    // SAFETY: as above. The VM is new, so it has room.
     unsafe {
+        let has_configuration = lua_gettop(l) == 1 && lua_type(l, 1) == LUA_TFUNCTION;
+        // Only another version of Luau can do this, and then no test with a configuration passes.
+        assert!(has_configuration, "Luau has no configuration to run yet");
         (*lua_callbacks(l)).userthread = Some(share_timer);
-        let is_loaded = load_source(l, c"=configuration", include_bytes!("configuration.luau"));
-        lua_pushvalue(l, -2);
-        let is_wrapped = is_loaded && lua_pcall(l, 1, 1, 0) == LUA_OK;
-        assert!(is_wrapped, "not enough memory for a configuration");
-        lua_remove(l, -2);
+        if load_source(l, c"=configuration", include_bytes!("configuration.luau")) {
+            lua_pushvalue(l, 1);
+            lua_pcall(l, 1, 1, 0);
+        }
+        lua_remove(l, 1);
     }
-    TIMEOUT
 }
 
 /// The library looks for its timer in the thread that runs, but only gives it to the first one. So without

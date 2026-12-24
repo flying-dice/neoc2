@@ -9,7 +9,7 @@ use std::{
     ptr,
 };
 
-mod configuration;
+pub(crate) mod configuration;
 mod navigator;
 
 use luau_sys::*;
@@ -37,12 +37,14 @@ pub trait Files {
     /// The name of a file, which errors show. [`Self::locate`] must find the file by it.
     fn name(&self, file: &Path) -> PathBuf;
 
-    /// What tells this file from all others, or `None` if there is no such file. If two paths give the same, a
-    /// script gets one module for both, which finds other files from the one that came first.
-    fn file(&self, path: &Path) -> Option<PathBuf>;
+    /// The one path that this file has, whichever path leads to it, or `None` if there is no such file.
+    /// Scripts get one module for each. If two paths lead to it, it finds other files from the one that came
+    /// first.
+    fn real_path(&self, file: &Path) -> Option<PathBuf>;
 
     fn is_directory(&self, path: &Path) -> bool;
 
+    /// Gets what [`Self::real_path`] returned.
     fn read(&self, file: &Path) -> io::Result<Vec<u8>>;
 
     /// The path behind an alias, which is in lower case and without its `@`. It comes before what a
@@ -59,7 +61,7 @@ pub trait Files {
 /// # impl luau_vm::Files for NoFiles {
 /// #     fn locate(&self, name: &Path) -> Option<PathBuf> { Some(name.into()) }
 /// #     fn name(&self, file: &Path) -> PathBuf { file.into() }
-/// #     fn file(&self, _: &Path) -> Option<PathBuf> { None }
+/// #     fn real_path(&self, _: &Path) -> Option<PathBuf> { None }
 /// #     fn is_directory(&self, _: &Path) -> bool { false }
 /// #     fn read(&self, _: &Path) -> std::io::Result<Vec<u8>> { unreachable!() }
 /// #     fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> { None }
@@ -271,10 +273,12 @@ unsafe extern "C-unwind" fn get_cache_key(
     }
 }
 
-/// `l` is not the VM of the script here, but the one of the configuration.
+/// `l` is not the VM of the script here, but the one of the configuration. Nothing else is called between
+/// making that VM and running it, so this also prepares it.
 unsafe extern "C-unwind" fn get_luau_config_timeout(l: *mut lua_State, _: *mut c_void) -> c_int {
     // SAFETY: called by Luau's library, right before it runs the configuration.
-    abort_on_panic(|| unsafe { configuration::prepare(l) })
+    abort_on_panic(|| unsafe { configuration::prepare(l) });
+    configuration::TIMEOUT
 }
 
 unsafe extern "C-unwind" fn get_config_status(
@@ -346,7 +350,7 @@ unsafe extern "C-unwind" fn load(
         let source = with_navigator(context, |navigator| match &navigator.found {
             Found::Rust(module) => Ok(Loaded::Rust(module)),
             Found::File(file) => {
-                let source = navigator.files.read(&file.path).map(Loaded::Source);
+                let source = navigator.files.read(&file.real_path).map(Loaded::Source);
                 // The error is not ours. A panic in its text must not get past `with_navigator`.
                 source.map_err(|error| format!("could not read '{}': {error}", file.path.display()))
             }

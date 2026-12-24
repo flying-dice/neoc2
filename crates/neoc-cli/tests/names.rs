@@ -187,7 +187,8 @@ fn a_script_loads_its_files_however_windows_writes_the_path() {
     fs::write(dir.join(".luaurc"), aliases).unwrap();
 
     let whole = dir.join("main.luau").to_str().unwrap().to_owned();
-    let mut scripts = vec![whole.clone(), whole.to_uppercase(), r".\main.luau".into()];
+    let in_upper_case = dir.join("MAIN.LUAU").to_str().unwrap().to_owned();
+    let mut scripts = vec![whole.clone(), in_upper_case, r".\main.luau".into()];
     let verbatim = fs::canonicalize(&whole).unwrap();
     scripts.push(verbatim.to_str().unwrap().to_owned());
     if let Some(Component::Prefix(prefix)) = dir.components().next()

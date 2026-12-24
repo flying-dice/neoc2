@@ -44,9 +44,10 @@ enum Place {
 
 /// A file that is there.
 pub(super) struct File {
+    /// The one that the script uses. The way to other files starts here.
     pub(super) path: PathBuf,
     /// The same for every path that leads to it.
-    identity: PathBuf,
+    pub(super) real_path: PathBuf,
 }
 
 /// What there is at the path of a module.
@@ -75,11 +76,9 @@ impl Navigator {
         let Some(file) = self.files.locate(name) else {
             return NAVIGATE_NOT_FOUND;
         };
-        self.path = self.module_path(file);
-        self.place = Place::Files;
         // Not looked for. Only `require("@self")` asks for the file of the script itself, which has no
         // result yet, so that is an error.
-        self.found = Found::Nothing;
+        self.arrive(self.module_path(file), Place::Files, Found::Nothing);
         self.aliases = 0;
         NAVIGATE_SUCCESS
     }
@@ -109,8 +108,8 @@ impl Navigator {
         let names = file.file_name().zip(other.file_name());
         let is_alike = names.is_some_and(|(name, other)| name.eq_ignore_ascii_case(other));
         let is_one_file = || {
-            let identity = self.files.file(file);
-            identity.is_some() && identity == self.files.file(other)
+            let real_path = self.files.real_path(file);
+            real_path.is_some() && real_path == self.files.real_path(other)
         };
         file == other || is_alike && is_one_file()
     }
@@ -126,10 +125,14 @@ impl Navigator {
             Found::Several => NAVIGATE_AMBIGUOUS,
             Found::Folder | Found::File(_) | Found::Rust(_) => NAVIGATE_SUCCESS,
         };
-        self.found = found;
+        self.arrive(path, place, found);
+        result
+    }
+
+    fn arrive(&mut self, path: PathBuf, place: Place, found: Found) {
         self.path = path;
         self.place = place;
-        result
+        self.found = found;
     }
 
     /// Goes to the path of an alias in a configuration that starts with neither `.` nor `@`. As in Lute, it
@@ -143,12 +146,10 @@ impl Navigator {
             return NAVIGATE_NOT_FOUND;
         };
         let module = self.module_path(path.clone());
-        match self.existing(path.clone()) {
+        match self.file_at(path.clone()) {
             // This names one file, so another one with the same name and the other suffix does not matter.
-            Some(file) if module != path => {
-                self.path = module;
-                self.place = Place::Files;
-                self.found = Found::File(file);
+            Some(file) if module != path && !self.is_named(&path, CONFIGURATION) => {
+                self.arrive(module, Place::Files, Found::File(file));
                 NAVIGATE_SUCCESS
             }
             // A folder can have a name like the one of a file.
@@ -251,14 +252,14 @@ impl Navigator {
             let mut path = OsString::from(path);
             path.push(".");
             path.push(suffix);
-            self.existing(path.into())
+            self.file_at(path.into())
         });
         files.collect()
     }
 
-    fn existing(&self, path: PathBuf) -> Option<File> {
-        let identity = self.files.file(&path)?;
-        Some(File { path, identity })
+    fn file_at(&self, path: PathBuf) -> Option<File> {
+        let real_path = self.files.real_path(&path)?;
+        Some(File { path, real_path })
     }
 
     /// How errors show the module. For a file it is also how `start_at_script` gets it back.
@@ -268,7 +269,7 @@ impl Navigator {
 
     /// What tells the module from all others.
     pub(super) fn cache_key(&self) -> Option<Vec<u8>> {
-        self.tagged_name(|file| file.identity.clone())
+        self.tagged_name(|file| file.real_path.clone())
     }
 
     /// The name of the module behind a sign: `@` for a file, and `=` for a Rust module.
@@ -287,7 +288,7 @@ impl Navigator {
         if self.place == Place::Rust {
             return CONFIG_ABSENT;
         }
-        let file = |name: &str| self.existing(self.path.join(name));
+        let file = |name: &str| self.file_at(self.path.join(name));
         let luau = file(&format!("{CONFIGURATION}.luau"));
         let (status, file) = match (file(".luaurc"), luau) {
             (Some(_), Some(_)) => return CONFIG_AMBIGUOUS,
@@ -295,7 +296,7 @@ impl Navigator {
             (None, Some(luau)) => (CONFIG_PRESENT_LUAU, luau),
             (None, None) => return CONFIG_ABSENT,
         };
-        self.configuration = self.files.read(&file.path).ok();
+        self.configuration = self.files.read(&file.real_path).ok();
         status
     }
 }

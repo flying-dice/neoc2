@@ -3,7 +3,7 @@
 use std::{
     alloc::{Layout, alloc, dealloc, realloc},
     cell::Cell,
-    ffi::{CString, c_void},
+    ffi::{CString, c_int, c_void},
     fmt, io,
     num::ParseFloatError,
     panic::panic_any,
@@ -13,12 +13,17 @@ use std::{
     thread,
 };
 
-use luau_sys::lua_newstate;
+use luau_sys::{
+    LUA_OK, LUA_TFUNCTION, LUA_TSTRING, lua_State, lua_close, lua_cpcall, lua_newstate, lua_settop,
+    lua_touserdata, lua_type,
+};
 
 use crate::{
     ErrorCode, Files, Module, Offer, Vm,
+    require::configuration,
     state::{Returned, State},
     typed::Value,
+    vm::load_source,
 };
 
 #[test]
@@ -775,7 +780,7 @@ impl Files for Memory {
         file.strip_prefix("/home/shop").unwrap_or(file).to_owned()
     }
 
-    fn file(&self, path: &Path) -> Option<PathBuf> {
+    fn real_path(&self, path: &Path) -> Option<PathBuf> {
         let mut files = self.0.iter().map(|(file, _)| file);
         files.find(|file| *file == path).cloned()
     }
@@ -895,8 +900,8 @@ impl Files for Relative {
         file.to_owned()
     }
 
-    fn file(&self, path: &Path) -> Option<PathBuf> {
-        self.0.file(path)
+    fn real_path(&self, path: &Path) -> Option<PathBuf> {
+        self.0.real_path(path)
     }
 
     fn is_directory(&self, path: &Path) -> bool {
@@ -982,24 +987,64 @@ fn a_configuration_runs_as_luau_says_and_never_ends_the_process() {
     }
 }
 
+/// The library makes the VM of a configuration itself, so this cannot refuse it memory from a script.
+#[test]
+fn a_configuration_without_memory_is_an_error() {
+    /// Gets how much memory it can ask for, and replaces that by the type of what is there to run.
+    unsafe extern "C-unwind" fn prepare(l: *mut lua_State) -> c_int {
+        // SAFETY: called with a pointer to a number by `lua_cpcall`, which is a protected call.
+        unsafe {
+            let number = lua_touserdata(l, 1).cast::<c_int>();
+            lua_settop(l, 0);
+            assert!(load_source(l, c"=config", b"return {}"));
+            ALLOCATIONS_LEFT.set(Some(*number as u32));
+            configuration::prepare(l);
+            ALLOCATIONS_LEFT.set(None);
+            *number = lua_type(l, -1);
+        }
+        0
+    }
+
+    let mut refused = 0;
+    for allocations in 0..50 {
+        let mut number = allocations;
+        // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
+        let status = unsafe {
+            let l = lua_newstate(Some(allocate), ptr::null_mut());
+            let status = lua_cpcall(l, Some(prepare), (&raw mut number).cast());
+            lua_close(l);
+            status
+        };
+        // Running a text instead of a function is an error.
+        if status != LUA_OK || number == LUA_TSTRING {
+            refused += 1;
+        } else {
+            assert_eq!(number, LUA_TFUNCTION);
+        }
+    }
+    assert!((1..50).contains(&refused), "{refused}");
+}
+
 #[test]
 fn an_alias_to_a_whole_file_is_that_file() {
     let files = Memory::new(&[
         (
             "/home/shop/.luaurc",
-            r#"{ "aliases": { "pears": "/shop/pears.lua", "plums": "/shop/plums" } }"#,
+            r#"{ "aliases": { "pears": "/shop/pears.lua", "plums": "/shop/plums", "settings": "/shop/.config.luau" } }"#,
         ),
         ("/shop/pears.lua", "return require('./apples')"),
         ("/shop/pears.luau", "return 'another file'"),
         ("/shop/apples.luau", "return 5"),
         ("/shop/plums", "not a script"),
+        ("/shop/.config.luau", "return {}"),
         ("/shop/plums.luau", "return 7"),
     ]);
     let mut vm = Vm::new().unwrap();
     vm.add_require(files, &[]).unwrap();
     vm.run(
         c"@main.luau",
-        b"assert(require('@pears') == 5 and require('@plums') == 7)",
+        b"assert(require('@pears') == 5 and require('@plums') == 7)
+        assert(not pcall(require, '@settings'))",
     )
     .unwrap();
 }
@@ -1068,7 +1113,7 @@ impl Files for AnyCase {
         self.0.name(file)
     }
 
-    fn file(&self, path: &Path) -> Option<PathBuf> {
+    fn real_path(&self, path: &Path) -> Option<PathBuf> {
         let mut files = self.0.0.iter().map(|(file, _)| file);
         files
             .find(|file| in_lower_case(file) == in_lower_case(path))
@@ -1082,7 +1127,7 @@ impl Files for AnyCase {
     }
 
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
-        self.0.read(&self.file(path).unwrap())
+        self.0.read(path)
     }
 
     fn alias(&self, name: &str, from: &Path) -> Option<PathBuf> {
@@ -1155,7 +1200,7 @@ impl Files for Chain {
         file.to_owned()
     }
 
-    fn file(&self, path: &Path) -> Option<PathBuf> {
+    fn real_path(&self, path: &Path) -> Option<PathBuf> {
         Self::place(path).map(|_| path.to_owned())
     }
 

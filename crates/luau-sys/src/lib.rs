@@ -36,6 +36,7 @@ pub const LUA_MINSTACK: c_int = 20;
 pub const LUA_OK: c_int = 0;
 pub const LUA_TNUMBER: c_int = 3;
 pub const LUA_TSTRING: c_int = 5;
+pub const LUA_TFUNCTION: c_int = 7;
 pub const LUA_YIELD: c_int = 1;
 
 mod require;

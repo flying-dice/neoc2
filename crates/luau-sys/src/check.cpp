@@ -18,14 +18,14 @@ static_assert(std::is_same_v<lua_CFunction, int (*)(lua_State*)>);
 static_assert(std::is_same_v<lua_Continuation, int (*)(lua_State*, int)>);
 static_assert(sizeof(size_t) == sizeof(void*)); // Rust's usize
 
-#define CHECK_CALLBACK(place, field, ...) \
-    static_assert(offsetof(lua_Callbacks, field) == place * sizeof(void*), #field " has moved"); \
-    static_assert(std::is_same_v<decltype(lua_Callbacks::field), __VA_ARGS__>, #field " has changed")
+#define CHECK_FIELD(type, place, field, ...) \
+    static_assert(offsetof(type, field) == place * sizeof(void*), #field " has moved"); \
+    static_assert(std::is_same_v<decltype(type::field), __VA_ARGS__>, #field " has changed")
 
-CHECK_CALLBACK(0, userdata, void*);
-CHECK_CALLBACK(1, interrupt, void (*)(lua_State*, int));
-CHECK_CALLBACK(2, panic, void (*)(lua_State*, int));
-CHECK_CALLBACK(3, userthread, void (*)(lua_State*, lua_State*));
+CHECK_FIELD(lua_Callbacks, 0, userdata, void*);
+CHECK_FIELD(lua_Callbacks, 1, interrupt, void (*)(lua_State*, int));
+CHECK_FIELD(lua_Callbacks, 2, panic, void (*)(lua_State*, int));
+CHECK_FIELD(lua_Callbacks, 3, userthread, void (*)(lua_State*, lua_State*));
 
 static_assert(LUA_GLOBALSINDEX == -10002);
 static_assert(lua_upvalueindex(1) == LUA_GLOBALSINDEX - 1); // FIRST_UPVALUE
@@ -33,6 +33,7 @@ static_assert(LUA_MINSTACK == 20);
 static_assert(LUA_OK == 0);
 static_assert(LUA_TNUMBER == 3);
 static_assert(LUA_TSTRING == 5);
+static_assert(LUA_TFUNCTION == 7);
 static_assert(LUA_YIELD == 1);
 
 CHECK(lua_callbacks, lua_Callbacks* (*)(lua_State*));
@@ -96,28 +97,24 @@ static_assert(sizeof(luarequire_NavigateResult) == sizeof(int)); // Rust's c_int
 static_assert(sizeof(luarequire_WriteResult) == sizeof(int));
 static_assert(sizeof(luarequire_ConfigStatus) == sizeof(int));
 
-#define CHECK_FIELD(place, field, ...) \
-    static_assert(offsetof(luarequire_Configuration, field) == place * sizeof(void*), #field " has moved"); \
-    static_assert(std::is_same_v<decltype(luarequire_Configuration::field), __VA_ARGS__>, #field " has changed")
-
 using Write = luarequire_WriteResult (*)(lua_State*, void*, char*, size_t, size_t*);
 
-CHECK_FIELD(0, is_require_allowed, bool (*)(lua_State*, void*, const char*));
-CHECK_FIELD(1, reset, luarequire_NavigateResult (*)(lua_State*, void*, const char*));
-CHECK_FIELD(2, jump_to_alias, luarequire_NavigateResult (*)(lua_State*, void*, const char*));
-CHECK_FIELD(3, to_alias_override, luarequire_NavigateResult (*)(lua_State*, void*, const char*));
-CHECK_FIELD(4, to_alias_fallback, luarequire_NavigateResult (*)(lua_State*, void*, const char*));
-CHECK_FIELD(5, to_parent, luarequire_NavigateResult (*)(lua_State*, void*));
-CHECK_FIELD(6, to_child, luarequire_NavigateResult (*)(lua_State*, void*, const char*));
-CHECK_FIELD(7, is_module_present, bool (*)(lua_State*, void*));
-CHECK_FIELD(8, get_chunkname, Write);
-CHECK_FIELD(9, get_loadname, Write);
-CHECK_FIELD(10, get_cache_key, Write);
-CHECK_FIELD(11, get_config_status, luarequire_ConfigStatus (*)(lua_State*, void*));
-CHECK_FIELD(12, get_alias, luarequire_WriteResult (*)(lua_State*, void*, const char*, char*, size_t, size_t*));
-CHECK_FIELD(13, get_config, Write);
-CHECK_FIELD(14, get_luau_config_timeout, int (*)(lua_State*, void*));
-CHECK_FIELD(15, load, int (*)(lua_State*, void*, const char*, const char*, const char*));
+CHECK_FIELD(luarequire_Configuration, 0, is_require_allowed, bool (*)(lua_State*, void*, const char*));
+CHECK_FIELD(luarequire_Configuration, 1, reset, luarequire_NavigateResult (*)(lua_State*, void*, const char*));
+CHECK_FIELD(luarequire_Configuration, 2, jump_to_alias, luarequire_NavigateResult (*)(lua_State*, void*, const char*));
+CHECK_FIELD(luarequire_Configuration, 3, to_alias_override, luarequire_NavigateResult (*)(lua_State*, void*, const char*));
+CHECK_FIELD(luarequire_Configuration, 4, to_alias_fallback, luarequire_NavigateResult (*)(lua_State*, void*, const char*));
+CHECK_FIELD(luarequire_Configuration, 5, to_parent, luarequire_NavigateResult (*)(lua_State*, void*));
+CHECK_FIELD(luarequire_Configuration, 6, to_child, luarequire_NavigateResult (*)(lua_State*, void*, const char*));
+CHECK_FIELD(luarequire_Configuration, 7, is_module_present, bool (*)(lua_State*, void*));
+CHECK_FIELD(luarequire_Configuration, 8, get_chunkname, Write);
+CHECK_FIELD(luarequire_Configuration, 9, get_loadname, Write);
+CHECK_FIELD(luarequire_Configuration, 10, get_cache_key, Write);
+CHECK_FIELD(luarequire_Configuration, 11, get_config_status, luarequire_ConfigStatus (*)(lua_State*, void*));
+CHECK_FIELD(luarequire_Configuration, 12, get_alias, luarequire_WriteResult (*)(lua_State*, void*, const char*, char*, size_t, size_t*));
+CHECK_FIELD(luarequire_Configuration, 13, get_config, Write);
+CHECK_FIELD(luarequire_Configuration, 14, get_luau_config_timeout, int (*)(lua_State*, void*));
+CHECK_FIELD(luarequire_Configuration, 15, load, int (*)(lua_State*, void*, const char*, const char*, const char*));
 static_assert(sizeof(luarequire_Configuration) == 16 * sizeof(void*));
 
 CHECK(luarequire_clearcache, int (*)(lua_State*));
