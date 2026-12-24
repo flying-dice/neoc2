@@ -32,8 +32,8 @@ def read(benchmark, folder):
     for turn in sorted(folder.glob("turn-*.json")):
         for result in json.loads(turn.read_text())["results"]:
             runs.setdefault(result["name"], []).extend(result["measurements"])
-    if min(map(len, runs.values()), default=0) < 2:
-        sys.exit(f"{benchmark} was not measured to the end. Start run.sh again.")
+    if min(map(len, runs.values()), default=0) < 2:  # the percentiles need two
+        sys.exit(f"{benchmark} has too few runs for a report. Start run.sh again.")
     source = next(path for path in sorted((HERE / benchmark).iterdir()) if path.name.startswith(("benchmark.", "neoc.")))
     what = source.read_text().splitlines()[0].lstrip("/#- ")  # by convention, the first line of a benchmark says what it does
     runtimes = {name: summary(runs[name]) for name in NAMES if name in runs}
@@ -105,16 +105,18 @@ def mebibytes(runtime):
 
 def glance(results):
     """One row per benchmark: neoc's time and memory, and how they compare."""
+    others, others_memory = ("node", "lute", "cpp"), ("node", "lute")
     rows = []
     for result in results:
         neoc = result["runtimes"].get("neoc")
         if not neoc:
             continue
         before = "🔴 not comparable" if result["before_skipped"] else cell(result, "before", change(result), TOLERANCE)
-        times = [before, *(cell(result, other, factor(result, other, time)) for other in ("node", "lute", "cpp"))]
-        memories = [mebibytes(neoc), *(cell(result, other, factor(result, other, memory)) for other in ("node", "lute"))]
+        times = [before, *(cell(result, other, factor(result, other, time)) for other in others)]
+        memories = [mebibytes(neoc), *(cell(result, other, factor(result, other, memory)) for other in others_memory)]
         rows.append([f"**{result['benchmark']}**", ms(time(neoc)), *times, *memories])
-    return table(["Benchmark", "neoc", "to before", "to Node.js", "to Lute", "to C++", "memory", "memory to Node.js", "memory to Lute"], rows)
+    heads = [*(f"to {NAMES[other]}" for other in others), "memory", *(f"memory to {NAMES[other]}" for other in others_memory)]
+    return table(["Benchmark", "neoc", "to before", *heads], rows)
 
 
 def details(result):

@@ -21,8 +21,8 @@ if [ "$runner_count" = 0 ]; then
         { echo "That failed. Delete the runner neoc-bench in GitLab before you run this again." >&2 && exit 1; }
 fi
 
-# TODO: clean-code - 0.95 - BOUNDARY: merge request code can read this token. Left for the owner, who decides on it with the decision "Compare
-# every change with other runtimes". Another job would not help, since a merge request also writes .gitlab-ci.yml. Only another project would.
+# TODO: clean-code - 0.95 - BOUNDARY: merge request code can read this token. Left on purpose: the owner wants the comment, and what GitLab
+# offers without a token does not show the whole table. See the decision "Compare every change with other runtimes".
 # The token can do what a reporter of the project may do, for a year. Then this makes a new one, once the variable is deleted.
 token_count=$(glab api --paginate "$project/variables" | jq --slurp 'add | map(select(.key == "BENCH_COMMENT_TOKEN")) | length')
 if [ "$token_count" = 0 ]; then
