@@ -1,3 +1,4 @@
-# `module-bindgen` uses rustc's own libraries, which are unstable. Every other crate stays on stable Rust.
+# The crates that may use what is unstable: `module-bindgen`, for rustc's own libraries, and what uses it as a library. Every other crate stays on
+# stable Rust.
 [env]
 RUSTC_BOOTSTRAP = "module_bindgen"

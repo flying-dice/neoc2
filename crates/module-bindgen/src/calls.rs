@@ -110,11 +110,7 @@ impl<'tcx> Calls<'tcx> {
     /// of choices too.
     fn is_never_called(&self, id: DefId) -> Option<String> {
         let tcx = self.tcx;
-        let signature = tcx
-            .fn_sig(id)
-            .instantiate_identity()
-            .skip_norm_wip()
-            .skip_binder();
+        let signature = self.written(id);
         let attributes = tcx.codegen_fn_attrs(id);
         if tcx.trait_of_assoc(id).is_some() {
             return Some("it belongs to a trait".to_owned());
@@ -131,6 +127,12 @@ impl<'tcx> Calls<'tcx> {
             return Some("it takes more arguments than `luau-vm` passes".to_owned());
         }
         None
+    }
+
+    /// The signature as the crate has it, with type parameters and aliases.
+    fn written(&self, id: DefId) -> FnSig<'tcx> {
+        let signature = self.tcx.fn_sig(id).instantiate_identity();
+        signature.skip_norm_wip().skip_binder()
     }
 
     /// Whether `luau-vm` calls functions with so many arguments.
@@ -214,12 +216,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             self.take_types_of(alias, arguments);
         }
         let signature = self.signature(arguments, chosen)?;
-        let written = self
-            .tcx
-            .fn_sig(self.id)
-            .instantiate_identity()
-            .skip_norm_wip()
-            .skip_binder();
+        let written = self.calls.written(self.id);
         let (value, error) = self.value_and_error(signature.output());
         let (written_value, written_error) = self.value_and_error(written.output());
         let fitting = Fitting {

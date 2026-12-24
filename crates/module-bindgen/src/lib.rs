@@ -1,5 +1,8 @@
 //! Turns a compiled Rust crate into a plan for a Luau module: what scripts get of it, and why not the
 //! rest. `requirements/MODULE-BINDGEN.md` says what for.
+//!
+//! What uses this library needs the first two lines of `main.rs` too, and its name in
+//! `.cargo/config.toml`. Otherwise it does not link.
 #![feature(rustc_private)]
 
 extern crate rustc_data_structures;
@@ -61,7 +64,7 @@ pub fn plan(crate_name: &str, rustc_arguments: &[String]) -> Result<Plan, Box<dy
         kind,
         answer: match found {
             Found::Table => Answer::Offered(Offer::Table),
-            Found::Calls(count) => function(built.by_ref().take(count)),
+            Found::Calls(count) => answer_of_function(built.by_ref().take(count)),
             Found::Nothing(reason) => Answer::NotAvailable(reason),
         },
     });
@@ -74,7 +77,7 @@ pub fn plan(crate_name: &str, rustc_arguments: &[String]) -> Result<Plan, Box<dy
     })
 }
 
-fn function(built: impl Iterator<Item = Result<Binding, String>>) -> Answer {
+fn answer_of_function(built: impl Iterator<Item = Result<Binding, String>>) -> Answer {
     let (accepted, refused): (Vec<_>, Vec<_>) = built.partition(Result::is_ok);
     match refused.into_iter().find_map(Result::err) {
         Some(message) if accepted.is_empty() => {
