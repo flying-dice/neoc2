@@ -124,7 +124,7 @@ fn run(cargo: &mut Command) -> Result<Output, String> {
     output.map_err(|error| format!("{cargo:?} does not start: {error}"))
 }
 
-/// The library of a macro is one that the system loads.
+/// Whether rustc takes the file for a crate. One of macros is a library that the system loads.
 fn is_library(file: &Path) -> bool {
     let kind = file.extension().unwrap_or_default();
     kind == "rlib" || kind == "rmeta" || kind == env::consts::DLL_EXTENSION

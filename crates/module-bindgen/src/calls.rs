@@ -462,9 +462,9 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         ))
     }
 
-    fn implements(&self, of: DefId, by: Ty<'tcx>) -> bool {
+    fn implements(&self, trait_id: DefId, candidate: Ty<'tcx>) -> bool {
         self.infcx
-            .type_implements_trait(of, [by], self.env)
+            .type_implements_trait(trait_id, [candidate], self.env)
             .must_apply_modulo_regions()
     }
 

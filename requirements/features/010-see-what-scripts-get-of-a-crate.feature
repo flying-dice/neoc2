@@ -410,7 +410,7 @@ Feature: See what scripts get of a crate
       When I run `module-bindgen shop` in this folder
       Then it fails with "can't find crate for `shop`"
 
-    Scenario: Of two crates with the same name and version, only the one that the package turns on is there
+    Scenario: A crate that is off is not there, even if the package uses another one with its name and version
       Given a package that uses `shop` and `luau-vm`
       But only another package of the workspace turns `shop` on
       And the package uses another `shop` of the same version as `fork`
@@ -468,7 +468,7 @@ Feature: See what scripts get of a crate
       When I run `module-bindgen shop` in this folder
       Then the report has the line "- function `shop::price`: offered as `() -> u32`"
 
-    Scenario: A crate of macros has a report too, whatever they print
+    Scenario: A crate of macros has a report too, also if they print something
       Given a package that uses `shop` and `luau-vm`
       And it uses the macro `loud::shout`, which prints something
       When I run `module-bindgen loud` in this folder
