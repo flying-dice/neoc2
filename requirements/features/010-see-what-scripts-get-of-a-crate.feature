@@ -270,16 +270,17 @@ Feature: See what scripts get of a crate
     Scenario Outline: A crate can have a name that is also in the source around its bindings
       Given a Rust crate `<name>` containing:
         """
-        pub fn width(_of: impl ToString) -> u32 { 4 }
+        pub fn check(_: &str) -> std::fmt::Result { Ok(()) }
         """
       When I ask for the report of `<name>`
-      Then the report has the line "- function `<name>::width`: offered as `(f64) -> u32` or `(&str) -> u32`"
+      Then the report has the line "- function `<name>::check`: offered as `(&str) -> (), or the error 'error'`"
 
       Examples:
         | name                  |
         | String                |
         | Coded                 |
         | bindings_of_the_crate |
+        | offer_0               |
 
     Scenario: A crate can have its own name for a type of Rust
       Given a Rust crate `shop` containing:
@@ -326,6 +327,17 @@ Feature: See what scripts get of a crate
         --- ```
         price: (name: string, count: number) -> number,
         """
+
+    @next
+    Scenario: A type in which nothing is for scripts is no table in the bindings
+      Given a Rust crate `shop` containing:
+        """
+        #[derive(Debug)]
+        pub struct NoPears;
+        pub fn price() -> u32 { 4 }
+        """
+      When I ask for the bindings of `shop`
+      Then the table of `shop` only has `price`
 
   Rule: There is no report of what the bindgen cannot work with
 

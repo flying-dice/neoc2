@@ -10,7 +10,7 @@ use std::{collections::BTreeMap, env, fs, path::Path, process::Command};
 
 use module_bindgen::{
     cargo,
-    plan::{AROUND_BINDINGS, Answer, Offer},
+    plan::{Answer, Offer},
 };
 use tempfile::TempDir;
 
@@ -81,7 +81,9 @@ fn a_file_with_bindings_has_no_warnings() {
         .map(|binding| format!("let _ = vm.offer(c\"name\", {});", binding.source));
     let files = [("full", offers.collect()), ("empty", String::new())];
     for (name, offers) in files {
-        let bindings = format!("{AROUND_BINDINGS}fn offer(vm: &mut luau_vm::Vm) {{ {offers} }}");
+        let bindings = format!(
+            "#![allow(warnings, clippy::all)] fn offer(vm: &mut luau_vm::Vm) {{ {offers} }}"
+        );
         fs::write(folder.path().join(format!("{name}.rs")), bindings).unwrap();
     }
     let program = folder.path().join("program.rs");

@@ -74,10 +74,11 @@ impl Fitting<'_> {
             Returns::Other(_) => "",
         };
         let by_kind = format!(
-            "|{typed}| {call}{value}.map_err(|mut error| Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), {code:?}))"
+            "|{typed}| {call}{value}.map_err(|mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), {code:?}))"
         );
-        let by_type =
-            format!("|{typed}| {call}{value}.map_err(|error| Coded::new(&error, {code:?}))");
+        let by_type = format!(
+            "|{typed}| {call}{value}.map_err(|error| ::luau_vm::Coded::new(&error, {code:?}))"
+        );
         let kind = ErrorCode::Kind {
             otherwise: code.to_owned(),
         };

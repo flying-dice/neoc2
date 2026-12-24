@@ -1,5 +1,6 @@
 //! The calls that a script can make, as rustc's trait solver sees them with the traits of `luau-vm`.
 
+use luau_vm::snake_case;
 use rustc_driver::catch_fatal_errors;
 use rustc_hir::{
     Mutability,
@@ -18,7 +19,6 @@ use rustc_trait_selection::{
 };
 
 use crate::{
-    coded::snake_case,
     names::Through,
     rustc::short,
     source::{Alternatives, Fitting, Returns},

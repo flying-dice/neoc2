@@ -32,21 +32,16 @@ pub enum Offer {
     Function(Vec<Binding>),
 }
 
-/// What `Binding::source` needs before it in a file: the type `Coded`, for errors. Nobody corrects what
-/// is generated, so the file has no warnings, such as about a function that Rust no longer recommends.
-pub const AROUND_BINDINGS: &str = concat!(
-    "#![allow(warnings, clippy::all)]\n",
-    include_str!("coded.rs"),
-    "\nimpl luau_vm::ErrorCode for Coded { fn code(&self) -> &str { &self.code } }\n",
-);
-
 /// How a script calls a function. The types are as Rust source has them.
 pub struct Binding {
     pub parameters: Vec<String>,
     pub result: String,
     pub error: Option<ErrorCode>,
     /// The Rust expression that `Vm::offer` takes, as rustc has built it: the function itself, or a
-    /// closure around the call. It makes a `Coded` of an error.
+    /// closure around the call. It works wherever `luau_vm` and the crate can be used.
+    ///
+    /// Nobody corrects what is generated, and it can have warnings, such as about a function that Rust no
+    /// longer recommends. So a file of bindings begins with `#![allow(warnings, clippy::all)]`.
     pub source: String,
 }
 

@@ -22,7 +22,6 @@ extern crate rustc_trait_selection;
 mod build;
 mod calls;
 pub mod cargo;
-pub mod coded;
 mod names;
 pub mod plan;
 mod report;
@@ -62,7 +61,7 @@ pub fn plan(crate_name: &str, rustc_arguments: &[String]) -> Result<Plan, Box<dy
         .map(|name| format!("extern crate r#{name};"))
         .collect();
     let list = rustc.analyze(crates.clone(), |tcx| list(tcx, crate_name))??;
-    let mut built = build::build(&rustc, crate_name, &crates, list.calls)?.into_iter();
+    let mut built = build::build(&rustc, &crates, list.calls)?.into_iter();
     let items = list.items.into_iter().map(|(named, kind, found)| Item {
         path: named,
         kind,
