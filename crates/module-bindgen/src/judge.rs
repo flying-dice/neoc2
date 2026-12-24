@@ -292,12 +292,10 @@ impl Cause {
     /// See [`Message`] for the message and the text.
     fn read(code: Option<&str>, message: &str, text: &str) -> Self {
         match code.unwrap_or_default() {
-            // The name leads nowhere, or only to something of another kind. It should be a field (E0026), be
-            // before the fields (E0422), be a value (E0423, E0425), be in a `use` (E0432) or before `::`
-            // (E0433), be a type (E0573), or be in a trait (E0782).
-            "E0026" | "E0422" | "E0423" | "E0425" | "E0432" | "E0433" | "E0573" | "E0782" => {
-                Self::NotFound
-            }
+            // The name leads nowhere, or only to something of another kind. It should be a field (E0026), be a
+            // value (E0423, E0425), be in a `use` (E0432) or before `::` (E0433), be a type (E0573), or be in
+            // a trait (E0782).
+            "E0026" | "E0423" | "E0425" | "E0432" | "E0433" | "E0573" | "E0782" => Self::NotFound,
             "E0034" => Self::Several,
             // The type has no such function. Where the crate has it for other arguments of the type, rustc
             // says that it "exists", or in a note where it "was found".

@@ -64,6 +64,25 @@ pub mod text {
     pub fn whisper(text: &str) -> String {
         text.to_lowercase()
     }
+
+    /// It has two functions of one name, and rustc cannot tell which of them `Voice::is_low` is. So only
+    /// rustdoc says that they are unstable.
+    #[stable(feature = "base", since = "1.0.0")]
+    pub struct Voice<T>(T);
+
+    impl Voice<u8> {
+        #[unstable(feature = "whisper", issue = "none")]
+        pub fn is_low() -> bool {
+            true
+        }
+    }
+
+    impl Voice<u16> {
+        #[unstable(feature = "whisper", issue = "none")]
+        pub fn is_low() -> bool {
+            false
+        }
+    }
 }
 
 /// An alias that only this crate's JSON explains.

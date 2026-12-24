@@ -2,20 +2,20 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 198 | 228 | 42 |
+| all | 198 | 229 | 44 |
 | associated constant | 0 | 4 | 0 |
 | associated type | 0 | 3 | 0 |
 | constant | 0 | 2 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 1 | 7 | 0 |
 | field | 0 | 21 | 0 |
-| function | 107 | 120 | 29 |
+| function | 107 | 120 | 31 |
 | macro | 0 | 0 | 1 |
 | module | 80 | 3 | 5 |
 | primitive type | 2 | 0 | 0 |
 | re-export | 0 | 10 | 3 |
 | static | 0 | 1 | 2 |
-| struct | 7 | 28 | 2 |
+| struct | 7 | 29 | 2 |
 | trait | 0 | 4 | 0 |
 | type alias | 0 | 11 | 0 |
 | union | 1 | 2 | 0 |
@@ -28,7 +28,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | not available, because | listed |
 |---|---|
 | rustc refuses it | 18 |
-| it is not in stable Rust | 13 |
+| it is not in stable Rust | 15 |
 | it is unsafe | 6 |
 | it is a macro, which only Rust source can use | 2 |
 | it needs a processor with special features | 1 |
@@ -37,7 +37,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available yet, because | listed | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 108 | 77 |
+| it is or uses a Rust object | 109 | 78 |
 | the compiled crate does not have it, as on another system or without a feature | 23 | 8 |
 | it holds or returns a value of any type | 22 | 1 |
 | rustdoc's JSON, as it was given, says too little about it | 18 | 17 |
@@ -418,6 +418,9 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::stability::two::function`: not available: it is not in stable Rust (`two`)
 - re-export `sample::swap`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - module `sample::text`: offered; also `sample::whole_crate::text`
+- struct `sample::text::Voice`: not available yet: it is or uses a Rust object
+- function `sample::text::Voice::is_low`: not available: it is not in stable Rust (`whisper`)
+- function `sample::text::Voice::is_low`: not available: it is not in stable Rust (`whisper`)
 - function `sample::text::whisper`: not available: it is not in stable Rust (`whisper`)
 - module `sample::twice`: offered
 - module `sample::twice::first`: offered
