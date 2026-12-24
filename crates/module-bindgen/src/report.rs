@@ -22,10 +22,11 @@ impl Plan {
         for item in &self.items {
             for row in [item.kind, "all"] {
                 let [offered, not_available] = totals.entry(row).or_default();
-                *match item.answer {
+                let count = match item.answer {
                     Answer::Offered(_) => offered,
                     Answer::NotAvailable(_) => not_available,
-                } += 1;
+                };
+                *count += 1;
             }
         }
         writeln!(

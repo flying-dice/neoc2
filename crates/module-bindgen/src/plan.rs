@@ -11,7 +11,8 @@ pub struct Plan {
 
 /// A public item of the crate.
 pub struct Item {
-    /// The best path to the item, as Rust source has to write it: with `r#` before a keyword.
+    /// The best path to the item, with `r#` before a keyword as in Rust source. If the crate has no name for
+    /// it, this only describes it. To compile, there is [`Binding::source`].
     pub path: String,
     /// What rustc calls it, such as `function` or `struct`.
     pub kind: &'static str,
