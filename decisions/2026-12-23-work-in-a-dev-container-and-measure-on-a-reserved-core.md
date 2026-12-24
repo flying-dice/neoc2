@@ -32,4 +32,6 @@ waking the unused half of the core is our own addition: it prevents most of the
 - While a bench runs, the rest of the server has one core less, and all of it runs at 3.4 GHz instead of up to 4.4.
 - Whoever starts a bench needs root on the server, so agents in a container ask their coordinator.
 - The helper makes neoc 2.5% slower, whatever its version. Other runtimes can lose more, LuaJIT 10%, so comparisons with them shift a little.
+- A bench has one CPU, so a runtime that works on several threads loses more than neoc does: `objects` in Go takes about 1.7 times as long against
+  neoc as in the baseline of the [guard](../bench/runtimes/README.md), which had two CPUs of another processor.
 - Times hold for this one processor, an i5-11400. It is also the one that CI runs on.

@@ -16,3 +16,4 @@ guesses ordinary conditions wrong for a while. The instructions are the same, an
   Of 789 without it, in the same tests, 41 were, the worst 4.74x. Waking more often, or doing work at each wake, was no better.
 - **Why it helps is not known.** Letting that half sleep less deeply did not help. neoc gets 2.5% slower by it, LuaJIT 10%.
 - **Luau's own JIT is no way around it,** but it is faster: `fib(32)` took 59 ms instead of 85 on the PC.
+- **Two cores agree.** The guard ran on both at once: neoc's time over Lute's came out within 2.2%, and over Go's within 3.3%.
