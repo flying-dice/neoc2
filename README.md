@@ -15,6 +15,8 @@ target/release/neoc main.luau
 
 `cargo test` runs the unit tests, then the spec against release builds, and prints the times the spec limits.
 
+To work on neoc, open the [dev container](.devcontainer/), which has all of this in it.
+
 To give scripts functions of your own, use the `luau-vm` library as in [this example](crates/luau-vm/examples/program.rs).
 
 `crates/luau-vm` runs scripts, `crates/neoc-cli` is the `neoc` program on it, and `crates/luau-sys` builds and binds Luau.
