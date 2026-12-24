@@ -9,6 +9,7 @@ use rustc_infer::infer::{BoundRegionConversionTime::FnCall, InferCtxt, TyCtxtInf
 use rustc_middle::ty::{
     self, FnSig, GenericArg, GenericArgsRef, Ty, TyCtxt, TypeVisitableExt, TypingMode,
     fast_reject::{TreatParams, simplify_type},
+    print::with_no_trimmed_paths,
 };
 use rustc_span::{DUMMY_SP, Symbol, sym};
 use rustc_trait_selection::{
@@ -221,12 +222,14 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             path: self.path,
             parameters,
             result: self.result(value, written_value)?,
-            returns: if value.is_never() {
-                Returns::Never
-            } else if value.is_ref() {
-                Returns::Text
-            } else {
-                Returns::Other
+            returns: match value.kind() {
+                ty::Never => Returns::Never,
+                ty::Ref(..) => Returns::Text,
+                // The short name can be one that only the crate has for it.
+                ty::Adt(..) => {
+                    Returns::Other(format!("::{}", with_no_trimmed_paths!(value.to_string())))
+                }
+                _ => Returns::Other(value.to_string()),
             },
             code: error
                 .map(|error| self.code(error, written_error))

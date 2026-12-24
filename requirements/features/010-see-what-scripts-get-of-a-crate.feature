@@ -281,6 +281,16 @@ Feature: See what scripts get of a crate
         | Coded                 |
         | bindings_of_the_crate |
 
+    Scenario: A crate can have its own name for a type of Rust
+      Given a Rust crate `shop` containing:
+        """
+        #[doc(hidden)]
+        pub use std::string::String as Label;
+        pub fn double(text: impl ToString) -> Label { text.to_string().repeat(2) }
+        """
+      When I ask for the report of `shop`
+      Then the report has the line "- function `shop::double`: offered as `(f64) -> Label` or `(&str) -> Label`"
+
     Scenario: A binding calls Rust's own function, and not that of a crate called `str`
       Given a Rust crate `str` containing:
         """
