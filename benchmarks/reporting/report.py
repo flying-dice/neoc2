@@ -7,7 +7,7 @@ import json, os, statistics, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
-RESULTS = Path(os.environ.get("BENCH_RESULTS", HERE / "results"))
+RESULTS = Path(os.environ.get("BENCH_RESULTS") or HERE / "results")
 NAMES = {"neoc": "neoc", "before": "before", "node": "Node.js", "bun": "Bun", "lute": "Lute", "python": "Python", "openresty": "OpenResty"}
 NAMES["cpp"] = "C++"
 TOLERANCE = 1.1  # two equal builds differ by up to 5%
@@ -72,7 +72,7 @@ def fastest(runtime):
 
 
 def change(result):
-    """How many times as long neoc takes as before the change. A busy server slows only the median, so the fastest run has to agree."""
+    """How many times as long neoc takes as before the change. The median and the fastest run have to agree, in case the server was busy."""
     factors = [factor(result, "before", figure) for figure in (time, fastest)]
     # The smaller change of the two, or 1 if they point in different directions.
     return statistics.median([*factors, 1]) if None not in factors else None
@@ -129,6 +129,9 @@ def details(result):
 
 def main(benchmarks):
     results = [read(benchmark, folder) for benchmark in benchmarks for folder in sorted((RESULTS / benchmark / "run").glob("*-core"))]
+    missing = {*benchmarks} - {result["benchmark"] for result in results} - {START}  # run.sh lets only the start be missing
+    if missing or not results:
+        sys.exit(f"Not measured: {', '.join(sorted(missing))}." if missing else "Nothing was measured.")
     for cores in {result["cores"] for result in results}:
         same = [result for result in results if result["cores"] == cores]
         start = next((result for result in same if result["benchmark"] == START), None)

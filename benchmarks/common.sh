@@ -58,9 +58,8 @@ command_of() {
 # results_of GROUP/NAME TOOL: a new, empty folder for what a tool finds out about a benchmark.
 results_of() {
     [[ $1 =~ ^[a-z0-9-]+/[a-z0-9-]+$ && -d $here/$1 ]] || fail "There is no benchmark $1."
-    local root folder
-    root=$(realpath -m "${BENCH_RESULTS:-$here/results}")
-    folder=$(realpath -m "$root/$1/$2")
-    [[ $folder == "$root"/* ]] || fail "$folder is not in $root."
+    local folder
+    folder=$(realpath -m "${BENCH_RESULTS:-$here/results}")/$1/$2
+    [ "$(realpath -m "$folder")" = "$folder" ] || fail "$folder is a link or in one, so it is not cleared."
     rm -rf "$folder" && mkdir -p "$folder" && echo "$folder"
 }

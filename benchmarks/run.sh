@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # run.sh [GROUP/NAME [RUNTIME...]]: compares the runtimes on a benchmark, or on all of them, with hyperfine. First on one core, then on two.
-# CORES=1 or CORES=2 uses only that many. BEFORE=DIR also runs the neoc in DIR, from before a change.
+# CORES=1 or CORES=2 uses only that many. BEFORE=DIR also runs the neoc in DIR, from before a change, right after neoc.
 set -euo pipefail
 . "$(dirname "$0")/common.sh"
 
@@ -14,8 +14,10 @@ else
 fi
 runtimes=("$@")
 if [ $# = 0 ]; then runtimes=(neoc node lute python openresty cpp); fi
-if [ -n "${BEFORE-}" ] && [[ " ${runtimes[*]} " != *" before "* ]]; then
-    runtimes=("${runtimes[0]}" before "${runtimes[@]:1}")
+[[ " ${runtimes[*]} " != *" before "* ]] || fail "Do not name before: BEFORE=DIR adds it, right after neoc, which it has to agree with."
+if [ -n "${BEFORE-}" ]; then
+    list=" ${runtimes[*]} "
+    read -ra runtimes <<<"${list/ neoc / neoc before }"
 fi
 
 # Counting cycles, instructions and misses takes the capability PERFMON in a container. Without it there are times and memory.
@@ -37,12 +39,13 @@ for benchmark in "${benchmarks[@]}"; do
             continue # neoc from before the change may lack what a new benchmark needs
         fi
         first=${first:-$runtime} # the next ones have to print the same
-        commands+=(--command-name "$runtime" "${command[*]@Q}")
-        reversed=(--command-name "$runtime" "${command[*]@Q}" "${reversed[@]}")
+        run=(--command-name "$runtime" "${command[*]@Q}")
+        commands+=("${run[@]}")
+        reversed=("${run[@]}" "${reversed[@]}")
     done
     if [ -z "$first" ]; then
-        [ "$benchmark" = startup/empty ] || fail "$benchmark has no program for ${runtimes[*]}."
-        continue # C++ has none, for example. Then its times keep the start.
+        [[ $benchmark = startup/empty && ${#benchmarks[@]} -gt 1 ]] || fail "$benchmark has no program for ${runtimes[*]}."
+        continue # C++ cannot start empty, for example. Then the times of the other benchmark keep the start.
     fi
     for cores in $CORES; do
         mkdir "$out/$cores-core"
