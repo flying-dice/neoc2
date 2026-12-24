@@ -167,7 +167,7 @@ impl Crates {
             ItemEnum::Use(reexport) => match reexport.id {
                 Some(id) => self.resolve(place.krate, id),
                 // rustdoc gives none for a primitive type. If another `use` has given the type a new
-                // name, this finds none or the wrong one, and the search asks rustc.
+                // name, this can be the wrong one. So the search asks rustc, which decides.
                 None => self.primitive(last_segment(&reexport.source)),
             },
             // `rustdoc-types` says that `name` is the crate and `rename` its new name, but for
@@ -175,6 +175,7 @@ impl Crates {
             ItemEnum::ExternCrate { rename, .. } if rename.as_deref() == Some("self") => {
                 Some(self.root_of(place.krate))
             }
+            // If `--extern` has given the crate another name, rustdoc only knows that one, and this finds none.
             ItemEnum::ExternCrate { name, rename } => {
                 let root = (rename.as_ref().unwrap_or(name).clone(), ItemKind::Module);
                 self.by_path.get(&root).copied()
@@ -230,13 +231,14 @@ fn name_of(description: &Crate) -> &str {
         .unwrap_or_default()
 }
 
-/// The names that a file has for two crates, as for two versions of one. No file says which of them it
-/// describes.
+/// The names that a file has for two crates, as for two versions of one. A file has the version of its own
+/// crate only, so nobody can say which of the two another file describes.
 fn ambiguous_names(crates: &[Crate]) -> HashSet<&str> {
     let mut ambiguous = HashSet::new();
     for description in crates {
         let others = description.external_crates.values();
-        // std brings crates that only it can use, in the folder where core is too.
+        // std brings crates that only it can use, in the folder where core is too. So another crate that is
+        // called `std`, `core` or `alloc` is taken for Rust's own.
         let core = others.clone().find(|other| other.name == "core");
         let toolchain = core.and_then(|core| core.path.parent());
         let usable = others.filter(|other| toolchain.is_none() || other.path.parent() != toolchain);

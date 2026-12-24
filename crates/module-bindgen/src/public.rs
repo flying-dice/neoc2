@@ -30,7 +30,7 @@ pub fn public_items(
     };
     let entered = search.enter_modules()?;
     search.add_items(&entered)?;
-    // A variant can be in a module and in its enum, so what is inside a variant comes last.
+    // A `use` can bring a variant to a module too, so its best path is only known after that in its enum.
     search.add_members(|item| !matches!(item, ItemEnum::Variant(_)))?;
     search.add_members(|item| matches!(item, ItemEnum::Variant(_)))?;
     Ok(search.found)
@@ -53,18 +53,20 @@ impl Search<'_> {
             .pass(self.crates.item(root));
         let mut ahead = vec![(root, to_root)];
         let mut entered = BTreeMap::new();
-        while let Some(nearest) = ahead.iter().map(|(_, route)| route.distance()).min() {
-            let is_next = |(_, route): &(Place, Route)| route.distance() == nearest;
+        while let Some(lowest) = ahead.iter().map(|(_, route)| route.cost()).min() {
+            let is_next = |(_, route): &(Place, Route)| route.cost() == lowest;
             let (next, further): (Vec<_>, Vec<_>) = ahead.into_iter().partition(is_next);
             ahead = further;
             let mut next = self.judge(next)?;
             next.sort_by(|(_, a), (_, b)| a.rank().cmp(&b.rank()));
             for (place, route) in next {
-                if route.distance() > nearest {
+                if route.cost() > lowest {
                     // rustc has refused it, so a longer path can be better.
                     ahead.push((place, route));
                     continue;
                 }
+                // Something `#[doc(hidden)]` can have the path instead, and rustdoc does not tell. Then rustc finds
+                // nothing of what is inside.
                 if let Entry::Vacant(entry) = entered.entry(place) {
                     entry.insert(route.clone());
                     // `read_modules` has read every module that a name leads to.
@@ -200,7 +202,8 @@ impl Found {
         &self.0[0]
     }
 
-    /// The ways that a script could use as well as the best one, which is the first.
+    /// The best way, and all that a script could use as well as that. So those that do not work are only here
+    /// if none does.
     pub fn best_routes(&self) -> impl Iterator<Item = &Route> {
         let best = self.best_route().obstacle();
         let routes = self.0.iter();

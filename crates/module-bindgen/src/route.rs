@@ -95,11 +95,11 @@ impl Route {
 
     /// The key to sort by, so that the way to use comes first.
     pub fn rank(&self) -> impl Ord {
-        (self.distance(), &self.segments)
+        (self.cost(), &self.segments)
     }
 
-    /// First what keeps a script from this way, then its length.
-    pub fn distance(&self) -> (Obstacle, usize) {
+    /// First what keeps a script from this way, then its length. The best way has the lowest.
+    pub fn cost(&self) -> (Obstacle, usize) {
         (self.obstacle(), self.segments.len())
     }
 

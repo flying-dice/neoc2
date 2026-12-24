@@ -114,7 +114,7 @@ pub enum OwnValue {
 }
 
 impl OwnValue {
-    /// By the path only. If a crate that is not Rust's own has the same one, rustc notices.
+    /// By the path only. So a crate that is called `std`, `core` or `alloc` is taken for Rust's own.
     pub fn of(named: &Named) -> Option<Self> {
         match named.path.as_str() {
             "alloc::string::String" => Some(Self::Text),

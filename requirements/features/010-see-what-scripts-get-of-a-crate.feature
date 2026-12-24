@@ -157,7 +157,7 @@ Feature: See what scripts get of a crate
         - function `shelf::Box::size`: not available: rustc refuses it: multiple applicable items in scope
         - function `shelf::Box::size`: not available: rustc refuses it: multiple applicable items in scope
         """
-      And the report has the line "An item has one line for each different answer that its paths have. Different items with the same path have a line each, even if the lines are the same."
+      And the report has the line "An item has one line for each different answer that its paths have. Paths that do not work are only listed if none does. Different items with the same path have a line each, even if the lines are the same."
 
     Scenario: A crate can have a keyword of Rust as its name
       Given a Rust crate `gen` containing:
