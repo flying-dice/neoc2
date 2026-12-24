@@ -2,20 +2,20 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 201 | 236 | 44 |
-| associated constant | 0 | 4 | 0 |
+| all | 204 | 241 | 44 |
+| associated constant | 0 | 5 | 0 |
 | associated type | 0 | 3 | 0 |
 | constant | 0 | 2 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 1 | 7 | 0 |
 | field | 0 | 22 | 0 |
-| function | 109 | 122 | 31 |
+| function | 111 | 124 | 31 |
 | macro | 0 | 0 | 1 |
-| module | 81 | 3 | 5 |
+| module | 82 | 3 | 5 |
 | primitive type | 2 | 0 | 0 |
 | re-export | 0 | 10 | 3 |
 | static | 0 | 1 | 2 |
-| struct | 7 | 32 | 2 |
+| struct | 7 | 34 | 2 |
 | trait | 0 | 4 | 0 |
 | type alias | 0 | 11 | 0 |
 | union | 1 | 2 | 0 |
@@ -37,7 +37,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available yet, because | listed | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 114 | 83 |
+| it is or uses a Rust object | 116 | 85 |
 | the compiled crate does not have it, as on another system or without a feature | 23 | 8 |
 | it holds or returns a value of any type | 22 | 1 |
 | rustdoc's JSON, as it was given, says too little about it | 18 | 17 |
@@ -46,10 +46,10 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | it takes or returns a function | 14 | 6 |
 | it uses a reference to a plain value, or one that can change it | 11 | 4 |
 | it is another name for a type | 11 | 11 |
+| another item has the same path | 11 | 11 |
 | it uses a `bool` | 9 | 1 |
-| another item has the same path | 9 | 9 |
+| it is a constant or a static | 8 | 5 |
 | it fails with a type that does not always implement `Error` | 8 | 5 |
-| it is a constant or a static | 7 | 4 |
 | it uses a tuple | 6 | 4 |
 | it uses a slice or an array | 4 | 1 |
 | it uses a type that depends on another one, as in `I::Item` | 3 | 1 |
@@ -217,12 +217,20 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - enum `sample::hidden_by_constructors::Shape`: not available yet: it is or uses a Rust object
 - variant `sample::hidden_by_constructors::Square`: not available yet: it is or uses a Rust object; also `sample::hidden_by_constructors::Shape::Square`
 - field `sample::hidden_by_constructors::Square::0`: not available yet: it is or uses a Rust object
+- struct `sample::hidden_by_constructors::Unfinished`: not available yet: it is or uses a Rust object; also `sample::text::Unfinished`
+- function `sample::hidden_by_constructors::Unfinished`: not available yet: another item has the same path
+- struct `sample::hidden_by_constructors::Voice`: not available yet: it is or uses a Rust object; also `sample::text::Voice`
+- function `sample::hidden_by_constructors::Voice`: not available yet: another item has the same path
+- function `sample::hidden_by_constructors::Voice::is_low`: not available: it is not in stable Rust (`whisper`)
+- function `sample::hidden_by_constructors::Voice::is_low`: not available: it is not in stable Rust (`whisper`)
 - struct `sample::hidden_by_constructors::braces`: not available yet: it is or uses a Rust object
 - function `sample::hidden_by_constructors::braces`: not available yet: another item has the same path
 - module `sample::hidden_by_constructors::functions`: offered
 - function `sample::hidden_by_constructors::functions::Circle`: offered as `() -> ()`
 - function `sample::hidden_by_constructors::functions::Cube`: offered as `() -> ()`
 - function `sample::hidden_by_constructors::functions::Square`: offered as `() -> ()`
+- function `sample::hidden_by_constructors::functions::Unfinished`: offered as `() -> ()`
+- function `sample::hidden_by_constructors::functions::Voice`: offered as `() -> ()`
 - function `sample::hidden_by_constructors::functions::braces`: offered as `() -> ()`
 - function `sample::hidden_by_constructors::functions::tuple`: offered as `() -> ()`
 - function `sample::hidden_by_constructors::functions::unit`: offered as `() -> ()`
@@ -276,6 +284,8 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - type alias `sample::not_yet::OptionalRow`: not available yet: it is another name for a type
 - union `sample::not_yet::Overlap`: not available yet: it is or uses a Rust object
 - field `sample::not_yet::Overlap::whole`: not available yet: it is or uses a Rust object
+- struct `sample::not_yet::Page`: not available yet: it is or uses a Rust object
+- associated constant `sample::not_yet::Page::FOR_16_BITS`: not available yet: it is a constant or a static
 - static `sample::not_yet::STATIC`: not available yet: it is a constant or a static
 - trait `sample::not_yet::Trait`: not available yet: it is or uses a trait
 - associated constant `sample::not_yet::Trait::CONSTANT`: not available yet: it is a constant or a static
@@ -406,6 +416,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::refused_twice::by_its_name::one`: not available: rustc refuses it: `one` is ambiguous
 - function `sample::refused_twice::by_its_name::other`: offered as `() -> ()`
 - module `sample::renamed`: offered
+- module `sample::renamed::other_crate`: offered
 - module `sample::renamed_primitives`: offered
 - re-export `sample::renamed_primitives::not_bool`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - module `sample::stability`: offered; also `sample::whole_crate::stability`
@@ -428,9 +439,6 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::stability::two::function`: not available: it is not in stable Rust (`two`)
 - re-export `sample::swap`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - module `sample::text`: offered; also `sample::whole_crate::text`
-- struct `sample::text::Voice`: not available yet: it is or uses a Rust object
-- function `sample::text::Voice::is_low`: not available: it is not in stable Rust (`whisper`)
-- function `sample::text::Voice::is_low`: not available: it is not in stable Rust (`whisper`)
 - function `sample::text::whisper`: not available: it is not in stable Rust (`whisper`)
 - module `sample::twice`: offered
 - module `sample::twice::first`: offered
@@ -483,7 +491,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - re-export `sample::unresolved::println`: not available: it is a macro, which only Rust source can use
 - module `sample::unresolved::without_contents`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - module `sample::versions`: offered
-- function `sample::versions::capacity`: offered as `() -> u32`
+- function `sample::versions::capacity`: offered as `() -> u32`; also `sample::renamed::other_crate::capacity`
 - re-export `sample::versions::new_price`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - re-export `sample::versions::old_price`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - crate `sample::versions::old_version`: not available yet: rustdoc's JSON, as it was given, says too little about it

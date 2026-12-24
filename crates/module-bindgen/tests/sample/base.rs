@@ -65,6 +65,11 @@ pub mod text {
         text.to_lowercase()
     }
 
+    /// Only this crate can use the constructor.
+    #[stable(feature = "base", since = "1.0.0")]
+    #[non_exhaustive]
+    pub struct Unfinished;
+
     /// It has two functions of one name, and rustc cannot tell which of them `Voice::is_low` is. So only
     /// rustdoc says that they are unstable.
     #[stable(feature = "base", since = "1.0.0")]

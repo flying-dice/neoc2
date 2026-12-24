@@ -154,7 +154,7 @@ impl Question {
     /// path, so rustc is asked about types only, or about values only, where source can say that.
     pub fn path(location: &Location, kind: Option<ItemKind>) -> Self {
         let path = location.in_rust();
-        let itself = match kind {
+        let ask = match kind {
             Some(ItemKind::Module | ItemKind::ExternCrate | ItemKind::Enum | ItemKind::Trait) => {
                 format!("use {path}::{{self as _}};")
             }
@@ -164,18 +164,19 @@ impl Question {
                 | ItemKind::TypeAlias
                 | ItemKind::ExternType
                 | ItemKind::AssocType,
-            ) => format!("const _: () = {{ let _: *const {path}; }};"),
+            ) => format!("let _: *const {path};"),
             Some(
                 ItemKind::Function | ItemKind::Constant | ItemKind::AssocConst | ItemKind::Static,
-            ) => format!("const _: () = {{ let _ = {path}; }};"),
+            ) => format!("let _ = {path};"),
             Some(ItemKind::StructField) => {
                 let (container, field) = path.rsplit_once("::").unwrap_or_default();
-                let pattern = format!("{container} {{ {field}: _, .. }}");
-                format!("fn field() {{ if let {pattern} = None.unwrap() {{}} }}")
+                format!("if let {container} {{ {field}: _, .. }} = None.unwrap() {{}}")
             }
             _ => format!("use {path} as _;"),
         };
-        Self(vec![(Part::Itself, itself)])
+        // rustc computes no constant for a function that nobody calls. If it cannot, that would be an error in the
+        // crate's own source.
+        Self(vec![(Part::Itself, format!("fn ask() {{ {ask} }}"))])
     }
 
     /// Whether the path is that of this primitive type. rustdoc may have told the wrong one.

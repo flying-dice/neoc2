@@ -148,8 +148,11 @@ impl Search<'_> {
 
     fn add(&mut self, place: Place, route: Route) {
         let Found(routes) = self.found.entry(place).or_insert(Found(Vec::new()));
-        let better = |other: &Route| other.rank() < route.rank();
-        routes.insert(routes.partition_point(better), route);
+        match routes.binary_search_by(|known| known.rank().cmp(&route.rank())) {
+            // Two crates can list one primitive type, which has its own name in both.
+            Ok(same) => _ = routes[same].merge(&route),
+            Err(position) => routes.insert(position, route),
+        }
     }
 
     /// Adds what is inside the types, variants and traits that `include_container` selects of those found.

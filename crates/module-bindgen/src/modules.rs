@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rustdoc_types::{Item, ItemEnum, ItemKind, StructKind, Use, VariantKind, Visibility};
+use rustdoc_types::{
+    Attribute, Id, Item, ItemEnum, ItemKind, StructKind, Use, VariantKind, Visibility,
+};
 
 use crate::{
     crates::{Crates, Place},
@@ -106,7 +108,7 @@ impl Module {
         if !is_primitive {
             self.own_names.insert(own_name.clone());
         }
-        if has_constructor(&crates.item(target).inner) {
+        if has_constructor(crates, target, target != place) {
             self.own_names.insert((name.to_owned(), Namespace::Values));
         }
         if is_public(item) {
@@ -152,13 +154,27 @@ pub fn is_public(item: &Item) -> bool {
     matches!(item.visibility, Visibility::Public | Visibility::Default)
 }
 
-/// Whether an item takes its name as a value too, as in `struct Meters(f64)`.
-fn has_constructor(item: &ItemEnum) -> bool {
-    match item {
-        ItemEnum::Struct(item) => !matches!(item.kind, StructKind::Plain { .. }),
-        ItemEnum::Variant(item) => !matches!(item.kind, VariantKind::Struct { .. }),
-        _ => false,
-    }
+/// Whether an item surely takes its name as a value too, as in `struct Meters(f64)`. A `use` only brings a
+/// constructor that can be used there. In doubt, rustc is asked whether the path leads to what a `*` brings.
+fn has_constructor(crates: &Crates, place: Place, is_brought: bool) -> bool {
+    let item = crates.item(place);
+    let fields: &[Option<Id>] = match &item.inner {
+        ItemEnum::Struct(item) => match &item.kind {
+            StructKind::Unit => &[],
+            StructKind::Tuple(fields) => fields,
+            StructKind::Plain { .. } => return false,
+        },
+        ItemEnum::Variant(item) => match &item.kind {
+            VariantKind::Plain => &[],
+            VariantKind::Tuple(fields) => fields,
+            VariantKind::Struct { .. } => return false,
+        },
+        _ => return false,
+    };
+    // rustdoc only names a private field if it was asked for private items.
+    let is_open = |id: Id| is_public(crates.item(Place { id, ..place }));
+    let is_for_all = fields.iter().all(|field| field.is_some_and(is_open));
+    !is_brought || is_for_all && !item.attrs.contains(&Attribute::NonExhaustive)
 }
 
 /// Where an item takes its name.

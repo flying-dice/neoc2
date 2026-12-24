@@ -168,6 +168,21 @@ fn a_long_way_can_end_a_condition() {
     assert!(report.contains(&answer), "{report}");
 }
 
+/// What rustdoc calls such a `*` is no name in Rust, and nothing uses it.
+#[test]
+fn a_star_can_bring_the_whole_crate() {
+    let source = "
+        macro_rules! prelude {
+            () => { pub mod prelude { pub use $crate::*; } };
+        }
+        prelude!();
+        pub fn f() {}
+    ";
+    let report = report_of("whole", source);
+    let answer = "- function `whole::f`: offered as `() -> ()`; also `whole::prelude::f`\n";
+    assert!(report.contains(answer), "{report}");
+}
+
 /// Private items explain more, but give nobody more.
 #[test]
 fn private_items_can_be_described() {
@@ -179,7 +194,10 @@ fn private_items_can_be_described() {
     let items = report.lines().filter(|line| line.starts_with("- "));
     let expected = [
         "- module `private`: offered",
+        "- struct `private::Closed`: not available yet: it is or uses a Rust object",
+        "- function `private::Closed`: not available yet: another item has the same path",
         "- struct `private::Open`: not available yet: it is or uses a Rust object",
+        "- function `private::constructor`: offered as `() -> ()`",
         // The rules see nothing wrong with the type, so rustc has to refuse it.
         "- function `private::fail`: not available: rustc refuses it: type `private::Broken` is private",
         "- function `private::name`: offered as `() -> ()`",
@@ -521,6 +539,7 @@ impl<'a> Checked<'a> {
         let none: [String; 0] = [];
         assert_eq!(self.without_answer(), hidden);
         assert_eq!(self.miscounted_paths(), none);
+        assert_eq!(self.repeated_paths(), none);
         assert_eq!(self.wrongly_refused(), none);
         assert_eq!(self.wrongly_shared(), none);
     }
@@ -585,6 +604,15 @@ impl<'a> Checked<'a> {
             format!("{path}: {} {what}", times.abs())
         });
         wrong.collect()
+    }
+
+    /// The paths that the line of one item has more than once.
+    fn repeated_paths(&self) -> Vec<String> {
+        let repeated = self.plan.items.iter().filter_map(|item| {
+            let mut paths = HashSet::from([&item.location.path]);
+            item.also.iter().find(|other| !paths.insert(&other.path))
+        });
+        repeated.map(|location| location.path.clone()).collect()
     }
 
     /// The paths that rustc accepts, alone or in a call, although the report says that it refuses them.

@@ -83,10 +83,11 @@ pub fn parse<T: DeserializeOwned>(text: &str) -> serde_json::Result<T> {
     Ok(value)
 }
 
-/// The first name of an item that is none. Every name can get into a source for rustc.
+/// The first name of an item that is none. Every name can get into a source for rustc, but not what rustdoc
+/// calls a `*`, such as `$crate`.
 fn wrong_name(item: &Item) -> Option<&String> {
     let other = match &item.inner {
-        ItemEnum::Use(reexport) => Some(&reexport.name),
+        ItemEnum::Use(reexport) if !reexport.is_glob => Some(&reexport.name),
         ItemEnum::ExternCrate { name, .. } => Some(name),
         ItemEnum::Primitive(primitive) => Some(&primitive.name),
         _ => None,

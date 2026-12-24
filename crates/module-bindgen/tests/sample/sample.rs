@@ -791,6 +791,13 @@ pub mod not_yet {
 
     pub const CONSTANT: u32 = 0;
     pub static STATIC: u32 = 0;
+
+    pub struct Page;
+
+    impl Page {
+        /// The path is there, but nobody can compute the value.
+        pub const FOR_16_BITS: () = assert!(size_of::<usize>() == 2);
+    }
     pub type Alias = u32;
 
     /// A Luau table has one place for both.
@@ -1177,8 +1184,13 @@ pub mod hidden_by_constructors {
         Square(f64),
         Cube {},
     }
+    /// Only `base` can use their constructors, so the functions are here.
+    pub use base::text::{Unfinished, Voice};
+
     #[expect(non_snake_case)]
     pub mod functions {
+        pub fn Unfinished() {}
+        pub fn Voice() {}
         pub fn unit() {}
         pub fn tuple() {}
         pub fn braces() {}
@@ -1293,4 +1305,6 @@ pub mod renamed {
     pub use crate::offered::nothing as nought;
     pub use crate::offered::nothing as end;
     pub use base as used_crate;
+    /// Both crates list the primitive type `array`, and it still has its own name only once.
+    pub use hashbrown as other_crate;
 }
