@@ -14,8 +14,8 @@ the errors in std, only `io::Error` and `ParseIntError` have a method `kind()`, 
 ## Decision
 
 For generated bindings, the code is the name that `{:?}` prints for what `kind()` returns, if a binding can call that method without arguments and
-print the result, which needs `Debug`. Otherwise it is the name of the error's type. Both are written as in `not_found` and `parse_float_error`. The
-rule looks at the method, not at the crate or the type.
+print the result, which needs `Debug`. Otherwise it is the name of the error's type, or just `error` if that has none, as with an `impl Error`. Both
+are written as in `not_found` and `parse_float_error`. The rule looks at the method, not at the crate or the type.
 
 [heck](https://docs.rs/heck) writes them so, as it does for clap. `E2BIG` becomes `e2big`, and a `_` at the start or the end is left out.
 

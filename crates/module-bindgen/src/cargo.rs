@@ -36,6 +36,8 @@ pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
 
 /// The crates that the package uses. The metadata has their names there, but is about the whole workspace,
 /// where another package can turn on an optional crate of this one. So only what is in the tree counts.
+/// The tree has no IDs. So of two crates with the same name and version, from two sources, both count if
+/// one does. Nobody uses both in one package.
 fn used<'a>(
     folder: &Path,
     metadata: &'a Value,
