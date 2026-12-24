@@ -42,6 +42,10 @@ On every merge request, the job `benchmarks` runs them on [two cores of our serv
 the change, and puts the report in a comment. It fails if neoc takes 1.1 times as long as before, or more, in the median and in the fastest run. "Not
 comparable" means that neoc from before the change cannot run a benchmark, or gets another result.
 
+If neoc became slower, the merge request also lists each of these benchmarks under Code Quality, and the job `investigate` starts by itself. It runs
+`trace.sh` and `profile.sh` on them, with neoc from after and from before the change. The merge request links to what they find, as "Why neoc became
+slower". For any other benchmark, start `investigate-by-hand` with `BENCHMARK` and `RUNTIMES`, once `benchmarks` has passed.
+
 The comment takes a token, which is valid for a year. The owner makes it in a clone of this repository:
 
 ```sh
@@ -56,7 +60,5 @@ glab token rotate "Bench report" --duration 52w | glab variable update BENCH_COM
 
 Once it has run out, delete the variable in GitLab and make a new one. That is another author, who cannot change the old comments, so delete those on
 open merge requests.
-
-The job `investigate` runs `trace.sh` and `profile.sh` there: start it by hand, with `BENCHMARK` and `RUNTIMES`.
 
 The memory of the server is shared, so all times can rise together while it is busy. Compare within one report, not between two.

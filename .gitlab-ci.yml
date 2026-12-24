@@ -51,6 +51,10 @@ cost:
 # Compares every change with the neoc before it and with other runtimes, and puts the report on the merge request.
 benchmarks:
   extends: .benchmarks
+  artifacts:
+    paths: [benchmarks/results/, before/, target/release/neoc, target/release/bench]
+    reports:
+      codequality: benchmarks/results/code-quality.json
   before_script:
     - benchmarks/server/check-cores.sh
     - rustup toolchain install --no-self-update
@@ -69,20 +73,44 @@ benchmarks:
     - python3 benchmarks/reporting/comment.py benchmarks/results/report.md # also when neoc became slower
     - exit ${failed:-0}
 
-# Finds out why a benchmark is slow. Start it by hand with other values, and take the files from its artifacts.
+# Finds out why neoc became slower. Starts by itself when `benchmarks` fails, with the same two builds of neoc.
 investigate:
   extends: .benchmarks
+  needs: [benchmarks]
+  when: on_failure
+  variables:
+    BEFORE: before
+    RUNTIMES: neoc before
+  artifacts:
+    expose_as: Why neoc became slower
+  before_script:
+    - slower=${BENCHMARK:-$(grep . benchmarks/results/slower.txt)} # fails if `benchmarks` failed for another reason
+    - benchmarks/server/check-cores.sh
+    - apt-get update && apt-get install --yes --no-install-recommends heaptrack linux-perf strace time
+    - benchmarks/setup.sh
+  script:
+    - |
+      for benchmark in $slower; do
+        benchmarks/trace.sh $benchmark $RUNTIMES
+        benchmarks/profile.sh $benchmark $RUNTIMES
+      done
+
+# The same for any benchmark and any runtimes. Start it by hand with other values.
+investigate-by-hand:
+  extends: investigate
   when: manual
   allow_failure: true
   variables:
-    BENCHMARK: compute/string-concat
-    RUNTIMES: neoc python
-  before_script:
-    - benchmarks/server/check-cores.sh
-    - apt-get update && apt-get install --yes --no-install-recommends heaptrack linux-perf strace time
-    - rustup toolchain install --no-self-update
-    - benchmarks/setup.sh
-    - *build
+    BENCHMARK: compute/method-calls
+    RUNTIMES: neoc node
+  artifacts:
+    expose_as: Investigated by hand
+
+# GitLab shows which benchmarks became slower only if the commit of main that a merge request starts from has a pipeline, whatever is in it.
+base:
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    GIT_STRATEGY: none
   script:
-    - benchmarks/trace.sh $BENCHMARK $RUNTIMES
-    - benchmarks/profile.sh $BENCHMARK $RUNTIMES
+    - echo "Merge requests that start from this commit are compared with it."
