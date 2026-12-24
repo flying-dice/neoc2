@@ -462,13 +462,13 @@ Feature: See what scripts get of a crate
 
     Scenario: Another Rust version cannot read the crates
       Given a package that uses `shop` and `luau-vm`
-      But its `rustc` answers `--version` with `rustc 1.92.0`
+      But cargo's settings name a `rustc` that answers `--version` with `rustc 1.92.0`
       When I run `module-bindgen shop` in this folder
       Then it fails with "this folder has rustc 1.92.0 for "
 
     Scenario: The same version for another system has other libraries
       Given a package that uses `shop` and `luau-vm`
-      But its `rustc` answers `--print=host-tuple` with `sparc-unknown-linux-gnu`
+      But cargo's settings name a `rustc` that answers `--print=host-tuple` with `sparc-unknown-linux-gnu`
       When I run `module-bindgen shop` in this folder
       Then it fails with " for sparc-unknown-linux-gnu, but module-bindgen was built with rustc 1."
 

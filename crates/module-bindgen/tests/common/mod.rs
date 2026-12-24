@@ -24,8 +24,8 @@ pub fn rustc() -> Command {
 
 /// The folder of rustc, with its programs in `bin`.
 pub fn sysroot() -> PathBuf {
-    let output = rustc().arg("--print=sysroot").output().unwrap();
-    str::from_utf8(&output.stdout).unwrap().trim().into()
+    let sysroot = cargo::ask_rustc(Path::new(NEOC_CLI), "--print=sysroot");
+    sysroot.unwrap().into()
 }
 
 /// Compiles a crate into the folder, where it also finds the crates that it uses. The edition is 2024 if the

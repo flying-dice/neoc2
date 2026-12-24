@@ -1,4 +1,5 @@
-//! Asks cargo where compiled crates are. Its folders are its own business, and have changed before.
+//! Asks cargo which rustc it takes, and where compiled crates are. Its folders are its own business, and have
+//! changed before.
 
 use std::{
     env,
@@ -89,6 +90,15 @@ fn arguments_for(
         }
     }
     arguments
+}
+
+/// The first line of what the rustc says with which cargo builds in this folder. Cargo's settings can name it.
+pub fn ask_rustc(folder: &Path, question: &str) -> Result<String, Box<dyn Error>> {
+    let mut rustc = unstable(folder, "rustc");
+    // Cargo only starts it for a `--print`, and that answer comes after the one to our question.
+    rustc.args(["--print=sysroot", "--", question]);
+    let answers = String::from_utf8(answer(rustc)?)?;
+    Ok(answers.lines().next().unwrap_or_default().to_owned())
 }
 
 /// What cargo prints for programs.

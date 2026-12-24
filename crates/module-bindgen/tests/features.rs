@@ -21,6 +21,8 @@ const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/features");
 /// All packages are built here, so that cargo builds Luau only once for them.
 const TARGET: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/packages");
+/// Cargo's setting `build.rustc`.
+const RUSTC: &str = "CARGO_BUILD_RUSTC";
 
 #[derive(Debug, cucumber::World)]
 #[world(init = Self::new)]
@@ -265,7 +267,9 @@ fn an_empty_folder(world: &mut World) {
 }
 
 /// To all other questions, it gives the answers of ours.
-#[given(regex = "^its `(rustc|cargo)` answers `(.+)` with `(.+)`$")]
+#[given(
+    regex = "^(?:cargo's settings name a|its) `(rustc|cargo)`(?: that)? answers `(.+)` with `(.+)`$"
+)]
 fn another_program(world: &mut World, name: String, question: String, answer: String) {
     let program = format!("other-{name}{}", env::consts::EXE_SUFFIX);
     let program = world.dir.path().join(program);
@@ -283,11 +287,12 @@ fn another_program(world: &mut World, name: String, question: String, answer: St
     let mut rustc = rustc();
     rustc.arg(world.source("other")).arg("-o").arg(&program);
     assert!(rustc.status().unwrap().success());
-    let variable = if name == "cargo" { "CARGO" } else { "RUSTC" };
+    let variable = if name == "cargo" { "CARGO" } else { RUSTC };
     world.others.insert(variable, program);
 }
 
-/// Nothing says where rustc's libraries are, as in a shell. Cargo and rustup have told it to this test.
+/// As in a shell, nothing says where rustc's libraries are. Cargo and rustup have told it to this test. Where
+/// rustc is, only cargo's settings say.
 #[when(regex = "^I run `module-bindgen (.+)` in this folder$")]
 fn run_in_the_package(world: &mut World, crate_name: String) {
     let sysroot = sysroot();
@@ -303,7 +308,8 @@ fn run_in_the_package(world: &mut World, crate_name: String) {
         .current_dir(world.dir.path().join("package"))
         .env("CARGO", programs.join("cargo"))
         .env("CARGO_TARGET_DIR", TARGET)
-        .env("RUSTC", programs.join("rustc"))
+        .env_remove("RUSTC")
+        .env(RUSTC, programs.join("rustc"))
         .envs(&world.others);
     world.output = Some(program.output().unwrap());
 }
