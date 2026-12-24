@@ -227,33 +227,24 @@ fn a_script_loads_its_files_however_windows_writes_the_path() {
 #[cfg(windows)]
 #[test]
 fn an_alias_cannot_lead_to_another_drive_from_inside_a_path() {
+    use std::path::{Component, Prefix};
+
     let dir = TempDir::new().unwrap();
     let dir = dir.path();
-    let drive = &dir.to_str().unwrap()[..2];
-    let aliases = serde_json::json!({ "aliases": { "pears": format!("sub/{drive}pears") } });
+    let Some(Component::Prefix(prefix)) = dir.components().next() else {
+        panic!("{dir:?} is not absolute");
+    };
+    let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = prefix.kind() else {
+        return; // The folder is on a share, so there is no drive to lead to.
+    };
+    let alias = format!("sub/{}:pears", char::from(letter));
+    let aliases = serde_json::json!({ "aliases": { "pears": alias } });
     fs::create_dir(dir.join("sub")).unwrap();
     fs::write(dir.join(".luaurc"), aliases.to_string()).unwrap();
     fs::write(dir.join("main.luau"), "print(pcall(require, '@pears'))").unwrap();
     fs::write(dir.join("pears.luau"), "return 3").unwrap();
     let (stdout, stderr) = run(dir, Path::new("main.luau"));
     assert!(stdout.starts_with("false"), "{stdout}{stderr}");
-}
-
-/// Half of a pair in UTF-16. Rust's standard library cannot make a path of it from the bytes that Luau has.
-#[cfg(windows)]
-#[test]
-fn a_script_whose_path_is_not_utf_8_runs_but_loads_no_files() {
-    use std::{ffi::OsString, os::windows::ffi::OsStringExt};
-
-    let dir = TempDir::new().unwrap();
-    let folder = dir.path().join(OsString::from_wide(&[0xd800]));
-    fs::create_dir(&folder).unwrap();
-    let main = "print('open') print(pcall(require, './pears'))";
-    fs::write(folder.join("main.luau"), main).unwrap();
-    fs::write(folder.join("pears.luau"), "return 3").unwrap();
-    let (stdout, stderr) = run(dir.path(), &folder.join("main.luau"));
-    assert!(stdout.starts_with("open"), "{stdout}{stderr}");
-    assert!(stdout.contains("its own path is UTF-8"), "{stdout}{stderr}");
 }
 
 /// With another character in its place, the path could lead to another folder.
@@ -271,26 +262,33 @@ fn a_temporary_folder_that_is_not_utf_8_is_an_error() {
     assert!(stdout.starts_with("false"), "{stdout}{stderr}");
 }
 
-/// On Linux, because macOS refuses to make a folder with such a name.
-#[cfg(target_os = "linux")]
+/// On Linux and Windows, because macOS refuses to make a folder with such a name.
+#[cfg(any(target_os = "linux", windows))]
 #[test]
 fn a_script_in_a_folder_that_is_not_utf_8_loads_the_files_next_to_it() {
-    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    #[cfg(unix)]
+    let odd: std::ffi::OsString = std::os::unix::ffi::OsStringExt::from_vec(vec![b'a', 0xff]);
+    // The first half of a pair, and a second one that is not behind a first.
+    #[cfg(windows)]
+    let odd: std::ffi::OsString =
+        std::os::windows::ffi::OsStringExt::from_wide(&[0xd83c, 0x61, 0xdf50, 0xe9]);
 
     let dir = TempDir::new().unwrap();
-    let folder = dir.path().join(OsStr::from_bytes(b"\xff"));
-    let alike = dir.path().join("\u{fffd}");
+    let folder = dir.path().join(&odd);
+    let alike = dir.path().join(&*odd.to_string_lossy());
     fs::create_dir(&folder).unwrap();
     fs::create_dir(&alike).unwrap();
-    fs::write(folder.join("main.luau"), "print(require('./pears'))").unwrap();
+    let main = "print(require('./pears'), type(require('@lute/process')))";
+    fs::write(folder.join("main.luau"), main).unwrap();
     fs::write(folder.join("pears.luau"), "return 'mine'").unwrap();
     fs::write(alike.join("pears.luau"), "return 'of another folder'").unwrap();
 
     for (folder, script) in [
         (dir.path(), folder.join("main.luau")),
+        (dir.path(), Path::new(&odd).join("main.luau")),
         (&folder, "main.luau".into()),
     ] {
         let (stdout, stderr) = run(folder, &script);
-        assert_eq!(stdout, "mine\n", "{stderr}");
+        assert_eq!(stdout.trim_end(), "mine\ttable", "{stderr}");
     }
 }

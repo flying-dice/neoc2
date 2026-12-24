@@ -49,6 +49,4 @@ We tried to link that C++. It works with a newer Lute only, brings a second runt
   library reads some names it may never use. A whole `@lute` module that is not built cannot be loaded, and neither can what loads it, such as
   a part of `@std`. Functions of `@std` are there even if they cannot work yet, because that is Lute's own code. So a script that needs to know whether
   something is built checks for `nil` in the `@lute` module, not in `@std`.
-- On Windows, a script whose own path is not UTF-8 runs, but every `require` in it is an error that says so. Such a path has half of a pair in UTF-16. Luau's
-  library passes paths on as bytes, and Rust can only make such a path from bytes that it made itself. On Linux and macOS any path works.
 - Open: whether this stays built in, or becomes a [package](2026-12-23-install-modules-as-packages.md).

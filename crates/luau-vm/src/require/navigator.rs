@@ -1,6 +1,7 @@
 //! The way from one module to another. This has no `unsafe`, and does not call Luau.
 
 use std::{
+    borrow::Cow,
     ffi::{CStr, OsString},
     path::{Component, Path, PathBuf},
 };
@@ -202,12 +203,12 @@ impl Navigator {
             && self
                 .modules
                 .iter()
-                .any(|module| path_of(module.name).is_some_and(is_inside))
+                .any(|module| path_of(module.name).is_some_and(|name| is_inside(&name)))
     }
 
     fn find_rust(&self, path: &Path) -> Found {
         let mut modules = self.modules.iter();
-        match modules.find(|module| path_of(module.name) == Some(path)) {
+        match modules.find(|module| path_of(module.name).as_deref() == Some(path)) {
             Some(module) => Found::Rust(module),
             None if self.is_rust_folder(path) => Found::Folder,
             None => Found::Nothing,
@@ -325,15 +326,32 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     path.into()
 }
 
-/// The path that a text of Luau's library is. On Windows `None` if it is not UTF-8.
+/// The path that a text of Luau's library is, which has the bytes of `OsStr::as_encoded_bytes`. `None` if no path on
+/// this system has these bytes.
 #[cfg(unix)]
-pub(super) fn path_of(text: &CStr) -> Option<&Path> {
+pub(super) fn path_of(text: &CStr) -> Option<Cow<'_, Path>> {
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 
-    Some(Path::new(OsStr::from_bytes(text.to_bytes())))
+    Some(Path::new(OsStr::from_bytes(text.to_bytes())).into())
 }
 
-#[cfg(not(unix))]
-pub(super) fn path_of(text: &CStr) -> Option<&Path> {
-    text.to_str().ok().map(Path::new)
+/// On Windows these bytes are UTF-8, but a name can also have one half of a pair in UTF-16, which then has three
+/// bytes, as if it were a letter. Only an `unsafe` function of Rust reads that, and it trusts the bytes.
+#[cfg(windows)]
+pub(super) fn path_of(text: &CStr) -> Option<Cow<'_, Path>> {
+    use std::os::windows::ffi::OsStringExt;
+
+    let mut units = Vec::new();
+    let mut bytes = text.to_bytes();
+    while let Err(error) = str::from_utf8(bytes) {
+        let (letters, rest) = bytes.split_at(error.valid_up_to());
+        units.extend(str::from_utf8(letters).ok()?.encode_utf16());
+        let [0xed, middle @ 0xa0..=0xbf, last @ 0x80..=0xbf, rest @ ..] = rest else {
+            return None;
+        };
+        units.push(0xd000 | u16::from(middle & 0x3f) << 6 | u16::from(last & 0x3f));
+        bytes = rest;
+    }
+    units.extend(str::from_utf8(bytes).ok()?.encode_utf16());
+    Some(PathBuf::from(OsString::from_wide(&units)).into())
 }

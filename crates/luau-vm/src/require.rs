@@ -3,6 +3,7 @@
 //! [`Files`], so nothing here takes one apart as a text.
 
 use std::{
+    borrow::Cow,
     ffi::{CStr, c_char, c_int, c_void},
     io,
     path::{Path, PathBuf},
@@ -49,9 +50,9 @@ pub trait Files {
     fn read(&self, file: &Path) -> io::Result<Vec<u8>>;
 
     /// The path behind an alias, which is in lower case and without its `@`. It comes before what a
-    /// `.luaurc` says. `from` is where the alias is used: the path of a script or module, without the
-    /// `.luau` or `init.luau` of its file, or `.lua` or `init.lua`, or the folder of the `.luaurc` that
-    /// names the alias.
+    /// configuration says, `.luaurc` or `.config.luau`. `from` is where the alias is used. For a script or
+    /// module that is its path without the suffix, and without `init` if the file has that name. For an alias
+    /// in a configuration it is the folder of that.
     fn alias(&self, name: &str, from: &Path) -> Option<PathBuf>;
 }
 
@@ -146,7 +147,7 @@ unsafe fn with_navigator<R>(context: *mut c_void, ask: impl FnOnce(&mut Navigato
 }
 
 /// Only files have a place from where to look. Their names start with `@`. This is the first that the library
-/// calls for a `require`, so it also raises the errors about paths that the library would read wrongly.
+/// calls for a `require`, so it also refuses a path that the library would read wrongly.
 unsafe extern "C-unwind" fn is_require_allowed(
     l: *mut lua_State,
     _: *mut c_void,
@@ -155,11 +156,7 @@ unsafe extern "C-unwind" fn is_require_allowed(
     // SAFETY: called by Luau's library, in a protected call.
     unsafe {
         refuse_zero_byte(l);
-        let is_file = is_file(script);
-        if is_file && script_name(script).is_none() {
-            raise(l, "a script can only load files if its own path is UTF-8");
-        }
-        is_file
+        script_name(script).is_some()
     }
 }
 
@@ -177,20 +174,13 @@ unsafe fn refuse_zero_byte(l: *mut lua_State) {
     }
 }
 
-/// # Safety
-/// `script` must end with a zero.
-unsafe fn is_file(script: *const c_char) -> bool {
-    // SAFETY: as above, so there is at least one byte.
-    unsafe { script.cast::<u8>().read() == b'@' }
-}
-
-/// What is behind the `@` of the script of a file. `None` for any other script, and as for [`path_of`].
+/// What is behind the `@` of the script of a file. `None` for any other script, and if no path has these bytes.
 ///
 /// # Safety
 /// `script` must end with a zero, and must stay as it is while the result is in use.
-unsafe fn script_name<'a>(script: *const c_char) -> Option<&'a Path> {
+unsafe fn script_name<'a>(script: *const c_char) -> Option<Cow<'a, Path>> {
     // SAFETY: as above. What is behind the first byte ends with the same zero.
-    unsafe { is_file(script).then(|| path_of(CStr::from_ptr(script.add(1))))? }
+    unsafe { (script.cast::<u8>().read() == b'@').then(|| path_of(CStr::from_ptr(script.add(1))))? }
 }
 
 unsafe extern "C-unwind" fn reset(
@@ -203,7 +193,7 @@ unsafe extern "C-unwind" fn reset(
         let Some(name) = script_name(script) else {
             return NAVIGATE_NOT_FOUND;
         };
-        with_navigator(context, |navigator| navigator.start_at_script(name))
+        with_navigator(context, |navigator| navigator.start_at_script(&name))
     }
 }
 
@@ -217,7 +207,7 @@ unsafe extern "C-unwind" fn jump_to_alias(
         let Some(path) = path_of(CStr::from_ptr(path)) else {
             return NAVIGATE_NOT_FOUND;
         };
-        with_navigator(context, |navigator| navigator.go_to_configured(path))
+        with_navigator(context, |navigator| navigator.go_to_configured(&path))
     }
 }
 
@@ -254,7 +244,7 @@ unsafe extern "C-unwind" fn to_child(
         let Some(name) = path_of(CStr::from_ptr(name)) else {
             return NAVIGATE_NOT_FOUND;
         };
-        with_navigator(context, |navigator| navigator.go_to_child(name))
+        with_navigator(context, |navigator| navigator.go_to_child(&name))
     }
 }
 
