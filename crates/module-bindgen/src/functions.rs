@@ -335,9 +335,8 @@ impl Gaps {
         }
     }
 
-    /// Notes what neoc must learn for a type inside an object. A script only sees the object, so it does not
-    /// matter what a fixed type in it is made of: neoc only needs the object for that one type. What is not
-    /// a fixed type counts as it does anywhere else, however deep it is.
+    /// Notes what is not a fixed type inside an object, however deep it is. A script only sees the object, so
+    /// it does not matter what the fixed types in it are.
     fn inspect_in_object(&mut self, of: &Type) {
         match of {
             Type::Parameter(_)
@@ -347,7 +346,6 @@ impl Gaps {
             | Type::Associated
             | Type::Undescribed => self.inspect_type(of),
             _ => {
-                self.miss(Missing::FixedGeneric);
                 for part in of.parts() {
                     self.inspect_in_object(part);
                 }

@@ -132,7 +132,6 @@ pub enum Never {
 pub enum Missing {
     Objects,
     AnyValue,
-    FixedGeneric,
     Traits,
     AssociatedTypes,
     Functions,
@@ -238,7 +237,6 @@ impl fmt::Display for Missing {
         let reason = match self {
             Self::Objects => "it is or uses a Rust object",
             Self::AnyValue => "it holds or returns a value of any type",
-            Self::FixedGeneric => "it uses a generic type for one type of value, as in `Vec<u8>`",
             Self::Traits => "it is or uses a trait",
             Self::AssociatedTypes => "it uses a type that depends on another one, as in `I::Item`",
             Self::Functions => "it takes or returns a function",

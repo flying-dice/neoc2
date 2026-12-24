@@ -2,7 +2,7 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 191 | 197 | 41 |
+| all | 192 | 197 | 41 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 2 | 0 |
@@ -11,7 +11,7 @@
 | field | 0 | 11 | 0 |
 | function | 103 | 115 | 28 |
 | macro | 0 | 0 | 1 |
-| module | 77 | 3 | 5 |
+| module | 78 | 3 | 5 |
 | primitive type | 2 | 0 | 0 |
 | re-export | 0 | 10 | 3 |
 | static | 0 | 1 | 2 |
@@ -37,12 +37,11 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available yet, because | listed | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 88 | 59 |
-| it holds or returns a value of any type | 21 | 1 |
+| it is or uses a Rust object | 88 | 64 |
+| it holds or returns a value of any type | 22 | 1 |
 | rustdoc's JSON, as it was given, says too little about it | 18 | 17 |
 | it uses an `Option` | 16 | 2 |
 | it takes or returns a function | 14 | 6 |
-| it uses a generic type for one type of value, as in `Vec<u8>` | 12 | 0 |
 | the compiled crate does not have it, as on another system or without a feature | 12 | 8 |
 | it is or uses a trait | 11 | 9 |
 | it uses a reference to a plain value, or one that can change it | 11 | 4 |
@@ -112,9 +111,9 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::errors::KindAsText::kind`: not available yet: it is or uses a Rust object
 - struct `sample::errors::KindForOne`: not available yet: it is or uses a Rust object
 - field `sample::errors::KindForOne::0`: not available yet: it is or uses a Rust object
-- function `sample::errors::KindForOne::kind`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
+- function `sample::errors::KindForOne::kind`: not available yet: it is or uses a Rust object
 - struct `sample::errors::KindOfABox`: not available yet: it is or uses a Rust object
-- function `sample::errors::KindOfABox::kind`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
+- function `sample::errors::KindOfABox::kind`: not available yet: it is or uses a Rust object
 - struct `sample::errors::KindOfItsOwn`: not available yet: it is or uses a Rust object
 - struct `sample::errors::KindOfMore`: not available yet: it is or uses a Rust object
 - function `sample::errors::KindOfMore::kind`: not available yet: it is or uses a Rust object
@@ -244,7 +243,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::any_number_of_arguments`: not available yet: it can take more than 8 arguments
 - function `sample::not_yet::any_value`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type
 - function `sample::not_yet::any_value_as_result`: not available yet: it holds or returns a value of any type, and it uses an `Option`
-- function `sample::not_yet::any_value_deep_in_an_object`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type, and it uses a generic type for one type of value, as in `Vec<u8>`
+- function `sample::not_yet::any_value_deep_in_an_object`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type
 - function `sample::not_yet::any_value_to_change`: not available yet: it holds or returns a value of any type, and it uses a reference to a plain value, or one that can change it
 - function `sample::not_yet::associated`: not available yet: it uses a type that depends on another one, as in `I::Item`, and it uses an `Option`
 - function `sample::not_yet::associated_error`: not available yet: it uses a type that depends on another one, as in `I::Item`
@@ -262,9 +261,8 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::changes_a_number`: not available yet: it uses a reference to a plain value, or one that can change it
 - function `sample::not_yet::changes_a_text`: not available yet: it uses a reference to a plain value, or one that can change it
 - function `sample::not_yet::character`: not available yet: it uses a `char`
-- function `sample::not_yet::deep`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
-- function `sample::not_yet::fixed_generic`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
-- function `sample::not_yet::generic_with_a_number`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
+- function `sample::not_yet::deep`: not available yet: it is or uses a Rust object
+- function `sample::not_yet::generic_with_a_number`: not available yet: it is or uses a Rust object
 - function `sample::not_yet::implementor`: not available yet: it is or uses a trait
 - function `sample::not_yet::implementors_in_an_object`: not available yet: it is or uses a Rust object, and it is or uses a trait
 - function `sample::not_yet::later`: not available yet: it is async
@@ -273,7 +271,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::nothing_as_error`: not available yet: it fails with a type that does not always implement `Error`
 - function `sample::not_yet::number_as_error`: not available yet: it fails with a type that does not always implement `Error`
 - function `sample::not_yet::object_as_error`: not available yet: it fails with a type that does not always implement `Error`
-- function `sample::not_yet::of_fixed_types`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
+- function `sample::not_yet::of_fixed_types`: not available yet: it is or uses a Rust object
 - function `sample::not_yet::option_to_change`: not available yet: it uses a reference to a plain value, or one that can change it, and it uses an `Option`
 - function `sample::not_yet::optional`: not available yet: it uses an `Option`
 - function `sample::not_yet::optional_and_never_there`: not available yet: it uses an `Option`
@@ -295,7 +293,6 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::undescribed_in_an_object`: not available yet: it is or uses a Rust object, and rustdoc's JSON, as it was given, says too little about it
 - function `sample::not_yet::undescribed_result`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - function `sample::not_yet::wide`: not available yet: it uses a 128-bit integer
-- function `sample::not_yet::written_default`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type, and it uses a generic type for one type of value, as in `Vec<u8>`
 - macro `sample::nothing`: not available: it is a macro, which only Rust source can use
 - module `sample::offered`: offered
 - enum `sample::offered::EnumWithFunction`: offered
@@ -457,8 +454,8 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::written_in_two_ways::Holder::by_its_name`: not available yet: it is or uses a Rust object, and it takes or returns a function
 - module `sample::written_in_two_ways::alias`: offered
 - type alias `sample::written_in_two_ways::alias::Names`: not available yet: it is another name for a type
-- function `sample::written_in_two_ways::alias::by_its_name`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type, and it uses a generic type for one type of value, as in `Vec<u8>`, and it uses an `Option`
-- function `sample::written_in_two_ways::alias::written_out`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type, and it uses a generic type for one type of value, as in `Vec<u8>`, and it uses an `Option`
+- function `sample::written_in_two_ways::alias::by_its_name`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type, and it uses an `Option`
+- function `sample::written_in_two_ways::alias::written_out`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type, and it uses an `Option`
 - module `sample::written_in_two_ways::any_value`: offered
 - function `sample::written_in_two_ways::any_value::named`: offered as `(f64) -> ()` or `(&str) -> ()`
 - function `sample::written_in_two_ways::any_value::unnamed`: offered as `(f64) -> ()` or `(&str) -> ()`
@@ -466,8 +463,8 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::written_in_two_ways::any_value_behind_a_reference::named`: offered as `(&str) -> ()`
 - function `sample::written_in_two_ways::any_value_behind_a_reference::unnamed`: offered as `(&str) -> ()`
 - module `sample::written_in_two_ways::any_value_deep_inside`: offered
-- function `sample::written_in_two_ways::any_value_deep_inside::named`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type, and it uses a generic type for one type of value, as in `Vec<u8>`, and it uses an `Option`
-- function `sample::written_in_two_ways::any_value_deep_inside::unnamed`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type, and it uses a generic type for one type of value, as in `Vec<u8>`, and it uses an `Option`
+- function `sample::written_in_two_ways::any_value_deep_inside::named`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type, and it uses an `Option`
+- function `sample::written_in_two_ways::any_value_deep_inside::unnamed`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type, and it uses an `Option`
 - module `sample::written_in_two_ways::any_value_in_an_object`: offered
 - function `sample::written_in_two_ways::any_value_in_an_object::named`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type
 - function `sample::written_in_two_ways::any_value_in_an_object::unnamed`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type
@@ -483,6 +480,9 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - module `sample::written_in_two_ways::callback_in_an_object`: offered
 - function `sample::written_in_two_ways::callback_in_an_object::after_where`: not available yet: it is or uses a Rust object, and it takes or returns a function
 - function `sample::written_in_two_ways::callback_in_an_object::unnamed`: not available yet: it is or uses a Rust object, and it takes or returns a function
+- module `sample::written_in_two_ways::default_of_an_object`: offered
+- function `sample::written_in_two_ways::default_of_an_object::left_out`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type
+- function `sample::written_in_two_ways::default_of_an_object::written_out`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type
 - module `sample::written_in_two_ways::lifetime_of_an_object`: offered
 - struct `sample::written_in_two_ways::lifetime_of_an_object::Line`: not available yet: it is or uses a Rust object
 - field `sample::written_in_two_ways::lifetime_of_an_object::Line::0`: not available yet: it is or uses a Rust object

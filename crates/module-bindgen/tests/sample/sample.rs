@@ -595,11 +595,6 @@ pub mod not_yet {
 
     pub fn option_to_change(_: &mut Option<u32>) {}
 
-    pub fn fixed_generic(_: Vec<u8>) {}
-
-    /// The last type is the default, but it is written out, so it counts.
-    pub fn written_default<T>(_: std::collections::HashMap<T, T, std::hash::RandomState>) {}
-
     /// A script only sees the object, and not what it is made of.
     pub fn of_fixed_types(_: Vec<(bool, Option<&'static [char]>)>) {}
 
@@ -786,8 +781,7 @@ pub mod not_yet {
     }
 }
 
-/// Each module and type in here has one signature, written in two ways. So both get the same answer. That is
-/// not so for a default that is written out: `not_yet::written_default`.
+/// Each module and type in here has one signature, written in two ways. So both get the same answer.
 pub mod written_in_two_ways {
     pub mod any_value {
         pub fn unnamed(_: impl ToString) {}
@@ -852,6 +846,13 @@ pub mod written_in_two_ways {
         pub type Names<T> = Option<Vec<(T, String)>>;
         pub fn by_its_name(_: Names<impl ToString>) {}
         pub fn written_out(_: Option<Vec<(impl ToString, String)>>) {}
+    }
+
+    pub mod default_of_an_object {
+        use std::{collections::HashMap, hash::RandomState};
+
+        pub fn left_out<T>(_: HashMap<T, T>) {}
+        pub fn written_out<T>(_: HashMap<T, T, RandomState>) {}
     }
 
     pub mod result_of_an_alias {

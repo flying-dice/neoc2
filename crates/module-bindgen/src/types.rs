@@ -40,9 +40,8 @@ pub enum Type {
 pub struct Named {
     /// Where the type is defined.
     pub path: String,
-    /// Without those that have a default and are not written: `Vec<T>` is `Vec<T, Global>`, and with
-    /// `Global` every `Vec<T>` would be one for a single type of value. A default that is written stays: the
-    /// bindgen does not compare types, since that is for rustc.
+    /// As they are written. A default that is left out is not here, and so does not count, even if it is no
+    /// fixed type, such as the `fn() -> T` of `LazyLock<T>`.
     pub arguments: Vec<Type>,
 }
 
