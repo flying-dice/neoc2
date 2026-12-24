@@ -198,7 +198,8 @@ impl<'tcx> Names<'tcx> {
         let is_choice = matches!(of.kind(), ty::Adt(_, all) if chooses(all));
         let of = simplify_type(self.tcx, of, TreatParams::AsRigid)?;
         let id = of.def()?;
-        // A trait has a name of its own, but `dyn Trait` has none.
+        // A trait has a name of its own, but `dyn Trait` has none. A name that is not in stable Rust counts too:
+        // only Rust's own crates have such ones, and as of Rust 1.100, none of them has a stable alias for one.
         let is_named =
             !matches!(of, SimplifiedType::Trait(_)) && self.has_a_name(Target::Defined(id));
         (id.krate == alias.krate && (is_choice || !is_named)).then_some(of)
