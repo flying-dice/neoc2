@@ -34,8 +34,9 @@ def read(benchmark, folder):
             runs.setdefault(result["name"], []).extend(result["measurements"])
     if min(map(len, runs.values()), default=0) < 2:  # the percentiles need two
         sys.exit(f"{benchmark} has too few runs for a report. Start run.sh again.")
-    source = next(path for path in sorted((HERE / benchmark).iterdir()) if path.name.startswith(("benchmark.", "neoc.")))
-    what = source.read_text().splitlines()[0].lstrip("/#- ")  # by convention, the first line of a benchmark says what it does
+    # There is a program, or run.sh would have measured nothing. The first line of each says what it does, by convention.
+    source = min(path for path in (HERE / benchmark).iterdir() if path.name.startswith("benchmark.") or path.suffix == ".sh")
+    what = source.read_text().splitlines()[0].lstrip("/#- ")
     runtimes = {name: summary(runs[name]) for name in NAMES if name in runs}
     skipped = "before" not in runtimes and (folder.parent / "before.out").exists()  # run.sh tried it, and it failed or printed something else
     return {"benchmark": benchmark, "what": what, "cores": int(folder.name.split("-")[0]), "before_skipped": skipped, "runtimes": runtimes}
