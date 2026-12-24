@@ -129,18 +129,20 @@ fn check(name: &str, report: &str) {
         fs::write(&file, report).unwrap();
     }
     let expected = fs::read_to_string(&file).unwrap().replace("\r\n", "\n");
-    let differences: Vec<_> = lines_of_one(report, &expected, '+')
-        .chain(lines_of_one(&expected, report, '-'))
+    let lines = report.lines().zip(expected.lines());
+    let same = lines.take_while(|(line, other)| line == other).count();
+    let differences: Vec<_> = lines_only_in(report, &expected, '+')
+        .chain(lines_only_in(&expected, report, '-'))
         .collect();
     assert!(
         expected == report,
-        "the report of {name} has changed:\n{}",
+        "the report of {name} has changed from line {} on. Lines that only one of the two has:\n{}",
+        same + 1,
         differences.join("\n")
     );
 }
 
-/// The lines that only the first text has.
-fn lines_of_one<'a>(one: &'a str, other: &'a str, sign: char) -> impl Iterator<Item = String> {
+fn lines_only_in<'a>(one: &'a str, other: &'a str, sign: char) -> impl Iterator<Item = String> {
     let others: std::collections::HashSet<_> = other.lines().collect();
     one.lines()
         .filter(move |line| !others.contains(line))

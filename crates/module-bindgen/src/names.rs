@@ -227,7 +227,11 @@ impl<'tcx> Names<'tcx> {
             self.add_inside(id, path, through);
         }
         for block in self.blocks(of) {
-            if !matches!(through, Through::Alias(alias) if !self.is_for(block, alias)) {
+            let applies = match through {
+                Through::Alias(alias) => self.is_for(block, alias),
+                Through::ItsOwnNames | Through::NoName => true,
+            };
+            if applies {
                 self.add_inside(block, path, through);
             }
         }

@@ -197,7 +197,7 @@ pub mod same_path {
         }
     }
 
-    /// Only one of the two is public, but Rust does not look at that first.
+    /// Only one of the two is public. The other one is not in the way of a call from outside.
     pub struct Box<T>(T);
     impl Box<u8> {
         pub fn size() -> u32 {

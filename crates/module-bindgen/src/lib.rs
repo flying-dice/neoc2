@@ -138,18 +138,18 @@ fn list(tcx: TyCtxt<'_>, crate_name: &str) -> Result<List, String> {
             Target::Defined(id) => tcx.def_descr(id),
             Target::Primitive(_) => "primitive type",
         };
-        let found = look_at(tcx, &calls, &named, &mut list.calls);
+        let found = add_calls(tcx, &calls, &named, &mut list.calls);
         list.items.push((named.path, kind, found));
     }
     Ok(list)
 }
 
-/// Adds the calls of a function to the others.
-fn look_at(
+/// Says what there is of an item. If it is a function, its calls go to the end of the list.
+fn add_calls(
     tcx: TyCtxt<'_>,
     calls: &Calls<'_>,
     named: &Named,
-    others: &mut Vec<Alternatives>,
+    list: &mut Vec<Alternatives>,
 ) -> Found {
     if let Some(problem) = &named.problem {
         return Found::Nothing(problem.clone());
@@ -168,7 +168,7 @@ fn look_at(
     match calls.of(id, &named.path, named.through) {
         Ok(alternatives) => {
             let count = alternatives.len();
-            others.extend(alternatives);
+            list.extend(alternatives);
             Found::Calls(count)
         }
         Err(reason) => Found::Nothing(reason),

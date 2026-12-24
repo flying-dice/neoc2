@@ -129,7 +129,9 @@ impl<F: FnMut(TyCtxt<'_>) -> Compilation + Send> Callbacks for Run<'_, F> {
         config.output_dir = Some(self.output.to_owned());
         config.opts.output_types = OutputTypes::new(&[(OutputType::LlvmAssembly, None)]);
         // For an rlib, rustc compiles all that is public. For a staticlib, it looks for whole crates, and not
-        // only for their metadata.
+        // only for their metadata. It also refuses crates that panic in another way than our source. There are
+        // none: cargo builds all crates of a package for one way, and `luau-vm` only compiles for ours,
+        // `panic = "unwind"`.
         config.opts.crate_types = vec![CrateType::Rlib, CrateType::StaticLib];
         config.opts.edition = Edition::Edition2024;
         config.opts.lint_cap = Some(Level::Allow);

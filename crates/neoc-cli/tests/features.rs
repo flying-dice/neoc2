@@ -219,9 +219,11 @@ fn main() {
             let rule = rule.iter().flat_map(|rule| &rule.tags);
             let tags: Vec<_> = rule.chain(&feature.tags).chain(&scenario.tags).collect();
             let has_tag = |tag| tags.iter().any(|other| *other == tag);
-            LEFT_OUT.fetch_add(has_tag("next").into(), Ordering::Relaxed);
             // `crates/module-bindgen/tests/features.rs` runs the scenarios with `@module-bindgen`.
-            !has_tag("next") && !has_tag("module-bindgen")
+            let is_of_neoc = !has_tag("module-bindgen");
+            let is_built = !has_tag("next");
+            LEFT_OUT.fetch_add((is_of_neoc && !is_built).into(), Ordering::Relaxed);
+            is_of_neoc && is_built
         });
     let result = futures::executor::block_on(run);
 

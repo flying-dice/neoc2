@@ -23,9 +23,9 @@ use crate::{
     source::{Alternatives, Fitting, Returns},
 };
 
+/// The traits that decide about a call: Rust's own `Error`, and three of `luau-vm`.
 pub struct Calls<'tcx> {
     tcx: TyCtxt<'tcx>,
-    /// These three are traits of `luau-vm`.
     argument: DefId,
     value: DefId,
     function: DefId,

@@ -72,8 +72,9 @@ A line of the report says one of these:
 An item has one line, under its best path: a stable one first, then the one with the fewest names, then the first in the alphabet. Different items
 can have the same path. Then each has a line.
 
-An alias is a table with what is inside if its type comes from the same crate, and either only aliases lead to that type, as they always do to
-`dyn Shape`, or the alias chooses a type parameter, as `type Byte = Wrapper<u8>` does.
+Only what is inside a type can have more lines: one under each alias of the type that is a table. An alias is a table if its type comes from the
+same crate, and either only aliases lead to that type, as they always do to `dyn Shape`, or the alias chooses a type parameter, as
+`type Byte = Wrapper<u8>` does.
 
 Names stay as they are in Rust. One that Luau does not take after a dot, such as `end`, is written `module["end"]`, and the report says so.
 
