@@ -205,8 +205,8 @@ Feature: See what scripts get of a crate
       And a Rust crate `shop` containing:
         """
         #[doc(hidden)]
-        pub extern crate prices;
-        pub use prices as shown;
+        pub extern crate prices as inner;
+        pub use inner as shown;
 
         pub extern crate alloc;
         """

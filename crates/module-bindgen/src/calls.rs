@@ -159,14 +159,14 @@ impl<'tcx> Calls<'tcx> {
         let numbers = vec![tcx.types.f64; arity];
         let signature = tcx.mk_fn_sig_safe_rust_abi(numbers.iter().copied(), tcx.types.unit);
         let function = Ty::new_fn_ptr(tcx, ty::Binder::dummy(signature));
-        let of: [GenericArg<'tcx>; 4] = [
+        let arguments: [GenericArg<'tcx>; 4] = [
             function.into(),
             tcx.lifetimes.re_static.into(),
             Ty::new_tup(tcx, &numbers).into(),
             tcx.types.unit.into(),
         ];
         let implements = solve(tcx, |infcx| {
-            infcx.type_implements_trait(self.function, of, ty::ParamEnv::empty())
+            infcx.type_implements_trait(self.function, arguments, ty::ParamEnv::empty())
         });
         implements.is_some_and(|answer| answer.must_apply_modulo_regions())
     }
@@ -389,10 +389,10 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         errors: TraitErrors<FulfillmentError<'tcx>>,
     ) -> Result<(), Stop<'tcx>> {
         // That a type lacks a trait says more than that it also lacks something of the trait.
-        let is_about_more = |error: &FulfillmentError<'tcx>| {
+        let is_not_a_trait_bound = |error: &FulfillmentError<'tcx>| {
             error.root_obligation.predicate.as_trait_clause().is_none()
         };
-        match errors.into_iter().min_by_key(is_about_more) {
+        match errors.into_iter().min_by_key(is_not_a_trait_bound) {
             Some(error) => {
                 let bound = error.root_obligation.predicate;
                 let bound = self.infcx.deeply_resolve_ignoring_regions(bound);

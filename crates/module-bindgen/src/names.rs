@@ -79,6 +79,12 @@ impl Path {
             problem: None,
         }
     }
+
+    /// The first problem is the one that counts.
+    fn add_problem(&mut self, problem: impl FnOnce() -> Option<String>) {
+        self.problem = self.problem.take().or_else(problem);
+        self.has_problem = self.problem.is_some();
+    }
 }
 
 /// All public items of a crate, in an order that only depends on the crate.
@@ -134,8 +140,7 @@ impl<'tcx> Names<'tcx> {
                 if is_extern_crate(child) {
                     let problem =
                         "a compiled crate does not say whether its `extern crate` is hidden";
-                    path.has_problem = true;
-                    path.problem.get_or_insert(problem.to_owned());
+                    path.add_problem(|| Some(problem.to_owned()));
                 } else if let Some(module) = child.res.module_like_def_id() {
                     pending.insert(path.clone(), module);
                 }
@@ -144,8 +149,10 @@ impl<'tcx> Names<'tcx> {
         }
     }
 
-    /// rustc does not keep `#[doc(hidden)]` for an `extern` block either. But there it warns the author that
-    /// it does nothing.
+    /// The public item under this name, if nothing on the way to it is hidden.
+    ///
+    /// In a compiled crate, rustc does not keep `#[doc(hidden)]` for two things: an `extern crate`, for which
+    /// `enter_modules` has a line, and an `extern` block, where rustc warns the author that it does nothing.
     fn leads_to(&self, child: &ModChild) -> Option<Target> {
         let uses = child.reexport_chain.iter().filter_map(|used| used.id());
         let mut passed = uses.chain(child.res.opt_def_id());
@@ -363,14 +370,14 @@ impl<'tcx> Names<'tcx> {
     fn inside(&self, path: &Path, name: Ident, id: Option<DefId>) -> Path {
         // Whether a name is a keyword depends on the edition of our source, and not on that of the crate.
         let name = Ident::with_dummy_span(name.name);
-        let problem = path.problem.clone().or_else(|| self.unstable(id?));
-        Path {
-            has_problem: problem.is_some(),
+        let mut inside = Path {
             length: path.length + 1,
             text: format!("{}::{}", path.text, name.name),
             source: format!("{}::{name}", path.source),
-            problem,
-        }
+            ..path.clone()
+        };
+        inside.add_problem(|| self.unstable(id?));
+        inside
     }
 
     fn unstable(&self, id: DefId) -> Option<String> {

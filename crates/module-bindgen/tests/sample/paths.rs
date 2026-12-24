@@ -224,7 +224,8 @@ pub mod hidden_by_constructors {
     }
 }
 
-/// What the module names itself hides a variant that `*` brings, so Rust calls the functions.
+/// What the module names itself hides the constructor of a variant that `*` brings, so Rust calls the functions.
+/// The variants keep their names as such, and have lines too.
 pub mod hides_variants {
     pub use self::Shape::*;
 

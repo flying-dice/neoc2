@@ -41,8 +41,8 @@ struct Builder<'a> {
 }
 
 struct BindingError {
-    /// The place of the binding that it is about, if rustc says it.
-    place: Option<usize>,
+    /// The place of the binding that it is about, among those that rustc got with it. Only if rustc says it.
+    place_in_batch: Option<usize>,
     message: String,
 }
 
@@ -76,7 +76,7 @@ impl Builder<'_> {
             };
             let mut is_placed = false;
             for error in errors {
-                if let Some(&place) = error.place.and_then(|place| left.get(place)) {
+                if let Some(&place) = error.place_in_batch.and_then(|place| left.get(place)) {
                     refusals[place].get_or_insert(error.message);
                     is_placed = true;
                 }
@@ -118,7 +118,7 @@ impl Builder<'_> {
         let preamble_lines = self.preamble.lines().count();
         let errors = self.rustc.build(source)?.into_iter();
         let errors = errors.map(|error| BindingError {
-            place: error.line.and_then(|line| line.checked_sub(preamble_lines)),
+            place_in_batch: error.line.and_then(|line| line.checked_sub(preamble_lines)),
             message: error.message,
         });
         Ok(errors.collect())

@@ -77,14 +77,14 @@ A line of the report says one of these:
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.
   - "a call does not meet its conditions for lifetimes": as with an argument `&'static str`. A script's text only lives for the call.
     A function can return one.
-  - "a compiled crate does not say whether its `extern crate` is hidden": with `pub use` in its place, rustc keeps `#[doc(hidden)]`, and what the
-    other crate offers is there.
+  - "a compiled crate does not say whether its `extern crate` is hidden": a `pub use` does say it. So what `alloc` offers is there with
+    `pub extern crate alloc as inner;` and `pub use inner as alloc;`. For a crate that the package uses, `pub use other_crate;` is enough.
 
-An item has one line, under its best path: a usable one first, such as a stable one, then the one with the fewest names, then the first in the
-alphabet. A function gets the best of its paths that no table in the report has. If tables have them all, it is listed under its best path and is not
-available. A module is one table, so what is inside gets no more paths from other names of the module. Different items can have the same path. Then
-each has a line. `S::convert` can only be one function in Luau, so if `S<u8>` and `S<u16>` each have one, neither is available there, but an alias
-such as `type Byte = S<u8>` gives one of them a path of its own.
+An item has one line, under its best path: first one that is in stable Rust and does not come from an `extern crate`, then the one with the fewest
+names, then the first in the alphabet. A function gets the best of its paths that no table in the report has. If tables have them all, it is listed
+under its best path and is not available. A module is one table, so what is inside gets no more paths from other names of the module. Different items
+can have the same path. Then each has a line. `S::convert` can only be one function in Luau, so if `S<u8>` and `S<u16>` each have one, neither is
+available there, but an alias such as `type Byte = S<u8>` gives one of them a path of its own.
 
 Only what is inside a type can have more lines: one under each alias of the type that is a table. An alias is a table if its type comes from the
 same crate, and either only aliases lead to that type, as they always do to `dyn Shape`, or the alias chooses a type parameter, as
@@ -94,7 +94,7 @@ Names stay as they are in Rust. One that Luau does not take after a dot, such as
 
 These have no line:
 
-- what is `#[doc(hidden)]`, also where a `pub use` gives it another name
+- what is `#[doc(hidden)]`, also where a `pub use` gives it another name. Only an `extern crate` has a line, because nobody can know
 - a name that two `*` bring for different items of one namespace: types and modules, values such as functions, or macros. Rust does not take it
 - what an `impl` of a trait gives to a type: it comes with objects
 - what is inside any other alias, such as `type Old = New`, or a crate's own `type Result<T> = std::result::Result<T, Error>`
