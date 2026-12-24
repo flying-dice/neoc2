@@ -32,8 +32,10 @@ pub enum Offer {
     Function(Vec<Binding>),
 }
 
-/// What `Binding::source` needs around it: the type `Coded`, for errors.
+/// What `Binding::source` needs before it in a file: the type `Coded`, for errors. Nobody corrects what
+/// is generated, so the file has no warnings, such as about a function that Rust no longer recommends.
 pub const AROUND_BINDINGS: &str = concat!(
+    "#![allow(warnings, clippy::all)]\n",
     include_str!("coded.rs"),
     "\nimpl luau_vm::ErrorCode for Coded { fn code(&self) -> &str { &self.code } }\n",
 );

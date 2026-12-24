@@ -1,10 +1,14 @@
 //! Compares whole reports with the expected ones. After a change that is meant, `ACCEPT=1` writes the new
 //! ones, and the difference shows what it does.
 
+#![feature(rustc_private)]
+extern crate rustc_driver;
+
 mod common;
 
-use std::{collections::BTreeMap, env, fs, path::Path};
+use std::{collections::BTreeMap, env, fs, path::Path, process::Command};
 
+use module_bindgen::plan::{AROUND_BINDINGS, Answer, Offer};
 use tempfile::TempDir;
 
 use common::{LUAU_VM, ask, compile};
@@ -63,6 +67,33 @@ fn core_and_alloc_offer_the_same_as_std() {
     }
 }
 
+/// A program has the bindings in a file of its own, and can turn warnings into errors.
+#[test]
+fn a_file_with_bindings_has_no_warnings() {
+    let folder = TempDir::new().unwrap();
+    let plan = module_bindgen::plan("std", &LUAU_VM).unwrap();
+    let functions = plan.items.iter().filter_map(|item| match &item.answer {
+        Answer::Offered(Offer::Function(bindings)) => Some(bindings),
+        _ => None,
+    });
+    let offers = functions
+        .flatten()
+        .map(|binding| format!("let _ = vm.offer(c\"name\", {});", binding.source));
+    let files = [("full", offers.collect()), ("empty", String::new())];
+    for (name, offers) in files {
+        let bindings = format!("{AROUND_BINDINGS}fn offer(vm: &mut luau_vm::Vm) {{ {offers} }}");
+        fs::write(folder.path().join(format!("{name}.rs")), bindings).unwrap();
+    }
+    let program = folder.path().join("program.rs");
+    fs::write(&program, "mod empty; mod full;").unwrap();
+    // It has the warnings of rustc too.
+    let mut clippy = Command::new("clippy-driver");
+    clippy.args(["--edition=2024", "--crate-type=lib", "-Dwarnings"]);
+    clippy.arg("--out-dir").args([folder.path(), &program]);
+    let output = clippy.args(&*LUAU_VM).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+}
+
 /// What the report says of each function of one of Rust's own crates.
 fn functions(crate_name: &str) -> BTreeMap<String, String> {
     let report = report(crate_name, &LUAU_VM);
@@ -94,7 +125,7 @@ fn report(crate_name: &str, arguments: &[String]) -> String {
 
 fn check(name: &str, report: &str) {
     let file = Path::new(SAMPLES).join(format!("expected-{name}.md"));
-    if env::var_os("ACCEPT").is_some() {
+    if env::var_os("ACCEPT").is_some_and(|accept| accept == "1") {
         fs::write(&file, report).unwrap();
     }
     let expected = fs::read_to_string(&file).unwrap().replace("\r\n", "\n");
