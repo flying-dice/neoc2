@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Makes a runner in GitLab for the CI jobs on our reserved cores, and connects our server to it, without showing its secret. The owner runs it,
 # signed in to `glab` and with SSH to the server. One is enough. A second one does no harm: .gitlab-ci.yml lets only one of these jobs run at a time.
+# If the server cannot be connected, GitLab keeps a runner that it shows as never contacted. That one can be deleted.
 set -euo pipefail
 export GITLAB_HOST=gitlab.beluga-sirius.ts.net
 project=114 # neoc2
@@ -14,5 +15,4 @@ register='read -r CI_SERVER_TOKEN; export CI_SERVER_TOKEN; exec gitlab-runner re
 glab api user/runners -X POST -f runner_type=project_type -F project_id=$project -f description=neoc-bench -f tag_list=bench \
     -F run_untagged=false |
     jq --exit-status --raw-output .token | tr -d '\r' |
-    ssh "$server" docker exec --interactive gitlab-runner sh -c "'${register//$'\n'/ }'" ||
-    { echo "That failed. If GitLab has a runner neoc-bench now, delete it before you run this again." >&2 && exit 1; }
+    ssh "$server" docker exec --interactive gitlab-runner sh -c "'${register//$'\n'/ }'"
