@@ -2,19 +2,19 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 65 | 42 |
+| all | 68 | 43 |
 | associated constant | 0 | 1 |
-| associated function | 17 | 6 |
+| associated function | 17 | 8 |
 | associated type | 0 | 2 |
 | crate | 1 | 0 |
 | enum | 1 | 0 |
 | field | 0 | 6 |
-| function | 14 | 8 |
+| function | 15 | 7 |
 | method | 0 | 3 |
 | module | 11 | 0 |
-| struct | 9 | 0 |
+| struct | 10 | 0 |
 | trait | 0 | 7 |
-| type alias | 12 | 4 |
+| type alias | 13 | 4 |
 | variant | 0 | 5 |
 
 ## Every public item
@@ -65,8 +65,12 @@
 - associated constant `hostile::built::Known::IS_NUMBER`: not available: scripts only get functions
 - trait `hostile::built::Leads`: not available: scripts only get functions
 - associated type `hostile::built::Leads::To`: not available: scripts only get functions
+- struct `hostile::built::Pair`: a table
+- associated function `hostile::built::Pair::count`: not available: nothing in a call tells rustc its type parameter `T`
+- type alias `hostile::built::PairOfNumbers`: a table
+- associated function `hostile::built::PairOfNumbers::count`: not available: rustc finds no end to its bounds
 - struct `hostile::built::Wrapped`: a table
-- function `hostile::built::bound_without_end`: not available: rustc finds no end to its bounds
+- function `hostile::built::bound_without_end_for_numbers`: offered as `(&str) -> ()`
 - function `hostile::built::fails_deep_inside`: offered as `(&str) -> ()`
 - function `hostile::built::fails_directly`: offered as `(f64) -> ()`
 - function `hostile::built::fails_with_two_lines`: not available: rustc refuses it: evaluation panicked: the first line, and the second

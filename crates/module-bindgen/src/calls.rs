@@ -1,14 +1,13 @@
 //! The calls that a script can make, as rustc's trait solver sees them with the traits of `luau-vm`.
 
 use heck::ToSnakeCase;
-use rustc_driver::catch_fatal_errors;
 use rustc_hir::{
     Mutability,
     def_id::{CRATE_DEF_ID, CrateNum, DefId},
 };
-use rustc_infer::infer::{BoundRegionConversionTime::FnCall, InferCtxt, TyCtxtInferExt};
+use rustc_infer::infer::{BoundRegionConversionTime::FnCall, InferCtxt};
 use rustc_middle::ty::{
-    self, FnSig, GenericArg, GenericArgsRef, Ty, TyCtxt, TypeVisitableExt, TypingMode,
+    self, FnSig, GenericArg, GenericArgsRef, Ty, TyCtxt, TypeVisitableExt,
     fast_reject::{TreatParams, simplify_type},
     print::with_no_trimmed_paths,
 };
@@ -20,7 +19,7 @@ use rustc_trait_selection::{
 
 use crate::{
     names::Through,
-    rustc::short,
+    rustc::{short, solve},
     source::{Alternatives, Fitting, Returns},
 };
 
@@ -46,8 +45,10 @@ enum Stop<'tcx> {
     /// The types do not fit this bound of the function.
     Unfit(String),
     Refused(Stage, String),
-    /// The caller has to choose one of these types.
+    /// The caller has to choose one of these types, if no other argument decides it.
     Open(Vec<Ty<'tcx>>),
+    /// No argument has decided it.
+    StillOpen,
 }
 
 impl<'tcx> Calls<'tcx> {
@@ -69,33 +70,37 @@ impl<'tcx> Calls<'tcx> {
 
     /// The bindings for each choice of types that fits, or why there is none.
     pub fn of(&self, id: DefId, path: &str, through: Through) -> Result<Vec<Alternatives>, String> {
-        // rustc gives up when it follows a bound without an end. That is only about this function.
-        catch_fatal_errors(|| self.choose_types(id, path, through))
-            .unwrap_or_else(|_| Err("rustc finds no end to its bounds".to_owned()))
-    }
-
-    fn choose_types(
-        &self,
-        id: DefId,
-        path: &str,
-        through: Through,
-    ) -> Result<Vec<Alternatives>, String> {
         if let Some(reason) = self.reason_against(id) {
             return Err(reason);
         }
-        let mut found = Vec::new();
+        let mut found: Vec<Alternatives> = Vec::new();
         let mut unfit = Vec::new();
         let mut furthest: Option<(Stage, String)> = None;
         let mut ahead = vec![Vec::new()];
         while let Some(chosen) = ahead.pop() {
-            let infcx = self.tcx.infer_ctxt().build(TypingMode::non_body_analysis());
-            match Call::new(self, &infcx, id, path).bindings(through, &chosen) {
-                Ok(bindings) => found.push(bindings),
-                Err(Stop::Open(types)) => {
-                    let with = |of: Ty<'tcx>| [&chosen[..], &[of]].concat();
-                    ahead.extend(types.into_iter().rev().map(with));
+            let bindings = solve(self.tcx, |infcx| {
+                Call::new(self, infcx, id, path).bindings(through, &chosen)
+            });
+            let without_end = || {
+                let reason = "rustc finds no end to its bounds".to_owned();
+                Err(Stop::Refused(Stage::Arguments, reason))
+            };
+            match bindings.unwrap_or_else(without_end) {
+                Ok(bindings) => {
+                    // One choice can leave to rustc what another one tries.
+                    let mut others = found.iter().map(|other| &other.best.source);
+                    if !others.any(|other| *other == bindings.best.source) {
+                        found.push(bindings);
+                    }
                 }
-                Err(Stop::Unfit(bound)) if unfit.contains(&bound) => {}
+                Err(Stop::Open(types)) => {
+                    let with = |of| [&chosen[..], &[of]].concat();
+                    let choices = types.into_iter().map(Some).chain([None]);
+                    ahead.extend(choices.rev().map(with));
+                }
+                Err(Stop::StillOpen) => {}
+                // The attempts that choose every type give the reasons.
+                Err(Stop::Unfit(bound)) if chosen.contains(&None) || unfit.contains(&bound) => {}
                 Err(Stop::Unfit(bound)) => unfit.push(bound),
                 // Of several choices, the one that comes furthest says most.
                 Err(Stop::Refused(stage, reason)) => {
@@ -156,10 +161,10 @@ impl<'tcx> Calls<'tcx> {
             Ty::new_tup(tcx, &numbers).into(),
             tcx.types.unit.into(),
         ];
-        let infcx = tcx.infer_ctxt().build(TypingMode::non_body_analysis());
-        infcx
-            .type_implements_trait(self.function, of, ty::ParamEnv::empty())
-            .must_apply_modulo_regions()
+        let implements = solve(tcx, |infcx| {
+            infcx.type_implements_trait(self.function, of, ty::ParamEnv::empty())
+        });
+        implements.is_some_and(|answer| answer.must_apply_modulo_regions())
     }
 }
 
@@ -208,7 +213,11 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }
     }
 
-    fn bindings(self, through: Through, chosen: &[Ty<'tcx>]) -> Result<Alternatives, Stop<'tcx>> {
+    fn bindings(
+        self,
+        through: Through,
+        chosen: &[Option<Ty<'tcx>>],
+    ) -> Result<Alternatives, Stop<'tcx>> {
         let arguments = self.infcx.fresh_args_for_item(DUMMY_SP, self.id);
         if let Through::Alias(alias) = through {
             self.take_types_of(alias, arguments);
@@ -224,8 +233,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let fitting = Fitting {
             path: self.path,
             parameters,
-            result: self.result(value, written_value)?,
-            returns: match value.kind() {
+            result_for_people: self.result(value, written_value)?,
+            result_in_source: match value.kind() {
                 ty::Never => Returns::Never,
                 ty::Ref(..) => Returns::Text,
                 // The short name can be one that only the crate has for it.
@@ -250,7 +259,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     fn signature(
         &self,
         arguments: GenericArgsRef<'tcx>,
-        chosen: &[Ty<'tcx>],
+        chosen: &[Option<Ty<'tcx>>],
     ) -> Result<FnSig<'tcx>, Stop<'tcx>> {
         let signature = self
             .tcx
@@ -265,7 +274,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let signature =
             self.ocx
                 .normalize(&self.cause, self.env, ty::Unnormalized::new_wip(signature));
-        self.choose(signature, arguments, chosen)?;
+        self.choose(signature, chosen)?;
         Ok(self.infcx.deeply_resolve_ignoring_regions(signature))
     }
 
@@ -282,54 +291,50 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     }
 
     /// Where Rust lets the caller choose the type of an argument, a script has numbers and texts. So
-    /// we decide to try `f64` and `&str`.
+    /// we decide to try `f64` and `&str`. `None` leaves it to the other arguments.
+    ///
+    /// Each attempt makes the choices of the one before it again, and ends at the next argument without one.
     fn choose(
         &self,
         signature: FnSig<'tcx>,
-        arguments: GenericArgsRef<'tcx>,
-        chosen: &[Ty<'tcx>],
+        chosen: &[Option<Ty<'tcx>>],
     ) -> Result<(), Stop<'tcx>> {
         let mut chosen = chosen.iter();
-        loop {
+        for &input in signature.inputs() {
             // Each choice can tell rustc other types, and what it knows is not ours to choose.
             self.check_no_errors(self.ocx.try_evaluate_obligations())?;
-            let inputs = signature.inputs().iter();
-            let open = inputs.filter_map(|&input| self.open(input));
-            let first = open.min_by_key(|&(open, _)| self.follows(open, arguments));
-            let Some((open, choices)) = first else {
-                return Ok(());
+            let Some((open, choices)) = self.open_type(input) else {
+                continue;
             };
-            let Some(&of) = chosen.next() else {
-                return Err(Stop::Open(choices));
-            };
-            let _ = self.ocx.eq(&self.cause, self.env, open, of);
+            match chosen.next() {
+                None => return Err(Stop::Open(choices)),
+                Some(None) => {}
+                Some(&Some(of)) => {
+                    let _ = self.ocx.eq(&self.cause, self.env, open, of);
+                }
+            }
         }
+        self.check_no_errors(self.ocx.try_evaluate_obligations())?;
+        let mut inputs = signature.inputs().iter();
+        if inputs.any(|&input| self.open_type(input).is_some()) {
+            return Err(Stop::StillOpen);
+        }
+        Ok(())
     }
 
     /// The type of an argument that rustc does not know yet, and what a script has for it.
-    fn open(&self, input: Ty<'tcx>) -> Option<(Ty<'tcx>, Vec<Ty<'tcx>>)> {
+    fn open_type(&self, input: Ty<'tcx>) -> Option<(Ty<'tcx>, Vec<Ty<'tcx>>)> {
         let types = &self.tcx.types;
         let input = self.infcx.shallow_resolve(input);
-        let (open, choices) = match *input.kind() {
-            ty::Ref(_, to, Mutability::Not) => (self.infcx.shallow_resolve(to), vec![types.str_]),
-            _ => {
-                let text = Ty::new_imm_ref(self.tcx, self.during, types.str_);
-                (input, vec![types.f64, text])
-            }
+        if input.is_ty_var() {
+            let text = Ty::new_imm_ref(self.tcx, self.during, types.str_);
+            return Some((input, vec![types.f64, text]));
+        }
+        let ty::Ref(_, to, Mutability::Not) = *input.kind() else {
+            return None;
         };
-        open.is_ty_var().then_some((open, choices))
-    }
-
-    /// Whether another choice can tell rustc this type: `T::Item`, or the `U` of `T: Iterator<Item = U>`.
-    fn follows(&self, open: Ty<'tcx>, arguments: GenericArgsRef<'tcx>) -> bool {
-        let is_open = |of| self.infcx.shallow_resolve(of) == open;
-        let bounds = self.tcx.clauses_of(self.id);
-        let bounds = bounds.instantiate(self.tcx, arguments).into_iter();
-        let mut items = bounds.filter_map(|(bound, _)| {
-            let of = bound.skip_norm_wip().as_projection_clause()?;
-            of.skip_binder().term.as_type()
-        });
-        !arguments.types().any(is_open) || items.any(is_open)
+        let to = self.infcx.shallow_resolve(to);
+        to.is_ty_var().then(|| (to, vec![types.str_]))
     }
 
     fn register_bounds(&self, arguments: GenericArgsRef<'tcx>) {

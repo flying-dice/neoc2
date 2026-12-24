@@ -13,9 +13,8 @@ pub struct Alternatives {
 pub struct Fitting<'a> {
     pub path: &'a str,
     pub parameters: Vec<String>,
-    /// As people read it, with short names. Rust source needs `returns`.
-    pub result: String,
-    pub returns: Returns,
+    pub result_for_people: String,
+    pub result_in_source: Returns,
     /// The name of the error's type as a code, if the function can fail.
     pub code: Option<String>,
     /// Whether its caller chooses types.
@@ -49,9 +48,9 @@ impl Fitting<'_> {
     }
 
     fn that_cannot_fail(&self, typed: &str, call: &str) -> Alternatives {
-        let closure = match &self.returns {
+        let closure = match &self.result_in_source {
             Returns::Never => format!("|{typed}| -> () {{ {call} }}"),
-            Returns::Text => format!("|{typed}| {call}.to_owned()"),
+            Returns::Text => format!("|{typed}| ::std::borrow::ToOwned::to_owned({call})"),
             Returns::Other(result) => format!("|{typed}| -> {result} {{ {call} }}"),
         };
         let closure = self.binding(None, closure);
@@ -69,7 +68,7 @@ impl Fitting<'_> {
 
     /// Only some errors have a `kind()` that a binding can call and print.
     fn that_can_fail(&self, typed: &str, call: &str, code: &str) -> Alternatives {
-        let value = match self.returns {
+        let value = match self.result_in_source {
             Returns::Never => ".map(|never| -> () { never })",
             Returns::Text => ".map(::std::borrow::ToOwned::to_owned)",
             Returns::Other(_) => "",
@@ -93,7 +92,7 @@ impl Fitting<'_> {
     fn binding(&self, error: Option<ErrorCode>, source: String) -> Binding {
         Binding {
             parameters: self.parameters.clone(),
-            result: self.result.clone(),
+            result: self.result_for_people.clone(),
             error,
             source,
         }

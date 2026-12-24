@@ -47,8 +47,8 @@
 - function `signatures::chosen::callback_for_any_text`: not available: none of these holds: `for<'a> f64: Fn(&'a str)`, `for<'a> &str: Fn(&'a str)`
 - function `signatures::chosen::in_an_option`: not available: it gives `Option<(f64, [f64; 0])>`
 - function `signatures::chosen::inferred`: offered as `(f64) -> f64` or `(&str) -> f64`
-- function `signatures::chosen::known_later`: offered as `(u32, &str) -> ()`
-- function `signatures::chosen::known_later_by_a_bound`: offered as `(u32, &str) -> ()`
+- function `signatures::chosen::known_later`: offered as `(f64, f64) -> ()` or `(u32, &str) -> ()`
+- function `signatures::chosen::known_later_by_a_part`: offered as `(u8, f64) -> ()` or `(u16, &str) -> ()`
 - function `signatures::chosen::names_a_type`: not available: nothing in a call tells rustc its type parameter `T`
 - function `signatures::chosen::never_holds`: not available: `for<'a> BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, &'a str>>>>>>>>>: Copy` does not hold
 - function `signatures::chosen::none`: not available: none of these holds: `f64: IntoIterator`, `&str: IntoIterator`

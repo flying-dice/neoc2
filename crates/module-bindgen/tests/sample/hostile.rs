@@ -249,8 +249,10 @@ pub mod built {
         type Next = Wrapped<Wrapped<T>>;
     }
     impl<T: Grows<Next: Endless>> Endless for T {}
+    impl Endless for &str {}
 
-    pub fn bound_without_end<T: Endless>(_: T) {}
+    /// rustc only gives up on `f64`.
+    pub fn bound_without_end_for_numbers<T: Endless>(_: T) {}
 
     pub trait Leads {
         type To;
@@ -259,6 +261,15 @@ pub mod built {
         type To = <T::Next as Leads>::To;
     }
     pub type AliasWithoutEnd = <f64 as Leads>::To;
+
+    pub struct Pair<T, U>(T, U);
+    impl<T: Leads> Pair<T, T::To> {
+        pub fn count() -> u32 {
+            2
+        }
+    }
+    /// Whether `count` is there for it has no end either.
+    pub type PairOfNumbers = Pair<f64, u8>;
 
     pub fn type_without_end<T: Display>(value: T) -> usize {
         fn wrap<T: Display>(value: T, times: usize) -> usize {

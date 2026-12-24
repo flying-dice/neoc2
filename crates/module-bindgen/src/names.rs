@@ -3,17 +3,15 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use rustc_data_structures::fx::FxIndexMap;
-use rustc_driver::catch_fatal_errors;
 use rustc_hir::{
     Mutability, PrimTy,
     def::{DefKind, Res},
     def_id::{CrateNum, DefId},
 };
-use rustc_infer::infer::TyCtxtInferExt;
 use rustc_middle::{
     middle::{resolve::ModChild, stability::EvalResult},
     ty::{
-        self, TyCtxt, TypingEnv, TypingMode,
+        self, TyCtxt, TypingEnv,
         fast_reject::{SimplifiedType, TreatParams, simplify_type},
         print::with_no_trimmed_paths,
         util::CheckRegions,
@@ -22,7 +20,7 @@ use rustc_middle::{
 use rustc_span::{DUMMY_SP, Ident, Symbol, kw};
 use rustc_trait_selection::traits::{ObligationCause, ObligationCtxt};
 
-use crate::rustc::short;
+use crate::rustc::{short, solve};
 
 /// A public item, under the best of its paths.
 pub struct Named {
@@ -47,7 +45,7 @@ pub enum Target {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Through {
     ItsOwnNames,
-    /// It is in a type that only aliases lead to, and this is one of them.
+    /// It is in the type of this alias. Only aliases lead there, or this one chooses its type parameters.
     Alias(DefId),
     /// It is in a type such as `[T]`.
     NoName,
@@ -187,9 +185,11 @@ impl<'tcx> Names<'tcx> {
     fn known_as(&self, alias: DefId) -> Option<SimplifiedType> {
         let of = self.tcx.type_of(alias).instantiate_identity();
         let env = TypingEnv::non_body_analysis(self.tcx, alias);
-        // rustc gives up on a type without an end. Then nobody can use the alias.
-        let of = catch_fatal_errors(|| self.tcx.try_normalize_erasing_regions(env, of).ok());
-        let of = of.ok()??;
+        // Nobody can use an alias for a type without an end.
+        let of = solve(self.tcx, |_| {
+            self.tcx.try_normalize_erasing_regions(env, of)
+        })?
+        .ok()?;
         let chooses = |all| {
             self.tcx
                 .uses_unique_generic_params(all, CheckRegions::No)
@@ -244,14 +244,17 @@ impl<'tcx> Names<'tcx> {
     /// Whether the functions of the `impl` are there for the type that the alias stands for. This leaves out
     /// the bounds of the `impl`, so that a function that they rule out has a line, which names the bound.
     fn is_for(&self, block: DefId, alias: DefId) -> bool {
-        let infcx = self.tcx.infer_ctxt().build(TypingMode::non_body_analysis());
-        let ocx = ObligationCtxt::new(&infcx);
-        let (cause, env) = (ObligationCause::dummy(), ty::ParamEnv::empty());
-        let [one, other] = [block, alias].map(|id| {
-            let any = infcx.fresh_args_for_item(DUMMY_SP, id);
-            ocx.normalize(&cause, env, self.tcx.type_of(id).instantiate(self.tcx, any))
+        let is_equal = solve(self.tcx, |infcx| {
+            let ocx = ObligationCtxt::new(infcx);
+            let (cause, env) = (ObligationCause::dummy(), ty::ParamEnv::empty());
+            let [one, other] = [block, alias].map(|id| {
+                let any = infcx.fresh_args_for_item(DUMMY_SP, id);
+                ocx.normalize(&cause, env, self.tcx.type_of(id).instantiate(self.tcx, any))
+            });
+            ocx.eq(&cause, env, one, other).is_ok() && ocx.try_evaluate_obligations().no_errors()
         });
-        ocx.eq(&cause, env, one, other).is_ok() && ocx.try_evaluate_obligations().no_errors()
+        // If rustc gives up here, it does so for each function too, which then has a line that says it.
+        is_equal.unwrap_or(true)
     }
 
     /// What the crate adds to types that it has no name for.

@@ -382,6 +382,7 @@ pub mod chosen {
         pub fn look_at(_: T) {}
     }
 
+    /// The type of the result does not hold either, but the reason names the bound.
     pub fn none<I: IntoIterator>(of: I) -> I::IntoIter {
         of.into_iter()
     }
@@ -422,6 +423,12 @@ pub mod chosen {
     impl<T> Contains for Holder<T> {
         type Item = T;
     }
+    impl Contains for f64 {
+        type Item = Option<u8>;
+    }
+    impl Contains for &str {
+        type Item = Option<u16>;
+    }
     pub trait Same {
         type Out;
     }
@@ -429,11 +436,14 @@ pub mod chosen {
         type Out = T;
     }
 
-    /// The last argument tells Rust the type of the first one.
+    /// The last argument tells Rust the type of the first one, also where it is one that we would try.
     pub fn known_later<T: Counted>(_: T::Count, _: T) {}
-    pub fn known_later_by_a_bound<C, T: Counted<Count = C>>(_: C, _: T) {}
+    pub fn known_later_by_a_part<U, T: Contains<Item = Option<U>>>(_: U, _: T) {}
     pub trait Counted {
         type Count;
+    }
+    impl Counted for f64 {
+        type Count = f64;
     }
     impl Counted for &str {
         type Count = u32;
