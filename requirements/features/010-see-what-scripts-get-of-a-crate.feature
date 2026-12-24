@@ -423,6 +423,13 @@ Feature: See what scripts get of a crate
       When I run `module-bindgen shop` in this folder
       Then it fails with "can't find crate for `shop`"
 
+    Scenario: The report is about the version that the package gets, even if an unstable cargo would take another
+      Given a package that uses `shop` and `luau-vm`
+      But there are two versions of `shop`, and only the newer one has `price`
+      And its settings let an unstable cargo take the older one
+      When I run `module-bindgen shop` in this folder
+      Then the report has the line "- function `shop::price`: offered as `() -> u32`"
+
     Scenario: What only other packages of the workspace need does not have to be there
       Given a package that uses `shop` and `luau-vm`
       But besides `shop`, its workspace uses a crate that is not on this PC

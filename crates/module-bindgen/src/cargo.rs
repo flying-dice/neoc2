@@ -18,7 +18,7 @@ struct Dependency<'a> {
     /// The name that the package has for it.
     name: &'a str,
     package_id: &'a Value,
-    /// What macros and build scripts use, cargo builds once more, and not for the target.
+    /// Not if macros or build scripts use it. For them, cargo builds a crate on its own.
     is_for_target: bool,
 }
 
@@ -42,8 +42,6 @@ pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
         "--config",
         no_unification,
     ];
-    let plan = plan(folder, &selection)?;
-    let dependencies = dependencies(&plan)?;
 
     // Settings can name a second folder, for the results, and one can lie in the other. With only one, we can
     // tell what is built for the system.
@@ -54,6 +52,10 @@ pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     // The package itself can fail, since its bindings can be what is missing. Cargo says what fails, and
     // rustc which crate is not there.
     let messages = output_of(&mut build)?.stdout;
+
+    // After the build, so that the versions in `Cargo.lock` are never the choice of an unstable setting.
+    let plan = plan(folder, &selection)?;
+    let dependencies = dependencies(&plan)?;
     Ok(arguments_for(&messages, &dependencies, build_folder))
 }
 
@@ -102,18 +104,10 @@ fn dependencies(plan: &Value) -> Result<Vec<Dependency<'_>>, Box<dyn Error>> {
     Ok(dependencies.collect())
 }
 
-/// What cargo's messages say about the crates that it has built.
+/// Where rustc finds the crates that cargo has built.
 fn arguments_for(messages: &[u8], dependencies: &[Dependency], build_folder: &str) -> Vec<String> {
     let mut arguments = Vec::new();
-    for line in messages.split(|&byte| byte == b'\n') {
-        // What a macro prints is there too, and cargo does not mark it. So one that prints such messages about
-        // files in this folder can deceive us.
-        let Ok(message) = serde_json::from_slice::<Value>(line) else {
-            continue;
-        };
-        if message["reason"] != "compiler-artifact" {
-            continue;
-        }
+    for message in artifacts(messages) {
         let files = list(&message["filenames"]).filter_map(Value::as_str);
         for library in files.map(Path::new).filter(|file| is_library(file)) {
             let Ok(inside) = library.strip_prefix(build_folder) else {
@@ -142,6 +136,14 @@ pub fn ask_rustc(folder: &Path, question: &str) -> Result<String, Box<dyn Error>
     rustc.args(["--target", SYSTEM, "--print=sysroot", "--", question]);
     let answers = String::from_utf8(checked_stdout(rustc)?)?;
     Ok(answers.lines().next().unwrap_or_default().to_owned())
+}
+
+/// The messages about what cargo has built. What a macro prints is there too, and cargo does not mark it. So one
+/// that prints such messages about files in the build folder can deceive us.
+fn artifacts(messages: &[u8]) -> impl Iterator<Item = Value> {
+    let lines = messages.split(|&byte| byte == b'\n');
+    let messages = lines.filter_map(|line| serde_json::from_slice::<Value>(line).ok());
+    messages.filter(|message| message["reason"] == "compiler-artifact")
 }
 
 /// What cargo prints for programs, if it succeeds.

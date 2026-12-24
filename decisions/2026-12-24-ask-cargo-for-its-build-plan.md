@@ -37,6 +37,6 @@ Cargo also says which rustc its settings name.
   which [rust-analyzer][analyzer] asks it too. `RUSTC_BOOTSTRAP` would reach rustc as well, which then has more `cfg`s for a system than in the build,
   such as `target_thread_local`, and the plan could have other crates.
 - As a nightly one, cargo also obeys unstable settings, which the build ignores. For `feature-unification` we prevent that, because the plan
-  would name crates that the package does not turn on. We do not for others, such as `build-std` and `lockfile-path`, with which there can be no
-  report.
+  would name crates that the package does not turn on. The build goes first, so that no such setting chooses the versions in `Cargo.lock`. We do not
+  prevent others, such as `build-std`, with which there can be no report.
 - Our library stays one call from an ordinary process, which is how other crates use it.

@@ -208,6 +208,30 @@ fn a_crate_with_the_same_name(world: &mut World, name: String, renamed: String) 
     world.append("package/Cargo.toml", &dependency);
 }
 
+#[given(regex = r"^there are two versions of `(\w+)`, and only the newer one has `(\w+)`$")]
+fn a_crate_with_two_versions(world: &mut World, name: String, function: String) {
+    let newer = manifest(&name).replace("0.1.0", "0.1.1");
+    for (folder, manifest) in [("older", manifest(&name)), ("newer", newer)] {
+        let folder = format!("source/{folder}");
+        world.write_package(&folder, &manifest);
+        world.write(
+            &format!("{folder}/.cargo-checksum.json"),
+            r#"{"files": {}}"#,
+        );
+    }
+    let source = format!("pub fn {function}() -> u32 {{ 1 }}");
+    world.write("source/newer/src/lib.rs", &source);
+    world.write_registry("directory", "source");
+    let dependency = format!("{name} = {{ version = '0.1.0', registry = 'other' }}\n");
+    world.write("package/Cargo.toml", &manifest_of_uses(&[], &dependency));
+}
+
+#[given("its settings let an unstable cargo take the older one")]
+fn settings_for_older_versions(world: &mut World) {
+    let settings = "[unstable]\nminimal-versions = true\n";
+    world.append("package/.cargo/config.toml", settings);
+}
+
 #[given("its settings let an unstable cargo turn on what any package of the workspace does")]
 fn unstable_settings(world: &mut World) {
     let settings =
@@ -370,7 +394,7 @@ fn another_program(world: &mut World, name: String, question: String, answer: St
 }
 
 /// As in a shell, nothing says where rustc's libraries are. Cargo and rustup have told it to this test. Where
-/// rustc is, only cargo's settings say, and none of them comes from outside.
+/// rustc is, only cargo's settings say, and nothing from outside changes what cargo and rustc do.
 #[when(regex = "^I run `module-bindgen (.+)` in this folder$")]
 fn run_in_the_package(world: &mut World, crate_name: String) {
     let programs = SYSROOT.join("bin");
@@ -381,9 +405,10 @@ fn run_in_the_package(world: &mut World, crate_name: String) {
         program.env(variable, env::join_paths(others).unwrap());
     }
     for (variable, _) in env::vars_os() {
+        let name = variable.to_string_lossy();
         // In its home, cargo has the crates that it has downloaded.
-        if variable != "CARGO_HOME" && variable.to_string_lossy().starts_with("CARGO_") {
-            program.env_remove(variable);
+        if name != "CARGO_HOME" && (name.starts_with("CARGO") || name.starts_with("RUST")) {
+            program.env_remove(&variable);
         }
     }
     program
@@ -391,7 +416,6 @@ fn run_in_the_package(world: &mut World, crate_name: String) {
         .current_dir(world.dir.path().join("package"))
         .env("CARGO", programs.join("cargo"))
         .env("CARGO_TARGET_DIR", TARGET)
-        .env_remove("RUSTC")
         .env(CARGO_BUILD_RUSTC, programs.join("rustc"))
         .envs(&world.settings);
     world.output = Some(program.output().unwrap());
