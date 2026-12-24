@@ -18,6 +18,6 @@ RUN git config --system safe.directory '*' \
     && git config --system credential.https://gitlab.beluga-sirius.ts.net.helper '!glab auth git-credential'
 
 # For apps that reach the container over SSH. Nothing listens: they start sshd through `docker exec`. It gives a session the variables of
-# /etc/environment, not ENV's.
+# /etc/environment, not ENV's, so name each new one here too.
 RUN printf 'AuthorizedKeysFile /home/dev/.logins/authorized_keys\nPasswordAuthentication no\n' >/etc/ssh/sshd_config.d/neoc.conf \
-    && env | grep -vE '^(HOME|HOSTNAME|OLDPWD|PWD|SHLVL|_)=' >/etc/environment
+    && env | grep -E '^(PATH|RUSTUP_HOME|CARGO_HOME|RUST_VERSION|CLAUDE_CONFIG_DIR|CODEX_HOME|GLAB_CONFIG_DIR|GIT_CONFIG_GLOBAL)=' >/etc/environment
