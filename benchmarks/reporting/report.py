@@ -40,8 +40,10 @@ def read(benchmark, folder):
 
 
 def take_off_start(result, start):
-    """Takes off what the runtimes need to start, so that the work is left. Not if that is unknown for one of them, as in a program of its own."""
-    result["without_start"] = result is not start and start["runtimes"].keys() >= result["runtimes"].keys()
+    """Takes off what the runtimes need to start, so that the work is left. Not if a start is unknown, or if a RUNTIME.sh starts something else."""
+    other_programs = any((HERE / result["benchmark"]).glob("*.sh"))
+    known = start is not None and start["runtimes"].keys() >= result["runtimes"].keys()
+    result["without_start"] = known and result is not start and not other_programs
     if result["without_start"]:
         for name, figures in result["runtimes"].items():
             own_start = start["runtimes"][name]
@@ -67,6 +69,7 @@ def fastest(runtime):
 def change(result):
     """How many times as long neoc takes as before the change. A busy server slows only the median, so the fastest run has to agree."""
     factors = [factor(result, "before", figure) for figure in (time, fastest)]
+    # The smaller change of the two, or 1 if they point in different directions.
     return statistics.median([*factors, 1]) if None not in factors else None
 
 
@@ -124,13 +127,14 @@ def main(benchmarks):
     results = [read(benchmark, folder) for benchmark in benchmarks for folder in sorted((RESULTS / benchmark / "run").glob("*-core"))]
     for cores in {result["cores"] for result in results}:
         same = [result for result in results if result["cores"] == cores]
-        start = next(result for result in same if result["benchmark"] == START)
+        start = next((result for result in same if result["benchmark"] == START), None)
         for result in same:
             take_off_start(result, start)
     (RESULTS / "report.json").write_text(json.dumps({"results": results}, indent=1) + "\n")
     lines = ["## Benchmarks", "", "neoc needs this many times as much as the others."]
     lines[-1] += f" 🔴 is {MUCH_MORE}x or more, or {TOLERANCE}x of before the change. 🟠 is {MORE}x or more, 🟢 is {LESS}x or less."
-    lines += ["", f"The times of `compute` are without the start of the runtime, which is in `{START}`."]
+    with_start = sorted({f"`{result['benchmark']}`" for result in results if not result["without_start"]})
+    lines += ["", f"The times are without the start of the runtime, except for {', '.join(with_start)}."]
     for cores in sorted({result["cores"] for result in results}):
         lines += ["", f"### {cores} {'core' if cores == 1 else 'cores'}", *glance([result for result in results if result["cores"] == cores])]
     print("\n".join(lines))

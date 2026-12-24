@@ -1,4 +1,4 @@
--- join two strings, 500,000 times
+-- concatenate two strings, 500,000 times
 local words = {}
 for i = 1, 1000 do
 	words[i] = "w" .. i

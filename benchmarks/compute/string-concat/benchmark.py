@@ -1,4 +1,4 @@
-# join two strings, 500,000 times
+# concatenate two strings, 500,000 times
 def main():
     words = ["w" + str(i) for i in range(1, 1001)]
 

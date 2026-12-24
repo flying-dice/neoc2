@@ -1,4 +1,4 @@
-// join two strings, 500,000 times
+// concatenate two strings, 500,000 times
 const words = [];
 for (let i = 1; i <= 1000; i++) words.push("w" + i);
 

@@ -41,6 +41,10 @@ for benchmark in "${benchmarks[@]}"; do
         commands+=(--command-name "$runtime" "${command[*]@Q}")
         reversed=(--command-name "$runtime" "${command[*]@Q}" "${reversed[@]}")
     done
+    if [ -z "$first" ]; then
+        [ "$benchmark" = startup/empty ] || fail "$benchmark has no program for ${runtimes[*]}."
+        continue # C++ has none, for example. Then its times keep the start.
+    fi
     for cores in $CORES; do
         mkdir "$out/$cores-core"
         for turn in $(seq $turns); do

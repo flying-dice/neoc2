@@ -15,7 +15,8 @@ slower against Lute and Go, and it ran beside everything else on the server. Vir
 ## Decision
 
 CI runs the same [small programs](../benchmarks/) on neoc, on neoc from before the change, on Node.js, Lute, Python and OpenResty, and puts the report
-on the merge request. It fails if neoc takes 1.1 times as long as before, or more.
+on the merge request. It fails if neoc takes 1.1 times as long as before, or more, in the median and in the fastest run. Each program does only the
+work it is named for, and the report takes off what a runtime needs to start.
 
 We time and investigate with common Linux tools that know nothing about neoc: hyperfine, perf, strace, GNU time and heaptrack. We write no profiler
 of our own.
@@ -27,7 +28,7 @@ fixed, and each runs one thread instead of two, because this processor [stalls](
 
 - The rest of the server has four cores left. One merge request is measured at a time, and the others wait.
 - Every benchmark runs on one core and then on two, so that trouble which only several threads have shows up too.
-- A change that slows neoc by less than 1.1 times passes. The report shows it, and how far neoc is from the others by now.
+- A change that slows neoc by less than that passes. The report shows it, and how far neoc is from the others by now.
 - The code of a merge request can read the token that writes the report, because it also decides what CI does. The token can only read this project
   and comment on it, which is less than anyone who can push a branch may do already.
 - Only times from the same report can be compared: the memory of the server is still shared.

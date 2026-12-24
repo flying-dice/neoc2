@@ -1,6 +1,7 @@
 # What it takes to build, test and measure neoc. CI builds on the same base image, so its instruction counts hold here too.
 FROM rust:1.100.0-bookworm
 
+# The right PERFMON of the container reaches a user other than root only through a program that carries it too, so perf gets it.
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends heaptrack libcap2-bin linux-perf openssh-server strace time valgrind \
     && setcap cap_perfmon=ep /usr/bin/perf \
