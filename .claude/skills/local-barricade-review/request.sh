@@ -5,10 +5,10 @@ set -euo pipefail
 export MSYS_NO_PATHCONV=1 # or Git Bash on Windows takes REVISION:PATH for a list of paths
 
 base=$(git merge-base origin/main HEAD)
-barricade=$(git show HEAD:.gitlab-ci.yml | sed -n 's|.*barricade/barricade@||p')
+version=$(git show HEAD:.gitlab-ci.yml | sed -n 's|.*barricade/barricade@||p')
 
 prompt() {
-    glab api "projects/flying-dice%2Fbarricade/repository/files/prompts%2F$1.md/raw?ref=$barricade"
+    glab api "projects/flying-dice%2Fbarricade/repository/files/prompts%2F$1.md/raw?ref=$version"
     echo
 }
 
@@ -27,6 +27,7 @@ request=$(
     prompt functional
     prompt style
     echo "The requested paths are all files in this diff:"
+    # Barricade leaves out generated lock files too.
     git diff --no-ext-diff --no-renames --unified=25 "$base" HEAD -- ':/!*.lock'
 )
 echo "$request"

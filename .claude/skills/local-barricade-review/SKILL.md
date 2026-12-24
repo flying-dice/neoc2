@@ -1,6 +1,6 @@
 ---
 name: local-barricade-review
-description: Ask Barricade's models what Barricade would ask them, before you push, cheaper models first. Use before pushing to a merge request, and whenever Barricade found something again after a fix. A suggestion, for sessions that have Claude or Codex.
+description: Ask Barricade's models what Barricade would ask them, before you push, cheaper models first. Use before pushing to a merge request, if you have Claude or Codex. Also use it, with or without them, whenever a review found something again after a fix. It says how to end the back and forth.
 ---
 
 # Local Barricade review
