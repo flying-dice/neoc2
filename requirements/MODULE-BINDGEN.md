@@ -7,14 +7,29 @@ It is a build tool: neither `neoc` nor `luau-vm` depends on it.
 
 ## One process for every crate
 
-A crate goes in. Rustdoc describes it, the bindgen makes one plan from that, and everything that comes out is printed from the plan:
+A compiled crate goes in. The bindgen makes one plan from it, and everything that comes out is printed from the plan:
 
 - **the bindings**: Rust source that connects each function to `luau-vm`, without `unsafe`
 - **the Luau types**: what the checker and editors know about the module, with the crate's own documentation
-- **the report**: every public item of the crate, either offered, or refused with the reason
+- **the report**: every public item of the crate, either offered, or not and why
 
 Rust's standard library is the first crate. What is offered may not depend on that, on the name of a crate, or on who wrote it: a developer who wants
 to offer functions of their own puts them into a crate, and it goes the same way.
+
+Everything that can be offered is offered, so that scripts can work with all of a crate from the start. A module with a small, chosen surface is a
+crate of its own, such as `lute`.
+
+## How it works
+
+It links rustc's own libraries, as Clippy and Miri do. So names, types and documentation all come from rustc:
+
+1. **Names:** rustc has already resolved which public names lead to which item.
+2. **Calls:** rustc knows whether the traits of `luau-vm` take and give the types of a function. Where Rust lets the caller choose a type, the bindgen
+   tries `f64` and `&str`, since a script has numbers and texts.
+3. **Build:** rustc builds each binding, `vm.offer(c"..", BINDING)`. Only what it accepts is offered.
+
+A binding is the function itself, or a closure around the call where `luau-vm` needs one, such as for an error, which gets [a
+code](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md).
 
 ## What a script can count on
 
@@ -26,87 +41,45 @@ to offer functions of their own puts them into a crate, and it goes the same way
 
 ## Now
 
-The plan and [the report](features/010-see-what-scripts-get-of-a-crate.feature). In a checkout of this repository, this installs the program:
+The plan and [the report](features/010-see-what-scripts-get-of-a-crate.feature). In a checkout of this repository, this installs the program and
+compiles `luau-vm`:
 
-    cargo install --locked --path crates/module-bindgen
+    cargo install --debug --locked --path crates/module-bindgen
+    cargo build --package luau-vm
 
-In the folder of a crate `shop`, with the Rust version of `rust-toolchain.toml`, Bash prints its report with:
+In the folder of a crate `shop`, Bash prints its report with this, where `NEOC` is the folder of the checkout:
 
-    RUSTC_BOOTSTRAP=1 cargo rustdoc -- -Zunstable-options --output-format json
     cargo build
-    module-bindgen target/doc/shop.json -- --extern shop=target/debug/libshop.rlib $(printf -- '-L %s ' target/debug/build/*/*/out)
+    rustup run 1.100.0 module-bindgen shop \
+        --extern shop=target/debug/libshop.rlib $(printf -- '-L %s ' target/debug/build/*/*/out) \
+        --extern luau_vm=$NEOC/target/debug/libluau_vm.rlib $(printf -- '-L %s ' $NEOC/target/debug/build/*/*/out)
 
-rustdoc describes the crate. The bindgen's rules read the signatures and propose calls, and rustc compiles all of them at once. What follows `--` is
-for rustc, which must find the crate and those that it uses. `$(printf ..)` gives it the folder of each compiled dependency, since cargo 1.100 has no
-`deps` folder for all of them. A crate without dependencies does not need that.
+What follows the name of the crate is for rustc, which must find the crate, `luau_vm`, and those that they use. Both must be built by the Rust version
+of `rust-toolchain.toml`, whose libraries the program needs too: `rustup run` finds them. For `std`, `core` and `alloc`, only `luau_vm` is needed.
 
-`cargo build` comes last, also after `cargo rustdoc -p OTHER`: some build scripts, such as that of `thiserror`, look at `RUSTC_BOOTSTRAP`, so with it
-cargo builds their crates again, and what was built before no longer fits.
+A line of the report says one of these:
 
-For another target, every command names it. The macros that the crate uses are still in `target/debug`, since they run on this computer:
+- **a table**: a module or a type, with what is inside.
+- **offered as** a signature: a script can call the function. There is one signature for each choice of types that fits. If the function can fail,
+  its error must implement `Error`. A script gets a code, and what the error displays as the message.
+- **not available**, and why. It is the first reason that rustc gives, and there can be more. Some of them are for the author of the crate:
+  - "a module, a type or a variant has the same path": a Luau table has one place for a function and a module. The function needs another path.
+  - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.
+  - "it needs a text that lives longer than the call": a script's text does not.
 
-    T=aarch64-apple-darwin
-    RUSTC_BOOTSTRAP=1 cargo rustdoc --target $T -- -Zunstable-options --output-format json
-    cargo build --target $T
-    module-bindgen target/$T/doc/shop.json -- --target $T --extern shop=target/$T/debug/libshop.rlib \
-        $(printf -- '-L %s ' target/{$T/,}debug/build/*/*/out)
-
-The crate, its files and these arguments are the developer's own, and the bindgen trusts them as `cargo build` does, which runs code of the crate. It
-refuses a file that it cannot work with, such as a damaged one or one of another version. It also refuses a crate called `std`, `core` or `alloc` that
-is not Rust's own.
-
-- **offered**: a script can use it. A module or a type is a table with what is offered inside. For a function, rustc has compiled the call, with what
-  `luau-vm` takes and gives today. Where the caller chooses a type, there is one signature for each choice of `f64` and `&str` that rustc accepts. A
-  check that a generic function makes with `const { assert!(..) }` only runs when the bindings are built.
-- **not available yet**: the report says what neoc has to learn first, as far as the signature shows, and counts what one more thing would bring.
-  A script only sees an object as a whole. So fixed types inside one add nothing, as in `Vec<bool>`. What is not fixed counts, such as `T` in
-  `Vec<(bool, T)>`. The signatures of a trait's methods are not looked at.
-- **not available**: neoc cannot offer it with this version of Rust and the calls that it makes, whatever it learns. It needs unsafe code, Rust
-  source, an unstable feature or a value of the type `!`, or rustc refuses the call, and then the report has rustc's reason.
-
-Three of the reasons are for you:
-
-- "rustdoc's JSON, as it was given, says too little about it". It can be one of these:
-  - It comes from another crate, or uses a type alias of one, such as `io::Result`. `cargo rustdoc -p OTHER -- ..` writes the file of that crate,
-    which goes after the first.
-  - It uses a private type. With `--document-private-items`, rustdoc describes that too, and the report can say more.
-  - It uses a `#[doc(hidden)]` type or one inside a hidden module, or it is `pub use` of something inside a hidden module or enum. With
-    `--document-hidden-items`, rustdoc describes that too.
-  - It comes from a crate of which two versions are used. A file can have the version of its own crate, but not of those that it takes items from. So
-    no file helps, and two files of one crate are refused.
-  - It is `pub extern crate` of a crate that `--extern` gave another name. That name is all that rustdoc tells, so no file helps.
-  - It uses a type of several hundred parts. No file helps.
-- "another item has the same path": a Luau table has one place for a function and a module or a type. The function needs another path.
-  If it has one, that path has a line of its own.
-- "the compiled crate does not have it": rustdoc describes it, but rustc does not find it. For what comes with another system or a feature, compile
-  and describe the crate again, both with the same `--target` or `--features`. It can also be there for the documentation only, as with `#[cfg(doc)]`,
-  or the compiled crate is of older sources than the description. Or something `#[doc(hidden)]` has the path of the module that it is in, and rustdoc
-  does not tell.
-
-After a path, `(only on ..)` has the conditions that the crate tells with `#[doc(cfg(..))]`, but not those of a private module, which rustdoc leaves
-out. They decide nothing.
-
-"rustc refuses it: type annotations needed" can be about a type with a default. Of `struct Config<S = u8>`, Rust source can call `<Config>::size()`.
-The bindgen only asks for `Config::size()`, where Rust does not take the default.
-
-A function can fail with a type that implements `Error`: a script gets a code, and what the error displays as the message.
-
-What is inside a module or a type is listed once, under the best path to that. One that works comes before one that is unstable, and that before one
-that rustc refuses. Of equal ones, the one with the fewest names is the best, and then the first in the alphabet.
-
-If several modules offer an item, its line has a path through each of them that works as well. An item has one line for each different answer that its
-paths have. Paths that do not work are only listed if none does. Different items with the same path have a line each, even if the lines are the same.
+An item has one line, under its best path: a stable one first, then the one with the fewest names, then the first in the alphabet. Different items
+can have the same path. Then each has a line.
 
 Names stay as they are in Rust. One that Luau does not take after a dot, such as `end`, is written `module["end"]`, and the report says so.
 
-These have no line in the report:
+These have no line:
 
-- what is inside a type that only a type alias leads to: the line of the alias stands for all of it
-- implementations of traits: what they give to a type comes with objects
-- what rustdoc leaves out: `#[doc(hidden)]` items, methods in `impl dyn Trait`, and what a crate adds to slices, arrays, references and raw pointers
-  of another one, such as `sort` and `to_vec`
+- what is `#[doc(hidden)]`, unless a public path leads there too
+- a name that two `*` bring for different items: Rust does not take it
+- what an `impl` of a trait gives to a type: it comes with objects
+- what an alias shows of a type that another crate defines, since most crates have a `Result` of their own
 
-The design follows these decisions: [how it decides](../decisions/2026-12-23-generate-modules-from-rustdoc.md), [objects and what they
+The design follows these decisions: [who decides](../decisions/2026-12-24-ask-rustc-what-a-crate-offers.md), [objects and what they
 lend](../decisions/2026-12-23-let-use-of-an-object-end-its-loans.md), [containers
 and keys](../decisions/2026-12-23-compile-containers-for-one-type-of-value.md), [64-bit
 integers](../decisions/2026-12-23-give-64-bit-integers-types-of-their-own.md), [error
@@ -126,6 +99,7 @@ their types](../decisions/2026-12-23-install-modules-as-packages.md).
 ## Later
 
 - Other crates, a developer's own included, which scripts get as [packages](features/009-install-packages.feature)
+- Examples in Luau that take the place of a crate's Rust examples
 - Functions that take a function, such as `BTreeMap::retain`
 - Containers that hold tables, functions and objects
 - 128-bit integers
