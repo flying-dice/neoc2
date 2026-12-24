@@ -24,7 +24,7 @@ Feature: Run scripts as native code
     Then stdout is "true"
     And it finishes within 50 ms
 
-  Scenario: An error in native code says where it happened
+  Scenario: An error in a script says where it happened
     Given a file `main.luau` containing:
       """
       local function add(total, item)

@@ -26,6 +26,7 @@ We leave Luau's new inliner off. With native code it gains nothing yet.
 - Scripts need no change, and errors still say in which line they happened.
 - A script pays for compiling all of it, also for what it hardly uses: about 4 ms for 1,000 lines on an Apple M5. `--no-native` is for when that
   matters. For large programs, compiling only busy functions may become the better choice.
+- Starting a VM takes about 7% more instructions on x86-64, before it compiles anything. A VM without native code does not pay this.
 - The program grows by about 0.7 MB.
 - A host can still stop a script. Native code asks the same callback as the interpreter, in loops and calls.
 - neoc makes memory executable while it runs. A system that forbids this, or a signed macOS program without the permission for it, needs a test of its
