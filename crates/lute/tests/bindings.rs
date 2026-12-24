@@ -55,7 +55,7 @@ fn print_module(plan: &Plan, path: &str, module_name: &str) -> String {
             continue;
         }
         match &item.answer {
-            // The only type is the error of `process`, and there is nothing in it for scripts.
+            // The only type is `lute::Error`, which functions in both modules return. Nothing in it is for scripts.
             Answer::Offered(Offer::Table) if item.kind != "module" => {}
             Answer::Offered(Offer::Table) => {
                 modules += &print_module(plan, &item.path, name);

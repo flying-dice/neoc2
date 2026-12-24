@@ -6,7 +6,7 @@ use std::{
 };
 
 /// Where the modules behind each of Lute's aliases are. `src/files.rs` says who can use which.
-const LIBRARY: [(&str, &str); 3] = [
+const LIBRARY_FOLDERS: [(&str, &str); 3] = [
     ("@batteries", "../../vendor/lute/batteries"),
     ("@lute", "luau/lute"),
     ("@std", "../../vendor/lute/lute/std/libs"),
@@ -30,7 +30,7 @@ fn main() {
 /// Writes the list of Lute's library that `src/files.rs` includes.
 fn list_library() {
     let mut files = Vec::new();
-    for (alias, place) in LIBRARY {
+    for (alias, place) in LIBRARY_FOLDERS {
         println!("cargo::rerun-if-changed={place}");
         let folder = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join(place);
         assert!(

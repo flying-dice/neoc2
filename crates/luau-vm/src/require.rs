@@ -50,7 +50,8 @@ pub trait Files {
 
     /// The path behind an alias, which is in lower case and without its `@`. It comes before what a
     /// `.luaurc` says. `from` is where the alias is used: the path of a script or module, without the
-    /// `.luau` or `init.luau` of its file, or the folder of the `.luaurc` that names the alias.
+    /// `.luau` or `init.luau` of its file, or `.lua` or `init.lua`, or the folder of the `.luaurc` that
+    /// names the alias.
     fn alias(&self, name: &str, from: &Path) -> Option<PathBuf>;
 }
 
@@ -144,33 +145,52 @@ unsafe fn with_navigator<R>(context: *mut c_void, ask: impl FnOnce(&mut Navigato
     abort_on_panic(|| ask(unsafe { &mut *context.cast::<Navigator>() }))
 }
 
-/// Only files have a place from where to look. Their names start with `@`.
+/// Only files have a place from where to look. Their names start with `@`. This is the first that the library
+/// calls for a `require`, so it also raises the errors about paths that the library would read wrongly.
 unsafe extern "C-unwind" fn is_require_allowed(
     l: *mut lua_State,
     _: *mut c_void,
     script: *const c_char,
 ) -> bool {
-    // SAFETY: called by Luau's library, which has the path at index 1 now, but does not promise that. If
-    // another version has it elsewhere, what is there may be no text, and `text_at` needs one.
+    // SAFETY: called by Luau's library, in a protected call.
     unsafe {
-        // The library reads the path up to a zero byte, which could name another module.
-        if lua_type(l, 1) == LUA_TSTRING && text_at(l, 1).contains('\0') {
-            raise(l, "the path of a module cannot have a zero byte");
+        refuse_zero_byte(l);
+        let is_file = is_file(script);
+        if is_file && script_name(script).is_none() {
+            raise(l, "a script can only load files if its own path is UTF-8");
         }
-        script_name(script).is_some()
+        is_file
     }
 }
 
-/// What is behind the `@` of the script of a file.
+/// The library reads the path of a module up to a zero byte, which could name another module.
+///
+/// # Safety
+/// `l` must be running the `require` of Luau's library, in a protected call.
+unsafe fn refuse_zero_byte(l: *mut lua_State) {
+    // SAFETY: the library has the path at index 1 now, but does not promise that. If another version has it
+    // elsewhere, what is there may be no text, and `text_at` needs one.
+    unsafe {
+        if lua_type(l, 1) == LUA_TSTRING && text_at(l, 1).contains('\0') {
+            raise(l, "the path of a module cannot have a zero byte");
+        }
+    }
+}
+
+/// # Safety
+/// `script` must end with a zero.
+unsafe fn is_file(script: *const c_char) -> bool {
+    // SAFETY: as above, so there is at least one byte.
+    unsafe { script.cast::<u8>().read() == b'@' }
+}
+
+/// What is behind the `@` of the script of a file. `None` for any other script, and as for [`path_of`].
 ///
 /// # Safety
 /// `script` must end with a zero, and must stay as it is while the result is in use.
 unsafe fn script_name<'a>(script: *const c_char) -> Option<&'a Path> {
     // SAFETY: as above. What is behind the first byte ends with the same zero.
-    unsafe {
-        let is_file = script.cast::<u8>().read() == b'@';
-        is_file.then(|| path_of(CStr::from_ptr(script.add(1))))?
-    }
+    unsafe { is_file(script).then(|| path_of(CStr::from_ptr(script.add(1))))? }
 }
 
 unsafe extern "C-unwind" fn reset(
@@ -255,10 +275,7 @@ unsafe extern "C-unwind" fn get_chunkname(
     size: *mut usize,
 ) -> WriteResult {
     // SAFETY: called by Luau's library.
-    unsafe {
-        let name = with_navigator(context, |navigator| navigator.chunk_name());
-        write(name.as_deref(), buffer, buffer_size, size)
-    }
+    unsafe { write_name(context, Navigator::chunk_name, buffer, buffer_size, size) }
 }
 
 unsafe extern "C-unwind" fn get_cache_key(
@@ -269,9 +286,22 @@ unsafe extern "C-unwind" fn get_cache_key(
     size: *mut usize,
 ) -> WriteResult {
     // SAFETY: called by Luau's library.
+    unsafe { write_name(context, Navigator::cache_key, buffer, buffer_size, size) }
+}
+
+/// # Safety
+/// As for [`with_navigator`] and [`write`].
+unsafe fn write_name(
+    context: *mut c_void,
+    name_of: fn(&Navigator) -> Option<Vec<u8>>,
+    buffer: *mut c_char,
+    buffer_size: usize,
+    size: *mut usize,
+) -> WriteResult {
+    // SAFETY: as above.
     unsafe {
-        let key = with_navigator(context, |navigator| navigator.cache_key());
-        write(key.as_deref(), buffer, buffer_size, size)
+        let name = with_navigator(context, |navigator| name_of(navigator));
+        write(name.as_deref(), buffer, buffer_size, size)
     }
 }
 

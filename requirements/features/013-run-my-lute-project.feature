@@ -131,6 +131,7 @@ Feature: Run my Lute project
     When I run `neoc main.luau` with an argument that is not UTF-8, and then `pears`
     Then stdout is "3 pears"
 
+  # Only Unix lets a folder go while a program is in it. Elsewhere this only runs the script by its full path.
   Scenario Outline: A script runs in a folder that is gone
     Given a file `main.luau` containing:
       """

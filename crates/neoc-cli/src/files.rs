@@ -106,9 +106,12 @@ pub fn path_of_script(file: &Path) -> PathBuf {
         // its files.
         return file.to_owned();
     };
-    without_parents(&absolute, |folder| match folder.canonicalize() {
-        Ok(target) if folder.is_symlink() => target,
-        _ => folder,
+    without_parents(&absolute, |folder| {
+        if folder.is_symlink() {
+            folder.canonicalize().unwrap_or(folder)
+        } else {
+            folder
+        }
     })
 }
 

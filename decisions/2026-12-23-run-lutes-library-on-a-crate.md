@@ -45,7 +45,10 @@ We tried to link that C++. It works with a newer Lute only, brings a second runt
   case on a disk that Linux has mounted.
 - The crate has no generated types yet. They come with the bindgen.
 - Lute changes. Another version is a change of its own, with the tests of that version.
-- What is not built yet is `nil` in the modules of `@lute`, not an error with a reason as in modules from the bindgen, because Lute's library reads
-  some names it may never use. Functions of `@std` are there even if they cannot work yet, because that is Lute's own code. So a script that needs to
-  know whether something is built checks for `nil` in the `@lute` module, not in `@std`.
+- A function or value that is not built yet is `nil` in its `@lute` module, not an error with a reason as in modules from the bindgen, because Lute's
+  library reads some names it may never use. A whole `@lute` module that is not built cannot be loaded, and neither can what loads it, such as
+  a part of `@std`. Functions of `@std` are there even if they cannot work yet, because that is Lute's own code. So a script that needs to know whether
+  something is built checks for `nil` in the `@lute` module, not in `@std`.
+- On Windows, a script whose own path is not UTF-8 runs, but every `require` in it is an error that says so. Such a path has half of a pair in UTF-16. Luau's
+  library passes paths on as bytes, and Rust can only make such a path from bytes that it made itself. On Linux and macOS any path works.
 - Open: whether this stays built in, or becomes a [package](2026-12-23-install-modules-as-packages.md).

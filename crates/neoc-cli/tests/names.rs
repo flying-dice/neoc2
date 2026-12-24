@@ -239,6 +239,23 @@ fn an_alias_cannot_lead_to_another_drive_from_inside_a_path() {
     assert!(stdout.starts_with("false"), "{stdout}{stderr}");
 }
 
+/// Half of a pair in UTF-16. Rust's standard library cannot make a path of it from the bytes that Luau has.
+#[cfg(windows)]
+#[test]
+fn a_script_whose_path_is_not_utf_8_runs_but_loads_no_files() {
+    use std::{ffi::OsString, os::windows::ffi::OsStringExt};
+
+    let dir = TempDir::new().unwrap();
+    let folder = dir.path().join(OsString::from_wide(&[0xd800]));
+    fs::create_dir(&folder).unwrap();
+    let main = "print('open') print(pcall(require, './pears'))";
+    fs::write(folder.join("main.luau"), main).unwrap();
+    fs::write(folder.join("pears.luau"), "return 3").unwrap();
+    let (stdout, stderr) = run(dir.path(), &folder.join("main.luau"));
+    assert!(stdout.starts_with("open"), "{stdout}{stderr}");
+    assert!(stdout.contains("its own path is UTF-8"), "{stdout}{stderr}");
+}
+
 /// With another character in its place, the path could lead to another folder.
 #[cfg(unix)]
 #[test]

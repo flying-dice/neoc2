@@ -15,8 +15,9 @@ use super::{Files, Module};
 const SUFFIXES: [&str; 2] = ["luau", "lua"];
 /// A folder with this file is a module itself: `/shop/init.luau` is the module `/shop`.
 const INIT: &str = "init";
-/// The file with the aliases of a folder, if it is written in Luau.
-const CONFIGURATION: &str = ".config.luau";
+/// The two kinds of file with the aliases of a folder.
+const JSON_CONFIGURATION: &str = ".luaurc";
+const LUAU_CONFIGURATION: &str = ".config.luau";
 
 /// The module that Luau's library is looking at on its way through the files.
 pub(crate) struct Navigator {
@@ -116,8 +117,8 @@ impl Navigator {
         self.is_same_but_for_case(file, &file.with_file_name(name).with_extension(suffix))
     }
 
-    fn is_configuration(&self, file: &Path) -> bool {
-        self.is_same_but_for_case(file, &file.with_file_name(CONFIGURATION))
+    fn is_luau_configuration(&self, file: &Path) -> bool {
+        self.is_same_but_for_case(file, &file.with_file_name(LUAU_CONFIGURATION))
     }
 
     /// Whether the names of both paths are the same but for upper and lower case, and both lead to one file, as
@@ -168,7 +169,7 @@ impl Navigator {
         let Some((file, module)) = file.zip(self.module_path(&path)) else {
             return self.go_to(path, Place::Files);
         };
-        if self.is_configuration(&path) {
+        if self.is_luau_configuration(&path) {
             return NAVIGATE_NOT_FOUND;
         }
         // The path names this file, so another one with the same name and the other suffix does not matter.
@@ -250,7 +251,7 @@ impl Navigator {
             files = self.files_with_suffixes(path);
             // These two belong to their folder, and are no modules of their own.
             files.retain(|File { path, .. }| {
-                !self.is_named(path, INIT) && !self.is_configuration(path)
+                !self.is_named(path, INIT) && !self.is_luau_configuration(path)
             });
             if is_folder {
                 if !files.is_empty() {
@@ -305,7 +306,7 @@ impl Navigator {
     /// only asks for it on the way up from a script, so the folder is always one of [`Files`].
     pub(super) fn read_configuration(&mut self) -> ConfigStatus {
         let file = |name: &str| self.file_at(self.path.join(name));
-        let (status, file) = match (file(".luaurc"), file(CONFIGURATION)) {
+        let (status, file) = match (file(JSON_CONFIGURATION), file(LUAU_CONFIGURATION)) {
             (Some(_), Some(_)) => return CONFIG_AMBIGUOUS,
             (Some(json), None) => (CONFIG_PRESENT_JSON, json),
             (None, Some(luau)) => (CONFIG_PRESENT_LUAU, luau),
