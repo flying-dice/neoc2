@@ -107,13 +107,7 @@ fn many_ways_lead_to_one_module() {
     }
     source += "mod left30 { pub fn last() {} } mod right30 { pub use super::left30::*; }\n";
     source += "pub use left0::*;";
-
-    let dir = TempDir::new().unwrap();
-    let file = dir.path().join("maze.rs");
-    fs::write(&file, source).unwrap();
-    let arguments = [format!("-L{}", dir.path().display()).into()];
-    let json = compile(&file, dir.path(), &arguments, &[]);
-    let report = plan(&[json], &arguments).unwrap().to_string();
+    let report = report_of("maze", &source);
     for path in ["maze::m11::f11", "maze::last"] {
         let line = format!("- function `{path}`: offered as `() -> ()`");
         assert!(
@@ -138,6 +132,24 @@ fn a_crate_can_use_another_version_of_itself() {
     ] {
         assert!(report.contains(answer), "{report}");
     }
+}
+
+/// rustdoc lists a primitive type in the root of the crate that documents it. Only a `use` gives it a path.
+#[test]
+fn a_primitive_type_can_have_a_path_in_the_root() {
+    let source = r#"
+        #![feature(doc_cfg, rustc_attrs)]
+        #![allow(internal_features)]
+        #[rustc_doc_primitive = "char"]
+        /// The primitive type.
+        const _: () = ();
+        pub use self::letters::*;
+        mod letters { pub use char; }
+        pub mod back { pub use super::*; #[doc(cfg(windows))] pub use super::letters::*; }
+    "#;
+    let report = report_of("letters", source);
+    let answer = "- primitive type `letters::char`: offered; also `letters::back::char`\n";
+    assert!(report.contains(answer), "{report}");
 }
 
 /// Private items explain more, but give nobody more.
@@ -305,6 +317,16 @@ fn every_public_item_of_std_has_an_answer() {
         fs::write(files[0].with_extension("md"), report).unwrap();
         println!("{}", files[0].with_extension("md").display());
     }
+}
+
+/// The report of a crate that needs no other one.
+fn report_of(name: &str, source: &str) -> String {
+    let dir = TempDir::new().unwrap();
+    let file = dir.path().join(name).with_extension("rs");
+    fs::write(&file, source).unwrap();
+    let arguments = [format!("-L{}", dir.path().display()).into()];
+    let json = compile(&file, dir.path(), &arguments, &[]);
+    plan(&[json], &arguments).unwrap().to_string()
 }
 
 fn source(name: &str) -> PathBuf {

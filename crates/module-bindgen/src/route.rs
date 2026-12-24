@@ -70,9 +70,17 @@ impl Route {
         }
     }
 
-    /// Takes in another way to the same item under the same name. Only the conditions that all ways have
-    /// must hold, and so this can only remove some. Returns whether it has.
+    /// Takes in another way to the same item under the same name. A way that a script can use counts more than
+    /// one that rustdoc only lists. Of several such ways, only the conditions that all have must hold.
+    /// Returns whether that changes this one.
     pub fn merge(&mut self, other: &Self) -> bool {
+        if self.listed_only != other.listed_only {
+            let is_better = self.listed_only;
+            if is_better {
+                self.clone_from(other);
+            }
+            return is_better;
+        }
         let before = self.only_on.len();
         self.only_on.retain(|known| other.only_on.contains(known));
         self.only_on.len() < before
