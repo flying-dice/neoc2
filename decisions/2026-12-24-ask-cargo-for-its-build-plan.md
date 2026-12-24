@@ -35,6 +35,6 @@ Cargo also says which rustc its settings name.
 - With `RUSTC_BOOTSTRAP`, cargo also obeys unstable settings, which the build ignores. For `feature-unification` we prevent that, because the plan
   would name crates that the package does not turn on. We do not for others, such as `build-std` and `lockfile-path`, with which there can be no
   report.
-- With it, rustc also has more `cfg`s, such as `target_thread_local`. The plan is wrong about a crate that the package only uses with, or without,
-  one of these.
+- With it, rustc also has more `cfg`s, such as `target_thread_local`. So we tell cargo to start rustc as the build does. If a package has
+  `RUSTC_BOOTSTRAP` as a text in the `[env]` of its settings, cargo refuses that. It must be a table there, as in ours.
 - Our library stays one call from an ordinary process, which is how other crates use it.

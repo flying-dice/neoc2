@@ -14,7 +14,7 @@ use module_bindgen::{
 };
 use tempfile::TempDir;
 
-use common::{LUAU_VM, ask, compile, sysroot};
+use common::{LUAU_VM, SYSROOT, ask, compile};
 
 const SAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sample");
 
@@ -87,7 +87,7 @@ fn a_file_with_bindings_has_no_warnings() {
     let program = folder.path().join("program.rs");
     fs::write(&program, "mod empty; mod full;").unwrap();
     // It has the warnings of rustc too.
-    let mut clippy = Command::new(sysroot().join("bin/clippy-driver"));
+    let mut clippy = Command::new(SYSROOT.join("bin/clippy-driver"));
     clippy.args(["--edition=2024", "--crate-type=lib", "-Dwarnings"]);
     clippy.arg("--out-dir").args([folder.path(), &program]);
     let output = clippy.args(&*LUAU_VM).output().unwrap();

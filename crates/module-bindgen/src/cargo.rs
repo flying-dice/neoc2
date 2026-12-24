@@ -13,6 +13,15 @@ use serde_json::Value;
 /// The system that this program runs on. Crates for another one are of no use to it.
 const SYSTEM: &str = env!("SYSTEM");
 
+/// A crate that the package uses, in cargo's plan.
+struct Dependency<'a> {
+    /// The name that the package has for it.
+    name: &'a str,
+    package: &'a Value,
+    /// What macros and build scripts use, cargo builds once more, and not for the target.
+    is_for_target: bool,
+}
+
 /// Has cargo build the package in this folder, for this system. With the arguments, rustc finds the
 /// crates that the package uses, under the names that it has for them.
 pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
@@ -26,9 +35,7 @@ pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     // but the build does not.
     let alone = "unstable.feature-unification=false";
     let selection = ["--package", package, "--target", SYSTEM, "--config", alone];
-    let mut plan = unstable(folder, "build");
-    plan.args(selection).arg("--unit-graph");
-    let plan = serde_json::from_slice(&answer(plan)?)?;
+    let plan = plan(folder, &selection)?;
     let dependencies = dependencies(&plan)?;
 
     // Settings can name a second folder, for the results, and one can lie in the other. With only one, we can
@@ -43,34 +50,42 @@ pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     Ok(arguments_for(&messages, &dependencies, build_folder))
 }
 
-/// The crates that the package uses in cargo's plan, each with the name that the package has for it.
-fn dependencies(plan: &Value) -> Result<Vec<(&str, &Value)>, Box<dyn Error>> {
+/// What cargo would build.
+fn plan(folder: &Path, selection: &[&str]) -> Result<Value, Box<dyn Error>> {
+    let mut plan = unstable(folder, "build");
+    plan.args(selection).arg("--unit-graph");
+    let plan: Value = serde_json::from_slice(&answer(plan)?)?;
     if plan["version"] != 1 {
         return Err("this version of cargo has another form of its build plan".into());
     }
+    Ok(plan)
+}
+
+fn dependencies(plan: &Value) -> Result<Vec<Dependency<'_>>, Box<dyn Error>> {
     let unit = |index: &Value| plan.pointer(&format!("/units/{index}"));
     let roots: Vec<_> = list(&plan["roots"]).filter_map(unit).collect();
+    let is_for_target = |unit: &Value| unit["platform"].is_string();
     // The library and the programs of a package use the same crates. Only for a library of macros, cargo
     // builds them as for a build script, so a program beside it comes first.
-    let for_the_system = roots.iter().find(|root| root["platform"].is_string());
-    let root = for_the_system.or(roots.first());
+    let for_target = roots.iter().find(|root| is_for_target(root));
+    let root = for_target.or(roots.first());
     let root = root.ok_or("cargo builds nothing of this package")?;
     let dependencies = list(&root["dependencies"])
         .filter_map(|dependency| {
-            let name = dependency["extern_crate_name"].as_str();
-            name.zip(unit(&dependency["index"]))
+            let unit = unit(&dependency["index"])?;
+            Some(Dependency {
+                name: dependency["extern_crate_name"].as_str()?,
+                package: &unit["pkg_id"],
+                is_for_target: is_for_target(unit),
+            })
         })
         // Its own build script is there too, under the ID that its library has.
-        .filter(|(_, dependency)| dependency["pkg_id"] != root["pkg_id"]);
+        .filter(|dependency| *dependency.package != root["pkg_id"]);
     Ok(dependencies.collect())
 }
 
 /// What cargo's messages say about the crates that it has built.
-fn arguments_for(
-    messages: &[u8],
-    dependencies: &[(&str, &Value)],
-    build_folder: &str,
-) -> Vec<String> {
+fn arguments_for(messages: &[u8], dependencies: &[Dependency], build_folder: &str) -> Vec<String> {
     let mut arguments = Vec::new();
     for line in messages.split(|&byte| byte == b'\n') {
         // What a macro prints is there too, which can even be the messages of another cargo.
@@ -85,15 +100,15 @@ fn arguments_for(
             let Ok(inside) = library.strip_prefix(build_folder) else {
                 continue;
             };
-            // What macros and build scripts use, cargo builds once more, into another folder. In the plan, it
-            // has no platform.
-            let is_for_the_system = inside.starts_with(SYSTEM);
-            let names = dependencies.iter().filter(|(_, dependency)| {
-                dependency["pkg_id"] == message["package_id"]
-                    && dependency["platform"].is_string() == is_for_the_system
-            });
+            let is_for_target = inside.starts_with(SYSTEM);
             let file = library.display();
-            arguments.extend(names.map(|(name, _)| format!("--extern={name}={file}")));
+            for dependency in dependencies {
+                if *dependency.package == message["package_id"]
+                    && dependency.is_for_target == is_for_target
+                {
+                    arguments.push(format!("--extern={}={file}", dependency.name));
+                }
+            }
             let folder = library.parent().unwrap_or(library);
             arguments.push(format!("-Ldependency={}", folder.display()));
         }
@@ -130,15 +145,18 @@ fn is_library(file: &Path) -> bool {
     kind == "rlib" || kind == "rmeta" || kind == env::consts::DLL_EXTENSION
 }
 
-/// For questions that are not stable in cargo, and never for a build: with unstable things allowed, rustc has
-/// more `cfg`s for a system, and cargo would keep them for later builds. The plan has them too, so it is wrong
-/// about a crate that the package only uses with, or without, one of these.
+/// For questions that are not stable in cargo, and never for a build. Only cargo may use what is unstable for
+/// them, and the rustc that it asks may not, as in the build. Else rustc has more `cfg`s for a system, with
+/// which the plan can have other crates than the build.
 fn unstable(folder: &Path, command: &str) -> Command {
+    let as_in_the_build = env::var("RUSTC_BOOTSTRAP").unwrap_or("0".to_owned());
+    let as_in_the_build = format!("env.RUSTC_BOOTSTRAP.value={as_in_the_build:?}");
     let mut cargo = cargo(folder, command);
     cargo
         .args(["--quiet", "-Zunstable-options"])
-        .env("RUSTC_BOOTSTRAP", "1")
-        .env("CARGO_CACHE_RUSTC_INFO", "0");
+        .args(["--config", &as_in_the_build])
+        .args(["--config", "env.RUSTC_BOOTSTRAP.force=true"])
+        .env("RUSTC_BOOTSTRAP", "1");
     cargo
 }
 

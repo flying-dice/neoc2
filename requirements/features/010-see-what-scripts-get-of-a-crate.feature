@@ -410,6 +410,12 @@ Feature: See what scripts get of a crate
       When I run `module-bindgen shop` in this folder
       Then it fails with "can't find crate for `shop`"
 
+    Scenario: A crate is not there if only an unstable Rust has a use for it
+      Given a package that uses `shop` and `luau-vm`
+      But the package only uses `shop` where an unstable `cfg` holds
+      When I run `module-bindgen shop` in this folder
+      Then it fails with "can't find crate for `shop`"
+
     Scenario: A crate that is off is not there, even if the package uses another one with its name and version
       Given a package that uses `shop` and `luau-vm`
       But only another package of the workspace turns `shop` on
@@ -455,7 +461,7 @@ Feature: See what scripts get of a crate
         | the package has macros and a program                         |
         | cargo's settings have it build in a folder among its results |
 
-    Scenario: The crate is found where cargo's settings have it put
+    Scenario: A dynamic library is found too, though cargo can put it into the folder of its results
       Given a package that uses `shop` and `luau-vm`
       And `shop` is a dynamic library
       And cargo's settings have it build in a folder among its results
@@ -498,7 +504,7 @@ Feature: See what scripts get of a crate
       When I run `module-bindgen shop` in this folder
       Then it fails with "this version of cargo has another form of its build plan"
 
-    Scenario: A package of which cargo builds nothing uses no crate
+    Scenario: There is no report if cargo builds nothing of the package
       Given a package that uses `shop` and `luau-vm`
       But the package only has a program, which needs a feature that is off
       When I run `module-bindgen shop` in this folder

@@ -16,14 +16,14 @@ const NEOC_CLI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../neoc-cli");
 pub static LUAU_VM: LazyLock<Vec<String>> =
     LazyLock::new(|| cargo::rustc_arguments(Path::new(NEOC_CLI)).unwrap());
 
-pub fn rustc() -> Command {
-    Command::new(sysroot().join("bin/rustc"))
-}
-
 /// The folder of the rustc that cargo takes, with its programs in `bin`.
-pub fn sysroot() -> PathBuf {
+pub static SYSROOT: LazyLock<PathBuf> = LazyLock::new(|| {
     let sysroot = cargo::ask_rustc(Path::new(NEOC_CLI), "--print=sysroot");
     sysroot.unwrap().into()
+});
+
+pub fn rustc() -> Command {
+    Command::new(SYSROOT.join("bin/rustc"))
 }
 
 /// Compiles a crate into the folder, where it also finds the crates that it uses. The edition is 2024 if the

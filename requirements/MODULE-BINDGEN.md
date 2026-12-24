@@ -54,11 +54,10 @@ In the folder of a package that uses `luau-vm` and a crate `shop`, this prints t
 It takes the name that the package has for the crate. `std`, `core` and `alloc` are always there. The package must have the Rust version of our
 `rust-toolchain.toml`, and the report is about the system on which you run it.
 
-These are two programs. `module-bindgen` only asks cargo: the build plan says which crates the package uses, the messages of the build where they are,
-and `cargo rustc` which rustc cargo takes, also if a setting names it. The plan and `cargo rustc --print` are not stable, but the Rust version is
-fixed anyway. Then it starts `module-bindgen-driver`, which links rustc, and tells it where rustc's libraries are. The driver also works without
-cargo: what follows the name of the crate is for rustc, which must find the crate, `luau_vm`, and those that they use. Started by hand, it gets
-rustc's libraries from rustup:
+These are two programs. `module-bindgen` has cargo build the package, which also runs its build script and macros, and
+[asks cargo](../decisions/2026-12-24-ask-cargo-for-its-build-plan.md) which crates the package uses, where they are, and which rustc it takes. Then it
+starts `module-bindgen-driver`, which links rustc, and tells it where rustc's libraries are. The driver also works without cargo: what follows the
+name of the crate is for rustc, which must find the crate, `luau_vm`, and those that they use. Started by hand, it gets rustc's libraries from rustup:
 
     rustup run VERSION module-bindgen-driver shop --extern=shop=FILE --extern=luau_vm=FILE -Ldependency=FOLDER
 

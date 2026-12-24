@@ -15,13 +15,13 @@ use std::{
 use cucumber::{World as _, gherkin::Step, given, then, when, writer::Stats as _};
 use tempfile::TempDir;
 
-use common::{LUAU_VM, ask, compile, rustc, sysroot};
+use common::{LUAU_VM, SYSROOT, ask, compile, rustc};
 
 const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/features");
 const RESULTS: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/results");
-/// All packages are built here, so that cargo builds Luau only once for them. For some, `RESULTS` is the folder
-/// of the results. This one is where it has those for the system.
+/// All packages are built here, so that cargo builds Luau only once for them. It lies where cargo puts results
+/// for the system if its settings name `RESULTS` for them, which is the hardest case for the bindgen.
 const TARGET: &str = concat!(
     env!("CARGO_TARGET_TMPDIR"),
     "/results/",
@@ -29,7 +29,7 @@ const TARGET: &str = concat!(
     "/packages"
 );
 /// Cargo's setting `build.rustc`.
-const RUSTC: &str = "CARGO_BUILD_RUSTC";
+const CARGO_BUILD_RUSTC: &str = "CARGO_BUILD_RUSTC";
 
 #[derive(Debug, cucumber::World)]
 #[world(init = Self::new)]
@@ -219,6 +219,19 @@ fn a_folder_among_the_results(world: &mut World) {
         .insert("CARGO_BUILD_BUILD_DIR", TARGET.into());
 }
 
+/// Rust stable does not have this `cfg`. The crate is built all the same, for a second package.
+#[given(regex = r"^the package only uses `(\w+)` where an unstable `cfg` holds$")]
+fn a_crate_for_unstable_rust(world: &mut World, name: String) {
+    let second =
+        manifest("second") + &format!("[dependencies]\n{name} = {{ path = '../../used' }}\n");
+    world.write("package/second/Cargo.toml", &second);
+    world.write("package/second/src/lib.rs", "");
+    let unstable = "[target.'cfg(target_thread_local)'.dependencies]\n";
+    let dependencies =
+        format!("second = {{ path = 'second' }}\n{unstable}{name} = {{ path = '../used' }}\n");
+    world.write("package/Cargo.toml", &manifest_of_uses(&[], &dependencies));
+}
+
 #[given("the package is a crate of macros itself")]
 fn a_package_of_macros(world: &mut World) {
     world.append("package/Cargo.toml", "[lib]\nproc-macro = true\n");
@@ -310,7 +323,7 @@ fn an_empty_folder(world: &mut World) {
 fn another_program(world: &mut World, name: String, question: String, answer: String) {
     let program = format!("other-{name}{}", env::consts::EXE_SUFFIX);
     let program = world.dir.path().join(program);
-    let ours = sysroot().join("bin").join(&name);
+    let ours = SYSROOT.join("bin").join(&name);
     let source = format!(
         "fn main() {{
             let arguments: Vec<_> = std::env::args().skip(1).collect();
@@ -324,21 +337,30 @@ fn another_program(world: &mut World, name: String, question: String, answer: St
     let mut rustc = rustc();
     rustc.arg(world.source("other")).arg("-o").arg(&program);
     assert!(rustc.status().unwrap().success());
-    let variable = if name == "cargo" { "CARGO" } else { RUSTC };
+    let variable = if name == "cargo" {
+        "CARGO"
+    } else {
+        CARGO_BUILD_RUSTC
+    };
     world.settings.insert(variable, program);
 }
 
 /// As in a shell, nothing says where rustc's libraries are. Cargo and rustup have told it to this test. Where
-/// rustc is, only cargo's settings say.
+/// rustc is, only cargo's settings say, and none of them comes from outside.
 #[when(regex = "^I run `module-bindgen (.+)` in this folder$")]
 fn run_in_the_package(world: &mut World, crate_name: String) {
-    let sysroot = sysroot();
-    let programs = sysroot.join("bin");
+    let programs = SYSROOT.join("bin");
     let mut program = Command::new(env!("CARGO_BIN_EXE_module-bindgen"));
     for variable in ["PATH", "LD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH"] {
         let folders = env::var_os(variable).unwrap_or_default();
-        let others = env::split_paths(&folders).filter(|folder| !folder.starts_with(&sysroot));
+        let others = env::split_paths(&folders).filter(|folder| !folder.starts_with(&*SYSROOT));
         program.env(variable, env::join_paths(others).unwrap());
+    }
+    for (variable, _) in env::vars_os() {
+        // In its home, cargo has the crates that it has downloaded.
+        if variable != "CARGO_HOME" && variable.to_string_lossy().starts_with("CARGO_") {
+            program.env_remove(variable);
+        }
     }
     program
         .arg(crate_name)
@@ -346,7 +368,7 @@ fn run_in_the_package(world: &mut World, crate_name: String) {
         .env("CARGO", programs.join("cargo"))
         .env("CARGO_TARGET_DIR", TARGET)
         .env_remove("RUSTC")
-        .env(RUSTC, programs.join("rustc"))
+        .env(CARGO_BUILD_RUSTC, programs.join("rustc"))
         .envs(&world.settings);
     world.output = Some(program.output().unwrap());
 }

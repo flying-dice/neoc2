@@ -75,8 +75,8 @@ fn refuse_another_rustc(folder: &Path) -> Result<(), Box<dyn Error>> {
 
 /// The driver is beside this program, and gets rustc's libraries before all others.
 fn driver(folder: &Path) -> Result<Command, Box<dyn Error>> {
-    let (libraries, variable) = LIBRARIES;
-    let libraries = PathBuf::from(cargo::ask_rustc(folder, "--print=sysroot")?).join(libraries);
+    let (subfolder, variable) = LIBRARIES;
+    let libraries = PathBuf::from(cargo::ask_rustc(folder, "--print=sysroot")?).join(subfolder);
     let others = env::var_os(variable);
     let others = others.iter().flat_map(env::split_paths);
     let folders = env::join_paths(iter::once(libraries).chain(others))?;
