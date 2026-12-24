@@ -38,7 +38,12 @@ pub const MODULE: Module = Module {
                 vec![
                     Offer::new(c"architecture", ::lute::system::architecture),
                     Offer::new(c"operating_system", ::lute::system::operating_system),
-                    Offer::new(c"temporary_directory", ::lute::system::temporary_directory),
+                    Offer::new(c"temporary_directory", || {
+                        ::std::result::Result::map_err(
+                            ::lute::system::temporary_directory(),
+                            |error| ::luau_vm::Coded::new(&error, "error"),
+                        )
+                    }),
                     Offer::new(c"thread_count", ::lute::system::thread_count),
                 ]
             },

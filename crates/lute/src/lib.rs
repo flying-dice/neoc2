@@ -5,5 +5,8 @@
 
 #![forbid(unsafe_code)]
 
+mod error;
 pub mod process;
 pub mod system;
+
+pub use error::Error;

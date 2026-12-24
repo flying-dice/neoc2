@@ -802,41 +802,66 @@ impl Files for Memory {
     }
 }
 
+/// The numbers are a module inside `@rust/shop`.
+const SHOP: Module = Module {
+    name: c"@rust/shop",
+    functions: Vec::new,
+    modules: &[Module {
+        name: c"numbers",
+        functions: || vec![Offer::new(c"double", |number: f64| number * 2.0)],
+        modules: &[],
+    }],
+};
+
 #[test]
-fn require_loads_files_and_rust_and_survives_every_error() {
-    const MODULES: &[Module] = &[Module {
-        name: c"@rust/shop",
-        functions: Vec::new,
-        modules: &[Module {
-            name: c"numbers",
-            functions: || vec![Offer::new(c"double", |number: f64| number * 2.0)],
-            modules: &[],
-        }],
-    }];
+fn a_script_loads_a_file_that_loads_a_rust_module() {
     let files = Memory::new(&[
         ("/home/.luaurc", r#"{ "aliases": { "stock": "/stock" } }"#),
         // On the way up it does not matter that `/home/shop` is a folder too.
         ("/home/shop.luau", "return {}"),
-        ("/home/shop/failing.luau", "error('no data')"),
-        ("/home/shop/invalid.luau", "local = 1"),
-        ("/home/shop/unreadable.luau", "unreadable"),
-        ("/home/shop/yielding.luau", "coroutine.yield()"),
+        ("/home/shop/apples.luau", "return 3"),
         (
             "/stock/pears.luau",
             "return require('@rust/shop').numbers.double(4)",
         ),
     ]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, MODULES).unwrap();
-
-    let source = b"assert(require('@stock/pears') == 8)
-        for _, name in { 'failing', 'invalid', 'missing', 'unreadable', 'yielding' } do
-            local loaded, problem = pcall(require, './' .. name)
-            assert(not loaded)
-            assert(name ~= 'unreadable' or string.find(problem, 'could not read'))
-        end
-        assert(not pcall(function() require('@rust/shop').numbers.double = nil end))";
+    vm.add_require(files, &[SHOP]).unwrap();
+    let source = b"assert(require('@stock/pears') == 8)";
     vm.run(c"@main.luau", source).unwrap();
+    vm.run(c"@main.luau", source).unwrap();
+}
+
+#[test]
+fn a_script_can_catch_the_error_of_a_file_and_go_on() {
+    let files = Memory::new(&[
+        ("/home/shop/failing.luau", "error('no data')"),
+        ("/home/shop/invalid.luau", "local = 1"),
+        ("/home/shop/pears.luau", "return 3"),
+        ("/home/shop/unreadable.luau", "unreadable"),
+        ("/home/shop/yielding.luau", "coroutine.yield()"),
+    ]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[]).unwrap();
+    let source = b"for name, expected in {
+            failing = 'no data', invalid = 'Expected identifier', missing = 'could not resolve',
+            unreadable = 'could not read', yielding = 'can not yield',
+        } do
+            local loaded, problem = pcall(require, './' .. name)
+            assert(not loaded and string.find(problem, expected), problem)
+        end
+        assert(require('./pears') == 3)";
+    vm.run(c"@main.luau", source).unwrap();
+    vm.run(c"@main.luau", source).unwrap();
+}
+
+#[test]
+fn a_script_cannot_change_a_rust_module() {
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory::new(&[]), &[SHOP]).unwrap();
+    let source = b"local shop = require('@rust/shop')
+        assert(not pcall(function() shop.numbers = nil end))
+        assert(not pcall(function() shop.numbers.double = nil end))";
     vm.run(c"@main.luau", source).unwrap();
 }
 

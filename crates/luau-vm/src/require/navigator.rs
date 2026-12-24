@@ -88,7 +88,8 @@ impl Navigator {
     /// The path of the module that this file is: without its suffix, and without the `init` of a folder. `None` if the
     /// file has no suffix of Luau.
     fn module_path(&self, file: &Path) -> Option<PathBuf> {
-        let without_suffix = file.with_file_name(file.file_stem()?);
+        let stem = file.file_stem()?;
+        let without_suffix = file.with_file_name(stem);
         let mut paths = SUFFIXES
             .iter()
             .map(|suffix| with_suffix(&without_suffix, suffix));
@@ -101,7 +102,7 @@ impl Navigator {
             return Some(folder.to_owned());
         }
         // `..luau` keeps its suffix. Without it, a `.` is left, which is not a name but the folder.
-        let has_name = Path::new(file.file_stem()?).file_name().is_some();
+        let has_name = Path::new(stem).file_name().is_some();
         Some(if has_name {
             without_suffix
         } else {
@@ -228,13 +229,14 @@ impl Navigator {
         // An alias in a configuration can have more than one name in it.
         for part in name.components() {
             match part {
-                Component::Normal(name) => path.push(name),
+                // On Windows, `sub/C:pears` has a part that alone would lead to another drive.
+                Component::Normal(name) if Path::new(name).components().eq([part]) => {
+                    path.push(name);
+                }
                 Component::CurDir => {}
                 Component::ParentDir if path.pop() => {}
-                // There is nothing above a root.
-                Component::ParentDir | Component::Prefix(_) | Component::RootDir => {
-                    return NAVIGATE_NOT_FOUND;
-                }
+                // Such a name, or what is above a root.
+                _ => return NAVIGATE_NOT_FOUND,
             }
         }
         self.go_to(path, self.place)
@@ -257,11 +259,13 @@ impl Navigator {
                 files = self.files_with_suffixes(&path.join(INIT));
             }
         }
-        match (files.pop(), files.is_empty()) {
-            (Some(file), true) => Found::File(file),
-            (Some(_), false) => Found::Several,
-            (None, _) if is_folder => Found::Folder,
-            (None, _) => Found::Nothing,
+        if files.len() > 1 {
+            return Found::Several;
+        }
+        match files.pop() {
+            Some(file) => Found::File(file),
+            None if is_folder => Found::Folder,
+            None => Found::Nothing,
         }
     }
 

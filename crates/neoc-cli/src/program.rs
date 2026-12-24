@@ -1,5 +1,5 @@
 //! What belongs to the program that runs a script. It is here and not in the crate `lute`, because only `neoc`
-//! knows which arguments are for the script, and that C holds some of the output.
+//! knows which arguments are for the script, and because `exit` needs `luau_vm` to write the output out first.
 
 use std::{io, process};
 

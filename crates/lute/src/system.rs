@@ -4,6 +4,8 @@ use std::{
     thread,
 };
 
+use crate::error::{Error, utf8_path};
+
 /// The system's name for itself: what `uname` gives on Linux and macOS, `Windows_NT` on Windows, and
 /// Rust's name for any other.
 pub fn operating_system() -> String {
@@ -33,9 +35,9 @@ pub fn thread_count() -> u32 {
 }
 
 /// The system's folder for temporary files, without a separator at its end unless it is a root, such as
-/// `/` or `C:\`. What is not UTF-8 in it becomes the character `U+FFFD`.
-pub fn temporary_directory() -> String {
-    without_trailing_separators(env::temp_dir().to_string_lossy().into_owned())
+/// `/` or `C:\`. [`Error::NotUtf8`] if its path is not UTF-8.
+pub fn temporary_directory() -> Result<String, Error> {
+    utf8_path(&env::temp_dir()).map(without_trailing_separators)
 }
 
 fn without_trailing_separators(mut folder: String) -> String {

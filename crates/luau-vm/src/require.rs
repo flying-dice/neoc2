@@ -38,9 +38,10 @@ pub trait Files {
     /// The name of a file, which errors show. [`Self::locate`] must find the file by it.
     fn name(&self, file: &Path) -> PathBuf;
 
-    /// The one path that this file has, whichever path leads to it. `None` for a folder, and if nothing is there.
-    /// Scripts get one module for each file. If two paths lead to the file, its module finds other files from
-    /// the path that came first.
+    /// The one path that tells this file from others, whichever path leads to it. `None` for a folder, and if
+    /// nothing is there. Scripts get one module for each such path, so a host that has two of them for a file,
+    /// such as for hard links, gives them two modules. If two paths have the same one, the module finds other
+    /// files from the path that came first.
     fn real_path(&self, file: &Path) -> Option<PathBuf>;
 
     fn is_directory(&self, path: &Path) -> bool;
@@ -149,8 +150,8 @@ unsafe extern "C-unwind" fn is_require_allowed(
     _: *mut c_void,
     script: *const c_char,
 ) -> bool {
-    // SAFETY: called by Luau's library, with the path as the only value of `l`. The library does not promise
-    // where it is, so this looks at its type first.
+    // SAFETY: called by Luau's library, which has the path at index 1 now, but does not promise that. If
+    // another version has it elsewhere, what is there may be no text, and `text_at` needs one.
     unsafe {
         // The library reads the path up to a zero byte, which could name another module.
         if lua_type(l, 1) == LUA_TSTRING && text_at(l, 1).contains('\0') {
@@ -352,7 +353,7 @@ unsafe extern "C-unwind" fn load(
     // navigator is free again before the file runs, and may use `require` itself.
     unsafe {
         // The library found this module just before, and has gone nowhere since.
-        let source = with_navigator(context, |navigator| match &navigator.found {
+        let loaded = with_navigator(context, |navigator| match &navigator.found {
             Found::Rust(module) => Ok(Loaded::Rust(module)),
             Found::File(file) => {
                 let source = navigator.files.read(&file.real_path).map(Loaded::Source);
@@ -361,7 +362,7 @@ unsafe extern "C-unwind" fn load(
             }
             Found::Nothing | Found::Folder | Found::Several => Err("no module".to_owned()),
         });
-        match source {
+        match loaded {
             Ok(Loaded::Rust(module)) => push_module(l, module),
             Ok(Loaded::Source(source)) => {
                 abort_on_panic(|| run_file(l, CStr::from_ptr(chunk_name), source));

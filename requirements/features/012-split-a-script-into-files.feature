@@ -104,7 +104,6 @@ Feature: Split a script into files
   Scenario Outline: What cannot be loaded says why
     Given a file `main.luau` containing:
       """
-      print("started")
       require("<path>")
       """
     And a file `pears.luau` containing:
@@ -154,7 +153,7 @@ Feature: Split a script into files
     Then it exits with status 1
     And stderr contains "stack overflow"
 
-  Scenario Outline: A folder can have any name
+  Scenario Outline: A folder can have the name of one of neoc's own aliases
     Given a file `@std/main.luau` containing:
       """
       print(require("./json"))

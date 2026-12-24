@@ -31,16 +31,8 @@ impl Files for FilesAndLibrary {
             Ok(rest) => env::home_dir()?.join(rest),
             Err(_) => name.to_owned(),
         };
-        let mut path = PathBuf::new();
-        for part in self.current_directory.join(name).components() {
-            // Unlike the system, Luau and Lute do not look where a link leads before a `..`. Above a root, all of them
-            // stay in it, so `/../shop` is `/shop`.
-            if part == Component::ParentDir {
-                path.pop();
-            } else {
-                path.push(part);
-            }
-        }
+        // Unlike the system, Luau and Lute do not look where a link leads before a `..`.
+        let path = without_parents(&self.current_directory.join(name), |folder| folder);
         path.is_absolute().then_some(path)
     }
 
@@ -75,8 +67,9 @@ impl Files for FilesAndLibrary {
 
     fn is_directory(&self, path: &Path) -> bool {
         if has_library_prefix(path) {
-            let next = LIBRARY.partition_point(|(file, _)| Path::new(file) <= path);
-            let next = LIBRARY.get(next);
+            // In this order, what is in a folder comes right after the folder itself.
+            let index_after = LIBRARY.partition_point(|(file, _)| Path::new(file) <= path);
+            let next = LIBRARY.get(index_after);
             next.is_some_and(|(file, _)| Path::new(file).starts_with(path))
         } else {
             path.is_dir()
@@ -113,18 +106,25 @@ pub fn path_of_script(file: &Path) -> PathBuf {
         // its files.
         return file.to_owned();
     };
-    let mut path = PathBuf::new();
-    for part in absolute.components() {
+    without_parents(&absolute, |folder| match folder.canonicalize() {
+        Ok(target) if folder.is_symlink() => target,
+        _ => folder,
+    })
+}
+
+/// The path without any `..`. Each one leads out of what `target` gives for the folder before it. Above a root it
+/// stays in it, as for the system and in Lute, so `/../shop` is `/shop`.
+fn without_parents(path: &Path, target: impl Fn(PathBuf) -> PathBuf) -> PathBuf {
+    let mut result = PathBuf::new();
+    for part in path.components() {
         if part == Component::ParentDir {
-            if path.is_symlink() {
-                path = path.canonicalize().unwrap_or(path);
-            }
-            path.pop();
+            result = target(result);
+            result.pop();
         } else {
-            path.push(part);
+            result.push(part);
         }
     }
-    path
+    result
 }
 
 fn has_library_prefix(path: &Path) -> bool {
