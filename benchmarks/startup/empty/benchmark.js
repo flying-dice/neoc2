@@ -1,2 +1,1 @@
-// print one line
-console.log("hello");
+// start and stop, with an empty program

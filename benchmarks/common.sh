@@ -17,7 +17,7 @@ known=(neoc before node bun lute python openresty cpp)
 
 # command_of GROUP/NAME RUNTIME: prints the command, or nothing if the benchmark has no program for that runtime.
 command_of() {
-    local folder=$here/$1 release start extensions extension file
+    local folder=$here/$1 release start extensions extension file override
     release=$(realpath "$here/../target/release")
     case $2 in
     neoc) start=$release/neoc extensions="luau lua" ;;
@@ -26,19 +26,19 @@ command_of() {
     node | bun) start=$2 extensions=js ;;
     python) start=python extensions=py ;;
     openresty) start=openresty extensions=lua ;; # its LuaJIT, without the web server
-    cpp) start='' extensions='' ;;
+    cpp) start='' extensions='' ;; # only through a file cpp.sh
     *) echo "Unknown runtime $2. Known are: ${known[*]}" >&2 && return 2 ;;
     esac
-    # A file RUNTIME.sh takes the place of the convention.
-    if [ -f "$folder/${2/before/neoc}.sh" ]; then
-        echo "env RELEASE=$release sh $folder/${2/before/neoc}.sh"
+    override=$folder/${2/before/neoc}.sh # RUNTIME.sh takes the place of the convention. An older neoc uses neoc.sh too.
+    if [ -f "$override" ]; then
+        echo "env RELEASE=$release sh $override"
         return
     fi
     for extension in $extensions; do
         file=$folder/benchmark.$extension
         [ -f "$file" ] || continue
         if [ "$2" = lute ]; then # it refuses benchmark.luau beside benchmark.lua, so it gets a copy
-            mkdir -p "$tools/lute/$1" && cp "$file" "$tools/lute/$1"
+            rm -rf "$tools/lute/$1" && mkdir -p "$tools/lute/$1" && cp "$file" "$tools/lute/$1"
             file=$tools/lute/$1/benchmark.$extension
         fi
         echo "$start $file"

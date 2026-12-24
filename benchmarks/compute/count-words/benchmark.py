@@ -1,4 +1,4 @@
-# count 500,000 words in a table
+# make 500,000 words and count them in a table
 from collections import Counter
 
 

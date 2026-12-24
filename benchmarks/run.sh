@@ -17,16 +17,16 @@ mapfile -t processors < <(python3 -c 'import os; print(*sorted(os.sched_getaffin
 
 for benchmark in "${benchmarks[@]}"; do
     out=$(results_of "$benchmark" run)
-    commands=()
+    commands=() first=
     for runtime in "${runtimes[@]}"; do
         command=$(command_of "$benchmark" "$runtime")
         [ -n "$command" ] || continue
-        first=${commands[1]-$runtime}
-        if ! { $command >"$out/$runtime.out" && cmp "$out/$first.out" "$out/$runtime.out"; }; then
-            echo "$benchmark: $runtime fails, or prints something else than $first." >&2
+        if ! { $command >"$out/$runtime.out" && cmp "$out/${first:-$runtime}.out" "$out/$runtime.out"; }; then
+            echo "$benchmark: $runtime fails, or prints something else than ${first:-the others}." >&2
             [ "$runtime" = before ] || exit 1
             continue # neoc from before the change may lack what a new benchmark needs
         fi
+        first=${first:-$runtime} # the next ones have to print the same
         commands+=(--command-name "$runtime" "$command")
     done
     for cores in ${CORES:-1 2}; do

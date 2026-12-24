@@ -3,7 +3,8 @@
 # SSH to the server: it makes a runner and a token for comments, and shows neither secret. What is there already stays.
 set -euo pipefail
 export GITLAB_HOST=gitlab.beluga-sirius.ts.net
-project=projects/114
+project_id=114 # neoc2
+project=projects/$project_id
 server=${BENCH_SERVER:-root@enterprise.beluga-sirius.ts.net}
 
 # One job at a time, in the group of processors that reserve-cores.sh keeps for it. The names are looked up as the server's other runner does it.
@@ -12,7 +13,8 @@ register='read -r CI_SERVER_TOKEN; export CI_SERVER_TOKEN; exec gitlab-runner re
     --docker-cap-add PERFMON --docker-memory 4g --docker-volumes /mnt/cache/appdata/gitlab-runner/cache:/cache
     --docker-dns 100.100.100.100 --docker-dns 1.1.1.1 --docker-dns-search beluga-sirius.ts.net'
 if [ "$(glab api "$project/runners?tag_list=bench" | jq length)" = 0 ]; then
-    glab api user/runners -X POST -f runner_type=project_type -F project_id=114 -f description=neoc-bench -f tag_list=bench -F run_untagged=false |
+    glab api user/runners -X POST -f runner_type=project_type -F project_id=$project_id -f description=neoc-bench -f tag_list=bench \
+        -F run_untagged=false |
         jq --exit-status --raw-output .token | tr -d '\r' |
         ssh "$server" docker exec --interactive gitlab-runner sh -c "'${register//$'\n'/ }'" ||
         { echo "That failed. Delete the runner neoc-bench in GitLab before you run this again." >&2 && exit 1; }

@@ -10,25 +10,26 @@ MARKER = "<!-- neoc benchmarks -->"  # how the next job finds this comment
 
 
 def call(method, path, body=None):
-    """One request to GitLab about the comments of this merge request."""
-    notes = "{CI_API_V4_URL}/projects/{CI_PROJECT_ID}/merge_requests/{CI_MERGE_REQUEST_IID}/notes".format_map(os.environ)
+    """One request to GitLab."""
     headers = {"PRIVATE-TOKEN": os.environ["BENCH_COMMENT_TOKEN"], "Content-Type": "application/json"}
     data = json.dumps(body).encode() if body else None
-    with urllib.request.urlopen(urllib.request.Request(notes + path, data, headers, method=method), timeout=30) as answer:
+    with urllib.request.urlopen(urllib.request.Request(os.environ["CI_API_V4_URL"] + path, data, headers, method=method), timeout=30) as answer:
         return json.load(answer)
 
 
 def main(report):
     source = "Commit {CI_COMMIT_SHORT_SHA}. [Job]({CI_JOB_URL}), [all files]({CI_JOB_URL}/artifacts/browse).".format_map(os.environ)
     text = "\n".join([MARKER, report.read_text(), source])
+    comments = "/projects/{CI_PROJECT_ID}/merge_requests/{CI_MERGE_REQUEST_IID}/notes".format_map(os.environ)
+    me = call("GET", "/user")["id"]  # each new token is another user, who may not change the comments of the last one
     page, old = 1, None
-    while old is None and (notes := call("GET", f"?per_page=100&page={page}")):
-        old = next((note["id"] for note in notes if note["body"].startswith(MARKER)), None)
+    while old is None and (notes := call("GET", f"{comments}?per_page=100&page={page}")):
+        old = next((note["id"] for note in notes if note["author"]["id"] == me and note["body"].startswith(MARKER)), None)
         page += 1
     if old is None:
-        call("POST", "", {"body": text})
+        call("POST", comments, {"body": text})
     else:
-        call("PUT", f"/{old}", {"body": text})
+        call("PUT", f"{comments}/{old}", {"body": text})
 
 
 if __name__ == "__main__":

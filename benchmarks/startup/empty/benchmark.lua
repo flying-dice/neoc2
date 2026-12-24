@@ -1,2 +1,1 @@
--- print one line
-print("hello")
+-- start and stop, with an empty program

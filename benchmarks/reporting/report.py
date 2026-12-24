@@ -15,7 +15,7 @@ COUNTERS = {"cpu_cycles": "cycles", "instructions": "instructions", "cache_misse
 
 
 def summary(runs):
-    """What k6 says about a list of times, and the medians of everything else that hyperfine measured."""
+    """Average, extremes and high percentiles of the times, and the medians of everything else that hyperfine measured."""
     ms = [run["time_wall_clock"]["value"] * 1000 for run in runs]
     cuts = statistics.quantiles(ms, n=100, method="inclusive")
     times = {"avg": statistics.fmean(ms), "min": min(ms), "med": statistics.median(ms), "max": max(ms)}

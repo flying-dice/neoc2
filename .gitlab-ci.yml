@@ -74,6 +74,7 @@ investigate:
     BENCHMARK: compute/string-concat
     RUNTIMES: neoc python
   before_script:
+    - benchmarks/server/check-cores.sh
     - apt-get update && apt-get install --yes --no-install-recommends heaptrack linux-perf strace time
     - rustup toolchain install --no-self-update
     - benchmarks/setup.sh

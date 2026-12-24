@@ -1,7 +1,7 @@
 # Benchmarks
 
 The same small programs for neoc and for other runtimes: Node.js as the one to compete with, Lute as our own engine without neoc, Python, and
-OpenResty's LuaJIT. Bun runs the same JavaScript as Node.js when you name it.
+OpenResty's LuaJIT. Bun runs the same JavaScript as Node.js when you name it. C++ is there for calls into native code, through a file `cpp.sh`.
 
 ```sh
 benchmarks/setup.sh                                           # once: the runtimes of pins.txt, on x86-64 Linux

@@ -16,5 +16,5 @@ times the median, with the other half of the core on:
 - **With the other half of the core switched off, 0 of 256 runs of neoc were over 1.1x,** on cores 3 and 5, at no cost. In turns with these, 18 of
   256 were over 1.1x with that half idle, 4 with it woken every 2 ms (2.5% slower), and 21 with it left to the rest of the server.
 - **LuaJIT stays less steady:** 7 of 144 with the half off, but the worst 1.14x. Why the idle half matters is not known.
-- **Two cores show what one hides.** Creating objects, neoc takes 6.8 times as long as Go on one core and 12.2 times on two, where Go collects
-  garbage beside the script. **The memory stays shared:** while the server is busy, programs that use much of it take up to 1.4 times as long.
+- **Two cores show what one hides.** For `objects`, neoc takes 6.8 times as long as Go on one core and 12.2 on two, as Go frees memory in parallel.
+- **The memory stays shared:** while the server is busy, programs that use much of it take up to 1.4 times as long.
