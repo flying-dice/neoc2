@@ -13,9 +13,9 @@ the errors in std, only `io::Error` and `ParseIntError` have a method `kind()`, 
 
 ## Decision
 
-For generated bindings, the code is the name that `{:?}` prints for what `kind()` returns, if a binding can call that method without arguments.
-Otherwise it is the name of the error's type. Both are written as in `not_found` and `parse_float_error`. The rule looks at the method, not at the
-crate or the type.
+For generated bindings, the code is the name that `{:?}` prints for what `kind()` returns, if a binding can call that method without arguments and
+print the result, which needs `Debug`. Otherwise it is the name of the error's type. Both are written as in `not_found` and `parse_float_error`. The
+rule looks at the method, not at the crate or the type.
 
 A name is what Rust takes as one, without quotes, and alone or before `(` or ` {`. So `Broken`, `"Broken"` and `Broken(3)` all give `broken`. A number
 and a sentence are none, such as the `something is broken` that `Words::Broken` in

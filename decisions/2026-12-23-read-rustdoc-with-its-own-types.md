@@ -27,8 +27,8 @@ cargo-semver-checks and cargo-public-api both read it with `rustdoc-types`.
 `disable_recursion_limit()` turns that off, and `serde_stacker` gives the reader more stack when it needs it, as `serde_json` advises. What comes
 after the reading has only the usual stack, so a file with more than 512 levels is refused. `typenum` needs 390.
 
-Following re-exports, `*` included, is our own code, since scripts need every path of an item, and one crate's file only names what comes from
-another.
+Following re-exports, `*` included, is our own code, since scripts need the other paths of an item too, and one crate's file only names what comes
+from another. What is inside a module is found under one path of that.
 
 ## Consequences
 
