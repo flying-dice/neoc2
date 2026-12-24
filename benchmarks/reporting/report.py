@@ -140,7 +140,7 @@ def finding(result):
         "check_name": "slower than before",
         "fingerprint": label(result),
         "severity": "critical",
-        # GitLab insists on a line, and leads a link to a folder to the files in it.
+        # The folder, because neoc became slower and not one of the programs in it. GitLab links to folders too, but insists on a line.
         "location": {"path": f"benchmarks/{result['benchmark']}", "lines": {"begin": 1}},
     }
 
