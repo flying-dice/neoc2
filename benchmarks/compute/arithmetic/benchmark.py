@@ -1,10 +1,10 @@
 # 5 million rounds of +, -, * and /
-def work():
+def main():
     x, total = 0.5, 0.0
     for _ in range(5_000_000):
-        x = 3.75 * x * (1.0 - x)
-        total += x / (1.0 + x)
-    return f"{total:.9f} {x:.9f}"
+        x = 3.75 * x * (1 - x)
+        total += x / (1 + x)
+    print(int(total))
 
 
-print(work())
+main()

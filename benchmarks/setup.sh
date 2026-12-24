@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # setup.sh: puts the programs of pins.txt into $BENCH_TOOLS/bin, for x86-64 Linux. Each is downloaded once per version and checked.
 set -euo pipefail
+tools=$(realpath -m "${BENCH_TOOLS:-$HOME/.cache/neoc-bench}")
 cd "$(dirname "$0")"
-tools=${BENCH_TOOLS:-$HOME/.cache/neoc-bench}
 mkdir -p "$tools/bin"
 while read -r name version sha url program; do
     [[ $name != \#* ]] || continue

@@ -22,8 +22,8 @@ fi
 
 # The token can read the project and comment on it, for a year. Then this makes a new one, once the variable is deleted.
 if ! glab api "$project/variables/BENCH_COMMENT_TOKEN" >/dev/null 2>&1; then
-    glab api "$project/access_tokens" -X POST -f name="Bench report" -f 'scopes[]=api' -F access_level=20 -f expires_at="$(date -d '+364 days' +%F)" |
-        jq --exit-status --raw-output .token | tr -d '\r\n' |
-        glab api "$project/variables" -X POST -f key=BENCH_COMMENT_TOKEN -F value=@- -F masked_and_hidden=true >/dev/null
+    token=$(jq -n --arg end "$(date -d '+364 days' +%F)" '{name: "Bench report", scopes: ["api"], access_level: 20, expires_at: $end}' |
+        glab api "$project/access_tokens" -X POST -H "Content-Type: application/json" --input - | jq --exit-status --raw-output .token | tr -d '\r')
+    printf %s "$token" | glab api "$project/variables" -X POST -f key=BENCH_COMMENT_TOKEN -F value=@- -F masked_and_hidden=true >/dev/null
 fi
 echo "The job \`benchmarks\` can run now."

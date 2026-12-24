@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """report.py GROUP/NAME...: turns what run.sh measured into results/report.json and results/report.md, and prints the table to glance at.
 
-Fails if neoc has become slower than before the change, by more than TOLERANCE.
+Fails if neoc takes TOLERANCE times as long as before the change, or more.
 """
 import json, os, statistics, sys
 from pathlib import Path
@@ -10,7 +10,9 @@ HERE = Path(__file__).resolve().parent.parent
 RESULTS = Path(os.environ.get("BENCH_RESULTS", HERE / "results"))
 NAMES = {"neoc": "neoc", "before": "before", "node": "Node.js", "bun": "Bun", "lute": "Lute", "python": "Python", "openresty": "OpenResty"}
 NAMES["cpp"] = "C++"
-TOLERANCE = 1.10  # the medians of two equal builds differ by up to 5%
+TOLERANCE = 1.1  # two equal builds differ by up to 5%
+START = "startup/empty"  # what a runtime needs to start
+MUCH_MORE, MORE, LESS = 2, 1.1, 0.9  # what the report marks, in times as much as another runtime
 COUNTERS = {"cpu_cycles": "cycles", "instructions": "instructions", "cache_misses": "cache misses", "branch_misses": "branch misses"}
 
 
@@ -32,9 +34,20 @@ def read(benchmark, folder):
             runs.setdefault(result["name"], []).extend(result["measurements"])
     source = next(path for path in sorted((HERE / benchmark).iterdir()) if path.name.startswith(("benchmark.", "neoc.")))
     what = source.read_text().splitlines()[0].lstrip("/#- ")  # by convention, the first line of a benchmark says what it does
-    runtimes = {name: summary(measured) for name, measured in runs.items()}
+    runtimes = {name: summary(runs[name]) for name in NAMES if name in runs}
     skipped = "before" not in runtimes and (folder.parent / "before.out").exists()  # run.sh tried it, and it failed or printed something else
     return {"benchmark": benchmark, "what": what, "cores": int(folder.name.split("-")[0]), "before_skipped": skipped, "runtimes": runtimes}
+
+
+def take_off_start(result, start):
+    """Takes off what the runtimes need to start, so that the work is left. Not if that is unknown for one of them, as in a program of its own."""
+    result["without_start"] = result is not start and start["runtimes"].keys() >= result["runtimes"].keys()
+    if result["without_start"]:
+        for name, figures in result["runtimes"].items():
+            own_start = start["runtimes"][name]
+            figures["ms"] = {key: value - time(own_start) for key, value in figures["ms"].items()}
+            figures |= {key: figures[key] - own_start[key] for key in COUNTERS if key in figures}
+            figures["too_short"] = time(figures) < time(own_start) / 10  # the start varies too much to compare so little work
 
 
 def factor(result, other, figure):
@@ -47,14 +60,30 @@ def time(runtime):
     return runtime["ms"]["med"]
 
 
+def fastest(runtime):
+    return runtime["ms"]["min"]
+
+
+def change(result):
+    """How many times as long neoc takes as before the change. A busy server slows only the median, so the fastest run has to agree."""
+    factors = [factor(result, "before", figure) for figure in (time, fastest)]
+    return statistics.median([*factors, 1]) if None not in factors else None
+
+
 def memory(runtime):
     return runtime["memory_peak_resident"]
 
 
-def marked(value, bad=2, poor=1.1, good=0.9):
+def time_to(result, other):
+    """The cell that compares neoc's time with another runtime's."""
+    too_short = any(result["runtimes"].get(name, {}).get("too_short") for name in ("neoc", other))
+    return "too short" if too_short else marked(factor(result, other, time))
+
+
+def marked(value, much_more=MUCH_MORE):
     if value is None:
         return ""
-    return f"{value:.2f}x" + (" 🔴" if value >= bad else " 🟠" if value >= poor else " 🟢" if value <= good else "")
+    return f"{value:.2f}x" + (" 🔴" if value >= much_more else " 🟠" if value >= MORE else " 🟢" if value <= LESS else "")
 
 
 def table(head, rows):
@@ -72,11 +101,11 @@ def glance(results):
         neoc = result["runtimes"].get("neoc")
         if not neoc:
             continue
-        before = "🔴 not comparable" if result["before_skipped"] else marked(factor(result, "before", time), TOLERANCE)
-        times = [before, *(marked(factor(result, other, time)) for other in ("node", "lute", "cpp"))]
+        before = "🔴 not comparable" if result["before_skipped"] else marked(change(result), TOLERANCE)
+        times = [before, *(time_to(result, other) for other in ("node", "lute", "cpp"))]
         memories = [f"{memory(neoc) / 2**20:.1f} MB", *(marked(factor(result, other, memory)) for other in ("node", "lute"))]
         rows.append([f"**{result['benchmark']}**", ms(time(neoc)), *times, *memories])
-    return table(["Benchmark", "neoc", "to before", "to Node.js", "to Lute", "to C++", "memory", "to Node.js", "to Lute"], rows)
+    return table(["Benchmark", "neoc", "to before", "to Node.js", "to Lute", "to C++", "memory", "memory to Node.js", "memory to Lute"], rows)
 
 
 def details(result):
@@ -93,16 +122,22 @@ def details(result):
 
 def main(benchmarks):
     results = [read(benchmark, folder) for benchmark in benchmarks for folder in sorted((RESULTS / benchmark / "run").glob("*-core"))]
+    for cores in {result["cores"] for result in results}:
+        same = [result for result in results if result["cores"] == cores]
+        start = next(result for result in same if result["benchmark"] == START)
+        for result in same:
+            take_off_start(result, start)
     (RESULTS / "report.json").write_text(json.dumps({"results": results}, indent=1) + "\n")
     lines = ["## Benchmarks", "", "neoc needs this many times as much as the others."]
-    lines[-1] += f" 🔴 is 2x or more, or {TOLERANCE}x of before the change. 🟠 is 1.1x or more, 🟢 is 0.9x or less."
+    lines[-1] += f" 🔴 is {MUCH_MORE}x or more, or {TOLERANCE}x of before the change. 🟠 is {MORE}x or more, 🟢 is {LESS}x or less."
+    lines += ["", f"The times of `compute` are without the start of the runtime, which is in `{START}`."]
     for cores in sorted({result["cores"] for result in results}):
         lines += ["", f"### {cores} {'core' if cores == 1 else 'cores'}", *glance([result for result in results if result["cores"] == cores])]
     print("\n".join(lines))
     for result in results:
         lines += details(result)
     (RESULTS / "report.md").write_text("\n".join(lines) + "\n")
-    slower = [f"{r['benchmark']} on {r['cores']} of 2 cores" for r in results if (factor(r, "before", time) or 0) >= TOLERANCE]
+    slower = [f"{r['benchmark']} on {r['cores']} of 2 cores" for r in results if (change(r) or 0) >= TOLERANCE]
     if slower:
         sys.exit(f"FAIL: neoc became slower: {', '.join(slower)}")
 

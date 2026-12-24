@@ -1,4 +1,4 @@
-# create 300,000 objects and call a method of each
+# create 500,000 objects, of which 10,000 at a time are in use
 class Point:
     __slots__ = ("x", "y")
 
@@ -6,17 +6,13 @@ class Point:
         self.x = x
         self.y = y
 
-    def norm(self):
-        return self.x * self.x + self.y * self.y
+
+def main():
+    used = [None] * 10000
+    for turn in range(1, 51):
+        for i in range(10000):
+            used[i] = Point(i, turn)
+    print(used[9999].y)
 
 
-def work():
-    keep, total = [None] * 10000, 0
-    for i in range(300000):
-        point = Point(i % 100, i % 7)
-        keep[i % 10000] = point
-        total += point.norm()
-    return f"{total} {keep[-1].norm()}"
-
-
-print(work())
+main()

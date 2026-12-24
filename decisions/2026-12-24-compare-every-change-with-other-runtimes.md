@@ -28,4 +28,6 @@ fixed, and each runs one thread instead of two, because this processor [stalls](
 - The rest of the server has four cores left. One merge request is measured at a time, and the others wait.
 - Every benchmark runs on one core and then on two, so that trouble which only several threads have shows up too.
 - A change that slows neoc by less than 1.1 times passes. The report shows it, and how far neoc is from the others by now.
+- The code of a merge request can read the token that writes the report, because it also decides what CI does. The token can only read this project
+  and comment on it, which is less than anyone who can push a branch may do already.
 - Only times from the same report can be compared: the memory of the server is still shared.

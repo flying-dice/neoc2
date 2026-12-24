@@ -1,23 +1,13 @@
-// create 300,000 objects and call a method of each
+// create 500,000 objects, of which 10,000 at a time are in use
 class Point {
   constructor(x, y) {
     this.x = x;
     this.y = y;
   }
-  norm() {
-    return this.x * this.x + this.y * this.y;
-  }
 }
 
-function work() {
-  const keep = new Array(10000);
-  let total = 0;
-  for (let i = 0; i < 300000; i++) {
-    const point = new Point(i % 100, i % 7);
-    keep[i % 10000] = point;
-    total += point.norm();
-  }
-  return `${total} ${keep[9999].norm()}`;
+const used = [];
+for (let round = 1; round <= 50; round++) {
+  for (let i = 0; i < 10000; i++) used[i] = new Point(i, round);
 }
-
-console.log(work());
+console.log(used[9999].y);

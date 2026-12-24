@@ -2,7 +2,8 @@
 FROM rust:1.100.0-bookworm
 
 RUN apt-get update \
-    && apt-get install --yes --no-install-recommends heaptrack linux-perf openssh-server strace time valgrind \
+    && apt-get install --yes --no-install-recommends heaptrack libcap2-bin linux-perf openssh-server strace time valgrind \
+    && setcap cap_perfmon=ep /usr/bin/perf \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /run/sshd
 COPY --from=registry.gitlab.com/gitlab-org/cli:v1.141.0 /usr/bin/glab /usr/local/bin/glab

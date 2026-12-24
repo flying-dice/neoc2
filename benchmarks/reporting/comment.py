@@ -20,7 +20,10 @@ def call(method, path, body=None):
 def main(report):
     source = "Commit {CI_COMMIT_SHORT_SHA}. [Job]({CI_JOB_URL}), [all files]({CI_JOB_URL}/artifacts/browse).".format_map(os.environ)
     text = "\n".join([MARKER, report.read_text(), source])
-    comments = "/projects/{CI_PROJECT_ID}/merge_requests/{CI_MERGE_REQUEST_IID}/notes".format_map(os.environ)
+    merge_request = "/projects/{CI_PROJECT_ID}/merge_requests/{CI_MERGE_REQUEST_IID}".format_map(os.environ)
+    if call("GET", merge_request)["sha"] != os.environ["CI_COMMIT_SHA"]:
+        return print("The merge request has a newer commit, so its report stays.")
+    comments = f"{merge_request}/notes"
     me = call("GET", "/user")["id"]  # each new token is another user, who may not change the comments of the last one
     page, old = 1, None
     while old is None and (notes := call("GET", f"{comments}?per_page=100&page={page}")):

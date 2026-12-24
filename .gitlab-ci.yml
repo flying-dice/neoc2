@@ -55,11 +55,14 @@ benchmarks:
     - rustup toolchain install --no-self-update
     - benchmarks/setup.sh
     - git fetch --depth 1 origin $CI_MERGE_REQUEST_DIFF_BASE_SHA
-    - git checkout $CI_MERGE_REQUEST_DIFF_BASE_SHA && git submodule update --init --recursive
-    - cargo build --release -p neoc-cli -p bench
-    - mkdir -p before && cp target/release/neoc target/release/bench before
-    - git checkout $CI_COMMIT_SHA && git submodule update --init --recursive
-    - cargo build --release -p neoc-cli -p bench
+    - git checkout $CI_MERGE_REQUEST_DIFF_BASE_SHA
+    - git submodule update --init --recursive
+    - &build cargo build --release -p neoc-cli -p bench
+    - mkdir -p before
+    - cp target/release/neoc target/release/bench before
+    - git checkout $CI_COMMIT_SHA
+    - git submodule update --init --recursive
+    - *build
   script:
     - BEFORE=before benchmarks/run.sh || failed=$?
     - python3 benchmarks/reporting/comment.py benchmarks/results/report.md # also when neoc became slower
@@ -78,7 +81,7 @@ investigate:
     - apt-get update && apt-get install --yes --no-install-recommends heaptrack linux-perf strace time
     - rustup toolchain install --no-self-update
     - benchmarks/setup.sh
-    - cargo build --release -p neoc-cli -p bench
+    - *build
   script:
     - benchmarks/trace.sh $BENCHMARK $RUNTIMES
     - benchmarks/profile.sh $BENCHMARK $RUNTIMES

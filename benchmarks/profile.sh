@@ -8,8 +8,7 @@ benchmark=$1 && shift
 out=$(results_of "$benchmark" profile)
 
 for runtime in "$@"; do
-    line=$(needed_command_of "$benchmark" "$runtime")
-    read -ra command <<<"$line"
+    command_of "$benchmark" "$runtime" || fail "$benchmark has no program for $runtime."
     mkdir "$out/$runtime"
     perf stat -d -o "$out/$runtime/stat.txt" -- "${command[@]}" >/dev/null
     perf record --quiet -g --call-graph dwarf -o "$out/$runtime/perf.data" -- "${command[@]}" >/dev/null

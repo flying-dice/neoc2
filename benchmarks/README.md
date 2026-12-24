@@ -14,22 +14,32 @@ benchmarks/profile.sh compute/string-concat neoc python       # where the time a
 ```
 
 Everything they find stays in `results/GROUP/NAME/`, as the tools wrote it. `results/report.md` compares all that `run.sh` measured last.
-The dev container has all these tools. Counting cycles and cache misses needs Linux on the computer itself, not in a virtual machine.
+The dev container has all these tools. Cycles and cache misses need the counters of the processor, which many virtual
+machines do not show.
 
 ## Add a benchmark
 
+**A benchmark does only the work it is named for.** `arithmetic` calculates and does not format its result, `string-join` joins strings and does not
+make them on the way. Anything else hides what we want to see, and it can differ between runtimes for reasons of its own.
+
+- Make the input first, small enough to need next to no time, and use it many times: 1,000 words, not 500,000.
+- Print one plain result at the end, without formatting. `run.sh` checks that all runtimes print the same.
+- Do two things in two benchmarks.
+- Write it as people write that language, but let every runtime do the same work.
+- Let neoc work for 20 to 100 ms, and Node.js for 5 ms or more. The report says "too short" when the start of a runtime hides its work.
+
 Make a folder `GROUP/NAME` with a `benchmark.luau`, `.js`, `.py` or `.lua`. There is nothing to configure:
 
-- Every program works by itself, does the same work and prints the same result. `run.sh` checks the result.
 - Its first line is a comment that says what it does. The report shows it.
 - neoc and Lute take `benchmark.luau`, or `benchmark.lua` if that will do for them too.
 - A file such as `neoc.sh` replaces the command for that runtime, as in [native](native/).
+- The report takes off what each runtime needs to start.
 
 ## In CI
 
 On every merge request, the job `benchmarks` runs them on [two cores of our server that nothing else uses](server/), also against neoc from before
-the change, and puts the report in a comment. It fails if neoc takes 1.1 times as long as before, or more. "Not comparable" means that neoc from
-before the change cannot run a benchmark, or gets another result.
+the change, and puts the report in a comment. It fails if neoc takes 1.1 times as long as before, or more, in the median and in the fastest run. "Not
+comparable" means that neoc from before the change cannot run a benchmark, or gets another result.
 
 The job `investigate` runs `trace.sh` and `profile.sh` there: start it by hand, with `BENCHMARK` and `RUNTIMES`.
 

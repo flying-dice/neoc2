@@ -11,6 +11,8 @@
 - **Prefer instruction counts to times:** `bash bench/check.sh` gives the same in every x86-64 dev container, however busy the computer is.
 - **Report times only from the CI job `benchmarks`.** It puts them on every merge request. To find out why something is slow, use
   [the scripts in benchmarks](benchmarks/README.md) before you guess.
+- **A benchmark does only the work it is named for:** no formatting, no making of input, nothing else in what is measured. Read
+  [how to add one](benchmarks/README.md#add-a-benchmark) before you write or change one, and check it when you review one.
 - **Clean code:** run the [clean-code skill](.claude/skills/clean-code/SKILL.md) before every commit and before every push, however small the
   change. No hook does it for you. When you hand work to an agent that commits, tell it to do the same.
 - **Learnings** go in `.journal/`, not in the requirements.

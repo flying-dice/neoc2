@@ -1,18 +1,13 @@
--- build 200,000 strings, join them and split them again
-local function work()
-	local pieces = {}
-	for i = 1, 200000 do
-		pieces[i] = "item" .. i
-	end
-	local text = table.concat(pieces, ",")
-	local back, total = {}, 0
-	for piece in string.gmatch(text, "[^,]+") do -- standard Lua has no split
-		back[#back + 1] = piece
-	end
-	for _, piece in ipairs(back) do
-		total = total + #piece
-	end
-	return string.format("%d %d %d", #text, #back, total)
+-- join two strings, 500,000 times
+local words = {}
+for i = 1, 1000 do
+	words[i] = "w" .. i
 end
 
-print(work())
+local joined = {}
+for left = 1, 500 do
+	for right = 1, 1000 do
+		joined[right] = words[left] .. words[right]
+	end
+end
+print(joined[1000])
