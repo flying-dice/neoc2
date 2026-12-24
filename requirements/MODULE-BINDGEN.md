@@ -70,7 +70,8 @@ Three of the reasons are for you:
   - It comes from another crate, or uses a type alias of one, such as `io::Result`. `cargo rustdoc -p OTHER -- ..` writes the file of that crate,
     which goes after the first.
   - It uses a private type. With `--document-private-items`, rustdoc describes that too, and the report can say more.
-  - It is a module inside a `#[doc(hidden)]` one. rustdoc describes that with `--document-hidden-items`.
+  - It uses a `#[doc(hidden)]` type or one inside a hidden module, or it is `pub use` of something inside a hidden module or enum. With
+    `--document-hidden-items`, rustdoc describes that too.
   - It comes from a crate of which two versions are used. A file can have the version of its own crate, but not of those that it takes items from. So
     no file helps, and two files of one crate are refused.
   - It is `pub extern crate` of a crate that `--extern` gave another name. That name is all that rustdoc tells, so no file helps.
