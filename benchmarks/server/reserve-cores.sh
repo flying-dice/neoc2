@@ -13,6 +13,8 @@ if [ -z "$(<$group/keep/cgroup.procs)" ]; then
 fi
 echo 4-5 >$group/cpuset.cpus
 echo root >$group/cpuset.cpus.partition
+# Before the rest, so that check-cores.sh does not find the cores as it wants them if this fails.
+[ "$(<$group/cpuset.cpus.partition)" = root ] || { echo "The kernel does not give the cores 4 and 5 away." >&2; exit 1; }
 
 for core in 4 5; do
     # A fixed clock, which the core also holds while all others are busy.
@@ -21,4 +23,3 @@ for core in 4 5; do
     # Its other half is off. If that is only idle, the core stalls at times: .journal/2026-12-23-stalls-on-a-reserved-core.md
     echo 0 >$cpu/cpu$((core + 6))/online
 done
-[ "$(<$group/cpuset.cpus.partition)" = root ] || { echo "The kernel does not give the cores 4 and 5 away." >&2; exit 1; }

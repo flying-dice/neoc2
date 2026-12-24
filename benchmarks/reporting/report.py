@@ -36,7 +36,7 @@ def read(benchmark, folder):
         sys.exit(f"{benchmark} has too few runs for a report. Start run.sh again.")
     # There is a program, or run.sh would have measured nothing. The first line of each says what it does, by convention.
     source = min(path for path in (HERE / benchmark).iterdir() if path.name.startswith("benchmark.") or path.suffix == ".sh")
-    what = source.read_text().splitlines()[0].lstrip("/#- ")
+    what = next(iter(source.read_text().splitlines()), "no description").lstrip("/#- ")
     runtimes = {name: summary(runs[name]) for name in NAMES if name in runs}
     skipped = "before" not in runtimes and (folder.parent / "before.out").exists()  # run.sh tried it, and it failed or printed something else
     return {"benchmark": benchmark, "what": what, "cores": int(folder.name.split("-")[0]), "before_skipped": skipped, "runtimes": runtimes}

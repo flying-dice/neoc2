@@ -24,11 +24,19 @@ fi
 # TODO: clean-code - 0.95 - BOUNDARY: merge request code can read this token. Left on purpose: the owner wants the comment, and what GitLab
 # offers without a token does not show the whole table. See the decision "Compare every change with other runtimes".
 # The token can do what a reporter of the project may do, for a year. Then this makes a new one, once the variable is deleted.
-token_count=$(glab api --paginate "$project/variables" |
-    jq --slurp 'add | map(select(.key == "BENCH_COMMENT_TOKEN" and .environment_scope == "*")) | length') # the job has no environment
-if [ "$token_count" = 0 ]; then
+# A variable limited to an environment does not reach the job, which has none. So only one for all environments counts.
+variable=$(glab api --paginate "$project/variables" | jq --slurp --raw-output \
+    'add[] | select(.key == "BENCH_COMMENT_TOKEN" and .environment_scope == "*") | "\(.variable_type), protected: \(.protected)"')
+if [ -z "$variable" ]; then
     token=$(jq -n --arg expiry "$(date -d '+364 days' +%F)" '{name: "Bench report", scopes: ["api"], access_level: 20, expires_at: $expiry}' |
         glab api "$project/access_tokens" -X POST -H "Content-Type: application/json" --input - | jq --exit-status --raw-output .token | tr -d '\r')
     printf %s "$token" | glab api "$project/variables" -X POST -f key=BENCH_COMMENT_TOKEN -F value=@- -F masked_and_hidden=true >/dev/null
+elif [ "$variable" != "env_var, protected: false" ]; then
+    echo "The job cannot use the variable BENCH_COMMENT_TOKEN ($variable). Delete it in GitLab and run this again." >&2 && exit 1
 fi
-echo "The job \`benchmarks\` can run now."
+
+echo "The job \`benchmarks\` can run once the runner is online:"
+glab api "$project/runners?tag_list=bench" | jq --raw-output '.[] | "runner \(.description): \(.status)" + if .paused then ", paused" else "" end'
+glab api "$project/access_tokens?state=active" |
+    jq --exit-status --raw-output '.[] | select(.name == "Bench report") | "token for the comments: until \(.expires_at)"' ||
+    { echo "The token for the comments is no longer active. Delete the variable BENCH_COMMENT_TOKEN and run this again." >&2 && exit 1; }
