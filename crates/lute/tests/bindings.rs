@@ -4,8 +4,7 @@
 
 use std::{env, fs, io::Write, path::Path, process::Command, process::Stdio};
 
-use module_bindgen::plan::{Answer, Binding, ErrorCode, Item, Offer, Plan, Takes};
-use rustdoc_types::ItemKind;
+use module_bindgen::plan::{Answer, Binding, ErrorCode, Item, ItemKind, Offer, Plan, Takes};
 use tempfile::TempDir;
 
 const CRATES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
@@ -24,17 +23,25 @@ fn the_bindings_of_lute_are_up_to_date() {
 
 fn plan(name: &str) -> Plan {
     let dir = TempDir::new().unwrap();
-    let status = Command::new("rustdoc")
-        .args(["-Zunstable-options", "--output-format", "json"])
-        .args(["--edition", "2024", "--crate-type", "lib"])
-        .args(["--crate-name", name, "-o"])
-        .arg(dir.path())
-        .arg(Path::new(CRATES).join(name).join("src/lib.rs"))
-        .env("RUSTC_BOOTSTRAP", "1")
-        .status()
-        .unwrap();
-    assert!(status.success(), "rustdoc failed");
-    module_bindgen::plan(&[dir.path().join(name).with_extension("json")]).unwrap()
+    let run = |program: &str, output: &[&str]| {
+        let status = Command::new(program)
+            .args(["--edition=2024", "--crate-type=lib", "--crate-name", name])
+            .args(output)
+            .arg("--out-dir")
+            .arg(dir.path())
+            .arg(Path::new(CRATES).join(name).join("src/lib.rs"))
+            .env("RUSTC_BOOTSTRAP", "1")
+            .status()
+            .unwrap();
+        assert!(status.success(), "{program} failed");
+    };
+    // The bindgen asks rustc what compiles, so it needs the crate too, and not only its description.
+    run("rustc", &["--emit=metadata"]);
+    let json = ["-Zunstable-options", "--output-format", "json"];
+    run("rustdoc", &json);
+
+    let description = dir.path().join(name).with_extension("json");
+    module_bindgen::plan(&[description], &["-L".into(), dir.path().into()]).unwrap()
 }
 
 fn print(plan: &Plan) -> String {
@@ -68,7 +75,10 @@ fn print_module(plan: &Plan, path: &str, module_name: &str) -> String {
                 modules += &print_module(plan, &item.location.path, name);
                 modules += ",";
             }
-            Answer::Offered(Offer::Function(binding)) => {
+            Answer::Offered(Offer::Function(bindings)) => {
+                let [binding] = bindings.as_slice() else {
+                    panic!("{item}: cannot print more than one binding yet");
+                };
                 functions += &print_function(&item.location.path, name, binding);
             }
             // `lute` is written for scripts, so that they can call all of it.
