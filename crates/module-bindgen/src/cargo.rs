@@ -25,22 +25,23 @@ struct Dependency<'a> {
 /// Has cargo build the package in this folder, for this system. With the arguments, rustc finds the
 /// crates that the package uses, under the names that it has for them.
 pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
-    let mut manifest = cargo(folder, "locate-project");
-    manifest.arg("--message-format=plain");
-    let manifest = String::from_utf8(checked_stdout(manifest)?)?;
     // Without the dependencies, because other packages of the workspace can have some that are not here.
     let mut metadata = cargo(folder, "metadata");
     metadata.args(["--format-version=1", "--no-deps"]);
     let metadata: Value = serde_json::from_slice(&checked_stdout(metadata)?)?;
-    let mut packages = list(&metadata["packages"]);
-    let package = packages.find(|package| package["manifest_path"] == manifest.trim_end());
-    let package = package.and_then(|package| package["id"].as_str());
-    let package = package.ok_or("this is not the folder of a package, but of a workspace")?;
+    let package = package_id(folder, &metadata)?;
 
     // An unstable setting also turns on what other packages of the workspace do. The plan would obey it,
     // but the build does not.
-    let alone = "unstable.feature-unification=false";
-    let selection = ["--package", package, "--target", SYSTEM, "--config", alone];
+    let no_unification = "unstable.feature-unification=false";
+    let selection = [
+        "--package",
+        package,
+        "--target",
+        SYSTEM,
+        "--config",
+        no_unification,
+    ];
     let plan = plan(folder, &selection)?;
     let dependencies = dependencies(&plan)?;
 
@@ -54,6 +55,17 @@ pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     // rustc which crate is not there.
     let messages = output_of(&mut build)?.stdout;
     Ok(arguments_for(&messages, &dependencies, build_folder))
+}
+
+/// Of the package in this folder, which can be one of many in the metadata.
+fn package_id<'a>(folder: &Path, metadata: &'a Value) -> Result<&'a str, Box<dyn Error>> {
+    let mut manifest = cargo(folder, "locate-project");
+    manifest.arg("--message-format=plain");
+    let manifest = String::from_utf8(checked_stdout(manifest)?)?;
+    let mut packages = list(&metadata["packages"]);
+    let package = packages.find(|package| package["manifest_path"] == manifest.trim_end());
+    let id = package.and_then(|package| package["id"].as_str());
+    id.ok_or("this is not the folder of a package, but of a workspace".into())
 }
 
 /// What cargo would build.
@@ -85,7 +97,7 @@ fn dependencies(plan: &Value) -> Result<Vec<Dependency<'_>>, Box<dyn Error>> {
                 is_for_target: is_for_target(unit),
             })
         })
-        // Its own build script is there too, under the ID that its library has.
+        // What is its own is there too, such as its build script, and the library beside a program.
         .filter(|dependency| *dependency.package_id != root["pkg_id"]);
     Ok(dependencies.collect())
 }

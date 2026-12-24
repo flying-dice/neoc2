@@ -63,6 +63,22 @@ impl World {
         self.write(file, &(before + text));
     }
 
+    /// With a library that has nothing in it.
+    fn write_package(&self, folder: &str, manifest: &str) {
+        self.write(&format!("{folder}/Cargo.toml"), manifest);
+        self.write(&format!("{folder}/src/lib.rs"), "");
+    }
+
+    /// Cargo takes the crates of the registry `other` from a folder, which can have one of several forms.
+    fn write_registry(&self, form: &str, folder: &str) {
+        let settings = format!(
+            "[registries.other]\nindex = 'https://example.com'\n\
+             [source.other]\nregistry = 'https://example.com'\nreplace-with = 'folder'\n\
+             [source.folder]\n{form} = '../{folder}'\n"
+        );
+        self.append("package/.cargo/config.toml", &settings);
+    }
+
     fn source(&self, name: &str) -> PathBuf {
         self.dir.path().join(name).with_extension("rs")
     }
@@ -142,8 +158,7 @@ fn a_package_with_another_name(world: &mut World, name: String, renamed: String)
     let library = format!("{}[lib]\npath = '../{name}.rs'\n", manifest(&name));
     world.write("used/Cargo.toml", &library);
     let dependency = format!("{renamed} = {{ package = '{name}', path = '../used' }}\n");
-    world.write("package/Cargo.toml", &manifest_of_uses(&[], &dependency));
-    world.write("package/src/lib.rs", "");
+    world.write_package("package", &manifest_of_uses(&[], &dependency));
     // With the same versions, cargo has nothing to download.
     let versions = fs::read_to_string(format!("{REPOSITORY}/Cargo.lock")).unwrap();
     world.write("package/Cargo.lock", &versions);
@@ -178,21 +193,16 @@ fn an_optional_crate(world: &mut World, name: String) {
         ("third", dependency_of_third),
     ] {
         let manifest = manifest(package) + "[dependencies]\n" + &dependency;
-        world.write(&format!("package/{package}/Cargo.toml"), &manifest);
-        world.write(&format!("package/{package}/src/lib.rs"), "");
+        world.write_package(&format!("package/{package}"), &manifest);
     }
 }
 
 /// From another source, since cargo takes only one folder for a name and a version.
 #[given(regex = r"^the package uses another `(\w+)` of the same version as `(\w+)`$")]
 fn a_crate_with_the_same_name(world: &mut World, name: String, renamed: String) {
-    world.write("source/other/Cargo.toml", &manifest(&name));
-    world.write("source/other/src/lib.rs", "");
+    world.write_package("source/other", &manifest(&name));
     world.write("source/other/.cargo-checksum.json", r#"{"files": {}}"#);
-    let settings = "[registries.other]\nindex = 'https://example.com'\n\
-                    [source.other]\nregistry = 'https://example.com'\nreplace-with = 'folder'\n\
-                    [source.folder]\ndirectory = '../source'\n";
-    world.append("package/.cargo/config.toml", settings);
+    world.write_registry("directory", "source");
     let dependency =
         format!("{renamed} = {{ package = '{name}', version = '0.1.0', registry = 'other' }}\n");
     world.append("package/Cargo.toml", &dependency);
@@ -224,8 +234,7 @@ fn a_folder_among_the_results(world: &mut World) {
 fn a_crate_for_unstable_rust(world: &mut World, name: String) {
     let second =
         manifest("second") + &format!("[dependencies]\n{name} = {{ path = '../../used' }}\n");
-    world.write("package/second/Cargo.toml", &second);
-    world.write("package/second/src/lib.rs", "");
+    world.write_package("package/second", &second);
     let unstable = "[target.'cfg(target_thread_local)'.dependencies]\n";
     let dependencies =
         format!("second = {{ path = 'second' }}\n{unstable}{name} = {{ path = '../used' }}\n");
@@ -240,16 +249,12 @@ fn a_crate_that_is_not_here(world: &mut World, name: String) {
         r#"{{"name":"absent","vers":"1.0.0","deps":[],"cksum":"{sum}","features":{{}},"yanked":false}}"#
     );
     world.write("registry/index/ab/se/absent", &entry);
-    let settings = "[registries.other]\nindex = 'https://example.com'\n\
-                    [source.other]\nregistry = 'https://example.com'\nreplace-with = 'folder'\n\
-                    [source.folder]\nlocal-registry = '../registry'\n";
-    world.append("package/.cargo/config.toml", settings);
+    world.write_registry("local-registry", "registry");
     let dependency = format!("{name} = {{ path = '../used' }}\n");
     let package = manifest_of_uses(&["other"], &dependency);
     world.write("package/Cargo.toml", &package);
     let absent = "[dependencies]\nabsent = { version = '1.0.0', registry = 'other' }\n";
-    world.write("package/other/Cargo.toml", &(manifest("other") + absent));
-    world.write("package/other/src/lib.rs", "");
+    world.write_package("package/other", &(manifest("other") + absent));
 }
 
 #[given("the package is a crate of macros itself")]
@@ -327,8 +332,7 @@ fn a_macro_that_prints(world: &mut World, name: String, called: String) {
 #[given("a workspace without a package of its own")]
 fn a_workspace(world: &mut World) {
     world.write("package/Cargo.toml", "[workspace]\nmembers = ['member']\n");
-    world.write("package/member/Cargo.toml", &manifest("member"));
-    world.write("package/member/src/lib.rs", "");
+    world.write_package("package/member", &manifest("member"));
 }
 
 #[given("an empty folder")]
