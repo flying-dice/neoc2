@@ -14,7 +14,7 @@ use module_bindgen::{
 };
 use tempfile::TempDir;
 
-use common::{LUAU_VM, ask, compile, sysroot};
+use common::{LUAU_VM, SYSROOT, ask, compile};
 
 const SAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sample");
 
@@ -52,7 +52,7 @@ fn std_offers() {
 
 /// std passes on most of these two. So a function that is lost in one of them has other signatures there.
 #[test]
-fn what_core_and_alloc_have_is_the_same_in_std() {
+fn std_offers_what_core_and_alloc_offer() {
     let std = signatures_in("std");
     for part in ["core", "alloc"] {
         let mut offers = 0;
@@ -67,7 +67,7 @@ fn what_core_and_alloc_have_is_the_same_in_std() {
 
 /// A program has the bindings in a file of its own, and can turn warnings into errors.
 #[test]
-fn a_file_with_bindings_has_no_warnings() {
+fn a_crate_that_denies_warnings_can_have_bindings() {
     let folder = TempDir::new().unwrap();
     let plan = module_bindgen::plan("std", &LUAU_VM).unwrap();
     let functions = plan.items.iter().filter_map(|item| match &item.answer {
@@ -87,7 +87,7 @@ fn a_file_with_bindings_has_no_warnings() {
     let program = folder.path().join("program.rs");
     fs::write(&program, "mod empty; mod full;").unwrap();
     // It has the warnings of rustc too.
-    let mut clippy = Command::new(sysroot().join("bin/clippy-driver"));
+    let mut clippy = Command::new(SYSROOT.join("bin/clippy-driver"));
     clippy.args(["--edition=2024", "--crate-type=lib", "-Dwarnings"]);
     clippy.arg("--out-dir").args([folder.path(), &program]);
     let output = clippy.args(&*LUAU_VM).output().unwrap();

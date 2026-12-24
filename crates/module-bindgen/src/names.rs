@@ -112,9 +112,9 @@ impl<'tcx> Names<'tcx> {
         let source = Ident::with_dummy_span(Symbol::intern(name)).to_string();
         let path = Path::of_one_name(name.to_owned(), source);
         self.add(Target::Defined(root), path.clone(), Through::ItsOwnNames);
-        let mut ahead = BTreeMap::from([(path, root)]);
+        let mut pending = BTreeMap::from([(path, root)]);
         let mut entered = HashSet::new();
-        while let Some((path, module)) = ahead.pop_first() {
+        while let Some((path, module)) = pending.pop_first() {
             if !entered.insert(module) {
                 continue;
             }
@@ -124,7 +124,7 @@ impl<'tcx> Names<'tcx> {
                 };
                 let path = self.inside(&path, child.ident, child.res.opt_def_id());
                 if let Some(module) = child.res.module_like_def_id() {
-                    ahead.insert(path.clone(), module);
+                    pending.insert(path.clone(), module);
                 }
                 self.add(item, path, Through::ItsOwnNames);
             }
@@ -185,7 +185,7 @@ impl<'tcx> Names<'tcx> {
     fn known_as(&self, alias: DefId) -> Option<SimplifiedType> {
         let of = self.tcx.type_of(alias).instantiate_identity();
         let env = TypingEnv::non_body_analysis(self.tcx, alias);
-        // Nobody can use an alias for a type without an end.
+        // Nobody can use an alias on which rustc gives up.
         let of = solve(self.tcx, |_| {
             self.tcx.try_normalize_erasing_regions(env, of)
         })?
@@ -198,7 +198,8 @@ impl<'tcx> Names<'tcx> {
         let is_choice = matches!(of.kind(), ty::Adt(_, all) if chooses(all));
         let of = simplify_type(self.tcx, of, TreatParams::AsRigid)?;
         let id = of.def()?;
-        // A trait has a name of its own, but `dyn Trait` has none.
+        // A trait has a name of its own, but `dyn Trait` has none. A name that is not in stable Rust counts too.
+        // As of Rust 1.100, the only stable aliases for such a type choose its parameter, as `AtomicU8` does.
         let is_named =
             !matches!(of, SimplifiedType::Trait(_)) && self.has_a_name(Target::Defined(id));
         (id.krate == alias.krate && (is_choice || !is_named)).then_some(of)
@@ -282,11 +283,11 @@ impl<'tcx> Names<'tcx> {
             }
         }
         // An alias can be a name for some of them.
-        let is_listed = |&(item, _): &_| match item {
+        let block_of = |&(item, _): &_| match item {
             Target::Defined(id) => self.tcx.opt_parent(id),
             Target::Primitive(_) => None,
         };
-        let listed: HashSet<DefId> = self.found.keys().filter_map(is_listed).collect();
+        let listed: HashSet<DefId> = self.found.keys().filter_map(block_of).collect();
         for block in blocks.into_iter().filter(|id| !listed.contains(id)) {
             let of = self
                 .tcx
@@ -362,16 +363,19 @@ impl<'tcx> Names<'tcx> {
     /// Rust tells a function from a type of the same name, but a table in Luau has one place for both. The
     /// type gets it, under its best path, and the function needs another path.
     fn best(&self) -> Vec<Named> {
-        let tables = self
-            .found
-            .iter()
-            .filter(|((item, _), _)| self.is_table(*item));
-        let places = tables.filter_map(|(_, paths)| paths.first());
+        let lines = self.found.iter();
+        let lines: Vec<_> = lines
+            .map(|(&(item, through), paths)| (item, through, paths, self.is_table(item)))
+            .collect();
+        let tables = lines.iter().filter(|(.., is_table)| *is_table);
+        let places = tables.filter_map(|(_, _, paths, _)| paths.first());
         let usable = places.filter(|path| !path.is_unstable);
         let taken: HashSet<&str> = usable.map(|path| &*path.text).collect();
-        let found = self.found.iter();
-        found
-            .map(|(&(item, through), paths)| self.named(item, through, paths, &taken))
+        lines
+            .into_iter()
+            .map(|(item, through, paths, is_table)| {
+                self.named(item, through, paths, is_table, &taken)
+            })
             .collect()
     }
 
@@ -380,6 +384,7 @@ impl<'tcx> Names<'tcx> {
         target: Target,
         through: Through,
         paths: &BTreeSet<Path>,
+        is_table: bool,
         taken: &HashSet<&str>,
     ) -> Named {
         let is_function =
@@ -403,7 +408,7 @@ impl<'tcx> Names<'tcx> {
             target,
             path: path.unwrap_or_default(),
             through,
-            is_table: self.is_table(target),
+            is_table,
             problem,
         }
     }

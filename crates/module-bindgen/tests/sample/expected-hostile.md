@@ -19,9 +19,9 @@
 
 ## Every public item
 
-- associated function `<dyn hostile::nameless::Shape + core::marker::Send>::unit_to_send`: not available: the crate has no name for the type that it is in
+- associated function `<dyn hostile::nameless::Shape + std::marker::Send>::unit_to_send`: not available: the crate has no name for the type that it is in
 - associated function `<dyn hostile::nameless::Shape>::unit`: not available: the crate has no name for the type that it is in
-- associated function `<dyn hostile::nameless::but_for_an_alias::Named + core::marker::Send>::unit_to_send`: not available: the crate has no name for the type that it is in
+- associated function `<dyn hostile::nameless::but_for_an_alias::Named + std::marker::Send>::unit_to_send`: not available: the crate has no name for the type that it is in
 - crate `hostile`: a table
 - module `hostile::aliases`: a table
 - type alias `hostile::aliases::Associated`: a table
@@ -68,7 +68,7 @@
 - struct `hostile::built::Pair`: a table
 - associated function `hostile::built::Pair::count`: not available: nothing in a call tells rustc its type parameter `T`
 - type alias `hostile::built::PairOfNumbers`: a table
-- associated function `hostile::built::PairOfNumbers::count`: not available: rustc finds no end to its bounds
+- associated function `hostile::built::PairOfNumbers::count`: not available: rustc gives up on its bounds
 - struct `hostile::built::Wrapped`: a table
 - function `hostile::built::bound_without_end_for_numbers`: offered as `(&str) -> ()`
 - function `hostile::built::fails_deep_inside`: offered as `(&str) -> ()`

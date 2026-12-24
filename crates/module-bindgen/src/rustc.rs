@@ -1,4 +1,5 @@
-//! Runs rustc in this process, on source that is only in memory.
+//! Runs rustc in this process, on source that is only in memory. Also has what the other modules use while it
+//! runs: types and bounds as text, and questions to the trait solver.
 
 use std::{
     error::Error,
@@ -9,6 +10,7 @@ use std::{
 
 use rustc_driver::{Callbacks, Compilation, catch_fatal_errors, run_compiler};
 use rustc_errors::{DiagInner, emitter::Emitter, formatting::format_diag_messages};
+use rustc_feature::UnstableFeatures;
 use rustc_hir::def::Namespace;
 use rustc_infer::infer::{InferCtxt, TyCtxtInferExt};
 use rustc_interface::interface::{Compiler, Config};
@@ -34,7 +36,7 @@ pub fn short<'tcx>(
     tcx.string_with_limit(of, LONGEST_TYPE, Namespace::TypeNS)
 }
 
-/// Asks the trait solver. `None` if rustc gives up, because it finds no end to a bound or a type.
+/// Asks the trait solver. `None` if rustc gives up with a fatal error, as on a bound without an end.
 pub fn solve<'tcx, T>(tcx: TyCtxt<'tcx>, ask: impl FnOnce(&InferCtxt<'tcx>) -> T) -> Option<T> {
     catch_fatal_errors(|| ask(&tcx.infer_ctxt().build(TypingMode::non_body_analysis()))).ok()
 }
@@ -52,14 +54,16 @@ pub struct Rustc<'a> {
 }
 
 impl Rustc<'_> {
-    /// What `look` finds out about the crates that the source names.
+    /// What `look` finds out about these crates, for which there is an `extern crate` each.
     pub fn analyze<T: Send>(
         &self,
-        source: String,
+        crates: &str,
         mut look: impl FnMut(TyCtxt<'_>) -> T + Send,
     ) -> Result<T, Box<dyn Error>> {
         let mut found = None;
-        let refusals = self.run(source, |tcx| {
+        // Otherwise rustc adds `std` or `core` in front, and takes any crate that the package calls so.
+        let source = format!("#![feature(no_core)] #![no_core] {crates}");
+        let refusals = self.run(source, UnstableFeatures::Allow, |tcx| {
             if tcx.dcx().has_errors().is_none() {
                 found = Some(look(tcx));
                 // rustc shortens the types that it prints, and insists that this is for a message.
@@ -78,7 +82,8 @@ impl Rustc<'_> {
     /// Builds the source as far as it goes without a linker, and gives what rustc refuses.
     pub fn build(&self, source: String) -> Result<Vec<Refusal>, Box<dyn Error>> {
         let mut is_checked = false;
-        let refusals = self.run(source, |_| {
+        // As stable Rust builds the bindings, whatever `RUSTC_BOOTSTRAP` says.
+        let refusals = self.run(source, UnstableFeatures::Disallow, |_| {
             is_checked = true;
             Compilation::Continue
         })?;
@@ -91,12 +96,14 @@ impl Rustc<'_> {
     fn run(
         &self,
         source: String,
+        unstable_features: UnstableFeatures,
         after_analysis: impl FnMut(TyCtxt<'_>) -> Compilation + Send,
     ) -> io::Result<Vec<Refusal>> {
         let folder = tempfile::tempdir()?;
         let refusals = Arc::default();
         let mut run = Run {
             source,
+            unstable_features,
             output: folder.path(),
             refusals: Arc::clone(&refusals),
             after_analysis,
@@ -120,6 +127,7 @@ impl Rustc<'_> {
 
 struct Run<'a, F> {
     source: String,
+    unstable_features: UnstableFeatures,
     output: &'a Path,
     refusals: Arc<Mutex<Vec<Refusal>>>,
     after_analysis: F,
@@ -131,6 +139,7 @@ impl<F: FnMut(TyCtxt<'_>) -> Compilation + Send> Callbacks for Run<'_, F> {
             name: FileName::Custom(SOURCE.to_owned()),
             input: mem::take(&mut self.source),
         };
+        config.opts.unstable_features = self.unstable_features;
         config.output_file = None;
         config.output_dir = Some(self.output.to_owned());
         config.opts.output_types = OutputTypes::new(&[(OutputType::LlvmAssembly, None)]);

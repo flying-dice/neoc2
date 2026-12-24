@@ -1,4 +1,5 @@
-//! Prints a plan for people.
+//! Prints a plan for people, as text that is also Markdown. The messages of rustc are not escaped, so one
+//! with special characters can look different when it is rendered.
 
 use std::{collections::BTreeMap, fmt};
 

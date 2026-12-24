@@ -423,12 +423,6 @@ pub mod chosen {
     impl<T> Contains for Holder<T> {
         type Item = T;
     }
-    impl Contains for f64 {
-        type Item = Option<u8>;
-    }
-    impl Contains for &str {
-        type Item = Option<u16>;
-    }
     pub trait Same {
         type Out;
     }
@@ -438,7 +432,6 @@ pub mod chosen {
 
     /// The last argument tells Rust the type of the first one, also where it is one that we would try.
     pub fn known_later<T: Counted>(_: T::Count, _: T) {}
-    pub fn known_later_by_a_part<U, T: Contains<Item = Option<U>>>(_: U, _: T) {}
     pub trait Counted {
         type Count;
     }
@@ -447,6 +440,15 @@ pub mod chosen {
     }
     impl Counted for &str {
         type Count = u32;
+    }
+
+    /// Here the last argument tells it as the inside of an `Option`.
+    pub fn known_later_inside_an_option<U, T: Contains<Item = Option<U>>>(_: U, _: T) {}
+    impl Contains for f64 {
+        type Item = Option<u8>;
+    }
+    impl Contains for &str {
+        type Item = Option<u16>;
     }
 
     pub fn names_a_type<T: Default>() -> usize {

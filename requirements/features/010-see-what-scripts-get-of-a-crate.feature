@@ -86,7 +86,7 @@ Feature: See what scripts get of a crate
     Scenario: What a crate checks while it is built is checked before the report
       Given a Rust crate `packing` containing:
         """
-        pub fn pack<T: ToString>(_value: T) { const { assert!(size_of::<T>() == 8, "one word only") } }
+        pub fn pack<T: ToString>(_value: T) { const { assert!(size_of::<Option<T>>() > size_of::<T>(), "no references") } }
         """
       When I ask for the report of `packing`
       Then the report lists only:
@@ -109,7 +109,7 @@ Feature: See what scripts get of a crate
         """
       When I ask for the report of `mirrors`
       Then the report has the line "- function `mirrors::count`: offered as `() -> u32`"
-      And the report has the line "- function `mirrors::look`: not available: rustc finds no end to its bounds"
+      And the report has the line "- function `mirrors::look`: not available: rustc gives up on its bounds"
 
   Rule: Scripts use the names of the crate
 
@@ -247,7 +247,7 @@ Feature: See what scripts get of a crate
         - trait `shapes::Shape`: not available: scripts only get functions
         """
 
-    Scenario: What a crate that it does not use adds to a type is not listed
+    Scenario: What `alloc` adds to a type is not listed for a crate that only uses `core`
       Given a Rust crate `words` containing:
         """
         #![no_std]
@@ -403,6 +403,66 @@ Feature: See what scripts get of a crate
       When I run `module-bindgen shop` in this folder
       Then it fails with "can't find crate for `shop`"
 
+    Scenario: A crate is not there if only an unstable cargo turns it on
+      Given a package that uses `shop` and `luau-vm`
+      But only another package of the workspace turns `shop` on
+      And its settings let an unstable cargo turn on what any package of the workspace does
+      When I run `module-bindgen shop` in this folder
+      Then it fails with "can't find crate for `shop`"
+
+    Scenario: A crate is not there if only an unstable Rust has a use for it
+      Given a package that uses `shop` and `luau-vm`
+      But the package only uses `shop` where an unstable `cfg` holds
+      When I run `module-bindgen shop` in this folder
+      Then it fails with "can't find crate for `shop`"
+
+    Scenario: A crate that is off is not there, even if the package uses another one with its name and version
+      Given a package that uses `shop` and `luau-vm`
+      But only another package of the workspace turns `shop` on
+      And the package uses another `shop` of the same version as `fork`
+      When I run `module-bindgen shop` in this folder
+      Then it fails with "can't find crate for `shop`"
+
+    Scenario: The report is about the version that the package gets, even if an unstable cargo would take another
+      Given a package that uses `shop` and `luau-vm`
+      But there are two versions of `shop`, and only the newer one has `price`
+      And its settings let an unstable cargo take the older one
+      When I run `module-bindgen shop` in this folder
+      Then the report has the line "- function `shop::price`: offered as `() -> u32`"
+
+    Scenario: What only other packages of the workspace need does not have to be there
+      Given a package that uses `shop` and `luau-vm`
+      But besides `shop`, its workspace uses a crate that is not on this PC
+      When I run `module-bindgen shop` in this folder
+      Then the report has the line "- function `shop::price`: offered as `() -> u32`"
+
+    Scenario Outline: The package can call a crate as one of Rust's own is called
+      Given a package that uses `shop` as `<name>`, and `luau-vm`
+      When I run `module-bindgen <name>` in this folder
+      Then the report has the line "- function `<name>::price`: offered as `() -> u32`"
+
+      Examples:
+        | name  |
+        | core  |
+        | alloc |
+
+    Scenario: The package cannot call a crate `std`, since the bindings use the one of Rust
+      Given a package that uses `shop` as `std`, and `luau-vm`
+      When I run `module-bindgen std` in this folder
+      Then it fails with "this package calls another crate `std`, but bindings need the one of Rust"
+
+    Scenario: A crate called `core` does not get in the way of the others
+      Given a package that uses `shop` and `luau-vm`
+      And the package uses another `shop` of the same version as `core`
+      When I run `module-bindgen shop` in this folder
+      Then the report has the line "- function `shop::price`: offered as `() -> u32`"
+
+    Scenario: A crate that does not compile is not mistaken for one of Rust's own
+      Given a package that uses `shop` as `core`, and `luau-vm`
+      But `shop` does not compile
+      When I run `module-bindgen core` in this folder
+      Then it fails with "extern location for core does not exist"
+
     Scenario: The bindings that the package lacks do not prevent the report
       Given a package that uses `shop` and `luau-vm`
       But the package itself does not compile
@@ -415,7 +475,13 @@ Feature: See what scripts get of a crate
       When I run `module-bindgen shop` in this folder
       Then the report has the line "- function `shop::price`: offered as `() -> u32`"
 
-    Scenario: The report is about the crate as the program uses it, and not as a build script does
+    Scenario: The build script of the package is no crate that it uses
+      Given a package that uses `shop` and `luau-vm`
+      And its build script compiles
+      When I run `module-bindgen build_script_build` in this folder
+      Then it fails with "can't find crate for `build_script_build`"
+
+    Scenario Outline: The report is about the crate as the program uses it, and not as a build script does
       Given a Rust crate `shop` containing:
         """
         #[cfg(not(feature = "in_words"))]
@@ -425,32 +491,64 @@ Feature: See what scripts get of a crate
         """
       And a package that uses `shop` and `luau-vm`
       And its build script uses `shop` too, with the feature `in_words`
+      And <the case>
+      When I run `module-bindgen shop` in this folder
+      Then the report has the line "- function `shop::price`: offered as `() -> u32`"
+
+      Examples:
+        | the case                                                     |
+        | the package has a library and a program                      |
+        | the package has macros and a program                         |
+        | cargo's settings have it build in a folder among its results |
+
+    Scenario: A dynamic library is found too, though cargo can put it into the folder of its results
+      Given a package that uses `shop` and `luau-vm`
+      And `shop` is a dynamic library
+      And cargo's settings have it build in a folder among its results
       When I run `module-bindgen shop` in this folder
       Then the report has the line "- function `shop::price`: offered as `() -> u32`"
 
     Scenario: The report is about the system on which I run it
       Given a package that uses `shop` and `luau-vm`
-      And its settings build it for `wasm32-unknown-unknown`
+      And its settings build it for `kernel.json`
       When I run `module-bindgen shop` in this folder
       Then the report has the line "- function `shop::price`: offered as `() -> u32`"
 
-    Scenario: A crate of macros has a report too, whatever they print
+    Scenario: A crate of macros has a report too, also if they print something
       Given a package that uses `shop` and `luau-vm`
       And it uses the macro `loud::shout`, which prints something
       When I run `module-bindgen loud` in this folder
       Then the report has the line "- macro `loud::shout`: not available: scripts only get functions"
 
+    Scenario: A crate of macros can use the crate too
+      Given a package that uses `shop` and `luau-vm`
+      And the package is a crate of macros itself
+      When I run `module-bindgen shop` in this folder
+      Then the report has the line "- function `shop::price`: offered as `() -> u32`"
+
     Scenario: Another Rust version cannot read the crates
       Given a package that uses `shop` and `luau-vm`
-      But its `rustc --version` says `rustc 1.92.0`
+      But cargo's settings name a `rustc` that answers `--version` with `rustc 1.92.0`
       When I run `module-bindgen shop` in this folder
       Then it fails with "this folder has rustc 1.92.0 for "
 
     Scenario: The same version for another system has other libraries
       Given a package that uses `shop` and `luau-vm`
-      But its `rustc --print=host-tuple` says `sparc-unknown-linux-gnu`
+      But cargo's settings name a `rustc` that answers `--print=host-tuple` with `sparc-unknown-linux-gnu`
       When I run `module-bindgen shop` in this folder
       Then it fails with " for sparc-unknown-linux-gnu, but module-bindgen was built with rustc 1."
+
+    Scenario: Another cargo can say in another form which crates the package uses
+      Given a package that uses `shop` and `luau-vm`
+      But its `cargo` answers `--unit-graph` with `{"version":2}`
+      When I run `module-bindgen shop` in this folder
+      Then it fails with "this version of cargo has another form of its build plan"
+
+    Scenario: There is no report if cargo builds nothing of the package
+      Given a package that uses `shop` and `luau-vm`
+      But the package only has a program, which needs a feature that is off
+      When I run `module-bindgen shop` in this folder
+      Then it fails with "cargo builds nothing of this package"
 
     Scenario: Without a package, nothing says where the crate is
       Given an empty folder

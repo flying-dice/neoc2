@@ -51,13 +51,14 @@ In the folder of a package that uses `luau-vm` and a crate `shop`, this prints t
 
     module-bindgen shop
 
-It takes the name that the package has for the crate. `std`, `core` and `alloc` are always there. The package must have the Rust version of our
-`rust-toolchain.toml`, and the report is about the system on which you run it. If cargo's settings name another rustc for the package, set `RUSTC` to
-that one.
+It takes the name that the package has for the crate. `std`, `core` and `alloc` are always there, unless the package calls another crate `core` or
+`alloc`. The package must have the Rust version of our `rust-toolchain.toml`. It must not rename `luau-vm`, and must not call another crate `std`,
+because the bindings use both names. The report is about the system on which you run it.
 
-These are two programs. `module-bindgen` has cargo build the package, and asks it where the compiled crates are. Then it starts
-`module-bindgen-driver`, which links rustc, and tells it where rustc's libraries are. The driver also works without cargo: what follows the name of
-the crate is for rustc, which must find the crate, `luau_vm`, and those that they use. Started by hand, it gets rustc's libraries from rustup:
+These are two programs. `module-bindgen` has cargo build the package, which also runs its build script and macros, and
+[asks cargo](../decisions/2026-12-24-ask-cargo-for-its-build-plan.md) which crates the package uses, where they are, and which rustc it takes. Then it
+starts `module-bindgen-driver`, which links rustc, and tells it where rustc's libraries are. The driver also works without cargo: what follows the
+name of the crate is for rustc, which must find the crate, `luau_vm`, and those that they use. Started by hand, it gets rustc's libraries from rustup:
 
     rustup run VERSION module-bindgen-driver shop --extern=shop=FILE --extern=luau_vm=FILE -Ldependency=FOLDER
 
@@ -74,10 +75,10 @@ A line of the report says one of these:
   - "a call does not meet its conditions for lifetimes": as with an argument `&'static str`. A script's text only lives for the call.
     A function can return one.
 
-An item has one line, under its best path: a stable one first, then the one with the fewest names, then the first in the alphabet. A function never
-gets a path that a table in the report has, but the best of its others. Different items can have the same path. Then each has a line. `S::convert` can
-only be one function in Luau, so if `S<u8>` and `S<u16>` each have one, neither is available there, but an alias such as `type Byte = S<u8>` gives one
-of them a path of its own.
+An item has one line, under its best path: a stable one first, then the one with the fewest names, then the first in the alphabet. A function gets the
+best of its paths that no table in the report has. If tables have them all, it is listed under its best path and is not available. Different items can
+have the same path. Then each has a line. `S::convert` can only be one function in Luau, so if `S<u8>` and `S<u16>` each have one, neither is
+available there, but an alias such as `type Byte = S<u8>` gives one of them a path of its own.
 
 Only what is inside a type can have more lines: one under each alias of the type that is a table. An alias is a table if its type comes from the
 same crate, and either only aliases lead to that type, as they always do to `dyn Shape`, or the alias chooses a type parameter, as
