@@ -322,3 +322,43 @@ Feature: See what scripts get of a crate
     Scenario: rustc says which argument it does not know
       When I ask for the report of `shop` with the argument `--no-such-thing`
       Then it fails with "no-such-thing"
+
+  Rule: In a package that uses the crate and `luau-vm`, the name of the crate is enough
+
+    Background:
+      Given a Rust crate `shop` containing:
+        """
+        pub fn price() -> u32 { 4 }
+        """
+
+    Scenario: The program finds the crate and rustc's libraries
+      Given a package that uses `shop` and `luau-vm`
+      When I run `module-bindgen shop` in this folder
+      Then the report has the line "- function `shop::price`: offered as `() -> u32`"
+
+    Scenario: The package has another name for the crate
+      Given a package that uses `shop` as `store`, and `luau-vm`
+      When I run `module-bindgen store` in this folder
+      Then the report has the line "- function `store::price`: offered as `() -> u32`"
+
+    Scenario: The bindings that the package lacks do not prevent the report
+      Given a package that uses `shop` and `luau-vm`
+      But the package itself does not compile
+      When I run `module-bindgen shop` in this folder
+      Then the report has the line "- function `shop::price`: offered as `() -> u32`"
+
+    Scenario: Another Rust version cannot read the crates
+      Given a package that uses `shop` and `luau-vm`
+      But its rustc is `rustc 1.92.0`
+      When I run `module-bindgen shop` in this folder
+      Then it fails with "this folder has rustc 1.92.0, but module-bindgen was built with rustc 1."
+
+    Scenario: Without a package, nothing says where the crate is
+      Given an empty folder
+      When I run `module-bindgen shop` in this folder
+      Then it fails with "could not find `Cargo.toml`"
+
+    Scenario: A workspace can have several packages, so its folder is not enough
+      Given a workspace without a package of its own
+      When I run `module-bindgen shop` in this folder
+      Then it fails with "this is not the folder of a package, but of a workspace"

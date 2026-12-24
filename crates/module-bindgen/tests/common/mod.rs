@@ -1,28 +1,20 @@
-//! What the tests of the program have in common: `luau-vm`, compiled crates, and a way to run it.
+//! What the tests of the programs have in common: `luau-vm`, compiled crates, and a way to run the driver.
+
+#[path = "../../src/cargo.rs"]
+mod cargo;
 
 use std::{
-    env, fs,
     path::Path,
     process::{Command, Output},
     sync::LazyLock,
 };
 
-/// `target`, where cargo puts its `tmp`.
-const TARGET: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/..");
+/// A package that uses `luau-vm`.
+const NEOC_CLI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../neoc-cli");
 
 /// The arguments with which rustc finds `luau-vm`. The first one who asks has cargo build it.
-pub static LUAU_VM: LazyLock<Vec<String>> = LazyLock::new(|| {
-    run(Command::new(env!("CARGO"))
-        .args(["build", "--package", "luau-vm", "--target-dir", TARGET])
-        .current_dir(env!("CARGO_MANIFEST_DIR")));
-    let built = Path::new(TARGET).join("debug");
-    let library = built.join("libluau_vm.rlib");
-    let mut arguments = vec![format!("--extern=luau_vm={}", library.display())];
-    let luau = fs::read_dir(built.join("build/luau-sys")).unwrap();
-    let folders = luau.map(|folder| folder.unwrap().path().join("out"));
-    arguments.extend(folders.map(|folder| format!("-L{}", folder.display())));
-    arguments
-});
+pub static LUAU_VM: LazyLock<Vec<String>> =
+    LazyLock::new(|| cargo::rustc_arguments(Path::new(NEOC_CLI)).unwrap());
 
 /// Compiles a crate into the folder, where it also finds the crates that it uses. The edition is 2024 if the
 /// arguments do not say otherwise.
@@ -42,9 +34,9 @@ pub fn compile(source: &Path, folder: &Path, arguments: &[String]) {
         .env("RUSTC_BOOTSTRAP", "1"));
 }
 
-/// Asks for the report of a crate, as a developer would.
+/// Asks the driver for the report of a crate.
 pub fn ask(crate_name: &str, arguments: &[String]) -> Output {
-    let mut program = Command::new(env!("CARGO_BIN_EXE_module-bindgen"));
+    let mut program = Command::new(env!("CARGO_BIN_EXE_module-bindgen-driver"));
     program.arg(crate_name).args(arguments).output().unwrap()
 }
 

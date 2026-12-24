@@ -41,24 +41,22 @@ code](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md).
 
 ## Now
 
-The plan and [the report](features/010-see-what-scripts-get-of-a-crate.feature). In a checkout of this repository, this installs the program and
-compiles `luau-vm`:
+The plan and [the report](features/010-see-what-scripts-get-of-a-crate.feature). In a checkout of this repository, this installs it:
 
     cargo install --debug --locked --path crates/module-bindgen
-    cargo build --package luau-vm
 
 Without `--debug` it does not link on Windows, where rustc's libraries do not work with the `lto` of our release builds.
 
-In the folder of a crate `shop`, Bash prints its report with this, where `NEOC` is the folder of the checkout:
+In the folder of a package that uses `luau-vm` and a crate `shop`, this prints the report of `shop`:
 
-    cargo build
-    rustup run 1.100.0 module-bindgen shop \
-        --extern shop=target/debug/libshop.rlib $(printf -- '-L %s ' target/debug/build/*/*/out) \
-        --extern luau_vm=$NEOC/target/debug/libluau_vm.rlib $(printf -- '-L %s ' $NEOC/target/debug/build/*/*/out)
+    module-bindgen shop
 
-What follows the name of the crate is for rustc, which must find the crate, `luau_vm`, and those that they use. Cargo 1.100 puts these into
-`target/debug/build`, and no longer into `target/debug/deps`. The crate and `luau_vm` must be built by the Rust version of `rust-toolchain.toml`,
-whose libraries the program needs too: `rustup run` finds them. For `std`, `core` and `alloc`, only `luau_vm` is needed.
+It takes the name that the package has for the crate. `std`, `core` and `alloc` are always there. The package must have the Rust version of our
+`rust-toolchain.toml`, and the report is for the system on which it runs: rustc refuses crates that `build.target` builds for another one.
+
+These are two programs. `module-bindgen` has cargo build the package, and asks it where the compiled crates are. Then it starts
+`module-bindgen-driver`, which links rustc, and tells it where rustc's libraries are. The driver also works without cargo: what follows the name of
+the crate is for rustc, which must find the crate, `luau_vm`, and those that they use.
 
 A line of the report says one of these:
 
