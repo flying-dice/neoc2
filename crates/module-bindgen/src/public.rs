@@ -48,9 +48,8 @@ impl Search<'_> {
     /// other paths to the module itself are kept too.
     fn enter_modules(&mut self) -> Result<BTreeMap<Place, Route>, Box<dyn Error>> {
         let root = self.crates.root();
-        let to_root = Route::default()
-            .step(self.crates.name())
-            .pass(self.crates.item(root));
+        let to_root = Route::default().step(self.crates.name());
+        let to_root = to_root.pass(self.crates.item(root));
         let mut ahead = vec![(root, to_root)];
         let mut entered = BTreeMap::new();
         while let Some(lowest) = ahead.iter().map(|(_, route)| route.cost()).min() {

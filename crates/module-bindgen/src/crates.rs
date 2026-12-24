@@ -40,17 +40,16 @@ impl Crates {
     pub fn read(files: &[impl AsRef<Path>]) -> Result<Self, Box<dyn Error>> {
         let mut crates: Vec<Crate> = Vec::new();
         for file in files {
-            let file = file.as_ref();
+            let shown = file.as_ref().display();
             let description =
-                file::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
+                file::read(file.as_ref()).map_err(|error| format!("{shown}: {error}"))?;
             let name = name_of(&description);
             if crates.iter().any(|other| name_of(other) == name) {
-                return Err(format!(
-                    "{}: another file describes a crate `{name}` too, and rustdoc does not tell \
-                     which of them an item comes from",
-                    file.display()
-                )
-                .into());
+                let error = format!(
+                    "{shown}: another file describes a crate `{name}` too, and rustdoc does not tell \
+                     which of them an item comes from"
+                );
+                return Err(error.into());
             }
             crates.push(description);
         }

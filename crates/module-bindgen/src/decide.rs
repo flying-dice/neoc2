@@ -157,17 +157,15 @@ fn judge(rustc: &Rustc, calls: Vec<Call>) -> Result<JudgedCalls, Box<dyn Error>>
     let mut judged = JudgedCalls::new();
     let question = |call: &Call| Question::call(&call.location, &call.binding);
     let accepted = rustc.settle(calls, question, |mut call, refusal| {
-        if refusal.part == Part::Kind
-            && let Some(ErrorCode::Kind { otherwise }) = call.binding.error.take()
-        {
+        // Perhaps only the use of `kind()` is wrong.
+        if let Some(ErrorCode::Kind { otherwise }) = call.binding.error.take() {
             call.binding.error = Some(ErrorCode::Fixed(otherwise));
             return Some(call);
         }
+        let refused = Answer::Never(Never::Refused(refusal.message));
         let answer = match refusal.part {
             Part::Error => not_yet(Missing::ErrorValues),
-            _ => call
-                .otherwise
-                .unwrap_or(Answer::Never(Never::Refused(refusal.message))),
+            Part::Itself => call.otherwise.unwrap_or(refused),
         };
         let judged = judged.entry((call.function, call.location.path));
         judged.or_default().refused.push(answer);

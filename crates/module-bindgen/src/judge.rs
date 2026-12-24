@@ -17,15 +17,12 @@ use crate::plan::{Binding, ErrorCode, Gives, Location, Never, in_one_line, in_ru
 /// What to ask, in parts. Each has lines of its own, so the line of an error tells what is refused.
 pub struct Question(Vec<(Part, String)>);
 
-/// If rustc refuses more than one part, the first of these counts.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Part {
     /// The path, or the call with its arguments and its result.
     Itself,
-    /// That what it fails with implements `Error`.
+    /// That what it fails with implements `Error`, and has a `kind()` to print if the binding uses that.
     Error,
-    /// The use of the error's `kind()`.
-    Kind,
 }
 
 pub struct Refusal {
@@ -102,15 +99,11 @@ impl Rustc<'_> {
                 let Some((index, part)) = source.asked_in(line) else {
                     return Err(format!("rustc failed:\n{}", error.text).into());
                 };
-                let known = refusals.get(&index);
-                if known.is_none_or(|known| part < known.part) {
-                    let refusal = Refusal {
-                        part,
-                        cause: error.cause.clone(),
-                        message: error.message.clone(),
-                    };
-                    refusals.insert(index, refusal);
-                }
+                refusals.entry(index).or_insert_with(|| Refusal {
+                    part,
+                    cause: error.cause.clone(),
+                    message: error.message.clone(),
+                });
             }
         }
         if !output.status.success() && refusals.is_empty() {
@@ -212,7 +205,7 @@ impl Question {
         let mut parts = vec![(Part::Itself, before), (Part::Error, error.to_owned())];
         if let ErrorCode::Kind { .. } = code {
             let kind = "let _: &dyn std::fmt::Debug = &error.kind();";
-            parts.push((Part::Kind, kind.to_owned()));
+            parts.push((Part::Error, kind.to_owned()));
         }
         parts.push((Part::Itself, "} } }".to_owned()));
         Self(parts)
