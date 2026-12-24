@@ -2,6 +2,7 @@
 //! changed before.
 
 use std::{
+    collections::BTreeSet,
     env,
     error::Error,
     path::Path,
@@ -19,6 +20,13 @@ struct Dependency<'a> {
     name: &'a str,
     package_id: &'a str,
     /// Not if macros or build scripts use it. For them, cargo builds a crate on its own.
+    is_for_target: bool,
+}
+
+/// A crate that cargo has built.
+struct Library<'a> {
+    file: &'a Path,
+    package_id: &'a str,
     is_for_target: bool,
 }
 
@@ -106,30 +114,59 @@ fn dependencies(plan: &Value) -> Result<Vec<Dependency<'_>>, Box<dyn Error>> {
 
 /// Where rustc finds the crates that cargo has built.
 fn arguments_for(messages: &[u8], dependencies: &[Dependency], build_folder: &str) -> Vec<String> {
+    let artifacts: Vec<_> = artifacts(messages).collect();
+    let libraries: Vec<_> = libraries(&artifacts, build_folder).collect();
+    // Without any file, rustc takes its own `core` if the package has this name for a crate that does not
+    // compile. With one that is not there, it says so.
+    let not_built = Path::new(build_folder).join("not-built");
     let mut arguments = Vec::new();
-    for message in artifacts(messages) {
-        let files = list(&message["filenames"]).filter_map(Value::as_str);
-        for library in files.map(Path::new).filter(|file| is_library(file)) {
-            let Ok(inside) = library.strip_prefix(build_folder) else {
-                continue;
-            };
-            let is_for_target = inside.starts_with(SYSTEM);
-            let file = library.display();
-            for dependency in dependencies {
-                if message["package_id"] == dependency.package_id
-                    && dependency.is_for_target == is_for_target
-                {
-                    arguments.push(format!("--extern={}={file}", dependency.name));
-                }
-            }
-            let folder = library.parent().unwrap_or(library);
-            arguments.push(format!("-Ldependency={}", folder.display()));
+    for dependency in dependencies {
+        let built = libraries.iter().filter(|library| {
+            library.package_id == dependency.package_id
+                && library.is_for_target == dependency.is_for_target
+        });
+        let mut files: Vec<_> = built.map(|library| library.file).collect();
+        if files.is_empty() {
+            files.push(&not_built);
         }
+        for file in files {
+            arguments.push(format!("--extern={}={}", dependency.name, file.display()));
+        }
+    }
+    let folders: BTreeSet<_> = libraries
+        .iter()
+        .filter_map(|library| library.file.parent())
+        .collect();
+    for folder in folders {
+        arguments.push(format!("-Ldependency={}", folder.display()));
     }
     arguments
 }
 
-/// The first line of what the rustc says with which cargo builds in this folder. Cargo's settings can name it.
+/// The files that rustc takes for crates.
+fn libraries<'a>(
+    artifacts: &'a [Value],
+    build_folder: &'a str,
+) -> impl Iterator<Item = Library<'a>> {
+    artifacts.iter().flat_map(move |artifact| {
+        let files = list(&artifact["filenames"])
+            .filter_map(Value::as_str)
+            .map(Path::new);
+        files
+            .filter(|file| is_library(file))
+            .filter_map(move |file| {
+                let inside = file.strip_prefix(build_folder).ok()?;
+                Some(Library {
+                    file,
+                    package_id: artifact["package_id"].as_str()?,
+                    is_for_target: inside.starts_with(SYSTEM),
+                })
+            })
+    })
+}
+
+/// The first line of the answer that rustc gives. It is the rustc that cargo takes in this folder, which cargo's
+/// settings can name.
 pub fn ask_rustc(folder: &Path, question: &str) -> Result<String, Box<dyn Error>> {
     let mut rustc = unstable(folder, "rustc");
     // Cargo only starts it for a `--print`, and that answer comes after the one to our question.

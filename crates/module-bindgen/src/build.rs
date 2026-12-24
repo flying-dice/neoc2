@@ -26,10 +26,11 @@ pub fn build(
     let calls = calls.into_iter().map(|call| (call.best, call.otherwise));
     let (best, otherwise): (Vec<_>, Vec<_>) = calls.unzip();
     let mut answers = builder.answers(best)?;
-    let second_tries = answers
+    let refused = answers
         .iter_mut()
         .zip(otherwise)
-        .filter_map(|(answer, otherwise)| answer.is_err().then_some((answer, otherwise?)));
+        .filter(|(answer, _)| answer.is_err());
+    let second_tries = refused.filter_map(|(answer, otherwise)| Some((answer, otherwise?)));
     let (refused, bindings): (Vec<_>, Vec<_>) = second_tries.unzip();
     for (answer, second) in refused.into_iter().zip(builder.answers(bindings)?) {
         *answer = second;

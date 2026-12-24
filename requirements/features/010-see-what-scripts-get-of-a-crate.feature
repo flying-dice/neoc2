@@ -436,6 +436,12 @@ Feature: See what scripts get of a crate
       When I run `module-bindgen shop` in this folder
       Then the report has the line "- function `shop::price`: offered as `() -> u32`"
 
+    Scenario: A crate that does not compile is not mistaken for one of Rust's own
+      Given a package that uses `shop` as `core`, and `luau-vm`
+      But `shop` does not compile
+      When I run `module-bindgen core` in this folder
+      Then it fails with "extern location for core does not exist"
+
     Scenario: The bindings that the package lacks do not prevent the report
       Given a package that uses `shop` and `luau-vm`
       But the package itself does not compile

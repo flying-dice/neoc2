@@ -75,8 +75,8 @@ impl Item {
     /// Whether Luau takes the name after a dot. Others need `table["end"]`.
     pub fn is_luau_name(&self) -> bool {
         let name = self.name();
-        let is_letter = |letter: char| letter.is_ascii_alphanumeric() || letter == '_';
-        name.chars().all(is_letter)
+        let is_allowed = |character: char| character.is_ascii_alphanumeric() || character == '_';
+        name.chars().all(is_allowed)
             && !name.starts_with(|first: char| first.is_ascii_digit())
             && !LUAU_KEYWORDS.contains(&name)
     }

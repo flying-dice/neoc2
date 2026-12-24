@@ -315,6 +315,11 @@ fn a_package_without_anything_to_build(world: &mut World) {
     world.append("package/Cargo.toml", program);
 }
 
+#[given(regex = r"^`(\w+)` does not compile$")]
+fn a_broken_crate(world: &mut World, name: String) {
+    world.write(&format!("{name}.rs"), "mod missing;");
+}
+
 #[given("the package itself does not compile")]
 fn a_broken_package(world: &mut World) {
     world.write("package/src/lib.rs", "mod bindings;");
@@ -478,8 +483,8 @@ fn main() {
         // `crates/neoc-cli/tests/features.rs` runs the other scenarios.
         .filter_run(FEATURES, |feature, rule, scenario| {
             let rule = rule.iter().flat_map(|rule| &rule.tags);
-            let tags: Vec<_> = rule.chain(&feature.tags).chain(&scenario.tags).collect();
-            let has_tag = |tag| tags.iter().any(|other| *other == tag);
+            let tags = rule.chain(&feature.tags).chain(&scenario.tags);
+            let has_tag = |tag| tags.clone().any(|other| other == tag);
             has_tag("module-bindgen") && !has_tag("next")
         });
     let result = futures::executor::block_on(run);

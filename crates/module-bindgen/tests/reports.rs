@@ -52,7 +52,7 @@ fn std_offers() {
 
 /// std passes on most of these two. So a function that is lost in one of them has other signatures there.
 #[test]
-fn what_core_and_alloc_have_is_the_same_in_std() {
+fn std_offers_what_core_and_alloc_offer() {
     let std = signatures_in("std");
     for part in ["core", "alloc"] {
         let mut offers = 0;

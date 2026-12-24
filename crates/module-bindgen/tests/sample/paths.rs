@@ -131,7 +131,7 @@ pub mod keyword {
     }
 }
 
-/// What is inside a module is listed under the first of its names.
+/// What is inside a module is listed under the one of its names that comes first in the alphabet.
 pub mod two_names {
     pub use self::longer::module as b;
     pub use self::longer::module as a;

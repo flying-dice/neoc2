@@ -362,23 +362,24 @@ impl<'tcx> Names<'tcx> {
     /// Rust tells a function from a type of the same name, but a table in Luau has one place for both. The
     /// type gets it, under its best path, and the function needs another path.
     fn best(&self) -> Vec<Named> {
-        let tables = self
-            .found
-            .iter()
-            .filter(|((item, _), _)| self.is_table(*item));
-        let places = tables.filter_map(|(_, paths)| paths.first());
+        let found = self.found.iter();
+        let found: Vec<_> = found
+            .map(|(&names_of, paths)| (names_of, self.is_table(names_of.0), paths))
+            .collect();
+        let tables = found.iter().filter(|(_, is_table, _)| *is_table);
+        let places = tables.filter_map(|(_, _, paths)| paths.first());
         let usable = places.filter(|path| !path.is_unstable);
         let taken: HashSet<&str> = usable.map(|path| &*path.text).collect();
-        let found = self.found.iter();
+        let found = found.into_iter();
         found
-            .map(|(&(item, through), paths)| self.named(item, through, paths, &taken))
+            .map(|(names_of, is_table, paths)| self.named(names_of, is_table, paths, &taken))
             .collect()
     }
 
     fn named(
         &self,
-        target: Target,
-        through: Through,
+        (target, through): (Target, Through),
+        is_table: bool,
         paths: &BTreeSet<Path>,
         taken: &HashSet<&str>,
     ) -> Named {
@@ -403,7 +404,7 @@ impl<'tcx> Names<'tcx> {
             target,
             path: path.unwrap_or_default(),
             through,
-            is_table: self.is_table(target),
+            is_table,
             problem,
         }
     }

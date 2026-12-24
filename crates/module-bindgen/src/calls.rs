@@ -83,8 +83,8 @@ impl<'tcx> Calls<'tcx> {
         let mut found: Vec<Alternatives> = Vec::new();
         let mut unfit = Vec::new();
         let mut furthest: Option<(Stage, String)> = None;
-        let mut ahead = vec![Vec::new()];
-        while let Some(chosen) = ahead.pop() {
+        let mut pending = vec![Vec::new()];
+        while let Some(chosen) = pending.pop() {
             let bindings = solve(self.tcx, |infcx| {
                 Call::new(self, infcx, id, path).bindings(through, &chosen)
             });
@@ -106,7 +106,7 @@ impl<'tcx> Calls<'tcx> {
                     let choices = types.into_iter().map(Choice::Type);
                     let choices = choices.chain([Choice::LeftToOthers]);
                     let with = |choice| [&chosen[..], &[choice]].concat();
-                    ahead.extend(choices.rev().map(with));
+                    pending.extend(choices.rev().map(with));
                 }
                 Err(Stop::StillOpen) => {}
                 // The attempts that choose every type give the reasons.

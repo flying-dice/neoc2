@@ -39,7 +39,8 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
     };
     let folder = Path::new(".");
     refuse_another_rustc(folder)?;
-    // In a file, because there can be more of them than a command line takes.
+    // In a file, because there can be more of them than a command line takes. rustc only takes its path as text,
+    // so the system's folder for such files must have a name in Unicode.
     let mut rustc_arguments = NamedTempFile::new()?;
     let lines = cargo::rustc_arguments(folder)?.join("\n");
     rustc_arguments.write_all(lines.as_bytes())?;

@@ -1,4 +1,4 @@
-//! Prints a plan for people.
+//! Prints a plan for people, as text that is also Markdown. Only what rustc says is passed on as it is.
 
 use std::{collections::BTreeMap, fmt};
 
