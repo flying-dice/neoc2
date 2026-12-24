@@ -98,11 +98,8 @@ fn an_alias_can_be_in_the_home_folder_or_name_a_whole_file() {
     let dir = dir.path();
     fs::create_dir(dir.join("shared")).unwrap();
     fs::write(dir.join("shared/pears.luau"), "return 3").unwrap();
-    let aliases = serde_json::json!({ "aliases": {
-        "home": "~/shared",
-        "file": dir.join("shared/pears.luau"),
-    } });
-    fs::write(dir.join(".luaurc"), aliases.to_string()).unwrap();
+    let aliases = r#"{ "aliases": { "home": "~/shared", "file": "~/shared/pears.luau" } }"#;
+    fs::write(dir.join(".luaurc"), aliases).unwrap();
     fs::write(
         dir.join("main.luau"),
         "print(require('@home/pears'), require('@file'))",
@@ -168,8 +165,12 @@ fn a_file_is_one_module_in_upper_and_lower_case() {
             Ok(path) => (path == real_path(pears).unwrap()).to_string(),
             Err(_) => "not found".to_owned(),
         };
-        let (stdout, stderr) = run(dir, Path::new("main.luau"));
-        assert_eq!(stdout.trim_end(), expected, "{name}: {stderr}");
+        for script in ["main.luau", "MAIN.luau"] {
+            if dir.join(script).exists() {
+                let (stdout, stderr) = run(dir, Path::new(script));
+                assert_eq!(stdout.trim_end(), expected, "{script}, {name}: {stderr}");
+            }
+        }
     }
 }
 
@@ -182,7 +183,7 @@ fn a_script_loads_its_files_however_windows_writes_the_path() {
     let dir = TempDir::new().unwrap();
     let dir = dir.path();
     let main = r"local red = require('@red')
-        print(red == require('./fruit/red') and red == require('./FRUIT/Red') and red == require('@full'))";
+        print(red == require('./fruit/red') and red == require('@full'))";
     let absolute_module = dir.join("fruit/red").to_str().unwrap().replace('\\', "/");
     let aliases =
         serde_json::json!({ "aliases": { "red": r".\fruit\red", "full": absolute_module } });
@@ -193,12 +194,7 @@ fn a_script_loads_its_files_however_windows_writes_the_path() {
     fs::write(dir.join(".luaurc"), aliases).unwrap();
 
     let absolute_script = dir.join("main.luau").to_str().unwrap().to_owned();
-    let in_upper_case = dir.join("MAIN.LUAU").to_str().unwrap().to_owned();
-    let mut scripts = vec![
-        absolute_script.clone(),
-        in_upper_case,
-        r".\main.luau".into(),
-    ];
+    let mut scripts = vec![absolute_script.clone(), r".\main.luau".into()];
     let verbatim = fs::canonicalize(&absolute_script).unwrap();
     scripts.push(verbatim.to_str().unwrap().to_owned());
     if let Some(Component::Prefix(prefix)) = dir.components().next()

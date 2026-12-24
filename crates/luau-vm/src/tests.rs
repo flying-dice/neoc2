@@ -972,7 +972,11 @@ fn a_configuration_runs_as_luau_says_and_never_ends_the_process() {
         ("error(5)", "5"),
         (
             "local fruit = {} for _ = 1, 50 do fruit = { fruit, fruit } end return fruit",
-            "more than 100000 values",
+            "larger than 10000000 bytes",
+        ),
+        (
+            "return table.create(1000, string.rep('pears', 10_000))",
+            "larger than 10000000 bytes",
         ),
         ("coroutine.yield()", "cannot yield"),
         (
@@ -1039,7 +1043,13 @@ fn an_alias_to_a_whole_file_is_that_file() {
     let files = Memory::new(&[
         (
             "/home/shop/.luaurc",
-            r#"{ "aliases": { "pears": "/shop/pears.lua", "plums": "/shop/plums", "settings": "/shop/.config.luau", "json": "/shop/.config.json", "lua": "/shop/.config.lua" } }"#,
+            r#"{ "aliases": {
+                "pears": "/shop/pears.lua",
+                "plums": "/shop/plums",
+                "settings": "/shop/.config.luau",
+                "json": "/shop/.config.json",
+                "lua": "/shop/.config.lua"
+            } }"#,
         ),
         ("/shop/pears.lua", "return require('./apples')"),
         ("/shop/pears.luau", "return 'another file'"),
@@ -1056,8 +1066,11 @@ fn an_alias_to_a_whole_file_is_that_file() {
     vm.add_require(files, &[]).unwrap();
     vm.run(
         c"@main.luau",
-        b"assert(require('@pears') == 5 and require('@plums') == 7)
-        assert(not pcall(require, '@settings') and require('@json') == 9 and require('@lua') == 11)",
+        b"assert(require('@pears') == 5)
+        assert(require('@plums') == 7)
+        assert(not pcall(require, '@settings'))
+        assert(require('@json') == 9)
+        assert(require('@lua') == 11)",
     )
     .unwrap();
 }
@@ -1088,10 +1101,14 @@ fn a_script_in_the_root_of_a_disk_can_require() {
 #[test]
 fn an_init_file_in_the_root_of_a_disk_can_require() {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory::new(&[("/pears.luau", "return 3")]), &[])
-        .unwrap();
-    vm.run(c"@/init.luau", b"assert(require('./pears') == 3)")
-        .unwrap();
+    let files = Memory::new(&[("/pears.luau", "return 3"), ("/init.luau", "return 5")]);
+    vm.add_require(files, &[]).unwrap();
+    vm.run(
+        c"@/init.luau",
+        b"assert(require('./pears') == 3)
+        assert(not pcall(require, '@top'))",
+    )
+    .unwrap();
 }
 
 #[test]
@@ -1290,7 +1307,8 @@ fn deep_source_at_the_end_of_many_files_fits_the_stack() {
     };
     let thread = thread::Builder::new().stack_size(Vm::STACK_SIZE);
     let error = thread.spawn(run).unwrap().join().unwrap();
-    assert!(error.contains("189.luau:1:"), "{error}");
+    let last = Chain::FILES - 1;
+    assert!(error.contains(&format!("{last}.luau:1:")), "{error}");
 }
 
 #[test]

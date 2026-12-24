@@ -4,17 +4,19 @@
 local configuration = ...
 
 local MAX_DEPTH = 100
-local MAX_VALUES = 100_000
-local values = 0
+-- In bytes. Each value counts for about what Luau needs to keep it, and a text also for its length.
+local MAX_SIZE = 10_000_000
+local SIZE_OF_VALUE = 100
+local size = 0
 
+-- What is there twice counts twice, because Luau copies it for each.
 local function check(value, depth)
-	values += 1
-	if values > MAX_VALUES then
-		error(`a configuration cannot have more than {MAX_VALUES} values`, 0)
+	size += SIZE_OF_VALUE + (if type(value) == "string" then #value else 0)
+	if size > MAX_SIZE then
+		error(`a configuration cannot be larger than {MAX_SIZE} bytes`, 0)
 	elseif depth > MAX_DEPTH then
 		error(`a configuration cannot have more than {MAX_DEPTH} tables inside each other`, 0)
 	elseif type(value) == "table" then
-		-- A table that is there twice counts twice, because Luau copies it for each.
 		for key, inner in next, value do
 			check(key, depth + 1)
 			check(inner, depth + 1)

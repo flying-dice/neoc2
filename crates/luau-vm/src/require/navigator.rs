@@ -87,7 +87,7 @@ impl Navigator {
     fn module_path(&self, mut file: PathBuf) -> PathBuf {
         let mut suffixes = SUFFIXES.iter();
         if suffixes.any(|suffix| self.is_same_file(&file, &file.with_extension(suffix))) {
-            // A root has no name, so a file in it cannot be the module of its folder.
+            // As in `find_file`, a file in a root is not the one of its folder.
             let has_folder = file.parent().and_then(Path::file_name).is_some();
             if has_folder && self.is_named(&file, INIT) {
                 file.pop();
@@ -233,19 +233,19 @@ impl Navigator {
     fn find_file(&self, path: &Path) -> Found {
         let is_folder = self.files.is_directory(path);
         let mut files = Vec::new();
-        // A root has no name, and so no file next to it.
+        // A root has no name, so there is no file next to it, and a file in it is not the one of its folder.
         if path.file_name().is_some() {
             files = self.with_suffixes(path);
             // These two belong to their folder, and are no modules of their own.
             files.retain(|File { path, .. }| {
                 !self.is_named(path, INIT) && !self.is_configuration(path)
             });
-        }
-        if is_folder {
-            if !files.is_empty() {
-                return Found::Several;
+            if is_folder {
+                if !files.is_empty() {
+                    return Found::Several;
+                }
+                files = self.with_suffixes(&path.join(INIT));
             }
-            files = self.with_suffixes(&path.join(INIT));
         }
         match (files.pop(), files.is_empty()) {
             (Some(file), true) => Found::File(file),
@@ -292,7 +292,8 @@ impl Navigator {
         }
     }
 
-    /// Looks for the file with the aliases of this folder, and reads it if there is exactly one.
+    /// Looks for the file with the aliases of this folder, and reads it if there is exactly one. The library
+    /// only asks for it on the way up from a script, so the folder is always one of [`Files`].
     pub(super) fn read_configuration(&mut self) -> ConfigStatus {
         let file = |name: &str| self.file_at(self.path.join(name));
         let (status, file) = match (file(".luaurc"), file(CONFIGURATION)) {
