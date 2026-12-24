@@ -7,6 +7,7 @@ fn a_code_is_the_name_of_the_kind() {
     #[derive(Debug)]
     enum Kind {
         BadPear,
+        _Unnamed,
         WithNumber(#[expect(dead_code)] u32),
         WithField {
             #[expect(dead_code)]
@@ -14,20 +15,29 @@ fn a_code_is_the_name_of_the_kind() {
         },
     }
 
-    let kinds: [&dyn fmt::Debug; 4] = [
+    let kinds: [&dyn fmt::Debug; 5] = [
         &Kind::BadPear,
+        &Kind::_Unnamed,
         &"BadPear",
         &Kind::WithNumber(3),
         &Kind::WithField { field: 3 },
     ];
     let codes = kinds.map(|kind| Coded::of_kind(String::new(), kind, "other").code);
-    assert_eq!(codes, ["bad_pear", "bad_pear", "with_number", "with_field"]);
+    let expected = [
+        "bad_pear",
+        "_unnamed",
+        "bad_pear",
+        "with_number",
+        "with_field",
+    ];
+    assert_eq!(codes, expected);
 }
 
 #[test]
 fn what_is_no_name_is_no_code() {
-    let kinds: [&dyn fmt::Debug; 7] = [
+    let kinds: [&dyn fmt::Debug; 8] = [
         &404,
+        &"_",
         &"not today",
         &"",
         &None::<u32>,

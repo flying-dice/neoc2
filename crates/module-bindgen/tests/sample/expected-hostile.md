@@ -2,19 +2,19 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 36 | 23 |
-| associated function | 6 | 3 |
+| all | 50 | 35 |
+| associated function | 12 | 4 |
 | associated type | 0 | 2 |
 | crate | 1 | 0 |
 | enum | 1 | 0 |
-| field | 0 | 2 |
-| function | 12 | 6 |
-| method | 0 | 1 |
+| field | 0 | 6 |
+| function | 13 | 8 |
+| method | 0 | 3 |
 | module | 8 | 0 |
-| struct | 5 | 0 |
+| struct | 6 | 0 |
 | trait | 0 | 5 |
-| type alias | 3 | 2 |
-| variant | 0 | 2 |
+| type alias | 9 | 2 |
+| variant | 0 | 5 |
 
 ## Every public item
 
@@ -26,9 +26,26 @@
 - associated function `hostile::aliases::Associated::count`: offered as `() -> u32`
 - type alias `hostile::aliases::Clock`: a table
 - associated function `hostile::aliases::Clock::now`: offered as `() -> u64`
+- type alias `hostile::aliases::Data`: a table
+- field `hostile::aliases::Data::shown`: not available: scripts only get functions
 - type alias `hostile::aliases::OfAByte`: a table
 - associated function `hostile::aliases::OfAByte::of_a_byte`: offered as `() -> ()`
+- associated function `hostile::aliases::OfAByte::take`: offered as `(u8) -> ()`
+- type alias `hostile::aliases::OfANumber`: a table
+- associated function `hostile::aliases::OfANumber::of_a_number`: offered as `() -> ()`
+- associated function `hostile::aliases::OfANumber::take`: offered as `(f64) -> ()`
+- type alias `hostile::aliases::OfBytes`: a table
+- associated function `hostile::aliases::OfBytes::take`: not available: it takes `Vec<u8>`
 - type alias `hostile::aliases::Outcome`: not available: scripts only get functions
+- type alias `hostile::aliases::SameClock`: a table
+- associated function `hostile::aliases::SameClock::now`: offered as `() -> u64`
+- type alias `hostile::aliases::Shape`: a table
+- variant `hostile::aliases::Shape::Circle`: not available: it gives `aliases::private::Shape<f64>`
+- field `hostile::aliases::Shape::Circle::0`: not available: scripts only get functions
+- variant `hostile::aliases::Shape::Dot`: not available: scripts only get functions
+- variant `hostile::aliases::Shape::Square`: not available: scripts only get functions
+- field `hostile::aliases::Shape::Square::side`: not available: scripts only get functions
+- associated function `hostile::aliases::Shape::corners`: offered as `(f64) -> u32`
 - module `hostile::built`: a table
 - type alias `hostile::built::AliasWithoutEnd`: not available: scripts only get functions
 - trait `hostile::built::Endless`: not available: scripts only get functions
@@ -40,8 +57,12 @@
 - function `hostile::built::bound_without_end`: not available: rustc finds no end to its bounds
 - function `hostile::built::fails_deep_inside`: offered as `(&str) -> ()`
 - function `hostile::built::fails_directly`: offered as `(f64) -> ()`
-- function `hostile::built::type_without_end`: not available: rustc refuses it: reached the recursion limit while instantiating `type_without_end::wrap::<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<f64>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>`
+- function `hostile::built::fails_with_two_lines`: not available: rustc refuses it: evaluation panicked: the first line, and the second
+- function `hostile::built::type_without_end`: not available: rustc refuses it: reached the recursion limit while instantiating `wrap::<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<_>>>>>>>>>>>>>>>>>>>>>>`
 - module `hostile::hidden`: a table
+- type alias `hostile::hidden::Shown`: a table
+- field `hostile::hidden::Shown::field`: not available: scripts only get functions
+- associated function `hostile::hidden::Shown::new`: offered as `() -> ()`
 - struct `hostile::hidden::Till`: a table
 - associated function `hostile::hidden::Till::open`: offered as `() -> ()`
 - module `hostile::hidden::brought`: a table
@@ -56,9 +77,14 @@
 - function `hostile::reasons::neither_number_nor_text`: not available: none of these holds: `f64: Into<u32>`, `&str: Into<u32>`
 - function `hostile::reasons::own_string`: not available: it takes `hostile::reasons::String`
 - function `hostile::reasons::string_of_rust`: not available: it takes `std::string::String`
+- function `hostile::reasons::type_that_doubles`: not available: it takes `((((((((((((f64, f64), (f64, f64)), ((f64, f64), (f64, f64))), (((f64, f64), (f64, f64)), ((f64, f64), (f64, f64)))), ((((f64, f64), (f64, f64)), ((f64, f64), _)), _)), _), _), _), _), _), _), _)`
 - module `hostile::results`: a table
 - struct `hostile::results::Borrows`: a table
+- struct `hostile::results::SaysAnotherThing`: a table
+- method `hostile::results::SaysAnotherThing::kind`: not available: it takes `&SaysAnotherThing`
+- method `hostile::results::SaysAnotherThing::to_string`: not available: it takes `&SaysAnotherThing`
 - function `hostile::results::error_that_borrows`: offered as `(&str) -> (), or the error 'borrows'`
+- function `hostile::results::error_with_a_method_to_string`: offered as `() -> (), or an error by its kind, else 'says_another_thing'`
 - function `hostile::results::named_lifetime`: offered as `(&str) -> &str`
 - function `hostile::results::never`: offered as `() -> ()`
 - function `hostile::results::of_another_library`: offered as `(f64) -> f64`
@@ -69,7 +95,7 @@
 - struct `hostile::same_path::Box`: a table
 - associated function `hostile::same_path::Box::size`: offered as `() -> u32`
 - enum `hostile::same_path::Shape`: a table
-- variant `hostile::same_path::Shape::Circle`: not available: scripts only get functions
+- variant `hostile::same_path::Shape::Circle`: not available: it gives `hostile::same_path::Shape`
 - associated function `hostile::same_path::Shape::Circle`: not available: a module, a type or a variant has the same path
 - field `hostile::same_path::Shape::Circle::0`: not available: scripts only get functions
 - variant `hostile::same_path::Shape::Square`: not available: scripts only get functions

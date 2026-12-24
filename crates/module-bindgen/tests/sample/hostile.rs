@@ -36,6 +36,18 @@ pub mod hidden {
     #[doc(hidden)]
     pub use self::brought::price as through_a_hidden_use;
     pub use self::module::inside as out_of_a_hidden_module;
+    /// As in rustdoc, it is hidden under every name.
+    pub use self::price as another_name_of_a_hidden_function;
+
+    #[doc(hidden)]
+    pub struct Type {
+        pub field: f64,
+    }
+    impl Type {
+        pub fn new() {}
+    }
+    /// An alias is an item of its own.
+    pub type Shown = Type;
 }
 
 /// What is inside a type that only an alias leads to.
@@ -62,7 +74,29 @@ pub mod aliases {
             }
         }
 
+        pub struct Data {
+            pub shown: f64,
+            #[doc(hidden)]
+            pub hidden: f64,
+            #[expect(dead_code)]
+            private: f64,
+        }
+
+        pub enum Shape<T> {
+            Circle(T),
+            Square { side: T },
+            Dot,
+        }
+        impl<T> Shape<T> {
+            pub fn corners(_: T) -> u32 {
+                0
+            }
+        }
+
         pub struct Of<T>(T);
+        impl<T> Of<T> {
+            pub fn take(_: T) {}
+        }
         impl Of<u8> {
             pub fn of_a_byte() {}
         }
@@ -72,9 +106,14 @@ pub mod aliases {
     }
 
     pub type Clock = private::Clock;
+    pub type SameClock = private::Clock;
+    pub type Data = private::Data;
+    pub type Shape = private::Shape<f64>;
     pub type Associated = <u8 as private::Leads>::To;
     /// Only one of the functions is there for this type.
     pub type OfAByte = private::Of<u8>;
+    pub type OfANumber = private::Of<f64>;
+    pub type OfBytes = private::Of<Vec<u8>>;
     /// It has nothing of this crate.
     pub type Outcome<T> = Result<T, std::fmt::Error>;
 }
@@ -182,6 +221,10 @@ pub mod built {
         const { assert!(size_of::<T>() == 8) }
     }
 
+    pub fn fails_with_two_lines<T: ToString>(_: T) {
+        const { assert!(size_of::<T>() == 1, "the first line,\nand the second") }
+    }
+
     pub fn fails_deep_inside<T: ToString>(value: T) {
         fn inner<T>(_: T) {
             const { assert!(size_of::<T>() == 16) }
@@ -227,6 +270,30 @@ pub mod results {
         Err(Borrows(text))
     }
 
+    /// The message is what the trait gives, and not this method.
+    #[derive(Debug)]
+    pub struct SaysAnotherThing;
+
+    impl SaysAnotherThing {
+        #[expect(clippy::inherent_to_string_shadow_display)]
+        pub fn to_string(&self) -> u32 {
+            0
+        }
+        pub fn kind(&self) -> &'static str {
+            "Another"
+        }
+    }
+    impl std::fmt::Display for SaysAnotherThing {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a thing")
+        }
+    }
+    impl std::error::Error for SaysAnotherThing {}
+
+    pub fn error_with_a_method_to_string() -> Result<(), SaysAnotherThing> {
+        Err(SaysAnotherThing)
+    }
+
     unsafe extern "C" {
         /// Nothing links this sample.
         pub safe fn of_another_library(_: f64) -> f64;
@@ -242,6 +309,12 @@ pub mod reasons {
     pub fn own_string(_: String) {}
 
     pub fn string_of_rust(_: std::string::String) {}
+
+    type Twice<T> = (T, T);
+    type Many<T> = Twice<Twice<Twice<Twice<Twice<Twice<T>>>>>>;
+
+    /// Its name would fill a book.
+    pub fn type_that_doubles(_: Many<Many<f64>>) {}
 
     pub fn neither_number_nor_text<T: Into<u32>>(_: T) {}
 

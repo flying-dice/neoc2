@@ -39,7 +39,7 @@
 - variant `paths::hidden_by_constructors::Cube`: not available: scripts only get functions
 - function `paths::hidden_by_constructors::Cube`: offered as `() -> ()`
 - enum `paths::hidden_by_constructors::Shape`: a table
-- variant `paths::hidden_by_constructors::Square`: not available: scripts only get functions
+- variant `paths::hidden_by_constructors::Square`: not available: it gives `paths::hidden_by_constructors::Shape`
 - field `paths::hidden_by_constructors::Square::0`: not available: scripts only get functions
 - struct `paths::hidden_by_constructors::Unfinished`: a table
 - struct `paths::hidden_by_constructors::Voice`: a table

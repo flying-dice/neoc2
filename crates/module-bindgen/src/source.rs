@@ -2,8 +2,12 @@
 
 use crate::plan::{Binding, ErrorCode};
 
-/// The bindings for one choice of types. The first one that rustc accepts is the one to use.
-pub type Alternatives = Vec<Binding>;
+/// The bindings for one choice of types.
+pub struct Alternatives {
+    pub best: Binding,
+    /// If rustc refuses the best one.
+    pub otherwise: Option<Binding>,
+}
 
 /// A call whose types `luau-vm` takes and gives.
 pub struct Fitting<'a> {
@@ -48,9 +52,17 @@ impl Fitting<'_> {
             Returns::Text => format!("|{typed}| {call}.to_owned()"),
             Returns::Other => format!("|{typed}| {call}"),
         };
-        let itself = (!self.is_generic).then(|| format!("::{}", self.path));
-        let sources = itself.into_iter().chain([closure]);
-        sources.map(|source| self.binding(None, source)).collect()
+        let closure = self.binding(None, closure);
+        if self.is_generic {
+            return Alternatives {
+                best: closure,
+                otherwise: None,
+            };
+        }
+        Alternatives {
+            best: self.binding(None, format!("::{}", self.path)),
+            otherwise: Some(closure),
+        }
     }
 
     /// Only some errors have a `kind()` that a binding can call and print.
@@ -61,19 +73,17 @@ impl Fitting<'_> {
             Returns::Other => "",
         };
         let by_kind = format!(
-            "|{typed}| {call}{value}.map_err(|mut error| Coded::of_kind(error.to_string(), &error.kind(), {code:?}))"
+            "|{typed}| {call}{value}.map_err(|mut error| Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), {code:?}))"
         );
         let by_type =
             format!("|{typed}| {call}{value}.map_err(|error| Coded::new(&error, {code:?}))");
-        vec![
-            self.binding(
-                Some(ErrorCode::Kind {
-                    otherwise: code.to_owned(),
-                }),
-                by_kind,
-            ),
-            self.binding(Some(ErrorCode::Fixed(code.to_owned())), by_type),
-        ]
+        let kind = ErrorCode::Kind {
+            otherwise: code.to_owned(),
+        };
+        Alternatives {
+            best: self.binding(Some(kind), by_kind),
+            otherwise: Some(self.binding(Some(ErrorCode::Fixed(code.to_owned())), by_type)),
+        }
     }
 
     fn binding(&self, error: Option<ErrorCode>, source: String) -> Binding {

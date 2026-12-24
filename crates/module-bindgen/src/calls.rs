@@ -13,12 +13,13 @@ use rustc_middle::ty::{
 use rustc_span::{DUMMY_SP, Symbol, sym};
 use rustc_trait_selection::{
     infer::InferCtxtExt,
-    traits::{FulfillmentError, Obligation, ObligationCause, ObligationCtxt},
+    traits::{FulfillmentError, Obligation, ObligationCause, ObligationCtxt, TraitErrors},
 };
 
 use crate::{
     coded::snake_case,
     names::Through,
+    rustc::short,
     source::{Alternatives, Fitting, Returns},
 };
 
@@ -31,14 +32,9 @@ pub struct Calls<'tcx> {
     error: DefId,
 }
 
-/// Why rustc or `luau-vm` does not take a call, and how far it came before that.
-type Refusal = (Stage, String);
-
-const UNTOLD: &str = "what it takes leaves a generic parameter open";
-
+/// How far rustc and `luau-vm` agreed to a call before one of them refused it.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Stage {
-    Bounds,
     Arguments,
     Result,
     Error,
@@ -46,7 +42,9 @@ enum Stage {
 }
 
 enum Stop<'tcx> {
-    Refused(Refusal),
+    /// The types do not fit this bound of the function.
+    Unfit(String),
+    Refused(Stage, String),
     /// The caller has to choose one of these types.
     Open(Vec<Ty<'tcx>>),
 }
@@ -81,34 +79,41 @@ impl<'tcx> Calls<'tcx> {
         path: &str,
         through: Through,
     ) -> Result<Vec<Alternatives>, String> {
-        if let Some(reason) = self.is_never_called(id) {
+        if let Some(reason) = self.reason_against(id) {
             return Err(reason);
         }
         let mut found = Vec::new();
-        let mut refused: Vec<Refusal> = Vec::new();
+        let mut unfit = Vec::new();
+        let mut furthest: Option<(Stage, String)> = None;
         let mut ahead = vec![Vec::new()];
         while let Some(chosen) = ahead.pop() {
             let infcx = self.tcx.infer_ctxt().build(TypingMode::non_body_analysis());
             match Call::new(self, &infcx, id, path).bindings(through, &chosen) {
                 Ok(bindings) => found.push(bindings),
-                Err(Stop::Refused(refusal)) if refused.contains(&refusal) => {}
-                Err(Stop::Refused(refusal)) => refused.push(refusal),
                 Err(Stop::Open(types)) => {
                     let with = |of: Ty<'tcx>| [&chosen[..], &[of]].concat();
                     ahead.extend(types.into_iter().rev().map(with));
                 }
+                Err(Stop::Unfit(bound)) if unfit.contains(&bound) => {}
+                Err(Stop::Unfit(bound)) => unfit.push(bound),
+                // Of several choices, the one that comes furthest says most.
+                Err(Stop::Refused(stage, reason)) => {
+                    if furthest.as_ref().is_none_or(|(before, _)| *before < stage) {
+                        furthest = Some((stage, reason));
+                    }
+                }
             }
         }
         if found.is_empty() {
-            Err(furthest(refused))
+            Err(furthest.map_or_else(|| none_fits(&unfit), |(_, reason)| reason))
         } else {
             Ok(found)
         }
     }
 
-    /// What no choice of types changes. `luau-vm` limits the number of arguments, and so the number
-    /// of choices too.
-    fn is_never_called(&self, id: DefId) -> Option<String> {
+    /// Why nobody can call it, whatever the types are. `luau-vm` limits the number of arguments, and so
+    /// the number of choices too.
+    fn reason_against(&self, id: DefId) -> Option<String> {
         let tcx = self.tcx;
         let signature = self.written(id);
         let attributes = tcx.codegen_fn_attrs(id);
@@ -155,25 +160,14 @@ impl<'tcx> Calls<'tcx> {
 }
 
 /// All types fit, and still nobody can make the call.
-fn refused<'tcx, T>(reason: &str) -> Result<T, Stop<'tcx>> {
-    Err(Stop::Refused((Stage::Whole, reason.to_owned())))
+fn refused<'tcx, T>(reason: String) -> Result<T, Stop<'tcx>> {
+    Err(Stop::Refused(Stage::Whole, reason))
 }
 
-/// Of several choices, the one that comes furthest says most. If none fits the bounds of the function,
-/// the reason names what was tried.
-fn furthest(refused: Vec<Refusal>) -> String {
-    let Some(stage) = refused.iter().map(|(stage, _)| *stage).max() else {
-        return String::new();
-    };
-    let mut reasons = refused
-        .into_iter()
-        .filter(|refusal| refusal.0 == stage)
-        .map(|(_, reason)| reason);
-    if stage != Stage::Bounds {
-        return reasons.next().unwrap_or_default();
-    }
-    let reasons: Vec<_> = reasons.map(|bound| format!("`{bound}`")).collect();
-    match &reasons[..] {
+/// The reason names all bounds, since each is about another choice of types.
+fn none_fits(bounds: &[String]) -> String {
+    let bounds: Vec<_> = bounds.iter().map(|bound| format!("`{bound}`")).collect();
+    match &bounds[..] {
         [bound] => format!("{bound} does not hold"),
         bounds => format!("none of these holds: {}", bounds.join(", ")),
     }
@@ -219,9 +213,13 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let written = self.calls.written(self.id);
         let (value, error) = self.value_and_error(signature.output());
         let (written_value, written_error) = self.value_and_error(written.output());
+        let parameters = self.parameters(signature, written)?;
+        if value.is_ty_var() || error.is_some_and(|error| error.has_non_region_infer()) {
+            self.check_told(arguments)?;
+        }
         let fitting = Fitting {
             path: self.path,
-            parameters: self.parameters(signature, written)?,
+            parameters,
             result: self.result(value, written_value)?,
             returns: if value.is_never() {
                 Returns::Never
@@ -261,24 +259,20 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let signature =
             self.ocx
                 .normalize(&self.cause, self.env, ty::Unnormalized::new_wip(signature));
-        self.check_bounds_now()?;
+        self.check_no_errors(self.ocx.try_evaluate_obligations())?;
         Ok(self.infcx.deeply_resolve_ignoring_regions(signature))
     }
 
-    /// The type that the function is in has the parameters that the alias gives it.
+    /// The type that the function is in, or that it makes as a variant, is the one of the alias.
     fn take_types_of(&self, alias: DefId, arguments: GenericArgsRef<'tcx>) {
-        if let Some(block) = self.tcx.inherent_impl_of_assoc(self.id) {
-            let own = self
-                .tcx
-                .type_of(block)
-                .instantiate(self.tcx, arguments)
-                .skip_norm_wip();
-            let others = self.infcx.fresh_args_for_item(DUMMY_SP, alias);
-            let alias = self.tcx.type_of(alias).instantiate(self.tcx, others);
-            let alias = self.ocx.normalize(&self.cause, self.env, alias);
-            // `names` only lists what is there for the alias, so they are equal.
-            let _ = self.ocx.eq(&self.cause, self.env, own, alias);
-        }
+        let of_alias = self.infcx.fresh_args_for_item(DUMMY_SP, alias);
+        let types = [(self.tcx.parent(self.id), arguments), (alias, of_alias)];
+        let [own, alias] = types.map(|(id, arguments)| {
+            let of = self.tcx.type_of(id).instantiate(self.tcx, arguments);
+            self.ocx.normalize(&self.cause, self.env, of)
+        });
+        // `names` only lists what is there for the alias, so they are equal.
+        let _ = self.ocx.eq(&self.cause, self.env, own, alias);
     }
 
     /// Where Rust lets the caller choose the type of an argument, a script has numbers and texts. So
@@ -320,20 +314,23 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             self.ocx
                 .register_obligation(Obligation::new(self.tcx, cause, self.env, clause));
         }
-        self.check_bounds_now()
+        self.check_no_errors(self.ocx.try_evaluate_obligations())
     }
 
-    fn check_bounds_now(&self) -> Result<(), Stop<'tcx>> {
-        let errors = self.ocx.try_evaluate_obligations().into_iter();
+    fn check_no_errors(
+        &self,
+        errors: TraitErrors<FulfillmentError<'tcx>>,
+    ) -> Result<(), Stop<'tcx>> {
         // That a type lacks a trait says more than that it also lacks something of the trait.
-        match errors.min_by_key(|error| error.root_obligation.predicate.as_trait_clause().is_none())
-        {
+        let of_a_trait = |error: &FulfillmentError<'tcx>| {
+            error.root_obligation.predicate.as_trait_clause().is_none()
+        };
+        match errors.into_iter().min_by_key(of_a_trait) {
             Some(error) => {
-                let bound = self
-                    .infcx
-                    .deeply_resolve_ignoring_regions(error.root_obligation.predicate);
-                let bound = self.tcx.erase_and_anonymize_regions(bound).to_string();
-                Err(Stop::Refused((Stage::Bounds, bound)))
+                let bound = error.root_obligation.predicate;
+                let bound = self.infcx.deeply_resolve_ignoring_regions(bound);
+                let bound = self.tcx.erase_and_anonymize_regions(bound);
+                Err(Stop::Unfit(short(self.tcx, bound)))
             }
             None => Ok(()),
         }
@@ -347,19 +344,15 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let inputs = signature.inputs().iter().zip(written.inputs());
         inputs
             .map(|(&input, &written)| {
-                let shown = self.shown(input, written);
                 // rustc checks later whether the function is content with a text that lives so long.
                 let passed = ty::fold_regions(self.tcx, input, |_, _| self.during);
                 if self.implements(self.calls.argument, input)
                     && self.ocx.sub(&self.cause, self.env, passed, input).is_ok()
                 {
-                    Ok(shown)
-                } else {
-                    Err(Stop::Refused((
-                        Stage::Arguments,
-                        format!("it takes `{shown}`"),
-                    )))
+                    return Ok(self.full(input, written));
                 }
+                let reason = format!("it takes `{}`", self.short(input, written));
+                Err(Stop::Refused(Stage::Arguments, reason))
             })
             .collect()
     }
@@ -378,29 +371,19 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         if value.is_never() {
             return Ok("()".to_owned());
         }
-        if value.is_ty_var() {
-            return refused(UNTOLD);
-        }
-        let shown = self.shown(value, written);
         if self.implements(self.calls.value, value) {
-            Ok(shown)
-        } else {
-            Err(Stop::Refused((
-                Stage::Result,
-                format!("it gives `{shown}`"),
-            )))
+            return Ok(self.full(value, written));
         }
+        let reason = format!("it gives `{}`", self.short(value, written));
+        Err(Stop::Refused(Stage::Result, reason))
     }
 
     /// The name of the error's type as a code.
     fn code(&self, error: Ty<'tcx>, written: Option<Ty<'tcx>>) -> Result<String, Stop<'tcx>> {
-        if error.has_non_region_infer() {
-            return refused(UNTOLD);
-        }
         if !self.implements(self.calls.error, error) {
-            let shown = self.shown(error, written.unwrap_or(error));
+            let shown = self.short(error, written.unwrap_or(error));
             let reason = format!("it fails with `{shown}`, which is no `Error`");
-            return Err(Stop::Refused((Stage::Error, reason)));
+            return Err(Stop::Refused(Stage::Error, reason));
         }
         let of = simplify_type(self.tcx, error.peel_refs(), TreatParams::AsRigid);
         let named = of.and_then(|of| of.def());
@@ -411,18 +394,31 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
 
     fn check_whole(self, arguments: GenericArgsRef<'tcx>) -> Result<(), Stop<'tcx>> {
         let errors = self.ocx.evaluate_obligations_error_on_ambiguity();
-        let arguments = self.infcx.deeply_resolve_ignoring_regions(arguments);
-        if errors.into_iter().next().is_some() || arguments.has_non_region_infer() {
-            return refused(UNTOLD);
-        }
+        self.check_told(arguments)?;
+        self.check_no_errors(errors)?;
         if !self
             .ocx
             .resolve_regions(CRATE_DEF_ID, self.env, [])
             .is_empty()
         {
-            return refused("it needs a text that lives longer than the call");
+            return refused("it needs a text that lives longer than the call".to_owned());
         }
         Ok(())
+    }
+
+    /// A binding has no place for types that rustc cannot find out from the arguments.
+    fn check_told(&self, arguments: GenericArgsRef<'tcx>) -> Result<(), Stop<'tcx>> {
+        let arguments = self.infcx.deeply_resolve_ignoring_regions(arguments);
+        let mut arguments = arguments.iter();
+        let Some(place) = arguments.position(|argument| argument.has_non_region_infer()) else {
+            return Ok(());
+        };
+        let parameter = self.tcx.generics_of(self.id).param_at(place, self.tcx);
+        let kind = self.tcx.def_descr(parameter.def_id);
+        refused(format!(
+            "nothing in a call tells rustc its {kind} `{}`",
+            parameter.name
+        ))
     }
 
     fn implements(&self, of: DefId, by: Ty<'tcx>) -> bool {
@@ -431,13 +427,20 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .must_apply_modulo_regions()
     }
 
-    /// A type as rustc's messages have it, or as the crate has it where rustc cannot tell all of it.
-    fn shown(&self, of: Ty<'tcx>, written: Ty<'tcx>) -> String {
-        let of = if of.has_non_region_infer() {
-            written
-        } else {
-            of
-        };
-        self.tcx.erase_and_anonymize_regions(of).to_string()
+    /// A type as a signature has it.
+    fn full(&self, of: Ty<'tcx>, written: Ty<'tcx>) -> String {
+        self.told_or(of, written).to_string()
+    }
+
+    /// A type as a reason has it.
+    fn short(&self, of: Ty<'tcx>, written: Ty<'tcx>) -> String {
+        short(self.tcx, self.told_or(of, written))
+    }
+
+    /// As the crate has it, where rustc cannot tell all of it.
+    fn told_or(&self, of: Ty<'tcx>, written: Ty<'tcx>) -> Ty<'tcx> {
+        let is_told = !of.has_non_region_infer();
+        let of = if is_told { of } else { written };
+        self.tcx.erase_and_anonymize_regions(of)
     }
 }

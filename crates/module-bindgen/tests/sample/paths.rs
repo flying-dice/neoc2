@@ -87,7 +87,8 @@ pub mod twice_in_one_namespace {
     }
 }
 
-/// Each module has one of the two names of `behind::one`, since `in_the_way` brings the other one too.
+/// `behind::one` has two public names, but next to each stands one of `in_the_way`. So it has no line, and each
+/// module only has the other function of `in_the_way`.
 pub mod refused_twice {
     pub mod by_its_name {
         pub use super::{behind::*, in_the_way::*};

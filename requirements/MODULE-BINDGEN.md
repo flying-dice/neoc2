@@ -56,30 +56,32 @@ In the folder of a crate `shop`, Bash prints its report with this, where `NEOC` 
         --extern shop=target/debug/libshop.rlib $(printf -- '-L %s ' target/debug/build/*/*/out) \
         --extern luau_vm=$NEOC/target/debug/libluau_vm.rlib $(printf -- '-L %s ' $NEOC/target/debug/build/*/*/out)
 
-What follows the name of the crate is for rustc, which must find the crate, `luau_vm`, and those that they use. Both must be built by the Rust version
-of `rust-toolchain.toml`, whose libraries the program needs too: `rustup run` finds them. For `std`, `core` and `alloc`, only `luau_vm` is needed.
+What follows the name of the crate is for rustc, which must find the crate, `luau_vm`, and those that they use. Cargo 1.100 puts these into
+`target/debug/build`, and no longer into `target/debug/deps`. The crate and `luau_vm` must be built by the Rust version of `rust-toolchain.toml`,
+whose libraries the program needs too: `rustup run` finds them. For `std`, `core` and `alloc`, only `luau_vm` is needed.
 
 A line of the report says one of these:
 
 - **a table**: a module or a type, with what is inside.
 - **offered as** a signature: a script can call the function. There is one signature for each choice of types that fits. If the function can fail,
   its error must implement `Error`. A script gets a code, and what the error displays as the message.
-- **not available**, and why. It is the first reason that rustc gives, and there can be more. Some of them are for the author of the crate:
+- **not available**, and one reason. There can be more. Some of them are for the author of the crate:
   - "a module, a type or a variant has the same path": a Luau table has one place for a function and a module. The function needs another path.
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.
   - "it needs a text that lives longer than the call": a script's text does not.
 
 An item has one line, under its best path: a stable one first, then the one with the fewest names, then the first in the alphabet. Different items
-can have the same path. Then each has a line.
+can have the same path. Then each has a line. If only aliases lead to a type of the crate, each of them is a table with what is inside: two aliases
+can choose different types for `Wrapper<T>`.
 
 Names stay as they are in Rust. One that Luau does not take after a dot, such as `end`, is written `module["end"]`, and the report says so.
 
 These have no line:
 
-- what is `#[doc(hidden)]`, unless a public path leads there too
+- what is `#[doc(hidden)]`, also where a `pub use` gives it another name
 - a name that two `*` bring for different items: Rust does not take it
 - what an `impl` of a trait gives to a type: it comes with objects
-- what an alias shows of a type that another crate defines, since most crates have a `Result` of their own
+- what is inside an alias whose type has a path of its own, or comes from another crate, such as `Result`
 
 The design follows these decisions: [who decides](../decisions/2026-12-24-ask-rustc-what-a-crate-offers.md), [objects and what they
 lend](../decisions/2026-12-23-let-use-of-an-object-end-its-loans.md), [containers

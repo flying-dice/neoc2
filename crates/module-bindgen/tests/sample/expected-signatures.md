@@ -27,7 +27,7 @@
 - struct `signatures::chosen::Holder`: a table
 - associated function `signatures::chosen::Holder::look_at`: offered as `(f64) -> ()` or `(&str) -> ()`
 - struct `signatures::chosen::OfSize`: a table
-- associated function `signatures::chosen::OfSize::size`: not available: what it takes leaves a generic parameter open
+- associated function `signatures::chosen::OfSize::size`: not available: nothing in a call tells rustc its const parameter `N`
 - struct `signatures::chosen::Two`: a table
 - associated function `signatures::chosen::Two::count`: not available: rustc refuses it: multiple applicable items in scope
 - associated function `signatures::chosen::Two::count`: not available: rustc refuses it: multiple applicable items in scope
@@ -38,14 +38,14 @@
 - function `signatures::chosen::callback`: not available: none of these holds: `f64: Fn(u32)`, `&str: Fn(u32)`
 - function `signatures::chosen::callback_for_any_text`: not available: none of these holds: `for<'a> f64: Fn(&'a str)`, `for<'a> &str: Fn(&'a str)`
 - function `signatures::chosen::in_an_option`: not available: it gives `Option<(f64, [f64; 0])>`
-- function `signatures::chosen::names_a_type`: not available: what it takes leaves a generic parameter open
+- function `signatures::chosen::names_a_type`: not available: nothing in a call tells rustc its type parameter `T`
 - function `signatures::chosen::never_holds`: not available: `for<'a> BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, &'a str>>>>>>>>>: Copy` does not hold
 - function `signatures::chosen::none`: not available: none of these holds: `f64: Iterator`, `&str: Iterator`
 - function `signatures::chosen::number`: offered as `(f64) -> f64`
 - function `signatures::chosen::one_of_each`: offered as `(f64, &str) -> ()`
 - function `signatures::chosen::text`: offered as `(&str) -> ()`
 - function `signatures::chosen::text_behind_a_reference`: offered as `(&str) -> usize`
-- function `signatures::chosen::times`: not available: what it takes leaves a generic parameter open
+- function `signatures::chosen::times`: not available: nothing in a call tells rustc its type parameter `U`
 - function `signatures::chosen::twice`: offered as `(f64, f64) -> f64` or `(&str, &str) -> &str`
 - function `signatures::chosen::two`: offered as `(f64, f64) -> f64, or the error 'http_parse_error'` or `(f64, &str) -> f64, or the error 'http_parse_error'` or `(&str, f64) -> &str, or the error 'http_parse_error'` or `(&str, &str) -> &str, or the error 'http_parse_error'`
 - module `signatures::errors`: a table
@@ -120,7 +120,7 @@
 - type alias `signatures::not_yet::Alias`: not available: scripts only get functions
 - constant `signatures::not_yet::CONSTANT`: not available: scripts only get functions
 - enum `signatures::not_yet::Choice`: a table
-- variant `signatures::not_yet::Choice::Holds`: not available: scripts only get functions
+- variant `signatures::not_yet::Choice::Holds`: not available: it gives `Choice`
 - field `signatures::not_yet::Choice::Holds::0`: not available: scripts only get functions
 - variant `signatures::not_yet::Choice::Names`: not available: scripts only get functions
 - field `signatures::not_yet::Choice::Names::field`: not available: scripts only get functions
@@ -142,7 +142,7 @@
 - function `signatures::not_yet::any_value_to_change`: not available: it takes `&mut T`
 - function `signatures::not_yet::array`: not available: it takes `[u8; 4]`
 - function `signatures::not_yet::associated`: not available: `str: Sized` does not hold
-- function `signatures::not_yet::associated_error`: not available: what it takes leaves a generic parameter open
+- function `signatures::not_yet::associated_error`: not available: nothing in a call tells rustc its type parameter `T`
 - function `signatures::not_yet::boolean`: not available: it gives `bool`
 - function `signatures::not_yet::borrows_a_text_twice`: not available: it takes `&&str`
 - function `signatures::not_yet::borrows_an_owned_text`: not available: it takes `&String`

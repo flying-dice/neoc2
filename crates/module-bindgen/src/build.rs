@@ -9,7 +9,7 @@ use crate::{
     source::Alternatives,
 };
 
-/// For each call the first alternative that rustc accepts, or what it says against the last one.
+/// For each call the binding that rustc accepts, or what it says against the last one.
 pub fn build(
     rustc: &Rustc<'_>,
     crates: &str,
@@ -23,25 +23,20 @@ pub fn build(
         // None of the calls can be the reason.
         return Err(message.into());
     }
-    let mut answers: Vec<_> = calls.iter().map(|_| Err(String::new())).collect();
-    let mut ahead: Vec<_> = calls.into_iter().map(Vec::into_iter).collect();
-    loop {
-        let open = ahead
-            .iter_mut()
-            .enumerate()
-            .filter(|(call, _)| answers[*call].is_err());
-        let next: Vec<_> = open
-            .filter_map(|(call, others)| Some((call, others.next()?)))
-            .collect();
-        if next.is_empty() {
-            return Ok(answers);
-        }
-        let sources: Vec<_> = next.iter().map(|(_, binding)| &*binding.source).collect();
-        let refusals = builder.refusals(&sources)?;
-        for ((call, binding), refusal) in next.into_iter().zip(refusals) {
-            answers[call] = refusal.map_or(Ok(binding), Err);
-        }
+    let calls = calls.into_iter().map(|call| (call.best, call.otherwise));
+    let (best, others): (Vec<_>, Vec<_>) = calls.unzip();
+    let mut answers = builder.answers(best)?;
+    let refused = answers
+        .iter_mut()
+        .zip(others)
+        .filter(|(answer, _)| answer.is_err());
+    let (refused, others): (Vec<_>, Vec<_>) = refused
+        .filter_map(|(answer, other)| Some((answer, other?)))
+        .unzip();
+    for (answer, other) in refused.into_iter().zip(builder.answers(others)?) {
+        *answer = other;
     }
+    Ok(answers)
 }
 
 struct Builder<'a> {
@@ -50,6 +45,18 @@ struct Builder<'a> {
 }
 
 impl Builder<'_> {
+    fn answers(
+        &self,
+        bindings: Vec<Binding>,
+    ) -> Result<Vec<Result<Binding, String>>, Box<dyn Error>> {
+        let sources: Vec<_> = bindings.iter().map(|binding| &*binding.source).collect();
+        let refusals = self.refusals(&sources)?;
+        let answers = bindings.into_iter().zip(refusals);
+        Ok(answers
+            .map(|(binding, refusal)| refusal.map_or(Ok(binding), Err))
+            .collect())
+    }
+
     /// What rustc says against each of these expressions, if it does. What it refuses can hide other
     /// errors, so it is asked until it accepts all that are left.
     fn refusals(&self, bindings: &[&str]) -> Result<Vec<Option<String>>, Box<dyn Error>> {

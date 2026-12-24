@@ -32,7 +32,7 @@ mod tests;
 
 use std::{collections::BTreeSet, error::Error};
 
-use rustc_hir::def_id::CrateNum;
+use rustc_hir::{def::CtorKind, def_id::CrateNum};
 use rustc_middle::ty::TyCtxt;
 
 use calls::Calls;
@@ -78,12 +78,19 @@ pub fn plan(crate_name: &str, rustc_arguments: &[String]) -> Result<Plan, Box<dy
 }
 
 fn answer_of_function(built: impl Iterator<Item = Result<Binding, String>>) -> Answer {
-    let (accepted, refused): (Vec<_>, Vec<_>) = built.partition(Result::is_ok);
-    match refused.into_iter().find_map(Result::err) {
+    let mut accepted = Vec::new();
+    let mut refused = None;
+    for answer in built {
+        match answer {
+            Ok(binding) => accepted.push(binding),
+            Err(message) => refused = refused.or(Some(message)),
+        }
+    }
+    match refused {
         Some(message) if accepted.is_empty() => {
             Answer::NotAvailable(format!("rustc refuses it: {message}"))
         }
-        _ => Answer::Offered(Offer::Function(accepted.into_iter().flatten().collect())),
+        _ => Answer::Offered(Offer::Function(accepted)),
     }
 }
 
@@ -150,12 +157,20 @@ fn look_at(
     if let Some(problem) = &named.problem {
         return Err(problem.clone());
     }
-    match named.target {
-        _ if named.is_table => Ok(None),
-        Target::Defined(id) if tcx.def_kind(id).is_fn_like() => {
-            calls.of(id, &named.path, named.through).map(Some)
-        }
-        _ => Err("scripts only get functions".to_owned()),
+    if named.is_table {
+        return Ok(None);
+    }
+    let function = match named.target {
+        Target::Defined(id) if tcx.def_kind(id).is_fn_like() => Some(id),
+        Target::Defined(id) => match names::constructor(tcx, id) {
+            Some((CtorKind::Fn, constructor)) => Some(constructor),
+            _ => None,
+        },
+        Target::Primitive(_) => None,
+    };
+    match function {
+        Some(id) => calls.of(id, &named.path, named.through).map(Some),
+        None => Err("scripts only get functions".to_owned()),
     }
 }
 

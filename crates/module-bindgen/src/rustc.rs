@@ -2,21 +2,36 @@
 
 use std::{
     error::Error,
-    mem,
+    io, mem,
     path::Path,
     sync::{Arc, Mutex, PoisonError},
 };
 
 use rustc_driver::{Callbacks, Compilation, catch_fatal_errors, run_compiler};
 use rustc_errors::{DiagInner, emitter::Emitter, formatting::format_diag_messages};
+use rustc_hir::def::Namespace;
 use rustc_interface::interface::{Compiler, Config};
 use rustc_lint_defs::Level;
-use rustc_middle::ty::TyCtxt;
+use rustc_middle::ty::{
+    TyCtxt,
+    print::{FmtPrinter, Print},
+};
 use rustc_session::config::{Input, OutputType, OutputTypes};
 use rustc_span::{FileName, edition::Edition, source_map::SourceMap};
 use rustc_structures::CrateType;
 
 const SOURCE: &str = "the bindgen's source";
+
+/// So many letters of a type are enough for a person who reads a reason.
+const LONGEST_TYPE: usize = 200;
+
+/// A type or a bound as in rustc's messages, which leave out the inside of a very long one.
+pub fn short<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    of: impl Copy + for<'a> Print<FmtPrinter<'a, 'tcx>>,
+) -> String {
+    tcx.string_with_limit(of, LONGEST_TYPE, Namespace::TypeNS)
+}
 
 /// What rustc says against the source.
 pub struct Refusal {
@@ -38,14 +53,14 @@ impl Rustc<'_> {
         mut look: impl FnMut(TyCtxt<'_>) -> T + Send,
     ) -> Result<T, Box<dyn Error>> {
         let mut found = None;
-        let refusals = self.run(source, None, |tcx| {
+        let refusals = self.run(source, |tcx| {
             if tcx.dcx().has_errors().is_none() {
                 found = Some(look(tcx));
                 // rustc shortens the types that it prints, and insists that this is for a message.
                 tcx.dcx().note("the crates are read");
             }
             Compilation::Stop
-        });
+        })?;
         let refused = refusals.into_iter().next().map(|refusal| refusal.message);
         found.ok_or_else(|| {
             refused
@@ -56,12 +71,11 @@ impl Rustc<'_> {
 
     /// Builds the source as far as it goes without a linker, and gives what rustc refuses.
     pub fn build(&self, source: String) -> Result<Vec<Refusal>, Box<dyn Error>> {
-        let folder = tempfile::tempdir()?;
         let mut is_checked = false;
-        let refusals = self.run(source, Some(folder.path()), |_| {
+        let refusals = self.run(source, |_| {
             is_checked = true;
             Compilation::Continue
-        });
+        })?;
         if refusals.is_empty() && !is_checked {
             return Err("rustc has built nothing, because of its arguments".into());
         }
@@ -71,13 +85,13 @@ impl Rustc<'_> {
     fn run(
         &self,
         source: String,
-        output: Option<&Path>,
         after_analysis: impl FnMut(TyCtxt<'_>) -> Compilation + Send,
-    ) -> Vec<Refusal> {
+    ) -> io::Result<Vec<Refusal>> {
+        let folder = tempfile::tempdir()?;
         let refusals = Arc::default();
         let mut run = Run {
             source,
-            output,
+            output: folder.path(),
             refusals: Arc::clone(&refusals),
             after_analysis,
         };
@@ -94,13 +108,13 @@ impl Rustc<'_> {
                 message: "rustc cannot work with its arguments".to_owned(),
             });
         }
-        refusals
+        Ok(refusals)
     }
 }
 
 struct Run<'a, F> {
     source: String,
-    output: Option<&'a Path>,
+    output: &'a Path,
     refusals: Arc<Mutex<Vec<Refusal>>>,
     after_analysis: F,
 }
@@ -112,15 +126,15 @@ impl<F: FnMut(TyCtxt<'_>) -> Compilation + Send> Callbacks for Run<'_, F> {
             input: mem::take(&mut self.source),
         };
         config.output_file = None;
-        config.output_dir = self.output.map(Path::to_owned);
+        config.output_dir = Some(self.output.to_owned());
         config.opts.output_types = OutputTypes::new(&[(OutputType::LlvmAssembly, None)]);
         // For an rlib, rustc compiles all that is public. For a staticlib, it looks for whole crates, and not
         // only for their metadata.
         config.opts.crate_types = vec![CrateType::Rlib, CrateType::StaticLib];
         config.opts.edition = Edition::Edition2024;
         config.opts.lint_cap = Some(Level::Allow);
-        // Else rustc cuts long types in its messages, and leaves files with the whole ones.
-        config.opts.diagnostic_width = Some(usize::MAX);
+        // rustc shortens a type to half of this. The whole one goes to a file in the folder.
+        config.opts.diagnostic_width = Some(2 * LONGEST_TYPE);
         // It leaves out the path of a type whose name nothing else has.
         config.opts.trimmed_def_paths = true;
         let refusals = Arc::clone(&self.refusals);
@@ -156,6 +170,8 @@ impl Emitter for Listener {
         let mut refusals = lock(&self.refusals);
         if diagnostic.is_error() {
             let message = format_diag_messages(&diagnostic.messages, &diagnostic.args);
+            // A message can have several lines, but a reason is a part of one.
+            let message = message.split_whitespace().collect::<Vec<_>>().join(" ");
             refusals.push(Refusal { line, message });
         } else if let Some(last) = refusals.last_mut() {
             // A note after an error in a generic function says which call of it was compiled.

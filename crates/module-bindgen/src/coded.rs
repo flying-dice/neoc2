@@ -27,7 +27,8 @@ impl Coded {
         let kind = kind.trim_matches('"');
         let end = kind.find(['(', '{']).unwrap_or(kind.len());
         let name = kind[..end].trim_end();
-        let is_name = name.starts_with(char::is_alphabetic)
+        let is_name = name != "_"
+            && name.starts_with(|first: char| first.is_alphabetic() || first == '_')
             && name
                 .chars()
                 .all(|letter| letter.is_alphanumeric() || letter == '_');
