@@ -4,7 +4,7 @@ Date: 2026-12-24
 
 ## Status
 
-Proposed. Once accepted, it replaces [Guard speed against pinned runtimes](2026-12-23-guard-speed-against-pinned-runtimes.md).
+Accepted. It supersedes [Guard speed against pinned runtimes](2026-12-23-guard-speed-against-pinned-runtimes.md).
 
 ## Context
 

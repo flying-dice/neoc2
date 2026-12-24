@@ -4,7 +4,7 @@ Date: 2026-12-23
 
 ## Status
 
-Accepted
+Superseded by [Compare every change with other runtimes](2026-12-24-compare-every-change-with-other-runtimes.md)
 
 ## Context
 
