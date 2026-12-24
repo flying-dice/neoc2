@@ -692,7 +692,6 @@ dependencies = [
  "cucumber",
  "futures",
  "rustdoc-types",
- "serde",
  "serde_json",
  "tempfile",
 ]

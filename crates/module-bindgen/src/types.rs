@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use rustdoc_types::{
     GenericArg, GenericArgs, GenericBound, GenericParamDefKind, ItemEnum, ItemKind, Path,
-    Type as SourceType, TypeAlias, Visibility,
+    Type as SourceType, TypeAlias,
 };
 
 use crate::crates::{Crates, Place};
@@ -17,7 +17,6 @@ pub enum Type {
     /// A type parameter.
     Parameter(String),
     Reference {
-        lifetime: Option<String>,
         is_mutable: bool,
         to: Box<Type>,
     },
@@ -33,15 +32,16 @@ pub enum Type {
     Associated,
     /// The `3` in `Grid<3>`.
     Constant,
-    /// Another name for a type that only a file that was not given knows.
+    /// Another name for a type that no given file explains.
     Undescribed,
 }
 
 #[derive(Clone)]
 pub struct Named {
-    /// Where the type is defined, which tells it from every other type.
+    /// Where the type is defined.
     pub path: String,
     pub place: Option<Place>,
+    /// Without those that have a default and are not written.
     pub arguments: Vec<Type>,
 }
 
@@ -68,8 +68,8 @@ pub enum OwnValue {
 }
 
 impl OwnValue {
+    /// By the path only. If a crate that is not Rust's own has the same one, rustc notices.
     pub fn of(named: &Named) -> Option<Self> {
-        // Where the types are defined, which no other type can have as its path.
         match named.path.as_str() {
             "alloc::string::String" => Some(Self::Text),
             "std::path::Path"
@@ -83,139 +83,112 @@ impl OwnValue {
     }
 }
 
-/// What names in a signature or an alias stand for.
-#[derive(Default)]
-pub struct Meanings {
-    /// What `Self`, a type parameter of an alias, and a type parameter of a function that stands for a
-    /// callback mean.
-    pub types: HashMap<String, Type>,
-    /// What the lifetime parameters of an alias mean. `None` for one that is not written where the
-    /// alias is used.
-    lifetimes: HashMap<String, Option<String>>,
-}
+/// What the type parameters in a signature or an alias stand for, and `Self`.
+pub type Meanings = HashMap<String, Type>;
 
-pub fn read(crates: &Crates, krate: usize, meanings: &Meanings, source: &SourceType) -> Type {
-    let read = |inner: &SourceType| read(crates, krate, meanings, inner);
-    match source {
-        SourceType::ResolvedPath(path) => read_path(crates, krate, meanings, path),
-        SourceType::Generic(name) => match meanings.types.get(name) {
-            Some(meaning) => meaning.clone(),
-            None => Type::Parameter(name.clone()),
-        },
-        SourceType::Primitive(name) => Type::Primitive(name.clone()),
-        SourceType::BorrowedRef {
-            lifetime,
-            is_mutable,
-            type_,
-        } => Type::Reference {
-            lifetime: lifetime
-                .as_ref()
-                .and_then(|lifetime| meaning_of_lifetime(meanings, lifetime)),
-            is_mutable: *is_mutable,
-            to: Box::new(read(type_)),
-        },
-        SourceType::Tuple(inner) => Type::Tuple(inner.iter().map(read).collect()),
-        SourceType::Slice(inner) | SourceType::Array { type_: inner, .. } => {
-            Type::List(Box::new(read(inner)))
-        }
-        SourceType::Pat { type_, .. } => read(type_),
-        SourceType::RawPointer { .. } => Type::RawPointer,
-        SourceType::FunctionPointer(_) => Type::Function,
-        SourceType::ImplTrait(bounds) if is_callable(bounds) => Type::Function,
-        SourceType::ImplTrait(_) => Type::Implementor,
-        SourceType::DynTrait(object)
-            if object.traits.iter().any(|t| is_callable_trait(&t.trait_)) =>
-        {
-            Type::Function
-        }
-        SourceType::DynTrait(_) => Type::TraitObject,
-        SourceType::QualifiedPath { .. } | SourceType::Infer => Type::Associated,
-    }
-}
-
-/// Whether a type is private, or made from one that is. Other crates cannot have a value of it, even
-/// if they never write its name.
-pub fn is_private(crates: &Crates, of: &Type) -> bool {
-    let is_private = |inner: &Type| is_private(crates, inner);
-    match of {
-        Type::Named(named) => {
-            let is_hidden = |place| crates.item(place).visibility != Visibility::Public;
-            named.place.is_some_and(is_hidden) || named.arguments.iter().any(is_private)
-        }
-        Type::Reference { to: inner, .. } | Type::List(inner) => is_private(inner),
-        Type::Tuple(inner) => inner.iter().any(is_private),
-        _ => false,
-    }
-}
-
-fn read_path(crates: &Crates, krate: usize, meanings: &Meanings, path: &Path) -> Type {
-    let mut arguments = Vec::new();
-    let mut lifetimes = Vec::new();
-    if let Some(GenericArgs::AngleBracketed { args, .. }) = path.args.as_deref() {
-        for argument in args {
-            match argument {
-                GenericArg::Type(argument) => {
-                    arguments.push(read(crates, krate, meanings, argument));
-                }
-                GenericArg::Const(_) => arguments.push(Type::Constant),
-                GenericArg::Infer => arguments.push(Type::Associated),
-                GenericArg::Lifetime(lifetime) => {
-                    lifetimes.push(meaning_of_lifetime(meanings, lifetime));
-                }
-            }
-        }
-    }
-    let place = crates.resolve(krate, path.id);
-    if let Some(place) = place
-        && let ItemEnum::TypeAlias(alias) = &crates.item(place).inner
-    {
-        return read_alias(crates, place.krate, alias, arguments, lifetimes);
-    }
-    match crates.summary(krate, path.id) {
-        Some(summary) if summary.kind != ItemKind::TypeAlias => Type::Named(Named {
-            path: summary.path.join("::"),
-            place,
-            arguments,
-        }),
-        _ => Type::Undescribed,
-    }
-}
-
-fn read_alias(
-    crates: &Crates,
+/// Reads the types that one crate writes.
+pub struct Reader<'a> {
+    crates: &'a Crates,
     krate: usize,
-    alias: &TypeAlias,
-    arguments: Vec<Type>,
-    lifetimes: Vec<Option<String>>,
-) -> Type {
-    let mut arguments = arguments.into_iter();
-    let mut lifetimes = lifetimes.into_iter();
-    let mut meanings = Meanings::default();
-    for parameter in &alias.generics.params {
-        let name = parameter.name.clone();
-        match &parameter.kind {
-            GenericParamDefKind::Lifetime { .. } => {
-                let meaning = lifetimes.next().flatten();
-                meanings.lifetimes.insert(name, meaning);
-            }
-            GenericParamDefKind::Type { default, .. } => {
-                let default = || Some(read(crates, krate, &meanings, default.as_ref()?));
-                if let Some(meaning) = arguments.next().or_else(default) {
-                    meanings.types.insert(name, meaning);
-                }
-            }
-            GenericParamDefKind::Const { .. } => {
-                arguments.next();
-            }
-        }
-    }
-    read(crates, krate, &meanings, &alias.type_)
+    meanings: Meanings,
+    /// The aliases that led here. Rust has none that leads to itself, but a damaged file can.
+    aliases: Vec<Place>,
 }
 
-fn meaning_of_lifetime(meanings: &Meanings, lifetime: &str) -> Option<String> {
-    match meanings.lifetimes.get(lifetime) {
-        Some(meaning) => meaning.clone(),
-        None => Some(lifetime.to_owned()),
+impl<'a> Reader<'a> {
+    pub fn new(crates: &'a Crates, krate: usize, meanings: Meanings) -> Self {
+        Self {
+            crates,
+            krate,
+            meanings,
+            aliases: Vec::new(),
+        }
+    }
+
+    pub fn read(&self, source: &SourceType) -> Type {
+        match source {
+            SourceType::ResolvedPath(path) => self.read_path(path),
+            SourceType::Generic(name) => match self.meanings.get(name) {
+                Some(meaning) => meaning.clone(),
+                None => Type::Parameter(name.clone()),
+            },
+            SourceType::Primitive(name) => Type::Primitive(name.clone()),
+            SourceType::BorrowedRef {
+                is_mutable, type_, ..
+            } => Type::Reference {
+                is_mutable: *is_mutable,
+                to: Box::new(self.read(type_)),
+            },
+            SourceType::Tuple(inner) => {
+                Type::Tuple(inner.iter().map(|inner| self.read(inner)).collect())
+            }
+            SourceType::Slice(inner) | SourceType::Array { type_: inner, .. } => {
+                Type::List(Box::new(self.read(inner)))
+            }
+            // The pattern is lost here. It makes another type, so rustc refuses a plain number.
+            SourceType::Pat { type_, .. } => self.read(type_),
+            SourceType::RawPointer { .. } => Type::RawPointer,
+            SourceType::FunctionPointer(_) => Type::Function,
+            SourceType::ImplTrait(bounds) if is_callable(bounds) => Type::Function,
+            SourceType::ImplTrait(_) => Type::Implementor,
+            SourceType::DynTrait(object)
+                if object.traits.iter().any(|t| is_callable_trait(&t.trait_)) =>
+            {
+                Type::Function
+            }
+            SourceType::DynTrait(_) => Type::TraitObject,
+            SourceType::QualifiedPath { .. } | SourceType::Infer => Type::Associated,
+        }
+    }
+
+    fn read_path(&self, path: &Path) -> Type {
+        let written = match path.args.as_deref() {
+            Some(GenericArgs::AngleBracketed { args, .. }) => &args[..],
+            _ => &[],
+        };
+        let arguments = written.iter().filter_map(|argument| match argument {
+            GenericArg::Type(argument) => Some(self.read(argument)),
+            GenericArg::Const(_) => Some(Type::Constant),
+            GenericArg::Infer => Some(Type::Associated),
+            GenericArg::Lifetime(_) => None,
+        });
+        let arguments = arguments.collect();
+        let place = self.crates.resolve(self.krate, path.id);
+        if let Some(place) = place
+            && let ItemEnum::TypeAlias(alias) = &self.crates.item(place).inner
+        {
+            return self.read_alias(place, alias, arguments);
+        }
+        match self.crates.summary(self.krate, path.id) {
+            Some(summary) if summary.kind != ItemKind::TypeAlias => Type::Named(Named {
+                path: summary.path.join("::"),
+                place,
+                arguments,
+            }),
+            _ => Type::Undescribed,
+        }
+    }
+
+    fn read_alias(&self, place: Place, alias: &TypeAlias, arguments: Vec<Type>) -> Type {
+        if self.aliases.contains(&place) {
+            return Type::Undescribed;
+        }
+        let mut inside = Self::new(self.crates, place.krate, Meanings::new());
+        inside.aliases = [&self.aliases[..], &[place]].concat();
+        let mut arguments = arguments.into_iter();
+        for parameter in &alias.generics.params {
+            let default = match &parameter.kind {
+                GenericParamDefKind::Lifetime { .. } => continue,
+                GenericParamDefKind::Type { default, .. } => default.as_ref(),
+                GenericParamDefKind::Const { .. } => None,
+            };
+            // A default can name the parameters before it.
+            let default = || default.map(|default| inside.read(default));
+            if let Some(meaning) = arguments.next().or_else(default) {
+                inside.meanings.insert(parameter.name.clone(), meaning);
+            }
+        }
+        inside.read(&alias.type_)
     }
 }
 

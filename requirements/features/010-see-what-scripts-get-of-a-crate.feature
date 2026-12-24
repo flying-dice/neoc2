@@ -36,7 +36,28 @@ Feature: See what scripts get of a crate
       | - function `shop::is_open`: not available yet: it uses a `bool`                                          |
       | - struct `shop::UnknownName`: not available yet: it is or uses a Rust object                             |
       | - function `shop::order`: not available yet: it fails with a type that does not always implement `Error` |
+      | - struct `shop::SoldOut`: not available yet: it is or uses a Rust object                                 |
       | - function `shop::end`: offered as `() -> ()`, which a script writes as `["end"]`                        |
+
+  Scenario: What Rust refuses has the reason in Rust's own words
+    Given a Rust crate `names` containing:
+      """
+      pub fn keep_for_ever(_name: &'static str) {}
+      """
+    When I ask for the report of `names`
+    Then the report has the line "- function `names::keep_for_ever`: not available: rustc refuses it: borrowed data escapes outside of function"
+
+  Scenario: Where Rust lets the caller choose a type, a script has numbers and texts
+    Given a Rust crate `labels` containing:
+      """
+      pub fn label(value: impl ToString) -> String { value.to_string() }
+      pub fn half(value: impl Into<f64>) -> f64 { value.into() / 2.0 }
+      pub fn longest(names: impl Iterator<Item = String>) -> usize { names.map(|name| name.len()).max().unwrap_or(0) }
+      """
+    When I ask for the report of `labels`
+    Then the report has the line "- function `labels::label`: offered as `(f64) -> String` or `(&str) -> String`"
+    And the report has the line "- function `labels::half`: offered as `(f64) -> f64`"
+    And the report has the line "- function `labels::longest`: not available yet: its caller chooses a type, and rustc accepts neither `f64` nor `&str` for it"
 
   Scenario: What rustdoc did not see is not in the report
     When I ask for the report of `shop`
@@ -45,6 +66,7 @@ Feature: See what scripts get of a crate
   Scenario: The report says how much is missing
     When I ask for the report of `shop`
     Then the report has the line "| function | 3 | 2 | 1 |"
+    And the report has the line "| struct | 0 | 2 | 0 |"
     And the report has the line "| it uses a `bool` | 1 | 1 |"
 
   Scenario: The report says what rustdoc leaves out
@@ -69,7 +91,16 @@ Feature: See what scripts get of a crate
     When I ask for the report of `shop`
     Then it fails with "it names an item that it does not describe"
 
-  Scenario: Files of another Rust version are refused
+  Scenario: Two files of one crate are refused
+    When I ask for the report of `shop` with another file of `shop`
+    Then it fails with "another file describes a crate `shop` too"
+
+  Scenario: Without the compiled crate there is no report
+    Given the compiled `shop` is lost
+    When I ask for the report of `shop`
+    Then it fails with "can't find crate for `shop`"
+
+  Scenario: A file in another version of rustdoc's format is refused
     Given rustdoc's file for `shop` has format version 1
     When I ask for the report of `shop`
     Then it fails with "expected, got 1"

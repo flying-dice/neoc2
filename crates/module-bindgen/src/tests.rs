@@ -1,241 +1,146 @@
 //! Only what `requirements/features` cannot show from outside.
 
 use std::{
-    collections::{BTreeMap, HashSet},
-    env, fs,
+    collections::HashSet,
+    env,
+    ffi::OsString,
+    fs,
     path::{Path, PathBuf},
     process::Command,
 };
 
 use rustdoc_types::{Id, Item, ItemEnum};
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use crate::{
+    Plan,
     crates::{Crates, Place, members},
-    decide,
-    plan::{Answer, Binding, ErrorCode, Gives, Offer, Plan, Takes},
-    public::{Found, is_public, public_items},
+    judge::Rustc,
+    plan,
+    public::{Found, Namespace, is_public, namespaces, public_items},
 };
 
 const SAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sample");
 
-/// Fails when a rule changes, so that the review shows what that does. To accept the change, run
-/// it with `ACCEPT=1`.
+/// Fails when a rule or rustc changes an answer, so that the review shows what that does. To accept
+/// the change, run it with `ACCEPT=1`.
 #[test]
-fn every_rule_answers_as_written_down() {
-    let report = decide::plan(&sample()).to_string();
+fn every_case_has_the_answer_that_is_written_down() {
+    let report = Sample::new().plan().to_string();
     let expected = Path::new(SAMPLE).join("sample.md");
-    if env::var_os("ACCEPT").is_some() {
+    if env::var_os("ACCEPT").is_some_and(|accept| accept == "1") {
         fs::write(&expected, &report).unwrap();
     }
     let expected = fs::read_to_string(expected).unwrap().replace("\r\n", "\n");
     assert_eq!(
         report, expected,
-        "a rule has changed: ACCEPT=1 writes the new answers to sample.md, to review them in git"
+        "an answer has changed: ACCEPT=1 writes the new ones to sample.md, to review them in git"
     );
 }
 
 #[test]
 fn the_same_input_gives_the_same_bytes() {
-    let dir = TempDir::new().unwrap();
-    let mut files = describe_sample(dir.path());
-    let report = |files: &[PathBuf]| decide::plan(&Crates::read(files).unwrap()).to_string();
-    let expected = report(&files);
+    let mut sample = Sample::new();
+    let expected = sample.plan().to_string();
+    assert_eq!(sample.plan().to_string(), expected);
     // The first file is the crate to make a module of. The order of the others says nothing.
-    for _ in 1..files.len() {
-        assert_eq!(report(&files), expected);
-        files[1..].rotate_left(1);
-    }
-    files[1..].reverse();
-    assert_eq!(report(&files), expected);
+    sample.files[1..].reverse();
+    assert_eq!(sample.plan().to_string(), expected);
 }
 
 #[test]
 fn every_public_item_of_the_sample_has_an_answer() {
-    assert_eq!(without_answer(&sample()), <[String; 0]>::default());
+    let sample = Sample::new();
+    let missed = without_answer(&sample.files, &sample.rustc_arguments);
+    assert_eq!(missed, <[String; 0]>::default());
 }
 
-/// The rules only read signatures. Here rustc says whether what a script has would fit.
 #[test]
-fn rustc_accepts_the_offered_functions_of_the_sample() {
-    let dir = TempDir::new().unwrap();
-    let crates = Crates::read(&describe_sample(dir.path())).unwrap();
-    let mut arguments = DEPENDENCIES.to_vec();
-    arguments.push("--extern=sample=libsample.rmeta");
-    compile_calls(&decide::plan(&crates), dir.path(), &arguments);
+fn an_alias_of_itself_in_a_damaged_file_stops_nothing() {
+    let sample = Sample::new();
+    let file = &sample.files[0];
+    let mut description: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    let items = description["index"].as_object_mut().unwrap();
+    let (id, alias) = items
+        .iter_mut()
+        .find(|(_, item)| item["name"] == "Lent")
+        .unwrap();
+    let id: u32 = id.parse().unwrap();
+    alias["inner"]["type_alias"]["type"] =
+        json!({ "resolved_path": { "path": "Lent", "id": id, "args": null } });
+    fs::write(file, description.to_string()).unwrap();
+    let report = sample.plan().to_string();
+    let answer =
+        "- function `sample::offered::text_through_an_alias`: not available yet: rustdoc's JSON";
+    assert!(report.contains(answer), "{report}");
 }
 
-/// Lets rustc judge the offered functions of std too. Takes half a minute, 1.3 GB of memory and the
-/// component `rust-src`.
+/// Takes half a minute, 1.3 GB of memory and the component `rust-src`.
 #[test]
 #[ignore = "describes all of std, which is slow"]
 fn every_public_item_of_std_has_an_answer() {
     let [core, alloc, std] = describe_std();
     for files in [vec![&core], vec![&alloc, &core], vec![&std, &core, &alloc]] {
-        let crates = Crates::read(&files).unwrap();
-        assert_eq!(without_answer(&crates), <[String; 0]>::default());
-        let plan = decide::plan(&crates);
-        let report = plan.to_string();
-        assert_eq!(
-            report,
-            decide::plan(&Crates::read(&files).unwrap()).to_string()
+        assert_eq!(without_answer(&files, &[]), <[String; 0]>::default());
+        let report = plan(&files, &[]).unwrap().to_string();
+        assert_eq!(report, plan(&files, &[]).unwrap().to_string());
+        // std's file repeats what core adds to a primitive type.
+        let method = "::primitive::bool::then`: ";
+        assert!(
+            report.matches(method).count() <= 1,
+            "{method} is there twice"
         );
-        if files[0] == &std {
-            let dir = TempDir::new().unwrap();
-            compile_calls(&plan, dir.path(), &[]);
-        }
         fs::write(files[0].with_extension("md"), report).unwrap();
         println!("{}", files[0].with_extension("md").display());
     }
 }
 
-fn sample() -> Crates {
-    let dir = TempDir::new().unwrap();
-    Crates::read(&describe_sample(dir.path())).unwrap()
+/// The sample and the crates below it, compiled and described.
+struct Sample {
+    _dir: TempDir,
+    /// The sample's own is the first.
+    files: Vec<PathBuf>,
+    rustc_arguments: Vec<OsString>,
 }
 
-/// Without the private items, nothing says which names they hide.
-const RUSTDOC_JSON: [&str; 4] = [
-    "-Zunstable-options",
-    "--output-format",
-    "json",
-    "--document-private-items",
-];
-
-/// What the sample needs to find the crates that it uses.
-const DEPENDENCIES: [&str; 7] = [
-    "-Lold",
-    "-Lnew",
-    "-L.",
-    "--extern=base=libbase.rmeta",
-    "--extern=hashbrown=libhashbrown.rmeta",
-    "--extern=old=old/libprices.rmeta",
-    "--extern=new=new/libprices.rmeta",
-];
-
-/// Compiles the sample and the crates below it, and gives their descriptions, the sample's first.
-fn describe_sample(dir: &Path) -> [PathBuf; 6] {
-    /// The file is built as the crate `name`, into `folder`.
-    struct Build {
-        file: &'static str,
-        name: &'static str,
-        folder: &'static str,
-        arguments: &'static [&'static str],
-    }
-    let simple = |name, arguments| Build {
-        file: name,
-        name,
-        folder: ".",
-        arguments,
-    };
-    let version = |folder, arguments| Build {
-        folder,
-        ..simple("prices", arguments)
-    };
-    // A crate comes after those it uses, so the sample is the last.
-    let builds = [
-        simple("lower", &[]),
-        simple("base", &["--extern=lower=liblower.rmeta"]),
-        version("old", &["-Cmetadata=old"]),
-        version("new", &["--cfg=new", "-Cmetadata=new"]),
-        Build {
-            name: "hashbrown",
-            ..simple("prices", &[])
-        },
-        simple("sample", &DEPENDENCIES),
-    ];
-    let mut files = builds.map(|build| {
-        let Build {
-            file,
-            name,
-            folder,
-            arguments,
-        } = build;
-        let compile = |program: &str, output: &[&str]| {
-            run(compiler(program, dir, &source(file))
-                .args(["--crate-name", name, "--out-dir", folder])
-                .args(["--cap-lints", "allow"])
-                .args(output)
-                .args(arguments));
-        };
-        compile("rustc", &["--emit", "metadata"]);
-        compile("rustdoc", &RUSTDOC_JSON);
-        dir.join(folder).join(name).with_extension("json")
-    });
-    files.reverse();
-    files
-}
-
-fn source(name: &str) -> PathBuf {
-    Path::new(SAMPLE).join(name).with_extension("rs")
-}
-
-fn compiler(program: &str, dir: &Path, source: &Path) -> Command {
-    let mut command = Command::new(program);
-    command
-        .args(["--edition", "2024", "--crate-type", "lib"])
-        .arg(source)
-        .current_dir(dir)
-        .env("RUSTC_BOOTSTRAP", "1");
-    command
-}
-
-/// Fails if rustc refuses one of the offered functions with arguments that live for one call. Those
-/// where the caller chooses a type are left out.
-fn compile_calls(plan: &Plan, dir: &Path, arguments: &[&str]) {
-    let mut calls = String::new();
-    for item in &plan.items {
-        let Answer::Offered(Offer::Function(binding)) = &item.answer else {
-            continue;
-        };
-        for location in [&item.location].into_iter().chain(&item.also) {
-            if let Some(call) = call(&location.in_rust(), binding) {
-                let condition = location.only_on.join(", ");
-                calls += &format!("#[cfg(all({condition}))] const _: () = {{ {call} }};\n");
-            }
+impl Sample {
+    fn new() -> Self {
+        let dir = TempDir::new().unwrap();
+        let mut files = Vec::new();
+        let mut rustc_arguments = vec![format!("-L{}", dir.path().display()).into()];
+        // A crate comes after those it uses.
+        for name in ["lower", "base", "sample"] {
+            let compile = |program: &str, output: &[&str]| {
+                run(Command::new(program)
+                    .args(["--edition=2024", "--crate-type=lib", "--cap-lints=allow"])
+                    .arg(Path::new(SAMPLE).join(name).with_extension("rs"))
+                    .args(output)
+                    .args(&rustc_arguments)
+                    .arg("--out-dir")
+                    .arg(dir.path())
+                    .env("RUSTC_BOOTSTRAP", "1"));
+            };
+            compile("rustc", &["--emit=metadata"]);
+            compile("rustdoc", &RUSTDOC_JSON);
+            let file = dir.path().join(name).with_extension("json");
+            let library = dir.path().join(format!("lib{name}.rmeta"));
+            rustc_arguments.push(format!("--extern={name}={}", library.display()).into());
+            files.insert(0, file);
+        }
+        Self {
+            _dir: dir,
+            files,
+            rustc_arguments,
         }
     }
-    assert!(!calls.is_empty());
-    let source = dir.join("calls.rs");
-    fs::write(&source, calls).unwrap();
-    // Without `--cap-lints`, because an ambiguous path is only a lint.
-    run(compiler("rustc", dir, &source)
-        .args(["--emit", "metadata", "-Awarnings"])
-        .args(arguments));
+
+    fn plan(&self) -> Plan {
+        plan(&self.files, &self.rustc_arguments).unwrap()
+    }
 }
 
-/// `None` where the caller chooses a type, which this test cannot.
-fn call(path: &str, binding: &Binding) -> Option<String> {
-    let mut parameters = Vec::new();
-    let mut arguments = Vec::new();
-    for (index, takes) in binding.parameters.iter().enumerate() {
-        let of = match takes {
-            Takes::Number(name) => name,
-            Takes::Text(_) => "&str",
-            Takes::Open(_) => return None,
-        };
-        parameters.push(format!("a{index}: {of}"));
-        arguments.push(format!("a{index}"));
-    }
-    let result = match &binding.result {
-        Gives::BorrowedText(_) => "&str".to_owned(),
-        result => result.to_string(),
-    };
-    let call = format!("{path}({})", arguments.join(", "));
-    let match_result = |use_kind| {
-        format!(
-            "match {call} {{ \
-             Ok(value) => {{ let _: {result} = value; }} \
-             Err(mut error) => {{ let _: &dyn std::error::Error = &error; {use_kind} }} }}"
-        )
-    };
-    let body = match binding.error {
-        None => format!("let _: {result} = {call};"),
-        Some(ErrorCode::Fixed(_)) => match_result(""),
-        Some(ErrorCode::Kind) => match_result("format!(\"{:?}\", error.kind());"),
-    };
-    Some(format!("fn call({}) {{ {body} }}", parameters.join(", ")))
-}
+const RUSTDOC_JSON: [&str; 3] = ["-Zunstable-options", "--output-format", "json"];
 
 /// The files for core, alloc and std.
 fn describe_std() -> [PathBuf; 3] {
@@ -270,48 +175,50 @@ fn run(command: &mut Command) {
 
 /// The public items that the search missed, by name. It takes one step from everything that was
 /// found, instead of following paths as the search does: what is in something public is public.
-fn without_answer(crates: &Crates) -> Vec<String> {
-    let found = public_items(crates);
-    let mut inside: Vec<Place> = found
-        .keys()
-        .flat_map(|&place| crates.every_place(place))
+fn without_answer(files: &[impl AsRef<Path>], rustc_arguments: &[OsString]) -> Vec<String> {
+    let crates = &Crates::read(files).unwrap();
+    let rustc = Rustc {
+        crate_name: crates.name(),
+        arguments: rustc_arguments,
+    };
+    let found = public_items(crates, &rustc).unwrap();
+    let name = |place| crates.item(place).name.as_deref().unwrap_or_default();
+    // Another file can say the same about what a third crate adds to a primitive type.
+    let found_paths = found.values().flat_map(Found::locations);
+    let found_ends: HashSet<String> = found_paths
+        .map(|location| {
+            let end: Vec<&str> = location.path.rsplitn(3, "::").take(2).collect();
+            end.join(" of ")
+        })
         .collect();
-    let public: HashSet<Place> = inside.iter().copied().collect();
-    let paths: Vec<String> = found
-        .values()
-        .flat_map(|found| found.routes.iter().map(|route| route.location().path))
-        .collect();
-    let mut seen = public.clone();
+    let places = found.keys().flat_map(|&place| crates.every_place(place));
+    // What is inside the last one is public, unless one of those before it, which take it over with
+    // `*`, has the name for itself.
+    let mut inside: Vec<Vec<Place>> = places.map(|place| vec![place]).collect();
     let mut missed = Vec::new();
-    while let Some(container) = inside.pop() {
-        for id in contents(crates, container) {
-            let place = Place { id, ..container };
-            let item = crates.item(place);
+    while let Some(modules) = inside.pop() {
+        let (&container, importers) = modules.split_last().unwrap();
+        for place in contents(crates, container) {
             let target = crates.leads_to(place).unwrap_or(place);
-            if target != place && matches!(&item.inner, ItemEnum::Use(reexport) if reexport.is_glob)
-            {
-                // What is in there is public too, unless another item of its name hides it.
-                if seen.insert(target) {
-                    inside.push(target);
+            if is_glob(crates.item(place)) && target != place {
+                if !modules.contains(&target) {
+                    inside.push([&modules[..], &[target]].concat());
                 }
                 continue;
             }
-            let is_in_hidden_module = !public.contains(&container);
-            // The file of the crate that adds it may have it too, and then that one is found.
-            let is_from_another = item.crate_id != 0 && {
-                let names = [container, target].map(|place| crates.item(place).name.as_deref());
-                let end = format!("::{}", names.map(Option::unwrap_or_default).join("::"));
-                paths.iter().any(|path| format!("::{path}").ends_with(&end))
-            };
-            if !found.contains_key(&target)
-                && !is_from_another
-                && !(is_in_hidden_module && can_be_hidden_by_another(crates, &found, target))
-            {
-                missed.push(format!(
-                    "{:?} in {:?}",
-                    item.name,
-                    crates.item(container).name
-                ));
+            let names = names(crates, place);
+            let is_hidden = importers
+                .iter()
+                .flat_map(|&importer| contents(crates, importer))
+                .any(|other| {
+                    self::names(crates, other)
+                        .iter()
+                        .any(|name| names.contains(name))
+                });
+            let end = format!("{} of {}", name(place), name(container));
+            let is_told_twice = crates.item(place).crate_id != 0 && found_ends.contains(&end);
+            if !is_hidden && !found.contains_key(&target) && !is_told_twice {
+                missed.push(end);
             }
         }
     }
@@ -320,31 +227,40 @@ fn without_answer(crates: &Crates) -> Vec<String> {
 
 /// The public items that are written in this one, and those of its `impl` blocks, whichever crate
 /// has them.
-fn contents(crates: &Crates, container: Place) -> Vec<Id> {
-    let item = |id| crates.item(Place { id, ..container });
-    let members = members(&crates.item(container).inner);
-    let mut ids = match &crates.item(container).inner {
-        ItemEnum::Module(module) => module.items.clone(),
-        _ => members.own,
+fn contents(crates: &Crates, container: Place) -> Vec<Place> {
+    let place = |&id: &Id| Place { id, ..container };
+    let item = &crates.item(container).inner;
+    let parts = members(item);
+    let mut items: Vec<Place> = match item {
+        ItemEnum::Module(module) => module.items.iter().map(place).collect(),
+        _ => parts.own.iter().map(place).collect(),
     };
-    for &id in members.implementations {
-        if let ItemEnum::Impl(implementation) = &item(id).inner
-            && implementation.trait_.is_none()
+    for block in parts.implementations {
+        if let ItemEnum::Impl(block) = &crates.item(place(block)).inner
+            && block.trait_.is_none()
         {
-            ids.extend(&implementation.items);
+            items.extend(block.items.iter().map(place));
         }
     }
-    ids.retain(|&id| is_public(item(id)) && !is_nameless(item(id)));
-    ids
+    items.retain(|&place| {
+        let item = crates.item(place);
+        is_public(item) && (is_glob(item) || crates.name_in_module(place).is_some())
+    });
+    items
 }
 
-fn is_nameless(item: &Item) -> bool {
-    matches!(&item.inner, ItemEnum::Use(reexport) if reexport.name == "_")
+/// The names that a named item takes in its module.
+fn names(crates: &Crates, place: Place) -> Vec<(&str, Namespace)> {
+    let target = crates.leads_to(place).unwrap_or(place);
+    let name = crates
+        .name_in_module(place)
+        .filter(|_| !is_glob(crates.item(place)));
+    let namespaces = namespaces(crates, target).iter();
+    name.into_iter()
+        .flat_map(|name| namespaces.clone().map(move |&namespace| (name, namespace)))
+        .collect()
 }
 
-/// Whether an item can be hidden by another one. This only compares names, not modules, so an item
-/// that was missed is not noticed if any other public item has its name.
-fn can_be_hidden_by_another(crates: &Crates, found: &BTreeMap<Place, Found>, place: Place) -> bool {
-    let name = &crates.item(place).name;
-    found.keys().any(|&other| crates.item(other).name == *name)
+fn is_glob(item: &Item) -> bool {
+    matches!(&item.inner, ItemEnum::Use(reexport) if reexport.is_glob)
 }

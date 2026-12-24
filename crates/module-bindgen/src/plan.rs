@@ -12,21 +12,19 @@ pub struct Plan {
     pub crate_name: String,
     /// Sorted by path.
     pub items: Vec<Item>,
-    /// How many implementations of traits the crate writes, without negative ones and those whose
-    /// trait or type names something private. They have no name, so no answer.
-    pub implementations: usize,
 }
 
 pub struct Item {
     pub location: Location,
     /// The other paths to the item that work as well as `location`. What is inside a type is listed
-    /// under the type's first path only. But a variant that is in a module too, by `use`, has its fields there as well.
+    /// under the type's first path only.
     pub also: Vec<Location>,
     pub kind: ItemKind,
     pub answer: Answer,
 }
 
 /// Where Rust source finds an item.
+#[derive(Clone, PartialEq)]
 pub struct Location {
     /// The names that lead to the item, joined by `::`, as rustdoc gives them. [`Self::in_rust`] and
     /// [`Self::is_luau_name`] tell what source needs around them. A primitive type that no module
@@ -39,53 +37,56 @@ pub struct Location {
 pub enum Answer {
     /// Scripts get it.
     Offered(Offer),
-    /// Not before all of this has changed. Never empty.
+    /// neoc cannot do it, before all of this has changed. Never empty.
     NotYet(BTreeSet<Missing>),
+    /// Rust does not allow it.
     Never(Never),
 }
 
 pub enum Offer {
     /// A module or a type: a table with the names of what is inside.
     Table,
-    /// A call with these arguments and this result compiles. Where a parameter is [`Takes::Open`], it
-    /// can still depend on the type. `luau-vm` may not take the function
-    /// itself, but a closure around the call: so it is for `-> !`, `extern "C"` and `&'static str`.
-    Function(Binding),
+    /// rustc accepts a call with these arguments and this result, whose texts live for the call only.
+    /// If the caller chooses a type, there is one binding for each that fits. Never empty.
+    ///
+    /// `luau-vm` may not take the function itself, but a closure around the call: so it is for `-> !`,
+    /// `extern "C"` and `&'static str`.
+    Function(Vec<Binding>),
 }
 
 /// The most that a typed function of `luau-vm` can take.
 pub const MOST_PARAMETERS: usize = 8;
 
 /// How a script calls a function.
+#[derive(Clone)]
 pub struct Binding {
     pub parameters: Vec<Takes>,
     pub result: Gives,
     pub error: Option<ErrorCode>,
 }
 
+#[derive(Clone)]
 pub enum Takes {
     /// By its name in Rust.
     Number(String),
-    /// `&str`, with its lifetime if it is written. No offered function needs it for longer than the
-    /// call.
-    Text(Option<String>),
-    /// The caller chooses the type, by the bounds of the function. rustc has to say which of the
-    /// types that Luau has fit. Equal names stand for one type; an `impl Trait` has no name.
-    Open(Option<String>),
+    /// `&str`
+    Text,
 }
 
+#[derive(Clone)]
 pub enum Gives {
     Nothing,
     /// By its name in Rust.
     Number(String),
     /// `String`
     Text,
-    /// `&str`, with its lifetime if it is written. That need not be the lifetime of an argument, as
-    /// in `&'static str`, which `luau-vm` only takes as a `String`.
-    BorrowedText(Option<String>),
+    /// `&str`, which need not come from an argument: it can be `&'static str` too, which `luau-vm`
+    /// only takes as a `String`.
+    BorrowedText,
 }
 
 /// Where the code of a function's error comes from.
+#[derive(Clone)]
 pub enum ErrorCode {
     /// From what the method `kind()` of the error returns: a text, or a variant of an enum. What
     /// `Debug` prints for that starts with its name.
@@ -94,16 +95,19 @@ pub enum ErrorCode {
     Fixed(String),
 }
 
-/// What no version of neoc can offer, with this version of Rust.
+/// Why Rust, in this version, does not allow it.
 pub enum Never {
-    Unstable { feature: String },
+    Unstable {
+        feature: String,
+    },
     Unsafe,
-    Processor { features: Vec<String> },
+    Processor {
+        features: Vec<String>,
+    },
     Macro,
     RawPointer,
-    NamesType,
-    NamesConstant,
-    PrivateType,
+    /// What rustc says about the path, or about a call with what a script has.
+    Refused(String),
 }
 
 /// Why an item is not offered yet: what neoc must learn first or, for `SharedName` and `Description`,
@@ -124,7 +128,6 @@ pub enum Missing {
     Booleans,
     Characters,
     OwnedText,
-    LastingText,
     Paths,
     OtherFloats,
     WideIntegers,
@@ -132,7 +135,8 @@ pub enum Missing {
     Aliases,
     ErrorValues,
     Async,
-    Conditions,
+    FittingType,
+    OtherConditions,
     ManyParameters,
     SharedName,
     Description,
@@ -189,9 +193,7 @@ impl Never {
             Self::Processor { .. } => "it needs a processor with special features",
             Self::Macro => "it is a macro, which only Rust source can use",
             Self::RawPointer => "it uses a raw pointer, which only unsafe code can follow",
-            Self::NamesType => "its caller must name a Rust type",
-            Self::NamesConstant => "its caller must choose a constant when it is compiled",
-            Self::PrivateType => "it uses a private type, so only its own crate can call it",
+            Self::Refused(_) => "rustc refuses it",
         }
     }
 }
@@ -203,6 +205,7 @@ impl fmt::Display for Never {
             Self::Processor { features } => {
                 write!(f, "it needs a processor with {}", features.join(", "))
             }
+            Self::Refused(reason) => write!(f, "{}: {reason}", self.group()),
             _ => f.write_str(self.group()),
         }
     }
@@ -225,7 +228,6 @@ impl fmt::Display for Missing {
             Self::Booleans => "it uses a `bool`",
             Self::Characters => "it uses a `char`",
             Self::OwnedText => "it takes a `String`",
-            Self::LastingText => "it takes a text that must never go away (`&'static str`)",
             Self::Paths => "it uses a path or another text of the system",
             Self::OtherFloats => "it uses a float other than `f64`",
             Self::WideIntegers => "it uses a 128-bit integer",
@@ -233,7 +235,12 @@ impl fmt::Display for Missing {
             Self::Aliases => "it is another name for a type",
             Self::ErrorValues => "it fails with a type that does not always implement `Error`",
             Self::Async => "it is async",
-            Self::Conditions => "it has a condition that Rust only checks in a call",
+            Self::FittingType => {
+                "its caller chooses a type, and rustc accepts neither `f64` nor `&str` for it"
+            }
+            Self::OtherConditions => {
+                "it is only on another system or with another feature, so rustc cannot judge it here"
+            }
             Self::ManyParameters => {
                 return write!(f, "it can take more than {MOST_PARAMETERS} arguments");
             }
@@ -269,9 +276,8 @@ impl fmt::Display for Binding {
 impl fmt::Display for Takes {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Number(name) | Self::Open(Some(name)) => f.write_str(name),
-            Self::Text(lifetime) => write_borrowed_text(f, lifetime),
-            Self::Open(None) => f.write_str("impl"),
+            Self::Number(name) => f.write_str(name),
+            Self::Text => f.write_str("&str"),
         }
     }
 }
@@ -282,14 +288,7 @@ impl fmt::Display for Gives {
             Self::Nothing => f.write_str("()"),
             Self::Number(name) => f.write_str(name),
             Self::Text => f.write_str("String"),
-            Self::BorrowedText(lifetime) => write_borrowed_text(f, lifetime),
+            Self::BorrowedText => f.write_str("&str"),
         }
-    }
-}
-
-fn write_borrowed_text(f: &mut fmt::Formatter<'_>, lifetime: &Option<String>) -> fmt::Result {
-    match lifetime {
-        None => f.write_str("&str"),
-        Some(lifetime) => write!(f, "&{lifetime} str"),
     }
 }

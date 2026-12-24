@@ -11,10 +11,9 @@ What tripped the bindgen's first part, on Rust 1.100.0.
 - **Stable items in unstable modules** exist, so the whole way to an item counts. The shortest stable path is the one to print.
 - Conditions such as `doc(cfg(unix))` belong to the path, not to the item: `_mm_pause` is in `arch::x86` and in `arch::x86_64`.
 - **std's own file depends on the system it is made on**: 13 unstable items are only in the one from Linux. core and alloc are the same.
-- A type parameter that is in no argument and no result can still be fine: `T` in `range<T, R: RangeBounds<T>>` can be any type that fits, while
-  `size_of::<T>` needs a name.
 - **For `extern crate base as other`, rustdoc writes `name: other, rename: base`**, the reverse of what `rustdoc-types` documents.
-- **Not in the JSON at all:** `impl dyn Trait { .. }`, and what alloc adds to slices. What it adds to `str` is only in std's file. Private names, which
-  can hide others, need `--document-private-items`. No file tells its own version.
-- **Reviews missed faults that std does not show**, such as a `&'static str` argument. Now rustc compiles a call under each path. 30,000 generated signatures
-  found more: what makes rustc refuse a call can be a private error type, a trait's own argument, or a condition that it skips in the definition.
+- **Not in the JSON at all:** `impl dyn Trait { .. }`, and what alloc adds to slices. What it adds to `str` is only in std's file. A file can tell its
+  own version, but not the version of a crate that it refers to.
+- **Rules that predict rustc need a fix for every review.** They were about names that clash, private types, lifetimes and bounds, and 30,000 generated
+  signatures found more each time. Now rules only propose, and rustc judges all of std in 3 seconds. The rules that are left are about neoc and Luau.
+- **rustc only judges the system it compiles for.** Unasked, `os::unix::fs::chroot` seemed to take an `f64` too.

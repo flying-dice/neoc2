@@ -32,6 +32,14 @@ impl World {
         self.dir.path().join(name).with_extension("json")
     }
 
+    /// Asks for the report of the crate that the first of these names.
+    fn ask(&mut self, names: &[&str]) {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_module-bindgen"));
+        command.args(names.iter().map(|name| self.json(name)));
+        command.args(["--", "-L"]).arg(self.dir.path());
+        self.output = Some(command.output().unwrap());
+    }
+
     fn change_json(&self, name: &str, change: impl FnOnce(&mut Value)) {
         let json = self.json(name);
         let mut description = serde_json::from_slice(&fs::read(&json).unwrap()).unwrap();
@@ -53,16 +61,27 @@ impl World {
 fn a_crate(world: &mut World, name: String, step: &Step) {
     let source = world.dir.path().join(&name).with_extension("rs");
     fs::write(&source, step.docstring().expect("the step has no text")).unwrap();
-    let status = Command::new("rustdoc")
-        .args(["-Zunstable-options", "--output-format", "json"])
-        .args(["--edition", "2024", "--crate-type", "lib"])
-        .arg("-o")
-        .arg(world.dir.path())
-        .arg(source)
-        .env("RUSTC_BOOTSTRAP", "1")
-        .status()
-        .unwrap();
-    assert!(status.success(), "rustdoc failed");
+    let run = |program: &str, output: &[&str]| {
+        let status = Command::new(program)
+            .args(["--edition=2024", "--crate-type=lib"])
+            .args(output)
+            .arg("--out-dir")
+            .arg(world.dir.path())
+            .arg(&source)
+            .env("RUSTC_BOOTSTRAP", "1")
+            .status()
+            .unwrap();
+        assert!(status.success(), "{program} failed");
+    };
+    run("rustc", &["--emit=metadata"]);
+    let json = ["-Zunstable-options", "--output-format", "json"];
+    run("rustdoc", &json);
+}
+
+#[given(regex = "^the compiled `(.+)` is lost$")]
+fn a_lost_library(world: &mut World, name: String) {
+    let library = world.dir.path().join(format!("lib{name}.rmeta"));
+    fs::remove_file(library).unwrap();
 }
 
 #[given(regex = "^rustdoc's file for `(.+)` has format version ([0-9]+)$")]
@@ -82,10 +101,14 @@ fn a_lost_description(world: &mut World, name: String, lost: String) {
     });
 }
 
-#[when(regex = "^I ask for the report of `(.+)`$")]
+#[when(regex = "^I ask for the report of `([^`]+)`$")]
 fn ask_for_the_report(world: &mut World, name: String) {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_module-bindgen"));
-    world.output = Some(command.arg(world.json(&name)).output().unwrap());
+    world.ask(&[&name]);
+}
+
+#[when(regex = "^I ask for the report of `(.+)` with another file of `(.+)`$")]
+fn ask_with_another_file(world: &mut World, name: String, other: String) {
+    world.ask(&[&name, &other]);
 }
 
 #[then(regex = "^the report has the line \"(.+)\"$")]
