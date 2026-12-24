@@ -7,8 +7,8 @@ Ours read rustdoc's JSON with rules of its own. Reviews had left 138 required re
 - rustc's own libraries, as in Clippy and Miri. [Crubit](https://github.com/google/crubit/blob/main/docs/overview/build_systems.md) does it for
   C++ bindings, also on stable Rust. The trial offered the same 815 functions of std with 797 lines instead of 2,848.
 - One pinned Rust. [Miri](https://github.com/rust-lang/miri/blob/master/CONTRIBUTING.md) pins a commit of rustc,
-  [Clippy](https://github.com/rust-lang/rust-clippy/blob/master/rust-toolchain.toml) a nightly. Kani [follows the next stable
-  release](https://github.com/model-checking/kani/pull/5346) by now.
+  [Clippy](https://github.com/rust-lang/rust-clippy/blob/master/rust-toolchain.toml) a nightly. Kani pins a beta, and [plans
+  stable](https://github.com/model-checking/kani/pull/5347) for February 2027.
 - `luau-vm`'s traits as the question, so that the bindgen has no list of types.
 - A smaller promise: one reason for each item, and no other paths or counts.
 

@@ -31,6 +31,9 @@ component `rustc-dev`, and `RUSTC_BOOTSTRAP`.
 `module-bindgen` links rustc's libraries. It reads the names that rustc has resolved, and asks rustc's trait solver whether the traits of `luau-vm`
 hold. Then rustc builds every binding, and only what it accepts is offered. What rustc knows, we do not work out again.
 
+It is built as [the projects that have linked rustc for years](../.journal/2026-12-24-how-others-link-rustc.md) are: a front end on stable Rust
+starts a driver, and only the driver links rustc. Where the compiled crates are, cargo says. We do not read its folders.
+
 These decisions stay ours, because rustc has no answer to them:
 
 - `f64` and `&str` are tried where the caller chooses a type
@@ -44,7 +47,10 @@ Every crate goes the same way: std, somebody else's, or the developer's own.
 
 ## Consequences
 
-- The version in `rust-toolchain.toml` is the only one that works. A new one can need a repair, and the reports in the tests show what it changed.
+- The version in `rust-toolchain.toml` is the only one that works. We bring in a new one by hand. It can need a repair, and the reports in the tests
+  show what it changed.
+- Nightly already uses [a new trait solver](https://github.com/rust-lang/compiler-team/issues/1014), so a later version can bring it. Rust 1.100 has
+  it behind a flag. With it, we offer the same functions of std, core and alloc, and seven items of std get another reason.
 - The bound crate and `luau-vm` must be built by that version.
 - Everyone who builds the workspace downloads `rustc-dev`: 122 MB on Linux, 142 MB on Windows.
 - `RUSTC_BOOTSTRAP` names the crates that may use what is unstable. All others stay on stable Rust.
