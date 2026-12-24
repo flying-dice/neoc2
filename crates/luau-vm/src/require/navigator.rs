@@ -79,33 +79,34 @@ impl Navigator {
         };
         // Not looked for. Only `require("@self")` asks for the file of the script itself, which has no
         // result yet, so that is an error.
-        self.arrive(self.module_path(file), Place::Files, Found::Nothing);
+        let module = self.module_path(&file).unwrap_or(file);
+        self.arrive(module, Place::Files, Found::Nothing);
         self.aliases = 0;
         NAVIGATE_SUCCESS
     }
 
-    /// The path of the module that this file is: without a suffix, and without the `init` of a folder.
-    fn module_path(&self, mut file: PathBuf) -> PathBuf {
-        if !self.has_suffix(&file) {
-            return file;
+    /// The path of the module that this file is: without its suffix, and without the `init` of a folder. `None` if the
+    /// file has no suffix of Luau.
+    fn module_path(&self, file: &Path) -> Option<PathBuf> {
+        let without_suffix = file.with_file_name(file.file_stem()?);
+        let mut paths = SUFFIXES
+            .iter()
+            .map(|suffix| with_suffix(&without_suffix, suffix));
+        if !paths.any(|path| self.is_same_but_for_case(file, &path)) {
+            return None;
         }
         // As in `find_file`, a file in a root is not the one of its folder.
-        let has_folder = file.parent().and_then(Path::file_name).is_some();
-        // Without its suffix, `..luau` would be a `.`, which is not a name but the folder.
-        let name = file.file_stem().map(Path::new).and_then(Path::file_name);
-        if has_folder && self.is_named(&file, INIT) {
-            file.pop();
-        } else if name.is_some() {
-            file.set_extension("");
+        let folder = file.parent().filter(|folder| folder.file_name().is_some());
+        if let Some(folder) = folder.filter(|_| self.is_named(file, INIT)) {
+            return Some(folder.to_owned());
         }
-        file
-    }
-
-    /// Whether this is the path of a file with a suffix of Luau.
-    fn has_suffix(&self, file: &Path) -> bool {
-        let path = file.with_file_name(file.file_stem().unwrap_or_default());
-        let mut suffixes = SUFFIXES.iter();
-        suffixes.any(|suffix| self.is_same_but_for_case(file, &with_suffix(&path, suffix)))
+        // `..luau` keeps its suffix. Without it, a `.` is left, which is not a name but the folder.
+        let has_name = Path::new(file.file_stem()?).file_name().is_some();
+        Some(if has_name {
+            without_suffix
+        } else {
+            file.to_owned()
+        })
     }
 
     /// Whether the file has this name in front of its suffix.
@@ -163,14 +164,14 @@ impl Navigator {
         };
         // A folder can have a name with such a suffix too.
         let file = self.file_at(path.clone());
-        let Some(file) = file.filter(|_| self.has_suffix(&path)) else {
+        let Some((file, module)) = file.zip(self.module_path(&path)) else {
             return self.go_to(path, Place::Files);
         };
         if self.is_configuration(&path) {
             return NAVIGATE_NOT_FOUND;
         }
         // The path names this file, so another one with the same name and the other suffix does not matter.
-        self.arrive(self.module_path(path), Place::Files, Found::File(file));
+        self.arrive(module, Place::Files, Found::File(file));
         NAVIGATE_SUCCESS
     }
 
@@ -244,7 +245,7 @@ impl Navigator {
         let mut files = Vec::new();
         // A root has no name, so there is no file next to it, and a file in it is not the one of its folder.
         if path.file_name().is_some() {
-            files = self.with_suffixes(path);
+            files = self.files_with_suffixes(path);
             // These two belong to their folder, and are no modules of their own.
             files.retain(|File { path, .. }| {
                 !self.is_named(path, INIT) && !self.is_configuration(path)
@@ -253,7 +254,7 @@ impl Navigator {
                 if !files.is_empty() {
                     return Found::Several;
                 }
-                files = self.with_suffixes(&path.join(INIT));
+                files = self.files_with_suffixes(&path.join(INIT));
             }
         }
         match (files.pop(), files.is_empty()) {
@@ -265,7 +266,7 @@ impl Navigator {
     }
 
     /// The files that there are for this path without a suffix.
-    fn with_suffixes(&self, path: &Path) -> Vec<File> {
+    fn files_with_suffixes(&self, path: &Path) -> Vec<File> {
         let paths = SUFFIXES.iter().map(|suffix| with_suffix(path, suffix));
         paths.filter_map(|path| self.file_at(path)).collect()
     }
