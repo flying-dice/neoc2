@@ -25,16 +25,19 @@ turns on, but has no package IDs. So we matched them by name and version, and co
 ## Decision
 
 The names come from cargo's build plan, the files from the messages of the build, and both are joined by the package ID, not by name and version.
-Cargo builds a package a second time if a build script uses it too. The messages do not say which one is which, but the folder does. For that, we
-have cargo use one folder, also if its settings name another one for the results.
+Cargo builds a package a second time, for the host, if a build script or a macro uses it too. In the plan, only what is for the target has a
+platform. The messages do not say it, but the folder does: what is for the target lies in one with the name of the system, such as
+`target/x86_64-pc-windows-msvc/debug/deps`. So we always name the target, and have cargo use one folder, also if its settings name another one for
+the results.
 
 Cargo also says which rustc its settings name.
 
 ## Consequences
 
 - The plan is not stable, so a new Rust version can change it. We refuse a format that we do not know.
-- Only for the questions that build nothing, cargo takes itself for a nightly one. That needs a variable that cargo has for its own tests, and with
-  which [rust-analyzer][analyzer] asks it too. `RUSTC_BOOTSTRAP` would reach rustc as well, which then has more `cfg`s for a system than in the build,
+- For the plan and for `cargo rustc --print`, which build nothing, we set `__CARGO_TEST_CHANNEL_OVERRIDE_DO_NOT_USE_THIS=nightly`. Cargo has it for
+  its own tests, and its name warns against other uses, so a new version can lack it. We take it because [rust-analyzer][analyzer] does too, and
+  because it only makes cargo a nightly one. `RUSTC_BOOTSTRAP` would reach rustc as well, which then has more `cfg`s for a system than in the build,
   such as `target_thread_local`, and the plan could have other crates.
 - As a nightly one, cargo also obeys unstable settings, which the build ignores. For `feature-unification` we prevent that, because the plan
   would name crates that the package does not turn on. The build goes first, so that no such setting chooses the versions in `Cargo.lock`. We do not

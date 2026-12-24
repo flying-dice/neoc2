@@ -17,7 +17,7 @@ const SYSTEM: &str = env!("SYSTEM");
 struct Dependency<'a> {
     /// The name that the package has for it.
     name: &'a str,
-    package_id: &'a Value,
+    package_id: &'a str,
     /// Not if macros or build scripts use it. For them, cargo builds a crate on its own.
     is_for_target: bool,
 }
@@ -95,12 +95,12 @@ fn dependencies(plan: &Value) -> Result<Vec<Dependency<'_>>, Box<dyn Error>> {
             let unit = unit_at(&dependency["index"])?;
             Some(Dependency {
                 name: dependency["extern_crate_name"].as_str()?,
-                package_id: &unit["pkg_id"],
+                package_id: unit["pkg_id"].as_str()?,
                 is_for_target: is_for_target(unit),
             })
         })
         // What is its own is there too, such as its build script, and the library beside a program.
-        .filter(|dependency| *dependency.package_id != root["pkg_id"]);
+        .filter(|dependency| root["pkg_id"] != dependency.package_id);
     Ok(dependencies.collect())
 }
 
@@ -116,7 +116,7 @@ fn arguments_for(messages: &[u8], dependencies: &[Dependency], build_folder: &st
             let is_for_target = inside.starts_with(SYSTEM);
             let file = library.display();
             for dependency in dependencies {
-                if *dependency.package_id == message["package_id"]
+                if message["package_id"] == dependency.package_id
                     && dependency.is_for_target == is_for_target
                 {
                     arguments.push(format!("--extern={}={file}", dependency.name));

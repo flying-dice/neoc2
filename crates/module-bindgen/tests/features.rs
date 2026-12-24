@@ -79,6 +79,15 @@ impl World {
         self.append("package/.cargo/config.toml", &settings);
     }
 
+    /// For a folder of the form `directory`, where cargo wants to have the checksums of the files too.
+    fn write_crate_of_registry(&self, folder: &str, manifest: &str) {
+        self.write_package(folder, manifest);
+        self.write(
+            &format!("{folder}/.cargo-checksum.json"),
+            r#"{"files": {}}"#,
+        );
+    }
+
     fn source(&self, name: &str) -> PathBuf {
         self.dir.path().join(name).with_extension("rs")
     }
@@ -204,8 +213,7 @@ fn an_optional_crate(world: &mut World, name: String) {
 /// From another source, since cargo takes only one folder for a name and a version.
 #[given(regex = r"^the package uses another `(\w+)` of the same version as `(\w+)`$")]
 fn a_crate_with_the_same_name(world: &mut World, name: String, renamed: String) {
-    world.write_package("source/other", &manifest(&name));
-    world.write("source/other/.cargo-checksum.json", r#"{"files": {}}"#);
+    world.write_crate_of_registry("source/other", &manifest(&name));
     world.write_registry("directory", "source");
     let dependency =
         format!("{renamed} = {{ package = '{name}', version = '0.1.0', registry = 'other' }}\n");
@@ -216,11 +224,7 @@ fn a_crate_with_the_same_name(world: &mut World, name: String, renamed: String) 
 fn a_crate_with_two_versions(world: &mut World, name: String, function: String) {
     for (folder, version) in [("older", "0.1.0"), ("newer", "0.1.1")] {
         let folder = format!("source/{folder}");
-        world.write_package(&folder, &manifest_of_version(version, &name));
-        world.write(
-            &format!("{folder}/.cargo-checksum.json"),
-            r#"{"files": {}}"#,
-        );
+        world.write_crate_of_registry(&folder, &manifest_of_version(version, &name));
     }
     let source = format!("pub fn {function}() -> u32 {{ 1 }}");
     world.write("source/newer/src/lib.rs", &source);
@@ -236,7 +240,7 @@ fn settings_for_older_versions(world: &mut World) {
 }
 
 #[given("its settings let an unstable cargo turn on what any package of the workspace does")]
-fn unstable_settings(world: &mut World) {
+fn settings_for_features_of_all_packages(world: &mut World) {
     let settings =
         "[unstable]\nfeature-unification = true\n[resolver]\nfeature-unification = 'workspace'\n";
     world.append("package/.cargo/config.toml", settings);
@@ -250,10 +254,8 @@ fn a_dynamic_library(world: &mut World) {
 
 #[given("cargo's settings have it build in a folder among its results")]
 fn a_folder_among_the_results(world: &mut World) {
+    // It always builds in `TARGET`, which lies there.
     world.settings.insert("CARGO_TARGET_DIR", RESULTS.into());
-    world
-        .settings
-        .insert("CARGO_BUILD_BUILD_DIR", TARGET.into());
 }
 
 /// Rust stable does not have this `cfg`. The crate is built all the same, for a second package.
@@ -419,6 +421,8 @@ fn run_in_the_package(world: &mut World, crate_name: String) {
         .current_dir(world.dir.path().join("package"))
         .env("CARGO", programs.join("cargo"))
         .env("CARGO_TARGET_DIR", TARGET)
+        // The settings in cargo's home can name another one.
+        .env("CARGO_BUILD_BUILD_DIR", TARGET)
         .env(CARGO_BUILD_RUSTC, programs.join("rustc"))
         .envs(&world.settings);
     world.output = Some(program.output().unwrap());
