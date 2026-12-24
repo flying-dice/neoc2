@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """report.py GROUP/NAME...: turns what run.sh measured into results/report.json and results/report.md, and prints the table to glance at.
 
-Fails if neoc takes TOLERANCE times as long as before the change, or more.
+Fails if neoc takes TOLERANCE times as long as before the change, or more. These benchmarks are also in results/slower.txt, one per line, and in
+results/code-quality.json, for GitLab.
 """
 import json, os, statistics, sys
 from pathlib import Path
@@ -132,6 +133,22 @@ def details(result):
     return [f"<details><summary>{title}</summary>", *tables, "</details>"]
 
 
+def finding(result):
+    """A benchmark that became slower, as GitLab wants it for a merge request: https://docs.gitlab.com/ci/testing/code_quality/."""
+    return {
+        "description": f"{label(result)}: neoc takes {change(result):.2f} times as long as before the change",
+        "check_name": "slower than before",
+        "fingerprint": label(result),
+        "severity": "critical",
+        # The folder, because neoc became slower and not one of the programs in it. GitLab links to folders too, but insists on a line.
+        "location": {"path": f"benchmarks/{result['benchmark']}", "lines": {"begin": 1}},
+    }
+
+
+def label(result):
+    return f"{result['benchmark']} on {result['cores']} of 2 cores"
+
+
 def main(benchmarks):
     results = [read(benchmark, folder) for benchmark in benchmarks for folder in sorted((RESULTS / benchmark / "run").glob("*-core"))]
     missing = {*benchmarks} - {result["benchmark"] for result in results} - {START}  # run.sh lets only the start be missing
@@ -154,9 +171,11 @@ def main(benchmarks):
     for result in results:
         lines += details(result)
     (RESULTS / "report.md").write_text("\n".join(lines) + "\n")
-    slower = [f"{r['benchmark']} on {r['cores']} of 2 cores" for r in results if (change(r) or 0) >= TOLERANCE]
+    slower = [result for result in results if (change(result) or 0) >= TOLERANCE]
+    (RESULTS / "slower.txt").write_text("".join(f"{benchmark}\n" for benchmark in sorted({result["benchmark"] for result in slower})))
+    (RESULTS / "code-quality.json").write_text(json.dumps([finding(result) for result in slower], indent=1) + "\n")
     if slower:
-        sys.exit(f"FAIL: neoc became slower: {', '.join(slower)}")
+        sys.exit(f"FAIL: neoc became slower: {', '.join(map(label, slower))}")
 
 
 if __name__ == "__main__":
