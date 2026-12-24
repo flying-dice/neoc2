@@ -16,6 +16,12 @@ macro_rules! implement_error {
     };
 }
 
+/// As many `Box` as there are signs.
+macro_rules! nested {
+    (- $($more:tt)*) => { Box<nested!($($more)*)> };
+    () => { u8 };
+}
+
 pub mod offered {
     /// Names that Rust or Luau only takes with something around them.
     pub mod names {
@@ -69,6 +75,22 @@ pub mod offered {
         pub fn method(&self) {}
     }
 
+    #[doc(cfg(not(target_os = "none")))]
+    impl WithFunction {
+        pub fn on_some_systems() {}
+    }
+
+    /// A value has the field, and the type has the function.
+    pub struct WithField {
+        pub count: u32,
+    }
+
+    impl WithField {
+        pub fn count() -> u32 {
+            0
+        }
+    }
+
     /// Only one type has the function, so Rust knows which one is meant.
     pub struct Fixed<T>(T);
 
@@ -107,13 +129,30 @@ pub mod errors {
         Err(KindThatChanges)
     }
 
+    /// Only the call of a script shows that this prints a sentence.
+    pub fn kind_with_words_of_its_own() -> Result<(), KindWithWords> {
+        Err(KindWithWords)
+    }
+
+    pub fn never() -> Result<u32, !> {
+        Ok(0)
+    }
+
     /// Here and below, `kind()` gives no name, or nobody can call it.
     pub fn kind_as_number() -> Result<(), KindAsNumber> {
         Err(KindAsNumber)
     }
 
-    pub fn kind_with_words_of_its_own() -> Result<(), KindWithWords> {
-        Err(KindWithWords)
+    pub fn kind_as_object() -> Result<(), KindAsObject> {
+        Err(KindAsObject)
+    }
+
+    pub fn kind_of_a_trait() -> Result<(), KindOfTrait> {
+        Err(KindOfTrait)
+    }
+
+    pub fn kind_that_can_be_missing() -> Result<(), KindOrNone> {
+        Err(KindOrNone)
     }
 
     pub fn kind_of_a_box() -> Result<(), KindOfABox> {
@@ -179,6 +218,46 @@ pub mod errors {
     }
 
     #[derive(Debug)]
+    pub struct KindAsObject;
+    implement_error!(KindAsObject);
+
+    impl KindAsObject {
+        pub fn kind(&self) -> HTTPParseError {
+            HTTPParseError
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindOfTrait;
+    implement_error!(KindOfTrait);
+
+    impl KindOfTrait {
+        pub fn kind(&self) -> u32 {
+            0
+        }
+    }
+
+    pub trait HasKind {
+        fn kind(&self) -> &'static str;
+    }
+
+    impl HasKind for KindOfTrait {
+        fn kind(&self) -> &'static str {
+            "Broken"
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindOrNone;
+    implement_error!(KindOrNone);
+
+    impl KindOrNone {
+        pub fn kind(&self) -> Option<&'static str> {
+            None
+        }
+    }
+
+    #[derive(Debug)]
     pub struct KindOfABox;
     implement_error!(KindOfABox);
 
@@ -202,6 +281,8 @@ pub mod errors {
 
 /// Rust lets the caller choose a type. A script has numbers and texts.
 pub mod chosen {
+    use std::{ops::Mul, time::Duration};
+
     pub fn both(_: impl ToString) {}
 
     pub fn number<T: Into<f64>>(value: T) -> f64 {
@@ -223,6 +304,18 @@ pub mod chosen {
 
     pub fn none<I: Iterator>(_: I) {}
 
+    /// rustc accepts a `Duration`, which can be multiplied in one way only.
+    pub fn times<T: Mul<U, Output = T>, U>(_: T) {}
+
+    pub fn a_duration_fits() {
+        times(Duration::ZERO);
+    }
+
+    /// No type helps here.
+    pub fn error_that_is_none<T: AsRef<str>>(_: T) -> Result<u32, super::not_yet::Object> {
+        Ok(0)
+    }
+
     pub struct Holder<T>(T);
 
     impl<T: Copy> Holder<T> {
@@ -236,14 +329,19 @@ pub mod never {
     /// None.
     pub unsafe fn unsafe_function() {}
 
-    /// Only rustdoc knows the features of every processor.
-    #[cfg(doc)]
-    #[target_feature(enable = "avx2")]
+    /// Processors of more than one kind have this feature.
+    #[target_feature(enable = "aes")]
     pub fn processor() {}
 
     pub fn pointer(_: Option<*const u8>) {}
 
+    pub fn no_value(_: !) {}
+
     pub static mut CHANGES: u32 = 0;
+
+    unsafe extern "C" {
+        pub static UNKNOWN: u32;
+    }
 }
 
 /// Here rustc says so, when it sees the call.
@@ -332,7 +430,11 @@ pub mod not_yet {
 
     pub fn callback_pointer(_: fn()) {}
 
+    pub fn callback_in_a_box(_: Box<dyn Fn(u32)>) {}
+
     pub fn changes_a_number(_: &mut u32) {}
+
+    pub fn changes_a_text(_: &mut str) {}
 
     pub fn borrows_a_text_twice(_: &&str) {}
 
@@ -370,6 +472,10 @@ pub mod not_yet {
         Ok(())
     }
 
+    pub fn nothing_as_error() -> Result<u32, ()> {
+        Ok(0)
+    }
+
     pub fn text_as_error() -> Result<(), String> {
         Ok(())
     }
@@ -380,6 +486,13 @@ pub mod not_yet {
 
     #[doc(cfg(target_os = "none"))]
     pub fn elsewhere() {}
+
+    #[doc(cfg(target_os = "none"))]
+    pub mod module_elsewhere {}
+
+    /// `serde_json` alone does not read types that are nested as deep as those of `typenum`.
+    pub type Deep = nested!(----------------------------------------------------------------);
+    pub fn deep(_: Deep) {}
 
     unsafe extern "C" {
         pub safe fn any_number_of_arguments(_: i32, ...);
@@ -496,6 +609,37 @@ pub mod one_item_twice {
     }
 }
 
+/// A way that is there on every system is better than one of the same length with a condition.
+pub mod one_way_for_all {
+    #[doc(cfg(not(target_os = "none")))]
+    pub use self::first::*;
+    pub use self::second::*;
+    #[doc(cfg(not(target_os = "none")))]
+    pub use self::third::*;
+
+    pub mod first {
+        pub use super::second::same;
+    }
+    pub mod second {
+        pub fn same() {}
+    }
+    pub mod third {
+        pub use super::second::same;
+    }
+}
+
+/// What is inside a module is listed under the first of its names.
+pub mod two_names {
+    pub use self::longer::module as b;
+    pub use self::longer::module as a;
+
+    pub mod longer {
+        pub mod module {
+            pub fn inside() {}
+        }
+    }
+}
+
 /// Rust knows a function from a module or a type, but a Luau table does not. So neither name is hidden,
 /// and the functions need another path.
 pub mod function_and_table {
@@ -557,6 +701,31 @@ pub mod unresolved {
             pub fn fs() {}
         }
     }
+    /// A macro is one wherever it is from.
+    pub use std::println;
+
+    /// rustdoc leaves out what is in here, also where another path leads to it.
+    #[doc(hidden)]
+    pub mod left_out {
+        pub mod module {
+            pub fn inside() {}
+        }
+        pub fn name() {}
+    }
+    pub use self::left_out::module as without_contents;
+
+    /// rustdoc does not say that this `name` is a function. So it does not hide the module.
+    pub mod of_any_kind {
+        pub use self::local::*;
+        pub use super::left_out::name;
+
+        pub mod local {
+            pub mod name {
+                pub fn inside() {}
+            }
+        }
+    }
+
     /// What the second `*` brings could have any name. rustc knows.
     pub mod glob {
         pub use self::local::*;

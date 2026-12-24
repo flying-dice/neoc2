@@ -9,18 +9,10 @@ use rustdoc_types::{
 use crate::{
     crates::{Crates, Place, processor_features},
     errors,
-    plan::{Answer, Binding, ErrorCode, Gives, MOST_PARAMETERS, Missing, Never, Takes},
+    plan::{Answer, Binding, ErrorCode, Gives, MOST_PARAMETERS, Missing, NUMBERS, Never, Takes},
     public::Owner,
     types::{Meanings, Named, OwnValue, Reader, Type, is_callable},
 };
-
-/// A call for rustc to judge.
-#[derive(Clone)]
-pub struct Proposal {
-    pub binding: Binding,
-    /// The code to take if rustc refuses the `kind()` of the error.
-    pub code_without_kind: Option<ErrorCode>,
-}
 
 /// The calls that neoc can make: one, or one for each choice if the caller chooses a type. Without any,
 /// the reason.
@@ -29,7 +21,7 @@ pub fn propose(
     place: Place,
     function: &Function,
     owner: Owner,
-) -> Result<Vec<Proposal>, Answer> {
+) -> Result<Vec<Binding>, Answer> {
     if function.header.is_unsafe {
         return Err(Answer::Never(Never::Unsafe));
     }
@@ -48,8 +40,8 @@ pub fn propose(
     }
     let signature = Signature::read(crates, place, function, owner);
     let signatures = signature.with_every_choice().into_iter();
-    let proposals = signatures.map(|signature| signature.propose(crates, gaps.clone()));
-    proposals.collect()
+    let bindings = signatures.map(|signature| signature.bind(crates, gaps.clone()));
+    bindings.collect()
 }
 
 struct Signature {
@@ -142,23 +134,19 @@ impl Signature {
     }
 
     /// Looks at every type, to find all that is missing.
-    fn propose(self, crates: &Crates, mut gaps: Gaps) -> Result<Proposal, Answer> {
+    fn bind(self, crates: &Crates, mut gaps: Gaps) -> Result<Binding, Answer> {
         let parameters: Vec<_> = self.parameters.iter().map(|of| gaps.takes(of)).collect();
         let result = gaps.gives(&self.result);
-        let codes = self.error.and_then(|error| gaps.codes(crates, &error));
-        let (error, code_without_kind) = codes.unzip();
-        let proposal = match (parameters.into_iter().collect(), result) {
-            (Some(parameters), Some(result)) => Some(Proposal {
-                binding: Binding {
-                    parameters,
-                    result,
-                    error,
-                },
-                code_without_kind,
+        let error = self.error.and_then(|error| gaps.code(crates, &error));
+        match (gaps.never, parameters.into_iter().collect(), result) {
+            (Some(reason), ..) => Err(Answer::Never(reason)),
+            (None, Some(parameters), Some(result)) if gaps.missing.is_empty() => Ok(Binding {
+                parameters,
+                result,
+                error,
             }),
-            _ => None,
-        };
-        gaps.into_result(proposal)
+            _ => Err(Answer::NotYet(gaps.missing)),
+        }
     }
 }
 
@@ -183,10 +171,7 @@ fn callbacks(generics: &Generics) -> impl Iterator<Item = (String, Type)> {
 }
 
 fn is_supported_number(primitive: &str) -> bool {
-    matches!(
-        primitive,
-        "f64" | "i8" | "i16" | "i32" | "i64" | "isize" | "u8" | "u16" | "u32" | "u64" | "usize"
-    )
+    NUMBERS.contains(&primitive)
 }
 
 /// Why neoc cannot call a function.
@@ -197,14 +182,6 @@ struct Gaps {
 }
 
 impl Gaps {
-    fn into_result<T>(self, value: Option<T>) -> Result<T, Answer> {
-        match (self.never, value) {
-            (Some(reason), _) => Err(Answer::Never(reason)),
-            (None, Some(value)) if self.missing.is_empty() => Ok(value),
-            (None, _) => Err(Answer::NotYet(self.missing)),
-        }
-    }
-
     fn miss(&mut self, what: Missing) {
         self.missing.insert(what);
     }
@@ -217,6 +194,7 @@ impl Gaps {
             }
             _ if parameter.is_borrowed_text() => return Some(Takes::Text),
             Type::Named(named) if named.is_text() => self.miss(Missing::OwnedText),
+            Type::Primitive(name) if name == "never" => self.never = Some(Never::NoValue),
             _ => self.note(parameter),
         }
         None
@@ -238,21 +216,19 @@ impl Gaps {
         }
     }
 
-    /// The code of an error, and the one to take if nobody can call `kind()`. Without any, it notes
-    /// why.
-    fn codes(&mut self, crates: &Crates, error: &Type) -> Option<(ErrorCode, ErrorCode)> {
-        match error {
-            Type::Named(error) => match errors::code(crates, error) {
-                Ok(code) => return Some((code, errors::code_of_type(error))),
-                Err(missing) => self.miss(missing),
-            },
-            Type::Undescribed => self.miss(Missing::Description),
+    /// Where the code of an error comes from. If there is none, it notes why.
+    fn code(&mut self, crates: &Crates, error: &Type) -> Option<ErrorCode> {
+        let code = match error {
+            Type::Named(error) => errors::code(crates, error),
+            Type::Primitive(name) if name == "never" => Ok(ErrorCode::Fixed(name.clone())),
+            Type::Undescribed => Err(Missing::Description),
+            Type::Tuple(inner) if inner.is_empty() => Err(Missing::ErrorValues),
             _ => {
-                self.miss(Missing::ErrorValues);
                 self.note(error);
+                Err(Missing::ErrorValues)
             }
-        }
-        None
+        };
+        code.map_err(|missing| self.miss(missing)).ok()
     }
 
     /// Notes what neoc must learn for a type that it cannot take or give as it is.
@@ -265,6 +241,8 @@ impl Gaps {
                 "i128" | "u128" => self.miss(Missing::WideIntegers),
                 // A `str` is only here inside another type, and that type is what is missing.
                 "str" => {}
+                // Inside another type, it only says that a part of that is never there.
+                "never" => {}
                 name if is_supported_number(name) => {}
                 _ => self.miss(Missing::Objects),
             },
@@ -306,8 +284,7 @@ impl Gaps {
                 for argument in &named.arguments {
                     match argument {
                         Type::Parameter(_) => self.miss(Missing::AnyValue),
-                        // `F` in `Map<F>` is a part of the object.
-                        Type::Function => {}
+                        Type::Function => self.miss(Missing::Functions),
                         _ => self.miss(Missing::FixedGeneric),
                     }
                 }

@@ -180,7 +180,7 @@ impl Question {
         );
         let error = "let _: &dyn std::error::Error = &error;";
         let mut parts = vec![(Part::Itself, before), (Part::Error, error.to_owned())];
-        if let ErrorCode::Kind = code {
+        if let ErrorCode::Kind { .. } = code {
             let kind = "let _: &dyn std::fmt::Debug = &error.kind();";
             parts.push((Part::Kind, kind.to_owned()));
         }

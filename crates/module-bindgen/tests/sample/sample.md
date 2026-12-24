@@ -2,22 +2,22 @@
 
 | public items | offered | not available yet | not available |
 |---|---|---|---|
-| all | 101 | 92 | 15 |
+| all | 122 | 111 | 18 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
 | crate | 0 | 1 | 0 |
 | enum | 0 | 4 | 0 |
-| field | 0 | 6 | 0 |
-| function | 55 | 49 | 12 |
+| field | 0 | 7 | 0 |
+| function | 65 | 59 | 13 |
 | macro | 0 | 0 | 1 |
-| module | 42 | 0 | 1 |
+| module | 52 | 2 | 1 |
 | primitive type | 1 | 0 | 0 |
-| re-export | 0 | 4 | 0 |
-| static | 0 | 1 | 1 |
-| struct | 3 | 12 | 0 |
-| trait | 0 | 1 | 0 |
-| type alias | 0 | 4 | 0 |
+| re-export | 0 | 5 | 1 |
+| static | 0 | 1 | 2 |
+| struct | 4 | 15 | 0 |
+| trait | 0 | 2 | 0 |
+| type alias | 0 | 5 | 0 |
 | union | 0 | 1 | 0 |
 | variant | 0 | 6 | 0 |
 
@@ -26,26 +26,30 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available, because | items |
 |---|---|
-| rustc refuses it | 8 |
+| rustc refuses it | 7 |
 | it is not in stable Rust | 3 |
-| it is unsafe | 2 |
-| it is a macro, which only Rust source can use | 1 |
+| it is unsafe | 3 |
+| it is a macro, which only Rust source can use | 2 |
+| it needs a processor with special features | 1 |
+| it takes a value of the type `!`, and there is none | 1 |
 | it uses a raw pointer, which only unsafe code can follow | 1 |
 
 | not available yet, because | items | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 40 | 36 |
-| it takes or returns a function | 7 | 4 |
-| rustdoc's JSON, as it was given, says too little about it | 7 | 7 |
+| it is or uses a Rust object | 49 | 42 |
+| rustdoc's JSON, as it was given, says too little about it | 9 | 9 |
+| it takes or returns a function | 8 | 4 |
+| it is or uses a trait | 7 | 7 |
+| it fails with a type that does not always implement `Error` | 7 | 5 |
 | it holds or returns a value of any type | 6 | 0 |
+| it uses an `Option` | 6 | 1 |
 | it uses a `bool` | 6 | 1 |
-| it is or uses a trait | 5 | 5 |
-| it uses an `Option` | 5 | 1 |
-| it fails with a type that does not always implement `Error` | 5 | 3 |
-| it uses a reference to a plain value, or one that can change it | 4 | 2 |
-| it is another name for a type | 4 | 4 |
-| it uses a generic type for one type of value, as in `Vec<u8>` | 3 | 0 |
+| it uses a reference to a plain value, or one that can change it | 5 | 3 |
+| it is another name for a type | 5 | 5 |
+| it uses a generic type for one type of value, as in `Vec<u8>` | 4 | 0 |
 | it is a constant or a static | 3 | 3 |
+| its caller chooses a type, and rustc accepts neither `f64` nor `&str` for it | 2 | 2 |
+| it is only on another system or with another feature, so rustc cannot judge it here | 2 | 2 |
 | it can take more than 8 arguments | 2 | 2 |
 | it uses a type that depends on another one, as in `I::Item` | 1 | 0 |
 | it uses a slice or an array | 1 | 1 |
@@ -57,8 +61,6 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | it uses a float other than `f64` | 1 | 1 |
 | it uses a 128-bit integer | 1 | 1 |
 | it is async | 1 | 1 |
-| its caller chooses a type, and rustc accepts neither `f64` nor `&str` for it | 1 | 1 |
-| it is only on another system or with another feature, so rustc cannot judge it here | 1 | 1 |
 | another item has the same path | 1 | 1 |
 
 ## Every public item
@@ -66,23 +68,30 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - module `sample`: offered; also `sample::itself`
 - enum `sample::Direction`: not available yet: it is or uses a Rust object
 - variant `sample::Direction::Up`: not available yet: it is or uses a Rust object; also `sample::directions::Up`
-- field `sample::Direction::Up::steps`: not available yet: it is or uses a Rust object; also `sample::directions::Up::steps`
+- field `sample::Direction::Up::steps`: not available yet: it is or uses a Rust object
 - module `sample::chosen`: offered
 - struct `sample::chosen::Holder`: offered
 - function `sample::chosen::Holder::look_at`: offered as `(f64) -> ()` or `(&str) -> ()`
+- function `sample::chosen::a_duration_fits`: offered as `() -> ()`
 - function `sample::chosen::both`: offered as `(f64) -> ()` or `(&str) -> ()`
+- function `sample::chosen::error_that_is_none`: not available yet: it fails with a type that does not always implement `Error`
 - function `sample::chosen::none`: not available yet: its caller chooses a type, and rustc accepts neither `f64` nor `&str` for it
 - function `sample::chosen::number`: offered as `(f64) -> f64`
 - function `sample::chosen::text`: offered as `(&str) -> ()`
 - function `sample::chosen::text_that_need_not_last`: offered as `(f64) -> ()`
+- function `sample::chosen::times`: not available yet: its caller chooses a type, and rustc accepts neither `f64` nor `&str` for it
 - function `sample::chosen::twice`: offered as `(f64, f64) -> f64` or `(&str, &str) -> &str`
 - function `sample::chosen::two`: offered as `(f64, f64) -> f64, or the error 'http_parse_error'` or `(&str, f64) -> &str, or the error 'http_parse_error'` or `(f64, &str) -> f64, or the error 'http_parse_error'` or `(&str, &str) -> &str, or the error 'http_parse_error'`
 - crate `sample::core`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - module `sample::directions`: offered
 - module `sample::errors`: offered
 - struct `sample::errors::HTTPParseError`: not available yet: it is or uses a Rust object
+- trait `sample::errors::HasKind`: not available yet: it is or uses a trait
+- function `sample::errors::HasKind::kind`: not available yet: it is or uses a trait
 - struct `sample::errors::KindAsNumber`: not available yet: it is or uses a Rust object
 - function `sample::errors::KindAsNumber::kind`: not available yet: it is or uses a Rust object
+- struct `sample::errors::KindAsObject`: not available yet: it is or uses a Rust object
+- function `sample::errors::KindAsObject::kind`: not available yet: it is or uses a Rust object
 - struct `sample::errors::KindAsText`: not available yet: it is or uses a Rust object
 - function `sample::errors::KindAsText::kind`: not available yet: it is or uses a Rust object
 - struct `sample::errors::KindForOne`: not available yet: it is or uses a Rust object
@@ -90,6 +99,10 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::errors::KindForOne::kind`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
 - struct `sample::errors::KindOfABox`: not available yet: it is or uses a Rust object
 - function `sample::errors::KindOfABox::kind`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
+- struct `sample::errors::KindOfTrait`: not available yet: it is or uses a Rust object
+- function `sample::errors::KindOfTrait::kind`: not available yet: it is or uses a Rust object
+- struct `sample::errors::KindOrNone`: not available yet: it is or uses a Rust object
+- function `sample::errors::KindOrNone::kind`: not available yet: it is or uses a Rust object, and it uses an `Option`
 - struct `sample::errors::KindThatChanges`: not available yet: it is or uses a Rust object
 - function `sample::errors::KindThatChanges::kind`: not available yet: it is or uses a Rust object
 - struct `sample::errors::KindWithWords`: not available yet: it is or uses a Rust object
@@ -99,13 +112,17 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - variant `sample::errors::Words::Broken`: not available yet: it is or uses a Rust object
 - function `sample::errors::default_of_an_alias`: offered as `() -> u32, or the error 'http_parse_error'`
 - function `sample::errors::kind_as_number`: offered as `() -> (), or the error 'kind_as_number'`
+- function `sample::errors::kind_as_object`: offered as `() -> (), or the error 'kind_as_object'`
 - function `sample::errors::kind_as_text`: offered as `() -> (), or an error by its kind`
 - function `sample::errors::kind_for_another_type`: offered as `() -> (), or the error 'kind_for_one'`
 - function `sample::errors::kind_of_a_box`: offered as `() -> (), or the error 'kind_of_a_box'`
+- function `sample::errors::kind_of_a_trait`: offered as `() -> (), or the error 'kind_of_trait'`
 - function `sample::errors::kind_of_another_crate`: offered as `() -> (), or an error by its kind`
+- function `sample::errors::kind_that_can_be_missing`: offered as `() -> (), or the error 'kind_or_none'`
 - function `sample::errors::kind_that_changes_it`: offered as `() -> (), or an error by its kind`
-- function `sample::errors::kind_with_words_of_its_own`: offered as `() -> (), or the error 'kind_with_words'`
+- function `sample::errors::kind_with_words_of_its_own`: offered as `() -> (), or an error by its kind`
 - function `sample::errors::name_of_the_type`: offered as `(&str) -> u32, or the error 'http_parse_error'`
+- function `sample::errors::never`: offered as `() -> u32, or the error 'never'`
 - function `sample::errors::only_fails`: offered as `() -> (), or the error 'http_parse_error'`
 - module `sample::function_and_table`: offered
 - struct `sample::function_and_table::Type`: not available yet: it is or uses a Rust object
@@ -129,14 +146,16 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::hidden_by_public::functions::name`: offered as `() -> ()`
 - function `sample::hidden_by_public::name`: offered as `() -> ()`
 - function `sample::hidden_by_the_other`: offered as `() -> ()`
-- module `sample::insides`: not available: it is not in stable Rust (`insides`); also `sample::whole_crate::insides`; also `sample::renamed::used_crate::insides`
-- function `sample::insides::hidden_away`: not available: it is not in stable Rust (`insides`); also `sample::whole_crate::insides::hidden_away`; also `sample::renamed::used_crate::insides::hidden_away`
-- module `sample::looks_back`: offered; also `sample::private_loop::looks_back`; also `sample::looks_back::private_loop::looks_back`
+- module `sample::insides`: not available: it is not in stable Rust (`insides`); also `sample::whole_crate::insides`
+- function `sample::insides::hidden_away`: not available: it is not in stable Rust (`insides`)
+- module `sample::looks_back`: offered; also `sample::private_loop::looks_back`
 - module `sample::nameless`: offered
 - module `sample::never`: offered
 - static `sample::never::CHANGES`: not available: it is unsafe
+- static `sample::never::UNKNOWN`: not available: it is unsafe
+- function `sample::never::no_value`: not available: it takes a value of the type `!`, and there is none
 - function `sample::never::pointer`: not available: it uses a raw pointer, which only unsafe code can follow
-- function `sample::never::processor`: not available: rustc refuses it: unresolved import `sample::never::processor`
+- function `sample::never::processor`: not available: it needs a processor with aes
 - function `sample::never::unsafe_function`: not available: it is unsafe
 - module `sample::not_yet`: offered
 - type alias `sample::not_yet::Alias`: not available yet: it is another name for a type
@@ -147,6 +166,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - variant `sample::not_yet::Choice::Names`: not available yet: it is or uses a Rust object
 - field `sample::not_yet::Choice::Names::field`: not available yet: it is or uses a Rust object
 - variant `sample::not_yet::Choice::Unit`: not available yet: it is or uses a Rust object
+- type alias `sample::not_yet::Deep`: not available yet: it is another name for a type
 - struct `sample::not_yet::Object`: not available yet: it is or uses a Rust object
 - function `sample::not_yet::Object::consumed`: not available yet: it is or uses a Rust object
 - field `sample::not_yet::Object::field`: not available yet: it is or uses a Rust object
@@ -165,17 +185,22 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::borrows_a_text_twice`: not available yet: it uses a reference to a plain value, or one that can change it
 - function `sample::not_yet::callback`: not available yet: it takes or returns a function
 - function `sample::not_yet::callback_after_where`: not available yet: it takes or returns a function
+- function `sample::not_yet::callback_in_a_box`: not available yet: it is or uses a Rust object, and it takes or returns a function
 - function `sample::not_yet::callback_in_place`: not available yet: it takes or returns a function
 - function `sample::not_yet::callback_object`: not available yet: it takes or returns a function, and it uses a reference to a plain value, or one that can change it
 - function `sample::not_yet::callback_pointer`: not available yet: it takes or returns a function
 - function `sample::not_yet::changes_a_number`: not available yet: it uses a reference to a plain value, or one that can change it
+- function `sample::not_yet::changes_a_text`: not available yet: it uses a reference to a plain value, or one that can change it
 - function `sample::not_yet::character`: not available yet: it uses a `char`
+- function `sample::not_yet::deep`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
 - function `sample::not_yet::elsewhere` (only on `target_os = "none"`): not available yet: it is only on another system or with another feature, so rustc cannot judge it here
 - function `sample::not_yet::fixed_generic`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
 - function `sample::not_yet::implementor`: not available yet: it is or uses a trait
 - function `sample::not_yet::later`: not available yet: it is async
 - function `sample::not_yet::many`: not available yet: it can take more than 8 arguments
+- module `sample::not_yet::module_elsewhere` (only on `target_os = "none"`): not available yet: it is only on another system or with another feature, so rustc cannot judge it here
 - function `sample::not_yet::nested`: not available yet: it uses a `Result` other than as its own result
+- function `sample::not_yet::nothing_as_error`: not available yet: it fails with a type that does not always implement `Error`
 - function `sample::not_yet::number_as_error`: not available yet: it fails with a type that does not always implement `Error`
 - function `sample::not_yet::object_as_error`: not available yet: it fails with a type that does not always implement `Error`
 - function `sample::not_yet::optional`: not available yet: it uses an `Option`
@@ -195,9 +220,13 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - struct `sample::offered::Fixed`: offered
 - function `sample::offered::Fixed::count`: offered as `() -> u32`
 - type alias `sample::offered::Lent`: not available yet: it is another name for a type
+- struct `sample::offered::WithField`: offered
+- field `sample::offered::WithField::count`: not available yet: it is or uses a Rust object
+- function `sample::offered::WithField::count`: offered as `() -> u32`
 - struct `sample::offered::WithFunction`: offered
 - function `sample::offered::WithFunction::count`: offered as `() -> u32`
 - function `sample::offered::WithFunction::method`: not available yet: it is or uses a Rust object
+- function `sample::offered::WithFunction::on_some_systems` (only on `not(target_os = "none")`): offered as `() -> ()`
 - function `sample::offered::borrows`: offered as `(&str, &str) -> &str`
 - function `sample::offered::ends`: offered as `() -> ()`
 - function `sample::offered::like_c`: offered as `(i32) -> i32`
@@ -216,8 +245,13 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - module `sample::one_item_twice::first`: offered
 - function `sample::one_item_twice::same`: offered as `() -> ()`; also `sample::one_item_twice::first::same`; also `sample::one_item_twice::second::same`
 - module `sample::one_item_twice::second`: offered
-- module `sample::primitive`: offered; also `sample::whole_crate::primitive`; also `sample::renamed::used_crate::primitive`
-- primitive type `sample::primitive::bool`: offered; also `sample::renamed_primitives::flag`; also `sample::whole_crate::primitive::bool`; also `sample::renamed::used_crate::primitive::bool`
+- module `sample::one_way_for_all`: offered
+- module `sample::one_way_for_all::first`: offered
+- function `sample::one_way_for_all::same`: offered as `() -> ()`; also `sample::one_way_for_all::first::same`; also `sample::one_way_for_all::second::same`; also `sample::one_way_for_all::third::same`
+- module `sample::one_way_for_all::second`: offered
+- module `sample::one_way_for_all::third`: offered
+- module `sample::primitive`: offered; also `sample::whole_crate::primitive`
+- primitive type `sample::primitive::bool`: offered; also `sample::renamed_primitives::flag`
 - function `sample::primitive::bool::count`: offered as `() -> u32`
 - function `sample::primitive::bool::count_below`: offered as `() -> u32`
 - function `sample::primitive::bool::ok_or`: not available yet: it holds or returns a value of any type, and it uses a `bool`, and it fails with a type that does not always implement `Error`
@@ -225,7 +259,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::primitive::bool::then`: not available yet: it holds or returns a value of any type, and it takes or returns a function, and it uses an `Option`, and it uses a `bool`
 - function `sample::primitive::bool::then_some`: not available yet: it holds or returns a value of any type, and it uses an `Option`, and it uses a `bool`
 - function `sample::primitive::bool::toggle`: not available yet: it uses a reference to a plain value, or one that can change it, and it uses a `bool`
-- module `sample::private_loop`: offered; also `sample::looks_back::private_loop`; also `sample::private_loop::looks_back::private_loop`
+- module `sample::private_loop`: offered; also `sample::looks_back::private_loop`
 - function `sample::reachable`: offered as `() -> ()`
 - module `sample::refused`: offered
 - struct `sample::refused::Sized`: not available yet: it is or uses a Rust object
@@ -241,18 +275,22 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - module `sample::renamed`: offered
 - module `sample::renamed_primitives`: offered
 - re-export `sample::swap`: not available yet: rustdoc's JSON, as it was given, says too little about it
-- module `sample::text`: offered; also `sample::whole_crate::text`; also `sample::renamed::used_crate::text`
-- function `sample::text::shout`: offered as `(&str) -> String`; also `sample::whole_crate::text::shout`; also `sample::renamed::used_crate::text::shout`
-- function `sample::text::whisper`: not available: it is not in stable Rust (`whisper`); also `sample::whole_crate::text::whisper`; also `sample::renamed::used_crate::text::whisper`
+- module `sample::text`: offered; also `sample::whole_crate::text`
+- function `sample::text::shout`: offered as `(&str) -> String`
+- function `sample::text::whisper`: not available: it is not in stable Rust (`whisper`)
 - module `sample::twice`: offered
 - module `sample::twice::first`: offered
 - function `sample::twice::first::function`: offered as `() -> ()`, which a script writes as `["function"]`
 - module `sample::twice::first::module`: offered
 - function `sample::twice::first::module::in_first`: offered as `() -> ()`
 - module `sample::twice::renamed`: offered; also `sample::twice::second::module`; also `sample::twice::second::renamed`
-- function `sample::twice::renamed::in_second`: offered as `() -> ()`; also `sample::twice::second::module::in_second`; also `sample::twice::second::renamed::in_second`
+- function `sample::twice::renamed::in_second`: offered as `() -> ()`
 - module `sample::twice::second`: offered
 - function `sample::twice::second::function`: offered as `() -> ()`, which a script writes as `["function"]`
+- module `sample::two_names`: offered
+- module `sample::two_names::a`: offered; also `sample::two_names::b`; also `sample::two_names::longer::module`
+- function `sample::two_names::a::inside`: offered as `() -> ()`
+- module `sample::two_names::longer`: offered
 - module `sample::unresolved`: offered
 - module `sample::unresolved::glob`: offered
 - re-export `sample::unresolved::glob::*`: not available yet: rustdoc's JSON, as it was given, says too little about it
@@ -265,9 +303,16 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::unresolved::name::local::fs`: offered as `() -> ()`
 - function `sample::unresolved::name::local::swap`: offered as `() -> ()`
 - re-export `sample::unresolved::name::swap`: not available yet: rustdoc's JSON, as it was given, says too little about it
+- module `sample::unresolved::of_any_kind`: offered
+- module `sample::unresolved::of_any_kind::local`: offered, which a script writes as `["local"]`
+- module `sample::unresolved::of_any_kind::name`: offered; also `sample::unresolved::of_any_kind::local::name`
+- re-export `sample::unresolved::of_any_kind::name`: not available yet: rustdoc's JSON, as it was given, says too little about it
+- function `sample::unresolved::of_any_kind::name::inside`: offered as `() -> ()`
+- re-export `sample::unresolved::println`: not available: it is a macro, which only Rust source can use
+- module `sample::unresolved::without_contents`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - module `sample::whole_crate`: offered; also `sample::renamed::used_crate`
-- struct `sample::whole_crate::Failure`: not available yet: it is or uses a Rust object; also `sample::renamed::used_crate::Failure`
+- struct `sample::whole_crate::Failure`: not available yet: it is or uses a Rust object
 - function `sample::whole_crate::Failure::kind`: not available yet: it is or uses a Rust object
-- enum `sample::whole_crate::Kind`: not available yet: it is or uses a Rust object; also `sample::renamed::used_crate::Kind`
+- enum `sample::whole_crate::Kind`: not available yet: it is or uses a Rust object
 - variant `sample::whole_crate::Kind::Broken`: not available yet: it is or uses a Rust object
-- type alias `sample::whole_crate::Outcome`: not available yet: it is another name for a type; also `sample::renamed::used_crate::Outcome`
+- type alias `sample::whole_crate::Outcome`: not available yet: it is another name for a type

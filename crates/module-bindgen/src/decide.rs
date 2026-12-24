@@ -11,10 +11,11 @@ use rustdoc_types::{ItemEnum, ItemKind};
 
 use crate::{
     crates::{Crates, Place},
-    functions::{self, Proposal},
+    functions,
     judge::{Part, Question, Refusal, Rustc},
-    plan::{Answer, Item, Location, Missing, Never, Offer, Plan},
-    public::{Found, Namespace, namespaces, public_items},
+    modules::{Namespace, namespace},
+    plan::{Answer, Binding, ErrorCode, Item, Location, Missing, Never, Offer, Plan},
+    public::{Found, public_items},
 };
 
 pub fn plan(crates: &Crates, rustc_arguments: &[OsString]) -> Result<Plan, Box<dyn Error>> {
@@ -26,38 +27,45 @@ pub fn plan(crates: &Crates, rustc_arguments: &[OsString]) -> Result<Plan, Box<d
 
     let mut items: BTreeMap<Place, Item> = BTreeMap::new();
     let mut calls = Vec::new();
+    let mut with_choice = HashSet::new();
     for (&place, found) in &found {
         let locations: Vec<Location> = found.locations().collect();
         match propose(crates, place, found) {
             Proposed::Answer(answer) => {
                 items.insert(place, item(crates, place, locations, answer));
             }
-            Proposed::Calls(proposals) => {
+            Proposed::Calls(bindings) => {
+                if bindings.len() > 1 {
+                    with_choice.insert(place);
+                }
                 for location in &locations {
-                    calls.extend(proposals.iter().map(|proposal| Call {
+                    calls.extend(bindings.iter().map(|binding| Call {
                         function: place,
                         location: location.clone(),
-                        proposal: proposal.clone(),
-                        is_choice: proposals.len() > 1,
+                        binding: binding.clone(),
                     }));
                 }
             }
         }
     }
-    let question = |call: &Call| Question::call(&call.location, &call.proposal.binding);
+    let question = |call: &Call| Question::call(&call.location, &call.binding);
+    let mut refused: BTreeMap<Place, Vec<Refusal>> = BTreeMap::new();
     let accepted = rustc.settle(calls, question, |mut call, refusal| {
-        if refusal.part == Part::Kind {
-            call.proposal.binding.error = call.proposal.code_without_kind.take();
+        if refusal.part == Part::Kind
+            && let Some(ErrorCode::Kind { otherwise }) = call.binding.error.take()
+        {
+            call.binding.error = Some(ErrorCode::Fixed(otherwise));
             return Some(call);
         }
-        // The answer to the first call stands, if no other call is accepted.
-        items.entry(call.function).or_insert_with(|| {
-            let locations = found[&call.function].locations().collect();
-            let answer = answer_to(refusal, call.is_choice);
-            item(crates, call.function, locations, answer)
-        });
+        refused.entry(call.function).or_default().push(refusal);
         None
     })?;
+    for (place, refusals) in refused {
+        let locations = found[&place].locations().collect();
+        let answer = answer_to(&refusals, with_choice.contains(&place));
+        items.insert(place, item(crates, place, locations, answer));
+    }
+    // This replaces the answer to a function that rustc also accepts, with other types or by another path.
     items.extend(offer(crates, &found, &accepted));
 
     let mut items: Vec<Item> = items.into_values().collect();
@@ -84,7 +92,7 @@ fn item(crates: &Crates, place: Place, mut locations: Vec<Location>, answer: Ans
 enum Proposed {
     Answer(Answer),
     /// rustc has to say which of them work.
-    Calls(Vec<Proposal>),
+    Calls(Vec<Binding>),
 }
 
 fn propose(crates: &Crates, place: Place, found: &Found) -> Proposed {
@@ -101,9 +109,10 @@ fn propose(crates: &Crates, place: Place, found: &Found) -> Proposed {
             match functions::propose(crates, place, function, found.owner) {
                 Err(answer) => answer,
                 Ok(_) if route.is_elsewhere => not_yet(Missing::OtherConditions),
-                Ok(proposals) => return Proposed::Calls(proposals),
+                Ok(bindings) => return Proposed::Calls(bindings),
             }
         }
+        ItemEnum::Module(module) if module.is_stripped => not_yet(Missing::Description),
         ItemEnum::Module(_) | ItemEnum::Primitive(_) if route.is_elsewhere => {
             not_yet(Missing::OtherConditions)
         }
@@ -119,6 +128,9 @@ fn propose(crates: &Crates, place: Place, found: &Found) -> Proposed {
         | ItemEnum::AssocType { .. }
         | ItemEnum::Impl(_) => not_yet(Missing::Traits),
         ItemEnum::TypeAlias(_) => not_yet(Missing::Aliases),
+        ItemEnum::Use(_) if namespace(crates, place) == Namespace::Macros => {
+            Answer::Never(Never::Macro)
+        }
         ItemEnum::Use(_) | ItemEnum::ExternCrate { .. } => not_yet(Missing::Description),
         ItemEnum::Struct(_)
         | ItemEnum::StructField(_)
@@ -138,18 +150,19 @@ fn not_yet(missing: Missing) -> Answer {
 struct Call {
     function: Place,
     location: Location,
-    proposal: Proposal,
-    /// Whether the caller chooses a type, so that this is one of several calls.
-    is_choice: bool,
+    binding: Binding,
 }
 
-fn answer_to(refusal: Refusal, is_choice: bool) -> Answer {
-    if refusal.part == Part::Error {
+/// The answer to a function of which rustc refuses every call.
+fn answer_to(refusals: &[Refusal], has_choice: bool) -> Answer {
+    if refusals.iter().any(|refusal| refusal.part == Part::Error) {
         not_yet(Missing::ErrorValues)
-    } else if is_choice {
+    } else if has_choice {
+        // Whatever rustc says about two types, it can still accept another one.
         not_yet(Missing::FittingType)
     } else {
-        Answer::Never(Never::Refused(refusal.reason))
+        // rustc says the same under every path to the function.
+        Answer::Never(Never::Refused(refusals[0].reason.clone()))
     }
 }
 
@@ -158,7 +171,7 @@ fn answer_to(refusal: Refusal, is_choice: bool) -> Answer {
 fn offer(crates: &Crates, found: &BTreeMap<Place, Found>, accepted: &[Call]) -> Vec<(Place, Item)> {
     let mut items_at: HashMap<String, HashSet<Place>> = HashMap::new();
     for (&place, found) in found {
-        if namespaces(crates, place) == [Namespace::Types] {
+        if namespace(crates, place) == Namespace::Types {
             for location in found.locations() {
                 items_at.entry(location.path).or_default().insert(place);
             }
@@ -179,7 +192,7 @@ fn offer(crates: &Crates, found: &BTreeMap<Place, Found>, accepted: &[Call]) -> 
         } else {
             locations.retain(|location| !is_shared(location));
             let calls = calls.iter().filter(|call| call.location == locations[0]);
-            let bindings = calls.map(|call| call.proposal.binding.clone());
+            let bindings = calls.map(|call| call.binding.clone());
             Answer::Offered(Offer::Function(bindings.collect()))
         };
         let place = calls[0].function;

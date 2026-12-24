@@ -9,9 +9,11 @@ mod decide;
 mod errors;
 mod functions;
 mod judge;
+mod modules;
 pub mod plan;
 mod public;
 mod report;
+mod route;
 #[cfg(test)]
 mod tests;
 mod types;

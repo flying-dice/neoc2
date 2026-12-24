@@ -16,8 +16,8 @@ pub struct Plan {
 
 pub struct Item {
     pub location: Location,
-    /// The other paths to the item that work as well as `location`. What is inside a type is listed
-    /// under the type's first path only.
+    /// The other paths to the item that work as well as `location`. What is inside a module or a type is
+    /// listed under the first path of that only.
     pub also: Vec<Location>,
     pub kind: ItemKind,
     pub answer: Answer,
@@ -57,6 +57,11 @@ pub enum Offer {
 /// The most that a typed function of `luau-vm` can take.
 pub const MOST_PARAMETERS: usize = 8;
 
+/// The numbers that a typed function of `luau-vm` can take and return.
+pub const NUMBERS: [&str; 11] = [
+    "f64", "i8", "i16", "i32", "i64", "isize", "u8", "u16", "u32", "u64", "usize",
+];
+
 /// How a script calls a function.
 #[derive(Clone)]
 pub struct Binding {
@@ -85,12 +90,15 @@ pub enum Gives {
     BorrowedText,
 }
 
-/// Where the code of a function's error comes from.
+/// Where the code of a function's error comes from. Every code is a name as in `not_found`.
 #[derive(Clone)]
 pub enum ErrorCode {
-    /// From what the method `kind()` of the error returns: a text, or a variant of an enum. What
-    /// `Debug` prints for that starts with its name.
-    Kind,
+    /// From what the method `kind()` of the error returns: a `&str` or a `String` as it is, or an enum
+    /// as `{:?}` prints it. If that is a name as Rust writes it, alone or with `(` or ` {` after it, the
+    /// name is the code. If it is anything else, such as a sentence, the code is `otherwise`, from the
+    /// name of the error's type. The crate decides what is printed, so only the binding can tell, when
+    /// the error is there.
+    Kind { otherwise: String },
     /// It is always this one, from the name of the error's type.
     Fixed(String),
 }
@@ -107,6 +115,8 @@ pub enum Never {
     },
     Macro,
     RawPointer,
+    /// It takes a `!`.
+    NoValue,
     /// What rustc says about the path, or about a call with what a script has.
     Refused(String),
 }
@@ -199,6 +209,7 @@ impl Never {
             Self::Processor { .. } => "it needs a processor with special features",
             Self::Macro => "it is a macro, which only Rust source can use",
             Self::RawPointer => "it uses a raw pointer, which only unsafe code can follow",
+            Self::NoValue => "it takes a value of the type `!`, and there is none",
             Self::Refused(_) => "rustc refuses it",
         }
     }
@@ -273,7 +284,7 @@ impl fmt::Display for Binding {
         write!(f, "({}) -> {}", parameters.join(", "), self.result)?;
         match &self.error {
             None => Ok(()),
-            Some(ErrorCode::Kind) => f.write_str(", or an error by its kind"),
+            Some(ErrorCode::Kind { .. }) => f.write_str(", or an error by its kind"),
             Some(ErrorCode::Fixed(code)) => write!(f, ", or the error '{code}'"),
         }
     }

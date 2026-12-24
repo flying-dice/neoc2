@@ -86,10 +86,33 @@ Feature: See what scripts get of a crate
     When I ask for the report of `clocks`
     Then the report has the line "- function `clocks::Clock::now`: offered as `() -> u64`"
 
-  Scenario: A damaged file is refused
-    Given rustdoc's file for `shop` has lost the description of `shout`
+  Scenario: What is inside a module is listed once, under the module's first path
+    Given a Rust crate `house` containing:
+      """
+      pub mod kitchen { pub fn cook() {} }
+      pub mod tour { pub use crate::kitchen as first_room; }
+      """
+    When I ask for the report of `house`
+    Then the report has the line "- module `house::kitchen`: offered; also `house::tour::first_room`"
+    And the report has the line "- function `house::kitchen::cook`: offered as `() -> ()`"
+
+  Scenario: A crate can have a keyword of Rust as its name
+    Given a Rust crate `gen` containing:
+      """
+      pub fn next_number() -> u32 { 4 }
+      """
+    When I ask for the report of `gen`
+    Then the report has the line "- function `gen::next_number`: offered as `() -> u32`"
+
+  Scenario Outline: A damaged file is refused
+    Given rustdoc's file for `shop` has lost the description of `<item>`
     When I ask for the report of `shop`
     Then it fails with "it names an item that it does not describe"
+
+    Examples: A function, and a method
+      | item  |
+      | shout |
+      | fmt   |
 
   Scenario: Two files of one crate are refused
     When I ask for the report of `shop` with another file of `shop`

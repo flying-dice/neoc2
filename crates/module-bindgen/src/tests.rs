@@ -15,11 +15,12 @@ use tempfile::TempDir;
 
 use crate::{
     Plan,
-    crates::{Crates, Place, members},
+    crates::{Crates, Place, members, parse},
     judge::{Question, Rustc},
+    modules::is_public,
     plan,
-    plan::Location,
-    public::{is_public, public_items},
+    plan::{Location, MOST_PARAMETERS, NUMBERS},
+    public::public_items,
 };
 
 const SAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sample");
@@ -57,11 +58,73 @@ fn every_public_item_of_the_sample_has_an_answer() {
     assert_eq!(missed, <[String; 0]>::default());
 }
 
+/// Following every way would never end.
+#[test]
+fn many_ways_lead_to_one_module() {
+    let mut source = String::new();
+    // Each of these offers all others.
+    for number in 0..12 {
+        source += &format!("pub mod m{number} {{ pub use super::*; pub fn f{number}() {{}} }}\n");
+    }
+    // Each pair doubles the ways to what is below it.
+    for number in 0..30 {
+        let below = number + 1;
+        for side in ["left", "right"] {
+            source += &format!(
+                "mod {side}{number} {{ pub use super::{{left{below}::*, right{below}::*}}; }}\n"
+            );
+        }
+    }
+    source += "mod left30 { pub fn last() {} } mod right30 { pub use super::left30::*; }\n";
+    source += "pub use left0::*;";
+
+    let dir = TempDir::new().unwrap();
+    let file = dir.path().join("maze.rs");
+    fs::write(&file, source).unwrap();
+    let arguments = [format!("-L{}", dir.path().display()).into()];
+    let json = compile(&file, dir.path(), &arguments);
+    let report = plan(&[json], &arguments).unwrap().to_string();
+    for path in ["maze::m11::f11", "maze::last"] {
+        let line = format!("- function `{path}`: offered as `() -> ()`");
+        assert!(
+            report.lines().any(|other| other.starts_with(&line)),
+            "{report}"
+        );
+    }
+}
+
+/// The rules offer what `luau-vm` can take, and it has no list of that.
+#[test]
+fn luau_vm_takes_what_the_rules_offer() {
+    let mut vm = luau_vm::Vm::new().unwrap();
+    macro_rules! offer_numbers {
+        ($($Number:ident)*) => {{
+            $(vm.offer(c"number", |number: $Number| number).unwrap();)*
+            [$(stringify!($Number)),*]
+        }};
+    }
+    macro_rules! offer_with_parameters {
+        ($($name:ident)*) => {{
+            vm.offer(c"most", |$($name: &str),*| { let _ = [$($name),*]; }).unwrap();
+            [$(stringify!($name)),*].len()
+        }};
+    }
+    fn borrow(text: &str) -> &str {
+        text
+    }
+    vm.offer(c"borrow", borrow).unwrap();
+    vm.offer(c"own", |text: &str| text.to_owned()).unwrap();
+    let numbers = offer_numbers!(f64 i8 i16 i32 i64 isize u8 u16 u32 u64 usize);
+    assert_eq!(numbers, NUMBERS);
+    let parameters = offer_with_parameters!(a b c d e f g h);
+    assert_eq!(parameters, MOST_PARAMETERS);
+}
+
 #[test]
 fn an_alias_of_itself_in_a_damaged_file_stops_nothing() {
     let sample = Sample::new();
     let file = &sample.files[0];
-    let mut description: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    let mut description: Value = parse(&fs::read_to_string(file).unwrap()).unwrap();
     let items = description["index"].as_object_mut().unwrap();
     let (id, alias) = items
         .iter_mut()
@@ -109,9 +172,11 @@ fn every_public_item_of_std_has_an_answer() {
         assert_eq!(without_answer(&files, &[]), hidden);
         let report = plan(&files, &[]).unwrap().to_string();
         assert_eq!(report, plan(&files, &[]).unwrap().to_string());
-        // core adds this one to a primitive type. std's file repeats it, and alloc has no such type.
-        let times = report.matches("::primitive::bool::then`: ").count();
-        assert_eq!(times, usize::from(files[0] != &alloc));
+        // core adds these to primitive types. std's file repeats them, and alloc has no such types.
+        for function in ["::primitive::bool::then`: ", " `slice::first`: "] {
+            let times = report.matches(function).count();
+            assert_eq!(times, usize::from(files[0] != &alloc), "{function}");
+        }
         fs::write(files[0].with_extension("md"), report).unwrap();
         println!("{}", files[0].with_extension("md").display());
     }
@@ -132,22 +197,10 @@ impl Sample {
         let mut rustc_arguments = vec![format!("-L{}", dir.path().display()).into()];
         // A crate comes after those it uses.
         for name in ["lower", "base", "sample"] {
-            let compile = |program: &str, output: &[&str]| {
-                run(Command::new(program)
-                    .args(["--edition=2024", "--crate-type=lib", "--cap-lints=allow"])
-                    .arg(Path::new(SAMPLE).join(name).with_extension("rs"))
-                    .args(output)
-                    .args(&rustc_arguments)
-                    .arg("--out-dir")
-                    .arg(dir.path())
-                    .env("RUSTC_BOOTSTRAP", "1"));
-            };
-            compile("rustc", &["--emit=metadata"]);
-            compile("rustdoc", &RUSTDOC_JSON);
-            let file = dir.path().join(name).with_extension("json");
+            let source = Path::new(SAMPLE).join(name).with_extension("rs");
+            files.insert(0, compile(&source, dir.path(), &rustc_arguments));
             let library = dir.path().join(format!("lib{name}.rmeta"));
             rustc_arguments.push(format!("--extern={name}={}", library.display()).into());
-            files.insert(0, file);
         }
         Self {
             _dir: dir,
@@ -159,6 +212,25 @@ impl Sample {
     fn plan(&self) -> Plan {
         plan(&self.files, &self.rustc_arguments).unwrap()
     }
+}
+
+/// Compiles a crate into the folder, and describes it. This gives rustdoc's file.
+fn compile(source: &Path, dir: &Path, rustc_arguments: &[OsString]) -> PathBuf {
+    for (program, output) in [
+        ("rustc", &["--emit=metadata"][..]),
+        ("rustdoc", &RUSTDOC_JSON),
+    ] {
+        run(Command::new(program)
+            .args(["--edition=2024", "--crate-type=lib", "--cap-lints=allow"])
+            .arg(source)
+            .args(output)
+            .args(rustc_arguments)
+            .arg("--out-dir")
+            .arg(dir)
+            .env("RUSTC_BOOTSTRAP", "1"));
+    }
+    let name = source.file_stem().unwrap();
+    dir.join(name).with_extension("json")
 }
 
 const RUSTDOC_JSON: [&str; 3] = ["-Zunstable-options", "--output-format", "json"];
