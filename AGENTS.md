@@ -7,8 +7,8 @@
 - **Decisions** are in [decisions](decisions/), one file each. Do not work against an accepted one. Only the owner accepts a proposed one.
 - **Small additions**, each tested, each showing what it costs.
 - **Build, test and count instructions in the [dev container](.devcontainer/README.md):** start it as described there, then
-  `devcontainer exec --workspace-folder . COMMAND`. Edit files and use Git on the computer itself, in a clone or worktree of your own. If neoc needs
-  another tool, add it to the Dockerfile.
+  `devcontainer exec --workspace-folder . COMMAND`. Before a push, run there what the jobs `test` and `cost` in [.gitlab-ci.yml](.gitlab-ci.yml) run.
+  Edit files and use Git on the computer itself, in a clone or worktree of your own. If neoc needs another tool, add it to the Dockerfile.
 - **Prefer instruction counts to times:** `bash bench/check.sh` gives the same in every x86-64 dev container, however busy the computer is.
 - **Report times only from the CI job `benchmarks`.** It puts them on every merge request. To find out why something is slow, use
   [the scripts in benchmarks](benchmarks/README.md) before you guess.

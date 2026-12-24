@@ -3,6 +3,7 @@
   "build": { "dockerfile": "Dockerfile" },
   "capAdd": ["PERFMON"], // perf needs it, for benchmarks/profile.sh
   "remoteUser": "dev",
-  "containerEnv": { "CARGO_TARGET_DIR": "/home/dev/target" }, // from a folder of Windows or macOS, programs would start slowly
+  // Outside the mounted folder, so that builds stay apart from those on the computer, and programs start fast on Windows and macOS too.
+  "containerEnv": { "CARGO_TARGET_DIR": "/home/dev/target" },
   "onCreateCommand": "rustup toolchain install --no-self-update"
 }
