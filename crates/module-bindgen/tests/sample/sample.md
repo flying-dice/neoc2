@@ -2,20 +2,20 @@
 
 | public items | offered | not available yet | not available |
 |---|---|---|---|
-| all | 122 | 111 | 18 |
+| all | 124 | 115 | 18 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
 | crate | 0 | 1 | 0 |
 | enum | 0 | 4 | 0 |
 | field | 0 | 7 | 0 |
-| function | 65 | 59 | 13 |
+| function | 66 | 62 | 13 |
 | macro | 0 | 0 | 1 |
-| module | 52 | 2 | 1 |
+| module | 53 | 2 | 1 |
 | primitive type | 1 | 0 | 0 |
 | re-export | 0 | 5 | 1 |
 | static | 0 | 1 | 2 |
-| struct | 4 | 15 | 0 |
+| struct | 4 | 16 | 0 |
 | trait | 0 | 2 | 0 |
 | type alias | 0 | 5 | 0 |
 | union | 0 | 1 | 0 |
@@ -36,7 +36,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available yet, because | items | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 49 | 42 |
+| it is or uses a Rust object | 50 | 43 |
 | rustdoc's JSON, as it was given, says too little about it | 9 | 9 |
 | it takes or returns a function | 8 | 4 |
 | it is or uses a trait | 7 | 7 |
@@ -46,10 +46,10 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | it uses a `bool` | 6 | 1 |
 | it uses a reference to a plain value, or one that can change it | 5 | 3 |
 | it is another name for a type | 5 | 5 |
+| it is only on another system or with another feature, so rustc cannot judge it here | 5 | 5 |
 | it uses a generic type for one type of value, as in `Vec<u8>` | 4 | 0 |
 | it is a constant or a static | 3 | 3 |
 | its caller chooses a type, and rustc accepts neither `f64` nor `&str` for it | 2 | 2 |
-| it is only on another system or with another feature, so rustc cannot judge it here | 2 | 2 |
 | it can take more than 8 arguments | 2 | 2 |
 | it uses a type that depends on another one, as in `I::Item` | 1 | 0 |
 | it uses a slice or an array | 1 | 1 |
@@ -167,6 +167,9 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - field `sample::not_yet::Choice::Names::field`: not available yet: it is or uses a Rust object
 - variant `sample::not_yet::Choice::Unit`: not available yet: it is or uses a Rust object
 - type alias `sample::not_yet::Deep`: not available yet: it is another name for a type
+- struct `sample::not_yet::Elsewhere`: not available yet: it is or uses a Rust object
+- function `sample::not_yet::Elsewhere::in_a_block` (only on `target_os = "none"`): not available yet: it is only on another system or with another feature, so rustc cannot judge it here
+- function `sample::not_yet::Elsewhere::method` (only on `target_os = "none"`): not available yet: it is only on another system or with another feature, so rustc cannot judge it here
 - struct `sample::not_yet::Object`: not available yet: it is or uses a Rust object
 - function `sample::not_yet::Object::consumed`: not available yet: it is or uses a Rust object
 - field `sample::not_yet::Object::field`: not available yet: it is or uses a Rust object
@@ -192,6 +195,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::changes_a_number`: not available yet: it uses a reference to a plain value, or one that can change it
 - function `sample::not_yet::changes_a_text`: not available yet: it uses a reference to a plain value, or one that can change it
 - function `sample::not_yet::character`: not available yet: it uses a `char`
+- function `sample::not_yet::condition_that_rustc_cannot_read` (only on `1.0.0`): not available yet: it is only on another system or with another feature, so rustc cannot judge it here
 - function `sample::not_yet::deep`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
 - function `sample::not_yet::elsewhere` (only on `target_os = "none"`): not available yet: it is only on another system or with another feature, so rustc cannot judge it here
 - function `sample::not_yet::fixed_generic`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
@@ -250,6 +254,8 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::one_way_for_all::same`: offered as `() -> ()`; also `sample::one_way_for_all::first::same`; also `sample::one_way_for_all::second::same`; also `sample::one_way_for_all::third::same`
 - module `sample::one_way_for_all::second`: offered
 - module `sample::one_way_for_all::third`: offered
+- module `sample::one_way_here`: offered
+- function `sample::one_way_here::same` (only on `not(target_os = "none")`): offered as `() -> ()`
 - module `sample::primitive`: offered; also `sample::whole_crate::primitive`
 - primitive type `sample::primitive::bool`: offered; also `sample::renamed_primitives::flag`
 - function `sample::primitive::bool::count`: offered as `() -> u32`

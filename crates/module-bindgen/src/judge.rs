@@ -19,9 +19,7 @@ pub struct Question(Vec<(Part, String)>);
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Part {
-    /// The conditions of the path. They can be about the system, or about the features of the crate.
-    Conditions,
-    /// The path, or the call with its arguments and its result.
+    /// The condition, the path, or the call with its arguments and its result.
     Itself,
     /// That what it fails with implements `Error`.
     Error,
@@ -137,23 +135,26 @@ impl Rustc<'_> {
 }
 
 impl Question {
-    /// Whether the conditions of the path hold here, and another crate can use it for this item.
+    /// Whether a condition of `cfg` holds here. Where it does not, the wrong type is refused.
+    pub fn condition(condition: &str) -> Self {
+        let holds = format!("#[cfg(not({condition}))] const _: () = 0;");
+        Self(vec![(Part::Itself, holds)])
+    }
+
+    /// Whether another crate can use the path for this item.
     pub fn path(location: &Location, item: &ItemEnum) -> Self {
         let path = location.in_rust();
         let itself = match item {
             // A function can have the same path.
             ItemEnum::Module(_) => format!("use {path}::{{self as _}};"),
             // rustdoc may have told the wrong one.
-            ItemEnum::Primitive(primitive) => {
-                format!("fn same(value: &{path}) -> &{} {{ value }}", primitive.name)
-            }
+            ItemEnum::Primitive(primitive) => format!(
+                "const _: () = {{ fn same(value: &{path}) -> &{} {{ value }} }};",
+                primitive.name
+            ),
             _ => format!("use {path} as _;"),
         };
-        let conditions = format!("all({})", location.only_on.join(", "));
-        // The wrong type is refused where the conditions do not hold.
-        let holds = format!("#[cfg(not({conditions}))] const _: () = 0;");
-        let itself = format!("#[cfg({conditions})] const _: () = {{ {itself} }};");
-        Self(vec![(Part::Conditions, holds), (Part::Itself, itself)])
+        Self(vec![(Part::Itself, itself)])
     }
 
     /// Whether another crate can call the function there with what a script has.

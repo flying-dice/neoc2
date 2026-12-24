@@ -141,6 +141,12 @@ fn an_alias_of_itself_in_a_damaged_file_stops_nothing() {
 }
 
 #[test]
+fn nothing_can_follow_the_json() {
+    assert!(parse::<Value>("{}").is_ok());
+    assert!(parse::<Value>("{} {}").is_err());
+}
+
+#[test]
 fn an_error_about_the_crate_itself_stops_everything() {
     // rustc goes on after this name, and refuses the path too.
     let rustc = Rustc {

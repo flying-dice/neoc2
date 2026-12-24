@@ -4,7 +4,7 @@
 //! found in the file of the crate that defines it.
 
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     error::Error,
     fs,
     path::Path,
@@ -179,6 +179,12 @@ impl Crates {
             ItemEnum::Primitive(primitive) => self.primitive(&primitive.name),
             _ => None,
         }
+    }
+
+    /// Every condition that a file has for an item.
+    pub fn conditions(&self) -> BTreeSet<&str> {
+        let items = self.crates.iter().flat_map(|krate| krate.index.values());
+        items.flat_map(cfg_conditions).collect()
     }
 
     /// The kind of an item. For a `use`, it is the kind of what it names, which rustdoc does not always
