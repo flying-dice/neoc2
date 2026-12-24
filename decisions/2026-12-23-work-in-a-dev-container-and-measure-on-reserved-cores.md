@@ -22,7 +22,8 @@ As [LLVM advises](https://llvm.org/docs/Benchmarking.html), the kernel moves all
 each core is switched off, so that it runs one thread instead of two. Without that last step this processor
 [stalls](../.journal/2026-12-23-stalls-on-a-reserved-core.md) in many programs, not only in neoc.
 
-Every bench runs on one core and then on two, so that trouble which only several threads have shows up too.
+By default, every bench runs on one core and then on two, so that trouble which only several threads have shows up too. Each of the two starts from
+the same freshly built state.
 
 ## Consequences
 
@@ -32,7 +33,8 @@ Every bench runs on one core and then on two, so that trouble which only several
 - Sign-ins are kept in a Docker volume. Any code in the container can read them, so they should reach neoc2 only.
 - Two benches can run side by side, one on the cores 2-3 and one on 4-5. Another on the same pair waits.
 - Each bench takes two of the server's six cores from its other work, and while one runs, the whole server runs at 3.4 GHz instead of up to 4.4.
-- Whoever starts a bench needs root on the server, so agents in a container ask their coordinator.
+- Whoever starts a bench needs root on the server, so agents in a container ask their coordinator, who starts it from a checkout of `main`. The code
+  that is measured runs only in the container.
 - A runtime that works on several threads, such as Go with its garbage collector, does worse against neoc on one core than on two. So a time counts
   only with the number of cores it was measured on.
 - Times hold for this one processor, an i5-11400. It is also the one that CI runs on.
