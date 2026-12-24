@@ -20,6 +20,8 @@ We tried to link that C++. It works with a newer Lute only, brings a second runt
   nothing of Luau. Nothing in the bindgen may exist for its sake.
 - **A small Luau file for each `@lute` module** gives the crate's functions the shape that Lute has: tables of options, values, functions with other
   names.
+- **These files only translate.** What a function does belongs in the crate, or in neoc if it needs the running VM. A function that differs only in its
+  name is passed on as it is, without another one around it. What the bindgen learns to give in the shape of Lute goes from these files.
 - **What needs the running VM**, such as `@lute/task` and `@lute/vm`, belongs to neoc and not to the crate.
 - **`require` is Luau's own library for it**, which Lute uses too. So the rules for paths and aliases are the same. Where the files are and
   when two paths are one file is up to neoc, and differs as said below.
