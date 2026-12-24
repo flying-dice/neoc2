@@ -58,6 +58,7 @@ pub enum Through {
 /// the alphabet. This is our decision, since all of them lead to the item.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Path {
+    /// Whether there is a `problem`. It is here because the first field decides the order first.
     has_problem: bool,
     length: usize,
     /// Without the `r#` of keywords, which would change the order.
