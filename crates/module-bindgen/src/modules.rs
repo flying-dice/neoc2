@@ -1,6 +1,6 @@
 //! Finds out what each module offers, as Rust resolves names.
 
-use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+use std::collections::{BTreeMap, BTreeSet};
 
 use rustdoc_types::{Item, ItemEnum, ItemKind, StructKind, Use, VariantKind, Visibility};
 
@@ -48,39 +48,18 @@ pub fn read_modules(crates: &Crates) -> BTreeMap<Place, Module> {
         modules.insert(place, module);
     }
     // One `*` can bring what another one brings to the module that it leads to.
-    let mut is_complete = false;
-    while !is_complete {
-        is_complete = true;
-        for update in brought_by_globs(&modules) {
-            let importer = modules.entry(update.importer).or_default();
-            is_complete &= !importer.add_from_glob(update.offer, update.route);
+    let places: Vec<Place> = modules.keys().copied().collect();
+    let mut has_changed = true;
+    while has_changed {
+        has_changed = false;
+        for &place in &places {
+            // It is not in the map while it reads the others.
+            let mut module = modules.remove(&place).unwrap_or_default();
+            has_changed |= module.add_from_globs(&modules);
+            modules.insert(place, module);
         }
     }
     modules
-}
-
-/// What a `*` brings to the module that it is in.
-struct GlobUpdate {
-    importer: Place,
-    offer: (Name, Place),
-    /// From the importer to there.
-    route: Route,
-}
-
-fn brought_by_globs(modules: &BTreeMap<Place, Module>) -> Vec<GlobUpdate> {
-    let mut updates = Vec::new();
-    for (&importer, module) in modules {
-        for (from, route) in &module.globs {
-            // `read_modules` has read every module that a `*` leads to.
-            let offers = modules[from].offers.iter();
-            updates.extend(offers.map(|(offer, next)| GlobUpdate {
-                importer,
-                offer: offer.clone(),
-                route: route.join(next),
-            }));
-        }
-    }
-    updates
 }
 
 impl Module {
@@ -143,18 +122,23 @@ impl Module {
         }
     }
 
-    /// Takes in what a `*` brings. Returns whether anything has changed.
-    fn add_from_glob(&mut self, offer: (Name, Place), route: Route) -> bool {
-        if self.own_names.contains(&offer.0) {
-            return false;
-        }
-        match self.offers.entry(offer) {
-            Entry::Vacant(entry) => {
-                entry.insert(route);
-                true
+    /// Takes in what its `*` bring. Returns whether anything has changed.
+    fn add_from_globs(&mut self, others: &BTreeMap<Place, Self>) -> bool {
+        let mut has_changed = false;
+        for (from, route) in &self.globs {
+            // A `*` that leads to the module itself brings nothing.
+            let offers = others.get(from).into_iter().flat_map(|other| &other.offers);
+            for (offer, next) in offers.filter(|((name, _), _)| !self.own_names.contains(name)) {
+                let route = route.join(next);
+                if let Some(known) = self.offers.get_mut(offer) {
+                    has_changed |= known.merge(&route);
+                } else {
+                    self.offers.insert(offer.clone(), route);
+                    has_changed = true;
+                }
             }
-            Entry::Occupied(mut known) => known.get_mut().merge(&route),
         }
+        has_changed
     }
 }
 

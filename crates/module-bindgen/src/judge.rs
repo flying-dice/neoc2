@@ -90,10 +90,7 @@ impl Rustc<'_> {
         if questions.is_empty() {
             return Ok(refusals);
         }
-        let mut source = Source::new(self.crate_name);
-        for (index, question) in questions.iter().enumerate() {
-            source.add(index, question);
-        }
+        let source = Source::new(self.crate_name, questions);
         let output = self.compile(&source.text)?;
         let messages = String::from_utf8_lossy(&output.stderr);
         let mut errors: Vec<Message> = messages.lines().filter_map(Message::read).collect();
@@ -177,7 +174,7 @@ impl Question {
             Some(ItemKind::StructField) => {
                 let (container, field) = path.rsplit_once("::").unwrap_or_default();
                 format!(
-                    "const _: () = {{ |of| if let {container} {{ {field}: _, .. }} = of {{}}; }};"
+                    "fn field() {{ if let {container} {{ {field}: _, .. }} = None.unwrap() {{}} }}"
                 )
             }
             _ => format!("use {path} as _;"),
@@ -188,7 +185,7 @@ impl Question {
     /// Whether the path is that of this primitive type. rustdoc may have told the wrong one.
     pub fn primitive(location: &Location, name: &str) -> Self {
         let path = location.in_rust();
-        let itself = format!("const _: () = {{ fn same(value: &{path}) -> &{name} {{ value }} }};");
+        let itself = format!("fn same(value: &{path}) -> &{name} {{ value }}");
         Self(vec![(Part::Itself, itself)])
     }
 
@@ -205,9 +202,9 @@ impl Question {
             Gives::Text => "std::string::String".to_owned(),
             other => other.to_string(),
         };
-        let start = format!("const _: () = {{ fn call({parameters}) {{");
+        let start = format!("fn call({parameters}) {{");
         let Some(code) = &binding.error else {
-            let itself = format!("{start} let result: {result} = {call}; }} }};");
+            let itself = format!("{start} let result: {result} = {call}; }}");
             return Self(vec![(Part::Itself, itself)]);
         };
         let before = format!(
@@ -220,7 +217,7 @@ impl Question {
             let kind = "let _: &dyn std::fmt::Debug = &error.kind();";
             parts.push((Part::Kind, kind.to_owned()));
         }
-        parts.push((Part::Itself, "} } } };".to_owned()));
+        parts.push((Part::Itself, "} } }".to_owned()));
         Self(parts)
     }
 }
@@ -228,25 +225,27 @@ impl Question {
 /// What rustc compiles: one line about the crate, and then the questions.
 struct Source {
     text: String,
-    /// What each line is about: a part of the question with this index. The first one is about none.
+    /// What each line is about, if it is about a question: a part of the one with this index.
     lines: Vec<Option<(usize, Part)>>,
 }
 
 impl Source {
-    fn new(crate_name: &str) -> Self {
-        Self {
-            text: format!("extern crate {};\n", in_rust(crate_name)),
-            lines: vec![None],
+    /// Each question is in a module, so that its names are free. In a `const _: () = { .. }` they would be too,
+    /// but there rustc needs half a minute for the functions of 15,000 questions, and one second here.
+    fn new(crate_name: &str, questions: &[Question]) -> Self {
+        let mut text = format!("extern crate {};\n", in_rust(crate_name));
+        let mut lines = vec![None];
+        for (index, Question(parts)) in questions.iter().enumerate() {
+            text += &format!("mod {crate_name}_{index} {{\n");
+            lines.push(None);
+            for (part, line) in parts {
+                text += &format!("{line}\n");
+                lines.push(Some((index, *part)));
+            }
+            text += "}\n";
+            lines.push(None);
         }
-    }
-
-    fn add(&mut self, index: usize, Question(parts): &Question) {
-        for (part, text) in parts {
-            self.text += text;
-            self.text.push('\n');
-            let lines = text.lines().map(|_| Some((index, *part)));
-            self.lines.extend(lines);
-        }
+        Self { text, lines }
     }
 
     /// What is asked in a line. rustc counts them from 1.
