@@ -1,8 +1,11 @@
 //! What a binding makes of an error, so that `luau-vm` can give it to a script. The source that rustc
-//! builds has this file too, next to a crate of any name. So it has no `use`.
+//! builds has this file too.
 //!
 //! Which code an error gets is our decision, since Rust has none for it:
 //! `decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md`.
+
+// For a file that uses a crate called `String`.
+use std::string::String;
 
 /// An error with a name for what went wrong, as in `not_found`.
 #[derive(Debug)]

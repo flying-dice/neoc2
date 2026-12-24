@@ -64,13 +64,13 @@ A line of the report says one of these:
 - **offered as** a signature: a script can call the function. There is one signature for each choice of types that fits. If the function can fail,
   its error must implement `Error`. A script gets a code, and what the error displays as the message.
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
-  - "a module, a type or a variant has the same path": a Luau table has one place for a function and a module. The function needs another path.
+  - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.
-  - "it needs a text that lives longer than the call": a script's text does not.
+  - "it needs a lifetime that is longer than the call": as in `&'static str`. A script's text only lives for the call.
 
 An item has one line, under its best path: a stable one first, then the one with the fewest names, then the first in the alphabet. Different items
-can have the same path. Then each has a line. If only aliases lead to a type of the crate, each of them is a table with what is inside: two aliases
-can choose different types for `Wrapper<T>`.
+can have the same path. Then each has a line. If only aliases lead to a type of the crate, as they always do to `dyn Shape`, each of them is a table
+with what is inside: two aliases can choose different types for `Wrapper<T>`.
 
 Names stay as they are in Rust. One that Luau does not take after a dot, such as `end`, is written `module["end"]`, and the report says so.
 

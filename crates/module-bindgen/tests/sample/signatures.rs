@@ -410,7 +410,7 @@ pub mod chosen {
         }
     }
 
-    /// The reason has the whole type, however long it is.
+    /// The type in the reason is long, but not so long that rustc shortens it.
     pub fn never_holds()
     where
         for<'x> Nested<Nested<Nested<&'x str>>>: Copy,

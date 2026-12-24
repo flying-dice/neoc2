@@ -62,7 +62,7 @@ Feature: See what scripts get of a crate
         """
         - crate `names`: a table
         - function `names::keep`: offered as `(f64) -> String`
-        - function `names::keep_for_ever`: not available: it needs a text that lives longer than the call
+        - function `names::keep_for_ever`: not available: it needs a lifetime that is longer than the call
         """
 
     Scenario: Where Rust lets the caller choose a type, a script has numbers and texts
@@ -212,7 +212,7 @@ Feature: See what scripts get of a crate
         - crate `drawing`: a table
         - module `drawing::area`: a table
         - module `drawing::color`: a table
-        - function `drawing::color`: not available: a module, a type or a variant has the same path
+        - function `drawing::color`: not available: a module or a type has the same path
         - module `drawing::shapes`: a table
         - function `drawing::shapes::area`: offered as `(f64) -> f64`
         """
@@ -266,6 +266,19 @@ Feature: See what scripts get of a crate
         """
       When I ask for the report of `fmt`
       Then the report has the line "- function `fmt::width`: offered as `() -> u32`"
+
+    Scenario Outline: A crate can have the name of a type that its bindings use
+      Given a Rust crate `<name>` containing:
+        """
+        pub fn width(_of: impl ToString) -> u32 { 4 }
+        """
+      When I ask for the report of `<name>`
+      Then the report has the line "- function `<name>::width`: offered as `(f64) -> u32` or `(&str) -> u32`"
+
+      Examples:
+        | name   |
+        | String |
+        | Coded  |
 
     @next
     Scenario: The Luau types have the documentation of the crate, with its examples as they are

@@ -33,7 +33,10 @@ mod tests;
 
 use std::{collections::BTreeSet, error::Error};
 
-use rustc_hir::{def::CtorKind, def_id::CrateNum};
+use rustc_hir::{
+    def::{CtorKind, DefKind},
+    def_id::{CrateNum, DefId},
+};
 use rustc_middle::ty::TyCtxt;
 
 use calls::Calls;
@@ -135,43 +138,49 @@ fn list(tcx: TyCtxt<'_>, crate_name: &str) -> Result<List, String> {
             Target::Defined(id) => tcx.def_descr(id),
             Target::Primitive(_) => "primitive type",
         };
-        let found = match look_at(tcx, &calls, &named) {
-            Ok(None) => Found::Table,
-            Ok(Some(found)) => {
-                let count = found.len();
-                list.calls.extend(found);
-                Found::Calls(count)
-            }
-            Err(reason) => Found::Nothing(reason),
-        };
+        let found = look_at(tcx, &calls, &named, &mut list.calls);
         list.items.push((named.path, kind, found));
     }
     Ok(list)
 }
 
-/// The calls of a function, `None` for a table, or why scripts get nothing.
+/// Adds the calls of a function to the others.
 fn look_at(
     tcx: TyCtxt<'_>,
     calls: &Calls<'_>,
     named: &Named,
-) -> Result<Option<Vec<Alternatives>>, String> {
+    others: &mut Vec<Alternatives>,
+) -> Found {
     if let Some(problem) = &named.problem {
-        return Err(problem.clone());
+        return Found::Nothing(problem.clone());
     }
     if named.is_table {
-        return Ok(None);
+        return Found::Table;
     }
     let function = match named.target {
         Target::Defined(id) if tcx.def_kind(id).is_fn_like() => Some(id),
-        Target::Defined(id) => match names::constructor(tcx, id) {
-            Some((CtorKind::Fn, constructor)) => Some(constructor),
-            _ => None,
-        },
+        Target::Defined(id) => constructor(tcx, id),
         Target::Primitive(_) => None,
     };
-    match function {
-        Some(id) => calls.of(id, &named.path, named.through).map(Some),
-        None => Err("scripts only get functions".to_owned()),
+    let Some(id) = function else {
+        return Found::Nothing("scripts only get functions".to_owned());
+    };
+    match calls.of(id, &named.path, named.through) {
+        Ok(alternatives) => {
+            let count = alternatives.len();
+            others.extend(alternatives);
+            Found::Calls(count)
+        }
+        Err(reason) => Found::Nothing(reason),
+    }
+}
+
+/// The function that makes a variant, if its fields have no names.
+fn constructor(tcx: TyCtxt<'_>, id: DefId) -> Option<DefId> {
+    let is_variant = tcx.def_kind(id) == DefKind::Variant;
+    match is_variant.then(|| tcx.adt_def(tcx.parent(id)).variant_with_id(id).ctor)? {
+        Some((CtorKind::Fn, constructor)) => Some(constructor),
+        _ => None,
     }
 }
 

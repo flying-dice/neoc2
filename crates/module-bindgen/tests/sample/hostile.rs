@@ -110,7 +110,7 @@ pub mod aliases {
     pub type Data = private::Data;
     pub type Shape = private::Shape<f64>;
     pub type Associated = <u8 as private::Leads>::To;
-    /// Only one of the functions is there for this type.
+    /// Of the two functions for one type, each alias has its own.
     pub type OfAByte = private::Of<u8>;
     pub type OfANumber = private::Of<f64>;
     pub type OfBytes = private::Of<Vec<u8>>;
@@ -133,6 +133,25 @@ pub mod nameless {
         pub fn unit_to_send() -> f64 {
             1.0
         }
+    }
+
+    /// An alias is a name for `dyn Trait`, but only for exactly this type.
+    pub mod but_for_an_alias {
+        mod private {
+            pub trait Private {}
+            impl dyn Private {
+                pub fn of_a_private_trait() {}
+            }
+        }
+        pub trait Named {}
+        impl dyn Named {
+            pub fn unit() {}
+        }
+        impl dyn Named + Send {
+            pub fn unit_to_send() {}
+        }
+        pub type AnyNamed = dyn Named;
+        pub type AnyPrivate = dyn private::Private;
     }
 }
 
@@ -172,6 +191,22 @@ pub mod same_path {
         fn size() -> u32 {
             8
         }
+    }
+}
+
+/// A table is only under its best path, so the others are free.
+pub mod free_paths {
+    pub mod alpha {}
+    pub use self::alpha as beta;
+    pub fn beta() -> u32 {
+        1
+    }
+
+    /// The function is in the table that there is, though `:` comes after `1` in the alphabet.
+    pub struct A;
+    pub use self::A as A1;
+    impl A {
+        pub fn inside() {}
     }
 }
 
@@ -217,17 +252,27 @@ pub mod built {
         wrap(value, 3)
     }
 
-    pub fn fails_directly<T: ToString>(_: T) {
-        const { assert!(size_of::<T>() == 8) }
+    pub trait Known {
+        const IS_NUMBER: bool;
+    }
+    impl Known for f64 {
+        const IS_NUMBER: bool = true;
+    }
+    impl Known for &str {
+        const IS_NUMBER: bool = false;
+    }
+
+    pub fn fails_directly<T: Known>(_: T) {
+        const { assert!(T::IS_NUMBER) }
     }
 
     pub fn fails_with_two_lines<T: ToString>(_: T) {
         const { assert!(size_of::<T>() == 1, "the first line,\nand the second") }
     }
 
-    pub fn fails_deep_inside<T: ToString>(value: T) {
-        fn inner<T>(_: T) {
-            const { assert!(size_of::<T>() == 16) }
+    pub fn fails_deep_inside<T: Known>(value: T) {
+        fn inner<T: Known>(_: T) {
+            const { assert!(!T::IS_NUMBER) }
         }
         inner(value);
     }

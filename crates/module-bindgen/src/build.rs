@@ -17,7 +17,8 @@ pub fn build(
 ) -> Result<Vec<Result<Binding, String>>, Box<dyn Error>> {
     let builder = Builder {
         rustc,
-        before: format!("{AROUND_BINDINGS}{crates}\n"),
+        // The names of the crates are not in the way of what is in a module.
+        before: format!("{crates}\npub mod bindings_of_the_crate {{\n{AROUND_BINDINGS}"),
     };
     if let Some(Some(message)) = builder.refusals(&["|| {}"])?.pop() {
         // None of the calls can be the reason.
@@ -105,7 +106,7 @@ impl Builder<'_> {
                 "pub fn offer_{place}(vm: &mut luau_vm::Vm) {{ let _ = vm.offer(c\"\", {binding}); }}\n"
             )
         });
-        let source = self.before.clone() + &offers.collect::<String>();
+        let source = self.before.clone() + &offers.collect::<String>() + "}";
         let before = self.before.lines().count();
         let mut errors = self.rustc.build(source)?;
         for error in &mut errors {

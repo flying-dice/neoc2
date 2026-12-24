@@ -48,9 +48,10 @@ impl Fitting<'_> {
 
     fn that_succeed(&self, typed: &str, call: &str) -> Alternatives {
         let closure = match self.returns {
-            Returns::Never => format!("|{typed}| -> () {{ {call} }}"),
             Returns::Text => format!("|{typed}| {call}.to_owned()"),
-            Returns::Other => format!("|{typed}| {call}"),
+            Returns::Never | Returns::Other => {
+                format!("|{typed}| -> {} {{ {call} }}", self.result)
+            }
         };
         let closure = self.binding(None, closure);
         if self.is_generic {

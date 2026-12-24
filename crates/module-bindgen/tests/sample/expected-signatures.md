@@ -31,7 +31,7 @@
 - struct `signatures::chosen::Two`: a table
 - associated function `signatures::chosen::Two::count`: not available: rustc refuses it: multiple applicable items in scope
 - associated function `signatures::chosen::Two::count`: not available: rustc refuses it: multiple applicable items in scope
-- function `signatures::chosen::and_a_text_for_ever`: not available: it needs a text that lives longer than the call
+- function `signatures::chosen::and_a_text_for_ever`: not available: it needs a lifetime that is longer than the call
 - function `signatures::chosen::as_an_error`: not available: it fails with `f64`, which is no `Error`
 - function `signatures::chosen::behind_a_reference`: not available: `str: Sized` does not hold
 - function `signatures::chosen::both`: offered as `(f64) -> ()` or `(&str) -> ()`
@@ -103,9 +103,9 @@
 - module `signatures::kept`: a table
 - struct `signatures::kept::Borrows`: a table
 - associated function `signatures::kept::Borrows::needs_a_rare_number`: not available: `&u8: Rare` does not hold
-- associated function `signatures::kept::Borrows::needs_every_text`: not available: it needs a text that lives longer than the call
+- associated function `signatures::kept::Borrows::needs_every_text`: not available: it needs a lifetime that is longer than the call
 - trait `signatures::kept::Rare`: not available: scripts only get functions
-- function `signatures::kept::text`: not available: it needs a text that lives longer than the call
+- function `signatures::kept::text`: not available: it needs a lifetime that is longer than the call
 - function `signatures::kept::value`: offered as `(f64) -> ()`
 - module `signatures::never`: a table
 - static `signatures::never::CHANGES`: not available: scripts only get functions
@@ -162,7 +162,7 @@
 - function `signatures::not_yet::paths`: not available: it takes `&Path`
 - function `signatures::not_yet::private_type`: not available: it takes `not_yet::Hidden`
 - module `signatures::not_yet::shared`: a table
-- function `signatures::not_yet::shared`: not available: a module, a type or a variant has the same path
+- function `signatures::not_yet::shared`: not available: a module or a type has the same path
 - function `signatures::not_yet::slice`: not available: it takes `&[u32]`
 - function `signatures::not_yet::small`: not available: it takes `f32`
 - function `signatures::not_yet::trait_object`: not available: it takes `&dyn ToString`

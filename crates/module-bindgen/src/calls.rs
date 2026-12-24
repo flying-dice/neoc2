@@ -322,10 +322,10 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         errors: TraitErrors<FulfillmentError<'tcx>>,
     ) -> Result<(), Stop<'tcx>> {
         // That a type lacks a trait says more than that it also lacks something of the trait.
-        let of_a_trait = |error: &FulfillmentError<'tcx>| {
+        let is_no_trait_bound = |error: &FulfillmentError<'tcx>| {
             error.root_obligation.predicate.as_trait_clause().is_none()
         };
-        match errors.into_iter().min_by_key(of_a_trait) {
+        match errors.into_iter().min_by_key(is_no_trait_bound) {
             Some(error) => {
                 let bound = error.root_obligation.predicate;
                 let bound = self.infcx.deeply_resolve_ignoring_regions(bound);
@@ -401,7 +401,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .resolve_regions(CRATE_DEF_ID, self.env, [])
             .is_empty()
         {
-            return refused("it needs a text that lives longer than the call".to_owned());
+            return refused("it needs a lifetime that is longer than the call".to_owned());
         }
         Ok(())
     }

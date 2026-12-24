@@ -213,6 +213,24 @@ pub mod hidden_by_constructors {
     }
 }
 
+/// What the module names itself hides a variant that `*` brings, so Rust calls the functions.
+pub mod hides_variants {
+    pub use self::Shape::*;
+
+    pub enum Shape {
+        Circle,
+        Square(f64),
+    }
+    #[expect(non_snake_case)]
+    pub fn Circle() -> u32 {
+        1
+    }
+    #[expect(non_snake_case)]
+    pub fn Square() -> u32 {
+        4
+    }
+}
+
 /// `as _` gives no name.
 pub mod nameless {
     pub use self::hidden::OnlyForItsMethods as _;

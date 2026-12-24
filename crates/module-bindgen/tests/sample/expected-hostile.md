@@ -2,24 +2,26 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 50 | 35 |
-| associated function | 12 | 4 |
+| all | 60 | 39 |
+| associated constant | 0 | 1 |
+| associated function | 15 | 5 |
 | associated type | 0 | 2 |
 | crate | 1 | 0 |
 | enum | 1 | 0 |
 | field | 0 | 6 |
-| function | 13 | 8 |
+| function | 14 | 8 |
 | method | 0 | 3 |
-| module | 8 | 0 |
-| struct | 6 | 0 |
-| trait | 0 | 5 |
-| type alias | 9 | 2 |
+| module | 11 | 0 |
+| struct | 7 | 0 |
+| trait | 0 | 7 |
+| type alias | 11 | 2 |
 | variant | 0 | 5 |
 
 ## Every public item
 
 - associated function `<dyn hostile::nameless::Shape + std::marker::Send>::unit_to_send`: not available: the crate has no name for the type that it is in
 - associated function `<dyn hostile::nameless::Shape>::unit`: not available: the crate has no name for the type that it is in
+- associated function `<dyn hostile::nameless::but_for_an_alias::Named + std::marker::Send>::unit_to_send`: not available: the crate has no name for the type that it is in
 - crate `hostile`: a table
 - module `hostile::aliases`: a table
 - type alias `hostile::aliases::Associated`: a table
@@ -51,6 +53,8 @@
 - trait `hostile::built::Endless`: not available: scripts only get functions
 - trait `hostile::built::Grows`: not available: scripts only get functions
 - associated type `hostile::built::Grows::Next`: not available: scripts only get functions
+- trait `hostile::built::Known`: not available: scripts only get functions
+- associated constant `hostile::built::Known::IS_NUMBER`: not available: scripts only get functions
 - trait `hostile::built::Leads`: not available: scripts only get functions
 - associated type `hostile::built::Leads::To`: not available: scripts only get functions
 - struct `hostile::built::Wrapped`: a table
@@ -59,6 +63,11 @@
 - function `hostile::built::fails_directly`: offered as `(f64) -> ()`
 - function `hostile::built::fails_with_two_lines`: not available: rustc refuses it: evaluation panicked: the first line, and the second
 - function `hostile::built::type_without_end`: not available: rustc refuses it: reached the recursion limit while instantiating `wrap::<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<_>>>>>>>>>>>>>>>>>>>>>>`
+- module `hostile::free_paths`: a table
+- struct `hostile::free_paths::A`: a table
+- associated function `hostile::free_paths::A::inside`: offered as `() -> ()`
+- module `hostile::free_paths::alpha`: a table
+- function `hostile::free_paths::beta`: offered as `() -> u32`
 - module `hostile::hidden`: a table
 - type alias `hostile::hidden::Shown`: a table
 - field `hostile::hidden::Shown::field`: not available: scripts only get functions
@@ -71,6 +80,12 @@
 - module `hostile::nameless`: a table
 - trait `hostile::nameless::Shape`: not available: scripts only get functions
 - method `hostile::nameless::Shape::area`: not available: it belongs to a trait
+- module `hostile::nameless::but_for_an_alias`: a table
+- type alias `hostile::nameless::but_for_an_alias::AnyNamed`: a table
+- associated function `hostile::nameless::but_for_an_alias::AnyNamed::unit`: offered as `() -> ()`
+- type alias `hostile::nameless::but_for_an_alias::AnyPrivate`: a table
+- associated function `hostile::nameless::but_for_an_alias::AnyPrivate::of_a_private_trait`: offered as `() -> ()`
+- trait `hostile::nameless::but_for_an_alias::Named`: not available: scripts only get functions
 - module `hostile::reasons`: a table
 - struct `hostile::reasons::String`: a table
 - function `hostile::reasons::many_choices`: not available: it takes more arguments than `luau-vm` passes
@@ -96,7 +111,7 @@
 - associated function `hostile::same_path::Box::size`: offered as `() -> u32`
 - enum `hostile::same_path::Shape`: a table
 - variant `hostile::same_path::Shape::Circle`: not available: it gives `hostile::same_path::Shape`
-- associated function `hostile::same_path::Shape::Circle`: not available: a module, a type or a variant has the same path
+- associated function `hostile::same_path::Shape::Circle`: not available: rustc refuses it: mismatched types
 - field `hostile::same_path::Shape::Circle::0`: not available: scripts only get functions
 - variant `hostile::same_path::Shape::Square`: not available: scripts only get functions
 - associated function `hostile::same_path::Shape::Square`: offered as `() -> f64`

@@ -2,18 +2,18 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 87 | 27 |
+| all | 91 | 30 |
 | associated function | 4 | 3 |
 | crate | 2 | 0 |
-| enum | 2 | 0 |
-| field | 0 | 4 |
-| function | 33 | 3 |
+| enum | 3 | 0 |
+| field | 0 | 5 |
+| function | 35 | 3 |
 | macro | 0 | 1 |
 | method | 0 | 7 |
-| module | 37 | 4 |
+| module | 38 | 4 |
 | primitive type | 1 | 0 |
 | struct | 8 | 1 |
-| variant | 0 | 4 |
+| variant | 0 | 6 |
 
 ## Every public item
 
@@ -67,6 +67,13 @@
 - module `paths::hidden_by_public::functions`: a table
 - function `paths::hidden_by_public::functions::name`: offered as `() -> ()`
 - function `paths::hidden_by_public::name`: offered as `() -> ()`
+- module `paths::hides_variants`: a table
+- function `paths::hides_variants::Circle`: offered as `() -> u32`
+- variant `paths::hides_variants::Circle`: not available: scripts only get functions
+- enum `paths::hides_variants::Shape`: a table
+- function `paths::hides_variants::Square`: offered as `() -> u32`
+- variant `paths::hides_variants::Square`: not available: it gives `paths::hides_variants::Shape`
+- field `paths::hides_variants::Square::0`: not available: scripts only get functions
 - module `paths::insides`: not available: it is not in stable Rust (`insides`)
 - function `paths::insides::hidden_away`: not available: it is not in stable Rust (`insides`)
 - module `paths::like_a_method`: a table

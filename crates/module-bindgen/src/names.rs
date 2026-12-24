@@ -6,7 +6,7 @@ use rustc_data_structures::fx::FxIndexMap;
 use rustc_driver::catch_fatal_errors;
 use rustc_hir::{
     Mutability, PrimTy,
-    def::{CtorKind, DefKind, Res},
+    def::{DefKind, Res},
     def_id::{CrateNum, DefId},
 };
 use rustc_infer::infer::TyCtxtInferExt;
@@ -107,8 +107,7 @@ impl<'tcx> Names<'tcx> {
         let root = self.krate.as_def_id();
         let name = Ident::with_dummy_span(Symbol::intern(name));
         let path = Path::of_one_name(name.to_string());
-        let paths = BTreeSet::from([path.clone()]);
-        self.add(Target::Defined(root), paths, Through::ItsOwnNames);
+        self.add(Target::Defined(root), path.clone(), Through::ItsOwnNames);
         let mut ahead = BTreeMap::from([(path, root)]);
         let mut entered = HashSet::new();
         while let Some((path, module)) = ahead.pop_first() {
@@ -123,7 +122,7 @@ impl<'tcx> Names<'tcx> {
                 if let Some(module) = child.res.module_like_def_id() {
                     ahead.insert(path.clone(), module);
                 }
-                self.add(item, BTreeSet::from([path]), Through::ItsOwnNames);
+                self.add(item, path, Through::ItsOwnNames);
             }
         }
     }
@@ -146,36 +145,49 @@ impl<'tcx> Names<'tcx> {
         }
     }
 
+    /// Like a module, each type is entered once, by its best path.
     fn enter_types(&mut self) {
         let named = self.found.iter();
         let named: Vec<_> = named
-            .map(|(&(item, _), paths)| (item, paths.clone()))
+            .filter_map(|(&(item, _), paths)| Some((self.type_of(item)?, paths.first()?.clone())))
             .collect();
-        for (item, paths) in named {
-            match (item, self.known_as(item)) {
-                (Target::Defined(alias), Some(of)) => {
-                    self.enter_type(Target::Defined(of), &paths, Through::Alias(alias));
-                }
-                _ => self.enter_type(item, &paths, Through::ItsOwnNames),
+        for ((of, through), path) in named {
+            self.enter_type(of, &path, through);
+        }
+    }
+
+    /// The type that is a table under the names of this item.
+    fn type_of(&self, item: Target) -> Option<(SimplifiedType, Through)> {
+        let id = match item {
+            Target::Primitive(primitive) => {
+                return Some((simplified(primitive), Through::ItsOwnNames));
             }
+            Target::Defined(id) => id,
+        };
+        match self.tcx.def_kind(id) {
+            DefKind::Struct | DefKind::Enum | DefKind::Union | DefKind::ForeignTy => {
+                let of = self.tcx.type_of(id).instantiate_identity().skip_norm_wip();
+                let of = simplify_type(self.tcx, of, TreatParams::AsRigid)?;
+                Some((of, Through::ItsOwnNames))
+            }
+            DefKind::TyAlias => Some((self.known_as(id)?, Through::Alias(id))),
+            _ => None,
         }
     }
 
     /// The type that the crate only has under this alias, and under others. An alias of another crate's
     /// type is none, or every crate with a `Result` of its own would list all functions of Rust's.
-    fn known_as(&self, item: Target) -> Option<DefId> {
-        let Target::Defined(alias) = item else {
-            return None;
-        };
-        if self.tcx.def_kind(alias) != DefKind::TyAlias {
-            return None;
-        }
+    fn known_as(&self, alias: DefId) -> Option<SimplifiedType> {
         let of = self.tcx.type_of(alias).instantiate_identity();
         let env = TypingEnv::non_body_analysis(self.tcx, alias);
         // rustc gives up on a type without an end. Then nobody can use the alias.
         let of = catch_fatal_errors(|| self.tcx.try_normalize_erasing_regions(env, of).ok());
-        let id = of.ok()??.ty_adt_def()?.did();
-        (id.krate == self.krate && !self.has_a_name(Target::Defined(id))).then_some(id)
+        let of = simplify_type(self.tcx, of.ok()??, TreatParams::AsRigid)?;
+        let id = of.def()?;
+        // A trait has a name of its own, but `dyn Trait` has none.
+        let is_named =
+            !matches!(of, SimplifiedType::Trait(_)) && self.has_a_name(Target::Defined(id));
+        (id.krate == self.krate && !is_named).then_some(of)
     }
 
     fn has_a_name(&self, item: Target) -> bool {
@@ -183,13 +195,13 @@ impl<'tcx> Names<'tcx> {
     }
 
     /// Functions and constants, fields, and variants with their fields.
-    fn enter_type(&mut self, item: Target, paths: &BTreeSet<Path>, through: Through) {
-        if let Target::Defined(id) = item {
-            self.add_inside(id, paths, through);
+    fn enter_type(&mut self, of: SimplifiedType, path: &Path, through: Through) {
+        if let Some(id) = of.def() {
+            self.add_inside(id, path, through);
         }
-        for block in self.blocks_of(item) {
+        for block in self.blocks(of) {
             if !matches!(through, Through::Alias(alias) if !self.is_for(block, alias)) {
-                self.add_inside(block, paths, through);
+                self.add_inside(block, path, through);
             }
         }
     }
@@ -206,7 +218,7 @@ impl<'tcx> Names<'tcx> {
         ocx.eq(&cause, env, one, other).is_ok() && ocx.try_evaluate_obligations().no_errors()
     }
 
-    /// What the crate adds to types that it has no name for. A trait has one, but `dyn Trait` has not.
+    /// What the crate adds to types that it has no name for.
     fn enter_types_without_a_name(&mut self) {
         let built_in = [
             SimplifiedType::Slice,
@@ -229,7 +241,13 @@ impl<'tcx> Names<'tcx> {
                 blocks.extend(self.blocks(SimplifiedType::Trait(id)));
             }
         }
-        for block in blocks {
+        // An alias can be a name for some of them.
+        let is_listed = |&(item, _): &_| match item {
+            Target::Defined(id) => self.tcx.opt_parent(id),
+            Target::Primitive(_) => None,
+        };
+        let listed: HashSet<DefId> = self.found.keys().filter_map(is_listed).collect();
+        for block in blocks.into_iter().filter(|id| !listed.contains(id)) {
             let of = self
                 .tcx
                 .type_of(block)
@@ -238,26 +256,11 @@ impl<'tcx> Names<'tcx> {
             let of = self.tcx.erase_and_anonymize_regions(of);
             let of = with_no_trimmed_paths!(short(self.tcx, of));
             let path = Path::of_one_name(format!("<{of}>"));
-            self.add_inside(block, &BTreeSet::from([path]), Through::NoName);
+            self.add_inside(block, &path, Through::NoName);
         }
     }
 
-    /// The `impl` blocks of a type.
-    fn blocks_of(&self, item: Target) -> Vec<DefId> {
-        let of = match item {
-            Target::Primitive(primitive) => Some(simplified(primitive)),
-            Target::Defined(id) => match self.tcx.def_kind(id) {
-                DefKind::Struct | DefKind::Enum | DefKind::Union | DefKind::ForeignTy => {
-                    let of = self.tcx.type_of(id).instantiate_identity().skip_norm_wip();
-                    simplify_type(self.tcx, of, TreatParams::AsRigid)
-                }
-                _ => None,
-            },
-        };
-        of.map(|of| self.blocks(of)).unwrap_or_default()
-    }
-
-    /// Without those of crates that this one knows nothing about.
+    /// The `impl` blocks of a type, without those of crates that this one knows nothing about.
     fn blocks(&self, of: SimplifiedType) -> Vec<DefId> {
         let own = of
             .def()
@@ -269,7 +272,7 @@ impl<'tcx> Names<'tcx> {
     }
 
     /// Adds what is public in an `impl` or a type.
-    fn add_inside(&mut self, container: DefId, paths: &BTreeSet<Path>, through: Through) {
+    fn add_inside(&mut self, container: DefId, path: &Path, through: Through) {
         let inside = match self.tcx.def_kind(container) {
             DefKind::Impl { .. } if self.tcx.is_doc_hidden(container) => return,
             DefKind::Enum => {
@@ -286,12 +289,14 @@ impl<'tcx> Names<'tcx> {
                 && self.tcx.visibility(id).is_public()
                 && !self.tcx.is_doc_hidden(id)
             {
-                let paths = paths.iter().map(|path| self.inside(path, name, Some(id)));
-                let paths = paths.collect();
-                if self.tcx.def_kind(id) == DefKind::Variant {
-                    self.add_inside(id, &paths, through);
+                let item = Target::Defined(id);
+                self.add(item, self.inside(path, name, Some(id)), through);
+                // A `use` can give a variant a better path than its type has.
+                if self.tcx.def_kind(id) == DefKind::Variant
+                    && let Some(best) = self.found[&(item, through)].first().cloned()
+                {
+                    self.add_inside(id, &best, through);
                 }
-                self.add(Target::Defined(id), paths, through);
             }
         }
     }
@@ -315,18 +320,19 @@ impl<'tcx> Names<'tcx> {
         }
     }
 
-    fn add(&mut self, item: Target, paths: BTreeSet<Path>, through: Through) {
-        self.found.entry((item, through)).or_default().extend(paths);
+    fn add(&mut self, item: Target, path: Path, through: Through) {
+        self.found.entry((item, through)).or_default().insert(path);
     }
 
+    /// Rust tells a function from a type of the same name, but a table in Luau has one place for both. The
+    /// type gets it, under its best path, and the function needs another path.
     fn best(&self) -> Vec<Named> {
-        let first = self
+        let tables = self
             .found
             .iter()
-            .filter(|((item, _), _)| self.comes_before_functions(*item));
-        let usable = first
-            .flat_map(|(_, paths)| paths)
-            .filter(|path| !path.is_unstable);
+            .filter(|((item, _), _)| self.is_table(*item));
+        let places = tables.filter_map(|(_, paths)| paths.first());
+        let usable = places.filter(|path| !path.is_unstable);
         let taken: HashSet<&str> = usable.map(|path| &*path.text).collect();
         let found = self.found.iter();
         found
@@ -351,7 +357,7 @@ impl<'tcx> Names<'tcx> {
             _ if through == Through::NoName => {
                 Some("the crate has no name for the type that it is in".to_owned())
             }
-            None => Some("a module, a type or a variant has the same path".to_owned()),
+            None => Some("a module or a type has the same path".to_owned()),
             Some(path) => path
                 .feature
                 .as_ref()
@@ -367,29 +373,10 @@ impl<'tcx> Names<'tcx> {
         }
     }
 
-    /// Rust tells a function from a type of the same name, but a table in Luau has one place for both.
-    /// And of a function and a variant that is a value, Rust takes the variant.
-    fn comes_before_functions(&self, item: Target) -> bool {
-        self.is_table(item)
-            || matches!(item, Target::Defined(id) if constructor(self.tcx, id).is_some())
-    }
-
     fn is_table(&self, item: Target) -> bool {
-        let Target::Defined(id) = item else {
-            return true;
-        };
-        match self.tcx.def_kind(id) {
-            DefKind::Mod | DefKind::Struct | DefKind::Enum | DefKind::Union => true,
-            DefKind::TyAlias => self.known_as(item).is_some(),
-            _ => false,
-        }
+        matches!(item, Target::Defined(id) if self.tcx.def_kind(id) == DefKind::Mod)
+            || self.type_of(item).is_some()
     }
-}
-
-/// What Rust calls, or takes as a value, under the name of a variant without named fields.
-pub fn constructor(tcx: TyCtxt<'_>, id: DefId) -> Option<(CtorKind, DefId)> {
-    let is_variant = tcx.def_kind(id) == DefKind::Variant;
-    is_variant.then(|| tcx.adt_def(tcx.parent(id)).variant_with_id(id).ctor)?
 }
 
 fn simplified(primitive: PrimTy) -> SimplifiedType {
