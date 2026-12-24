@@ -402,3 +402,24 @@ pub mod reasons {
     ) {
     }
 }
+
+/// Rust takes the variant for `Answer::Ready`, also where the function would fit.
+#[allow(non_snake_case)]
+pub mod hidden_by_a_variant {
+    use std::io::Error;
+
+    pub enum Answer {
+        Ready(u32),
+    }
+
+    impl Answer {
+        pub fn Ready(of: u32) -> Result<u32, Error> {
+            Ok(of + 1)
+        }
+
+        pub fn map_err<T, F: FnOnce(Error) -> T>(self, _: F) -> Result<u32, T> {
+            let Answer::Ready(of) = self;
+            Ok(of)
+        }
+    }
+}

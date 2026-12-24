@@ -66,12 +66,14 @@ impl Fitting<'_> {
         }
     }
 
-    /// Only some errors have a `kind()` that a binding can call and print.
+    /// Only some errors have a `kind()` that a binding can call and print. The binding names `Result`, so that
+    /// rustc refuses it if the path leads to something else, such as a variant that hides the function.
     fn that_can_fail(&self, typed: &str, call: &str, code: &str) -> Alternatives {
-        let value = match self.result_in_source {
-            Returns::Never => ".map(|never| -> () { never })",
-            Returns::Text => ".map(::std::borrow::ToOwned::to_owned)",
-            Returns::Other(_) => "",
+        let with_value = |of_value: &str| format!("::std::result::Result::map({call}, {of_value})");
+        let call = match self.result_in_source {
+            Returns::Never => with_value("|never| -> () { never }"),
+            Returns::Text => with_value("::std::borrow::ToOwned::to_owned"),
+            Returns::Other(_) => call.to_owned(),
         };
         let [by_kind, by_type] = [
             format!(
@@ -79,7 +81,7 @@ impl Fitting<'_> {
             ),
             format!("|error| ::luau_vm::Coded::new(&error, {code:?})"),
         ]
-        .map(|coded| format!("|{typed}| {call}{value}.map_err({coded})"));
+        .map(|coded| format!("|{typed}| ::std::result::Result::map_err({call}, {coded})"));
         let kind = ErrorCode::Kind {
             otherwise: code.to_owned(),
         };

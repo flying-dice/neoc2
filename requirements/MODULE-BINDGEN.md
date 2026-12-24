@@ -68,7 +68,8 @@ A line of the report says one of these:
 
 - **a table**: a module or a type, with what is inside. If nothing there is for scripts, the bindings will leave it out.
 - **offered as** a signature: a script can call the function. There is one signature for each choice of types that fits. If the function can fail,
-  its error must implement `Error`. A script gets a code, and what the error displays as the message.
+  its error must implement `Error`. A script gets a code, and what the error displays as the message. Whether scripts should get a function, such as
+  one that ends the process, is up to the program that offers it.
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
   - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.

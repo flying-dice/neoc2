@@ -58,8 +58,8 @@ pub fn plan(crate_name: &str, rustc_arguments: &[String]) -> Result<Plan, Box<dy
         arguments: rustc_arguments,
     };
     // rustc sorts crates so that each comes after those that it uses, and otherwise as the source names them.
-    // So what comes before this crate is all that it uses. The last name is for reasons with `String` in them,
-    // and not `alloc::string::String`.
+    // So what comes before this crate is all that it uses, which `names::public_items` relies on. The last name
+    // is for reasons with `String` in them, and not `alloc::string::String`.
     let names = FxIndexSet::from_iter([crate_name, LUAU_VM, "std"]);
     let crates: String = names
         .iter()

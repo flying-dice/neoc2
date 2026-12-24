@@ -2,20 +2,20 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 68 | 43 |
+| all | 70 | 47 |
 | associated constant | 0 | 1 |
-| associated function | 17 | 8 |
+| associated function | 17 | 9 |
 | associated type | 0 | 2 |
 | crate | 1 | 0 |
-| enum | 1 | 0 |
-| field | 0 | 6 |
+| enum | 2 | 0 |
+| field | 0 | 7 |
 | function | 15 | 7 |
-| method | 0 | 3 |
-| module | 11 | 0 |
+| method | 0 | 4 |
+| module | 12 | 0 |
 | struct | 10 | 0 |
 | trait | 0 | 7 |
 | type alias | 13 | 4 |
-| variant | 0 | 5 |
+| variant | 0 | 6 |
 
 ## Every public item
 
@@ -89,6 +89,12 @@
 - module `hostile::hidden::brought`: a table
 - function `hostile::hidden::brought::price`: offered as `() -> u32`
 - function `hostile::hidden::out_of_a_hidden_module`: offered as `() -> ()`
+- module `hostile::hidden_by_a_variant`: a table
+- enum `hostile::hidden_by_a_variant::Answer`: a table
+- variant `hostile::hidden_by_a_variant::Answer::Ready`: not available: it gives `Answer`
+- associated function `hostile::hidden_by_a_variant::Answer::Ready`: not available: rustc refuses it: mismatched types
+- field `hostile::hidden_by_a_variant::Answer::Ready::0`: not available: scripts only get functions
+- method `hostile::hidden_by_a_variant::Answer::map_err`: not available: none of these holds: `f64: FnOnce(std::io::Error)`, `&str: FnOnce(std::io::Error)`
 - module `hostile::nameless`: a table
 - trait `hostile::nameless::Shape`: not available: scripts only get functions
 - method `hostile::nameless::Shape::area`: not available: it belongs to a trait
