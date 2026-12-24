@@ -714,6 +714,16 @@ pub mod not_yet {
 
     impl<T: Iterator + Debug> std::error::Error for NothingIn<T> {}
 
+    /// This one always fails with an error too. rustc refuses `&str` for it, and also a `&E` of which nothing tells
+    /// the type.
+    pub fn chosen_error_in_place<'a, E: std::error::Error + ?Sized, T>(
+        error: &'a E,
+        _: Vec<T>,
+        _: &'a u32,
+    ) -> Result<bool, &'a E> {
+        Err(error)
+    }
+
     pub fn object_as_error_of_a_flag() -> Result<bool, Object> {
         Ok(true)
     }

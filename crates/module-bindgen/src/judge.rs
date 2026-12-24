@@ -135,7 +135,8 @@ impl Rustc<'_> {
             .spawn()
             .map_err(|error| format!("cannot run rustc: {error}"))?;
         // The input is dropped at once, which tells rustc that this is all. If rustc has not read all of it,
-        // it says why.
+        // it says why. The writing cannot hang: rustc reads all of its input before it prints more than a pipe
+        // holds.
         let input = rustc.stdin.take();
         let written = input.map(|mut input| input.write_all(source.as_bytes()));
         let output = rustc.wait_with_output()?;

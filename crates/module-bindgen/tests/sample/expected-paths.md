@@ -2,14 +2,14 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 117 | 89 | 30 |
+| all | 117 | 90 | 30 |
 | associated constant | 0 | 3 | 0 |
 | associated type | 0 | 2 | 0 |
 | constant | 0 | 1 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 0 | 5 | 0 |
 | field | 0 | 13 | 0 |
-| function | 54 | 28 | 18 |
+| function | 54 | 29 | 18 |
 | macro | 0 | 0 | 1 |
 | module | 58 | 3 | 6 |
 | primitive type | 2 | 0 | 0 |
@@ -34,7 +34,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | not available yet, because | listed | for no other reason |
 |---|---|---|
 | it is or uses a Rust object | 41 | 31 |
-| the compiled crate does not have it, as on another system or without a feature | 24 | 9 |
+| the compiled crate does not have it, as on another system or without a feature | 25 | 9 |
 | rustdoc's JSON, as it was given, says too little about it | 13 | 13 |
 | another item has the same path | 10 | 10 |
 | it is or uses a trait | 5 | 3 |
@@ -43,10 +43,10 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | it holds or returns a value of any type | 3 | 0 |
 | it takes or returns a function | 2 | 0 |
 | it uses an `Option` | 2 | 0 |
+| it fails with a type that does not always implement `Error` | 2 | 0 |
 | it uses a reference to a plain value, or one that can change it | 1 | 0 |
 | it uses a slice or an array | 1 | 0 |
 | it is another name for a type | 1 | 1 |
-| it fails with a type that does not always implement `Error` | 1 | 0 |
 
 ## Every public item
 
@@ -99,6 +99,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - field `paths::features::WithNumbers::1`: not available yet: it is or uses a Rust object, and the compiled crate does not have it, as on another system or without a feature
 - function `paths::features::condition_that_rustc_cannot_read` (only on `1.0.0`): offered as `() -> ()`
 - function `paths::features::is_off` (only on `feature = "off"`): not available yet: the compiled crate does not have it, as on another system or without a feature
+- function `paths::features::is_off_and_fails_with_a_text`: not available yet: it fails with a type that does not always implement `Error`, and the compiled crate does not have it, as on another system or without a feature
 - function `paths::features::is_on` (only on `feature = "on"`): offered as `() -> ()`
 - module `paths::features::module_or_constant`: offered
 - constant `paths::features::module_or_constant`: not available yet: it is a constant or a static, and the compiled crate does not have it, as on another system or without a feature

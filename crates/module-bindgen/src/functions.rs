@@ -67,11 +67,8 @@ pub fn propose(crates: &Crates, place: Place, function: &Function) -> Proposal {
         gaps.miss(Missing::ManyParameters);
     }
     let signature = Signature::read(crates, place, function);
-    let is_chosen = |of: &&Type| matches!(of, Type::Parameter(_));
-    let mut chosen = signature.parameters.iter().filter(is_chosen);
-    let has_chosen_error = chosen.any(|of| signature.error.iter().any(|error| error.has(of)));
     let signatures = signature.with_every_choice();
-    let bind = |signature: &Signature| signature.bind(gaps.clone(), has_chosen_error);
+    let bind = |signature: &Signature| signature.bind(gaps.clone());
     let attempts: Vec<Attempt> = match signatures.iter().map(bind).collect() {
         Ok(attempts) => attempts,
         Err(reason) => return Proposal::Decided(Answer::Never(reason)),
@@ -90,6 +87,8 @@ struct Signature {
     result: Type,
     /// The error, if the function returns a `Result`.
     error: Option<Type>,
+    /// Whether the caller has chosen the type of the error, or one in it.
+    has_chosen_error: bool,
 }
 
 impl Signature {
@@ -122,6 +121,7 @@ impl Signature {
             parameters: parameters.collect(),
             result,
             error,
+            has_chosen_error: false,
         }
     }
 
@@ -166,21 +166,24 @@ impl Signature {
             parameters: self.parameters.iter().map(replace).collect(),
             result: replace(&self.result),
             error: self.error.as_ref().map(replace),
+            has_chosen_error: self.has_chosen_error
+                || self.error.iter().any(|error| error.has(old)),
         }
     }
 
     /// Looks at every type, to find all that is missing.
-    fn bind(&self, mut gaps: Gaps, has_chosen_error: bool) -> Result<Attempt, Never> {
+    fn bind(&self, mut gaps: Gaps) -> Result<Attempt, Never> {
         let parameters = self.parameters.iter().map(|of| gaps.takes(of)).collect();
         let result = gaps.gives(&self.result);
-        let error = self.error.as_ref().and_then(|error| gaps.code(error));
+        let error = self.error.as_ref();
+        let error = error.and_then(|error| gaps.code(error, self.has_chosen_error));
         match gaps.never {
             Some(reason) => Err(reason),
             None => Ok(Attempt {
                 parameters,
                 result,
                 error,
-                has_chosen_error,
+                has_chosen_error: self.has_chosen_error,
                 missing: gaps.missing,
             }),
         }
@@ -255,18 +258,19 @@ impl Gaps {
 
     /// Where the code of an error comes from. If there can be none, it notes why. Only rustc can say whether
     /// an object implements `Error` and has a `kind()`.
-    fn code(&mut self, error: &Type) -> Option<ErrorCode> {
+    fn code(&mut self, error: &Type, is_chosen: bool) -> Option<ErrorCode> {
         match error {
             Type::Named(object) if OwnValue::of(object).is_none() => {
                 let otherwise = snake_case(last_segment(&object.path));
                 return Some(ErrorCode::Kind { otherwise });
             }
-            // The caller can have chosen `f64` or `&str`, and rustc tells whether the function takes that.
-            Type::Primitive(name) if matches!(name.as_str(), "never" | "f64" | "str") => {
+            // Of the primitive types, only `!` implements `Error`. But perhaps the function does not take the one
+            // that the caller has chosen, and only rustc can tell.
+            Type::Primitive(name) if is_chosen || name == "never" => {
                 return Some(ErrorCode::Fixed(name.clone()));
             }
             // If a type implements `Error`, so does a reference to it.
-            Type::Reference { to, .. } => return self.code(to),
+            Type::Reference { to, .. } => return self.code(to, is_chosen),
             Type::Tuple(inner) if inner.is_empty() => self.miss(Missing::ErrorValues),
             Type::Named(_)
             | Type::Primitive(_)

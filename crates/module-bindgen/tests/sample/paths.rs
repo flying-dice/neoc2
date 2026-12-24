@@ -16,6 +16,12 @@ pub mod features {
     #[doc(cfg(feature = "off"))]
     pub fn is_off() {}
 
+    /// rustc is not asked about this one, but no text implements `Error`.
+    #[cfg(feature = "off")]
+    pub fn is_off_and_fails_with_a_text() -> Result<(), &'static str> {
+        Ok(())
+    }
+
     /// Not every crate tells the condition.
     #[cfg(feature = "off")]
     pub mod module_that_is_off {

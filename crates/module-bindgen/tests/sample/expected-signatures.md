@@ -2,13 +2,13 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 88 | 166 | 17 |
+| all | 88 | 167 | 17 |
 | associated constant | 0 | 2 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
 | enum | 1 | 2 | 0 |
 | field | 0 | 9 | 0 |
-| function | 57 | 107 | 15 |
+| function | 57 | 108 | 15 |
 | module | 25 | 0 | 0 |
 | static | 0 | 1 | 2 |
 | struct | 4 | 25 | 0 |
@@ -31,14 +31,14 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available yet, because | listed | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 79 | 57 |
-| it holds or returns a value of any type | 20 | 1 |
+| it is or uses a Rust object | 80 | 57 |
+| it holds or returns a value of any type | 21 | 1 |
 | it uses an `Option` | 14 | 2 |
 | it takes or returns a function | 12 | 6 |
+| it uses a reference to a plain value, or one that can change it | 12 | 4 |
+| it uses a `bool` | 12 | 4 |
 | it fails with a type that does not always implement `Error` | 12 | 5 |
 | it is or uses a trait | 11 | 9 |
-| it uses a reference to a plain value, or one that can change it | 11 | 4 |
-| it uses a `bool` | 11 | 4 |
 | it is another name for a type | 10 | 10 |
 | it uses a tuple | 6 | 4 |
 | rustdoc's JSON, as it was given, says too little about it | 5 | 4 |
@@ -191,6 +191,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `signatures::not_yet::changes_a_text`: not available yet: it uses a reference to a plain value, or one that can change it
 - function `signatures::not_yet::character`: not available yet: it uses a `char`
 - function `signatures::not_yet::chosen_error`: not available yet: it uses a `bool`
+- function `signatures::not_yet::chosen_error_in_place`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type, and it uses a reference to a plain value, or one that can change it, and it uses a `bool`
 - function `signatures::not_yet::deep`: not available yet: it is or uses a Rust object
 - function `signatures::not_yet::error_of_a_choice`: not available yet: it uses a `bool`
 - function `signatures::not_yet::flag_of_a_number`: not available yet: it holds or returns a value of any type, and it uses a reference to a plain value, or one that can change it, and it uses a `bool`
