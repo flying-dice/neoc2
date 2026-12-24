@@ -40,7 +40,6 @@ pub enum Type {
 pub struct Named {
     /// Where the type is defined.
     pub path: String,
-    pub place: Option<Place>,
     /// Without those that have a default and are not written.
     pub arguments: Vec<Type>,
 }
@@ -153,8 +152,7 @@ impl<'a> Reader<'a> {
             GenericArg::Lifetime(_) => None,
         });
         let arguments = arguments.collect();
-        let place = self.crates.resolve(self.krate, path.id);
-        if let Some(place) = place
+        if let Some(place) = self.crates.resolve(self.krate, path.id)
             && let ItemEnum::TypeAlias(alias) = &self.crates.item(place).inner
         {
             return self.read_alias(place, alias, arguments);
@@ -162,7 +160,6 @@ impl<'a> Reader<'a> {
         match self.crates.summary(self.krate, path.id) {
             Some(summary) if summary.kind != ItemKind::TypeAlias => Type::Named(Named {
                 path: summary.path.join("::"),
-                place,
                 arguments,
             }),
             _ => Type::Undescribed,

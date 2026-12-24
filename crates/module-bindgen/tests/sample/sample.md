@@ -2,20 +2,20 @@
 
 | public items | offered | not available yet | not available |
 |---|---|---|---|
-| all | 125 | 122 | 18 |
+| all | 127 | 124 | 18 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 0 | 4 | 0 |
 | field | 0 | 7 | 0 |
-| function | 67 | 66 | 13 |
+| function | 69 | 66 | 13 |
 | macro | 0 | 0 | 1 |
 | module | 52 | 2 | 1 |
 | primitive type | 1 | 0 | 0 |
 | re-export | 0 | 7 | 1 |
 | static | 0 | 1 | 2 |
-| struct | 5 | 16 | 0 |
+| struct | 5 | 18 | 0 |
 | trait | 0 | 2 | 0 |
 | type alias | 0 | 5 | 0 |
 | union | 0 | 1 | 0 |
@@ -36,7 +36,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available yet, because | items | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 50 | 42 |
+| it is or uses a Rust object | 52 | 44 |
 | rustdoc's JSON, as it was given, says too little about it | 12 | 12 |
 | it takes or returns a function | 8 | 4 |
 | it is or uses a trait | 7 | 7 |
@@ -101,8 +101,10 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::errors::KindForOne::kind`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
 - struct `sample::errors::KindOfABox`: not available yet: it is or uses a Rust object
 - function `sample::errors::KindOfABox::kind`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
+- struct `sample::errors::KindOfItsOwn`: not available yet: it is or uses a Rust object
+- struct `sample::errors::KindOfMore`: not available yet: it is or uses a Rust object
+- function `sample::errors::KindOfMore::kind`: not available yet: it is or uses a Rust object
 - struct `sample::errors::KindOfTrait`: not available yet: it is or uses a Rust object
-- function `sample::errors::KindOfTrait::kind`: not available yet: it is or uses a Rust object
 - struct `sample::errors::KindOrNone`: not available yet: it is or uses a Rust object
 - function `sample::errors::KindOrNone::kind`: not available yet: it is or uses a Rust object, and it uses an `Option`
 - struct `sample::errors::KindThatChanges`: not available yet: it is or uses a Rust object
@@ -113,16 +115,18 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - enum `sample::errors::Words`: not available yet: it is or uses a Rust object
 - variant `sample::errors::Words::Broken`: not available yet: it is or uses a Rust object
 - function `sample::errors::default_of_an_alias`: offered as `() -> u32, or the error 'http_parse_error'`
-- function `sample::errors::kind_as_number`: offered as `() -> (), or the error 'kind_as_number'`
-- function `sample::errors::kind_as_object`: offered as `() -> (), or the error 'kind_as_object'`
-- function `sample::errors::kind_as_text`: offered as `() -> (), or an error by its kind`
+- function `sample::errors::kind_as_number`: offered as `() -> (), or an error by its kind, else 'kind_as_number'`
+- function `sample::errors::kind_as_object`: offered as `() -> (), or an error by its kind, else 'kind_as_object'`
+- function `sample::errors::kind_as_text`: offered as `() -> (), or an error by its kind, else 'kind_as_text'`
 - function `sample::errors::kind_for_another_type`: offered as `() -> (), or the error 'kind_for_one'`
 - function `sample::errors::kind_of_a_box`: offered as `() -> (), or the error 'kind_of_a_box'`
 - function `sample::errors::kind_of_a_trait`: offered as `() -> (), or the error 'kind_of_trait'`
-- function `sample::errors::kind_of_another_crate`: offered as `() -> (), or an error by its kind`
-- function `sample::errors::kind_that_can_be_missing`: offered as `() -> (), or the error 'kind_or_none'`
-- function `sample::errors::kind_that_changes_it`: offered as `() -> (), or an error by its kind`
-- function `sample::errors::kind_with_words_of_its_own`: offered as `() -> (), or an error by its kind`
+- function `sample::errors::kind_of_another_crate`: offered as `() -> (), or an error by its kind, else 'failure'`
+- function `sample::errors::kind_that_can_be_missing`: offered as `() -> (), or an error by its kind, else 'kind_or_none'`
+- function `sample::errors::kind_that_changes_it`: offered as `() -> (), or an error by its kind, else 'kind_that_changes'`
+- function `sample::errors::kind_that_is_private`: offered as `() -> (), or the error 'kind_of_its_own'`
+- function `sample::errors::kind_that_needs_more`: offered as `() -> (), or the error 'kind_of_more'`
+- function `sample::errors::kind_with_words_of_its_own`: offered as `() -> (), or an error by its kind, else 'kind_with_words'`
 - function `sample::errors::name_of_the_type`: offered as `(&str) -> u32, or the error 'http_parse_error'`
 - function `sample::errors::never`: offered as `() -> u32, or the error 'never'`
 - function `sample::errors::only_fails`: offered as `() -> (), or the error 'http_parse_error'`
@@ -222,6 +226,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::optional`: not available yet: it uses an `Option`
 - function `sample::not_yet::owned`: not available yet: it takes a `String`
 - function `sample::not_yet::paths`: not available yet: it uses a path or another text of the system
+- function `sample::not_yet::private_type`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - module `sample::not_yet::shared`: offered
 - function `sample::not_yet::shared`: not available yet: another item has the same path
 - function `sample::not_yet::slice`: not available yet: it uses a slice or an array
@@ -279,7 +284,6 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::refused::keeps_a_text`: not available: rustc refuses it: borrowed data escapes outside of function
 - function `sample::refused::names_a_type`: not available: rustc refuses it: type annotations needed
 - function `sample::refused::never_holds`: not available: rustc refuses it: the trait bound `for<'x> BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, &'x str>>>>>>>>>: Copy` is not satisfied
-- function `sample::refused::private_error`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - module `sample::renamed`: offered
 - module `sample::renamed_primitives`: offered
 - re-export `sample::swap`: not available yet: rustdoc's JSON, as it was given, says too little about it

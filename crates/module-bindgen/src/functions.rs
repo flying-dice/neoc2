@@ -7,8 +7,7 @@ use rustdoc_types::{
 };
 
 use crate::{
-    crates::{Crates, Place, processor_features},
-    errors,
+    crates::{Crates, Place, last_segment, processor_features},
     plan::{Answer, Binding, ErrorCode, Gives, MOST_PARAMETERS, Missing, NUMBERS, Never, Takes},
     public::Owner,
     types::{Meanings, Named, OwnValue, Reader, Type, is_callable},
@@ -40,7 +39,7 @@ pub fn propose(
     }
     let signature = Signature::read(crates, place, function, owner);
     let signatures = signature.with_every_choice().into_iter();
-    let bindings = signatures.map(|signature| signature.bind(crates, gaps.clone()));
+    let bindings = signatures.map(|signature| signature.bind(gaps.clone()));
     bindings.collect()
 }
 
@@ -134,10 +133,10 @@ impl Signature {
     }
 
     /// Looks at every type, to find all that is missing.
-    fn bind(self, crates: &Crates, mut gaps: Gaps) -> Result<Binding, Answer> {
+    fn bind(self, mut gaps: Gaps) -> Result<Binding, Answer> {
         let parameters: Vec<_> = self.parameters.iter().map(|of| gaps.takes(of)).collect();
         let result = gaps.gives(&self.result);
-        let error = self.error.and_then(|error| gaps.code(crates, &error));
+        let error = self.error.and_then(|error| gaps.code(&error));
         match (gaps.never, parameters.into_iter().collect(), result) {
             (Some(reason), ..) => Err(Answer::Never(reason)),
             (None, Some(parameters), Some(result)) if gaps.missing.is_empty() => Ok(Binding {
@@ -216,19 +215,25 @@ impl Gaps {
         }
     }
 
-    /// Where the code of an error comes from. If there is none, it notes why.
-    fn code(&mut self, crates: &Crates, error: &Type) -> Option<ErrorCode> {
-        let code = match error {
-            Type::Named(error) => errors::code(crates, error),
-            Type::Primitive(name) if name == "never" => Ok(ErrorCode::Fixed(name.clone())),
-            Type::Undescribed => Err(Missing::Description),
-            Type::Tuple(inner) if inner.is_empty() => Err(Missing::ErrorValues),
-            _ => {
-                self.note(error);
-                Err(Missing::ErrorValues)
+    /// Where the code of an error comes from. If there can be none, it notes why. rustc has to say whether
+    /// the type implements `Error`, and whether it has a `kind()`.
+    fn code(&mut self, error: &Type) -> Option<ErrorCode> {
+        match error {
+            Type::Named(error) => {
+                let otherwise = snake_case(last_segment(&error.path));
+                return Some(ErrorCode::Kind { otherwise });
             }
-        };
-        code.map_err(|missing| self.miss(missing)).ok()
+            Type::Primitive(name) if name == "never" => {
+                return Some(ErrorCode::Fixed(name.clone()));
+            }
+            Type::Undescribed => self.miss(Missing::Description),
+            Type::Tuple(inner) if inner.is_empty() => self.miss(Missing::ErrorValues),
+            _ => {
+                self.miss(Missing::ErrorValues);
+                self.note(error);
+            }
+        }
+        None
     }
 
     /// Notes what neoc must learn for a type that it cannot take or give as it is.
@@ -313,4 +318,21 @@ fn needs_a_place(to: &Type, is_mutable: bool) -> bool {
         },
         _ => is_mutable,
     }
+}
+
+/// `ParseFloatError` becomes `parse_float_error`, and `IOError` becomes `io_error`.
+fn snake_case(name: &str) -> String {
+    let letters: Vec<char> = name.chars().collect();
+    let mut snake = String::new();
+    for (index, letter) in letters.iter().enumerate() {
+        let after_small = index > 0 && !letters[index - 1].is_uppercase();
+        let before_small = letters
+            .get(index + 1)
+            .is_some_and(|next| next.is_lowercase());
+        if index > 0 && letter.is_uppercase() && (after_small || before_small) {
+            snake.push('_');
+        }
+        snake.extend(letter.to_lowercase());
+    }
+    snake
 }

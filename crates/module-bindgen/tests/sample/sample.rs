@@ -121,16 +121,16 @@ pub mod errors {
         Err(KindThatChanges)
     }
 
-    /// Only the call of a script shows that this prints a sentence.
-    pub fn kind_with_words_of_its_own() -> Result<(), KindWithWords> {
-        Err(KindWithWords)
-    }
-
     pub fn never() -> Result<u32, !> {
         Ok(0)
     }
 
-    /// Here and below, `kind()` gives no name, or nobody can call it.
+    /// Only the call of a script shows that this prints a sentence, and that the next three print no
+    /// name either.
+    pub fn kind_with_words_of_its_own() -> Result<(), KindWithWords> {
+        Err(KindWithWords)
+    }
+
     pub fn kind_as_number() -> Result<(), KindAsNumber> {
         Err(KindAsNumber)
     }
@@ -139,12 +139,21 @@ pub mod errors {
         Err(KindAsObject)
     }
 
+    pub fn kind_that_can_be_missing() -> Result<(), KindOrNone> {
+        Err(KindOrNone)
+    }
+
+    /// Here and below, a binding cannot call `kind()`.
     pub fn kind_of_a_trait() -> Result<(), KindOfTrait> {
         Err(KindOfTrait)
     }
 
-    pub fn kind_that_can_be_missing() -> Result<(), KindOrNone> {
-        Err(KindOrNone)
+    pub fn kind_that_is_private() -> Result<(), KindOfItsOwn> {
+        Err(KindOfItsOwn)
+    }
+
+    pub fn kind_that_needs_more() -> Result<(), KindOfMore> {
+        Err(KindOfMore)
     }
 
     pub fn kind_of_a_box() -> Result<(), KindOfABox> {
@@ -223,12 +232,6 @@ pub mod errors {
     pub struct KindOfTrait;
     implement_error!(KindOfTrait);
 
-    impl KindOfTrait {
-        pub fn kind(&self) -> u32 {
-            0
-        }
-    }
-
     pub trait HasKind {
         fn kind(&self) -> &'static str;
     }
@@ -246,6 +249,27 @@ pub mod errors {
     impl KindOrNone {
         pub fn kind(&self) -> Option<&'static str> {
             None
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindOfItsOwn;
+    implement_error!(KindOfItsOwn);
+
+    impl KindOfItsOwn {
+        #[expect(dead_code)]
+        fn kind(&self) -> &'static str {
+            "Broken"
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindOfMore;
+    implement_error!(KindOfMore);
+
+    impl KindOfMore {
+        pub fn kind(&self, _: u32) -> &'static str {
+            "Broken"
         }
     }
 
@@ -396,14 +420,6 @@ pub mod refused {
         }
     }
 
-    #[derive(Debug)]
-    struct Hidden;
-    implement_error!(Hidden);
-
-    pub fn private_error() -> Result<u32, Hidden> {
-        Ok(0)
-    }
-
     pub fn keeps_a_text(_: &'static str) {}
 
     type Nested<T> = BTreeMap<String, BTreeMap<String, BTreeMap<String, T>>>;
@@ -504,6 +520,11 @@ pub mod not_yet {
     pub fn undescribed_error() -> std::io::Result<()> {
         Ok(())
     }
+
+    struct Hidden;
+
+    /// rustdoc leaves the type out.
+    pub fn private_type(_: Hidden) {}
 
     pub fn nothing_as_error() -> Result<u32, ()> {
         Ok(0)

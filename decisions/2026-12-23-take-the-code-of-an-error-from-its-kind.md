@@ -13,12 +13,19 @@ the errors in std, only `io::Error` and `ParseIntError` have a method `kind()`, 
 
 ## Decision
 
-For generated bindings, the code is what `kind()` returns, if the error has that method, it takes nothing, and it returns a name. Otherwise it is the
-name of the error's type. Both are written as in `not_found` and `parse_float_error`. The rule looks at the method, not at the crate or the type.
+For generated bindings, the code is the name that `{:?}` prints for what `kind()` returns, if a binding can call that method without arguments.
+Otherwise it is the name of the error's type. Both are written as in `not_found` and `parse_float_error`. The rule looks at the method, not at the
+crate or the type.
+
+A name is what Rust takes as one, without quotes, and alone or before `(` or ` {`. So `Broken`, `"Broken"` and `Broken(3)` all give `broken`. A number
+and a sentence are none, such as the `something is broken` that `Words::Broken` in
+[the bindgen's sample](../crates/module-bindgen/tests/sample/sample.rs) prints. `Some`, `None`, `Ok`, `Err`, `true` and `false` do not count either,
+because they do not say what went wrong.
 
 ## Consequences
 
 - `std.fs.read_to_string("missing.txt")` fails with the code `not_found` on every system, while the message differs.
 - For most errors the code only says which type failed.
 - Only the error itself shows whether its `kind()` is a name, so the generated source has to look.
+- If a crate prints one name for two kinds, they have one code. That is the crate's choice.
 - A new Rust version can add a `kind()`, or a kind. That changes codes, and shows in the generated source.

@@ -96,11 +96,11 @@ pub enum Gives {
 /// Where the code of a function's error comes from. Every code is a name as in `not_found`.
 #[derive(Clone, PartialEq)]
 pub enum ErrorCode {
-    /// From what the method `kind()` of the error returns: a `&str` or a `String` as it is, or an enum
-    /// as `{:?}` prints it. If that is a name as Rust writes it, alone or with `(` or ` {` after it, the
-    /// name is the code. If it is anything else, such as a sentence, the code is `otherwise`, from the
-    /// name of the error's type. The crate decides what is printed, so only the binding can tell, when
-    /// the error is there.
+    /// The name that `{:?}` prints for what the error's method `kind()` returns: without quotes, and alone
+    /// or before `(` or ` {`. If it prints anything else, or `Some`, `None`, `Ok`, `Err`, `true` or `false`,
+    /// which do not say what went wrong, the code is `otherwise`, from the name of the error's type. Only
+    /// the binding can tell, when the error is there. `kind()` can take the error away, so what the error
+    /// displays has to be read first.
     Kind { otherwise: String },
     /// It is always this one, from the name of the error's type.
     Fixed(String),
@@ -288,7 +288,9 @@ impl fmt::Display for Binding {
         write!(f, "({}) -> {}", parameters.join(", "), self.result)?;
         match &self.error {
             None => Ok(()),
-            Some(ErrorCode::Kind { .. }) => f.write_str(", or an error by its kind"),
+            Some(ErrorCode::Kind { otherwise }) => {
+                write!(f, ", or an error by its kind, else '{otherwise}'")
+            }
             Some(ErrorCode::Fixed(code)) => write!(f, ", or the error '{code}'"),
         }
     }

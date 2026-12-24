@@ -111,18 +111,20 @@ fn a_crate_can_use_another_version_of_itself() {
     }
 }
 
-/// A crate can be described with `--document-private-items`, to explain a private type.
+/// The rules see nothing wrong with the type, so rustc has to refuse it.
 #[test]
-fn private_items_change_nothing() {
+fn a_described_private_type_is_still_private() {
     let dir = TempDir::new().unwrap();
     let arguments = [format!("-L{}", dir.path().display()).into()];
-    let [with, without] = [&["--document-private-items"][..], &[]].map(|flags| {
-        let json = compile(&source("private"), dir.path(), &arguments, flags);
-        plan(&[json], &arguments).unwrap().to_string()
-    });
-    assert_eq!(with, without);
-    let answer = "- function `private::fail`: offered as `() -> (), or the error 'broken'`";
-    assert!(with.contains(answer), "{with}");
+    let private = ["--document-private-items"];
+    let json = compile(&source("private"), dir.path(), &arguments, &private);
+    let report = plan(&[json], &arguments).unwrap().to_string();
+    let items = report.lines().filter(|line| line.starts_with("- "));
+    let expected = [
+        "- module `private`: offered",
+        "- function `private::fail`: not available: rustc refuses it: type `private::Broken` is private",
+    ];
+    assert_eq!(items.collect::<Vec<_>>(), expected);
 }
 
 /// The rules offer what `luau-vm` can take, and it has no list of that.

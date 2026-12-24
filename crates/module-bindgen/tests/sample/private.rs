@@ -1,4 +1,4 @@
-//! A crate whose private items say more than its public ones.
+//! A crate that is described with its private items.
 
 pub fn fail() -> Result<(), Broken> {
     helper()
@@ -9,19 +9,12 @@ fn helper() -> Result<(), Broken> {
 }
 
 #[derive(Debug)]
-pub struct Broken;
-
-impl Broken {
-    /// Nobody describes the type here, and nobody can call the function.
-    fn kind(&self) -> std::time::Duration {
-        std::time::Duration::ZERO
-    }
-}
+struct Broken;
 
 impl std::error::Error for Broken {}
 
 impl std::fmt::Display for Broken {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "broken since {:?}", self.kind())
+        f.write_str("broken")
     }
 }
