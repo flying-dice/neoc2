@@ -123,6 +123,7 @@ fn private_items_can_be_described() {
     let items = report.lines().filter(|line| line.starts_with("- "));
     let expected = [
         "- module `private`: offered",
+        "- struct `private::Open`: not available yet: it is or uses a Rust object",
         // The rules see nothing wrong with the type, so rustc has to refuse it.
         "- function `private::fail`: not available: rustc refuses it: type `private::Broken` is private",
         "- function `private::name`: offered as `() -> ()`",

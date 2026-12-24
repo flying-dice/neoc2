@@ -1,7 +1,7 @@
 //! One public item of each case that the rules tell apart, or rustc for them.
 #![feature(cfg_version, doc_cfg, insides, never_type)]
 
-pub use base::{insides, primitive, text};
+pub use base::{insides, primitive, text, two_ways};
 /// The file that explains this one is not given to the bindgen.
 pub use std::mem::swap;
 
@@ -301,6 +301,8 @@ pub mod chosen {
 
     pub fn both(_: impl ToString) {}
 
+    pub fn one_of_each(_: impl Into<f64>, _: impl AsRef<str>) {}
+
     pub fn number<T: Into<f64>>(value: T) -> f64 {
         value.into()
     }
@@ -319,8 +321,11 @@ pub mod chosen {
     /// `str` does not fit here.
     pub fn behind_a_reference<T: AsRef<str>>(_: &T) {}
 
-    pub fn in_an_option<T>(value: T) -> Option<T> {
-        Some(value)
+    /// A `str` is not enough here, so it is no reason to leave one out.
+    pub fn and_a_bool<T>(_: &T, _: bool) {}
+
+    pub fn in_an_option<T>(value: T) -> Option<(T, [T; 0])> {
+        Some((value, []))
     }
 
     /// The object is for values of any type, whatever the other argument is.
@@ -590,6 +595,7 @@ pub mod not_yet {
     /// Each `Twice` doubles what is in it, and nobody writes a type of so many parts.
     pub type Twice<T> = (T, T);
     pub type Often<T> = Twice<Twice<Twice<Twice<Twice<T>>>>>;
+    pub fn big(_: Often<u8>) {}
     pub fn too_big(_: Often<Often<u8>>) {}
 
     unsafe extern "C" {

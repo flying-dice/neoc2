@@ -2,16 +2,16 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 129 | 135 | 20 |
+| all | 132 | 137 | 20 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 0 | 4 | 0 |
 | field | 0 | 7 | 0 |
-| function | 71 | 72 | 15 |
+| function | 73 | 74 | 15 |
 | macro | 0 | 0 | 1 |
-| module | 52 | 2 | 1 |
+| module | 53 | 2 | 1 |
 | primitive type | 1 | 0 | 0 |
 | re-export | 0 | 8 | 1 |
 | static | 0 | 1 | 2 |
@@ -42,20 +42,20 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | it is or uses a trait | 8 | 8 |
 | it takes or returns a function | 8 | 4 |
 | it fails with a type that does not always implement `Error` | 8 | 6 |
-| it uses an `Option` | 7 | 2 |
+| it holds or returns a value of any type | 7 | 0 |
+| it uses a reference to a plain value, or one that can change it | 7 | 3 |
+| it uses an `Option` | 7 | 1 |
+| it uses a `bool` | 7 | 1 |
 | it is another name for a type | 7 | 7 |
-| it holds or returns a value of any type | 6 | 0 |
-| it uses a reference to a plain value, or one that can change it | 6 | 3 |
-| it uses a `bool` | 6 | 1 |
 | the compiled crate does not have it, as on another system or without a feature | 6 | 5 |
 | another item has the same path | 5 | 5 |
 | it uses a generic type for one type of value, as in `Vec<u8>` | 4 | 0 |
+| it uses a tuple | 3 | 2 |
 | it is a constant or a static | 3 | 3 |
 | its caller chooses a type, and rustc refuses the call with `f64` as well as with `&str` | 3 | 3 |
+| it uses a slice or an array | 2 | 1 |
 | it can take more than 8 arguments | 2 | 2 |
 | it uses a type that depends on another one, as in `I::Item` | 1 | 0 |
-| it uses a slice or an array | 1 | 1 |
-| it uses a tuple | 1 | 1 |
 | it uses a `Result` other than as its own result | 1 | 1 |
 | it uses a `char` | 1 | 1 |
 | it takes a `String` | 1 | 1 |
@@ -74,6 +74,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - struct `sample::chosen::Holder`: offered
 - function `sample::chosen::Holder::look_at`: offered as `(f64) -> ()` or `(&str) -> ()`
 - function `sample::chosen::a_duration_fits`: offered as `() -> ()`
+- function `sample::chosen::and_a_bool`: not available yet: it holds or returns a value of any type, and it uses a reference to a plain value, or one that can change it, and it uses a `bool`
 - function `sample::chosen::and_keeps_a_text`: not available yet: its caller chooses a type, and rustc refuses the call with `f64` as well as with `&str`
 - function `sample::chosen::any_text_behind_a_reference`: offered as `(&str) -> ()`
 - function `sample::chosen::as_an_error`: not available yet: it fails with a type that does not always implement `Error`
@@ -81,9 +82,10 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::chosen::both`: offered as `(f64) -> ()` or `(&str) -> ()`
 - function `sample::chosen::error_that_is_none`: not available yet: it fails with a type that does not always implement `Error`
 - function `sample::chosen::in_an_object`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type
-- function `sample::chosen::in_an_option`: not available yet: it uses an `Option`
+- function `sample::chosen::in_an_option`: not available yet: it uses a slice or an array, and it uses a tuple, and it uses an `Option`
 - function `sample::chosen::none`: not available yet: its caller chooses a type, and rustc refuses the call with `f64` as well as with `&str`
 - function `sample::chosen::number`: offered as `(f64) -> f64`
+- function `sample::chosen::one_of_each`: offered as `(f64, &str) -> ()`
 - function `sample::chosen::requires_static_type`: offered as `(f64) -> ()`
 - function `sample::chosen::text`: offered as `(&str) -> ()`
 - function `sample::chosen::text_behind_a_reference`: offered as `(&str) -> usize`
@@ -213,6 +215,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::any_value`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type
 - function `sample::not_yet::any_value_as_result`: not available yet: it holds or returns a value of any type, and it uses an `Option`
 - function `sample::not_yet::associated`: not available yet: it uses a type that depends on another one, as in `I::Item`, and it uses an `Option`
+- function `sample::not_yet::big`: not available yet: it uses a tuple
 - function `sample::not_yet::boolean`: not available yet: it uses a `bool`
 - function `sample::not_yet::borrows_a_text_twice`: not available yet: it uses a reference to a plain value, or one that can change it
 - function `sample::not_yet::callback`: not available yet: it takes or returns a function
@@ -319,6 +322,8 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - module `sample::two_names::a`: offered; also `sample::two_names::b`; also `sample::two_names::longer::module`
 - function `sample::two_names::a::inside`: offered as `() -> ()`
 - module `sample::two_names::longer`: offered
+- module `sample::two_ways`: offered; also `sample::whole_crate::two_ways`
+- function `sample::two_ways::arrives`: offered as `() -> ()`
 - module `sample::unresolved`: offered
 - module `sample::unresolved::glob`: offered
 - re-export `sample::unresolved::glob::*`: not available yet: rustdoc's JSON, as it was given, says too little about it

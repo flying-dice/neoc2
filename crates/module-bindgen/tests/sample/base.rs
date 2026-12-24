@@ -69,6 +69,20 @@ impl Failure {
     }
 }
 
+/// Two `*` bring the same function, and one of them is stable.
+#[stable(feature = "base", since = "1.0.0")]
+pub mod two_ways {
+    #[unstable(feature = "insides", issue = "none")]
+    pub use super::brought::*;
+    #[stable(feature = "base", since = "1.0.0")]
+    pub use super::brought::*;
+}
+
+mod brought {
+    #[stable(feature = "base", since = "1.0.0")]
+    pub fn arrives() {}
+}
+
 /// Stable, but only an unstable module leads to it.
 #[unstable(feature = "insides", issue = "none")]
 pub mod insides {

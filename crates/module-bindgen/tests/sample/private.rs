@@ -19,6 +19,19 @@ impl std::fmt::Display for Broken {
     }
 }
 
+pub struct Open;
+
+impl Open {
+    fn secret() {}
+}
+
+/// This is not in the file, so nothing of `fourth` seems to be here.
+use fourth::*;
+
+mod fourth {
+    pub fn brought_for_ourselves() {}
+}
+
 /// Only the `name` of `second` is here: `first` keeps its own, and that hides the one of `third`.
 pub use self::{first::*, second::*};
 

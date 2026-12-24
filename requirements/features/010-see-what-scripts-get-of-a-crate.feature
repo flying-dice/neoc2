@@ -160,6 +160,7 @@ Feature: See what scripts get of a crate
       Given a Rust crate `shop` containing:
         """
         pub fn shout(text: &str) -> String { text.to_uppercase() }
+        pub use shout as cry;
         pub struct Till;
         impl Till { pub fn close() {} }
         """
@@ -174,10 +175,15 @@ Feature: See what scripts get of a crate
         | shout |
         | close |
 
-    Scenario: A file with a name that Rust would not take is refused
-      Given rustdoc's file for `shop` calls `shout` `shout; pub mod more`
+    Scenario Outline: A file with a name that Rust would not take is refused
+      Given rustdoc's file for `shop` calls `<item>` `<item>; pub mod more`
       When I ask for the report of `shop`
-      Then it fails with "`shout; pub mod more` cannot be a name in Rust"
+      Then it fails with "`<item>; pub mod more` cannot be a name in Rust"
+
+      Examples: A function, and its second name
+        | item  |
+        | shout |
+        | cry   |
 
     Scenario: Two files of one crate are refused
       When I ask for the report of `shop` with another file of `shop`

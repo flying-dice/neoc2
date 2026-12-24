@@ -104,9 +104,10 @@ fn a_lost_description(world: &mut World, name: String, lost: String) {
 #[given(regex = "^rustdoc's file for `(.+)` calls `(.+)` `(.+)`$")]
 fn a_wrong_name(world: &mut World, name: String, item: String, wrong: String) {
     world.change_json(&name, |description| {
-        let mut items = description["index"].as_object_mut().unwrap().values_mut();
-        let item = items.find(|other| other["name"] == item.as_str());
-        item.expect("there is no such item")["name"] = wrong.into();
+        let [name, wrong] = [item, wrong].map(|name| Value::from(name).to_string());
+        let before = description.to_string();
+        assert!(before.contains(&name), "there is no such item");
+        *description = serde_json::from_str(&before.replace(&name, &wrong)).unwrap();
     });
 }
 
