@@ -46,8 +46,8 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | it takes or returns a function | 14 | 6 |
 | it uses a reference to a plain value, or one that can change it | 11 | 4 |
 | it is another name for a type | 11 | 11 |
-| it uses a `bool` | 8 | 1 |
-| it fails with a type that does not always implement `Error` | 8 | 6 |
+| it uses a `bool` | 9 | 1 |
+| it fails with a type that does not always implement `Error` | 8 | 5 |
 | it is a constant or a static | 7 | 4 |
 | another item has the same path | 7 | 7 |
 | it uses a tuple | 6 | 4 |
@@ -317,7 +317,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::slice`: not available yet: it uses a slice or an array
 - function `sample::not_yet::small`: not available yet: it uses a float other than `f64`
 - function `sample::not_yet::some_error`: not available yet: it is or uses a trait
-- function `sample::not_yet::text_as_error`: not available yet: it fails with a type that does not always implement `Error`
+- function `sample::not_yet::text_as_error`: not available yet: it uses a `bool`, and it fails with a type that does not always implement `Error`
 - function `sample::not_yet::too_big`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - function `sample::not_yet::trait_object`: not available yet: it is or uses a trait
 - function `sample::not_yet::trait_object_in_an_object`: not available yet: it is or uses a Rust object, and it is or uses a trait

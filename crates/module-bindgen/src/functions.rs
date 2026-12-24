@@ -56,6 +56,8 @@ pub fn propose(crates: &Crates, place: Place, function: &Function) -> Result<Pro
             bindings,
             otherwise: Some(otherwise),
         }),
+        // Only rustc could say whether `&str` fits, and neoc cannot make that call either. So the reasons are
+        // those of `&T`, even if a text needs fewer.
         Err(_) => Err(otherwise),
     }
 }
@@ -243,12 +245,12 @@ impl Gaps {
         }
     }
 
-    /// Where the code of an error comes from. If there can be none, it notes why. rustc has to say whether
-    /// the type implements `Error`, and whether it has a `kind()`.
+    /// Where the code of an error comes from. If there can be none, it notes why. Only rustc can say whether
+    /// an object implements `Error` and has a `kind()`, and it is asked once neoc misses nothing else.
     fn code(&mut self, error: &Type) -> Option<ErrorCode> {
         match error {
-            Type::Named(error) => {
-                let otherwise = snake_case(last_segment(&error.path));
+            Type::Named(object) if OwnValue::of(object).is_none() => {
+                let otherwise = snake_case(last_segment(&object.path));
                 return Some(ErrorCode::Kind { otherwise });
             }
             Type::Primitive(name) if name == "never" => {
@@ -257,7 +259,8 @@ impl Gaps {
             // If a type implements `Error`, so does a reference to it.
             Type::Reference { to, .. } => return self.code(to),
             Type::Tuple(inner) if inner.is_empty() => self.miss(Missing::ErrorValues),
-            Type::Primitive(_)
+            Type::Named(_)
+            | Type::Primitive(_)
             | Type::Tuple(_)
             | Type::List(_)
             | Type::RawPointer

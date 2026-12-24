@@ -61,8 +61,8 @@ Three of the reasons are for you:
 
 - "rustdoc's JSON, as it was given, says too little about it": it comes from another crate, or uses a type of one. `cargo rustdoc -p OTHER -- ..`
   writes the file of that crate, which goes after the first. No file helps with a private type, or a module inside a `#[doc(hidden)]` one, both of
-  which rustdoc leaves out, with a crate that `--extern` gave another name, which is all that rustdoc tells of it, or with a type of several
-  hundred parts. A file can have the version of its own crate, but not of those that it takes items from. So what comes from one of two versions stays not
+  which rustdoc leaves out, with a crate that `--extern` gave another name, which is all that rustdoc tells of it, or with a type of several hundred
+  parts. A file can have the version of its own crate, but not of those that it takes items from. So what comes from one of two versions stays not
   available yet, and two files of one crate are refused.
 - "another item has the same path": a Luau table has one place for a function and a module or a type. The function needs another path.
   If it has one, that path has a line of its own.

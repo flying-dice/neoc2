@@ -758,8 +758,8 @@ pub mod not_yet {
         Ok(0)
     }
 
-    pub fn text_as_error() -> Result<(), String> {
-        Ok(())
+    pub fn text_as_error() -> Result<bool, String> {
+        Ok(true)
     }
 
     pub fn object_as_error() -> Result<(), Object> {
