@@ -27,7 +27,7 @@ struct Dependency<'a> {
 pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     let mut metadata = cargo(folder, "metadata");
     metadata.args(["--format-version=1", "--filter-platform", SYSTEM]);
-    let metadata: Value = serde_json::from_slice(&answer(metadata)?)?;
+    let metadata: Value = serde_json::from_slice(&checked_stdout(metadata)?)?;
     let package = metadata["resolve"]["root"].as_str();
     let package = package.ok_or("this is not the folder of a package, but of a workspace")?;
 
@@ -46,7 +46,7 @@ pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     build.args(["--message-format=json-render-diagnostics", "--keep-going"]);
     // The package itself can fail, since its bindings can be what is missing. Cargo says what fails, and
     // rustc which crate is not there.
-    let messages = run(&mut build)?.stdout;
+    let messages = output_of(&mut build)?.stdout;
     Ok(arguments_for(&messages, &dependencies, build_folder))
 }
 
@@ -54,7 +54,7 @@ pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
 fn plan(folder: &Path, selection: &[&str]) -> Result<Value, Box<dyn Error>> {
     let mut plan = unstable(folder, "build");
     plan.args(selection).arg("--unit-graph");
-    let plan: Value = serde_json::from_slice(&answer(plan)?)?;
+    let plan: Value = serde_json::from_slice(&checked_stdout(plan)?)?;
     if plan["version"] != 1 {
         return Err("this version of cargo has another form of its build plan".into());
     }
@@ -62,8 +62,8 @@ fn plan(folder: &Path, selection: &[&str]) -> Result<Value, Box<dyn Error>> {
 }
 
 fn dependencies(plan: &Value) -> Result<Vec<Dependency<'_>>, Box<dyn Error>> {
-    let unit = |index: &Value| plan.pointer(&format!("/units/{index}"));
-    let roots: Vec<_> = list(&plan["roots"]).filter_map(unit).collect();
+    let unit_at = |index: &Value| plan.pointer(&format!("/units/{index}"));
+    let roots: Vec<_> = list(&plan["roots"]).filter_map(unit_at).collect();
     let is_for_target = |unit: &Value| unit["platform"].is_string();
     // The library and the programs of a package use the same crates. Only for a library of macros, cargo
     // builds them as for a build script, so a program beside it comes first.
@@ -72,7 +72,7 @@ fn dependencies(plan: &Value) -> Result<Vec<Dependency<'_>>, Box<dyn Error>> {
     let root = root.ok_or("cargo builds nothing of this package")?;
     let dependencies = list(&root["dependencies"])
         .filter_map(|dependency| {
-            let unit = unit(&dependency["index"])?;
+            let unit = unit_at(&dependency["index"])?;
             Some(Dependency {
                 name: dependency["extern_crate_name"].as_str()?,
                 package: &unit["pkg_id"],
@@ -121,20 +121,20 @@ pub fn ask_rustc(folder: &Path, question: &str) -> Result<String, Box<dyn Error>
     let mut rustc = unstable(folder, "rustc");
     // Cargo only starts it for a `--print`, and that answer comes after the one to our question.
     rustc.args(["--target", SYSTEM, "--print=sysroot", "--", question]);
-    let answers = String::from_utf8(answer(rustc)?)?;
+    let answers = String::from_utf8(checked_stdout(rustc)?)?;
     Ok(answers.lines().next().unwrap_or_default().to_owned())
 }
 
-/// What cargo prints for programs.
-fn answer(mut cargo: Command) -> Result<Vec<u8>, Box<dyn Error>> {
-    let output = run(&mut cargo)?;
+/// What cargo prints for programs, if it succeeds.
+fn checked_stdout(mut cargo: Command) -> Result<Vec<u8>, Box<dyn Error>> {
+    let output = output_of(&mut cargo)?;
     if !output.status.success() {
         return Err(format!("{cargo:?} ended with {}", output.status).into());
     }
     Ok(output.stdout)
 }
 
-fn run(cargo: &mut Command) -> Result<Output, String> {
+fn output_of(cargo: &mut Command) -> Result<Output, String> {
     let output = cargo.output();
     output.map_err(|error| format!("{cargo:?} does not start: {error}"))
 }
@@ -145,18 +145,14 @@ fn is_library(file: &Path) -> bool {
     kind == "rlib" || kind == "rmeta" || kind == env::consts::DLL_EXTENSION
 }
 
-/// For questions that are not stable in cargo, and never for a build. Only cargo may use what is unstable for
-/// them, and the rustc that it asks may not, as in the build. Else rustc has more `cfg`s for a system, with
-/// which the plan can have other crates than the build.
+/// For questions that are not stable in cargo, and never for a build. The variable is cargo's own, and makes
+/// only cargo a nightly one, as rust-analyzer does. `RUSTC_BOOTSTRAP` would reach rustc too, which then has more
+/// `cfg`s for a system, and the plan could have other crates than the build.
 fn unstable(folder: &Path, command: &str) -> Command {
-    let as_in_the_build = env::var("RUSTC_BOOTSTRAP").unwrap_or("0".to_owned());
-    let as_in_the_build = format!("env.RUSTC_BOOTSTRAP.value={as_in_the_build:?}");
     let mut cargo = cargo(folder, command);
     cargo
         .args(["--quiet", "-Zunstable-options"])
-        .args(["--config", &as_in_the_build])
-        .args(["--config", "env.RUSTC_BOOTSTRAP.force=true"])
-        .env("RUSTC_BOOTSTRAP", "1");
+        .env("__CARGO_TEST_CHANNEL_OVERRIDE_DO_NOT_USE_THIS", "nightly");
     cargo
 }
 

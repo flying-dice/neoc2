@@ -1,4 +1,4 @@
 # The crates that may use what is unstable: `module-bindgen`, for rustc's own libraries, and what uses it as a library. Every other crate stays on
 # stable Rust.
 [env]
-RUSTC_BOOTSTRAP = { value = "module_bindgen,module_bindgen_driver,reports" }
+RUSTC_BOOTSTRAP = "module_bindgen,module_bindgen_driver,reports"

@@ -20,6 +20,8 @@ turns on, but has no package IDs. So we matched them by name and version, and co
 | cargo calls our program, as it does for Clippy | names and files from one build | not if a build script fails; a library has no program |
 | compare the source in the tree too | small, and only stable commands | the tree and the metadata name a private registry differently |
 
+[analyzer]: https://github.com/rust-lang/rust-analyzer/blob/master/crates/project-model/src/cargo_workspace.rs
+
 ## Decision
 
 The names come from cargo's build plan, the files from the messages of the build, and both are joined by the package ID, not by name and version.
@@ -31,10 +33,10 @@ Cargo also says which rustc its settings name.
 ## Consequences
 
 - The plan is not stable, so a new Rust version can change it. We refuse a format that we do not know.
-- `RUSTC_BOOTSTRAP` is set for the questions that build nothing, and never for the build.
-- With `RUSTC_BOOTSTRAP`, cargo also obeys unstable settings, which the build ignores. For `feature-unification` we prevent that, because the plan
+- Only for the questions that build nothing, cargo takes itself for a nightly one. That needs a variable that cargo has for its own tests, and with
+  which [rust-analyzer][analyzer] asks it too. `RUSTC_BOOTSTRAP` would reach rustc as well, which then has more `cfg`s for a system than in the build,
+  such as `target_thread_local`, and the plan could have other crates.
+- As a nightly one, cargo also obeys unstable settings, which the build ignores. For `feature-unification` we prevent that, because the plan
   would name crates that the package does not turn on. We do not for others, such as `build-std` and `lockfile-path`, with which there can be no
   report.
-- With it, rustc also has more `cfg`s, such as `target_thread_local`. So we tell cargo to start rustc as the build does. If a package has
-  `RUSTC_BOOTSTRAP` as a text in the `[env]` of its settings, cargo refuses that. It must be a table there, as in ours.
 - Our library stays one call from an ordinary process, which is how other crates use it.
