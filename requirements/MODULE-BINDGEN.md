@@ -47,6 +47,8 @@ compiles `luau-vm`:
     cargo install --debug --locked --path crates/module-bindgen
     cargo build --package luau-vm
 
+Without `--debug` it does not link on Windows, where rustc's libraries do not work with the `lto` of our release builds.
+
 In the folder of a crate `shop`, Bash prints its report with this, where `NEOC` is the folder of the checkout:
 
     cargo build
