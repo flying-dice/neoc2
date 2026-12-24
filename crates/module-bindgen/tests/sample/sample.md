@@ -2,20 +2,20 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 151 | 145 | 38 |
+| all | 154 | 161 | 38 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 0 | 4 | 0 |
-| field | 0 | 7 | 0 |
-| function | 84 | 77 | 25 |
+| field | 0 | 8 | 0 |
+| function | 87 | 88 | 25 |
 | macro | 0 | 0 | 1 |
 | module | 59 | 3 | 5 |
 | primitive type | 1 | 0 | 0 |
 | re-export | 0 | 10 | 3 |
 | static | 0 | 1 | 2 |
-| struct | 7 | 21 | 2 |
+| struct | 7 | 25 | 2 |
 | trait | 0 | 3 | 0 |
 | type alias | 0 | 7 | 0 |
 | union | 0 | 1 | 0 |
@@ -37,25 +37,25 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available yet, because | listed | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 57 | 47 |
-| rustdoc's JSON, as it was given, says too little about it | 16 | 16 |
-| it is or uses a trait | 8 | 8 |
-| it takes or returns a function | 8 | 4 |
+| it is or uses a Rust object | 66 | 53 |
+| rustdoc's JSON, as it was given, says too little about it | 17 | 17 |
+| it takes or returns a function | 10 | 4 |
+| it is or uses a trait | 9 | 9 |
+| it holds or returns a value of any type | 8 | 1 |
+| it uses a reference to a plain value, or one that can change it | 8 | 4 |
+| it uses an `Option` | 8 | 2 |
 | it fails with a type that does not always implement `Error` | 8 | 6 |
 | the compiled crate does not have it, as on another system or without a feature | 8 | 6 |
-| it holds or returns a value of any type | 7 | 0 |
-| it uses a reference to a plain value, or one that can change it | 7 | 3 |
-| it uses an `Option` | 7 | 1 |
 | it uses a `bool` | 7 | 1 |
 | it is another name for a type | 7 | 7 |
 | another item has the same path | 7 | 7 |
-| it uses a generic type for one type of value, as in `Vec<u8>` | 4 | 0 |
-| it uses a tuple | 3 | 2 |
+| it uses a generic type for one type of value, as in `Vec<u8>` | 5 | 0 |
+| it uses a tuple | 4 | 2 |
 | it is a constant or a static | 3 | 3 |
 | its caller chooses a type, and rustc refuses the call with `f64` as well as with `&str` | 3 | 3 |
+| it uses a type that depends on another one, as in `I::Item` | 2 | 1 |
 | it uses a slice or an array | 2 | 1 |
 | it can take more than 8 arguments | 2 | 2 |
-| it uses a type that depends on another one, as in `I::Item` | 1 | 0 |
 | it uses a `Result` other than as its own result | 1 | 1 |
 | it uses a `char` | 1 | 1 |
 | it takes a `String` | 1 | 1 |
@@ -121,9 +121,13 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::errors::KindThatChanges::kind`: not available yet: it is or uses a Rust object
 - struct `sample::errors::KindWithWords`: not available yet: it is or uses a Rust object
 - function `sample::errors::KindWithWords::kind`: not available yet: it is or uses a Rust object
+- struct `sample::errors::KindWithoutDebug`: not available yet: it is or uses a Rust object
+- function `sample::errors::KindWithoutDebug::kind`: not available yet: it is or uses a Rust object
 - type alias `sample::errors::Outcome`: not available yet: it is another name for a type
+- struct `sample::errors::Unprintable`: not available yet: it is or uses a Rust object
 - enum `sample::errors::Words`: not available yet: it is or uses a Rust object
 - variant `sample::errors::Words::Broken`: not available yet: it is or uses a Rust object
+- function `sample::errors::borrowed`: offered as `() -> (), or the error 'http_parse_error'`
 - function `sample::errors::default_of_an_alias`: offered as `() -> u32, or the error 'http_parse_error'`
 - function `sample::errors::kind_as_number`: offered as `() -> (), or an error by its kind, else 'kind_as_number'`
 - function `sample::errors::kind_as_object`: offered as `() -> (), or an error by its kind, else 'kind_as_object'`
@@ -131,11 +135,13 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::errors::kind_for_another_type`: offered as `() -> (), or the error 'kind_for_one'`
 - function `sample::errors::kind_of_a_box`: offered as `() -> (), or the error 'kind_of_a_box'`
 - function `sample::errors::kind_of_a_trait`: offered as `() -> (), or the error 'kind_of_trait'`
+- function `sample::errors::kind_of_an_undescribed_type`: offered as `() -> (), or an error by its kind, else 'error'`
 - function `sample::errors::kind_of_another_crate`: offered as `() -> (), or an error by its kind, else 'failure'`
 - function `sample::errors::kind_that_can_be_missing`: offered as `() -> (), or an error by its kind, else 'kind_or_none'`
 - function `sample::errors::kind_that_changes_it`: offered as `() -> (), or an error by its kind, else 'kind_that_changes'`
 - function `sample::errors::kind_that_is_private`: offered as `() -> (), or the error 'kind_of_its_own'`
 - function `sample::errors::kind_that_needs_more`: offered as `() -> (), or the error 'kind_of_more'`
+- function `sample::errors::kind_that_nothing_prints`: offered as `() -> (), or the error 'kind_without_debug'`
 - function `sample::errors::kind_with_words_of_its_own`: offered as `() -> (), or an error by its kind, else 'kind_with_words'`
 - function `sample::errors::name_of_the_type`: offered as `(&str) -> u32, or the error 'http_parse_error'`
 - function `sample::errors::never`: offered as `() -> u32, or the error 'never'`
@@ -204,6 +210,11 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - field `sample::not_yet::Choice::Names::field`: not available yet: it is or uses a Rust object
 - variant `sample::not_yet::Choice::Unit`: not available yet: it is or uses a Rust object
 - type alias `sample::not_yet::Deep`: not available yet: it is another name for a type
+- struct `sample::not_yet::Grid`: not available yet: it is or uses a Rust object
+- struct `sample::not_yet::Holder`: not available yet: it is or uses a Rust object
+- field `sample::not_yet::Holder::0`: not available yet: it is or uses a Rust object
+- function `sample::not_yet::Holder::callback_as_itself`: not available yet: it is or uses a Rust object, and it takes or returns a function
+- function `sample::not_yet::Holder::callback_by_its_name`: not available yet: it is or uses a Rust object, and it takes or returns a function
 - struct `sample::not_yet::Object`: not available yet: it is or uses a Rust object
 - function `sample::not_yet::Object::consumed`: not available yet: it is or uses a Rust object
 - field `sample::not_yet::Object::field`: not available yet: it is or uses a Rust object
@@ -216,13 +227,16 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - associated type `sample::not_yet::Trait::Type`: not available yet: it is or uses a trait
 - function `sample::not_yet::Trait::method`: not available yet: it is or uses a trait
 - type alias `sample::not_yet::Twice`: not available yet: it is another name for a type
+- function `sample::not_yet::any_error`: not available yet: it holds or returns a value of any type
 - function `sample::not_yet::any_number_of_arguments`: not available yet: it can take more than 8 arguments
 - function `sample::not_yet::any_value`: not available yet: it is or uses a Rust object, and it holds or returns a value of any type
 - function `sample::not_yet::any_value_as_result`: not available yet: it holds or returns a value of any type, and it uses an `Option`
 - function `sample::not_yet::associated`: not available yet: it uses a type that depends on another one, as in `I::Item`, and it uses an `Option`
+- function `sample::not_yet::associated_error`: not available yet: it uses a type that depends on another one, as in `I::Item`
 - function `sample::not_yet::big`: not available yet: it uses a tuple
 - function `sample::not_yet::boolean`: not available yet: it uses a `bool`
 - function `sample::not_yet::borrows_a_text_twice`: not available yet: it uses a reference to a plain value, or one that can change it
+- function `sample::not_yet::borrows_an_owned_text`: not available yet: it uses a reference to a plain value, or one that can change it
 - function `sample::not_yet::callback`: not available yet: it takes or returns a function
 - function `sample::not_yet::callback_after_where`: not available yet: it takes or returns a function
 - function `sample::not_yet::callback_in_a_box`: not available yet: it is or uses a Rust object, and it takes or returns a function
@@ -234,6 +248,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::character`: not available yet: it uses a `char`
 - function `sample::not_yet::deep`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
 - function `sample::not_yet::fixed_generic`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
+- function `sample::not_yet::generic_with_a_number`: not available yet: it is or uses a Rust object, and it uses a generic type for one type of value, as in `Vec<u8>`
 - function `sample::not_yet::implementor`: not available yet: it is or uses a trait
 - function `sample::not_yet::later`: not available yet: it is async
 - function `sample::not_yet::many`: not available yet: it can take more than 8 arguments
@@ -242,6 +257,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::number_as_error`: not available yet: it fails with a type that does not always implement `Error`
 - function `sample::not_yet::object_as_error`: not available yet: it fails with a type that does not always implement `Error`
 - function `sample::not_yet::optional`: not available yet: it uses an `Option`
+- function `sample::not_yet::optional_and_never_there`: not available yet: it uses an `Option`
 - function `sample::not_yet::owned`: not available yet: it takes a `String`
 - function `sample::not_yet::paths`: not available yet: it uses a path or another text of the system
 - function `sample::not_yet::private_type`: not available yet: rustdoc's JSON, as it was given, says too little about it
@@ -249,11 +265,14 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::not_yet::shared`: not available yet: another item has the same path
 - function `sample::not_yet::slice`: not available yet: it uses a slice or an array
 - function `sample::not_yet::small`: not available yet: it uses a float other than `f64`
+- function `sample::not_yet::some_error`: not available yet: it is or uses a trait
 - function `sample::not_yet::text_as_error`: not available yet: it fails with a type that does not always implement `Error`
 - function `sample::not_yet::too_big`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - function `sample::not_yet::trait_object`: not available yet: it is or uses a trait
 - function `sample::not_yet::tuple`: not available yet: it uses a tuple
+- function `sample::not_yet::tuple_as_error`: not available yet: it uses a tuple, and it fails with a type that does not always implement `Error`
 - function `sample::not_yet::undescribed_error`: not available yet: rustdoc's JSON, as it was given, says too little about it
+- function `sample::not_yet::undescribed_result`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - function `sample::not_yet::wide`: not available yet: it uses a 128-bit integer
 - macro `sample::nothing`: not available: it is a macro, which only Rust source can use
 - module `sample::offered`: offered
@@ -288,7 +307,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::primitive::bool::count`: offered as `() -> u32`
 - function `sample::primitive::bool::count_below`: offered as `() -> u32`
 - function `sample::primitive::bool::ok_or`: not available yet: it uses a `bool`, and it fails with a type that does not always implement `Error`
-- function `sample::primitive::bool::ok_or_else`: not available yet: it holds or returns a value of any type, and it takes or returns a function, and it uses a `bool`, and it fails with a type that does not always implement `Error`
+- function `sample::primitive::bool::ok_or_else`: not available yet: it holds or returns a value of any type, and it takes or returns a function, and it uses a `bool`
 - function `sample::primitive::bool::then`: not available yet: it holds or returns a value of any type, and it takes or returns a function, and it uses an `Option`, and it uses a `bool`
 - function `sample::primitive::bool::then_some`: not available yet: it uses an `Option`, and it uses a `bool`
 - function `sample::primitive::bool::toggle`: not available yet: it uses a reference to a plain value, or one that can change it, and it uses a `bool`

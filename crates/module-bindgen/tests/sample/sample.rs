@@ -109,8 +109,16 @@ pub mod errors {
         Ok(0)
     }
 
+    pub fn borrowed() -> Result<(), &'static HTTPParseError> {
+        Err(&HTTPParseError)
+    }
+
     pub fn kind_of_another_crate() -> base::Outcome<()> {
         Err(base::Failure)
+    }
+
+    pub fn kind_of_an_undescribed_type() -> Result<(), std::io::Error> {
+        Ok(())
     }
 
     pub fn kind_as_text() -> Result<(), KindAsText> {
@@ -162,6 +170,10 @@ pub mod errors {
 
     pub fn kind_for_another_type() -> Result<(), KindForOne<u16>> {
         Err(KindForOne(0))
+    }
+
+    pub fn kind_that_nothing_prints() -> Result<(), KindWithoutDebug> {
+        Err(KindWithoutDebug)
     }
 
     #[derive(Debug)]
@@ -291,6 +303,18 @@ pub mod errors {
     impl KindForOne<u8> {
         pub fn kind(&self) -> &'static str {
             "Broken"
+        }
+    }
+
+    pub struct Unprintable;
+
+    #[derive(Debug)]
+    pub struct KindWithoutDebug;
+    implement_error!(KindWithoutDebug);
+
+    impl KindWithoutDebug {
+        pub fn kind(&self) -> Unprintable {
+            Unprintable
         }
     }
 }
@@ -555,11 +579,25 @@ pub mod not_yet {
 
     pub fn callback_in_a_box(_: Box<dyn Fn(u32)>) {}
 
+    pub struct Holder<F>(pub F);
+
+    impl<F: Fn(u32)> Holder<F> {
+        pub fn callback_as_itself(callback: F) -> Self {
+            Self(callback)
+        }
+
+        pub fn callback_by_its_name(callback: F) -> Holder<F> {
+            Self(callback)
+        }
+    }
+
     pub fn changes_a_number(_: &mut u32) {}
 
     pub fn changes_a_text(_: &mut str) {}
 
     pub fn borrows_a_text_twice(_: &&str) {}
+
+    pub fn borrows_an_owned_text(_: &String) {}
 
     pub fn slice(_: &[u32]) {}
 
@@ -568,6 +606,14 @@ pub mod not_yet {
     }
 
     pub fn optional(_: Option<u32>) {}
+
+    pub fn optional_and_never_there() -> Option<!> {
+        None
+    }
+
+    pub struct Grid<const SIZE: usize>;
+
+    pub fn generic_with_a_number(_: Grid<3>) {}
 
     pub fn nested(_: Result<u32, u32>) {}
 
@@ -591,7 +637,28 @@ pub mod not_yet {
         Ok(0)
     }
 
-    pub fn undescribed_error() -> std::io::Result<()> {
+    pub fn undescribed_result() -> std::io::Result<()> {
+        Ok(())
+    }
+
+    pub fn undescribed_error() -> Result<(), std::ffi::c_int> {
+        Ok(())
+    }
+
+    /// This one and the next two implement `Error`, but have no name to make a code of.
+    pub fn any_error<E: std::error::Error>() -> Result<(), E> {
+        Ok(())
+    }
+
+    pub fn some_error() -> Result<(), impl std::error::Error> {
+        Err(super::errors::HTTPParseError)
+    }
+
+    pub fn associated_error<T: std::str::FromStr>(_: &str) -> Result<(), T::Err> {
+        Ok(())
+    }
+
+    pub fn tuple_as_error() -> Result<(), (u32, u32)> {
         Ok(())
     }
 

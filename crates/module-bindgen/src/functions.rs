@@ -87,7 +87,7 @@ impl Signature {
             && let ItemEnum::Impl(block) = &crates.item(block).inner
         {
             meanings.extend(callbacks(&block.generics));
-            let itself = Reader::new(crates, place.krate, Meanings::new()).read(&block.for_);
+            let itself = Reader::new(crates, place.krate, meanings.clone()).read(&block.for_);
             meanings.insert("Self".to_owned(), itself);
         }
         let reader = Reader::new(crates, place.krate, meanings);
@@ -262,12 +262,19 @@ impl Gaps {
             Type::Primitive(name) if name == "never" => {
                 return Some(ErrorCode::Fixed(name.clone()));
             }
-            Type::Undescribed => self.miss(Missing::Description),
+            // If a type implements `Error`, so does a reference to it.
+            Type::Reference { to, .. } => return self.code(to),
             Type::Tuple(inner) if inner.is_empty() => self.miss(Missing::ErrorValues),
-            _ => {
+            Type::Primitive(_)
+            | Type::Tuple(_)
+            | Type::List(_)
+            | Type::RawPointer
+            | Type::Function => {
                 self.miss(Missing::ErrorValues);
                 self.inspect_type(error);
             }
+            // It could implement `Error`, but has no name for a code.
+            _ => self.inspect_type(error),
         }
         None
     }
