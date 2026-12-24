@@ -28,6 +28,7 @@ pub struct Place {
 pub struct Crates {
     /// The first is the one to make a module of.
     crates: Vec<Crate>,
+    /// Without the items of a crate whose name is ambiguous.
     by_path: HashMap<(String, ItemKind), Place>,
     /// Several crates can add methods to a primitive type: `f64` has some from core and some from
     /// std.
@@ -60,6 +61,7 @@ impl Crates {
     fn join(mut crates: Vec<Crate>) -> Self {
         // So that the order in which they were given does not matter.
         crates[1..].sort_by(|a, b| name_of(a).cmp(name_of(b)));
+        let ambiguous = ambiguous_names(&crates);
         let mut by_path = HashMap::new();
         let mut primitives: BTreeMap<String, Vec<Place>> = BTreeMap::new();
         for (krate, description) in crates.iter().enumerate() {
@@ -73,7 +75,9 @@ impl Crates {
                 if let ItemEnum::Primitive(primitive) = &item.inner {
                     let places = primitives.entry(primitive.name.clone()).or_default();
                     places.push(place);
-                } else if let Some(summary) = description.paths.get(&id) {
+                } else if let Some(summary) = description.paths.get(&id)
+                    && !ambiguous.contains(name_of(description))
+                {
                     let known = by_path
                         .entry((summary.path.join("::"), summary.kind))
                         .or_insert(place);
@@ -110,13 +114,6 @@ impl Crates {
         name_of(&self.crates[krate])
     }
 
-    /// The root of the crate with this name, if its file was given.
-    fn crate_root_named(&self, name: &str) -> Option<Place> {
-        let mut crates = 0..self.crates.len();
-        let krate = crates.find(|&krate| self.crate_name(krate) == name)?;
-        Some(self.root_of(krate))
-    }
-
     pub fn item(&self, place: Place) -> &Item {
         let item = self.crates[place.krate].index.get(&place.id);
         item.expect("`read` refuses a file that names an item without describing it")
@@ -128,7 +125,7 @@ impl Crates {
     }
 
     /// Where the item is described that has this id in the file of `krate`. `None` if the file of
-    /// its crate was not given, or if rustdoc leaves the item out.
+    /// its crate was not given, if nobody can say so, or if rustdoc leaves the item out.
     pub fn resolve(&self, krate: usize, id: Id) -> Option<Place> {
         let place = Place { krate, id };
         let own = self.crates[krate].index.get(&id);
@@ -174,7 +171,8 @@ impl Crates {
                 Some(self.root_of(place.krate))
             }
             ItemEnum::ExternCrate { name, rename } => {
-                self.crate_root_named(rename.as_ref().unwrap_or(name))
+                let root = (rename.as_ref().unwrap_or(name).clone(), ItemKind::Module);
+                self.by_path.get(&root).copied()
             }
             ItemEnum::Primitive(primitive) => self.primitive(&primitive.name),
             _ => None,
@@ -225,6 +223,23 @@ fn name_of(description: &Crate) -> &str {
     let root = description.index.get(&description.root);
     root.and_then(|root| root.name.as_deref())
         .unwrap_or_default()
+}
+
+/// The names that a file has for two crates, as for two versions of one. No file says which of them it
+/// describes.
+fn ambiguous_names(crates: &[Crate]) -> HashSet<&str> {
+    let mut ambiguous = HashSet::new();
+    for description in crates {
+        let others = description.external_crates.values();
+        // std brings crates that only it can use, in the folder where core is too.
+        let core = others.clone().find(|other| other.name == "core");
+        let toolchain = core.and_then(|core| core.path.parent());
+        let usable = others.filter(|other| toolchain.is_none() || other.path.parent() != toolchain);
+        let names = usable.map(|other| other.name.as_str());
+        let mut seen = HashSet::from([name_of(description)]);
+        ambiguous.extend(names.filter(|&name| !seen.insert(name)));
+    }
+    ambiguous
 }
 
 /// What is in the `impl` blocks of a crate.

@@ -2,18 +2,18 @@
 
 | public items | offered | not available yet | not available |
 |---|---|---|---|
-| all | 124 | 115 | 18 |
+| all | 126 | 122 | 18 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
-| crate | 0 | 1 | 0 |
+| crate | 0 | 2 | 0 |
 | enum | 0 | 4 | 0 |
 | field | 0 | 7 | 0 |
-| function | 66 | 62 | 13 |
+| function | 67 | 66 | 13 |
 | macro | 0 | 0 | 1 |
-| module | 53 | 2 | 1 |
+| module | 54 | 2 | 1 |
 | primitive type | 1 | 0 | 0 |
-| re-export | 0 | 5 | 1 |
+| re-export | 0 | 7 | 1 |
 | static | 0 | 1 | 2 |
 | struct | 4 | 16 | 0 |
 | trait | 0 | 2 | 0 |
@@ -37,7 +37,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | not available yet, because | items | for no other reason |
 |---|---|---|
 | it is or uses a Rust object | 50 | 43 |
-| rustdoc's JSON, as it was given, says too little about it | 9 | 9 |
+| rustdoc's JSON, as it was given, says too little about it | 12 | 12 |
 | it takes or returns a function | 8 | 4 |
 | it is or uses a trait | 7 | 7 |
 | it fails with a type that does not always implement `Error` | 7 | 5 |
@@ -47,6 +47,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | it uses a reference to a plain value, or one that can change it | 5 | 3 |
 | it is another name for a type | 5 | 5 |
 | it is only on another system or with another feature, so rustc cannot judge it here | 5 | 5 |
+| another item has the same path | 5 | 5 |
 | it uses a generic type for one type of value, as in `Vec<u8>` | 4 | 0 |
 | it is a constant or a static | 3 | 3 |
 | its caller chooses a type, and rustc accepts neither `f64` nor `&str` for it | 2 | 2 |
@@ -61,7 +62,6 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 | it uses a float other than `f64` | 1 | 1 |
 | it uses a 128-bit integer | 1 | 1 |
 | it is async | 1 | 1 |
-| another item has the same path | 1 | 1 |
 
 ## Every public item
 
@@ -126,10 +126,12 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::errors::only_fails`: offered as `() -> (), or the error 'http_parse_error'`
 - module `sample::function_and_table`: offered
 - struct `sample::function_and_table::Type`: not available yet: it is or uses a Rust object
+- function `sample::function_and_table::Type`: not available yet: another item has the same path
 - module `sample::function_and_table::functions`: offered
 - function `sample::function_and_table::functions::Type`: offered as `() -> ()`
 - function `sample::function_and_table::functions::name`: offered as `() -> ()`
 - module `sample::function_and_table::name`: offered
+- function `sample::function_and_table::name`: not available yet: another item has the same path
 - function `sample::function_and_table::name::inside`: offered as `() -> ()`
 - module `sample::glob_back`: offered
 - function `sample::glob_back::around`: offered as `() -> ()`; also `sample::glob_back::inner::around`
@@ -138,6 +140,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - module `sample::hidden_by_private`: offered
 - module `sample::hidden_by_private::functions`: offered
 - module `sample::hidden_by_private::functions::only_a_module`: offered
+- function `sample::hidden_by_private::functions::only_a_module`: not available yet: another item has the same path
 - function `sample::hidden_by_private::functions::private`: offered as `() -> ()`
 - function `sample::hidden_by_private::functions::private_use`: offered as `() -> ()`
 - function `sample::hidden_by_private::only_a_module`: offered as `() -> ()`
@@ -305,6 +308,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::unresolved::glob::other`: offered as `() -> ()`; also `sample::unresolved::glob::local::other`
 - module `sample::unresolved::name`: offered
 - re-export `sample::unresolved::name::fs`: not available yet: rustdoc's JSON, as it was given, says too little about it
+- function `sample::unresolved::name::fs`: not available yet: another item has the same path
 - module `sample::unresolved::name::local`: offered, which a script writes as `["local"]`
 - function `sample::unresolved::name::local::fs`: offered as `() -> ()`
 - function `sample::unresolved::name::local::swap`: offered as `() -> ()`
@@ -316,6 +320,11 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::unresolved::of_any_kind::name::inside`: offered as `() -> ()`
 - re-export `sample::unresolved::println`: not available: it is a macro, which only Rust source can use
 - module `sample::unresolved::without_contents`: not available yet: rustdoc's JSON, as it was given, says too little about it
+- module `sample::versions`: offered
+- function `sample::versions::capacity`: offered as `() -> u32`
+- re-export `sample::versions::new_price`: not available yet: rustdoc's JSON, as it was given, says too little about it
+- re-export `sample::versions::old_price`: not available yet: rustdoc's JSON, as it was given, says too little about it
+- crate `sample::versions::old_version`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - module `sample::whole_crate`: offered; also `sample::renamed::used_crate`
 - struct `sample::whole_crate::Failure`: not available yet: it is or uses a Rust object
 - function `sample::whole_crate::Failure::kind`: not available yet: it is or uses a Rust object

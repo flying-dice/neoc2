@@ -25,20 +25,16 @@ pub fn plan(crates: &Crates, rustc_arguments: &[OsString]) -> Result<Plan, Box<d
     };
     let found = public_items(crates, &rustc)?;
 
-    let mut items: BTreeMap<Place, Item> = BTreeMap::new();
+    let mut items = Vec::new();
     let mut calls = Vec::new();
-    let mut with_choice = HashSet::new();
     for (&place, found) in &found {
-        let locations: Vec<Location> = found.locations().collect();
         match propose(crates, place, found) {
             Proposed::Answer(answer) => {
-                items.insert(place, item(crates, place, locations, answer));
+                let answers = found.locations().map(|location| (location, answer.clone()));
+                items.extend(group(crates, place, answers));
             }
             Proposed::Calls(bindings) => {
-                if bindings.len() > 1 {
-                    with_choice.insert(place);
-                }
-                for location in &locations {
+                for location in found.locations() {
                     calls.extend(bindings.iter().map(|binding| Call {
                         function: place,
                         location: location.clone(),
@@ -48,27 +44,9 @@ pub fn plan(crates: &Crates, rustc_arguments: &[OsString]) -> Result<Plan, Box<d
             }
         }
     }
-    let question = |call: &Call| Question::call(&call.location, &call.binding);
-    let mut refused: BTreeMap<Place, Vec<Refusal>> = BTreeMap::new();
-    let accepted = rustc.settle(calls, question, |mut call, refusal| {
-        if refusal.part == Part::Kind
-            && let Some(ErrorCode::Kind { otherwise }) = call.binding.error.take()
-        {
-            call.binding.error = Some(ErrorCode::Fixed(otherwise));
-            return Some(call);
-        }
-        refused.entry(call.function).or_default().push(refusal);
-        None
-    })?;
-    for (place, refusals) in refused {
-        let locations = found[&place].locations().collect();
-        let answer = answer_to(&refusals, with_choice.contains(&place));
-        items.insert(place, item(crates, place, locations, answer));
-    }
-    // This replaces the answer to a function that rustc also accepts, with other types or by another path.
-    items.extend(offer(crates, &found, &accepted));
+    let judged = judge(&rustc, calls)?;
+    items.extend(answer_functions(crates, &found, &judged));
 
-    let mut items: Vec<Item> = items.into_values().collect();
     // The kind tells a module from a macro of the same name.
     items.sort_by(|a, b| (&a.location.path, a.kind as u8).cmp(&(&b.location.path, b.kind as u8)));
     offer_types_with_functions(&mut items);
@@ -78,14 +56,25 @@ pub fn plan(crates: &Crates, rustc_arguments: &[OsString]) -> Result<Plan, Box<d
     })
 }
 
-/// There must be a location. The first is the one to use.
-fn item(crates: &Crates, place: Place, mut locations: Vec<Location>, answer: Answer) -> Item {
-    Item {
-        location: locations.remove(0),
-        also: locations,
-        kind: crates.item(place).inner.item_kind(),
-        answer,
+/// One item for all paths that have the same answer. The best path comes first.
+fn group(
+    crates: &Crates,
+    place: Place,
+    answers: impl Iterator<Item = (Location, Answer)>,
+) -> Vec<Item> {
+    let mut items: Vec<Item> = Vec::new();
+    for (location, answer) in answers {
+        match items.iter_mut().find(|item| item.answer == answer) {
+            Some(item) => item.also.push(location),
+            None => items.push(Item {
+                location,
+                also: Vec::new(),
+                kind: crates.item(place).inner.item_kind(),
+                answer,
+            }),
+        }
     }
+    items
 }
 
 /// What the rules say about an item.
@@ -153,52 +142,98 @@ struct Call {
     binding: Binding,
 }
 
-/// The answer to a function of which rustc refuses every call.
-fn answer_to(refusals: &[Refusal], has_choice: bool) -> Answer {
-    if refusals.iter().any(|refusal| refusal.part == Part::Error) {
-        not_yet(Missing::ErrorValues)
-    } else if has_choice {
-        // Whatever rustc says about two types, it can still accept another one.
-        not_yet(Missing::FittingType)
-    } else {
-        // rustc says the same under every path to the function.
-        Answer::Never(Never::Refused(refusals[0].reason.clone()))
-    }
+/// What rustc says about the calls of a function under one of its paths. There is one for each choice of
+/// types.
+#[derive(Default)]
+struct Judged {
+    accepted: Vec<Binding>,
+    refused: Vec<Refusal>,
 }
 
-/// Offers each function under the paths where a script finds nothing else. Rust tells a function from
-/// a module or a type of the same name, but a Luau table does not.
-fn offer(crates: &Crates, found: &BTreeMap<Place, Found>, accepted: &[Call]) -> Vec<(Place, Item)> {
-    let mut items_at: HashMap<String, HashSet<Place>> = HashMap::new();
+/// Asks rustc about the calls. The keys are the functions and their paths.
+fn judge(
+    rustc: &Rustc,
+    calls: Vec<Call>,
+) -> Result<HashMap<(Place, String), Judged>, Box<dyn Error>> {
+    let mut judged: HashMap<_, Judged> = HashMap::new();
+    let question = |call: &Call| Question::call(&call.location, &call.binding);
+    let accepted = rustc.settle(calls, question, |mut call, refusal| {
+        if refusal.part == Part::Kind
+            && let Some(ErrorCode::Kind { otherwise }) = call.binding.error.take()
+        {
+            call.binding.error = Some(ErrorCode::Fixed(otherwise));
+            return Some(call);
+        }
+        let judged = judged.entry((call.function, call.location.path));
+        judged.or_default().refused.push(refusal);
+        None
+    })?;
+    for call in accepted {
+        let judged = judged.entry((call.function, call.location.path));
+        judged.or_default().accepted.push(call.binding);
+    }
+    Ok(judged)
+}
+
+/// The answers to the functions that rustc has judged. A function is offered where a script finds nothing
+/// else: Rust tells it from a module or a type of the same name, but a Luau table does not.
+fn answer_functions(
+    crates: &Crates,
+    found: &BTreeMap<Place, Found>,
+    judged: &HashMap<(Place, String), Judged>,
+) -> Vec<Item> {
+    let items_at = items_by_path(crates, found, judged);
+    let mut items = Vec::new();
+    for (&place, found) in found {
+        let answers = found.locations().filter_map(|location| {
+            let judged = judged.get(&(place, location.path.clone()))?;
+            let answer = if judged.accepted.is_empty() {
+                answer_to(&judged.refused)
+            } else if items_at[&location.path] > 1 {
+                not_yet(Missing::SharedName)
+            } else {
+                Answer::Offered(Offer::Function(judged.accepted.clone()))
+            };
+            Some((location, answer))
+        });
+        items.extend(group(crates, place, answers));
+    }
+    items
+}
+
+/// How many items a script would find under each path: modules, types, and what rustc accepts of the
+/// functions.
+fn items_by_path(
+    crates: &Crates,
+    found: &BTreeMap<Place, Found>,
+    judged: &HashMap<(Place, String), Judged>,
+) -> HashMap<String, usize> {
+    let mut items: HashMap<String, usize> = HashMap::new();
     for (&place, found) in found {
         if namespace(crates, place) == Namespace::Types {
             for location in found.locations() {
-                items_at.entry(location.path).or_default().insert(place);
+                *items.entry(location.path).or_default() += 1;
             }
         }
     }
-    for call in accepted {
-        let items = items_at.entry(call.location.path.clone()).or_default();
-        items.insert(call.function);
+    for ((_, path), judged) in judged {
+        if !judged.accepted.is_empty() {
+            *items.entry(path.clone()).or_default() += 1;
+        }
     }
+    items
+}
 
-    let functions = accepted.chunk_by(|a, b| a.function == b.function);
-    let functions = functions.map(|calls| {
-        let mut locations: Vec<Location> = calls.iter().map(|call| call.location.clone()).collect();
-        locations.dedup();
-        let is_shared = |location: &Location| items_at[&location.path].len() > 1;
-        let answer = if locations.iter().all(is_shared) {
-            not_yet(Missing::SharedName)
-        } else {
-            locations.retain(|location| !is_shared(location));
-            let calls = calls.iter().filter(|call| call.location == locations[0]);
-            let bindings = calls.map(|call| call.binding.clone());
-            Answer::Offered(Offer::Function(bindings.collect()))
-        };
-        let place = calls[0].function;
-        (place, item(crates, place, locations, answer))
-    });
-    functions.collect()
+/// The answer to a function of which rustc refuses the call with every choice of types.
+fn answer_to(refusals: &[Refusal]) -> Answer {
+    if refusals.iter().any(|refusal| refusal.part == Part::Error) {
+        return not_yet(Missing::ErrorValues);
+    }
+    match refusals {
+        [refusal] => Answer::Never(Never::Refused(refusal.reason.clone())),
+        // Whatever rustc says about two types, it can still accept another one.
+        _ => not_yet(Missing::FittingType),
+    }
 }
 
 /// Offers every type that has an offered function, as the table that its functions are in.

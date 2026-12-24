@@ -722,6 +722,15 @@ pub mod nameless {
     pub use super::not_yet::Trait as _;
 }
 
+/// Two versions of `prices`, and the file of the new one is given. It does not say which one it is of.
+pub mod versions {
+    pub use new::price as new_price;
+    pub use old::price as old_price;
+    pub extern crate old as old_version;
+
+    pub use hashbrown::capacity;
+}
+
 /// The file of `std` is not given to the bindgen.
 pub mod unresolved {
     /// `swap` is known to be a function and `fs` a module. So the function `swap` is hidden, but not

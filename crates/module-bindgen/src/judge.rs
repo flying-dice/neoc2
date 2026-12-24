@@ -74,24 +74,16 @@ impl Rustc<'_> {
         if questions.is_empty() {
             return Ok(refusals);
         }
-        let mut source = format!("extern crate {};\n", in_rust(self.crate_name));
-        // What the other lines are about.
-        let mut lines = Vec::new();
-        for (index, Question(parts)) in questions.iter().enumerate() {
-            for (part, text) in parts {
-                source += text;
-                source.push('\n');
-                lines.extend(text.lines().map(|_| (index, *part)));
-            }
+        let mut source = Source::new(self.crate_name);
+        for (index, question) in questions.iter().enumerate() {
+            source.add(index, question);
         }
-        let output = self.compile(&source)?;
+        let output = self.compile(&source.text)?;
         let messages = String::from_utf8_lossy(&output.stderr);
         let errors: Vec<Message> = messages.lines().filter_map(Message::read).collect();
         for error in &errors {
-            for line in &error.lines {
-                // rustc counts from 1, and the first line is about the crate.
-                let Some(&(index, part)) = line.checked_sub(2).and_then(|line| lines.get(line))
-                else {
+            for &line in &error.lines {
+                let Some((index, part)) = source.asked_in(line) else {
                     return Err(format!("rustc failed:\n{}", error.text).into());
                 };
                 let known = refusals.get(&index);
@@ -187,6 +179,36 @@ impl Question {
         }
         parts.push((Part::Itself, "} } } };".to_owned()));
         Self(parts)
+    }
+}
+
+/// What rustc compiles: one line about the crate, and then the questions.
+struct Source {
+    text: String,
+    /// What each line is about: a part of the question with this index. The first one is about none.
+    lines: Vec<Option<(usize, Part)>>,
+}
+
+impl Source {
+    fn new(crate_name: &str) -> Self {
+        Self {
+            text: format!("extern crate {};\n", in_rust(crate_name)),
+            lines: vec![None],
+        }
+    }
+
+    fn add(&mut self, index: usize, Question(parts): &Question) {
+        for (part, text) in parts {
+            self.text += text;
+            self.text.push('\n');
+            let lines = text.lines().map(|_| Some((index, *part)));
+            self.lines.extend(lines);
+        }
+    }
+
+    /// What is asked in a line. rustc counts them from 1.
+    fn asked_in(&self, line: usize) -> Option<(usize, Part)> {
+        *self.lines.get(line.checked_sub(1)?)?
     }
 }
 

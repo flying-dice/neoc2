@@ -1,10 +1,10 @@
 //! Only what `requirements/features` cannot show from outside.
 
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     env,
     ffi::OsString,
-    fs,
+    fs, iter,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -20,7 +20,7 @@ use crate::{
     modules::is_public,
     plan,
     plan::{Location, MOST_PARAMETERS, NUMBERS},
-    public::public_items,
+    public::{Found, public_items},
 };
 
 const SAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sample");
@@ -56,6 +56,8 @@ fn every_public_item_of_the_sample_has_an_answer() {
     let sample = Sample::new();
     let missed = without_answer(&sample.files, &sample.rustc_arguments);
     assert_eq!(missed, <[String; 0]>::default());
+    let lost = lost_paths(&sample.files, &sample.rustc_arguments);
+    assert_eq!(lost, <[String; 0]>::default());
 }
 
 /// Following every way would never end.
@@ -82,7 +84,7 @@ fn many_ways_lead_to_one_module() {
     let file = dir.path().join("maze.rs");
     fs::write(&file, source).unwrap();
     let arguments = [format!("-L{}", dir.path().display()).into()];
-    let json = compile(&file, dir.path(), &arguments);
+    let json = compile(&file, dir.path(), &arguments, &[]);
     let report = plan(&[json], &arguments).unwrap().to_string();
     for path in ["maze::m11::f11", "maze::last"] {
         let line = format!("- function `{path}`: offered as `() -> ()`");
@@ -91,6 +93,36 @@ fn many_ways_lead_to_one_module() {
             "{report}"
         );
     }
+}
+
+/// As when an old version of a crate passes on what a new one has.
+#[test]
+fn a_crate_can_use_another_version_of_itself() {
+    let sample = Sample::new();
+    let library = sample.prices().with_file_name("libprices.rmeta");
+    let mut arguments = sample.rustc_arguments.clone();
+    arguments.push(format!("--extern=prices={}", library.display()).into());
+    let report = plan(&[sample.prices()], &arguments).unwrap().to_string();
+    for answer in [
+        "- function `prices::price`: offered as `() -> i32`\n",
+        "- re-export `prices::old_price`: not available yet: rustdoc's JSON",
+    ] {
+        assert!(report.contains(answer), "{report}");
+    }
+}
+
+/// A crate can be described with `--document-private-items`, to explain a private type.
+#[test]
+fn private_items_change_nothing() {
+    let dir = TempDir::new().unwrap();
+    let arguments = [format!("-L{}", dir.path().display()).into()];
+    let [with, without] = [&["--document-private-items"][..], &[]].map(|flags| {
+        let json = compile(&source("private"), dir.path(), &arguments, flags);
+        plan(&[json], &arguments).unwrap().to_string()
+    });
+    assert_eq!(with, without);
+    let answer = "- function `private::fail`: offered as `() -> (), or the error 'broken'`";
+    assert!(with.contains(answer), "{with}");
 }
 
 /// The rules offer what `luau-vm` can take, and it has no list of that.
@@ -163,7 +195,7 @@ fn an_error_about_the_crate_itself_stops_everything() {
     assert!(error.contains("extern crate"), "{error}");
 }
 
-/// Takes half a minute, 1.3 GB of memory and the component `rust-src`.
+/// Takes a minute, 1.3 GB of memory and the component `rust-src`.
 #[test]
 #[ignore = "describes all of std, which is slow"]
 fn every_public_item_of_std_has_an_answer() {
@@ -176,6 +208,7 @@ fn every_public_item_of_std_has_an_answer() {
         (vec![&std, &core, &alloc], &hidden_in_std),
     ] {
         assert_eq!(without_answer(&files, &[]), hidden);
+        assert_eq!(lost_paths(&files, &[]), <[String; 0]>::default());
         let report = plan(&files, &[]).unwrap().to_string();
         assert_eq!(report, plan(&files, &[]).unwrap().to_string());
         // core adds these to primitive types. std's file repeats them, and alloc has no such types.
@@ -188,7 +221,11 @@ fn every_public_item_of_std_has_an_answer() {
     }
 }
 
-/// The sample and the crates below it, compiled and described.
+fn source(name: &str) -> PathBuf {
+    Path::new(SAMPLE).join(name).with_extension("rs")
+}
+
+/// The sample and the crates that it uses, compiled and described.
 struct Sample {
     _dir: TempDir,
     /// The sample's own is the first.
@@ -201,10 +238,21 @@ impl Sample {
         let dir = TempDir::new().unwrap();
         let mut files = Vec::new();
         let mut rustc_arguments = vec![format!("-L{}", dir.path().display()).into()];
+        // Two versions of one crate, of which only the new one uses the other.
+        for version in ["old", "new"] {
+            let folder = dir.path().join(version);
+            let mut arguments = rustc_arguments.clone();
+            arguments.push(format!("--cfg={version}").into());
+            arguments.push(format!("-Cmetadata={version}").into());
+            files = vec![compile(&source("prices"), &folder, &arguments, &[])];
+            rustc_arguments.push(format!("-L{}", folder.display()).into());
+            let library = folder.join("libprices.rmeta");
+            rustc_arguments.push(format!("--extern={version}={}", library.display()).into());
+        }
         // A crate comes after those it uses.
-        for name in ["lower", "base", "sample"] {
-            let source = Path::new(SAMPLE).join(name).with_extension("rs");
-            files.insert(0, compile(&source, dir.path(), &rustc_arguments));
+        for name in ["hashbrown", "lower", "base", "sample"] {
+            let file = compile(&source(name), dir.path(), &rustc_arguments, &[]);
+            files.insert(0, file);
             let library = dir.path().join(format!("lib{name}.rmeta"));
             rustc_arguments.push(format!("--extern={name}={}", library.display()).into());
         }
@@ -215,17 +263,25 @@ impl Sample {
         }
     }
 
+    /// The file of the new `prices`.
+    fn prices(&self) -> &Path {
+        self.files.last().unwrap()
+    }
+
     fn plan(&self) -> Plan {
         plan(&self.files, &self.rustc_arguments).unwrap()
     }
 }
 
 /// Compiles a crate into the folder, and describes it. This gives rustdoc's file.
-fn compile(source: &Path, dir: &Path, rustc_arguments: &[OsString]) -> PathBuf {
-    for (program, output) in [
-        ("rustc", &["--emit=metadata"][..]),
-        ("rustdoc", &RUSTDOC_JSON),
-    ] {
+fn compile(
+    source: &Path,
+    dir: &Path,
+    rustc_arguments: &[OsString],
+    rustdoc_arguments: &[&str],
+) -> PathBuf {
+    let json = [&RUSTDOC_JSON, rustdoc_arguments].concat();
+    for (program, output) in [("rustc", &["--emit=metadata"][..]), ("rustdoc", &json)] {
         run(Command::new(program)
             .args(["--edition=2024", "--crate-type=lib", "--cap-lints=allow"])
             .arg(source)
@@ -272,15 +328,43 @@ fn run(command: &mut Command) {
     assert!(status.success(), "{command:?} failed");
 }
 
-/// The public items that the search missed. It takes one step from everything that was found, instead
-/// of following paths as the search does: what is in something public is public.
-fn without_answer(files: &[impl AsRef<Path>], rustc_arguments: &[OsString]) -> Vec<String> {
-    let crates = &Crates::read(files).unwrap();
+/// What the search finds of a crate.
+fn search(
+    files: &[impl AsRef<Path>],
+    rustc_arguments: &[OsString],
+) -> (Crates, BTreeMap<Place, Found>) {
+    let crates = Crates::read(files).unwrap();
     let rustc = Rustc {
         crate_name: crates.name(),
         arguments: rustc_arguments,
     };
-    let found = public_items(crates, &rustc).unwrap();
+    let found = public_items(&crates, &rustc).unwrap();
+    (crates, found)
+}
+
+/// The paths that the search found and that are not in the plan.
+fn lost_paths(files: &[impl AsRef<Path>], rustc_arguments: &[OsString]) -> Vec<String> {
+    let plan = plan(files, rustc_arguments).unwrap();
+    let locations = plan.items.iter().flat_map(|item| {
+        let locations = iter::once(&item.location).chain(&item.also);
+        locations.map(|location| (item.kind, location.path.as_str()))
+    });
+    let planned: HashSet<_> = locations.collect();
+
+    let (crates, found) = search(files, rustc_arguments);
+    let paths = found.iter().flat_map(|(&place, found)| {
+        let kind = crates.item(place).inner.item_kind();
+        found.locations().map(move |location| (kind, location.path))
+    });
+    let lost = paths.filter(|(kind, path)| !planned.contains(&(*kind, path.as_str())));
+    lost.map(|(_, path)| path).collect()
+}
+
+/// The public items that the search missed. It takes one step from everything that was found, instead
+/// of following paths as the search does: what is in something public is public.
+fn without_answer(files: &[impl AsRef<Path>], rustc_arguments: &[OsString]) -> Vec<String> {
+    let (crates, found) = search(files, rustc_arguments);
+    let crates = &crates;
     let places = found.keys().flat_map(|&place| crates.every_place(place));
     let mut containers: Vec<Place> = places.collect();
     let mut seen = HashSet::new();
