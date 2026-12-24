@@ -20,7 +20,7 @@ mod tests;
 mod typed;
 mod vm;
 
-pub use coded::{Coded, snake_case};
+pub use coded::Coded;
 pub use state::{Returned, State};
 pub use typed::ErrorCode;
 pub use vm::{Error, Vm};

@@ -1,6 +1,6 @@
 //! The calls that a script can make, as rustc's trait solver sees them with the traits of `luau-vm`.
 
-use luau_vm::snake_case;
+use heck::ToSnakeCase;
 use rustc_driver::catch_fatal_errors;
 use rustc_hir::{
     Mutability,
@@ -390,9 +390,10 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }
         let of = simplify_type(self.tcx, error.peel_refs(), TreatParams::AsRigid);
         let named = of.and_then(|of| of.def());
-        Ok(named.map_or("error".to_owned(), |id| {
-            snake_case(self.tcx.item_name(id).as_str())
-        }))
+        let code = named.map(|id| self.tcx.item_name(id).as_str().to_snake_case());
+        // Nothing is left of `__`.
+        let code = code.filter(|code| code.starts_with(char::is_alphabetic));
+        Ok(code.unwrap_or("error".to_owned()))
     }
 
     fn check_whole(self, arguments: GenericArgsRef<'tcx>) -> Result<(), Stop<'tcx>> {

@@ -13,7 +13,7 @@ use std::{
 use luau_sys::lua_newstate;
 
 use crate::{
-    Coded, ErrorCode, Vm, snake_case,
+    Coded, ErrorCode, Vm,
     state::{Returned, State},
     typed::Value,
 };
@@ -746,6 +746,7 @@ fn a_code_is_the_name_of_the_kind() {
     enum Kind {
         BadPear,
         _Unnamed,
+        E2BIG,
         WithNumber(#[expect(dead_code)] u32),
         WithField {
             #[expect(dead_code)]
@@ -753,9 +754,10 @@ fn a_code_is_the_name_of_the_kind() {
         },
     }
 
-    let kinds: [&dyn fmt::Debug; 5] = [
+    let kinds: [&dyn fmt::Debug; 6] = [
         &Kind::BadPear,
         &Kind::_Unnamed,
+        &Kind::E2BIG,
         &"BadPear",
         &Kind::WithNumber(3),
         &Kind::WithField { field: 3 },
@@ -767,7 +769,8 @@ fn a_code_is_the_name_of_the_kind() {
     });
     let expected = [
         "bad_pear",
-        "_unnamed",
+        "unnamed",
+        "e2big",
         "bad_pear",
         "with_number",
         "with_field",
@@ -777,9 +780,10 @@ fn a_code_is_the_name_of_the_kind() {
 
 #[test]
 fn what_is_no_name_is_no_code() {
-    let kinds: [&dyn fmt::Debug; 8] = [
+    let kinds: [&dyn fmt::Debug; 9] = [
         &404,
-        &"_",
+        &"_404",
+        &"__",
         &"not today",
         &"",
         &None::<u32>,
@@ -800,23 +804,4 @@ fn what_is_no_name_is_no_code() {
 fn an_error_keeps_its_message() {
     let error = Coded::new(&io::Error::other("no pears"), "error");
     assert_eq!((error.code(), &*error.to_string()), ("error", "no pears"));
-}
-
-#[test]
-fn a_type_gives_a_code() {
-    let names = [
-        "ParseFloatError",
-        "IOError",
-        "HTTP_Error",
-        "Utf8Error",
-        "error",
-    ];
-    let codes = [
-        "parse_float_error",
-        "io_error",
-        "http_error",
-        "utf8_error",
-        "error",
-    ];
-    assert_eq!(names.map(snake_case), codes);
 }

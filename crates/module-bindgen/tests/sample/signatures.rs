@@ -142,6 +142,10 @@ pub mod errors {
         Err(KindThatChanges)
     }
 
+    pub fn name_without_a_letter() -> Result<(), __> {
+        Err(__)
+    }
+
     pub fn never() -> Result<u32, !> {
         Ok(0)
     }
@@ -193,6 +197,10 @@ pub mod errors {
     #[derive(Debug)]
     pub struct HTTPParseError;
     implement_error!(HTTPParseError);
+
+    #[derive(Debug)]
+    pub struct __;
+    implement_error!(__);
 
     #[derive(Debug)]
     pub struct HTTP_Error;

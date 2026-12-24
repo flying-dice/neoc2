@@ -2,7 +2,7 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 83 | 94 |
+| all | 85 | 94 |
 | associated constant | 0 | 2 |
 | associated function | 6 | 5 |
 | associated type | 0 | 2 |
@@ -10,11 +10,11 @@
 | crate | 1 | 0 |
 | enum | 3 | 0 |
 | field | 0 | 7 |
-| function | 39 | 49 |
+| function | 40 | 49 |
 | method | 0 | 14 |
 | module | 9 | 0 |
 | static | 0 | 3 |
-| struct | 23 | 0 |
+| struct | 24 | 0 |
 | trait | 0 | 4 |
 | type alias | 0 | 3 |
 | union | 2 | 0 |
@@ -83,6 +83,7 @@
 - struct `signatures::errors::Unprintable`: a table
 - enum `signatures::errors::Words`: a table
 - variant `signatures::errors::Words::Broken`: not available: scripts only get functions
+- struct `signatures::errors::__`: a table
 - function `signatures::errors::borrowed`: offered as `() -> (), or the error 'http_parse_error'`
 - function `signatures::errors::default_of_an_alias`: offered as `() -> u32, or the error 'http_parse_error'`
 - function `signatures::errors::kind_as_number`: offered as `() -> (), or an error by its kind, else 'kind_as_number'`
@@ -100,6 +101,7 @@
 - function `signatures::errors::kind_with_words_of_its_own`: offered as `() -> (), or an error by its kind, else 'kind_with_words'`
 - function `signatures::errors::name_of_the_type`: offered as `(&str) -> u32, or the error 'http_parse_error'`
 - function `signatures::errors::name_with_a_line`: offered as `() -> (), or the error 'http_error'`
+- function `signatures::errors::name_without_a_letter`: offered as `() -> (), or the error 'error'`
 - function `signatures::errors::never`: offered as `() -> u32, or the error 'error'`
 - function `signatures::errors::only_fails`: offered as `() -> (), or the error 'http_parse_error'`
 - function `signatures::errors::some_error`: offered as `() -> (), or the error 'error'`

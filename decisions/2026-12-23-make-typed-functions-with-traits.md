@@ -27,7 +27,7 @@ An `Err` becomes a table with `code` and `message`. As text it shows the place t
 
 ## Consequences
 
-- No macro crate, and no new dependency.
+- No macro crate. The one new dependency is [heck](https://docs.rs/heck), for the codes of errors. It has none itself.
 - A result can borrow from an argument, as in `str::trim`, but not in a closure: Rust does not see there what it borrows from.
 - A text that is always there, a `&'static str`, needs a function around it that returns a `String`.
 - An error type from another crate cannot get an `ErrorCode`, so a function around it, written by hand or generated, wraps the error in a

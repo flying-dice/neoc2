@@ -6,6 +6,8 @@ use std::{
     fmt::{self, Debug, Display},
 };
 
+use heck::ToSnakeCase;
+
 use crate::ErrorCode;
 
 /// An error of another crate, with a code. Rust lets nobody else implement [`ErrorCode`] for its
@@ -44,15 +46,15 @@ impl Coded {
         let kind = kind.trim_matches('"');
         let end = kind.find(['(', '{']).unwrap_or(kind.len());
         let name = kind[..end].trim_end();
-        let is_name = name != "_"
-            && name.starts_with(|first: char| first.is_alphabetic() || first == '_')
+        let code = name.to_snake_case();
+        let is_name = code.starts_with(char::is_alphabetic)
             && name
                 .chars()
                 .all(|letter| letter.is_alphanumeric() || letter == '_');
         // These do not say what went wrong.
         let says_nothing = ["Some", "None", "Ok", "Err", "true", "false"].contains(&name);
         let code = if is_name && !says_nothing {
-            snake_case(name)
+            code
         } else {
             otherwise.to_owned()
         };
@@ -70,22 +72,4 @@ impl ErrorCode for Coded {
     fn code(&self) -> &str {
         &self.code
     }
-}
-
-/// A name in Rust as a code: `ParseFloatError` becomes `parse_float_error`, and `IOError` becomes
-/// `io_error`.
-pub fn snake_case(name: &str) -> String {
-    let mut letters = name.chars().peekable();
-    let mut snake = String::new();
-    let mut before = '_';
-    while let Some(letter) = letters.next() {
-        let is_before_small = letters.peek().is_some_and(|next| next.is_lowercase());
-        let starts_word = letter.is_uppercase() && (!before.is_uppercase() || is_before_small);
-        if starts_word && before != '_' {
-            snake.push('_');
-        }
-        snake.extend(letter.to_lowercase());
-        before = letter;
-    }
-    snake
 }

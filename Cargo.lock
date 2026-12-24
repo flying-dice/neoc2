@@ -676,6 +676,7 @@ dependencies = [
 name = "luau-vm"
 version = "0.1.0"
 dependencies = [
+ "heck",
  "luau-sys",
 ]
 
@@ -691,7 +692,7 @@ version = "0.1.0"
 dependencies = [
  "cucumber",
  "futures",
- "luau-vm",
+ "heck",
  "serde_json",
  "tempfile",
 ]
