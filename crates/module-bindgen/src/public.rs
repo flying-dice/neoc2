@@ -9,10 +9,10 @@ use rustdoc_types::{ItemEnum, ItemKind};
 
 use crate::{
     crates::{Crates, Place, members},
-    judge::{Question, Rustc},
+    judge::{Cause, Question, Rustc},
     modules::{Module, is_module, is_public, read_modules},
-    plan::Location,
-    route::{Obstacle, Route},
+    plan::{Location, Never},
+    route::Route,
 };
 
 /// What a public item is in.
@@ -111,13 +111,17 @@ impl Search<'_> {
         Ok(())
     }
 
-    /// Asks rustc which of these paths another crate can use, and notes it in the others. The compiled
-    /// crate need not have all that is documented, for example, or two `*` bring one name.
+    /// Asks rustc which of these paths another crate can use, and notes what it says. The compiled crate
+    /// need not have all that is documented, for example, or two `*` bring one name.
     fn judge(&self, routes: Vec<(Place, Route)>) -> Result<Vec<(Place, Route)>, Box<dyn Error>> {
-        let is_open = |(_, route): &(Place, Route)| route.obstacle() == Obstacle::None;
+        // Of what is in an unstable module, rustc lets some through.
+        let is_open = |(_, route): &(Place, Route)| route.refused.is_none() && !route.listed_only;
         let (open, mut judged): (Vec<_>, Vec<_>) = routes.into_iter().partition(is_open);
-        let question = |(place, route): &(Place, Route)| {
-            Question::path(&route.location(), &self.crates.item(*place).inner)
+        let question = |(place, route): &(Place, Route)| match &self.crates.item(*place).inner {
+            ItemEnum::Primitive(primitive) => {
+                Question::primitive(&route.location(), &primitive.name)
+            }
+            _ => Question::path(&route.location(), self.crates.kind(*place)),
         };
         let accepted = self
             .rustc
@@ -126,11 +130,19 @@ impl Search<'_> {
                     // The name is that of another type, and rustdoc does not tell which.
                     return Some((reexport, route));
                 }
-                route.refused = Some(refusal);
+                match refusal.cause {
+                    Cause::Path(Never::Unstable { feature }) => route.unstable = Some(feature),
+                    // As that a generic type has no arguments here.
+                    Cause::Other(_) => route.unstable = None,
+                    cause => route.refused = Some(cause),
+                }
                 judged.push((place, route));
                 None
             })?;
-        judged.extend(accepted);
+        judged.extend(accepted.into_iter().map(|(place, mut route)| {
+            route.unstable = None;
+            (place, route)
+        }));
         Ok(judged)
     }
 
@@ -200,12 +212,14 @@ impl Found {
         &self.routes[0]
     }
 
-    /// The paths that a script could use as well as the best one, which is the first.
-    pub fn locations(&self) -> impl Iterator<Item = Location> {
+    /// The ways that a script could use as well as the best one, which is the first.
+    pub fn best_routes(&self) -> impl Iterator<Item = &Route> {
         let best = self.best_route().obstacle();
         let routes = self.routes.iter();
-        routes
-            .take_while(move |route| route.obstacle() == best)
-            .map(Route::location)
+        routes.take_while(move |route| route.obstacle() == best)
+    }
+
+    pub fn locations(&self) -> impl Iterator<Item = Location> {
+        self.best_routes().map(Route::location)
     }
 }

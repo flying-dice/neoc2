@@ -15,6 +15,8 @@ pub enum Namespace {
     Types,
     Values,
     Macros,
+    /// rustdoc does not tell the kind of what a `use` brings. So that hides nothing which a `*` brings.
+    Unknown,
 }
 
 /// A name in a module, or `*` for all that an unknown module brings.
@@ -147,7 +149,7 @@ impl Module {
                 entry.insert(route);
                 true
             }
-            Entry::Occupied(mut known) => known.get_mut().merge(route),
+            Entry::Occupied(mut known) => known.get_mut().merge(&route),
         }
     }
 }
@@ -175,8 +177,6 @@ pub fn namespace(crates: &Crates, place: Place) -> Namespace {
         ) => Namespace::Values,
         Some(ItemKind::Macro | ItemKind::ProcAttribute | ItemKind::ProcDerive) => Namespace::Macros,
         Some(_) => Namespace::Types,
-        // It can be anything. rustc notices when a type or a module is another one than we think, but not
-        // when a function is another one with the same signature.
-        None => Namespace::Values,
+        None => Namespace::Unknown,
     }
 }

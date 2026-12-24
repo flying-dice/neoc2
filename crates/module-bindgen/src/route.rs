@@ -1,12 +1,10 @@
 //! The ways to an item, and which of them is the best.
 
-use std::cmp::Ordering;
-
 use rustdoc_types::Item;
 
 use crate::{
     crates::{Place, cfg_conditions, unstable_feature},
-    judge::Refusal,
+    judge::Cause,
     plan::Location,
 };
 
@@ -17,13 +15,14 @@ pub struct Route {
     /// The item is there, but no path leads to it: rustdoc lists primitive types in the root of a
     /// crate, and what a `*` brings can be unknown.
     pub listed_only: bool,
-    /// The first unstable feature that is needed on the way.
+    /// The first unstable feature that is needed on the way, as rustdoc tells it. Once rustc has found the
+    /// path, it is what rustc says.
     pub unstable: Option<String>,
     /// The `use` that leads here, if only a name in it tells that: rustdoc gives no id for a primitive
     /// type.
     pub guessed_by: Option<Place>,
-    /// What rustc says, if it refuses the path.
-    pub refused: Option<Refusal>,
+    /// What rustc has against the path itself.
+    pub refused: Option<Cause>,
     only_on: Vec<String>,
 }
 
@@ -32,7 +31,7 @@ pub struct Route {
 pub enum Obstacle {
     None,
     ListedOnly,
-    Missing,
+    NotFound,
     Refused,
     Unstable,
 }
@@ -72,21 +71,12 @@ impl Route {
         }
     }
 
-    /// Takes in another way under the same name, if that is not worse. Only the conditions that all ways
-    /// have must hold, and so this can only remove some. Returns whether anything has changed.
-    pub fn merge(&mut self, other: Self) -> bool {
-        match other.obstacle().cmp(&self.obstacle()) {
-            Ordering::Less => {
-                *self = other;
-                true
-            }
-            Ordering::Equal => {
-                let before = self.only_on.len();
-                self.only_on.retain(|known| other.only_on.contains(known));
-                self.only_on.len() < before
-            }
-            Ordering::Greater => false,
-        }
+    /// Takes in another way to the same item under the same name. Only the conditions that all ways have
+    /// must hold, and so this can only remove some. Returns whether it has.
+    pub fn merge(&mut self, other: &Self) -> bool {
+        let before = self.only_on.len();
+        self.only_on.retain(|known| other.only_on.contains(known));
+        self.only_on.len() < before
     }
 
     pub fn location(&self) -> Location {
@@ -110,16 +100,13 @@ impl Route {
     pub fn obstacle(&self) -> Obstacle {
         if self.unstable.is_some() {
             Obstacle::Unstable
-        } else if let Some(refusal) = &self.refused {
-            if refusal.is_missing {
-                Obstacle::Missing
-            } else {
-                Obstacle::Refused
-            }
-        } else if self.listed_only {
-            Obstacle::ListedOnly
         } else {
-            Obstacle::None
+            match &self.refused {
+                Some(Cause::NotFound) => Obstacle::NotFound,
+                Some(_) => Obstacle::Refused,
+                None if self.listed_only => Obstacle::ListedOnly,
+                None => Obstacle::None,
+            }
         }
     }
 }

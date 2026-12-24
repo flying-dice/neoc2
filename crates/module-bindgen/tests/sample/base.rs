@@ -69,23 +69,67 @@ impl Failure {
     }
 }
 
-/// Two `*` bring the same function, and one of them is stable.
+/// rustc looks at what a path names: at the module, the type and the function. It does not look at the
+/// `use` or the `impl` that they come from.
 #[stable(feature = "base", since = "1.0.0")]
-pub mod two_ways {
+pub mod stability {
+    #[stable(feature = "base", since = "1.0.0")]
+    pub struct Cursor;
+
     #[unstable(feature = "insides", issue = "none")]
-    pub use super::brought::*;
+    impl Cursor {
+        #[stable(feature = "base", since = "1.0.0")]
+        pub fn count() -> u32 {
+            0
+        }
+
+        #[stable(feature = "base", since = "1.0.0")]
+        pub fn method(&self) {}
+
+        pub fn as_unstable_as_the_block<T: ToString>(_: T) {}
+        pub fn method_as_unstable_as_the_block(&self) {}
+    }
+
+    #[unstable(feature = "insides", issue = "none")]
+    pub use super::text::shout as renamed;
+    #[unstable(feature = "insides", issue = "none")]
+    pub use self::brought::*;
+    mod brought {
+        #[stable(feature = "base", since = "1.0.0")]
+        pub fn arrives() {}
+    }
+
+    /// Only the function is there for everybody.
+    #[unstable(feature = "insides", issue = "none")]
+    pub mod area {}
     #[stable(feature = "base", since = "1.0.0")]
-    pub use super::brought::*;
+    pub fn area() {}
+
+    /// Two unstable ways, each with a feature of its own.
+    #[unstable(feature = "one", issue = "none")]
+    pub mod one {
+        #[stable(feature = "base", since = "1.0.0")]
+        pub use super::behind::{Object, function};
+    }
+    #[unstable(feature = "two", issue = "none")]
+    pub mod two {
+        #[stable(feature = "base", since = "1.0.0")]
+        pub use super::behind::{Object, function};
+    }
+    mod behind {
+        #[stable(feature = "base", since = "1.0.0")]
+        pub fn function() {}
+        #[stable(feature = "base", since = "1.0.0")]
+        pub struct Object;
+    }
 }
 
-mod brought {
-    #[stable(feature = "base", since = "1.0.0")]
-    pub fn arrives() {}
-}
-
-/// Stable, but only an unstable module leads to it.
+/// Only an unstable module leads to these stable functions. rustc lets one through.
 #[unstable(feature = "insides", issue = "none")]
 pub mod insides {
     #[stable(feature = "base", since = "1.0.0")]
     pub fn hidden_away() {}
+    #[stable(feature = "base", since = "1.0.0")]
+    #[rustc_allowed_through_unstable_modules(message = "use `text`", module = "text")]
+    pub unsafe fn let_through() {}
 }

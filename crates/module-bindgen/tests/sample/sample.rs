@@ -1,7 +1,7 @@
 //! One public item of each case that the rules tell apart, or rustc for them.
 #![feature(cfg_version, doc_cfg, insides, never_type)]
 
-pub use base::{insides, primitive, text, two_ways};
+pub use base::{insides, primitive, stability, text};
 /// The file that explains this one is not given to the bindgen.
 pub use std::mem::swap;
 
@@ -393,6 +393,15 @@ pub mod features {
     #[cfg(feature = "off")]
     pub fn name() {}
 
+    /// Only the functions are always there.
+    #[cfg(feature = "off")]
+    pub mod module_or_function {}
+    pub fn module_or_function() {}
+    #[cfg(feature = "off")]
+    pub struct TypeOrFunction {}
+    #[expect(non_snake_case)]
+    pub fn TypeOrFunction() {}
+
     pub struct Always;
 
     impl Always {
@@ -475,6 +484,21 @@ pub mod refused {
         pub fn needs_a_rare_number() {}
     }
     impl<'a> Picky<'a>
+    where
+        for<'x> &'x str: Rare,
+    {
+        pub fn needs_every_text() {}
+    }
+    /// Here rustc has more than one other type to tell.
+    pub struct PickyTwice<'a, T>(&'a str, T);
+
+    impl<'a> PickyTwice<'a, u8>
+    where
+        for<'x> &'x str: Rare,
+    {
+        pub fn needs_every_text() {}
+    }
+    impl<'a> PickyTwice<'a, u16>
     where
         for<'x> &'x str: Rare,
     {
@@ -701,6 +725,56 @@ pub mod twice {
     }
 }
 
+/// Rust does not know which `name` and which `Shape` are meant, but only among the modules and types or
+/// among the values. The others can be used.
+pub mod twice_in_one_namespace {
+    pub use self::{first::*, second::*};
+
+    mod first {
+        pub mod name {}
+        pub fn name() {}
+
+        pub use std::println as also_a_macro;
+        pub fn also_a_macro() {}
+
+        pub struct Shape {}
+        impl Shape {
+            pub fn count() -> u32 {
+                0
+            }
+        }
+        #[expect(non_snake_case)]
+        pub fn Shape<T: ToString>(_: T) {}
+    }
+    mod second {
+        pub mod name {}
+        pub use std::print as also_a_macro;
+        #[expect(non_snake_case)]
+        pub fn Shape<T: ToString>(_: T) {}
+    }
+}
+
+/// Neither path to `behind::one` works, and rustc has a reason for each.
+pub mod refused_twice {
+    pub mod by_its_name {
+        pub use super::{behind::*, in_the_way::*};
+    }
+    pub mod by_another_name {
+        pub use super::{in_the_way::*, renamed::*};
+    }
+
+    mod behind {
+        pub fn one() {}
+    }
+    mod renamed {
+        pub use super::behind::one as other;
+    }
+    mod in_the_way {
+        pub fn one() {}
+        pub fn other() {}
+    }
+}
+
 /// Two ways to one item are no clash.
 pub mod one_item_twice {
     pub use self::{first::*, second::*};
@@ -822,6 +896,7 @@ pub mod unresolved {
             pub fn inside() {}
         }
         pub fn name() {}
+        pub struct Type {}
     }
     pub use self::left_out::module as without_contents;
 
@@ -834,6 +909,19 @@ pub mod unresolved {
             pub mod name {
                 pub fn inside() {}
             }
+        }
+    }
+
+    /// Neither does it say that `Type` is a type, and so the function is there too. The other function
+    /// called `name` is not, and rustc cannot tell us that it calls the wrong one.
+    pub mod of_the_same_name {
+        pub use self::local::*;
+        pub use super::left_out::{Type, name};
+
+        pub mod local {
+            #[expect(non_snake_case)]
+            pub fn Type() {}
+            pub fn name() {}
         }
     }
 

@@ -2,34 +2,34 @@
 
 | listed below | offered | not available yet | not available |
 |---|---|---|---|
-| all | 132 | 137 | 20 |
+| all | 151 | 145 | 38 |
 | associated constant | 0 | 1 | 0 |
 | associated type | 0 | 1 | 0 |
 | constant | 0 | 1 | 0 |
 | crate | 0 | 2 | 0 |
 | enum | 0 | 4 | 0 |
 | field | 0 | 7 | 0 |
-| function | 73 | 74 | 15 |
+| function | 84 | 77 | 25 |
 | macro | 0 | 0 | 1 |
-| module | 53 | 2 | 1 |
+| module | 59 | 3 | 5 |
 | primitive type | 1 | 0 | 0 |
-| re-export | 0 | 8 | 1 |
+| re-export | 0 | 10 | 3 |
 | static | 0 | 1 | 2 |
-| struct | 5 | 19 | 0 |
+| struct | 7 | 21 | 2 |
 | trait | 0 | 3 | 0 |
 | type alias | 0 | 7 | 0 |
 | union | 0 | 1 | 0 |
 | variant | 0 | 6 | 0 |
 
-A function has one line for each different answer that its paths have.
+An item has one line for each different answer that its paths have.
 Implementations of traits are not listed. What they give to a type is not available yet.
 Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, methods in `impl dyn Trait`, and what a crate adds to slices, arrays, references and raw pointers of another one.
 
 | not available, because | listed |
 |---|---|
-| rustc refuses it | 8 |
-| it is unsafe | 4 |
-| it is not in stable Rust | 3 |
+| rustc refuses it | 16 |
+| it is not in stable Rust | 12 |
+| it is unsafe | 5 |
 | it is a macro, which only Rust source can use | 2 |
 | it needs a processor with special features | 1 |
 | it takes a value of the type `!`, and there is none | 1 |
@@ -37,18 +37,18 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 
 | not available yet, because | listed | for no other reason |
 |---|---|---|
-| it is or uses a Rust object | 54 | 45 |
-| rustdoc's JSON, as it was given, says too little about it | 14 | 14 |
+| it is or uses a Rust object | 57 | 47 |
+| rustdoc's JSON, as it was given, says too little about it | 16 | 16 |
 | it is or uses a trait | 8 | 8 |
 | it takes or returns a function | 8 | 4 |
 | it fails with a type that does not always implement `Error` | 8 | 6 |
+| the compiled crate does not have it, as on another system or without a feature | 8 | 6 |
 | it holds or returns a value of any type | 7 | 0 |
 | it uses a reference to a plain value, or one that can change it | 7 | 3 |
 | it uses an `Option` | 7 | 1 |
 | it uses a `bool` | 7 | 1 |
 | it is another name for a type | 7 | 7 |
-| the compiled crate does not have it, as on another system or without a feature | 6 | 5 |
-| another item has the same path | 5 | 5 |
+| another item has the same path | 7 | 7 |
 | it uses a generic type for one type of value, as in `Vec<u8>` | 4 | 0 |
 | it uses a tuple | 3 | 2 |
 | it is a constant or a static | 3 | 3 |
@@ -144,9 +144,13 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - struct `sample::features::Always`: offered
 - function `sample::features::Always::is_off`: not available yet: the compiled crate does not have it, as on another system or without a feature
 - function `sample::features::Always::is_on` (only on `feature = "on"` and `windows`): offered as `() -> ()`
+- struct `sample::features::TypeOrFunction`: not available yet: it is or uses a Rust object, and the compiled crate does not have it, as on another system or without a feature
+- function `sample::features::TypeOrFunction`: offered as `() -> ()`
 - function `sample::features::condition_that_rustc_cannot_read` (only on `1.0.0`): offered as `() -> ()`
 - function `sample::features::is_off` (only on `feature = "off"`): not available yet: the compiled crate does not have it, as on another system or without a feature
 - function `sample::features::is_on` (only on `feature = "on"`): offered as `() -> ()`
+- module `sample::features::module_or_function`: not available yet: the compiled crate does not have it, as on another system or without a feature
+- function `sample::features::module_or_function`: offered as `() -> ()`
 - module `sample::features::module_that_is_off`: not available yet: the compiled crate does not have it, as on another system or without a feature
 - struct `sample::features::module_that_is_off::Object`: not available yet: it is or uses a Rust object, and the compiled crate does not have it, as on another system or without a feature
 - function `sample::features::module_that_is_off::inside`: not available yet: the compiled crate does not have it, as on another system or without a feature
@@ -180,6 +184,7 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::hidden_by_the_other`: offered as `() -> ()`
 - module `sample::insides`: not available: it is not in stable Rust (`insides`); also `sample::whole_crate::insides`
 - function `sample::insides::hidden_away`: not available: it is not in stable Rust (`insides`)
+- function `sample::insides::let_through`: not available: it is unsafe
 - module `sample::looks_back`: offered; also `sample::private_loop::looks_back`
 - module `sample::nameless`: offered
 - module `sample::never`: offered
@@ -293,6 +298,9 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - struct `sample::refused::Picky`: not available yet: it is or uses a Rust object
 - function `sample::refused::Picky::needs_a_rare_number`: not available: rustc refuses it: the associated function or constant `needs_a_rare_number` exists for struct `Picky<'_>`, but its trait bounds were not satisfied
 - function `sample::refused::Picky::needs_every_text`: not available: rustc refuses it: no associated function or constant named `needs_every_text` found for struct `Picky<'_>` in the current scope
+- struct `sample::refused::PickyTwice`: not available yet: it is or uses a Rust object
+- function `sample::refused::PickyTwice::needs_every_text`: not available: rustc refuses it: no associated function or constant named `needs_every_text` found for struct `PickyTwice<'_, _>` in the current scope
+- function `sample::refused::PickyTwice::needs_every_text`: not available: rustc refuses it: no associated function or constant named `needs_every_text` found for struct `PickyTwice<'_, _>` in the current scope
 - trait `sample::refused::Rare`: not available yet: it is or uses a trait
 - struct `sample::refused::Sized`: not available yet: it is or uses a Rust object
 - function `sample::refused::Sized::size`: not available: rustc refuses it: type annotations needed
@@ -302,12 +310,34 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::refused::keeps_a_text`: not available: rustc refuses it: borrowed data escapes outside of function
 - function `sample::refused::names_a_type`: not available: rustc refuses it: type annotations needed
 - function `sample::refused::never_holds`: not available: rustc refuses it: the trait bound `for<'x> BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, BTreeMap<String, &'x str>>>>>>>>>: Copy` is not satisfied
+- module `sample::refused_twice`: offered
+- module `sample::refused_twice::by_another_name`: offered
+- function `sample::refused_twice::by_another_name::one`: offered as `() -> ()`
+- function `sample::refused_twice::by_another_name::other`: not available: rustc refuses it: `other` is ambiguous
+- module `sample::refused_twice::by_its_name`: offered
+- function `sample::refused_twice::by_its_name::one`: not available: rustc refuses it: `one` is ambiguous
+- function `sample::refused_twice::by_its_name::other`: offered as `() -> ()`
 - module `sample::renamed`: offered
 - module `sample::renamed_primitives`: offered
 - re-export `sample::renamed_primitives::not_bool`: not available yet: rustdoc's JSON, as it was given, says too little about it
+- module `sample::stability`: offered; also `sample::whole_crate::stability`
+- struct `sample::stability::Cursor`: offered
+- function `sample::stability::Cursor::as_unstable_as_the_block`: not available: it is not in stable Rust (`insides`)
+- function `sample::stability::Cursor::count`: offered as `() -> u32`
+- function `sample::stability::Cursor::method`: not available yet: it is or uses a Rust object
+- function `sample::stability::Cursor::method_as_unstable_as_the_block`: not available: it is not in stable Rust (`insides`)
+- module `sample::stability::area`: not available: it is not in stable Rust (`insides`)
+- function `sample::stability::area`: offered as `() -> ()`
+- function `sample::stability::arrives`: offered as `() -> ()`
+- module `sample::stability::one`: not available: it is not in stable Rust (`one`)
+- struct `sample::stability::one::Object`: not available: it is not in stable Rust (`one`)
+- function `sample::stability::one::function`: not available: it is not in stable Rust (`one`)
+- function `sample::stability::renamed`: offered as `(&str) -> String`; also `sample::text::shout`
+- module `sample::stability::two`: not available: it is not in stable Rust (`two`)
+- struct `sample::stability::two::Object`: not available: it is not in stable Rust (`two`)
+- function `sample::stability::two::function`: not available: it is not in stable Rust (`two`)
 - re-export `sample::swap`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - module `sample::text`: offered; also `sample::whole_crate::text`
-- function `sample::text::shout`: offered as `(&str) -> String`
 - function `sample::text::whisper`: not available: it is not in stable Rust (`whisper`)
 - module `sample::twice`: offered
 - module `sample::twice::first`: offered
@@ -318,12 +348,19 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - function `sample::twice::renamed::in_second`: offered as `() -> ()`
 - module `sample::twice::second`: offered
 - function `sample::twice::second::function`: offered as `() -> ()`, which a script writes as `["function"]`
+- module `sample::twice_in_one_namespace`: offered
+- struct `sample::twice_in_one_namespace::Shape`: offered
+- function `sample::twice_in_one_namespace::Shape`: not available: rustc refuses it: `Shape` is ambiguous
+- function `sample::twice_in_one_namespace::Shape::count`: offered as `() -> u32`
+- re-export `sample::twice_in_one_namespace::also_a_macro`: not available: rustc refuses it: `also_a_macro` is ambiguous
+- re-export `sample::twice_in_one_namespace::also_a_macro`: not available: rustc refuses it: `also_a_macro` is ambiguous
+- function `sample::twice_in_one_namespace::also_a_macro`: offered as `() -> ()`
+- module `sample::twice_in_one_namespace::name`: not available: rustc refuses it: `name` is ambiguous
+- function `sample::twice_in_one_namespace::name`: offered as `() -> ()`
 - module `sample::two_names`: offered
 - module `sample::two_names::a`: offered; also `sample::two_names::b`; also `sample::two_names::longer::module`
 - function `sample::two_names::a::inside`: offered as `() -> ()`
 - module `sample::two_names::longer`: offered
-- module `sample::two_ways`: offered; also `sample::whole_crate::two_ways`
-- function `sample::two_ways::arrives`: offered as `() -> ()`
 - module `sample::unresolved`: offered
 - module `sample::unresolved::glob`: offered
 - re-export `sample::unresolved::glob::*`: not available yet: rustdoc's JSON, as it was given, says too little about it
@@ -342,6 +379,14 @@ Not listed, because rustdoc does not tell about it: what is `#[doc(hidden)]`, me
 - module `sample::unresolved::of_any_kind::name`: offered; also `sample::unresolved::of_any_kind::local::name`
 - re-export `sample::unresolved::of_any_kind::name`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - function `sample::unresolved::of_any_kind::name::inside`: offered as `() -> ()`
+- module `sample::unresolved::of_the_same_name`: offered
+- re-export `sample::unresolved::of_the_same_name::Type`: not available yet: rustdoc's JSON, as it was given, says too little about it
+- function `sample::unresolved::of_the_same_name::Type`: not available yet: another item has the same path
+- module `sample::unresolved::of_the_same_name::local`: offered, which a script writes as `["local"]`
+- function `sample::unresolved::of_the_same_name::local::Type`: offered as `() -> ()`
+- function `sample::unresolved::of_the_same_name::local::name`: offered as `() -> ()`
+- re-export `sample::unresolved::of_the_same_name::name`: not available yet: rustdoc's JSON, as it was given, says too little about it
+- function `sample::unresolved::of_the_same_name::name`: not available yet: another item has the same path
 - re-export `sample::unresolved::println`: not available: it is a macro, which only Rust source can use
 - module `sample::unresolved::without_contents`: not available yet: rustdoc's JSON, as it was given, says too little about it
 - module `sample::versions`: offered

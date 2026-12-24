@@ -1,7 +1,7 @@
 //! Only what `requirements/features` cannot show from outside.
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     env,
     ffi::OsString,
     fs, iter,
@@ -9,7 +9,7 @@ use std::{
     process::Command,
 };
 
-use rustdoc_types::ItemEnum;
+use rustdoc_types::{ItemEnum, ItemKind};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -17,10 +17,11 @@ use crate::{
     Plan,
     crates::{Crates, Place, members},
     file::parse,
-    judge::{Question, Rustc},
+    functions::propose,
+    judge::{Cause, Question, Rustc},
     modules::is_public,
     plan,
-    plan::{Location, MOST_PARAMETERS, NUMBERS},
+    plan::{Answer, Binding, ErrorCode, Item, Location, MOST_PARAMETERS, Missing, NUMBERS, Never},
     public::{Found, public_items},
 };
 
@@ -55,10 +56,10 @@ fn the_same_input_gives_the_same_bytes() {
 #[test]
 fn every_public_item_of_the_sample_has_an_answer() {
     let sample = Sample::new();
-    let missed = without_answer(&sample.files, &sample.rustc_arguments);
-    assert_eq!(missed, <[String; 0]>::default());
-    let lost = lost_paths(&sample.files, &sample.rustc_arguments);
-    assert_eq!(lost, <[String; 0]>::default());
+    let checked = Checked::new(&sample.files, &sample.rustc_arguments);
+    assert_eq!(checked.without_answer(), <[String; 0]>::default());
+    assert_eq!(checked.lost_paths(), <[String; 0]>::default());
+    assert_eq!(checked.kept_from_scripts(), <[String; 0]>::default());
 }
 
 /// Following every way would never end.
@@ -215,14 +216,14 @@ fn what_keeps_rustc_from_judging_stops_everything() {
             path: "core::nothing".to_owned(),
             only_on: Vec::new(),
         };
-        let question = |path: &Location| Question::path(path, &ItemEnum::ExternType);
+        let question = |path: &Location| Question::path(path, None);
         let settled = rustc.settle(vec![path], question, |_, _| None);
         let stopped = settled.err().unwrap().to_string();
         assert!(stopped.contains(error), "{stopped}");
     }
 }
 
-/// Takes a minute, 1.3 GB of memory and the component `rust-src`.
+/// Takes a minute and a half, 1.3 GB of memory and the component `rust-src`.
 #[test]
 #[ignore = "describes all of std, which is slow"]
 fn every_public_item_of_std_has_an_answer() {
@@ -234,9 +235,11 @@ fn every_public_item_of_std_has_an_answer() {
         (vec![&alloc, &core], &[]),
         (vec![&std, &core, &alloc], &hidden_in_std),
     ] {
-        assert_eq!(without_answer(&files, &[]), hidden);
-        assert_eq!(lost_paths(&files, &[]), <[String; 0]>::default());
-        let report = plan(&files, &[]).unwrap().to_string();
+        let checked = Checked::new(&files, &[]);
+        assert_eq!(checked.without_answer(), hidden);
+        assert_eq!(checked.lost_paths(), <[String; 0]>::default());
+        assert_eq!(checked.kept_from_scripts(), <[String; 0]>::default());
+        let report = checked.plan.to_string();
         assert_eq!(report, plan(&files, &[]).unwrap().to_string());
         // core adds these to primitive types. std's file repeats them, and alloc has no such types.
         for function in ["::primitive::bool::then`: ", " `slice::first`: "] {
@@ -361,71 +364,205 @@ fn run(command: &mut Command) {
     assert!(status.success(), "{command:?} failed");
 }
 
-/// What the search finds of a crate.
-fn search(
-    files: &[impl AsRef<Path>],
-    rustc_arguments: &[OsString],
-) -> (Crates, BTreeMap<Place, Found>) {
-    let crates = Crates::read(files).unwrap();
-    let rustc = Rustc {
-        crate_name: crates.name(),
-        arguments: rustc_arguments,
-    };
-    let found = public_items(&crates, &rustc).unwrap();
-    (crates, found)
+/// A crate with all that the search finds of it, and with the report's answers.
+struct Checked<'a> {
+    crates: Crates,
+    rustc_arguments: &'a [OsString],
+    found: BTreeMap<Place, Found>,
+    plan: Plan,
 }
 
-/// The paths that the plan has more or less often than the search has found them.
-fn lost_paths(files: &[impl AsRef<Path>], rustc_arguments: &[OsString]) -> Vec<String> {
-    let mut times: BTreeMap<(String, u8), isize> = BTreeMap::new();
-    let (crates, found) = search(files, rustc_arguments);
-    for (&place, found) in &found {
-        let kind = crates.item(place).inner.item_kind() as u8;
-        for location in found.locations() {
-            *times.entry((location.path, kind)).or_default() += 1;
+impl<'a> Checked<'a> {
+    fn new(files: &[impl AsRef<Path>], rustc_arguments: &'a [OsString]) -> Self {
+        let crates = Crates::read(files).unwrap();
+        let rustc = Rustc {
+            crate_name: crates.name(),
+            arguments: rustc_arguments,
+        };
+        let found = public_items(&crates, &rustc).unwrap();
+        let plan = plan(files, rustc_arguments).unwrap();
+        Self {
+            crates,
+            rustc_arguments,
+            found,
+            plan,
         }
     }
-    for item in plan(files, rustc_arguments).unwrap().items {
-        for location in iter::once(item.location).chain(item.also) {
-            *times.entry((location.path, item.kind as u8)).or_default() -= 1;
-        }
-    }
-    let lost = times.into_iter().filter(|(_, times)| *times != 0);
-    lost.map(|((path, _), times)| format!("{path}: {times}"))
-        .collect()
-}
 
-/// The public items that the search missed. It takes one step from everything that was found, instead
-/// of following paths as the search does: what is in something public is public.
-fn without_answer(files: &[impl AsRef<Path>], rustc_arguments: &[OsString]) -> Vec<String> {
-    let (crates, found) = search(files, rustc_arguments);
-    let crates = &crates;
-    let places = found.keys().flat_map(|&place| crates.every_place(place));
-    let mut containers: Vec<Place> = places.collect();
-    let mut seen = HashSet::new();
-    let mut missed = Vec::new();
-    while let Some(container) = containers.pop() {
-        if !seen.insert(container) {
-            continue;
-        }
-        for place in contents(crates, container) {
-            let target = crates.leads_to(place);
-            match (&crates.item(place).inner, target) {
-                // The module need not be public, but what is in there is.
-                (ItemEnum::Use(reexport), Some(module)) if reexport.is_glob => {
-                    containers.push(module);
-                }
-                _ if found.contains_key(&target.unwrap_or(place)) => {}
-                _ if is_repeated(crates, container, place, &found) => {}
-                _ => {
-                    let [item, container] =
-                        [place, container].map(|place| crates.name_in_module(place).unwrap());
-                    missed.push(format!("{item} in {container}"));
+    /// Every path in the report, with its item.
+    fn listed(&self) -> impl Iterator<Item = (&Location, &Item)> {
+        let items = self.plan.items.iter();
+        items.flat_map(|item| {
+            let locations = iter::once(&item.location).chain(&item.also);
+            locations.map(move |location| (location, item))
+        })
+    }
+
+    /// The public items that the search missed. It takes one step from everything that was found, instead
+    /// of following paths as the search does: what is in something public is public.
+    fn without_answer(&self) -> Vec<String> {
+        let Self { crates, found, .. } = self;
+        let places = found.keys().flat_map(|&place| crates.every_place(place));
+        let mut containers: Vec<Place> = places.collect();
+        let mut seen = HashSet::new();
+        let mut missed = Vec::new();
+        while let Some(container) = containers.pop() {
+            if !seen.insert(container) {
+                continue;
+            }
+            for place in contents(crates, container) {
+                let target = crates.leads_to(place);
+                match (&crates.item(place).inner, target) {
+                    // The module need not be public, but what is in there is.
+                    (ItemEnum::Use(reexport), Some(module)) if reexport.is_glob => {
+                        containers.push(module);
+                    }
+                    _ if found.contains_key(&target.unwrap_or(place)) => {}
+                    _ if is_repeated(crates, container, place, found) => {}
+                    _ => {
+                        let [item, container] =
+                            [place, container].map(|place| crates.name_in_module(place).unwrap());
+                        missed.push(format!("{item} in {container}"));
+                    }
                 }
             }
         }
+        missed
     }
-    missed
+
+    /// The paths that the report has more or less often than the search has found them.
+    fn lost_paths(&self) -> Vec<String> {
+        let mut times: BTreeMap<(String, u8), isize> = BTreeMap::new();
+        for (&place, found) in &self.found {
+            let kind = self.crates.item(place).inner.item_kind() as u8;
+            for location in found.locations() {
+                *times.entry((location.path, kind)).or_default() += 1;
+            }
+        }
+        for (location, item) in self.listed() {
+            let path = location.path.clone();
+            *times.entry((path, item.kind as u8)).or_default() -= 1;
+        }
+        let lost = times.into_iter().filter(|(_, times)| *times != 0);
+        lost.map(|((path, _), times)| format!("{path}: {times}"))
+            .collect()
+    }
+
+    /// The items that the report keeps from scripts for no reason: rustc accepts the call or the path, or
+    /// nothing else is found where another item is said to have the same path.
+    fn kept_from_scripts(&self) -> Vec<String> {
+        let rustc = Rustc {
+            crate_name: self.crates.name(),
+            arguments: self.rustc_arguments,
+        };
+        let question = |item: &Refused| match &item.call {
+            Some(binding) => Question::call(&item.location, binding),
+            None => Question::path(&item.location, Some(item.kind)),
+        };
+        let mut kept = Vec::new();
+        let accepted = rustc.settle(self.refused(), question, |item, refusal| {
+            // Without a call, the arguments are missing. Of several functions with one name, nobody can
+            // tell then which one is meant.
+            if item.call.is_none()
+                && let Cause::Other(reason) = refusal.cause
+                && !reason.starts_with("multiple applicable items")
+            {
+                kept.push(item.location.path);
+            }
+            None
+        });
+        kept.extend(accepted.unwrap().into_iter().map(|item| item.location.path));
+
+        let mut items_at: HashMap<&str, usize> = HashMap::new();
+        for (location, _) in self.listed().filter(|(_, item)| !is_refused(&item.answer)) {
+            *items_at.entry(&location.path).or_default() += 1;
+        }
+        for (location, item) in self.listed() {
+            if let Answer::NotYet(missing) = &item.answer
+                && missing.contains(&Missing::SharedName)
+                && items_at[&*location.path] == 1
+            {
+                kept.push(location.path.clone());
+            }
+        }
+        kept
+    }
+
+    /// All that rustc is said to refuse, and that has a path to ask about. Where a module or a type is not
+    /// there, that is enough: std has 15,000 functions for other processors.
+    fn refused(&self) -> Vec<Refused> {
+        let mut refused = HashSet::new();
+        let mut not_there = HashSet::new();
+        for (location, item) in self.listed() {
+            if is_refused(&item.answer) {
+                refused.insert((&*location.path, item.kind as u8));
+            }
+            if is_not_compiled(&item.answer) && item.kind != ItemKind::Function {
+                not_there.insert(&*location.path);
+            }
+        }
+        let mut asked = Vec::new();
+        for (&place, found) in &self.found {
+            let item = &self.crates.item(place).inner;
+            let kind = item.item_kind();
+            if let ItemKind::StructField
+            | ItemKind::AssocConst
+            | ItemKind::AssocType
+            | ItemKind::Primitive = kind
+            {
+                continue;
+            }
+            let mut calls = vec![None];
+            if let ItemEnum::Function(function) = item
+                && let Ok(proposal) = propose(&self.crates, place, function, found.owner)
+            {
+                calls = proposal.bindings.into_iter().map(Some).collect();
+            }
+            for call in calls.iter_mut().flatten() {
+                // Whether the error has a `kind()` decides nothing here.
+                if let Some(ErrorCode::Kind { otherwise }) = call.error.take() {
+                    call.error = Some(ErrorCode::Fixed(otherwise));
+                }
+            }
+            for location in found.locations() {
+                let container = location
+                    .path
+                    .rsplit_once("::")
+                    .map(|(container, _)| container);
+                if refused.contains(&(&*location.path, kind as u8))
+                    && !container.is_some_and(|container| not_there.contains(container))
+                {
+                    asked.extend(calls.iter().map(|call| Refused {
+                        location: location.clone(),
+                        kind,
+                        call: call.clone(),
+                    }));
+                }
+            }
+        }
+        asked
+    }
+}
+
+/// What rustc is said to refuse.
+struct Refused {
+    location: Location,
+    kind: ItemKind,
+    /// One that the rules know.
+    call: Option<Binding>,
+}
+
+/// Whether the answer says that rustc refuses the item.
+fn is_refused(answer: &Answer) -> bool {
+    is_not_compiled(answer)
+        || matches!(
+            answer,
+            Answer::Never(Never::Unstable { .. } | Never::Refused(_))
+        )
+}
+
+fn is_not_compiled(answer: &Answer) -> bool {
+    matches!(answer, Answer::NotYet(missing) if missing.contains(&Missing::NotCompiled))
 }
 
 /// Whether the search found what this one repeats: each file has what other crates add to a primitive

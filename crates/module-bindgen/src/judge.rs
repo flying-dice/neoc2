@@ -9,10 +9,10 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
-use rustdoc_types::ItemEnum;
+use rustdoc_types::ItemKind;
 use serde_json::Value;
 
-use crate::plan::{Binding, ErrorCode, Gives, Location, in_rust};
+use crate::plan::{Binding, ErrorCode, Gives, Location, Never, in_rust};
 
 /// What to ask, in parts. Each has lines of its own, so the line of an error tells what is refused.
 pub struct Question(Vec<(Part, String)>);
@@ -27,13 +27,19 @@ pub enum Part {
     Kind,
 }
 
-#[derive(Clone)]
 pub struct Refusal {
     pub part: Part,
-    /// Whether the compiled crate has nothing of that name, whatever rustdoc says.
-    pub is_missing: bool,
-    /// In rustc's words.
-    pub reason: String,
+    pub cause: Cause,
+}
+
+#[derive(Clone)]
+pub enum Cause {
+    /// The compiled crate has nothing of that name, whatever rustdoc says.
+    NotFound,
+    /// It is there, but not for everybody, or rustc cannot tell which one is meant.
+    Path(Never),
+    /// It is there, and something else is wrong, in rustc's words.
+    Other(String),
 }
 
 /// The compiler, and how it finds the crate.
@@ -94,12 +100,8 @@ impl Rustc<'_> {
                 };
                 let known = refusals.get(&index);
                 if known.is_none_or(|known| part < known.part) {
-                    let refusal = Refusal {
-                        part,
-                        is_missing: error.is_missing,
-                        reason: error.reason.clone(),
-                    };
-                    refusals.insert(index, refusal);
+                    let cause = error.cause.clone();
+                    refusals.insert(index, Refusal { part, cause });
                 }
             }
         }
@@ -143,19 +145,29 @@ impl Rustc<'_> {
 }
 
 impl Question {
-    /// Whether another crate can use the path for this item.
-    pub fn path(location: &Location, item: &ItemEnum) -> Self {
+    /// Whether another crate can use the path for an item of this kind. Something else can have the same
+    /// path, so rustc is asked about types only, or about values only, where source can say that.
+    pub fn path(location: &Location, kind: Option<ItemKind>) -> Self {
         let path = location.in_rust();
-        let itself = match item {
-            // A function can have the same path.
-            ItemEnum::Module(_) => format!("use {path}::{{self as _}};"),
-            // rustdoc may have told the wrong one.
-            ItemEnum::Primitive(primitive) => format!(
-                "const _: () = {{ fn same(value: &{path}) -> &{} {{ value }} }};",
-                primitive.name
-            ),
+        let itself = match kind {
+            Some(ItemKind::Module | ItemKind::ExternCrate | ItemKind::Enum | ItemKind::Trait) => {
+                format!("use {path}::{{self as _}};")
+            }
+            Some(
+                ItemKind::Struct | ItemKind::Union | ItemKind::TypeAlias | ItemKind::ExternType,
+            ) => format!("const _: () = {{ let _: *const {path}; }};"),
+            Some(ItemKind::Function | ItemKind::Constant | ItemKind::Static) => {
+                format!("const _: () = {{ let _ = {path}; }};")
+            }
             _ => format!("use {path} as _;"),
         };
+        Self(vec![(Part::Itself, itself)])
+    }
+
+    /// Whether the path is that of this primitive type. rustdoc may have told the wrong one.
+    pub fn primitive(location: &Location, name: &str) -> Self {
+        let path = location.in_rust();
+        let itself = format!("const _: () = {{ fn same(value: &{path}) -> &{name} {{ value }} }};");
         Self(vec![(Part::Itself, itself)])
     }
 
@@ -226,10 +238,7 @@ impl Source {
 struct Message {
     /// The lines of the questions that it is about, counted from 1.
     lines: Vec<usize>,
-    /// Whether it says that there is nothing of that name.
-    is_missing: bool,
-    /// What is wrong, in one line.
-    reason: String,
+    cause: Cause,
     /// All that rustc has to say about it.
     text: String,
 }
@@ -241,8 +250,7 @@ impl Message {
         let Ok(json) = serde_json::from_str::<Value>(line) else {
             return Some(Self {
                 lines: Vec::new(),
-                is_missing: false,
-                reason: line.to_owned(),
+                cause: Cause::Other(line.to_owned()),
                 text: line.to_owned(),
             });
         };
@@ -252,27 +260,38 @@ impl Message {
         let spans = json["spans"].as_array().into_iter().flatten();
         let here = spans.filter(|span| span["file_name"] == SOURCE && span["is_primary"] == true);
         let lines = here.filter_map(|span| span["line_start"].as_u64()?.try_into().ok());
-        let words = json["message"].as_str()?.split_whitespace();
-        let reason = words.collect::<Vec<_>>().join(" ");
         Some(Self {
             lines: lines.collect(),
-            is_missing: is_missing(&json),
-            reason,
+            cause: Cause::read(&json),
             text: json["rendered"].as_str()?.to_owned(),
         })
     }
 }
 
-/// Whether the error says that there is nothing of that name.
-fn is_missing(error: &Value) -> bool {
-    match error["code"]["code"].as_str() {
-        Some("E0423" | "E0425" | "E0432" | "E0433") => true,
-        // Of what only another type has, rustc says that it "exists", or in a note where it "was found".
-        Some("E0599") => {
-            let message = error["message"].as_str().unwrap_or_default();
-            let notes = error["children"].to_string();
-            message.starts_with("no ") && !notes.contains(" was found for ")
+impl Cause {
+    fn read(error: &Value) -> Self {
+        let words = error["message"].as_str().unwrap_or_default();
+        let message = words.split_whitespace().collect::<Vec<_>>().join(" ");
+        match error["code"]["code"].as_str().unwrap_or_default() {
+            "E0423" | "E0425" | "E0432" | "E0433" | "E0573" => Self::NotFound,
+            // Of what only another type has, rustc says that it "exists", or in a note where it "was found".
+            "E0599"
+                if message.starts_with("no ")
+                    && !error["children"].to_string().contains(" was found for") =>
+            {
+                Self::NotFound
+            }
+            // The last one is what rustc calls two `*` that bring the same name.
+            "E0603" | "E0658" | "E0659" | "ambiguous_glob_imports" => {
+                let feature = message.strip_prefix("use of unstable library feature `");
+                Self::Path(match feature.and_then(|rest| rest.split_once('`')) {
+                    Some((feature, _)) => Never::Unstable {
+                        feature: feature.to_owned(),
+                    },
+                    None => Never::Refused(message),
+                })
+            }
+            _ => Self::Other(message),
         }
-        _ => false,
     }
 }

@@ -303,8 +303,12 @@ pub fn cfg_conditions(item: &Item) -> impl Iterator<Item = &str> {
     })
 }
 
-/// The feature that an item needs, if it is not in stable Rust.
+/// The feature that an item needs, if it is not in stable Rust. rustc looks at what a path names, and so
+/// not at the `use` or the `impl` that brings it.
 pub fn unstable_feature(item: &Item) -> Option<&str> {
+    if let ItemEnum::Use(_) | ItemEnum::ExternCrate { .. } | ItemEnum::Impl(_) = item.inner {
+        return None;
+    }
     let stability = item.stability.as_ref()?;
     matches!(stability.level, StabilityLevel::Unstable).then_some(&stability.feature)
 }

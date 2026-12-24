@@ -39,7 +39,7 @@ impl Plan {
         }
         writeln!(
             f,
-            "\nA function has one line for each different answer that its paths have."
+            "\nAn item has one line for each different answer that its paths have."
         )?;
         writeln!(
             f,
