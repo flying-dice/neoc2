@@ -1,0 +1,95 @@
+Feature: Keep a script within limits
+  As a Rust developer
+  I want to limit the time and memory of a script that my program runs
+  So that one script cannot hold up my program, or take the memory of everything beside it
+
+  There is no limit unless the program sets one. The `neoc` command line sets none.
+
+  Time is what a clock on the wall shows, for one run of a script, also while the script waits. Memory is what the VM holds while a
+  script runs, with what scripts have made and Luau's own libraries. What a script no longer uses counts until it is collected, so a limit needs
+  room above what a script keeps. `decisions/2026-12-25-stop-a-script-at-its-limits.md` has figures.
+
+  A script that goes over a limit stops for good at its next loop turn, call or return. The time starts with the run. When it is up, a thread that
+  watches it stops the script, so the script can go on for as long as the operating system takes to wake that thread.
+  It gets no time to clean up, while destructors in Rust run. Until it stops, a Rust function that is an error handler or a metamethod of the script
+  may still run. A script that ends by itself, but after its time, has failed too.
+
+  This does not make a hostile script safe to run. The time limit does not stop these, but the script fails after them if they took too long:
+  - a Rust function, or one of Luau's own, until it returns. To find a long text in a longer one with `string.find(text, long, 1, true)` can take
+    many seconds
+  - compiling the script and its native code, so a program should limit the size of the source
+  - a `.config.luau` beside the script, which has up to 2 seconds of its own
+
+  The memory limit does not count these:
+  - what a Rust function holds in memory of its own
+  - what it takes to compile the script, and its native code
+  - a `.config.luau` beside the script, which runs in a VM of its own
+
+  Scenario: A script that never ends is stopped
+    Given a time limit of 100 ms
+    And a file `main.luau` containing:
+      """
+      local turns = 0
+      while true do
+        turns += 1
+      end
+      """
+    When I run the script
+    Then it fails with "the script takes longer than its limit of 100ms"
+    And stderr contains "main.luau:"
+
+  Scenario Outline: A script cannot catch it and carry on
+    Given a time limit of 100 ms
+    When a script runs `<script>`
+    Then it fails with "main.luau:1: the script takes longer than its limit of 100ms"
+    And stdout is empty
+
+    Examples:
+      | script                                                                                      |
+      | pcall(function() while true do end end) print("on")                                         |
+      | while true do pcall(function() while true do end end) end                                   |
+      | xpcall(function() while true do end end, function() while true do end end) print("on")      |
+      | coroutine.resume(coroutine.create(function() while true do end end)) print("on")            |
+
+  Scenario: A script that keeps more and more is stopped
+    Given a memory limit of 16 MiB
+    And a file `main.luau` containing:
+      """
+      local all = {}
+      while true do
+        pcall(table.insert, all, string.rep("x", 1000) .. #all)
+      end
+      """
+    When I run the script
+    Then it fails with "main.luau:3: the script needs more memory than its limit of 16 MiB"
+
+  Scenario: One piece that is too large stops the script
+    Given a memory limit of 16 MiB
+    When a script runs `pcall(string.rep, "x", 1000000000) print("on")`
+    Then it fails with "main.luau:1: the script needs more memory than its limit of 16 MiB"
+    And stdout is empty
+
+  Scenario: A script can replace texts again and again, for far more than the limit in all
+    Given a memory limit of 16 MiB
+    And a file `main.luau` containing:
+      """
+      local kept = {}
+      for i = 1, 300000 do
+        kept[i % 8000] = string.rep("x", 1000) .. i
+      end
+      print("done")
+      """
+    When I run the script
+    Then it prints "done"
+
+  Scenario Outline: The next script in the same VM runs as if nothing had happened
+    Given a time limit of 200 ms
+    And a memory limit of 16 MiB
+    And a script that ran `<script>`
+    When the same VM runs `local all = {} for i = 1, 8000 do all[i] = string.rep("x", 1000) .. i end print(#all)`
+    Then it prints "8000"
+
+    Examples:
+      | script                                                                        |
+      | while true do end                                                             |
+      | own = {} while true do table.insert(own, string.rep("x", 1000) .. #own) end   |
