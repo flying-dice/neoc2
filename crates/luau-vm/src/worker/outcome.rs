@@ -48,15 +48,14 @@ impl Outcome {
     /// Lets the error of a worker end the script of this VM.
     ///
     /// # Safety
-    /// `l` must belong to the open VM of the script. Call [`finish_run`](Self::finish_run) when that has ended.
+    /// `l` must belong to the open VM of the script. Call [`detach`](Self::detach) when that has ended.
     pub unsafe fn attach(&self, l: *mut lua_State) {
         // SAFETY: as above.
         unsafe { self.script_stop.attach(l) };
     }
 
-    /// The script has its error, or has ended. A worker can still fail after that, but has nothing to end any more: not what shows the error, and not the
-    /// next script.
-    pub fn finish_run(&self) {
+    /// For the end of the script. A worker that is left behind can still fail, but not end the next one.
+    pub fn detach(&self) {
         self.script_stop.detach();
     }
 

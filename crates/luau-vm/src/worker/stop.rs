@@ -2,10 +2,9 @@
 
 use std::{
     ffi::c_int,
-    ptr,
     sync::{
         Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicBool, AtomicPtr, Ordering},
+        atomic::{AtomicBool, AtomicPtr, Ordering, fence},
     },
 };
 
@@ -17,6 +16,7 @@ use crate::{limits::interrupt_of, state::raise, tasks::with_tasks};
 /// Ends the script of a VM from another thread, also if it never waits.
 #[derive(Default)]
 pub(crate) struct Stop {
+    /// Whoever sees this also sees what was written before [`stop`](Self::stop), such as the reason.
     is_stopped: AtomicBool,
     /// Luau's `interrupt`, from [`attach`](Self::attach) to [`detach`](Self::detach).
     interrupt: Mutex<Option<&'static AtomicPtr<()>>>,
@@ -31,9 +31,9 @@ pub(super) const MUST_END: &str = "the script must end";
 impl Stop {
     pub fn stop(&self) {
         let interrupt = self.lock();
-        self.is_stopped.store(true, Ordering::Relaxed);
+        self.is_stopped.store(true, Ordering::Release);
         if let Some(interrupt) = *interrupt {
-            interrupt.store(RAISE_STOPPED, Ordering::Relaxed);
+            interrupt.store(RAISE_STOPPED, Ordering::Release);
         }
         self.wake.notify_one();
     }
@@ -54,7 +54,7 @@ impl Stop {
     }
 
     pub fn is_stopped(&self) -> bool {
-        self.is_stopped.load(Ordering::Relaxed)
+        self.is_stopped.load(Ordering::Acquire)
     }
 
     /// Lets this stop the scripts of a VM.
@@ -66,21 +66,12 @@ impl Stop {
         let interrupt = unsafe { interrupt_of(l) };
         *self.lock() = Some(interrupt);
         if self.is_stopped() {
-            interrupt.store(RAISE_STOPPED, Ordering::Relaxed);
+            interrupt.store(RAISE_STOPPED, Ordering::Release);
         }
     }
 
-    /// What it runs after this goes on, even if it was stopped.
     pub fn detach(&self) {
-        if let Some(interrupt) = self.lock().take() {
-            // Not one of a limit.
-            let _ = interrupt.compare_exchange(
-                RAISE_STOPPED,
-                ptr::null_mut(),
-                Ordering::Relaxed,
-                Ordering::Relaxed,
-            );
-        }
+        *self.lock() = None;
     }
 }
 
@@ -89,6 +80,8 @@ const RAISE_STOPPED: *mut () = raise_stopped as *mut ();
 
 /// Once this is set, Luau raises an error wherever the script is, and again if it catches that.
 unsafe extern "C-unwind" fn raise_stopped(l: *mut lua_State, collecting: c_int) {
+    // Luau has read this without an order. With this, what `stop` was called for is visible here too.
+    fence(Ordering::Acquire);
     // An error must not come in the middle of a collection.
     if collecting < 0 {
         // SAFETY: Luau calls this in a call of the script.

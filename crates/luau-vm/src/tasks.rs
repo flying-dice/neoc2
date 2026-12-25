@@ -277,7 +277,7 @@ unsafe fn end_workers(main: *mut lua_State, result: Result<(), Error>) -> Result
                 // They have nobody left to work for, whatever the result is.
                 scope.end();
             }
-            outcome.finish_run();
+            outcome.detach();
             result.and_then(|()| outcome.result())
         };
         let result = with_tasks(main, |tasks| {
@@ -368,31 +368,33 @@ unsafe fn run_turn(main: *mut lua_State, turn: Turn) -> Result<(), Error> {
     }
 }
 
-/// The end of the cleanup of a script that failed with the error of this reference. Returns how that shows itself, or why it cannot.
+/// The end of the cleanup of a script that failed with the error of this reference. Returns how that shows itself, or why it cannot. A worker that
+/// fails can still interrupt what the script does to show it.
 ///
 /// # Safety
 /// As for [`run`].
 unsafe fn end_with_error(main: *mut lua_State, error: c_int) -> Error {
     // SAFETY: as for `run`.
     unsafe {
-        with_tasks(main, |tasks| {
-            if tasks.serving.is_none() {
-                tasks.outcome.finish_run();
-            }
-        });
         let mut shown = (String::new(), None);
+        // Only what happens from here on is a reason not to have the text.
+        with_tasks(main, |tasks| tasks.was_interrupted = false);
         let result = protect(main, |l| {
             lua_rawgeti(l, LUA_REGISTRYINDEX, error);
             let finalizer = push_text_of_error(l);
             shown = (text_at(l, -1), finalizer);
         });
+        let reason = with_tasks(main, |tasks| tasks.reason_of_interrupt());
         let (text, finalizer) = shown;
         if let Some(turn) = finalizer {
             // As for the script itself: until it waits. Nothing else gets another turn, not even what an error of this leaves in the same way.
             // The error of the script is the one to tell of.
             let _ = protect_turn(main, turn);
         }
-        result.err().unwrap_or(text)
+        reason.map_or_else(
+            || result.err().unwrap_or(text),
+            |failure| failure.to_string(),
+        )
     }
 }
 

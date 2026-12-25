@@ -233,7 +233,7 @@ unsafe fn admit(l: *mut lua_State, scope: &Arc<Scope>) -> Result<Slot, Failure> 
 /// # Safety
 /// `l` must be running a call.
 unsafe fn watch_workers(l: *mut lua_State) -> io::Result<()> {
-    // SAFETY: as above. `tasks::run` ends this with the script, when it calls `Outcome::finish_run`.
+    // SAFETY: as above. `tasks::run` ends this with the script, when it calls `Outcome::detach`.
     unsafe {
         with_tasks(l, |tasks| {
             if let Some(workers) = &mut tasks.workers

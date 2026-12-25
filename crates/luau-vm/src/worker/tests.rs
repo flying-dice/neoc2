@@ -40,7 +40,7 @@ const MODULES: &[Module] = &[
     Module::of_functions(c"@neoc/vm", worker_functions),
 ];
 
-const FILES: [(&str, &str); 18] = [
+const FILES: [(&str, &str); 19] = [
     (
         "gate",
         "local calls = 0
@@ -117,6 +117,13 @@ const FILES: [(&str, &str); 18] = [
         "starts_filling",
         "local worker = vm.create('./echo')
         return { spin = function() task.spawn(worker.fill) while true do end end }",
+    ),
+    (
+        "fills_when_open",
+        "return { fill = function()
+            while not is_gate_open() do end
+            local all = {} while true do table.insert(all, string.rep('x', 1000) .. #all) end
+        end }",
     ),
     (
         "fills_and_never_starts",
@@ -809,39 +816,61 @@ fn a_worker_failure_ends_a_script_that_never_yields() {
     }
 }
 
-/// The worker fails after the script has: while a function of Rust is about to return that error, or in what the script has left for its end.
-#[test]
-fn a_script_keeps_its_own_error_if_a_worker_fails_after_it() {
-    fn wait_for_failure() {
+/// Runs a script that calls `let_worker_fail` once its worker is to fill its memory. That returns when the worker has ended, and `fail_late` does the
+/// same before it raises an error. Until these return, nothing interrupts the script for that.
+fn run_with_failing_worker(source: &str) -> Error {
+    fn let_worker_fail() {
+        set_gate(true);
         // The thread of the worker ends only after it has told of its error.
         let scope = SCOPE.with_borrow(Clone::clone).unwrap();
         assert!(scope.wait_for_all(Duration::from_secs(60)));
     }
-    let mut vm = with_notes(vm_with_memory_limit().unwrap());
+    let gate = Arc::<AtomicBool>::default();
+    GATE.set(gate.clone());
+    let mut vm = worker_vm().unwrap();
+    vm.limit(Limits {
+        time: Some(Duration::from_secs(60)),
+        ..Limits::default()
+    });
+    vm.add_workers(WorkerLimits::default(), move || {
+        GATE.set(gate.clone());
+        vm_with_memory_limit()
+    });
     SCOPE.set(Some(vm.tasks().workers.as_ref().unwrap().scope.clone()));
+    vm.offer(c"let_worker_fail", let_worker_fail).unwrap();
     vm.offer(c"fail_late", || {
-        wait_for_failure();
+        let_worker_fail();
         Err::<(), _>(Coded::new(&io::Error::other("own"), "own"))
     })
     .unwrap();
-    vm.offer(c"wait_for_failure", wait_for_failure).unwrap();
+    let source = format!("task.spawn(vm.create('./fills_when_open').fill) {source}");
+    run_in(&mut vm, &source).1.unwrap_err()
+}
+
+/// The worker fails while a function of Rust is about to return the error of the script, or in what the script has left for its end.
+#[test]
+fn a_script_keeps_its_own_error_if_a_worker_fails_after_it() {
     for source in [
-        "task.spawn(vm.create('./echo').fill)
-        fail_late()",
-        "local worker = vm.create('./echo')
-        coroutine.finally(coroutine.running(), function() task.spawn(worker.fill) wait_for_failure() end)
-        error(setmetatable({}, { __tostring = function() return string.rep('own', 1) end }))",
+        "fail_late()",
+        "coroutine.finally(coroutine.running(), let_worker_fail) error('own')",
+        "coroutine.finally(coroutine.running(), function() let_worker_fail() while true do end end) error('own')",
     ] {
-        let error = run_in(&mut vm, source).1.unwrap_err();
+        let error = run_with_failing_worker(source);
         assert!(error.ends_with("own"), "{error}");
     }
-    // What goes wrong because of the worker does not hide why.
-    let source = "
-        task.spawn(vm.create('./echo').fill)
-        local _, result = pcall(function() wait_for_failure() while true do end end)
-        local _ = result.field.field";
-    let error = run_in(&mut vm, source).1.unwrap_err();
-    assert!(error.contains("needs more memory"), "{error}");
+}
+
+/// In the last one, the error of the script never gets to its text.
+#[test]
+fn an_error_that_came_of_a_worker_failure_does_not_hide_it() {
+    for source in [
+        "local _, result = pcall(function() let_worker_fail() while true do end end)
+        local _ = result.field.field",
+        "error(setmetatable({}, { __tostring = function() let_worker_fail() while true do end end }))",
+    ] {
+        let error = run_with_failing_worker(source);
+        assert!(error.contains("needs more memory"), "{error}");
+    }
 }
 
 /// Its module has started a task that would fail after that, or use up its memory.
