@@ -20,9 +20,13 @@ impl Repository {
 impl FromStr for Repository {
     type Err = Error;
 
+    /// Also as `git clone` takes it, with `.git` at the end. GitHub has no names that end so.
     fn from_str(text: &str) -> Result<Self, Error> {
-        let parts = text.split_once('/');
-        let parts = parts.filter(|(owner, name)| names::is_valid(owner) && names::is_valid(name));
+        let path = text.to_ascii_lowercase();
+        let parts = path.strip_suffix(".git").unwrap_or(&path).split_once('/');
+        let parts = parts.filter(|(owner, name)| {
+            names::is_valid(owner) && names::is_valid(name) && !name.ends_with(".git")
+        });
         let Some((owner, name)) = parts else {
             return Err(format!(
                 "`{text}` is not a repository on GitHub, such as `example/pears`"
@@ -40,8 +44,8 @@ impl FromStr for Repository {
             ));
         }
         Ok(Self {
-            owner: owner.to_ascii_lowercase(),
-            name: name.to_ascii_lowercase(),
+            owner: owner.to_owned(),
+            name: name.to_owned(),
         })
     }
 }
@@ -119,7 +123,7 @@ pub fn parse_version(text: &str) -> Result<Version, Error> {
         .map_err(|error| format!("`{text}` is not a version such as `v1.2.0`: {error}"))?;
     if !version.build.is_empty() {
         return Err(format!(
-            "`{text}` has a `+`, which says nothing about which version is newer"
+            "`{text}` cannot be used: neoc takes no version with a `+`, because that does not say which one is newer"
         ));
     }
     Ok(version)
@@ -133,6 +137,10 @@ mod tests {
     fn a_release_is_written_as_github_names_it() {
         let release: Release = "Example/Pears@1.2.0".parse().unwrap();
         assert_eq!(release.to_string(), "example/pears@v1.2.0");
+        let copied: Repository = "example/pears.git".parse().unwrap();
+        assert_eq!(copied, release.repository);
+        let copied: Repository = "Example/Pears.GIT".parse().unwrap();
+        assert_eq!(copied, release.repository);
     }
 
     #[test]
@@ -148,6 +156,7 @@ mod tests {
             "example/aux",
             "con/pears",
             "example/.luaurc",
+            "example/pears.git.GIT",
         ] {
             assert!(name.parse::<Repository>().is_err(), "{name}");
         }

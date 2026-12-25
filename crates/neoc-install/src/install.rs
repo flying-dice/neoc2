@@ -5,18 +5,20 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use tempfile::TempDir;
+
 use crate::{
-    Error, aliases,
+    Error,
+    aliases::ConfigurationFile,
     changes::Changes,
     downloads::Downloads,
     github::GitHub,
+    layout::{FROM_PACKAGE, FROM_PROJECT, PACKAGES, aliases_for, folder_from_project},
     lock::{self, Lock, Package, Packages},
     manifest::{self, Manifest},
     names::{self, Dependencies},
-    project::{
-        FROM_PACKAGE, FROM_PROJECT, PACKAGES, Project, aliases_for, folder_from_project, in_file,
-    },
-    release::{Release, Repository, parse_version},
+    project::{Project, in_file},
+    release::{Release, ReleaseLine, Repository, parse_version},
     select::select,
 };
 
@@ -47,27 +49,37 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     }
     let lock_fits = old_lock.dependencies == manifest.dependencies;
     // An error here is a warning later, where old packages are removed.
-    let has_none = || {
+    let nothing_is_installed = || {
         project
             .installed()
             .is_ok_and(|installed| installed.is_empty())
     };
-    let is_empty = lock_fits && manifest.dependencies.is_empty() && has_none();
-    if is_empty && updated_settings(&project, &before.settings, &old_lock)? == before.settings.text
+    let has_no_packages = lock_fits && manifest.dependencies.is_empty() && nothing_is_installed();
+    if has_no_packages
+        && updated_settings(&project, &before.settings, &old_lock)? == before.settings.text
     {
         return Ok(vec!["nothing to install".to_owned()]);
+    }
+    if !lock_fits && matches!(request, Request::Locked) {
+        return Err(format!(
+            "{} does not fit {}. Run `neoc install` and commit both",
+            lock::FILE,
+            manifest::FILE
+        ));
     }
     let lock = if lock_fits {
         old_lock
     } else {
-        choose_again(request, &old_lock, &manifest, &mut downloads)?
+        choose_again(&old_lock, &manifest, &mut downloads)?
     };
     let missing = missing_packages(&project, &lock.packages);
 
     // Nothing in the project changes before all of it is ready.
-    let temporary = project.temporary_folder()?;
-    let mut prepared = Prepared::new(&temporary.path().join("new"))?;
+    let mut prepared = Prepared::new(&project)?;
     let mut report = prepare_packages(&missing, &lock.packages, &mut downloads, &mut prepared)?;
+    if !lock_fits {
+        report.extend(warnings_for_native_code(&lock));
+    }
     prepare_files(&project, &before, &lock, &mut prepared)?;
     if matches!(request, Request::Package(_)) {
         prepared.add_file(Path::new(manifest::FILE), manifest.text())?;
@@ -75,25 +87,49 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     if !lock_fits {
         prepared.add_file(Path::new(lock::FILE), &lock.text())?;
     }
-    // Others change the project only before this, which the next line notices, or after all of the changes here.
-    let _exclusive_access = project.wait_for_exclusive_access()?;
-    if UserFiles::read(&project)? != before || missing_packages(&project, &lock.packages) != missing
-    {
-        return Err("the project was changed in the meantime. Run `neoc install` again".to_owned());
-    }
-
-    let mut changes = Changes::new(&project, temporary)?;
-    prepared.move_into(&mut changes)?;
-    report.extend(remove_unneeded(&project, &lock.packages, &mut changes));
-    changes.keep();
+    report.extend(change_project(
+        &project,
+        &before,
+        &lock.packages,
+        &missing,
+        prepared,
+    )?);
     if report.is_empty() {
         report.push("everything is installed".to_owned());
     }
     Ok(report)
 }
 
+/// Puts everything into its place, unless the project is not as it was `before`. Returns a line for each package that was
+/// removed.
+fn change_project(
+    project: &Project,
+    before: &UserFiles,
+    packages: &Packages,
+    missing: &BTreeSet<&Release>,
+    prepared: Prepared,
+) -> Result<Vec<String>, Error> {
+    // Others change the project only before this, which the next line notices, or after all of the changes here.
+    let _exclusive_access = project.wait_for_exclusive_access()?;
+    if UserFiles::read(project)? != *before || missing_packages(project, packages) != *missing {
+        return Err("the project was changed in the meantime. Run `neoc install` again".to_owned());
+    }
+    let Prepared { temporary, moves } = prepared;
+    let mut changes = Changes::new(project, temporary, before.contents())?;
+    for (new, place) in &moves {
+        changes.put(new, place)?;
+    }
+    let report = remove_unneeded(project, packages, &mut changes);
+    // Fails if somebody has made the other file with aliases since: Luau does not take both.
+    Settings::read(project)?;
+    changes.keep();
+    Ok(report)
+}
+
 fn missing_packages<'a>(project: &Project, packages: &'a Packages) -> BTreeSet<&'a Release> {
-    let missing = packages.values().filter(|package| !project.has(package));
+    let missing = packages
+        .values()
+        .filter(|package| !project.has_matching_record(package));
     missing.map(|package| &package.release).collect()
 }
 
@@ -109,32 +145,26 @@ struct UserFiles {
 /// The file with the aliases of the project, or the one to get them.
 #[derive(PartialEq)]
 struct Settings {
-    file: aliases::File,
+    file: ConfigurationFile,
     text: Option<String>,
 }
 
 impl Settings {
     fn read(project: &Project) -> Result<Self, Error> {
-        let text = project.read(aliases::File::Json.name())?;
-        let luau_text = project.read(aliases::File::Luau.name())?;
-        if text.is_some() && luau_text.is_some() {
-            return Err(format!(
-                "{}: there is a {} too, and Luau does not take both",
-                project.path(aliases::File::Luau.name()).display(),
-                aliases::File::Json.name()
-            ));
-        }
-        Ok(if luau_text.is_some() {
-            Self {
-                file: aliases::File::Luau,
-                text: luau_text,
+        let text = project.read(ConfigurationFile::Json.name())?;
+        let luau_text = project.read(ConfigurationFile::Luau.name())?;
+        let (file, text) = match (text, luau_text) {
+            (Some(_), Some(_)) => {
+                return Err(format!(
+                    "{}: there is a {} too, and Luau does not take both",
+                    project.path(ConfigurationFile::Luau.name()).display(),
+                    ConfigurationFile::Json.name()
+                ));
             }
-        } else {
-            Self {
-                file: aliases::File::Json,
-                text,
-            }
-        })
+            (None, Some(text)) => (ConfigurationFile::Luau, Some(text)),
+            (text, None) => (ConfigurationFile::Json, text),
+        };
+        Ok(Self { file, text })
     }
 }
 
@@ -145,6 +175,15 @@ impl UserFiles {
             lock: project.read(lock::FILE)?,
             settings: Settings::read(project)?,
         })
+    }
+
+    /// By their places in the project.
+    fn contents(&self) -> [(&'static str, Option<&str>); 3] {
+        [
+            (manifest::FILE, self.manifest.as_deref()),
+            (lock::FILE, self.lock.as_deref()),
+            (self.settings.file.name(), self.settings.text.as_deref()),
+        ]
     }
 
     fn manifest(&self, project: &Project) -> Result<Manifest, Error> {
@@ -197,10 +236,9 @@ fn known_name(
     repository: &Repository,
     dependencies: &Dependencies,
 ) -> Result<Option<String>, Error> {
-    let is_from_repository = |(_, release): &(&String, &Release)| release.repository == *repository;
     let known: Vec<_> = dependencies
         .iter()
-        .filter(is_from_repository)
+        .filter(|(_, release)| release.repository == *repository)
         .map(|(name, _)| name.as_str())
         .collect();
     match known.as_slice() {
@@ -224,9 +262,14 @@ fn new_name(
     downloads: &mut Downloads,
 ) -> Result<String, Error> {
     let own_name = downloads.name(release, lock.locked(release))?;
-    let own_name = own_name.filter(|name| names::check_free(name).is_ok());
-    let name = own_name.unwrap_or_else(|| release.repository.name().to_owned());
-    names::check_free(&name)?;
+    let name = match own_name.filter(|name| names::check_free(name).is_ok()) {
+        Some(name) => name,
+        None => {
+            let name = release.repository.name();
+            names::check_free(name)?;
+            name.to_owned()
+        }
+    };
     if let Some((_, other)) = dependencies
         .iter()
         .find(|(other, _)| other.eq_ignore_ascii_case(&name))
@@ -239,21 +282,8 @@ fn new_name(
     Ok(name)
 }
 
-/// Chooses the packages again, unless that is not allowed. Versions that were locked keep their checksums, so nobody can
-/// change one unnoticed.
-fn choose_again(
-    request: &Request,
-    old: &Lock,
-    manifest: &Manifest,
-    downloads: &mut Downloads,
-) -> Result<Lock, Error> {
-    if matches!(request, Request::Locked) {
-        return Err(format!(
-            "{} does not fit {}. Run `neoc install` and commit both",
-            lock::FILE,
-            manifest::FILE
-        ));
-    }
+/// Versions that were locked keep their checksums, so nobody can change one unnoticed.
+fn choose_again(old: &Lock, manifest: &Manifest, downloads: &mut Downloads) -> Result<Lock, Error> {
     let packages = select(&manifest.dependencies, |release| {
         old.locked(release).map_or_else(
             || downloads.describe(release),
@@ -266,7 +296,49 @@ fn choose_again(
     })
 }
 
-/// Prepares the packages that are missing, and new aliases for the others. Returns a line for each that was missing.
+/// A line for each package with native code that is there in several versions. Two of a library in one process can get in each
+/// other's way, unlike two of a file of Luau.
+fn warnings_for_native_code(lock: &Lock) -> Vec<String> {
+    let mut versions: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for (line, package) in &lock.packages {
+        if !package.native.is_empty() {
+            let repository = &package.release.repository;
+            versions
+                .entry(repository)
+                .or_default()
+                .push((line, package));
+        }
+    }
+    let several = versions.values().filter(|versions| versions.len() > 1);
+    let warning = |versions: &Vec<(&ReleaseLine, &Package)>| {
+        let versions = versions.iter().map(|(line, package)| {
+            let users = users_of(line, lock).join(" and ");
+            format!("`{}` for {users}", package.release)
+        });
+        let versions: Vec<_> = versions.collect();
+        format!(
+            "warning: one script can load several versions of the same native code: {}",
+            versions.join(", ")
+        )
+    };
+    several.map(warning).collect()
+}
+
+/// Who names a version from this line.
+fn users_of(line: &ReleaseLine, lock: &Lock) -> Vec<String> {
+    let names_it = |dependencies: &Dependencies| {
+        let mut releases = dependencies.values();
+        releases.any(|release| release.release_line() == *line)
+    };
+    let project = names_it(&lock.dependencies).then(|| "this project".to_owned());
+    let packages = lock.packages.values();
+    let packages = packages.filter(|package| names_it(&package.dependencies));
+    let packages = packages.map(|package| format!("`{}`", package.release));
+    project.into_iter().chain(packages).collect()
+}
+
+/// Prepares the packages that are missing, and new aliases for the others. Returns a line for each that was missing, and
+/// warnings.
 fn prepare_packages(
     missing: &BTreeSet<&Release>,
     packages: &Packages,
@@ -279,13 +351,14 @@ fn prepare_packages(
         let aliases = package_aliases(package, packages)?;
         if !missing.contains(&package.release) {
             // Its dependencies can have other versions now.
-            prepared.add_file(&place.join(aliases::File::Json.name()), &aliases)?;
+            prepared.add_file(&place.join(ConfigurationFile::Json.name()), &aliases)?;
             continue;
         }
         let folder = prepared.add_folder(&place)?;
-        write_file(&folder.join(aliases::File::Json.name()), &aliases)?;
-        downloads.write(package, &folder)?;
+        write_file(&folder.join(ConfigurationFile::Json.name()), &aliases)?;
+        let warnings = downloads.write(package, &folder)?;
         report.push(installed_line(package));
+        report.extend(warnings);
     }
     Ok(report)
 }
@@ -306,15 +379,18 @@ fn prepare_files(
 
 /// Files and folders that are ready to be moved into the project.
 struct Prepared {
-    folder: PathBuf,
+    /// They are in `new` in it.
+    temporary: TempDir,
     /// Where each of them is now, and its place in the project.
     moves: Vec<(PathBuf, PathBuf)>,
 }
 
 impl Prepared {
-    fn new(folder: &Path) -> Result<Self, Error> {
+    fn new(project: &Project) -> Result<Self, Error> {
+        let temporary = project.temporary_folder()?;
+        create_folder(&temporary.path().join("new"))?;
         Ok(Self {
-            folder: create_folder(folder)?,
+            temporary,
             moves: Vec::new(),
         })
     }
@@ -328,16 +404,10 @@ impl Prepared {
     }
 
     fn add(&mut self, place: &Path) -> PathBuf {
-        let path = self.folder.join(self.moves.len().to_string());
+        let folder = self.temporary.path().join("new");
+        let path = folder.join(self.moves.len().to_string());
         self.moves.push((path.clone(), place.to_owned()));
         path
-    }
-
-    fn move_into(self, changes: &mut Changes) -> Result<(), Error> {
-        for (new, place) in &self.moves {
-            changes.put(new, place)?;
-        }
-        Ok(())
     }
 }
 
@@ -367,10 +437,10 @@ fn updated_settings(
     lock: &Lock,
 ) -> Result<Option<String>, Error> {
     let text = settings.text.as_deref();
-    if text.is_none() && lock.dependencies.is_empty() {
+    let wanted = aliases_for(&lock.dependencies, &lock.packages, FROM_PROJECT);
+    if text.is_none() && wanted.is_empty() {
         return Ok(None);
     }
-    let wanted = aliases_for(&lock.dependencies, &lock.packages, FROM_PROJECT);
     settings
         .file
         .replace(text.unwrap_or_default(), FROM_PROJECT, &wanted)
@@ -379,7 +449,7 @@ fn updated_settings(
 }
 
 fn package_aliases(package: &Package, packages: &Packages) -> Result<String, Error> {
-    aliases::File::Json.replace(
+    ConfigurationFile::Json.replace(
         "{}",
         FROM_PACKAGE,
         &aliases_for(&package.dependencies, packages, FROM_PACKAGE),

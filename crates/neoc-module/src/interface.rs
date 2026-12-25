@@ -1,6 +1,7 @@
 //! What `neoc` and a native module know of each other. They are built apart, by different versions of Rust, so this must
 //! stay as it is: any change needs a new name for [`ENTRY`], next to the old one. Only new [kinds](kind) can be added, with
-//! a [`Payload`] that is no larger than now.
+//! a [`Payload`] that is no larger than now, and new bits in [`Function::flags`] and [`ObjectType::flags`]. `neoc` refuses a module with one that it does
+//! not know.
 //!
 //! - It is only data. A module calls nothing of `neoc` or Luau, and no error unwinds from one to the other.
 //! - `neoc` checks the arguments before a call, by the kinds that the function says it takes.
@@ -20,6 +21,9 @@ pub type Entry = extern "C" fn() -> *const Library;
 
 /// `neoc` refuses a function with more parameters.
 pub const MAX_PARAMETERS: usize = 8;
+
+/// How many lists and maps can be around a [`Data`] in the end, for both directions.
+pub const DEEPEST_DATA: usize = 100;
 
 /// `count` values, one after another. The pointer can be anything if there are none.
 #[repr(C)]
@@ -44,6 +48,8 @@ pub struct ObjectType {
     pub name: Text,
     /// Each takes the object as its first argument.
     pub methods: List<Function>,
+    /// What else `neoc` must know to hold one. Zero: there is nothing yet. `neoc` refuses a bit that it does not know.
+    pub flags: u32,
     /// Called once for an object that `neoc` has, when no script can reach it any more. It can be on another thread than
     /// the last call.
     pub drop: unsafe extern "C" fn(object: *mut c_void),
@@ -66,6 +72,8 @@ pub struct Function {
     pub parameters: List<Type>,
     /// What it returns, if it neither fails nor panics.
     pub result: Type,
+    /// What else `neoc` must know to call it. Zero: there is nothing yet. `neoc` refuses a bit that it does not know.
+    pub flags: u32,
     pub call: Call,
 }
 
@@ -100,13 +108,34 @@ pub union Payload {
     pub text: Text,
     pub texts: List<Text>,
     pub object: *mut c_void,
+    pub data: *const Data,
+    pub list: List<Data>,
+    pub map: List<NamedData>,
+}
+
+/// A value of a kind that only it says, such as what a script can put into a table. Each side copies what it keeps.
+#[repr(C)]
+pub struct Data {
+    /// [`kind::NOTHING`], [`kind::F64`], [`kind::BOOL`], [`kind::TEXT`], [`kind::BYTES`], [`kind::LIST`] or [`kind::MAP`].
+    ///
+    /// `neoc` passes a text as `TEXT` if it is UTF-8, and else as `BYTES`. An empty table can be either, and `neoc` passes it as
+    /// a `LIST`: take that for an empty map where you want one. A module can return both.
+    pub kind: u32,
+    pub payload: Payload,
+}
+
+#[repr(C)]
+pub struct NamedData {
+    pub name: Text,
+    pub value: Data,
 }
 
 /// What a value is. A number that has a meaning here keeps it.
 pub mod kind {
-    /// Only what a call returns. It has no payload.
+    /// Only what a call returns, or a [`Data`](super::Data). It has no payload.
     pub const NOTHING: u32 = 0;
-    /// Only what a call returns, for a function that failed: `texts`, a code and a message.
+    /// Only what a call returns, for a function that failed: `map`, with the texts `code` and `message`. A script gets a table with
+    /// these, and with whatever else is in the map.
     pub const ERROR: u32 = 1;
     /// Only what a call returns, for a bug in the function: `text`, a message.
     pub const PANIC: u32 = 2;
@@ -142,12 +171,18 @@ pub mod kind {
     pub const LIST_OF_TEXT: u32 = 17;
     /// Only a result: `texts`, which need not be UTF-8
     pub const LIST_OF_BYTES: u32 = 18;
+    /// `data`. A script can leave it out for an argument, and gets `nil` for a [`NOTHING`].
+    pub const DATA: u32 = 19;
+    /// Only a [`Data`](super::Data): `list`. In a table, a script does not see a [`NOTHING`] in it.
+    pub const LIST: u32 = 20;
+    /// Only a [`Data`](super::Data): `map`, in any order, with no name twice.
+    pub const MAP: u32 = 21;
     /// `object`, which the other side has from then on: `neoc` that of a result, the module that of an argument.
-    pub const OBJECT: u32 = 19;
+    pub const OBJECT: u32 = 22;
     /// Only an argument: `object`, which nobody changes during the call.
-    pub const OBJECT_TO_READ: u32 = 20;
+    pub const OBJECT_TO_READ: u32 = 23;
     /// Only an argument: `object`, which nobody else uses during the call.
-    pub const OBJECT_TO_CHANGE: u32 = 21;
+    pub const OBJECT_TO_CHANGE: u32 = 24;
 }
 
 impl Type {

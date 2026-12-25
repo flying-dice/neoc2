@@ -29,6 +29,8 @@ pub(crate) struct Navigator {
     permissions: Rc<Permissions>,
     /// Its path, without the suffix of its file.
     path: PathBuf,
+    /// Configurations outside of this folder are not for the script that the way started at.
+    outermost_configuration_folder: Option<PathBuf>,
     place: Place,
     found: Found,
     /// How many aliases the running `require` has followed.
@@ -84,6 +86,7 @@ impl Navigator {
             modules,
             permissions: Rc::new(permissions),
             path: PathBuf::new(),
+            outermost_configuration_folder: None,
             place: Place::Files,
             found: Found::Nothing,
             followed_aliases: 0,
@@ -95,6 +98,7 @@ impl Navigator {
         let Some(file) = self.locate(name) else {
             return NAVIGATE_NOT_FOUND;
         };
+        self.outermost_configuration_folder = self.files.outermost_configuration_folder(&file);
         // Not looked for. Only `require("@self")` asks for the file of the script itself, which has no
         // result yet, so that is an error.
         let module = self.module_path(&file).unwrap_or(file);
@@ -340,17 +344,13 @@ impl Navigator {
                 ))
             }
             Found::File(File { path, real_path }) => {
-                let name = format!("the native module of '{}'", self.files.name(path).display());
-                let load = |library: PathBuf| {
-                    // Opening a library already runs its code.
-                    match self.permissions.denial_of_native_code() {
-                        Some(denial) => Err(denial),
-                        None => self.files.load_native(&library),
-                    }
-                };
-                let library = self.files.native_library(real_path);
-                let native = library.and_then(|library| library.map(load).transpose());
-                let native = native.map_err(|error| format!("could not load {name}: {error}"))?;
+                let native = self.native_module(real_path).map_err(|error| {
+                    let name = self.files.name(path);
+                    format!(
+                        "could not load the native module of '{}': {error}",
+                        name.display()
+                    )
+                })?;
                 if let Some(module) = native {
                     return Ok(ModuleSource::Native(module));
                 }
@@ -361,9 +361,25 @@ impl Navigator {
         }
     }
 
+    /// `None` if this file is no native module.
+    fn native_module(&self, file: &Path) -> Result<Option<NativeModule>, String> {
+        let Some(library) = self.files.native_library(file)? else {
+            return Ok(None);
+        };
+        // Before the library is opened, because that already runs its code.
+        if let Some(denial) = self.permissions.denial_of_native_code() {
+            return Err(denial);
+        }
+        self.files.load_native(&library).map(Some)
+    }
+
     /// Looks for the file with the aliases of this folder, and reads it if there is exactly one. The library
     /// only asks for it on the way up from a script, so the folder is always one of [`Files`].
     pub(super) fn read_configuration(&mut self) -> ConfigStatus {
+        let outermost = self.outermost_configuration_folder.as_deref();
+        if outermost.is_some_and(|outermost| !self.path.starts_with(outermost)) {
+            return CONFIG_ABSENT;
+        }
         let file = |name: &str| self.file_at(self.path.join(name));
         let (status, file) = match (file(JSON_CONFIGURATION), file(LUAU_CONFIGURATION)) {
             (Some(_), Some(_)) => return CONFIG_AMBIGUOUS,

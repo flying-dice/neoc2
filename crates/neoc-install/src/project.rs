@@ -5,32 +5,21 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use neoc_module::files::library;
 use tempfile::TempDir;
 
 use crate::{
     Error,
-    aliases::Aliases,
+    layout::{DEPTH, PACKAGES, RECORD, folder_from_project, record_of},
     lock::Package,
-    lock::Packages,
     manifest,
-    names::{Dependencies, is_taken},
-    release::Release,
-    system,
 };
 
-/// Where packages are, next to the manifest. All of it belongs to neoc.
-pub const PACKAGES: &str = "neoc_packages";
-/// How the paths to them start, from the project and from the aliases that neoc writes for a package: see [`folder_from_project`].
-pub const FROM_PROJECT: &str = "./neoc_packages/";
-pub const FROM_PACKAGE: &str = "../../../";
-/// How many folders are around a package in [`PACKAGES`], with its own: the host, the owner, and the name with the version.
-const DEPTH: usize = 3;
-/// In the folder for a package, has what `neoc.lock` said about it when it was installed: see [`Project::has`].
-const RECORD: &str = ".installed";
 /// In [`PACKAGES`]. Whoever has locked it can change the project. It is never removed, because another program could be
 /// waiting for it.
 const ACCESS_LOCK: &str = ".lock";
+
+/// In bytes, for files of the user and `neoc.lock`.
+const LARGEST_FILE: u64 = 1 << 24;
 
 /// A folder with a manifest, or the one to get it.
 pub struct Project {
@@ -69,19 +58,28 @@ impl Project {
         name.and_then(|name| name.to_str()).unwrap_or_default()
     }
 
-    /// `None` if there is no such file.
+    /// `None` if there is no such file. `Err` for one that is far larger than any that neoc needs, because all of it is in
+    /// memory.
     pub fn read(&self, name: &str) -> Result<Option<String>, Error> {
         let path = self.path(name);
         let read = || {
-            let is_there = has_file(&path)?;
-            is_there.then(|| fs::read_to_string(&path)).transpose()
+            if !has_file(&path)? {
+                return Ok(None);
+            }
+            if fs::metadata(&path)?.len() > LARGEST_FILE {
+                return Err(io::Error::other(format!(
+                    "it has more than {} MB",
+                    LARGEST_FILE >> 20
+                )));
+            }
+            fs::read_to_string(&path).map(Some)
         };
         read().map_err(|error| in_file(&path, &error))
     }
 
     /// Whether the record of what was installed there is about exactly this package, for this system. The files are not
     /// looked at. A folder only gets its name once everything is in it.
-    pub fn has(&self, package: &Package) -> bool {
+    pub fn has_matching_record(&self, package: &Package) -> bool {
         let record = folder_from_project(&package.release).join(RECORD);
         let folders: Vec<_> = record.ancestors().skip(1).collect();
         let is_folder = |folder: &Path| {
@@ -91,7 +89,7 @@ impl Project {
         let record = self.folder.join(&record);
         // From the project on, so that nothing is asked about what a link leads to.
         folders.into_iter().rev().all(is_folder)
-            && has_content(&record, record_of(package).as_bytes()).is_ok_and(|is_it| is_it)
+            && has_content(&record, record_of(package).as_bytes()).unwrap_or(false)
     }
 
     /// The packages that are there, whether the project needs them or not. Links in the folders are left
@@ -198,77 +196,11 @@ pub fn in_file(path: &Path, reason: &dyn std::fmt::Display) -> Error {
     format!("{}: {reason}", path.display())
 }
 
-/// The path to the folder for a package, from the folder of all packages.
-fn path_from_packages(release: &Release) -> String {
-    format!("github.com/{release}")
-}
-
-/// The folder for a package, from the project. In it are the aliases of the package, in a `.luaurc`, and next to that the
-/// folder with its files: Luau looks for the aliases of an `init.luau` only outside of the folder that this is in.
-pub fn folder_from_project(release: &Release) -> PathBuf {
-    Path::new(PACKAGES).join(path_from_packages(release))
-}
-
-/// The folder with the files, in the folder for the package.
-pub fn files_in(folder: &Path, release: &Release) -> PathBuf {
-    folder.join(name_of_files(release))
-}
-
-fn name_of_files(release: &Release) -> &str {
-    release.repository.name()
-}
-
-pub fn library_in(folder: &Path, release: &Release) -> PathBuf {
-    files_in(folder, release).join(library())
-}
-
-/// Says what is in the folder for a package, once everything is.
-pub fn write_record(folder: &Path, package: &Package) -> io::Result<()> {
-    fs::write(folder.join(RECORD), record_of(package))
-}
-
-/// All that `neoc.lock` says about the package, which was compared with the package itself. So a package is installed again
-/// whenever something about it is not the same any more.
-fn record_of(package: &Package) -> String {
-    let mut record = package.record();
-    if !package.native.is_empty() {
-        record += &format!("# On {}\n", system::THIS);
-    }
-    record
-}
-
-/// The aliases for what a project or a package names, without names that are taken already. `to_packages` leads from
-/// there to the folder of all packages.
-pub fn aliases_for(dependencies: &Dependencies, packages: &Packages, to_packages: &str) -> Aliases {
-    let alias = |(name, wanted): (&String, &Release)| {
-        // The lock file has a package for everything that anyone names.
-        let package = &packages[&wanted.release_line()];
-        let release = &package.release;
-        let path = format!(
-            "{to_packages}{}/{}{}",
-            path_from_packages(release),
-            name_of_files(release),
-            if package.starts_in_src { "/src" } else { "" }
-        );
-        (name.clone(), path)
-    };
-    let free = dependencies.iter().filter(|(name, _)| !is_taken(name));
-    free.map(alias).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use std::fs::TryLockError;
 
     use super::*;
-
-    #[test]
-    fn aliases_lead_to_the_folder_of_all_packages() {
-        assert_eq!(FROM_PROJECT, format!("./{PACKAGES}/"));
-        assert_eq!(FROM_PACKAGE, "../".repeat(DEPTH));
-        let release = "example/pears@v1.0.0".parse().unwrap();
-        assert_eq!(path_from_packages(&release).split('/').count(), DEPTH);
-    }
 
     #[test]
     fn only_one_at_a_time_can_change_a_project() {

@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use super::{Entry, Field, Table, Value, is_name};
+use super::{Entry, Field, Reader, Table, Value, is_name};
 
 /// Another text for one place in a file.
 pub struct Edit {
@@ -30,32 +30,54 @@ pub fn replace(value: &Value, text: String) -> Edit {
     }
 }
 
-/// Takes a field out of its table, with its line if nothing else is on that. A comment stays.
+/// Takes a field out of its table, with its line if nothing else is on that. Its comments stay.
 pub fn remove(file: &str, field: &Field) -> Edit {
-    let Entry { place, separator } = &field.entry;
+    let Entry {
+        place, separator, ..
+    } = &field.entry;
     let end = separator.map_or(place.end, |separator| separator + 1);
-    // What is between the value and the separator is only space and comments.
-    let kept = file[place.end..separator.unwrap_or(end)].trim_ascii_start();
-    let (before, after) = (&file[..place.start], &file[end..]);
-    let line_start = before.trim_end_matches([' ', '\t']);
-    let next = after.trim_start_matches(' ');
-    match after.trim_start_matches([' ', '\t']).strip_prefix('\n') {
-        Some(next_line) if kept.is_empty() && line_start.ends_with('\n') => Edit {
-            place: line_start.len()..file.len() - next_line.len(),
-            text: String::new(),
-        },
-        _ if kept.is_empty() => Edit {
-            place: place.start..file.len() - next.len(),
-            text: String::new(),
-        },
-        _ => Edit {
+    let after = &file[end..];
+    let text = comments_before(file, &field.entry, end);
+    if !text.is_empty() {
+        return Edit {
             place: place.start..end,
-            text: kept.to_owned(),
-        },
+            text,
+        };
     }
+    let line_start = file[..place.start].trim_end_matches([' ', '\t']);
+    let place = match after.trim_start_matches([' ', '\t']).strip_prefix('\n') {
+        Some(next_line) if line_start.ends_with('\n') => {
+            line_start.len()..file.len() - next_line.len()
+        }
+        _ => place.start..file.len() - after.trim_start_matches(' ').len(),
+    };
+    Edit { place, text }
 }
 
-/// Puts entries such as `pears = 1` at the end of a table, laid out as the others there.
+/// The comments of an entry that are before `end`, so that what is behind that can follow them.
+fn comments_before(file: &str, entry: &Entry, end: usize) -> String {
+    let mut kept = String::new();
+    // Read again, because few entries of a file need theirs. It cannot fail where it has not before.
+    let mut reader = Reader::new(file, entry.place.start);
+    let _ = reader.entry(0);
+    let comments = reader.comments.iter();
+    for comment in comments.filter(|comment| comment.end <= end) {
+        let ends_its_line = file[comment.end..].starts_with('\n');
+        kept += &file[comment.clone()];
+        kept += if ends_its_line { "\n" } else { " " };
+    }
+    // What is behind may begin with a new line or a space of its own.
+    let after = &file[end..];
+    let rest = after.trim_start_matches([' ', '\t']);
+    let has_two_spaces = after.starts_with(' ') && kept.ends_with(' ');
+    let ends_line_itself = rest.starts_with('\n') || rest.starts_with("\r\n");
+    if has_two_spaces || ends_line_itself {
+        kept.pop();
+    }
+    kept
+}
+
+/// Returns the file with entries such as `pears = 1` at the end of a table, laid out as the others there.
 pub fn insert(file: &str, table: &Table, entries: &[String]) -> String {
     if entries.is_empty() {
         return file.to_owned();
@@ -64,6 +86,7 @@ pub fn insert(file: &str, table: &Table, entries: &[String]) -> String {
     if let Some(Entry {
         place,
         separator: None,
+        ..
     }) = &table.last_entry
     {
         edits.push(Edit {
@@ -126,6 +149,10 @@ mod tests {
             (
                 "return { a = 1 -- one\n, b = 2 }",
                 "return { -- one\n b = 2 }",
+            ),
+            (
+                "return {\n\ta = -- one\n\t\t1, --[[two]]\n\tb = 2,\n}",
+                "return {\n\t-- one\n --[[two]]\n\tb = 2,\n}",
             ),
         ] {
             let table = parse(before).unwrap();

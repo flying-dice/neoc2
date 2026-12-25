@@ -39,7 +39,7 @@ pub fn find_next_to(
 pub fn load(file: &Path) -> Result<NativeModule, String> {
     // SAFETY: running the code of a library is what its user has allowed, and it can do anything a program can. The library is never unloaded.
     unsafe {
-        let library = ManuallyDrop::new(open(file).map_err(|error| reason(&error))?);
+        let library = ManuallyDrop::new(open(&with_folder(file)).map_err(|error| reason(&error))?);
         let entry = library.get::<Entry>(ENTRY).map_err(|_| {
             format!(
                 "it has no `{ENTRY}`, so it was made for another version of neoc, or is no module"
@@ -47,6 +47,11 @@ pub fn load(file: &Path) -> Result<NativeModule, String> {
         })?;
         NativeModule::new(entry())
     }
+}
+
+/// A system looks for a name alone in folders of its own. This is one if the system does not say what the current directory is.
+fn with_folder(file: &Path) -> PathBuf {
+    Path::new(".").join(file)
 }
 
 /// What the system says, if it says something. The error itself only says that a library was not opened.
@@ -68,4 +73,17 @@ unsafe fn open(file: &Path) -> Result<Library, libloading::Error> {
 unsafe fn open(file: &Path) -> Result<Library, libloading::Error> {
     // SAFETY: as in `load`.
     unsafe { Library::new(file) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_library_is_never_a_name_alone() {
+        let library = with_folder(Path::new("native.so"));
+        assert!(library.starts_with("."));
+        let absolute = std::env::current_dir().unwrap().join("native.so");
+        assert_eq!(with_folder(&absolute), absolute);
+    }
 }

@@ -266,6 +266,17 @@ impl<'call> State<'call> {
         Returned(count, PhantomData)
     }
 
+    /// What `push` leaves on top of the stack of the running call, which must be one value.
+    pub(crate) fn return_pushed(self, push: impl FnOnce(*mut lua_State)) -> Returned<'call> {
+        push(self.0);
+        Returned(1, PhantomData)
+    }
+
+    /// For [`plain data`](crate::native::data), which needs more of Luau than this type has. The call is running.
+    pub(crate) fn stack(&self) -> *mut lua_State {
+        self.0
+    }
+
     /// Raises an error in the script, at the line of the call.
     pub fn raise(&self, message: &str) -> ! {
         // SAFETY: the call is running, and has room for these two values.
@@ -290,6 +301,17 @@ impl<'call> State<'call> {
     /// Raises a table with the code and the message, which shows as the message at the line of the
     /// call.
     pub(crate) fn raise_with_code(&self, code: &str, message: &str) -> ! {
+        self.raise_with_fields(code, message, |_| {})
+    }
+
+    /// As [`Self::raise_with_code`], with what `add_fields` puts into the table, which is on top of the stack for it. The
+    /// code and the message replace any with their names.
+    pub(crate) fn raise_with_fields(
+        &self,
+        code: &str,
+        message: &str,
+        add_fields: impl FnOnce(*mut lua_State),
+    ) -> ! {
         /// The `__tostring` of the error. Its text is its first upvalue.
         unsafe extern "C-unwind" fn show(l: *mut lua_State) -> c_int {
             // SAFETY: the call is running, and has room for this one value.
@@ -302,6 +324,7 @@ impl<'call> State<'call> {
         // of a table made here.
         unsafe {
             lua_createtable(l, 0, 2);
+            add_fields(l);
             push_text(l, code.as_bytes());
             lua_setfield(l, -2, c"code".as_ptr());
             push_text(l, message.as_bytes());
@@ -334,7 +357,7 @@ impl<'call> State<'call> {
 /// # Safety
 /// `l` must be running a call, with room for this one value.
 #[inline]
-unsafe fn push_text(l: *mut lua_State, text: &[u8]) {
+pub(crate) unsafe fn push_text(l: *mut lua_State, text: &[u8]) {
     // SAFETY: as above. Luau copies the text.
     unsafe { lua_pushlstring(l, text.as_ptr().cast(), text.len()) };
 }

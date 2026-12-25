@@ -34,10 +34,11 @@ impl Module {
 
     /// Adds an ordinary Rust function.
     ///
-    /// It takes up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, and whole numbers of up to 64 bits. It returns nothing, one of
-    /// these, `String`, `Vec<u8>`, a `Vec` of `String` or `Vec<u8>`, or a `Result` of one of these with an error that implements
-    /// [`ErrorCode`](crate::ErrorCode). Values of [your own types](Self::object) work too. A script that passes something else gets an error, as it does for an `Err`, and for a
-    /// panic.
+    /// It takes up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, whole numbers of up to 64 bits, and [`Data`](crate::Data) for
+    /// tables and what can be left out. It returns nothing, one of these, `String`, `Vec<u8>`, a `Vec` of `String` or `Vec<u8>`, an
+    /// `Option` of what `Data` can be made from, or a `Result` of one of these with an error that implements
+    /// [`ErrorCode`](crate::ErrorCode). Values of [your own types](Self::object) work too. A script that passes something else gets
+    /// an error, as it does for an `Err`, and for a panic.
     ///
     /// It can run on several threads at once. A closure must name the types of its arguments, and cannot capture anything:
     ///
@@ -141,6 +142,7 @@ impl Module {
             let described = interface::ObjectType {
                 name: text(of.name),
                 methods: into_functions(of.methods, &known),
+                flags: 0,
                 drop: of.drop,
             };
             // SAFETY: there are as many places as types, and nobody else has them yet.
@@ -202,6 +204,7 @@ fn into_functions(functions: Vec<Function>, known: &Known<'_>) -> List<interface
             name: text(function.name),
             parameters: List::new(parameters.leak()),
             result: into_type(&function.result),
+            flags: 0,
             call: function.call,
         }
     };

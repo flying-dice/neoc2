@@ -31,7 +31,8 @@ pub fn select(
         }
     }
 
-    // Only what the chosen versions need: an older version may have needed more.
+    // Only what the chosen versions need: an older version may have needed more. What it asked for still counts for the versions,
+    // as in Go.
     let mut selected = Packages::new();
     let mut open: Vec<ReleaseLine> = wanted.values().map(Release::release_line).collect();
     while let Some(line) = open.pop() {
@@ -118,6 +119,20 @@ mod tests {
         assert_eq!(
             select_from(&releases, &["a/pears@v1.0.0", "a/pears@v1.1.0"]),
             ["a/pears@v1.1.0"]
+        );
+    }
+
+    #[test]
+    fn what_an_older_version_asked_for_still_counts() {
+        let releases = [
+            "a/pears@v1.0.0: a/figs@v1.2.0",
+            "a/pears@v1.1.0: a/figs@v1.0.0",
+            "a/figs@v1.0.0:",
+            "a/figs@v1.2.0:",
+        ];
+        assert_eq!(
+            select_from(&releases, &["a/pears@v1.0.0", "a/pears@v1.1.0"]),
+            ["a/figs@v1.2.0", "a/pears@v1.1.0"]
         );
     }
 

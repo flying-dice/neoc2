@@ -13,7 +13,7 @@ use crate::{
     release::{Release, Repository, parse_version},
 };
 
-const GITHUB: &str = "https://github.com";
+pub const GITHUB: &str = "https://github.com";
 /// Where packages come from instead of that, such as a mirror inside a company.
 const MIRROR: &str = "NEOC_GITHUB_URL";
 /// In bytes, for one download.

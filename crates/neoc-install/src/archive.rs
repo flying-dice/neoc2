@@ -73,8 +73,18 @@ impl Files {
     }
 
     pub fn has_luau(&self) -> bool {
-        let mut paths = self.0.keys();
-        paths.any(|path| path.ends_with(".luau") || path.ends_with(".lua"))
+        self.0.keys().any(|path| is_script(path))
+    }
+
+    /// The paths and texts of the files with code, without those that are not in UTF-8.
+    pub fn scripts(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.texts(is_script)
+    }
+
+    fn texts(&self, is_wanted: impl Fn(&str) -> bool) -> impl Iterator<Item = (&str, &str)> {
+        let files = self.0.iter();
+        let files = files.filter(move |(path, _)| is_wanted(path));
+        files.filter_map(|(path, content)| Some((path.as_str(), str::from_utf8(content).ok()?)))
     }
 
     /// `None` if there is no such file.
@@ -86,27 +96,32 @@ impl Files {
 
     /// The paths and texts of the files with this name, in any folder and in upper or lower case, without those that are not in UTF-8.
     pub fn named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
-        let files = self.0.iter();
-        let files = files.filter(move |(path, _)| {
+        self.texts(move |path| {
             let last = path.rsplit('/').next();
             last.is_some_and(|last| last.eq_ignore_ascii_case(name))
-        });
-        files.filter_map(|(path, content)| Some((path.as_str(), str::from_utf8(content).ok()?)))
+        })
     }
 
     pub fn write(&self, folder: &Path) -> io::Result<()> {
         fs::create_dir_all(folder)?;
+        let mut folders = BTreeSet::new();
+        // Some systems take names for one that `refuse_names_that_collide` tells apart, such as a letter with an accent
+        // written in two ways. This fails then, instead of replacing a file or putting two folders together.
         for (path, content) in &self.0 {
-            let path = folder.join(path);
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)?;
+            for (end, _) in path.match_indices('/') {
+                let parent = &path[..end];
+                if folders.insert(parent) {
+                    fs::create_dir(folder.join(parent))?;
+                }
             }
-            // Some systems take names for one that `refuse_names_that_collide` tells apart, such as a letter with an accent written in two
-            // ways. This fails then, instead of replacing a file.
-            File::create_new(&path)?.write_all(content)?;
+            File::create_new(folder.join(path))?.write_all(content)?;
         }
         Ok(())
     }
+}
+
+fn is_script(path: &str) -> bool {
+    path.ends_with(".luau") || path.ends_with(".lua")
 }
 
 fn broken(error: io::Error) -> Error {
@@ -141,21 +156,24 @@ fn path_in_package(path: &Path) -> Result<String, Error> {
     Ok(parts.join("/"))
 }
 
-/// On Windows and most Macs, one of two such files would replace the other, or stand where the other needs a folder.
+/// On Windows and most Macs, one of two such files would replace the other or stand where the other needs a folder, and two
+/// such folders would become one.
 fn refuse_names_that_collide<'a>(paths: impl Iterator<Item = &'a String>) -> Result<(), Error> {
-    let collision = |path: &str| {
-        format!("it has two files or folders with the name `{path}`, in upper and lower case")
-    };
-    let mut files = BTreeSet::new();
-    for path in paths {
-        if !files.insert(path.to_lowercase()) {
-            return Err(collision(path));
-        }
-    }
-    for path in &files {
-        let mut folders = path.match_indices('/').map(|(end, _)| &path[..end]);
-        if let Some(folder) = folders.find(|folder| files.contains(*folder)) {
-            return Err(collision(folder));
+    let paths = paths.map(|path| (path.to_lowercase(), path));
+    let mut paths: Vec<_> = paths.collect();
+    // Those in one folder come one after the other, however it is written.
+    paths.sort_by(|(one, _), (other, _)| one.split('/').cmp(other.split('/')));
+    for pair in paths.windows(2) {
+        let (path, next_path) = (pair[0].1, pair[1].1);
+        let mut parts = path.split('/').zip(next_path.split('/'));
+        let difference = parts.find(|(part, next_part)| part != next_part);
+        // Without a difference, one path is the start of the other: a file is where that needs a folder.
+        let collide = difference
+            .is_none_or(|(part, next_part)| part.to_lowercase() == next_part.to_lowercase());
+        if collide {
+            return Err(format!(
+                "it has two files or folders with one name, in upper and lower case: `{path}` and `{next_path}`"
+            ));
         }
     }
     Ok(())
@@ -240,8 +258,9 @@ mod tests {
         }
         // Without the first folder, these are one.
         assert!(unpack(&[("p/pears", "1"), ("q/pears", "2")]).is_err());
-        // There, these are two files in one folder.
-        assert!(unpack(&[("p/Pears/a", ""), ("p/pears/b", "")]).is_ok());
+        // There, these two folders are one.
+        assert!(unpack(&[("p/Pears/a", ""), ("p/pears/b", "")]).is_err());
+        assert!(unpack(&[("p/pears/a", ""), ("p/pears/b", "")]).is_ok());
     }
 
     #[test]

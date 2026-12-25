@@ -17,11 +17,15 @@
 #[cfg(not(panic = "unwind"))]
 compile_error!("neoc-module needs panic = \"unwind\", so that a panic is an error in the script");
 
+mod data;
 pub mod files;
 pub mod interface;
 mod module;
 mod typed;
 
+pub use data::Data;
+#[doc(hidden)]
+pub use data::KeptData;
 pub use module::Module;
 #[doc(hidden)]
 pub use typed::message_of_panic;

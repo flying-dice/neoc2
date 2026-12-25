@@ -5,14 +5,18 @@ use std::{
     ptr,
 };
 
+pub(crate) mod data;
 mod object;
 #[cfg(test)]
 mod tests;
 
 use luau_sys::*;
-use neoc_module::interface::{
-    Function, Library, List, MAX_PARAMETERS, Module, ObjectType, Payload, Returned, Text, Type,
-    kind,
+use neoc_module::{
+    KeptData,
+    interface::{
+        Function, Library, List, MAX_PARAMETERS, Module, NamedData, ObjectType, Payload, Returned,
+        Text, Type, kind,
+    },
 };
 
 use crate::{
@@ -31,7 +35,7 @@ macro_rules! kinds {
         results { $($KIND_OF_RESULT:ident, $Result:ty, $from_result:expr;)* }
     ) => {
         fn is_argument(kind: u32) -> bool {
-            matches!(kind, $(kind::$KIND)|*)
+            matches!(kind, kind::DATA $(| kind::$KIND)*)
         }
 
         fn is_result(kind: u32) -> bool {
@@ -47,8 +51,9 @@ macro_rules! kinds {
         }
 
         /// Raises an error in the script if it passed something else.
-        fn read(state: &State<'_>, argument: c_int, kind: u32) -> Payload {
+        fn read(state: &State<'_>, argument: c_int, kind: u32, kept: &mut KeptData) -> Payload {
             match kind {
+                kind::DATA => data::read(state, argument, kept),
                 $(kind::$KIND => {
                     // What this points to is Luau's, and not in `held`.
                     let mut held = <$Type as Argument>::hold(state, argument);
@@ -68,6 +73,7 @@ macro_rules! kinds {
             // SAFETY: as above.
             unsafe {
                 match kind {
+                    kind::DATA => data::give(state, &*payload.data),
                     $(kind::$KIND => <$Type as Value>::give($from_payload(payload), state),)*
                     $(kind::$KIND_OF_RESULT => <$Result as Value>::give($from_result(payload), state),)*
                     _ => unreachable!("`check` refuses what is not in the list"),
@@ -117,7 +123,10 @@ impl NativeModule {
             let library = library.as_ref().ok_or("it could not make its module")?;
             let types = library.types.items();
             for of in types {
-                name_of(&of.name)?;
+                let name = name_of(&of.name)?;
+                if of.flags != 0 {
+                    return Err(needs_newer(name));
+                }
                 check_functions(&of.methods, types)?;
             }
             check(&library.module, types)?;
@@ -175,11 +184,16 @@ unsafe fn check_functions(functions: &List<Function>, types: &[ObjectType]) -> R
         if is_borrowed
             || !is_known(result, is_result)
             || !parameters.iter().all(|of| is_known(of, is_argument))
+            || function.flags != 0
         {
-            return Err(format!("'{name}' needs a newer version of neoc"));
+            return Err(needs_newer(name));
         }
     }
     Ok(())
+}
+
+fn needs_newer(name: &str) -> String {
+    format!("'{name}' needs a newer version of neoc")
 }
 
 fn is_object(kind: u32) -> bool {
@@ -252,32 +266,25 @@ unsafe fn c_text(name: &Text) -> CString {
 /// What a native function is in Luau, if it takes no objects.
 fn call(state: State<'_>) -> state::Returned<'_> {
     let (function, parameters) = function_of(&state);
+    let mut kept = KeptData::default();
     let mut arguments = [Payload { unsigned: 0 }; MAX_PARAMETERS];
-    for ((payload, of), index) in arguments.iter_mut().zip(parameters).zip(1..) {
-        *payload = read(&state, index, of.kind);
-    }
+    read_all(&state, parameters, &mut arguments, &mut kept);
     // SAFETY: the arguments are of the kinds that the function asks for. Luau keeps the texts until this call ends.
     unsafe { call_with(state, function, &arguments) }
 }
 
 fn call_with_objects(state: State<'_>) -> state::Returned<'_> {
     let (function, parameters) = function_of(&state);
+    let mut kept = KeptData::default();
     let mut arguments = [Payload { unsigned: 0 }; MAX_PARAMETERS];
     let mut objects = [const { None }; MAX_PARAMETERS];
-    for (((payload, held), of), index) in arguments
-        .iter_mut()
-        .zip(&mut objects)
-        .zip(parameters)
-        .zip(1..)
-    {
-        // SAFETY: `check` has seen that it leads to a type of the library, which is there forever.
-        match unsafe { of.object.as_ref() } {
-            Some(object) if is_object(of.kind) => {
-                *held = Some(Held::new(&state, index, of.kind, object));
-            }
-            _ => *payload = read(&state, index, of.kind),
+    for ((held, of), index) in objects.iter_mut().zip(parameters).zip(1..) {
+        if is_object(of.kind) {
+            // SAFETY: `check` has seen that it leads to a type of the library, which is there forever.
+            *held = Some(Held::new(&state, index, of.kind, unsafe { &*of.object }));
         }
     }
+    read_all(&state, parameters, &mut arguments, &mut kept);
     for (payload, held) in arguments.iter_mut().zip(&mut objects) {
         if let Some(held) = held {
             payload.object = held.lend(&state);
@@ -285,6 +292,25 @@ fn call_with_objects(state: State<'_>) -> state::Returned<'_> {
     }
     // SAFETY: as in `call`. The objects are held until this returns, unless the function has them now.
     unsafe { call_with(state, function, &arguments) }
+}
+
+/// Reads all arguments but the objects.
+///
+/// Plain data comes last. Making a text of a number can let Luau collect garbage, and a table with weak values does not keep
+/// what is in it. Reading plain data makes nothing in Luau.
+fn read_all(
+    state: &State<'_>,
+    parameters: &[Type],
+    arguments: &mut [Payload; MAX_PARAMETERS],
+    kept: &mut KeptData,
+) {
+    for is_data in [false, true] {
+        for ((payload, of), index) in arguments.iter_mut().zip(parameters).zip(1..) {
+            if (of.kind == kind::DATA) == is_data && !is_object(of.kind) {
+                *payload = read(state, index, of.kind, kept);
+            }
+        }
+    }
 }
 
 fn function_of(state: &State<'_>) -> (&'static Function, &'static [Type]) {
@@ -338,9 +364,9 @@ unsafe fn give_or_raise<'call>(
     unsafe {
         match returned.kind {
             kind::ERROR => {
-                let texts = payload.texts.items();
-                let text = |index| texts.get(index).map_or("", |text: &Text| utf8(text));
-                state.raise_with_code(text(0), text(1))
+                let fields = payload.map.items();
+                let (code, message) = (text_field(fields, "code"), text_field(fields, "message"));
+                state.raise_with_fields(code, message, |l| data::add_fields(l, fields))
             }
             kind::PANIC => state.raise(&format!(
                 "{}: {}",
@@ -356,6 +382,20 @@ unsafe fn give_or_raise<'call>(
                 state.raise(&format!("'{name}' did not return what its module says"))
             }
         }
+    }
+}
+
+/// Empty if there is no such text.
+///
+/// # Safety
+/// The fields must come from a module, and be there for `'a`.
+unsafe fn text_field<'a>(fields: &[NamedData], name: &str) -> &'a str {
+    // SAFETY: as above.
+    unsafe {
+        let mut fields = fields.iter();
+        let field = fields.find(|field| field.name.items() == name.as_bytes());
+        let field = field.filter(|field| field.value.kind == kind::TEXT);
+        field.map_or("", |field| utf8(&field.value.payload.text))
     }
 }
 

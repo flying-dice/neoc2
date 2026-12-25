@@ -16,6 +16,8 @@ Feature: Use a native module
       fn copies(text: &str, count: u8) -> String
       fn first_word(text: &str) -> &str
       fn sell(count: u32) -> Result<u32, SoldOut>       // of 3 pears
+      fn list(options: Data) -> Data                    // the name and size of each pear, from the size `smallest` on
+      fn size_of(name: &str) -> Option<f64>
       fn broken()                                       // panics with "a bug"
       mod numbers {
           fn largest() -> u64
@@ -48,6 +50,10 @@ Feature: Use a native module
       | pears.sell(1)                     | 2                    |
       | pears.numbers.largest()           | 18446744073709551615 |
       | pears.numbers.position(7)         | 7                    |
+      | #pears.list()                     | 2                    |
+      | pears.list({ smallest = 4 })[1].name | Williams          |
+      | pears.size_of("Conference")       | 3                    |
+      | pears.size_of("Beth")             | nil                  |
       | select(2, pcall(pears.sell, 4)).code | sold_out          |
 
   Scenario: A script holds an object of the module, and calls its methods
@@ -94,6 +100,7 @@ Feature: Use a native module
       | call                         | error                                                                              |
       | pears.copies("ab", 256)      | main.luau:2: invalid argument #2 to 'copies' (whole number from 0 to 255 expected) |
       | pears.copies()               | main.luau:2: missing argument #1 to 'copies'                                       |
+      | pears.list({ order = print }) | main.luau:2: invalid argument #1 to 'list' (plain data expected, without a value of the type function) |
       | pears.sell(4)                | main.luau:2: there are no pears                                                    |
       | pears.broken()               | main.luau:2: broken: a bug                                                         |
       | pears.count = nil            | attempt to modify a readonly table                                                 |

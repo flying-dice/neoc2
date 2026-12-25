@@ -1,16 +1,18 @@
 //! Changes a project completely or not at all.
 
 use std::{
+    collections::BTreeMap,
     fs,
     io::{self, ErrorKind, Write},
     path::{Path, PathBuf},
 };
 
-use tempfile::TempDir;
+use tempfile::{TempDir, TempPath};
 
 use crate::{
     Error,
-    project::{PACKAGES, Project, has_content, has_file, in_file, make_folder},
+    layout::PACKAGES,
+    project::{Project, has_content, has_file, in_file, make_folder},
 };
 
 /// Changes to a project that are taken back unless all of them succeed.
@@ -19,6 +21,9 @@ pub struct Changes {
     /// Has what is replaced, until the end.
     temporary: Option<TempDir>,
     old: PathBuf,
+    /// What was in the files of the user when the changes were prepared, or `None` for a file that was not there. A path that
+    /// is no key here is of neoc, and nothing is expected of it.
+    expected: BTreeMap<PathBuf, Option<Vec<u8>>>,
     undo: Vec<Undo>,
 }
 
@@ -28,7 +33,7 @@ enum Undo {
         /// What neoc has written there. Somebody can have replaced it since.
         content: Vec<u8>,
     },
-    /// Of a package, so all in it is of neoc.
+    /// Of a package. Everything in it is of neoc, also what somebody has put there since.
     RemoveFolder(PathBuf),
     /// Stays if something is in it, such as what somebody else has put there.
     RemoveEmptyFolder(PathBuf),
@@ -45,11 +50,21 @@ enum Undo {
 }
 
 impl Changes {
-    pub fn new(project: &Project, temporary: TempDir) -> Result<Self, Error> {
+    /// `expected` has the files of the user by their place in the project, and what was in each when the changes were prepared.
+    pub fn new<'a>(
+        project: &Project,
+        temporary: TempDir,
+        expected: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
+    ) -> Result<Self, Error> {
         let old = temporary.path().join("old");
         fs::create_dir(&old).map_err(|error| in_file(&old, &error))?;
+        let expected = expected.into_iter().map(|(place, text)| {
+            let content = text.map(|text| text.as_bytes().to_owned());
+            (project.path(place), content)
+        });
         Ok(Self {
             project: project.path(""),
+            expected: expected.collect(),
             temporary: Some(temporary),
             old,
             undo: Vec::new(),
@@ -75,15 +90,20 @@ impl Changes {
         self.make_parents(place)?;
         let is_file = |path: &Path| path.symlink_metadata().is_ok_and(|found| found.is_file());
         let content = is_file(new).then(|| fs::read(new)).transpose()?;
-        if let Some(content) = &content
-            && is_file(place)
-        {
-            return self.replace_file(new, content, place);
+        match (self.expected.get(place), &content) {
+            // A file of the user that was not there.
+            (Some(None), _) => move_to_free_place(new, place)?,
+            (_, Some(content)) if is_file(place) => return self.replace_file(new, content, place),
+            // One that was there, and is gone.
+            (Some(Some(_)), _) => return Err(changed_in_the_meantime()),
+            // All of neoc's own.
+            (None, _) => {
+                if place.symlink_metadata().is_ok() {
+                    self.take_away(place)?;
+                }
+                fs::rename(new, place)?;
+            }
         }
-        if place.symlink_metadata().is_ok() {
-            self.take_away(place)?;
-        }
-        fs::rename(new, place)?;
         let path = place.to_owned();
         self.undo.push(match content {
             Some(content) => Undo::RemoveFile { path, content },
@@ -102,11 +122,17 @@ impl Changes {
         fs::set_permissions(new, fs::metadata(place)?.permissions())?;
         fs::rename(new, place)?;
         self.undo.push(Undo::MoveFileBack {
-            from: kept,
+            from: kept.clone(),
             to: place.to_owned(),
             content: content.to_owned(),
         });
-        Ok(())
+        // Checked now, because nobody finds the old one in its place any more. An error here puts it back.
+        match self.expected.get(place) {
+            Some(Some(expected)) if !has_content(&kept, expected)? => {
+                Err(changed_in_the_meantime())
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Takes the file or folder at this place in the project away.
@@ -147,6 +173,19 @@ impl Changes {
     pub fn keep(mut self) {
         self.undo.clear();
     }
+}
+
+/// `Err` if something is there, however late it came.
+fn move_to_free_place(new: &Path, place: &Path) -> io::Result<()> {
+    let moved = TempPath::try_from_path(new)?.persist_noclobber(place);
+    moved.map_err(|failed| match failed.error.kind() {
+        ErrorKind::AlreadyExists => changed_in_the_meantime(),
+        _ => failed.error,
+    })
+}
+
+fn changed_in_the_meantime() -> io::Error {
+    io::Error::other("somebody has changed it in the meantime")
 }
 
 /// Keeps a file as another name for it, so that it comes back with its other names. Not every disk can do that. A copy is as
@@ -257,7 +296,7 @@ mod tests {
         }
         let project = Project::in_folder(path("project"));
         let temporary = project.temporary_folder().unwrap();
-        let mut changes = Changes::new(&project, temporary).unwrap();
+        let mut changes = Changes::new(&project, temporary, []).unwrap();
         changes
             .put(&path("plums"), Path::new("neoc_packages/pears"))
             .unwrap();
@@ -301,7 +340,7 @@ mod tests {
         let project = Project::in_folder(path("project"));
         assert_eq!(project.installed(), Ok(Vec::new()));
         let temporary = project.temporary_folder().unwrap();
-        let mut changes = Changes::new(&project, temporary).unwrap();
+        let mut changes = Changes::new(&project, temporary, []).unwrap();
         let mut put = |new: &str, place: &str| changes.put(&path(new), Path::new(place));
         // Neither through a link, nor in the place of a folder of the user.
         assert!(put("file", "neoc_packages/pears/a").is_err());
@@ -324,7 +363,7 @@ mod tests {
         fs::write(path("new"), "new").unwrap();
         let project = Project::in_folder(path("project"));
         let temporary = project.temporary_folder().unwrap();
-        let mut changes = Changes::new(&project, temporary).unwrap();
+        let mut changes = Changes::new(&project, temporary, []).unwrap();
         changes.put(&path("new"), Path::new("sub/ours")).unwrap();
         fs::write(path("project/sub/theirs"), "").unwrap();
         drop(changes);
@@ -342,7 +381,7 @@ mod tests {
         }
         let project = Project::in_folder(path("project"));
         let temporary = project.temporary_folder().unwrap();
-        let mut changes = Changes::new(&project, temporary).unwrap();
+        let mut changes = Changes::new(&project, temporary, []).unwrap();
         for file in ["one", "two"] {
             changes.put(&path(file), Path::new(file)).unwrap();
             fs::write(path("project").join(file), "theirs").unwrap();
@@ -366,7 +405,7 @@ mod tests {
         symlink(path("new"), &place).unwrap();
         let project = Project::in_folder(path("project"));
         let temporary = project.temporary_folder().unwrap();
-        let mut changes = Changes::new(&project, temporary).unwrap();
+        let mut changes = Changes::new(&project, temporary, []).unwrap();
         changes
             .put(&path("new"), Path::new("neoc_packages/file"))
             .unwrap();
@@ -374,5 +413,27 @@ mod tests {
         drop(changes);
         assert!(!place.is_symlink());
         assert_eq!(fs::read(place).unwrap(), b"theirs");
+    }
+
+    #[test]
+    fn what_somebody_writes_while_neoc_prepares_stays() {
+        let folder = TempDir::new().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        fs::create_dir(path("project")).unwrap();
+        for file in ["one", "two", "project/one", "project/two"] {
+            fs::write(path(file), file).unwrap();
+        }
+        let project = Project::in_folder(path("project"));
+        let temporary = project.temporary_folder().unwrap();
+        let expected = [("one", Some("before")), ("two", None)];
+        let mut changes = Changes::new(&project, temporary, expected).unwrap();
+        for file in ["one", "two"] {
+            let error = changes.put(&path(file), Path::new(file)).unwrap_err();
+            assert!(error.contains("in the meantime"), "{error}");
+        }
+        drop(changes);
+        for file in ["project/one", "project/two"] {
+            assert_eq!(fs::read_to_string(path(file)).unwrap(), file);
+        }
     }
 }
