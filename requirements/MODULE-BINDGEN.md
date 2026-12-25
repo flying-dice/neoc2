@@ -98,6 +98,14 @@ A line of the report says one of these:
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.
   - "a call does not meet its conditions for lifetimes": as with an argument `&'static str`. A script's text only lives for the call.
     A function can return one.
+  - "it aborts the program": the bindgen knows this of `std::process::abort` and `std::alloc::handle_alloc_error`. A function that calls one of
+    them is still offered, because a compiled crate does not say so. `std::process::exit` is offered too. A second `Module` can refuse them, as
+    described below.
+  - "it aborts the program if there is too little memory, and `try_reserve` fails instead": `with_capacity`, `reserve` or `reserve_exact` of a type
+    of Rust's own that has a `try_reserve`. In Rust, an allocation that fails ends the program. Others that allocate as much as a script says are
+    still offered, such as those of other crates.
+  - "rustc refuses it: its path leads to another item": as with a function `Shape::Circle` of an enum with a variant `Circle(f64)`. Rust calls the
+    variant.
   - "a compiled crate does not say whether its `extern crate` is hidden": a `pub use` does say it. So what `alloc` offers is there with
     `pub extern crate alloc as inner;` and `pub use inner as alloc;`. For a crate that the package uses, `pub use other_crate;` is enough
     from edition 2018 on.
@@ -120,7 +128,7 @@ These have no line:
 - what is `#[doc(hidden)]`, also where a `pub use` gives it another name. It has a line if the attribute is on an `extern crate` or on a whole
   `extern` block, because a compiled crate does not say so. A `pub use` of such a crate counts as shown
 - a name that two `*` bring for different items of one namespace: types and modules, values such as functions, or macros. Rust does not take it
-- what an `impl` of a trait gives to a type: it comes with objects
+- what an `impl` of a trait gives to a type
 - what is inside any other alias, such as `type Old = New`, or a crate's own `type Result<T> = std::result::Result<T, Error>`
 
 The bindings are a file of Rust source with one `luau_vm::Module` for the crate, and one inside it for each table.
@@ -128,9 +136,47 @@ The bindings are a file of Rust source with one `luau_vm::Module` for the crate,
 - To read a name that is not available is an error with the reason from the report, as in "transmute is not available: it is unsafe". Other names
   are `nil`, as in any table. What is inside a refused name, or in a type without a name, a script cannot even ask for.
 - If Rust lets the caller choose a type, what the script passes decides: a number, or a text.
-- A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones,
-  and which can refuse some. Of std, `neoc` refuses `process.abort` and `thread.park`, and its `process.exit` writes the output
-  first. The types do not know of that.
+- A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones, and
+  which can refuse some. Of std, `neoc` refuses [these](features/005-use-rusts-standard-library.feature), such as `thread.park`, and its
+  `process.exit` writes the output first. The types do not know of that.
+
+## Values that scripts hold
+
+A script can hold a value of any struct, enum or union without type, const or lifetime parameters, such as `Basket` or `Duration`. A function can
+give one, take one for itself as `Basket`, or use it as `&Basket` or `&mut Basket`. `String` is a text in scripts and no such value, so `&String`
+and `&mut String` are not available. Nor are types without a fixed size, such as `Path`.
+
+A program that offers such values needs the allocator of `luau-vm`. Luau's collector does not see the memory of Rust values, so without it, those
+that a script has thrown away can pile up until memory runs out:
+
+    #[global_allocator]
+    static ALLOCATOR: luau_vm::CountingAllocator = luau_vm::CountingAllocator;
+
+- What the type has inside are its methods: `basket:count()` is `shop.Basket.count(basket)`. The bindings of a crate bring them for its own
+  types and for those that it passes on with `pub use`. If `shop` has functions
+  with `Duration` but does not pass it on, a `Duration` from it has no methods until a script has `require("@rust/std")`.
+- To the checker too, a type is the same one in the files of all crates, whatever name each of them has for it, with two exceptions:
+  - if a crate uses two versions of another one, their types get an id that the files of others do not have.
+  - a type that each system defines somewhere else is only the same one in the files of two crates if both have it on the same systems.
+- Between crates, there are three mistakes that the checker does not find, and that are errors when the script runs:
+  - a method that does not exist, or a wrong use of one, on a value whose type is from another crate than the function that gave it. An example is
+    `local age = shop.age()`, a `Duration` of std, and then `age:refuel()`. Only the file of the type's own crate says what its methods are.
+  - with Luau's new solver, a variable of the wrong type between two crates, as in `local opened = shop.opened()`, which gives an `Instant`, and
+    then `std.thread.sleep(opened)`, which takes a `Duration`. This solver finds no difference between a type with methods and one that may have any.
+  - a value of one version of a crate for a function that takes another version, if the two functions are in the files of two crates that each know
+    only one version. A file has no id for the only version, since the id changes with how the crate was built.
+- A function that takes a value leaves the script nothing of it: to use it again is an error that names this function. If the type is `Copy`, the
+  function gets a copy, as in Rust.
+- The file of Luau types exports a type for each Rust type whose values scripts can hold, for a script to name, as in `basket: shop.Basket`.
+  Its name comes from the path:
+  - the public one in the crate, as in `time_Duration` for `std::time::Duration`, also if another crate defines it: with
+    `pub use std::time::Duration as Age`, it is `shop.Age`
+  - without one, the path that rustc prints for it: `std_time_Duration`, though `core` defines it
+  - what Luau has no letter for becomes `_`, as in `Gr__e` for `Größe`
+  - there is a `_` behind it in each of these cases: the name has no capital letter, as in `held_number_` for `held::number`, it ends in
+    `Functions`, or another type has it already
+
+What borrows from a value, as `basket:first()` does with a `&Fruit`, is not available yet.
 
 ## Rust's standard library and Lute
 
@@ -180,7 +226,7 @@ their types](../decisions/2026-12-23-install-modules-as-packages.md).
 
 [Rust's standard library](features/005-use-rusts-standard-library.feature), in this order:
 
-1. Objects without type parameters, such as `Duration`
+1. What borrows from an object, and loops over it
 2. `BTreeMap`
 
 ## Later

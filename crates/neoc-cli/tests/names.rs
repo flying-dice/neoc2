@@ -27,7 +27,7 @@ fn run_with(folder: &Path, script: &Path, variables: &[(&str, &Path)]) -> (Strin
 fn a_script_behind_a_link_loads_the_files_next_to_it() {
     use std::os::unix::fs::symlink;
 
-    let dir = TempDir::new().unwrap();
+    let dir = folder();
     let dir = dir.path();
     fs::create_dir_all(dir.join("real/sub")).unwrap();
     symlink(dir.join("real/sub"), dir.join("link")).unwrap();
@@ -61,7 +61,7 @@ fn a_script_behind_a_link_loads_the_files_next_to_it() {
 fn a_file_behind_a_link_is_one_module() {
     use std::os::unix::fs::symlink;
 
-    let dir = TempDir::new().unwrap();
+    let dir = folder();
     let dir = dir.path();
     fs::create_dir(dir.join("fruit")).unwrap();
     fs::write(dir.join("fruit/pears.luau"), "return {}").unwrap();
@@ -81,7 +81,7 @@ fn a_file_behind_a_link_is_one_module() {
 fn a_link_stays_in_the_path_of_a_script() {
     use std::os::unix::fs::symlink;
 
-    let dir = TempDir::new().unwrap();
+    let dir = folder();
     let dir = dir.path();
     fs::create_dir_all(dir.join("far/shop/sub")).unwrap();
     fs::create_dir_all(dir.join("fruit/sub")).unwrap();
@@ -111,9 +111,16 @@ fn a_link_stays_in_the_path_of_a_script() {
     }
 }
 
+/// So that no `neoc.json` around the folder for temporary files counts.
+fn folder() -> TempDir {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("neoc.json"), "{}").unwrap();
+    dir
+}
+
 #[test]
 fn an_alias_can_be_in_the_home_folder_or_name_a_whole_file() {
-    let (home, project) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let (home, project) = (folder(), folder());
     let (home, project) = (home.path(), project.path());
     fs::create_dir(home.join("shared")).unwrap();
     fs::write(home.join("shared/pears.luau"), "return 3").unwrap();
@@ -134,7 +141,7 @@ fn an_alias_can_be_in_the_home_folder_or_name_a_whole_file() {
 #[cfg(unix)]
 #[test]
 fn an_empty_or_relative_home_folder_is_not_the_current_directory() {
-    let dir = TempDir::new().unwrap();
+    let dir = folder();
     let dir = dir.path();
     fs::create_dir(dir.join("shared")).unwrap();
     fs::write(dir.join("shared/pears.luau"), "return 3").unwrap();
@@ -157,7 +164,7 @@ fn an_empty_or_relative_home_folder_is_not_the_current_directory() {
 #[cfg(unix)]
 #[test]
 fn an_absolute_alias_that_leads_above_the_root_stays_in_it() {
-    let dir = TempDir::new().unwrap();
+    let dir = folder();
     let dir = &dir.path().join(r"fruit\red");
     fs::create_dir(dir).unwrap();
     // Rust shows a text as Luau reads it.
@@ -173,7 +180,7 @@ fn an_absolute_alias_that_leads_above_the_root_stays_in_it() {
 /// `@std/test` itself loads this file as `@self/env`.
 #[test]
 fn a_file_of_the_library_is_one_module() {
-    let dir = TempDir::new().unwrap();
+    let dir = folder();
     let main = "require('@std/test').case('pears', function() end)
         print(#require('@std/test/env').anonymous)";
     fs::write(dir.path().join("main.luau"), main).unwrap();
@@ -184,7 +191,7 @@ fn a_file_of_the_library_is_one_module() {
 /// `~` is the home folder in an alias, but not here.
 #[test]
 fn a_folder_can_have_the_name_of_the_home_folder() {
-    let dir = TempDir::new().unwrap();
+    let dir = folder();
     let dir = dir.path();
     fs::create_dir(dir.join("~")).unwrap();
     fs::write(dir.join("~/main.luau"), "print(require('./pears'))").unwrap();
@@ -196,7 +203,7 @@ fn a_folder_can_have_the_name_of_the_home_folder() {
 /// On Windows and most Macs all of these names are one file.
 #[test]
 fn names_in_another_case_are_one_module_if_the_system_gives_them_one_path() {
-    let dir = TempDir::new().unwrap();
+    let dir = folder();
     let dir = dir.path();
     fs::create_dir(dir.join("fruit")).unwrap();
     // A capital sigma has two small forms, and the second is for the end of a word.
@@ -230,7 +237,7 @@ fn names_in_another_case_are_one_module_if_the_system_gives_them_one_path() {
 fn a_script_loads_its_files_however_windows_writes_the_path() {
     use std::path::{Component, Prefix};
 
-    let dir = TempDir::new().unwrap();
+    let dir = folder();
     let dir = dir.path();
     let main = r"local red = require('@red')
         print(red == require('./fruit/red') and red == require('@full'))";
@@ -264,7 +271,7 @@ fn a_script_loads_its_files_however_windows_writes_the_path() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_script_in_a_folder_with_a_very_long_path_loads_its_files() {
-    let dir = TempDir::new().unwrap();
+    let dir = folder();
     let script = r#"set -e
         name=$(printf 'a%.0s' $(seq 200))
         for _ in $(seq 25); do mkdir $name; cd $name; done
@@ -301,7 +308,7 @@ fn a_script_in_a_folder_with_a_very_long_path_loads_its_files() {
 fn an_alias_cannot_lead_to_another_drive_from_inside_a_path() {
     use std::path::{Component, Prefix};
 
-    let dir = TempDir::new().unwrap();
+    let dir = folder();
     let dir = dir.path();
     let Some(Component::Prefix(prefix)) = dir.components().next() else {
         panic!("{dir:?} is not absolute");
@@ -331,7 +338,7 @@ fn an_alias_cannot_lead_to_another_drive_from_inside_a_path() {
 fn a_temporary_folder_that_is_not_utf_8_is_an_error() {
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 
-    let dir = TempDir::new().unwrap();
+    let dir = folder();
     let dir = dir.path();
     let main = "print(pcall(require('@lute/system').tmpdir))";
     fs::write(dir.join("main.luau"), main).unwrap();
@@ -351,7 +358,7 @@ fn a_script_in_a_folder_that_is_not_utf_8_loads_the_files_next_to_it() {
     let odd: std::ffi::OsString =
         std::os::windows::ffi::OsStringExt::from_wide(&[0xd83c, 0x61, 0xdf50, 0xe9]);
 
-    let dir = TempDir::new().unwrap();
+    let dir = folder();
     let folder = dir.path().join(&odd);
     let alike = dir.path().join(&*odd.to_string_lossy());
     fs::create_dir(&folder).unwrap();

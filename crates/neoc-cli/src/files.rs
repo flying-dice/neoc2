@@ -201,7 +201,8 @@ impl Files for FilesAndLibrary {
     }
 }
 
-/// The names of the modules that a script needs a permission for. All that others of the library reach is in these.
+/// The names of the modules that a script needs a permission for. Others of the library, such as `@std`, need none,
+/// because they reach the system only through these.
 pub fn modules_of_lute() -> Vec<String> {
     let files = LIBRARY.iter();
     files.filter_map(|(file, _)| module_of_lute(file)).collect()

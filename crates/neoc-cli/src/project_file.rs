@@ -81,10 +81,6 @@ impl ProjectFile {
         self.full_path.as_deref().unwrap_or(&self.path)
     }
 
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
     pub fn allowed(&self) -> &[String] {
         &self.allowed
     }
@@ -104,10 +100,7 @@ impl<'a> Members<'a> {
     fn parse(text: &'a str) -> Result<Self, String> {
         // An editor on Windows can put this mark in front.
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-        let mut deserializer = serde_json::Deserializer::from_str(text);
-        let members = Self::deserialize(&mut deserializer).map_err(|error| error.to_string())?;
-        deserializer.end().map_err(|error| error.to_string())?;
-        Ok(members)
+        serde_json::from_str(text).map_err(|error| error.to_string())
     }
 
     fn allow(&self) -> Result<Vec<String>, String> {

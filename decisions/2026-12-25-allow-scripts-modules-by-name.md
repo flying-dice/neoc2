@@ -52,6 +52,8 @@ anything finer.
   a permission that is as good as `-A`.
 - A project that you cloned costs one question, or more if its list does not fit on the screen. So do the names that are added to it later. A folder that
   moved asks again.
+- Whoever has a variable such as `XDG_CONFIG_HOME` lead into a project lets that project answer for them, in neoc as in every other program. neoc does
+  not look for this, because a home folder can itself be a project.
 - A script that may write files can also change what was accepted. New code under an accepted list is not noticed.
 - An answer at the terminal can be tricked out of people, as [Deno](https://github.com/advisories/GHSA-mc52-jpm2-cqh6) has seen. neoc
   resets how text looks, ignores what was typed before the question, and shows characters that a terminal obeys as codes. But a script can still print

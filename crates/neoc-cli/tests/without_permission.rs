@@ -40,8 +40,13 @@ fn a_function_without_a_permission_is_on_the_list() {
         fs::write(&list, &found).unwrap();
     }
     let list = fs::read_to_string(&list).unwrap();
-    for (found, listed) in found.lines().zip(list.lines()) {
-        assert_eq!(found, listed);
+    let (mut found, mut listed) = (found.lines(), list.lines());
+    loop {
+        // One line at a time, because each can be long.
+        let lines = (found.next(), listed.next());
+        assert_eq!(lines.0, lines.1);
+        if lines == (None, None) {
+            break;
+        }
     }
-    assert_eq!(found.lines().count(), list.lines().count());
 }

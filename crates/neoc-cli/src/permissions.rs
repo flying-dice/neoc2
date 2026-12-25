@@ -45,7 +45,7 @@ pub struct Grants {
     file: ProjectFile,
     allowed: RefCell<BTreeSet<String>>,
     /// What `neoc.json` lists and nobody has accepted.
-    not_accepted: BTreeSet<String>,
+    not_accepted: Vec<String>,
     /// Those that got a no at the terminal, so that a script cannot repeat the question until it gets a yes.
     refused: RefCell<BTreeSet<String>>,
 }
@@ -57,19 +57,25 @@ impl Grants {
         let variable = env::var_os(VARIABLE).unwrap_or_default();
         let variable: Vec<_> = names_in(&variable.to_string_lossy()).collect();
         let known = LazyCell::new(|| builtin_names(modules));
+        // The names of the modules are only made for a name with an `@`.
+        let check = |name: &String| match name.strip_prefix('@') {
+            Some(_) => check_builtin_name(name, &known),
+            None => check_native_name(name),
+        };
         for (place, names) in [
             ("--allow", &arguments.allowed[..]),
             (VARIABLE, &variable),
             (project_file::NAME, file.allowed()),
         ] {
-            check_names(names, &known).map_err(|problem| format!("{place}: {problem}"))?;
+            let result = names.iter().try_for_each(check);
+            result.map_err(|problem| format!("{place}: {problem}"))?;
         }
         let can_ask = arguments.can_ask && io::stdin().is_terminal() && io::stderr().is_terminal();
         let mut grants = Self {
             everything: arguments.allows_everything,
             sources_to_show: can_ask.then(Sources::new),
             allowed: RefCell::new(arguments.allowed.iter().cloned().chain(variable).collect()),
-            not_accepted: BTreeSet::new(),
+            not_accepted: Vec::new(),
             refused: RefCell::default(),
             file,
         };
@@ -89,7 +95,7 @@ impl Grants {
         }
         // Without a place for answers, none was ever given.
         let Ok(store) = trust::store() else {
-            self.not_accepted.extend(pending);
+            self.not_accepted = pending;
             return Ok(());
         };
         if let Ok(path) = self.file.full_path() {
@@ -98,21 +104,26 @@ impl Grants {
             let allowed = self.allowed.get_mut();
             allowed.extend(pending.extract_if(.., is_accepted));
         }
-        // After a no, the rest is not asked about either, but only when a script loads one.
-        while self.can_ask() && self.not_accepted.is_empty() && !pending.is_empty() {
-            let path = self.file.shown_path();
-            let count = Question::most_names(path, &pending, &store);
-            let names: Vec<_> = pending.drain(..count).collect();
-            if self.ask_about_project_file(&names, &store) {
-                self.allowed.get_mut().extend(names);
-                // An answer can cover what comes later, as `@rust/std` does for `@rust/std/fs`.
-                pending.retain(|name| !self.is_allowed(name));
-            } else {
-                self.not_accepted.extend(names);
-            }
+        if self.can_ask() {
+            self.ask_about_pending(&mut pending, &store);
         }
-        self.not_accepted.extend(pending);
+        self.not_accepted = pending;
         Ok(())
+    }
+
+    /// Leaves those that nobody accepted. After a no, the rest is not asked about either, but only when a script loads
+    /// one.
+    fn ask_about_pending(&mut self, pending: &mut Vec<String>, store: &Path) {
+        while !pending.is_empty() {
+            let path = self.file.shown_path();
+            let count = Question::most_names(path, pending, store);
+            if !self.ask_about_project_file(&pending[..count], store) {
+                return;
+            }
+            self.allowed.get_mut().extend(pending.drain(..count));
+            // An answer can cover what comes later, as `@rust/std` does for `@rust/std/fs`.
+            pending.retain(|name| !self.is_allowed(name));
+        }
     }
 
     /// Whether these names from the project's file count.
@@ -130,9 +141,11 @@ impl Grants {
     /// Adds the module to the project's file, and accepts it there.
     fn always_allow(&self, module: &str) -> Result<(), String> {
         let store = trust::store()?;
-        // In this order, because a name that is accepted but not in the file does not count.
-        trust::accept(&store, self.file.full_path()?, &[module])?;
-        self.file.add(module)
+        if !self.file.allowed().iter().any(|name| name == module) {
+            self.file.add(module)?;
+        }
+        // Last, so that nothing counts later if this fails.
+        trust::accept(&store, self.file.full_path()?, &[module])
     }
 
     fn refusal_for(&self, module: &str) -> String {
@@ -140,13 +153,19 @@ impl Grants {
             "permission denied for module `{module}`. To allow it, run neoc with --allow {module}, or allow everything \
              with -A"
         );
-        if is_covered(module, &self.not_accepted) {
-            let path = self.file.path().display();
+        if self.asks_for(module) {
+            let path = self.file.shown_path().display();
             refusal += &format!(
                 ". {path} asks for it, but that only counts once you accept it at a terminal"
             );
         }
         refusal
+    }
+
+    /// Whether the project's file does, and nobody accepted it.
+    fn asks_for(&self, module: &str) -> bool {
+        let is_listed = |name| self.not_accepted.iter().any(|listed| listed == name);
+        names_that_cover(module).any(is_listed)
     }
 
     fn can_ask(&self) -> bool {
@@ -189,20 +208,6 @@ fn check_native_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// `known` is only made for a name with an `@`.
-fn check_names(
-    names: &[String],
-    known: &LazyCell<Vec<String>, impl FnOnce() -> Vec<String>>,
-) -> Result<(), String> {
-    names.iter().try_for_each(|name| {
-        if name.starts_with('@') {
-            check_builtin_name(name, known)
-        } else {
-            check_native_name(name)
-        }
-    })
-}
-
 fn check_builtin_name(name: &str, known: &[String]) -> Result<(), String> {
     if known.iter().any(|known| known == name) {
         return Ok(());
@@ -233,11 +238,14 @@ fn only_calculates(module: &str) -> bool {
     in_std.is_some_and(|name| ONLY_CALCULATE.contains(&name))
 }
 
-/// Whether one of the names is this module, or one that it is inside of: `@rust/std` brings `@rust/std/fs`, but not the
-/// other way around.
 fn is_covered(module: &str, names: &BTreeSet<String>) -> bool {
+    names_that_cover(module).any(|name| names.contains(name))
+}
+
+/// The module itself, and those that it is inside of: `@rust/std` brings `@rust/std/fs`, but not the other way around.
+fn names_that_cover(module: &str) -> impl Iterator<Item = &str> {
     let around = module.match_indices('/').map(|(end, _)| &module[..end]);
-    around.chain([module]).any(|name| names.contains(name))
+    around.chain([module])
 }
 
 impl Permissions for Grants {
@@ -248,14 +256,16 @@ impl Permissions for Grants {
 
     fn ask(&self, module: &str, place: &str) -> Result<(), String> {
         let module = &*name_to_allow(module);
-        let was_refused = self.refused.borrow().contains(module);
-        if let Some(sources) = self.sources_to_show.as_ref().filter(|_| !was_refused) {
+        if self.refused.borrow().contains(module) {
+            return Err(self.refusal_for(module));
+        }
+        if let Some(sources) = &self.sources_to_show {
             let line = sources.line_at(place);
             let question = Question::Module {
                 name: module,
                 place,
                 line: line.as_deref(),
-                file: self.file.path(),
+                file: self.file.shown_path(),
             };
             let answer = question.ask();
             if answer != Answer::No {

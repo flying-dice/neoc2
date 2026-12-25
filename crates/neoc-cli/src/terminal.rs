@@ -205,3 +205,22 @@ mod system {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    #[test]
+    fn input_is_dropped_until_nothing_more_comes() {
+        let (dropped, left) = (Cell::new(0), Cell::new(3));
+        let drop_all = || {
+            dropped.set(dropped.get() + 1);
+            Ok(())
+        };
+        let comes_more = || Ok(left.replace(left.get() - 1) > 0);
+        drop_until_quiet(drop_all, comes_more).unwrap();
+        assert_eq!((dropped.get(), left.get()), (4, -1));
+    }
+}

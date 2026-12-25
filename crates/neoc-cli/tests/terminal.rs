@@ -7,8 +7,6 @@ use std::{
     os::unix::fs::symlink,
     path::Path,
     process::Command,
-    thread,
-    time::Duration,
 };
 
 use rustix::{
@@ -112,14 +110,14 @@ fn a_module_is_asked_for_until_the_answer_is_always() {
         shown.contains("at main.luau:1   require('@lute/process')"),
         "{shown}"
     );
-    assert!(shown.contains("loaded"), "{shown}");
+    assert!(shown.ends_with("loaded\r\n"), "{shown}");
     let shown = run(dir.path(), &["n\n"]);
     assert!(
         shown.contains("permission denied for module `@lute/process`"),
         "{shown}"
     );
     let shown = run(dir.path(), &["a\n"]);
-    assert!(shown.contains("loaded"), "{shown}");
+    assert!(shown.ends_with("loaded\r\n"), "{shown}");
     let shown = run(dir.path(), &[]);
     assert!(
         shown.ends_with("loaded\r\n") && !shown.contains('?'),
@@ -141,9 +139,9 @@ fn what_a_project_lists_is_asked_for_once_and_then_for_what_is_added() {
     fs::write(dir.path().join("shop/neoc.json"), both).unwrap();
     let shown = run(dir.path(), &["o\n"]);
     assert!(shown.contains("asks for:\r\n  @lute/system\r\n"), "{shown}");
-    assert!(shown.contains("loaded"), "{shown}");
+    assert!(shown.ends_with("loaded\r\n"), "{shown}");
     let shown = run(dir.path(), &["a\n"]);
-    assert!(shown.contains("loaded"), "{shown}");
+    assert!(shown.ends_with("loaded\r\n"), "{shown}");
     let shown = run(dir.path(), &[]);
     assert!(shown.ends_with("loaded\r\n"), "{shown}");
 }
@@ -155,37 +153,18 @@ fn an_answer_typed_before_the_question_does_not_count() {
         while os.clock() - start < 0.3 do end
         require('@lute/process') print('loaded')";
     let dir = shop(script, None);
-    // The second one is more than the terminal holds, so the rest only gets in once neoc has dropped the first part.
-    for typed_at_once in ["o\na\n", &"o\n".repeat(10_000)] {
+    // Another answer, a line without its end, and more than the terminal holds, so that the rest only gets in once neoc
+    // has dropped the first part.
+    for typed_at_once in ["o\na\n", "o\na", &"o\n".repeat(10_000)] {
         let shown = run(dir.path(), &[typed_at_once, "n\n"]);
+        // Nothing of it is shown behind the question, which could push that off the screen.
         assert!(
-            shown.contains("permission denied for module `@lute/process`"),
+            shown.contains(
+                "allow [a]lways > n\r\nmain.luau:4: permission denied for module `@lute/process`"
+            ),
             "{shown}"
         );
     }
-}
-
-/// A script can ask the terminal something, and the terminal then types the answer. That must not come between the
-/// question and the mark behind it, or it could push the question off the screen.
-#[test]
-fn what_the_terminal_types_is_not_shown_behind_the_question() {
-    let script = "print('?????') require('@lute/process')";
-    let dir = shop(script, None);
-    let shown = talk("shop", dir.path(), SCREEN, |shown, terminal| {
-        if shown.ends_with(b"?????\r\n") {
-            // One long line that comes slowly, with the answer at its end.
-            for _ in 0..30 {
-                terminal.write_all(b"xxxxx").unwrap();
-                thread::sleep(Duration::from_millis(10));
-            }
-            terminal.write_all(b"\na\n").unwrap();
-        } else if shown.ends_with(b"> ") {
-            terminal.write_all(b"n\n").unwrap();
-        }
-    });
-    let (_, question) = shown.split_once("A script wants").unwrap();
-    assert!(!question.contains('x'), "{shown}");
-    assert!(shown.contains("permission denied"), "{shown}");
 }
 
 #[test]
@@ -209,16 +188,17 @@ fn a_long_list_is_asked_about_in_parts_that_fit_on_the_screen() {
         .collect();
     let list = format!(r#"{{ "allow": ["@lute/process"{names}] }}"#);
     let dir = shop("require('@lute/process') print('loaded')", Some(&list));
-    // A row for the path, one for each name, one for the question, and one stays free.
-    let shown = run_in("shop", dir.path(), (11, 1000), &["a\n", "n\n"]);
-    assert!(shown.contains("pears6\r\nAllow these 8 "), "{shown}");
+    // A row for each path, one for each name, one for the answers, and one stays free.
+    let shown = run_in("shop", dir.path(), (12, 1000), &["a\n", "n\n"]);
+    let (first, second) = shown.split_once("Allow these 8 ").unwrap();
+    assert!(first.contains("  pears6\r\n("), "{shown}");
     assert!(
-        shown.contains("asks for:\r\n  pears7\r\n  pears8\r\nAllow these 2 "),
+        second.contains("asks for:\r\n  pears7\r\n  pears8\r\n("),
         "{shown}"
     );
-    assert!(shown.contains("loaded"), "{shown}");
+    assert!(shown.ends_with("loaded\r\n"), "{shown}");
     let shown = run_in("shop", dir.path(), (4, 1000), &["n\n"]);
-    assert!(shown.contains("loaded"), "{shown}");
+    assert!(shown.ends_with("loaded\r\n"), "{shown}");
 }
 
 #[test]
@@ -232,7 +212,7 @@ fn a_terminal_without_a_size_gets_a_question_for_each_name() {
         shown.contains("Allow @lute/process for all that runs?"),
         "{shown}"
     );
-    assert!(shown.contains("loaded"), "{shown}");
+    assert!(shown.ends_with("loaded\r\n"), "{shown}");
 }
 
 #[test]
@@ -240,8 +220,17 @@ fn a_list_is_not_asked_about_again_where_an_answer_covers_the_rest() {
     let list = r#"{ "allow": ["@rust/std/thread", "@rust/std/arch", "@rust/std/env", "@rust/std/fs", "@rust/std/os",
         "@rust/std/panic", "@rust/std/process", "@rust/std/sync", "@rust/std"] }"#;
     let dir = shop("print('loaded')", Some(list));
-    let shown = run(dir.path(), &["o\n"]);
-    assert!(shown.contains("loaded"), "{shown}");
+    // Only the first name fits on the screen.
+    let shown = run_in("shop", dir.path(), (4, 1000), &["o\n"]);
+    assert!(shown.ends_with("loaded\r\n"), "{shown}");
+}
+
+#[test]
+fn a_question_that_does_not_fit_is_a_no() {
+    let dir = shop(SCRIPT, None);
+    let shown = run_in("shop", dir.path(), (2, 20), &[]);
+    assert!(shown.contains("the terminal is too small"), "{shown}");
+    assert!(shown.contains("permission denied"), "{shown}");
 }
 
 #[test]

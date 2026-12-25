@@ -110,8 +110,16 @@ fn a_file(world: &mut World, file: String, step: &Step) {
 #[given(regex = "^I accepted `(.+)` from `(.+)`$")]
 fn i_accepted(world: &mut World, module: String, file: String) {
     let file = world.dir.path().join(file).canonicalize().unwrap();
-    let accepted = format!("{{ {file:?}: [{module:?}] }}");
-    world.write("configuration/neoc/trust.json", &accepted);
+    let accepted = serde_json::json!({ file.to_str().unwrap(): [module] });
+    world.write("configuration/neoc/trust.json", &accepted.to_string());
+    #[cfg(unix)]
+    for (path, mode) in [("neoc", 0o700), ("neoc/trust.json", 0o600)] {
+        use std::os::unix::fs::PermissionsExt;
+
+        // Whatever the one who runs the tests has set, others cannot change it.
+        let mode = fs::Permissions::from_mode(mode);
+        fs::set_permissions(world.configuration().join(path), mode).unwrap();
+    }
 }
 
 #[given(regex = "^the environment variable `(.+)` is \"(.*)\"$")]

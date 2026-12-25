@@ -402,6 +402,23 @@ fn the_reason_of_the_last_module_counts_whatever_is_allowed() {
 }
 
 #[test]
+fn a_module_comes_before_a_function_with_the_same_name() {
+    const MODULES: &[Module] = &[Module {
+        functions: || vec![Offer::new(c"numbers", || 4.0)],
+        ..SHOP
+    }];
+    let host = Host {
+        allows: &["@rust/shop"],
+        ..Host::default()
+    };
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory::new(&[]), MODULES, host.clone())
+        .unwrap();
+    let error = vm.run(c"@main.luau", b"print(require('@rust/shop').numbers)");
+    assert_eq!(error.unwrap_err(), "main.luau:1: no @rust/shop/numbers");
+}
+
+#[test]
 fn a_later_function_or_module_takes_the_place_of_the_other() {
     const FUNCTION: Module = Module {
         name: c"@rust/shop",
@@ -449,7 +466,16 @@ fn a_module_whose_name_is_not_utf_8_is_an_error() {
 
 #[test]
 fn any_number_of_modules_can_refuse_names() {
-    static MODULES: [Module; 300] = [SHOP; 300];
+    static MODULES: [Module; 300] = {
+        let mut modules = [SHOP; 300];
+        modules[0].refused = || {
+            vec![Refused {
+                reason: "it is the first",
+                names: "first",
+            }]
+        };
+        modules
+    };
     for allows in [&["@rust/shop/numbers"][..], &[]] {
         let host = Host {
             allows,
@@ -458,7 +484,8 @@ fn any_number_of_modules_can_refuse_names() {
         let mut vm = Vm::new().unwrap();
         vm.add_require(Memory::new(&[]), &MODULES, host).unwrap();
         let source = b"local shop = require('@rust/shop')
-            assert(shop.weigh == nil and not pcall(function() return shop.peek end))";
+            local _, message = pcall(function() return shop.first end)
+            assert(shop.weigh == nil and string.find(message, 'it is the first'), message)";
         vm.run(c"@main.luau", source).unwrap();
     }
 }
@@ -1282,7 +1309,7 @@ fn a_module_allowed_later_that_runs_out_of_memory_leaves_the_methods_as_they_are
             read()
         end
         assert(count() == 3)";
-    // Noting that the script has the module is the one thing that needs memory here.
+    // Only the text for the place and the note that the script has the module need memory here.
     let failures = count_allocation_failures(ONE_AND_OTHER, &host, source);
     assert!(failures > 0);
 }

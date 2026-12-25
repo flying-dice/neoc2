@@ -3,8 +3,9 @@ Feature: Use Rust's standard library
   I want Rust's standard library as a Luau module
   So that I get fast, proven building blocks without writing any Rust
 
-  The module is generated from Rust itself, with nothing written by hand, and keeps Rust's names.
-  Objects, such as a `BTreeMap`, are still to come.
+  The module is generated from Rust itself, and keeps Rust's names. By hand, `neoc` only changes `process.exit`, so that no output is lost, and
+  refuses the few functions that would only do harm in a script.
+  Values of types with parameters, such as a `BTreeMap`, are still to come.
 
   @next
   Scenario: Keep items in order
@@ -154,9 +155,25 @@ Feature: Use Rust's standard library
     And stderr contains "<name> is not available: <reason>"
 
     Examples:
-      | module  | name  | reason                                        |
-      | process | abort | it would lose what the script has printed     |
-      | thread  | park  | nothing could wake the script again           |
+      | module       | name       | reason                                    |
+      | process      | abort      | it would lose what the script has printed |
+      | sync.Barrier | wait       | nothing could wake the script again       |
+      | sync.Once    | wait       | nothing could wake the script again       |
+      | sync.Once    | wait_force | nothing could wake the script again       |
+      | thread       | park       | nothing could wake the script again       |
+
+  Scenario: What Rust gives a script can have methods
+    Given a file `main.luau` containing:
+      """
+      local std = require("@rust/std")
+      local pause = std.time.Duration.from_millis(1500)
+      print(pause:as_secs(), pause:subsec_millis())
+      """
+    When I run `neoc --allow @rust/std/time main.luau`
+    Then stdout is:
+      """
+      1	500
+      """
 
   @next
   Scenario: A mistake is found before the script runs

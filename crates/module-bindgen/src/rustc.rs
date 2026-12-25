@@ -11,12 +11,18 @@ use std::{
 use rustc_driver::{Callbacks, Compilation, catch_fatal_errors, run_compiler};
 use rustc_errors::{DiagInner, emitter::Emitter, formatting::format_diag_messages};
 use rustc_feature::UnstableFeatures;
-use rustc_hir::def::Namespace;
+use rustc_hir::{
+    Expr, ExprKind,
+    def::{DefKind, Namespace},
+    def_id::DefPathHash,
+    intravisit::{self, Visitor},
+};
 use rustc_infer::infer::{InferCtxt, TyCtxtInferExt};
 use rustc_interface::interface::{Compiler, Config};
 use rustc_lint_defs::Level;
+use rustc_middle::hir::nested_filter::OnlyBodies;
 use rustc_middle::ty::{
-    TyCtxt, TypingMode,
+    TyCtxt, TypeckResults, TypingMode,
     print::{FmtPrinter, Print},
 };
 use rustc_session::config::{Input, OutputType, OutputTypes};
@@ -79,12 +85,19 @@ impl Rustc<'_> {
         })
     }
 
-    /// Builds the source as far as it goes without a linker, and gives what rustc refuses.
-    pub fn build(&self, source: String) -> Result<Vec<Refusal>, Box<dyn Error>> {
+    /// Builds the source as far as it goes without a linker, and gives what rustc refuses. The source has a public function
+    /// for each of `expected_functions`, in this order, which must name the one given there. A path can lead to another one that has
+    /// the same types.
+    pub fn build(
+        &self,
+        source: String,
+        expected_functions: &[Option<DefPathHash>],
+    ) -> Result<Vec<Refusal>, Box<dyn Error>> {
         let mut is_checked = false;
         // As stable Rust builds the bindings, whatever `RUSTC_BOOTSTRAP` says.
-        let refusals = self.run(source, UnstableFeatures::Disallow, |_| {
+        let refusals = self.run(source, UnstableFeatures::Disallow, |tcx| {
             is_checked = true;
+            check_paths(tcx, expected_functions);
             Compilation::Continue
         })?;
         if refusals.is_empty() && !is_checked {
@@ -122,6 +135,55 @@ impl Rustc<'_> {
             });
         }
         Ok(refusals)
+    }
+}
+
+/// Refuses a function of the source without a path to the one expected for it. Both are in the same order.
+fn check_paths(tcx: TyCtxt<'_>, expected_functions: &[Option<DefPathHash>]) {
+    let functions = tcx.hir_crate_items(()).free_items();
+    let functions = functions.map(|item| item.owner_id.def_id);
+    let functions = functions.filter(|&id| tcx.def_kind(id) == DefKind::Fn);
+    for (id, expected) in functions.zip(expected_functions) {
+        // Also for one without an expected function: this is where rustc finds its errors.
+        let types = tcx.typeck(id);
+        let Some(expected) = *expected else { continue };
+        let mut search = PathSearch {
+            tcx,
+            types,
+            expected,
+            is_found: false,
+        };
+        search.visit_body(tcx.hir_body_owned_by(id));
+        // rustc has refused a function with errors already.
+        if types.tainted_by_errors.is_none() && !search.is_found {
+            let message = "its path leads to another item";
+            tcx.dcx().span_err(tcx.def_span(id), message);
+        }
+    }
+}
+
+/// Finds out whether a path in a function leads to what is expected, also in its closures.
+struct PathSearch<'tcx> {
+    tcx: TyCtxt<'tcx>,
+    types: &'tcx TypeckResults<'tcx>,
+    expected: DefPathHash,
+    is_found: bool,
+}
+
+impl<'tcx> Visitor<'tcx> for PathSearch<'tcx> {
+    type NestedFilter = OnlyBodies;
+
+    fn maybe_tcx(&mut self) -> TyCtxt<'tcx> {
+        self.tcx
+    }
+
+    fn visit_expr(&mut self, expression: &'tcx Expr<'tcx>) {
+        if let ExprKind::Path(path) = &expression.kind
+            && let Some(id) = self.types.qpath_res(path, expression.hir_id).opt_def_id()
+        {
+            self.is_found |= self.tcx.def_path_hash(id) == self.expected;
+        }
+        intravisit::walk_expr(self, expression);
     }
 }
 

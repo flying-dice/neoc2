@@ -16,7 +16,8 @@ const LARGEST: usize = 1_000_000;
 /// The text of a file, or of the one that a link leads to.
 pub fn read(path: &Path) -> io::Result<String> {
     let mut options = File::options();
-    never_wait(options.read(true));
+    options.read(true);
+    open_at_once(&mut options, false);
     text_of(&options.open(path)?)
 }
 
@@ -51,27 +52,30 @@ fn open_to_change(path: &Path) -> io::Result<Option<File>> {
     }
     let mut options = File::options();
     // For writing too, which fails for one that is only for reading.
-    never_wait(options.read(true).write(true));
+    options.read(true).write(true);
+    open_at_once(&mut options, true);
     match options.open(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         other => other.map(Some),
     }
 }
 
-/// To open a pipe can take for ever, until somebody opens its other end.
-fn never_wait(options: &mut OpenOptions) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
+/// To open a pipe can take for ever, until somebody opens its other end. `refuses_links` is for one that somebody makes
+/// between the look at the path and this.
+#[cfg(unix)]
+fn open_at_once(options: &mut OpenOptions, refuses_links: bool) {
+    use std::os::unix::fs::OpenOptionsExt;
 
-        use rustix::fs::OFlags;
+    use rustix::fs::OFlags;
 
-        let flags = OFlags::NONBLOCK | OFlags::NOCTTY;
-        options.custom_flags(flags.bits().cast_signed());
-    }
-    #[cfg(not(unix))]
-    let _ = options;
+    let mut flags = OFlags::NONBLOCK | OFlags::NOCTTY;
+    flags.set(OFlags::NOFOLLOW, refuses_links);
+    options.custom_flags(flags.bits().cast_signed());
 }
+
+/// Windows has no files that make others wait.
+#[cfg(windows)]
+fn open_at_once(_: &mut OpenOptions, _refuses_links: bool) {}
 
 /// A pipe or a device could have no end.
 fn text_of(file: &File) -> io::Result<String> {
@@ -97,7 +101,8 @@ pub fn error_at(path: &Path, problem: impl Display) -> String {
 /// The next text of the file, next to it. While it is there, no other `neoc` changes the file.
 struct Draft {
     path: PathBuf,
-    file: File,
+    /// `None` once it is closed.
+    file: Option<File>,
     /// From then on, a file with its path belongs to another `neoc`.
     is_moved: bool,
 }
@@ -114,7 +119,7 @@ impl Draft {
                 Ok(file) => {
                     return Ok(Self {
                         path,
-                        file,
+                        file: Some(file),
                         is_moved: false,
                     });
                 }
@@ -138,13 +143,19 @@ impl Draft {
         old: Option<Metadata>,
         mode_of_new: u32,
     ) -> io::Result<()> {
-        self.file.write_all(text.as_bytes())?;
-        match old {
-            Some(old) => give_same_access(&self.file, &old)?,
-            None => set_mode(&self.file, mode_of_new)?,
+        if let Some(mut file) = self.file.take() {
+            file.write_all(text.as_bytes())?;
+            match &old {
+                Some(old) => give_same_access(&file, old)?,
+                None => set_mode(&file, mode_of_new)?,
+            }
+            file.sync_all()?;
         }
-        self.file.sync_all()?;
-        fs::rename(&self.path, path)?;
+        if old.is_some() {
+            put_in_place_of(&self.path, path)?;
+        } else {
+            fs::rename(&self.path, path)?;
+        }
         self.is_moved = true;
         Ok(())
     }
@@ -155,6 +166,9 @@ fn create_new(path: &Path) -> io::Result<File> {
     let mut options = File::options();
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    // Nobody else can open it while it is open.
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 0);
     options.write(true).create_new(true).open(path)
 }
 
@@ -178,19 +192,50 @@ fn set_mode(file: &File, mode: u32) -> io::Result<()> {
     file.set_permissions(fs::Permissions::from_mode(mode))
 }
 
-/// On Windows, a file has the access that its folder says.
-#[cfg(not(unix))]
+/// The new file has the same access already.
+#[cfg(unix)]
+fn put_in_place_of(new: &Path, old: &Path) -> io::Result<()> {
+    fs::rename(new, old)
+}
+
+/// On Windows, `put_in_place_of` does this.
+#[cfg(windows)]
 fn give_same_access(_: &File, _: &Metadata) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(not(unix))]
+/// Unlike a renamed file, the new one gets the access that the old one has.
+#[cfg(windows)]
+fn put_in_place_of(new: &Path, old: &Path) -> io::Result<()> {
+    use std::{os::windows::ffi::OsStrExt, ptr};
+
+    use windows_sys::Win32::Storage::FileSystem::ReplaceFileW;
+
+    let [new, old] = [new, old].map(|path| -> Vec<u16> {
+        let path = path.as_os_str().encode_wide();
+        path.chain([0]).collect()
+    });
+    // SAFETY: both paths end with a zero. The others are for a copy of the old file, and for later versions of Windows.
+    let is_done = unsafe {
+        let (old, new) = (old.as_ptr(), new.as_ptr());
+        ReplaceFileW(old, new, ptr::null(), 0, ptr::null(), ptr::null())
+    };
+    if is_done == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// On Windows, a new file has the access that its folder says.
+#[cfg(windows)]
 fn set_mode(_: &File, _: u32) -> io::Result<()> {
     Ok(())
 }
 
 impl Drop for Draft {
     fn drop(&mut self) {
+        // Windows removes no file that is open.
+        self.file = None;
         if !self.is_moved {
             let _ = fs::remove_file(&self.path);
         }

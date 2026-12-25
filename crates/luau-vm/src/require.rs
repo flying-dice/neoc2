@@ -22,7 +22,7 @@ use navigator::{ModuleSource, path_of};
 
 use crate::{
     integer::add_types,
-    object::{ObjectType, prepare_methods, set_methods},
+    object::{ObjectType, push_prepared_metatable, set_methods},
     permissions::Permissions,
     state::{abort_on_panic, bytes_at, raise, set_function, text_at},
     vm::{Offer, load_source},
@@ -119,7 +119,7 @@ pub struct Module {
     /// `shop.Basket.count(basket)`, also for a value that it got elsewhere. If several modules are for one type, this
     /// goes for the one that was loaded last.
     pub methods_of: Option<ObjectType>,
-    /// Makes the modules inside this one, when `functions` makes its functions. At most 100 can be inside each
+    /// Makes the modules inside this one, when `functions` makes its functions, and for [`Self::names_to_allow`]. At most 100 can be inside each
     /// other, this one included: with more, `require` raises an error.
     pub modules: fn() -> Vec<Module>,
     /// What a script finds here in Rust, but cannot have. To read such a name is an error with the reason. A
@@ -133,8 +133,8 @@ pub struct Module {
 
 impl Module {
     /// The names for [`Permissions`]: its own, and that of each module directly inside it, which brings all that is
-    /// inside that one. A script's use of a module inside is always asked about by its full name. So if its own name is to allow those too, the host must say yes
-    /// to each of their names in [`Permissions::is_allowed`].
+    /// inside that one. A script's use of `@rust/std/fs` is always asked about by that name. So if a person allows
+    /// `@rust/std` and that is to cover it, [`Permissions::is_allowed`] must say yes to both.
     pub fn names_to_allow(&self) -> Vec<String> {
         let inside = (self.modules)().into_iter();
         let mut names = vec![self.name.to_string_lossy().into_owned()];
@@ -518,13 +518,15 @@ impl Table {
         }
         let refused = (module.refused)();
         let is_not_refused = |name: &CStr| refusal(&refused, name.to_bytes()).is_none();
-        let (functions, modules) = ((module.functions)(), (module.modules)());
+        let (mut functions, modules) = ((module.functions)(), (module.modules)());
         let is_module = |name: &CStr| modules.iter().any(|module| module.name == name);
         let is_function = |name: &CStr| functions.iter().any(|offer| offer.name == name);
         self.functions
             .retain(|offer| is_not_refused(offer.name) && !is_module(offer.name));
         self.inside
             .retain(|(name, _)| is_not_refused(name) && !is_function(name));
+        // Else a script would get the function for a module that it has to ask for.
+        functions.retain(|offer| !is_module(offer.name));
         self.functions.extend(functions);
         self.methods_of = module.methods_of.or(self.methods_of);
         for module in modules {
@@ -673,7 +675,8 @@ unsafe fn set_modules(l: *mut lua_State, modules: &[(&'static CStr, Table)]) {
 }
 
 /// Pushes a list for [`publish_methods`]: the metatable of each type in the module, and the table with its functions.
-/// This does all that can fail, so a module that fails leaves the types as they were.
+/// They take turns: the metatable is at an odd place, and its table right behind it. This does all that can fail, so a
+/// module that fails leaves the types as they were.
 ///
 /// # Safety
 /// `l` must be running a protected call, with the result of `push_table` for the same table on top.
@@ -699,7 +702,7 @@ unsafe fn add_methods(l: *mut lua_State, list: c_int, table: &Table) {
         luaL_checkstack(l, LUA_MINSTACK, c"modules inside modules".as_ptr());
         if let Some(of) = table.methods_of {
             let next = lua_objlen(l, list) + 1;
-            prepare_methods(l, of);
+            push_prepared_metatable(l, of);
             lua_rawseti(l, list, next);
             lua_pushvalue(l, -1);
             lua_rawseti(l, list, next + 1);
@@ -740,8 +743,7 @@ const ALLOWED_SINCE: c_int = FIRST_UPVALUE - 3;
 const METHODS: c_int = FIRST_UPVALUE - 4;
 /// The table from `push_refused`.
 const REFUSED: c_int = FIRST_UPVALUE - 5;
-/// How many these are.
-const UPVALUES: c_int = 6;
+const UPVALUES: c_int = CONTEXT - REFUSED + 1;
 
 /// For a module that has some inside it which are not allowed yet.
 ///

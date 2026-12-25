@@ -4,8 +4,8 @@ Feature: Decide what a script may reach
   So that running it is not the same as trusting it with everything
 
   A script can calculate, print, and load any Luau file that you can read, from which it also learns whether a file is there. Each
-  module of `@lute` and `@rust`, and each native one of a package, needs your permission, but for those that only calculate. That is for all that
-  the module can do:
+  module of `@lute` and `@rust` needs your permission, but for those that only calculate. So will each native one of a package, which is not built
+  yet. A permission is for all that the module can do:
 
   | module          | what a script can do with it                                                                    |
   | `@lute/fs`      | read, change and delete every file that you can                                                 |
@@ -145,7 +145,8 @@ Feature: Decide what a script may reach
     asks again only for what is added to the list. Without a terminal, such as in CI, use `NEOC_ALLOW` or `--allow`.
 
     Your answers are in `neoc/trust.json`, in the folder `$XDG_CONFIG_HOME` if that is a full path, else on Windows in `%APPDATA%` if that is one, else in
-    `~/.config`. To take one back, delete it there.
+    `~/.config`. To take one back, delete it there. None of them counts if others than you can
+    change the file.
 
     Scenario: What a project lists does not count until I accept it
       Given a file `neoc.json` containing:

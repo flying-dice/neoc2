@@ -81,9 +81,7 @@ impl Question<'_> {
     }
 
     fn rows(&self, columns: usize) -> usize {
-        let text = self.text().replacen(RESET, "", 1) + MARK;
-        let rows = text.lines().map(|line| line.len().div_ceil(columns).max(1));
-        rows.sum()
+        rows(self.text().trim_start_matches(RESET), columns)
     }
 
     /// Asks on stderr and reads from stdin, which must both be a terminal. It is a no if that fails.
@@ -96,10 +94,16 @@ impl Question<'_> {
     }
 
     fn show_and_read(&self) -> io::Result<Answer> {
+        let text = self.text();
+        // The last line has the name of the module, or how many there are.
+        let last_line = text.lines().last().unwrap_or_default();
+        if size().is_some_and(|size| rows(last_line, size.columns) > size.rows) {
+            return Err(io::Error::other("the terminal is too small"));
+        }
         let terminal = Terminal::silenced()?;
         // What was typed until the question is there is dropped, and only then comes the mark that asks for an answer.
         terminal.drop_input()?;
-        write!(io::stderr(), "{}", self.text())?;
+        write!(io::stderr(), "{text}")?;
         wait_until_shown()?;
         terminal.drop_input()?;
         let input = terminal.into_input()?;
@@ -145,9 +149,17 @@ impl Question<'_> {
             }
         };
         let file = visible_path(file);
-        let answers = format!("[n]o / allow [o]nce / allow [a]lways (writes {file})");
-        format!("{RESET}{text}Allow {what}? {answers} ")
+        format!(
+            "{RESET}{text}(allow always writes {file})\nAllow {what}? [n]o / allow [o]nce / allow [a]lways "
+        )
     }
+}
+
+/// How many rows the text takes on the screen, with the mark behind it.
+fn rows(text: &str, columns: usize) -> usize {
+    let text = text.to_owned() + MARK;
+    let rows = text.lines().map(|line| line.len().div_ceil(columns).max(1));
+    rows.sum()
 }
 
 /// Without the start of a long path. The end says more.
@@ -242,7 +254,7 @@ mod tests {
         let text = question(&names).text();
         assert!(text.contains("/pears/neoc.json asks for:"), "{text}");
         assert!(text.contains("Allow these 8 "), "{text}");
-        // Three for the path, two for each name, and four for the rest.
+        // Three for each path, two for each name, and one for the answers.
         assert_eq!(question(&names).rows(80), 23, "{text}");
         assert!(question(&names[..1]).text().contains("Allow ppp"));
     }

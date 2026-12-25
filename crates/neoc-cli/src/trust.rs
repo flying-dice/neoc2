@@ -38,7 +38,7 @@ pub fn accepted_from(store: &Path, project_file: &Path) -> Result<BTreeSet<Strin
     let Ok(key) = key(project_file) else {
         return Ok(BTreeSet::new());
     };
-    let text = match read(store) {
+    let text = match check_private(store).and_then(|()| read(store)) {
         Ok(text) => text,
         Err(error) => {
             // An account for a service can have a home folder that is not there, or `/dev/null`.
@@ -61,7 +61,13 @@ pub fn accept(store: &Path, project_file: &Path, names: &[&str]) -> Result<(), S
     if let Some(folder) = store.parent() {
         create_private_folder(folder).map_err(|error| error_at(folder, error))?;
     }
-    // Whoever else could write to it could allow things here.
+    // Otherwise the answer would not count later.
+    match check_private(store) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            return Err(error_at(store, error));
+        }
+        _ => {}
+    }
     change(store, 0o600, |text| {
         let mut accepted = parse(text.unwrap_or("{}"))?;
         let names = names.iter().map(|&name| name.to_owned());
@@ -69,6 +75,30 @@ pub fn accept(store: &Path, project_file: &Path, names: &[&str]) -> Result<(), S
         let text = serde_json::to_string_pretty(&accepted).map_err(|error| error.to_string())?;
         Ok(text + "\n")
     })
+}
+
+/// Whoever else could change the file, or put another one in its place, could answer for the person who runs neoc.
+#[cfg(unix)]
+fn check_private(store: &Path) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+
+    const OTHERS_CAN_WRITE: u32 = 0o022;
+    let us = rustix::process::geteuid().as_raw();
+    // The folder first, because nobody else can change what is in it after that.
+    for path in store.parent().into_iter().chain([store]) {
+        let found = fs::metadata(path)?;
+        if ![0, us].contains(&found.uid()) || found.mode() & OTHERS_CAN_WRITE != 0 {
+            let problem = format!("others than you can change {}", path.display());
+            return Err(io::Error::other(problem));
+        }
+    }
+    Ok(())
+}
+
+/// On Windows, the folder for configuration belongs to one person.
+#[cfg(not(unix))]
+fn check_private(_: &Path) -> io::Result<()> {
+    Ok(())
 }
 
 /// With all around it that is missing.
@@ -113,14 +143,24 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn nobody_else_can_change_what_was_accepted() {
-        use std::os::unix::fs::PermissionsExt;
+        use std::{fs::Permissions, os::unix::fs::PermissionsExt};
 
         let dir = tempfile::TempDir::new().unwrap();
         let store = dir.path().join("neoc/trust.json");
         accept(&store, &dir.path().join("neoc.json"), &["pears"]).unwrap();
-        for (path, expected) in [(&*store, 0o600), (store.parent().unwrap(), 0o700)] {
+        let folder = store.parent().unwrap();
+        for (path, expected) in [(&*store, 0o600), (folder, 0o700)] {
             let mode = fs::metadata(path).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, expected);
+        }
+        let project_file = dir.path().join("neoc.json");
+        for (path, private) in [(&*store, 0o600), (folder, 0o700)] {
+            let set_mode = |mode| fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
+            set_mode(private | 0o020);
+            assert!(accepted_from(&store, &project_file).unwrap().is_empty());
+            assert!(accept(&store, &project_file, &["pears"]).is_err());
+            set_mode(private);
+            assert_eq!(accepted_from(&store, &project_file).unwrap().len(), 1);
         }
     }
 
@@ -145,6 +185,7 @@ mod tests {
     fn a_store_that_is_not_right_is_an_error() {
         let dir = tempfile::TempDir::new().unwrap();
         let store = dir.path().join("trust.json");
+        accept(&store, &store, &["pears"]).unwrap();
         fs::write(&store, "[]").unwrap();
         assert!(accepted_from(&store, &store).is_err());
         assert!(accept(&store, &store, &["pears"]).is_err());

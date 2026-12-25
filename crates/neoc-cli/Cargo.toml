@@ -19,7 +19,7 @@ serde_json = { version = "1", features = ["raw_value"] }
 rustix = { version = "1", default-features = false, features = ["event", "fs", "process", "std", "termios"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Console"] }
 
 [dev-dependencies]
 cucumber = "0.23"

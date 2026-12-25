@@ -2,23 +2,23 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 96 | 104 |
+| all | 132 | 110 |
 | associated constant | 0 | 2 |
-| associated function | 7 | 5 |
+| associated function | 9 | 7 |
 | associated type | 0 | 6 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
-| enum | 3 | 0 |
-| field | 0 | 7 |
-| function | 49 | 50 |
-| method | 0 | 15 |
-| module | 9 | 0 |
+| enum | 5 | 0 |
+| field | 0 | 13 |
+| function | 57 | 53 |
+| method | 11 | 9 |
+| module | 11 | 0 |
 | static | 0 | 3 |
-| struct | 24 | 0 |
+| struct | 32 | 0 |
 | trait | 0 | 8 |
 | type alias | 1 | 3 |
 | union | 2 | 0 |
-| variant | 0 | 4 |
+| variant | 3 | 5 |
 
 ## Every public item
 
@@ -73,11 +73,11 @@
 - trait `signatures::errors::HasKind`: not available: scripts only get functions
 - method `signatures::errors::HasKind::kind`: not available: it belongs to a trait
 - struct `signatures::errors::KindAsNumber`: a table
-- method `signatures::errors::KindAsNumber::kind`: not available: it takes `&KindAsNumber`
+- method `signatures::errors::KindAsNumber::kind`: offered as `(&KindAsNumber) -> u32`
 - struct `signatures::errors::KindAsObject`: a table
-- method `signatures::errors::KindAsObject::kind`: not available: it takes `&KindAsObject`
+- method `signatures::errors::KindAsObject::kind`: not available: it gives `Vec<u32>`
 - struct `signatures::errors::KindAsText`: a table
-- method `signatures::errors::KindAsText::kind`: not available: it takes `&KindAsText`
+- method `signatures::errors::KindAsText::kind`: offered as `(&KindAsText) -> &str`
 - struct `signatures::errors::KindForOne`: a table
 - field `signatures::errors::KindForOne::0`: not available: scripts only get functions
 - method `signatures::errors::KindForOne::kind`: not available: it takes `&KindForOne<u8>`
@@ -85,16 +85,16 @@
 - method `signatures::errors::KindOfABox::kind`: not available: it takes `Box<KindOfABox>`
 - struct `signatures::errors::KindOfItsOwn`: a table
 - struct `signatures::errors::KindOfMore`: a table
-- method `signatures::errors::KindOfMore::kind`: not available: it takes `&KindOfMore`
+- method `signatures::errors::KindOfMore::kind`: offered as `(&KindOfMore, u32) -> &str`
 - struct `signatures::errors::KindOfTrait`: a table
 - struct `signatures::errors::KindOrNone`: a table
-- method `signatures::errors::KindOrNone::kind`: not available: it takes `&KindOrNone`
+- method `signatures::errors::KindOrNone::kind`: not available: it gives `Option<&str>`
 - struct `signatures::errors::KindThatChanges`: a table
-- method `signatures::errors::KindThatChanges::kind`: not available: it takes `&mut KindThatChanges`
+- method `signatures::errors::KindThatChanges::kind`: offered as `(&mut KindThatChanges) -> String`
 - struct `signatures::errors::KindWithWords`: a table
-- method `signatures::errors::KindWithWords::kind`: not available: it takes `&KindWithWords`
+- method `signatures::errors::KindWithWords::kind`: offered as `(&KindWithWords) -> Words`
 - struct `signatures::errors::KindWithoutDebug`: a table
-- method `signatures::errors::KindWithoutDebug::kind`: not available: it takes `&KindWithoutDebug`
+- method `signatures::errors::KindWithoutDebug::kind`: offered as `(&KindWithoutDebug) -> Unprintable`
 - type alias `signatures::errors::Outcome`: not available: scripts only get functions
 - struct `signatures::errors::Unprintable`: a table
 - enum `signatures::errors::Words`: a table
@@ -122,6 +122,55 @@
 - function `signatures::errors::one_for_each_type`: offered as `(f64) -> u32, or the error 'http_parse_error'` or `(&str) -> u32, or an error by its kind, else 'kind_as_text'`
 - function `signatures::errors::only_fails`: offered as `() -> (), or the error 'http_parse_error'`
 - function `signatures::errors::some_error`: offered as `() -> (), or the error 'error'`
+- module `signatures::held`: a table
+- struct `signatures::held::Basket`: a table
+- method `signatures::held::Basket::borrowed`: not available: it gives `&Basket`
+- method `signatures::held::Basket::boxed`: not available: it takes `Box<Basket>`
+- method `signatures::held::Basket::change`: offered as `(&mut Basket, f64) -> ()`
+- associated function `signatures::held::Basket::new`: offered as `(&str) -> Basket`
+- method `signatures::held::Basket::pour`: offered as `(&mut Basket, &Basket, Basket) -> ()`
+- method `signatures::held::Basket::sell`: offered as `(Basket) -> Coin, or the error 'http_parse_error'`
+- struct `signatures::held::Borrows`: a table
+- field `signatures::held::Borrows::0`: not available: scripts only get functions
+- enum `signatures::held::Choice`: a table
+- variant `signatures::held::Choice::Holds`: offered as `(u32) -> Choice`
+- field `signatures::held::Choice::Holds::0`: not available: scripts only get functions
+- variant `signatures::held::Choice::Names`: not available: scripts only get functions
+- field `signatures::held::Choice::Names::field`: not available: scripts only get functions
+- variant `signatures::held::Choice::Unit`: not available: scripts only get functions
+- struct `signatures::held::Coin`: a table
+- method `signatures::held::Coin::worth`: offered as `(Coin) -> u32`
+- enum `signatures::held::Hiding`: a table
+- variant `signatures::held::Hiding::Give`: offered as `(u32) -> Hiding`
+- associated function `signatures::held::Hiding::Give`: not available: rustc refuses it: its path leads to another item
+- field `signatures::held::Hiding::Give::0`: not available: scripts only get functions
+- variant `signatures::held::Hiding::Make`: offered as `(u32) -> Hiding`
+- associated function `signatures::held::Hiding::Make`: not available: rustc refuses it: its path leads to another item
+- field `signatures::held::Hiding::Make::0`: not available: scripts only get functions
+- variant `signatures::held::Hiding::Names`: not available: scripts only get functions
+- associated function `signatures::held::Hiding::Names`: offered as `(u32) -> Hiding`
+- field `signatures::held::Hiding::Names::field`: not available: scripts only get functions
+- struct `signatures::held::OfOneThread`: a table
+- field `signatures::held::OfOneThread::0`: not available: scripts only get functions
+- struct `signatures::held::WithParameter`: a table
+- field `signatures::held::WithParameter::0`: not available: scripts only get functions
+- enum `signatures::held::WithoutFunctions`: a table
+- variant `signatures::held::WithoutFunctions::One`: not available: scripts only get functions
+- function `signatures::held::borrows`: not available: it gives `signatures::held::Borrows<'_>`
+- function `signatures::held::chosen`: not available: none of these holds: `f64: Into<Coin>`, `&str: Into<Coin>`
+- module `signatures::held::end`: a table, which a script writes as `["end"]`
+- struct `signatures::held::end::Of`: a table
+- function `signatures::held::end::give`: offered as `() -> Of`
+- struct `signatures::held::end_Of`: a table
+- function `signatures::held::give`: offered as `() -> end_Of`
+- struct `signatures::held::number`: a table
+- function `signatures::held::of_another_crate`: offered as `(Duration) -> Duration`
+- function `signatures::held::of_one_thread`: offered as `() -> OfOneThread`
+- function `signatures::held::one`: offered as `() -> WithoutFunctions`
+- function `signatures::held::unnamed`: offered as `() -> held::private::Unnamed`
+- function `signatures::held::unseen`: offered as `() -> signatures::held::secret::Unseen`
+- function `signatures::held::with_a_number`: not available: it gives `WithParameter<u32>`
+- function `signatures::held::zero`: offered as `() -> number`
 - module `signatures::kept`: a table
 - struct `signatures::kept::Borrows`: a table
 - associated function `signatures::kept::Borrows::needs_a_rare_number`: not available: `&u8: Rare` does not hold
@@ -141,15 +190,8 @@
 - module `signatures::not_yet`: a table
 - type alias `signatures::not_yet::Alias`: not available: scripts only get functions
 - constant `signatures::not_yet::CONSTANT`: not available: scripts only get functions
-- enum `signatures::not_yet::Choice`: a table
-- variant `signatures::not_yet::Choice::Holds`: not available: it gives `Choice`
-- field `signatures::not_yet::Choice::Holds::0`: not available: scripts only get functions
-- variant `signatures::not_yet::Choice::Names`: not available: scripts only get functions
-- field `signatures::not_yet::Choice::Names::field`: not available: scripts only get functions
-- variant `signatures::not_yet::Choice::Unit`: not available: scripts only get functions
 - struct `signatures::not_yet::Object`: a table
 - associated constant `signatures::not_yet::Object::FOR_16_BITS`: not available: scripts only get functions
-- method `signatures::not_yet::Object::consumed`: not available: it takes `signatures::not_yet::Object`
 - field `signatures::not_yet::Object::field`: not available: scripts only get functions
 - union `signatures::not_yet::Overlap`: a table
 - field `signatures::not_yet::Overlap::whole`: not available: scripts only get functions
@@ -181,7 +223,7 @@
 - function `signatures::not_yet::optional`: not available: it takes `Option<u32>`
 - function `signatures::not_yet::owned`: not available: it takes `String`
 - function `signatures::not_yet::paths`: not available: it takes `&Path`
-- function `signatures::not_yet::private_type`: not available: it takes `not_yet::Hidden`
+- function `signatures::not_yet::private_type`: not available: rustc refuses it: type `not_yet::Hidden` is private
 - module `signatures::not_yet::shared`: a table
 - function `signatures::not_yet::shared`: not available: a module or a type has the same path
 - function `signatures::not_yet::slice`: not available: it takes `&[u32]`
@@ -203,7 +245,7 @@
 - associated function `signatures::offered::WithField::count`: offered as `() -> u32`
 - struct `signatures::offered::WithFunction`: a table
 - associated function `signatures::offered::WithFunction::count`: offered as `() -> u32`
-- method `signatures::offered::WithFunction::method`: not available: it takes `&WithFunction`
+- method `signatures::offered::WithFunction::method`: offered as `(&WithFunction) -> ()`
 - function `signatures::offered::borrows`: offered as `(&str, &str) -> &str`
 - function `signatures::offered::bytes`: offered as `(&[u8]) -> Vec<u8>`
 - function `signatures::offered::ends`: offered as `() -> ()`

@@ -157,7 +157,7 @@ impl ObjectType {
     }
 }
 
-/// As in `Duration`: without its path and type parameters. What has no path, such as `(String, u32)`, keeps all of its name.
+/// The name of a type without its path and type parameters: `Duration` for `core::time::Duration`. What has no path, such as `(String, u32)`, keeps all of its name.
 #[cold]
 fn short_name<T>() -> String {
     without_path(type_name::<T>())
@@ -269,7 +269,7 @@ unsafe fn push_metatable(l: *mut lua_State, of: ObjectType) {
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for a few values.
-pub(crate) unsafe fn prepare_methods(l: *mut lua_State, of: ObjectType) {
+pub(crate) unsafe fn push_prepared_metatable(l: *mut lua_State, of: ObjectType) {
     // SAFETY: as above.
     unsafe {
         push_metatable(l, of);
@@ -297,7 +297,7 @@ pub(crate) unsafe fn prepare_methods(l: *mut lua_State, of: ObjectType) {
 /// # Safety
 /// `l` must be running a protected call, with room for a few values.
 pub(crate) unsafe fn forget_methods(l: *mut lua_State) {
-    // SAFETY: as above. Only `prepare_methods` uses the key, for a list of metatables.
+    // SAFETY: as above. Only `push_prepared_metatable` uses the key, for a list of metatables.
     unsafe {
         if lua_rawgetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), tags::METHODS_KEY) != LUA_TNIL {
             for place in 1..=lua_objlen(l, -1) {
@@ -318,7 +318,7 @@ pub(crate) unsafe fn forget_methods(l: *mut lua_State) {
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for a value. On its stack must be a metatable from
-/// [`prepare_methods`], and the table or `nil` on top of it.
+/// [`push_prepared_metatable`], and the table or `nil` on top of it.
 pub(crate) unsafe fn set_methods(l: *mut lua_State) {
     // SAFETY: as above.
     unsafe {

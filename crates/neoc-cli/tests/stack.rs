@@ -9,6 +9,8 @@ use tempfile::TempDir;
 #[test]
 fn source_nested_too_deeply_is_an_error_even_with_little_stack() {
     let dir = TempDir::new().unwrap();
+    // So that none around the folder for temporary files counts.
+    fs::write(dir.path().join("neoc.json"), "{}").unwrap();
     let script = "local function f() ".repeat(2000);
     fs::write(dir.path().join("main.luau"), script).unwrap();
     let mut shell = Command::new("sh");
