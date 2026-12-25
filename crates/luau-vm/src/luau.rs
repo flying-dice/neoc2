@@ -2,8 +2,8 @@
 //! the type of what a module returns.
 //!
 //! The functions are those that Lute 1.0.0 has in `@lute/luau`, with the same arguments and results. Some
-//! sources are errors only here. The top of `syntax.cpp` in the crate `luau-sys` has all differences.
-//! So is the path of a module with too many folders.
+//! sources are errors only here, and so is the path of a module with too many folders. The top of `syntax.cpp` in the
+//! crate `luau-sys` has all differences for sources.
 
 use std::ffi::c_int;
 
@@ -280,6 +280,8 @@ mod tests {
             local ok, message = pcall(luau.type_of_module, string.rep('/folder', 5000) .. '/main.luau')
             assert(not ok and string.find(message, 'too many folders'), message)";
         vm.run(c"@/shop/main.luau", source).unwrap();
+    }
+
     /// Scripts can ask for any path, so they must not learn which files are there.
     #[test]
     fn a_file_that_is_no_module_resolves_as_a_missing_one() {
