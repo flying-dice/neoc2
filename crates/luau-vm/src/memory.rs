@@ -20,13 +20,15 @@ use crate::tags;
 /// static ALLOCATOR: luau_vm::CountingAllocator = luau_vm::CountingAllocator;
 /// ```
 ///
-/// Luau has a collector that runs by itself, but only for what scripts make. The count adds collections of all garbage,
-/// for when the program holds twice as much as after the last one of a VM, and at least 64 MB more. They happen before
-/// a call that makes an object, that uses one whose type has something to drop, or that takes any object as
+/// Luau's own collector runs by itself, but only counts what Luau allocated. This adds collections of all garbage, for when
+/// the program holds twice as much as after the last one of a VM, and at least 64 MB more. They happen before a call that
+/// makes an object, that uses one whose type has something to drop, or that takes any object as
 /// [`Anything`](crate::Anything).
 ///
-/// What Luau itself holds does not count, since its collector knows that. But it is the time that a collection takes, so
-/// a VM that holds more than this waits for as much. A VM only collects its own garbage.
+/// The count is that of the whole program, and each VM compares it with a threshold of its own, but collects only its own
+/// garbage. What Luau itself holds does not count, since its collector knows that. But the more it holds, the longer a
+/// collection takes. So a VM whose own values take more than the 64 MB, and more than the program held after the last
+/// collection, waits until the program holds that much more.
 pub struct CountingAllocator;
 
 /// How many bytes the program asked for, less those that it gave back.
@@ -123,14 +125,14 @@ unsafe impl GlobalAlloc for CountingAllocator {
 pub(crate) unsafe fn collect_if_due(l: *mut lua_State) {
     if HELD.load(Ordering::Relaxed) > LEAST_GARBAGE {
         // SAFETY: as above.
-        unsafe { compare_with_threshold(l) };
+        unsafe { collect_if_over_threshold(l) };
     }
 }
 
 /// # Safety
 /// `l` must be running a call, with room for a few values.
 #[cold]
-unsafe fn compare_with_threshold(l: *mut lua_State) {
+unsafe fn collect_if_over_threshold(l: *mut lua_State) {
     // SAFETY: as above. Luau keeps the threshold in place for as long as the VM is there, and no other thread uses it.
     let threshold = unsafe { &*threshold(l) };
     // Much can be gone since the last time without a collection.

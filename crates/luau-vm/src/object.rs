@@ -37,8 +37,8 @@ use crate::{
 /// # Ok::<(), luau_vm::Error>(())
 /// ```
 ///
-/// Luau's collector drops a value some time after no script can reach it. It only knows how much memory the values
-/// have in a program with the [`CountingAllocator`](crate::CountingAllocator). In others, a script that makes many
+/// Luau's collector drops a value some time after no script can reach it. It does not see how much memory the values
+/// have. A program with the [`CountingAllocator`](crate::CountingAllocator) has it collect when Rust as a whole holds much more. In others, a script that makes many
 /// large ones can use up all there is, and then the process ends.
 ///
 /// A function that takes a value for itself has it alone: when it drops it, what the value owns is freed, such as
@@ -203,11 +203,18 @@ impl ObjectType {
     }
 }
 
-/// As in `Duration`: without its path and type parameters.
+/// As in `Duration`: without its path and type parameters. What has no path, such as `(String, u32)`, keeps all of its name.
 fn short_name<T>() -> &'static str {
-    let name = type_name::<T>();
-    let name = name.split_once('<').map_or(name, |(name, _)| name);
-    name.rsplit_once("::").map_or(name, |(_, name)| name)
+    let whole = type_name::<T>();
+    let path = whole.split_once('<').map_or(whole, |(path, _)| path);
+    let is_path = path
+        .chars()
+        .all(|character| character.is_alphanumeric() || "_:".contains(character));
+    if is_path {
+        path.rsplit_once("::").map_or(path, |(_, name)| name)
+    } else {
+        whole
+    }
 }
 
 /// The same for Luau.
