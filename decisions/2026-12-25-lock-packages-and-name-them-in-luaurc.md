@@ -37,7 +37,6 @@ outcome yet.
 
 ### Versions
 
-- Lute has renamed the file to `pkg.luau` after 1.0.0, [says a change there](https://github.com/luau-lang/lute/pull/1415). When neoc moves to a newer Lute, this needs a new look.
 - A dependency on a branch or a commit is refused, because a version is a tag such as `v1.2.0`. Loom and the old neoc take both.
 - A fix in a package reaches a project only when somebody names the new version.
 - Whoever names a version gets its tag, also if the author has made no release of it. GitHub tells the two apart only in its API, which allows few questions
@@ -77,5 +76,6 @@ outcome yet.
 
 ### Everything else
 
+- Lute has renamed the manifest to `pkg.luau` after 1.0.0, [says a change there](https://github.com/luau-lang/lute/pull/1415). When neoc moves to a newer Lute, this needs a new look.
 - `neoc` and `neoc-install` must be shipped together.
 - Open: other hosts than GitHub, private repositories, and the interface between `neoc` and a native module, without which a script cannot load one yet.
