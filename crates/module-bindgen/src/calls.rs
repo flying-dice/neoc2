@@ -429,12 +429,11 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 if self.implements(self.calls.argument, input)
                     && self.ocx.sub(&self.cause, self.env, passed, input).is_ok()
                 {
-                    let luau = self.luau_type(input, written, Stage::Arguments)?;
                     return Ok(Parameter {
                         name: name
                             .filter(|name| name.name != kw::Underscore)
                             .map(|name| name.as_str().to_owned()),
-                        of: self.type_in_both_languages(input, written, luau),
+                        of: self.type_in_both_languages(input, written, Stage::Arguments)?,
                     });
                 }
                 let reason = format!("it takes `{}`", self.short(input, written));
@@ -469,8 +468,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             });
         }
         if self.implements(self.calls.value, value) {
-            let luau = self.luau_type(value, written, Stage::Result)?;
-            return Ok(self.type_in_both_languages(value, written, luau));
+            return self.type_in_both_languages(value, written, Stage::Result);
         }
         let reason = format!("it gives `{}`", self.short(value, written));
         Err(Stop::Refused(Stage::Result, reason))
@@ -527,43 +525,36 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .must_apply_modulo_regions()
     }
 
-    /// What `luau-vm` makes of a type that it takes or gives.
-    fn luau_type(
-        &self,
-        of: Ty<'tcx>,
-        written: Ty<'tcx>,
-        stage: Stage,
-    ) -> Result<LuauType, Stop<'tcx>> {
-        match *of.kind() {
-            ty::Int(IntTy::I64) => Ok(LuauType::I64),
-            ty::Uint(UintTy::U64) => Ok(LuauType::U64),
-            ty::Int(_) | ty::Uint(_) | ty::Float(_) => Ok(LuauType::Number),
-            ty::Ref(_, to, Mutability::Not) if to.is_str() => Ok(LuauType::Text),
-            ty::Adt(text, _) if self.tcx.is_lang_item(text.did(), LangItem::String) => {
-                Ok(LuauType::Text)
-            }
-            ty::Tuple(of) if of.is_empty() => Ok(LuauType::Nothing),
-            // `luau-vm` has learned a type that the bindgen has not.
-            _ => {
-                let reason = format!(
-                    "the bindgen has no Luau type for `{}`",
-                    self.short(of, written)
-                );
-                Err(Stop::Refused(stage, reason))
-            }
-        }
-    }
-
-    /// A type as a signature has it, for Rust and for Luau.
+    /// A type that `luau-vm` takes or gives, as a signature has it.
     fn type_in_both_languages(
         &self,
         inferred: Ty<'tcx>,
         written: Ty<'tcx>,
-        luau: LuauType,
-    ) -> Type {
-        Type {
+        stage: Stage,
+    ) -> Result<Type, Stop<'tcx>> {
+        let Some(luau) = self.luau_type(inferred) else {
+            let shown = self.short(inferred, written);
+            let reason = format!("the bindgen has no Luau type for `{shown}`");
+            return Err(Stop::Refused(stage, reason));
+        };
+        Ok(Type {
             rust: self.inferred_or_written(inferred, written).to_string(),
             luau,
+        })
+    }
+
+    /// What `luau-vm` makes of a type. `None` if it has learned one that the bindgen has not.
+    fn luau_type(&self, of: Ty<'tcx>) -> Option<LuauType> {
+        match *of.kind() {
+            ty::Int(IntTy::I64) => Some(LuauType::I64),
+            ty::Uint(UintTy::U64) => Some(LuauType::U64),
+            ty::Int(_) | ty::Uint(_) | ty::Float(_) => Some(LuauType::Number),
+            ty::Ref(_, to, Mutability::Not) if to.is_str() => Some(LuauType::Text),
+            ty::Adt(text, _) if self.tcx.is_lang_item(text.did(), LangItem::String) => {
+                Some(LuauType::Text)
+            }
+            ty::Tuple(of) if of.is_empty() => Some(LuauType::Nothing),
+            _ => None,
         }
     }
 

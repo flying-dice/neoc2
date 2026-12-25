@@ -480,7 +480,7 @@ fn the_report_lists_only(world: &mut World, step: &Step) {
 }
 
 #[when(regex = "^I ask for the Luau types of `([^`]+)`$")]
-fn when_asking_for_types(world: &mut World, name: String) {
+fn ask_for_the_types(world: &mut World, name: String) {
     world.ask_for_types(&name);
 }
 
@@ -507,12 +507,16 @@ fn check_a_script(world: &mut World, script: String) {
 fn the_types_have_the_lines(world: &mut World, step: &Step) {
     let expected = step.docstring().expect("the step has no text").trim();
     let types = world.printed();
-    let is_there = (0..4).any(|depth| {
-        let indentation = "    ".repeat(depth);
-        let lines = expected
-            .lines()
-            .map(|line| format!("{indentation}{line}\n"));
-        types.contains(&format!("\n{}", lines.collect::<String>()))
+    let first = expected.lines().next().unwrap();
+    let is_there = types.lines().enumerate().any(|(place, line)| {
+        let Some(indentation) = line.strip_suffix(first) else {
+            return false;
+        };
+        let mut lines = types.lines().skip(place);
+        expected.lines().all(|expected| {
+            let line = lines.next().and_then(|line| line.strip_prefix(indentation));
+            line == Some(expected)
+        })
     });
     assert!(is_there, "{types}");
 }

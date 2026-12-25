@@ -119,11 +119,13 @@ by hand: save it as `rust/shop.luau`, and have this in `.luaurc`:
 - They have every function that the report offers, under the same path, and nothing else. A module or a type is only in there if it has one inside.
 - If Rust lets the caller choose a type, the function has all its signatures, as in `((value: number) -> string) & ((value: string) -> string)`.
 - `u64` and `i64` are types of their own, as in a script. A parameter takes a number too. The checker sees a table with a metatable there, so
-  it does not report `#count`, which is an error in a script. It also knows no such name for `typeof`: write `(typeof(count) :: string) == "u64"`.
+  it does not report `#count`, which is an error in a script. It does not know `u64` and `i64` as results of `typeof` either, so
+  cast the result before you compare it: `(typeof(count) :: string) == "u64"`.
 - The names of parameters come from the crate. One that Luau does not take, such as `end`, is left out.
 - The documentation is the crate's own, in front of the function, module or type. Below that of a function that can fail is the code of its error,
   since Luau's types have no word for errors. What a `pub use` adds to the documentation is left out, and so is that of Rust's primitive types.
-- Luau only reports every mistake in a script with `--!strict`, or in a project that sets it in `.luaurc`. Both of Luau's checkers take the types.
+- Luau reports most in a script with `--!strict`, or in a project that sets it in `.luaurc`. Without it, even a wrong name can pass. Both
+  of Luau's checkers take the types.
 
 The design follows these decisions: [who decides](../decisions/2026-12-24-ask-rustc-what-a-crate-offers.md), [objects and what they
 lend](../decisions/2026-12-23-let-use-of-an-object-end-its-loans.md), [containers

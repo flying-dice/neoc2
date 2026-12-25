@@ -59,7 +59,8 @@ pub struct Parameter {
 /// A type that `luau-vm` takes or gives.
 #[derive(Clone)]
 pub struct Type {
-    /// For people, with names as short as rustc can make them.
+    /// For people, with names as short as rustc can make them. That of a parameter is also in the source of a
+    /// closure, so it must stay valid Rust.
     pub rust: String,
     pub luau: LuauType,
 }

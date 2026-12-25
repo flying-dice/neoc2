@@ -41,10 +41,10 @@ fn main() {
         }
     }
 
-    let program = luau.join("CLI/src");
-    println!("cargo::rerun-if-changed={}", program.display());
+    let tools = luau.join("CLI");
+    println!("cargo::rerun-if-changed={}", tools.display());
     println!("cargo::rerun-if-changed=build.rs");
     build
-        .files(PROGRAM.map(|file| program.join(file)))
+        .files(PROGRAM.map(|file| tools.join("src").join(file)))
         .compile("luau-analyze");
 }
