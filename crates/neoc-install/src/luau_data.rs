@@ -1,9 +1,13 @@
 //! Reads and changes files such as `loom.config.luau`: Luau that only returns a table of plain data. Nothing in them is
-//! run, because they come with packages that nobody has looked at. A change keeps comments and everything else.
+//! run, because they come with packages that nobody has looked at.
 
 use std::{collections::BTreeMap, ops::Range};
 
 use crate::Error;
+
+pub use edit::{apply, insert, key, remove, replace};
+
+mod edit;
 
 /// Enough for any file that a person writes. A file without a limit could use up the stack.
 const DEEPEST: usize = 32;
@@ -92,113 +96,22 @@ impl Value {
 /// The table that a file returns.
 pub fn parse(file: &str) -> Result<Table, Error> {
     let mut reader = Reader { file, at: 0 };
-    reader.file().map_err(|error| {
-        let line = file[..reader.at].matches('\n').count() + 1;
-        format!("line {line}: {error}")
+    reader.file().map_err(|Mistake { at, what }| {
+        let line = file[..at].matches('\n').count() + 1;
+        format!("line {line}: {what}")
     })
 }
 
-/// Another text for one place in a file.
-pub struct Edit {
-    place: Range<usize>,
-    text: String,
+struct Mistake {
+    /// Where the user finds it. The reader can be further already.
+    at: usize,
+    what: String,
 }
 
-/// The places must not overlap.
-pub fn apply(file: &str, mut edits: Vec<Edit>) -> String {
-    edits.sort_by_key(|edit| edit.place.start);
-    let mut changed = String::with_capacity(file.len());
-    let mut done = 0;
-    for Edit { place, text } in edits {
-        changed.push_str(&file[done..place.start]);
-        changed.push_str(&text);
-        done = place.end;
-    }
-    changed + &file[done..]
-}
-
-pub fn replace(value: &Value, text: String) -> Edit {
-    Edit {
-        place: value.place.clone(),
-        text,
-    }
-}
-
-/// Takes a field out of its table, with its line if nothing else is on that. A comment stays.
-pub fn remove(file: &str, field: &Field) -> Edit {
-    let Entry { place, separator } = &field.entry;
-    let end = separator.map_or(place.end, |separator| separator + 1);
-    // What is between the value and the separator is only space and comments.
-    let kept = file[place.end..separator.unwrap_or(end)].trim_ascii_start();
-    let (before, after) = (&file[..place.start], &file[end..]);
-    let line_start = before.trim_end_matches([' ', '\t']);
-    let next = after.trim_start_matches(' ');
-    match after.trim_start_matches([' ', '\t']).strip_prefix('\n') {
-        Some(next_line) if kept.is_empty() && line_start.ends_with('\n') => Edit {
-            place: line_start.len()..file.len() - next_line.len(),
-            text: String::new(),
-        },
-        _ if kept.is_empty() => Edit {
-            place: place.start..file.len() - next.len(),
-            text: String::new(),
-        },
-        _ => Edit {
-            place: place.start..end,
-            text: kept.to_owned(),
-        },
-    }
-}
-
-/// Puts entries such as `pears = 1` at the end of a table, laid out as the others there.
-pub fn insert(file: &str, table: &Table, entries: &[String]) -> String {
-    if entries.is_empty() {
-        return file.to_owned();
-    }
-    let mut edits = Vec::new();
-    if let Some(Entry {
-        place,
-        separator: None,
-    }) = &table.last_entry
-    {
-        edits.push(Edit {
-            place: place.end..place.end,
-            text: ",".to_owned(),
-        });
-    }
-    let before = &file[..table.end];
-    let last_line = &before[before.rfind('\n').map_or(0, |at| at + 1)..];
-    let indent = &last_line[..last_line.len() - last_line.trim_start().len()];
-    let lines = || -> String {
-        let lines = entries.iter();
-        lines.map(|entry| format!("\t{entry},\n{indent}")).collect()
-    };
-    let before_space = before.trim_end().len();
-    edits.push(if last_line == indent {
-        Edit {
-            place: table.end..table.end,
-            text: lines(),
-        }
-    } else if table.last_entry.is_some() {
-        Edit {
-            place: before_space..table.end,
-            text: format!(" {} ", entries.join(", ")),
-        }
-    } else {
-        // An empty table on one line gets lines of its own.
-        Edit {
-            place: before_space..table.end,
-            text: format!("\n{indent}{}", lines()),
-        }
-    });
-    apply(file, edits)
-}
-
-/// How a table names a field.
-pub fn key(name: &str) -> String {
-    if is_name(name) {
-        name.to_owned()
-    } else {
-        format!("[\"{name}\"]")
+fn mistake(at: usize, what: impl Into<String>) -> Mistake {
+    Mistake {
+        at,
+        what: what.into(),
     }
 }
 
@@ -244,15 +157,16 @@ impl<'a> Reader<'a> {
         &self.file[self.at..]
     }
 
-    fn file(&mut self) -> Result<Table, Error> {
+    fn file(&mut self) -> Result<Table, Mistake> {
         self.skip_space()?;
         if self.word() != "return" {
             return Err(self.not_data());
         }
         self.at += "return".len();
         self.skip_space()?;
+        let start = self.at;
         let Kind::Table(table) = self.value(0)?.kind else {
-            return Err("the file must return a table".to_owned());
+            return Err(mistake(start, "the file must return a table"));
         };
         self.skip_space()?;
         self.take(";");
@@ -264,7 +178,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn not_data(&self) -> Error {
+    fn not_data(&self) -> Mistake {
         let line = self.rest().lines().next().unwrap_or_default();
         let found: String = line.chars().take(20).collect();
         let found = if found.is_empty() {
@@ -272,9 +186,10 @@ impl<'a> Reader<'a> {
         } else {
             format!("`{found}`")
         };
-        format!(
+        let what = format!(
             "neoc does not run this file, so it can only return a table of plain data, without {found} here"
-        )
+        );
+        mistake(self.at, what)
     }
 
     fn take(&mut self, expected: &str) -> bool {
@@ -298,7 +213,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Skips comments too.
-    fn skip_space(&mut self) -> Result<(), Error> {
+    fn skip_space(&mut self) -> Result<(), Mistake> {
         loop {
             self.at = self.file.len() - self.rest().trim_ascii_start().len();
             if !self.take("--") {
@@ -311,7 +226,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Reads what is in `[[...]]`, `[=[...]=]` and so on. `None` if there is something else.
-    fn long_text(&mut self) -> Result<Option<&'a str>, Error> {
+    fn long_text(&mut self) -> Result<Option<&'a str>, Mistake> {
         let Some(start) = self.rest().strip_prefix('[') else {
             return Ok(None);
         };
@@ -321,16 +236,18 @@ impl<'a> Reader<'a> {
             return Ok(None);
         };
         let end = format!("]{level}]");
-        let length = text.find(&end).ok_or("a text or comment has no end")?;
+        let length = text
+            .find(&end)
+            .ok_or_else(|| mistake(self.at, "a text or comment has no end"))?;
         self.at = self.file.len() - text.len() + length + end.len();
         Ok(Some(&text[..length]))
     }
 
-    fn value(&mut self, depth: usize) -> Result<Value, Error> {
+    fn value(&mut self, depth: usize) -> Result<Value, Mistake> {
         let start = self.at;
         let kind = match self.rest().bytes().next() {
             Some(b'{') if depth < DEEPEST => Kind::Table(self.table(depth + 1)?),
-            Some(b'{') => return Err("there are too many tables in tables".to_owned()),
+            Some(b'{') => return Err(mistake(start, "there are too many tables in tables")),
             Some(b'"' | b'\'') => Kind::Text(self.text()?),
             Some(b'[') => {
                 let text = self.long_text()?.ok_or_else(|| self.not_data())?;
@@ -349,7 +266,7 @@ impl<'a> Reader<'a> {
         })
     }
 
-    fn other(&mut self) -> Result<Kind, Error> {
+    fn other(&mut self) -> Result<Kind, Mistake> {
         let word = self.word();
         if ["true", "false", "nil"].contains(&word) {
             self.at += word.len();
@@ -374,23 +291,30 @@ impl<'a> Reader<'a> {
     }
 
     /// Reads what is between quotes.
-    fn text(&mut self) -> Result<String, Error> {
+    fn text(&mut self) -> Result<String, Mistake> {
+        let start = self.at;
         let quote = self.take_byte();
         let mut text = Vec::new();
         loop {
             match self.take_byte() {
-                None | Some(b'\n' | b'\r') => return Err("a text has no end".to_owned()),
+                None | Some(b'\n' | b'\r') => return Err(mistake(start, "a text has no end")),
                 byte if byte == quote => break,
                 Some(b'\\') => self.escape(&mut text)?,
                 Some(byte) => text.push(byte),
             }
         }
-        String::from_utf8(text).map_err(|_| "a text is not UTF-8".to_owned())
+        String::from_utf8(text).map_err(|_| mistake(start, "a text is not UTF-8"))
     }
 
     /// Reads what is behind a `\`.
-    fn escape(&mut self, text: &mut Vec<u8>) -> Result<(), Error> {
-        let unknown = || "a text has a `\\` with something that Luau does not know".to_owned();
+    fn escape(&mut self, text: &mut Vec<u8>) -> Result<(), Mistake> {
+        let start = self.at;
+        let unknown = || {
+            mistake(
+                start,
+                "a text has a `\\` with something that Luau does not know",
+            )
+        };
         let byte = self.take_byte().ok_or_else(unknown)?;
         let escaped = match byte {
             b'a' => 7,
@@ -441,7 +365,7 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
-    fn table(&mut self, depth: usize) -> Result<Table, Error> {
+    fn table(&mut self, depth: usize) -> Result<Table, Mistake> {
         self.take("{");
         let mut table = Table::default();
         loop {
@@ -467,14 +391,17 @@ impl<'a> Reader<'a> {
             };
             table.last_entry = Some(entry.clone());
             match name {
-                Some(name) => table.add(Field { name, value, entry })?,
+                Some(name) => {
+                    let added = table.add(Field { name, value, entry });
+                    added.map_err(|error| mistake(start, error))?;
+                }
                 None => table.items.push(value),
             }
         }
     }
 
     /// Reads `name =` or `["name"] =`. `None` if the next entry has no name.
-    fn name(&mut self) -> Result<Option<String>, Error> {
+    fn name(&mut self) -> Result<Option<String>, Mistake> {
         let start = self.at;
         let is_long_text = self.long_text()?.is_some();
         self.at = start;
@@ -580,63 +507,19 @@ return { -- ü
         ] {
             assert!(error(&format!("return {{ a = \"{text}\" }}")).contains("a text"));
         }
+        for (file, start) in [
+            ("return {\n\ta = \"b\n}", "line 2: a text has no end"),
+            ("return {\n\ta = 1,\n\ta = 2\n}", "line 3: `a` is there"),
+            ("return {\n\ta = [[\n\n", "line 2: a text or comment"),
+            ("return {\n\ta = '\\\n\\xg1' }", "line 3: a text has a `\\`"),
+        ] {
+            assert!(error(file).starts_with(start), "{}", error(file));
+        }
         assert!(error("return 1").contains("must return a table"));
         assert!(error("return { a = \"b\n\" }").contains("a text has no end"));
         assert!(error("return {} --[[").contains("a text or comment has no end"));
         assert!(error("return {").contains("the end of the line"));
         assert!(error("").contains("the end of the line"));
         assert!(error(&format!("return {}", "{".repeat(100_000))).contains("too many tables"));
-    }
-
-    #[test]
-    fn a_field_goes_with_its_line() {
-        for (before, after) in [
-            ("return { a = 1, b = 2 }", "return { b = 2 }"),
-            ("return { b = 2, a = 1 }", "return { b = 2, }"),
-            ("return {\n\ta = 1,\n\tb = 2,\n}", "return {\n\tb = 2,\n}"),
-            ("return {\n\ta = 1, -- one\n}", "return {\n\t-- one\n}"),
-            (
-                "return { a = 1 --[[one]], b = 2 }",
-                "return { --[[one]] b = 2 }",
-            ),
-            (
-                "return { a = 1 -- one\n, b = 2 }",
-                "return { -- one\n b = 2 }",
-            ),
-        ] {
-            let table = parse(before).unwrap();
-            let field = table.fields.iter().find(|field| field.name == "a");
-            let edit = remove(before, field.unwrap());
-            assert_eq!(apply(before, vec![edit]), after);
-            parse(after).unwrap();
-        }
-    }
-
-    #[test]
-    fn a_new_entry_looks_like_the_others() {
-        for (before, after) in [
-            ("return {}", "return {\n\ta = 1,\n}"),
-            ("return { b = 2 }", "return { b = 2, a = 1 }"),
-            ("return { b = 2, }", "return { b = 2, a = 1 }"),
-            (
-                "return {\n\tb = 2 -- two\n}\n",
-                "return {\n\tb = 2, -- two\n\ta = 1,\n}\n",
-            ),
-            (
-                "return {\n\tb = 2,\n\t-- end\n}\n",
-                "return {\n\tb = 2,\n\t-- end\n\ta = 1,\n}\n",
-            ),
-            ("return {\n}", "return {\n\ta = 1,\n}"),
-        ] {
-            let table = parse(before).unwrap();
-            assert_eq!(insert(before, &table, &["a = 1".to_owned()]), after);
-            parse(after).unwrap();
-        }
-        let table = parse("return {}").unwrap();
-        let entries = ["a = 1", "b = 2"].map(str::to_owned);
-        assert_eq!(
-            insert("return {}", &table, &entries),
-            "return {\n\ta = 1,\n\tb = 2,\n}"
-        );
     }
 }

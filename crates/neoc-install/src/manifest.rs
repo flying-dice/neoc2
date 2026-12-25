@@ -68,9 +68,9 @@ impl Manifest {
     pub fn set_dependency(&mut self, name: &str, release: &Release) -> Result<(), Error> {
         let file = luau_data::parse(&self.text)?;
         let package = package_in(&file)?;
-        let version = format!("\"{}\"", release.tag());
+        let quoted_tag = format!("\"{}\"", release.tag());
         let entry = format!(
-            "{} = {{ rev = {version}, source = \"{GITHUB}{}\", sourceKind = \"github\" }}",
+            "{} = {{ rev = {quoted_tag}, source = \"{GITHUB}{}\", sourceKind = \"github\" }}",
             luau_data::key(name),
             release.repository
         );
@@ -78,7 +78,9 @@ impl Manifest {
             let table = table_of(dependencies, "dependencies")?;
             let known = table.get(name).and_then(Value::table);
             match known.and_then(|dependency| dependency.get("rev")) {
-                Some(old) => luau_data::apply(&self.text, vec![luau_data::replace(old, version)]),
+                Some(old) => {
+                    luau_data::apply(&self.text, vec![luau_data::replace(old, quoted_tag)])
+                }
                 None => luau_data::insert(&self.text, table, &[entry]),
             }
         } else {
@@ -146,18 +148,16 @@ fn parse_source(source: &str) -> Result<Repository, Error> {
 }
 
 fn parse_systems(native: &Value) -> Result<BTreeSet<String>, Error> {
+    let mistake =
+        || "`native` needs a list `systems`, such as { \"x86_64-unknown-linux-gnu\" }".to_owned();
     let systems = table_of(native, "native")?.get("systems");
-    let systems = systems.and_then(Value::table);
-    let systems = systems.filter(|systems| systems.fields.is_empty() && !systems.items.is_empty());
-    let systems = systems.and_then(|systems| {
-        let systems = systems.items.iter();
-        systems
-            .map(|system| system.text().map(str::to_owned))
-            .collect()
-    });
-    systems.ok_or_else(|| {
-        "`native` needs a list `systems`, such as { \"x86_64-unknown-linux-gnu\" }".to_owned()
-    })
+    let systems = systems.and_then(Value::table).ok_or_else(mistake)?;
+    if systems.items.is_empty() || !systems.fields.is_empty() {
+        return Err(mistake());
+    }
+    let names = systems.items.iter().map(Value::text);
+    let names: Option<_> = names.map(|name| name.map(str::to_owned)).collect();
+    names.ok_or_else(mistake)
 }
 
 #[cfg(test)]

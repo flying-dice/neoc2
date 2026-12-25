@@ -11,18 +11,38 @@ use crate::{
     manifest,
 };
 
-/// Where Luau looks for aliases.
-pub const FILE: &str = ".luaurc";
-/// The other file for them. Luau takes no folder that has both.
-pub const LUAU_FILE: &str = ".config.luau";
+/// Where Luau looks for aliases. It takes no folder that has both.
+#[derive(Clone, Copy, PartialEq)]
+pub enum File {
+    /// The one that neoc writes where there is none.
+    Json,
+    Luau,
+}
+
+impl File {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Json => ".luaurc",
+            Self::Luau => ".config.luau",
+        }
+    }
+
+    /// Changes the text of such a file so that these are its aliases that lead into `folder`, and leaves the rest as it is,
+    /// comments too.
+    ///
+    /// `Err` if one of the names is an alias for something else there, or if a `.config.luau` is more than plain data.
+    pub fn replace(self, text: &str, folder: &str, aliases: &Aliases) -> Result<String, Error> {
+        match self {
+            Self::Json => replace_in_json(text, folder, aliases),
+            Self::Luau => replace_in_luau(text, folder, aliases),
+        }
+    }
+}
 
 /// Names, without the `@`, and the paths that they stand for.
 pub type Aliases = BTreeMap<String, String>;
 
-/// Changes a `.luaurc` so that these are its aliases that lead into `folder`, and leaves the rest as it is, comments too.
-///
-/// `Err` if one of the names is an alias for something else there.
-pub fn replace(text: &str, folder: &str, aliases: &Aliases) -> Result<String, Error> {
+fn replace_in_json(text: &str, folder: &str, aliases: &Aliases) -> Result<String, Error> {
     let root = parse(text)?;
     let object = root.object_value_or_create().ok_or("it is not an object")?;
     if object.get("aliases").is_none() && aliases.is_empty() {
@@ -49,8 +69,7 @@ pub fn replace(text: &str, folder: &str, aliases: &Aliases) -> Result<String, Er
     Ok(changed)
 }
 
-/// As [`replace`], for a `.config.luau`. `Err` also if that is more than plain data.
-pub fn replace_in_luau(text: &str, folder: &str, aliases: &Aliases) -> Result<String, Error> {
+fn replace_in_luau(text: &str, folder: &str, aliases: &Aliases) -> Result<String, Error> {
     let mut wanted = Wanted::new(folder, aliases);
     let mut edits = Vec::new();
     let file = luau_data::parse(text)?;
@@ -210,7 +229,7 @@ mod tests {
 
     #[test]
     fn a_new_file_has_only_the_aliases() {
-        let text = replace("", "./p/", &aliases(&[("pears", "./p/pears")])).unwrap();
+        let text = replace_in_json("", "./p/", &aliases(&[("pears", "./p/pears")])).unwrap();
         assert_eq!(
             text,
             "{\n  \"aliases\": {\n    \"pears\": \"./p/pears\"\n  }\n}\n"
@@ -231,7 +250,7 @@ mod tests {
     }
 }
 "#;
-        let after = replace(
+        let after = replace_in_json(
             before,
             "./p/",
             &aliases(&[("pears", "./p/pears2"), ("figs", "./p/figs")]),
@@ -284,13 +303,16 @@ return {
     #[test]
     fn nothing_changes_without_a_reason() {
         for text in ["", "{}", "{ \"aliases\": { \"a\": \"./a\" } }"] {
-            assert_eq!(replace(text, "./p/", &Aliases::new()).unwrap(), text);
+            assert_eq!(
+                replace_in_json(text, "./p/", &Aliases::new()).unwrap(),
+                text
+            );
         }
     }
 
     #[test]
     fn an_alias_of_the_project_is_not_replaced() {
-        let error = replace(
+        let error = replace_in_json(
             r#"{"aliases": {"Pears": "./mine"}}"#,
             "./p/",
             &aliases(&[("pears", "./p/pears")]),
@@ -302,7 +324,7 @@ return {
     fn a_broken_file_is_an_error() {
         for text in ["{", "[]", r#"{"aliases": 1}"#] {
             assert!(
-                replace(text, "./p/", &aliases(&[("a", "./p/a")])).is_err(),
+                replace_in_json(text, "./p/", &aliases(&[("a", "./p/a")])).is_err(),
                 "{text}"
             );
         }

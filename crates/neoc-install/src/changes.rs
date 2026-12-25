@@ -73,25 +73,12 @@ impl Changes {
 
     fn try_put(&mut self, new: &Path, place: &Path) -> io::Result<()> {
         self.make_parents(place)?;
-        // The files of the user are here at every moment, also if this program is killed.
         let is_file = |path: &Path| path.symlink_metadata().is_ok_and(|found| found.is_file());
         let content = is_file(new).then(|| fs::read(new)).transpose()?;
         if let Some(content) = &content
             && is_file(place)
         {
-            if has_content(place, content)? {
-                return Ok(());
-            }
-            let kept = self.next_backup();
-            back_up(place, &kept)?;
-            fs::set_permissions(new, fs::metadata(place)?.permissions())?;
-            fs::rename(new, place)?;
-            self.undo.push(Undo::MoveFileBack {
-                from: kept,
-                to: place.to_owned(),
-                content: content.clone(),
-            });
-            return Ok(());
+            return self.replace_file(new, content, place);
         }
         if place.symlink_metadata().is_ok() {
             self.take_away(place)?;
@@ -101,6 +88,23 @@ impl Changes {
         self.undo.push(match content {
             Some(content) => Undo::RemoveFile { path, content },
             None => Undo::RemoveFolder(path),
+        });
+        Ok(())
+    }
+
+    /// In one step, so that the files of the user are there at every moment, also if this program is killed.
+    fn replace_file(&mut self, new: &Path, content: &[u8], place: &Path) -> io::Result<()> {
+        if has_content(place, content)? {
+            return Ok(());
+        }
+        let kept = self.next_backup();
+        back_up(place, &kept)?;
+        fs::set_permissions(new, fs::metadata(place)?.permissions())?;
+        fs::rename(new, place)?;
+        self.undo.push(Undo::MoveFileBack {
+            from: kept,
+            to: place.to_owned(),
+            content: content.to_owned(),
         });
         Ok(())
     }

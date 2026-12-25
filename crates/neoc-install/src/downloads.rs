@@ -86,7 +86,7 @@ impl Downloads {
         Ok(contents)
     }
 
-    /// For the last time.
+    /// Drops the archive that [`Self::look_into`] has kept. Downloads one if there is none.
     fn take(&mut self, release: &Release) -> Result<Contents, Error> {
         match self.archives.remove(release) {
             Some(archive) => Contents::in_file(release, &archive),
@@ -241,19 +241,11 @@ fn keep_for_later(archive: &[u8]) -> Result<TempPath, Error> {
 /// would hide the ones that neoc writes for the package. A broken file stays, and
 /// Luau says so when it needs it. One that computes its aliases stays too, and Luau takes those before the ones of neoc.
 fn hide_aliases_of_author(files: &Files, folder: &Path) -> io::Result<()> {
-    let json = files.named(aliases::FILE);
-    let json =
-        json.map(|(path, text)| (path, aliases::replace(text, FROM_PROJECT, &Aliases::new())));
-    let luau = files.named(aliases::LUAU_FILE);
-    let luau = luau.map(|(path, text)| {
-        (
-            path,
-            aliases::replace_in_luau(text, FROM_PROJECT, &Aliases::new()),
-        )
-    });
-    for (path, changed) in json.chain(luau) {
-        if let Ok(text) = changed {
-            fs::write(folder.join(path), text)?;
+    for file in [aliases::File::Json, aliases::File::Luau] {
+        for (path, text) in files.named(file.name()) {
+            if let Ok(text) = file.replace(text, FROM_PROJECT, &Aliases::new()) {
+                fs::write(folder.join(path), text)?;
+            }
         }
     }
     Ok(())

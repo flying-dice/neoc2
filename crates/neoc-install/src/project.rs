@@ -23,6 +23,8 @@ pub const PACKAGES: &str = "neoc_packages";
 /// How the paths to them start, from the project and from the aliases that neoc writes for a package: see [`folder_from_project`].
 pub const FROM_PROJECT: &str = "./neoc_packages/";
 pub const FROM_PACKAGE: &str = "../../../";
+/// How many folders are around a package in [`PACKAGES`], with its own: the host, the owner, and the name with the version.
+const DEPTH: usize = 3;
 /// In the folder for a package, has what `neoc.lock` said about it when it was installed: see [`Project::has`].
 const RECORD: &str = ".installed";
 /// In [`PACKAGES`]. Whoever has locked it can change the project. It is never removed, because another program could be
@@ -95,8 +97,7 @@ impl Project {
     /// out: what they lead to is not of neoc. `Err` if the folder of all packages is a link itself.
     pub fn installed(&self) -> Result<Vec<PathBuf>, Error> {
         let mut folders = vec![self.path(PACKAGES)];
-        // The host, the owner, and the name with the version.
-        for _level in 0..3 {
+        for _level in 0..DEPTH {
             let mut next = Vec::new();
             for folder in &folders {
                 next.extend(subfolders(folder).map_err(|error| in_file(folder, &error))?);
@@ -263,6 +264,9 @@ mod tests {
     #[test]
     fn aliases_lead_to_the_folder_of_all_packages() {
         assert_eq!(FROM_PROJECT, format!("./{PACKAGES}/"));
+        assert_eq!(FROM_PACKAGE, "../".repeat(DEPTH));
+        let release = "example/pears@v1.0.0".parse().unwrap();
+        assert_eq!(path_from_packages(&release).split('/').count(), DEPTH);
     }
 
     #[test]

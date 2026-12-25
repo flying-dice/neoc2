@@ -230,7 +230,7 @@ fn has_native_modules(world: &mut World, tag: String, repository: String) {
 #[given(
     regex = "^the release `(.+)` of `(.+)` has native modules that do not match their checksums$"
 )]
-fn has_other_native_modules(world: &mut World, tag: String, repository: String) {
+fn has_native_modules_with_wrong_checksums(world: &mut World, tag: String, repository: String) {
     let modules = native_modules();
     let other_content = |_: &str| "something else".to_owned();
     world
@@ -301,6 +301,7 @@ fn i_run_both(world: &mut World, one: String, other: String) {
         .into();
 }
 
+/// Both succeed if one ends before the other reads the project. The project must be the same either way.
 #[when(regex = "^I run the one again that says \"(.+)\"$")]
 fn i_run_the_one_again(world: &mut World, reason: String) {
     for (arguments, output) in mem::take(&mut world.at_once) {
