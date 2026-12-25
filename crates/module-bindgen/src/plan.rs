@@ -153,8 +153,8 @@ impl HeldType {
         systems.difference(&self.hidden_on).cloned().collect()
     }
 
-    /// A type has the same one in the plans of all crates, and no two types with different definitions in a plan have the same. This
-    /// has limits, which only the checker has, and not a script that runs:
+    /// A text made of the definitions, by which Luau's checker tells types apart. The aim is that a type has the same one in the plans
+    /// of all crates, and that no two types have the same. There are exceptions, which a script that runs does not have:
     ///
     /// - What has one definition but another public path on each system is two types in a plan, both with the same identity.
     /// - A plan does not know the definition for a system where no function of its crate has the type. So a type with several
@@ -207,11 +207,15 @@ impl Plan {
     /// One plan from those of the same crate for several systems. Where they do not agree, there is an item for
     /// each answer. The documentation is that of the first plan with the item.
     ///
-    /// Fails without a plan, for one that is for several systems already, for those of different crates, and for two that are about one [`System`], since the bindings could not tell them
-    /// apart: such as for Linux with another C library.
+    /// Fails:
+    ///
+    /// - without a plan.
+    /// - for one that is for several systems already. It no longer says which of its types were public on which system, so types
+    ///   could stay apart that are one.
+    /// - for plans of different crates.
+    /// - for two plans that are about one [`System`], such as for Linux with another C library. The bindings could not tell them apart.
     pub fn merge(plans: impl IntoIterator<Item = Self>) -> Result<Self, String> {
         let mut plans: Vec<_> = plans.into_iter().collect();
-        // It no longer says which of its types were public on which system, so types could stay apart that are one.
         if plans.iter().any(|plan| plan.systems.len() > 1) {
             return Err("a plan for several systems cannot be merged again".to_owned());
         }
@@ -303,12 +307,15 @@ fn unify_held_types(plans: &mut [Plan]) {
     };
     let mut unified: BTreeMap<_, HeldType> = BTreeMap::new();
     for of in of_plans.iter().flat_map(BTreeMap::keys) {
-        let all = unified.entry(key(of)).or_insert_with(|| (*of).clone());
-        all.hidden_on.extend(of.hidden_on.iter().cloned());
-        for (definition, systems) in &of.definitions {
-            let already = all.definitions.entry(definition.clone()).or_default();
-            already.extend(systems.iter().cloned());
-        }
+        let add = |all: &mut HeldType| {
+            all.hidden_on.extend(of.hidden_on.iter().cloned());
+            for (definition, systems) in &of.definitions {
+                let already = all.definitions.entry(definition.clone()).or_default();
+                already.extend(systems.iter().cloned());
+            }
+        };
+        let entry = unified.entry(key(of)).and_modify(add);
+        entry.or_insert_with(|| (*of).clone());
     }
     for of in plans.iter_mut().flat_map(Plan::each_held_type_mut) {
         *of = unified[&key(of)].clone();

@@ -217,7 +217,7 @@ pub mod parts {
 pub mod held {
     use std::time::Duration;
 
-    /// Both the table and the type have this name.
+    /// In Luau, the table has this name, and the type has the path in front: `held_Basket`.
     pub struct Basket(#[expect(dead_code)] String);
 
     impl Basket {
