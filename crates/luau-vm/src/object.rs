@@ -208,7 +208,7 @@ impl ObjectType {
     }
 }
 
-/// As in `Duration`: without its path and type parameters. What has no path, such as `(String, u32)`, keeps all of its name.
+/// The name of a type without its path and type parameters: `Duration` for `core::time::Duration`. What has no path, such as `(String, u32)`, keeps all of its name.
 #[cold]
 fn short_name<T>() -> String {
     without_path(type_name::<T>())
