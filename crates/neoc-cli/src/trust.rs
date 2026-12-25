@@ -16,15 +16,18 @@ use crate::{
 /// By the path of each `neoc.json`.
 type Accepted = BTreeMap<String, BTreeSet<String>>;
 
-/// Where the answers are kept: in `$XDG_CONFIG_HOME` if that is set, else on Windows in `%APPDATA%`, else in `~/.config`.
+/// Where the answers are kept: in `$XDG_CONFIG_HOME`, or on Windows in `%APPDATA%`, if that is set, else in `~/.config`.
 pub fn store() -> Result<PathBuf, String> {
-    let folder = |variable| {
-        let folder = env::var_os(variable).map(PathBuf::from);
-        // One from the current folder could be in the project.
-        folder.filter(|folder| folder.is_absolute())
+    // On Windows, others could write to a folder that somebody chose, and nothing here would notice.
+    let variable = if cfg!(windows) {
+        "APPDATA"
+    } else {
+        "XDG_CONFIG_HOME"
     };
-    let configuration = folder("XDG_CONFIG_HOME")
-        .or_else(|| folder("APPDATA").filter(|_| cfg!(windows)))
+    let configuration = env::var_os(variable).map(PathBuf::from);
+    // One from the current folder could be in the project.
+    let configuration = configuration
+        .filter(|folder| folder.is_absolute())
         .or_else(|| Some(home_folder()?.join(".config")));
     let configuration = configuration.ok_or("there is no home folder to remember an answer in")?;
     Ok(configuration.join("neoc").join("trust.json"))
@@ -38,7 +41,7 @@ pub fn accepted_from(store: &Path, project_file: &Path) -> Result<BTreeSet<Strin
     let Ok(key) = key(project_file) else {
         return Ok(BTreeSet::new());
     };
-    let text = match check_private(store).and_then(|()| read(store)) {
+    let text = match private_store(store).and_then(|store| read(&store)) {
         Ok(text) => text,
         Err(error) => {
             // An account for a service can have a home folder that is not there, or `/dev/null`.
@@ -54,8 +57,8 @@ pub fn accepted_from(store: &Path, project_file: &Path) -> Result<BTreeSet<Strin
 }
 
 pub fn accept(store: &Path, project_file: &Path, names: &[&str]) -> Result<(), String> {
-    let key = prepare_store(store, project_file)?;
-    change(store, 0o600, |text| {
+    let (store, key) = prepare_store(store, project_file)?;
+    change(&store, 0o600, |text| {
         let mut accepted = parse(text.unwrap_or("{}"))?;
         let names = names.iter().map(|&name| name.to_owned());
         accepted.entry(key).or_default().extend(names);
@@ -65,22 +68,21 @@ pub fn accept(store: &Path, project_file: &Path, names: &[&str]) -> Result<(), S
 }
 
 /// Makes the folder for the answers if it is not there. Fails if one about this file could not be kept, or would not count
-/// later. Gives the key for it.
-pub fn prepare_store(store: &Path, project_file: &Path) -> Result<String, String> {
+/// later. Gives the path to write to, and the key for it.
+pub fn prepare_store(store: &Path, project_file: &Path) -> Result<(PathBuf, String), String> {
     let key = key(project_file)?;
     if let Some(folder) = store.parent() {
         create_private_folder(folder).map_err(|error| error_at(folder, error))?;
     }
-    match check_private(store) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error_at(store, error)),
-        _ => Ok(key),
-    }
+    let store = private_store(store).map_err(|error| error_at(store, error))?;
+    Ok((store, key))
 }
 
 /// Whoever else could change the file, or put another one in its place, could answer for the person who runs neoc. That
-/// takes a folder on the way to it, or a link to where somebody else can write. Fails also if there is no file.
+/// takes a folder on the way to it, or a link to where somebody else can write. So this gives a path without links, in which
+/// nobody else can change anything, also if there is no file yet.
 #[cfg(unix)]
-fn check_private(store: &Path) -> io::Result<()> {
+fn private_store(store: &Path) -> io::Result<PathBuf> {
     use std::os::unix::fs::MetadataExt;
 
     const OTHERS_CAN_WRITE: u32 = 0o022;
@@ -104,18 +106,22 @@ fn check_private(store: &Path) -> io::Result<()> {
     let folder = store.parent().unwrap_or(store);
     let real_folder = fs::canonicalize(folder)?;
     real_folder.ancestors().try_for_each(check)?;
-    for path in [folder, store] {
-        if fs::symlink_metadata(path)?.is_symlink() {
+    let real_store = real_folder.join(store.file_name().unwrap_or_default());
+    for path in [folder, &real_store] {
+        if fs::symlink_metadata(path).is_ok_and(|found| found.is_symlink()) {
             return Err(io::Error::other(format!("{} is a link", path.display())));
         }
     }
-    check(store)
+    match check(&real_store) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(real_store),
+    }
 }
 
 /// On Windows, the folder for configuration belongs to one person.
 #[cfg(not(unix))]
-fn check_private(_: &Path) -> io::Result<()> {
-    Ok(())
+fn private_store(store: &Path) -> io::Result<PathBuf> {
+    Ok(store.to_owned())
 }
 
 /// With all around it that is missing.

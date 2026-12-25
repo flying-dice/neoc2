@@ -27,7 +27,7 @@ pub struct ProjectFile {
     /// A script can go to another folder, where `path` would be another file. `None` if the system does not say, or if
     /// it is too long for it.
     full_path: Option<PathBuf>,
-    allowed: Vec<String>,
+    listed: Vec<String>,
 }
 
 impl ProjectFile {
@@ -49,22 +49,22 @@ impl ProjectFile {
                 }
             };
             if is_here {
-                let allowed = allowed_in(&path)?;
-                return Ok(Self::new(path, allowed));
+                let listed = listed_in(&path)?;
+                return Ok(Self::new(path, listed));
             }
             path = Path::new("..").join(path);
         }
         Ok(Self::new(NAME.into(), Vec::new()))
     }
 
-    fn new(path: PathBuf, allowed: Vec<String>) -> Self {
+    fn new(path: PathBuf, listed: Vec<String>) -> Self {
         let folder = Path::new(".").join(&path);
         let folder = folder.parent().map(fs::canonicalize);
         let full_path = folder.and_then(Result::ok).map(|folder| folder.join(NAME));
         Self {
             path,
             full_path,
-            allowed,
+            listed,
         }
     }
 
@@ -78,14 +78,14 @@ impl ProjectFile {
         self.full_path.as_deref().unwrap_or(&self.path)
     }
 
-    pub fn allowed(&self) -> &[String] {
-        &self.allowed
+    pub fn listed(&self) -> &[String] {
+        &self.listed
     }
 
     /// Leaves a file that lists the module already as it is, because that one can be only for reading.
     pub fn add(&self, module: &str) -> Result<(), String> {
-        let is_listed = |allowed: Vec<String>| allowed.iter().any(|name| name == module);
-        if allowed_in(self.full_path()?).is_ok_and(is_listed) {
+        let is_listed = |listed: Vec<String>| listed.iter().any(|name| name == module);
+        if listed_in(self.full_path()?).is_ok_and(is_listed) {
             return Ok(());
         }
         change(self.full_path()?, 0o666, |text| {
@@ -94,10 +94,10 @@ impl ProjectFile {
     }
 }
 
-fn allowed_in(path: &Path) -> Result<Vec<String>, String> {
+fn listed_in(path: &Path) -> Result<Vec<String>, String> {
     let text = read(path).map_err(|error| error_at(path, error))?;
-    let allowed = Members::parse(&text).and_then(|members| members.allow());
-    allowed.map_err(|problem| error_at(path, problem))
+    let listed = Members::parse(&text).and_then(|members| members.allow());
+    listed.map_err(|problem| error_at(path, problem))
 }
 
 /// The names and values of the object that the file is, in order.

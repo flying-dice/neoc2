@@ -7,11 +7,14 @@ use std::{
 
 pub use system::{Terminal, size, wait_until_shown};
 
-/// Whether somebody can answer a question. What a script wrote into a pipe can come to the same terminal after the
+/// Whether somebody can see a question and answer it, both at the same terminal. What a script wrote into a pipe can come to the same terminal after the
 /// question, such as with `| tee log`, and look like another one. So nobody is asked then.
-pub fn is_there() -> bool {
+pub fn can_prompt() -> bool {
     let is_output_apart = || io::stdout().is_terminal() || !system::is_stdout_a_pipe();
-    io::stdin().is_terminal() && io::stderr().is_terminal() && is_output_apart()
+    io::stdin().is_terminal()
+        && io::stderr().is_terminal()
+        && system::is_one_terminal()
+        && is_output_apart()
 }
 
 /// Without input for this long, a paste is over.
@@ -58,9 +61,10 @@ mod system {
 
     use rustix::{
         event::{PollFd, PollFlags, poll},
+        fs::fstat,
         termios::{
             LocalModes, OptionalActions, QueueSelector, SpecialCodeIndex, Termios, tcdrain,
-            tcflush, tcgetattr, tcgetwinsize, tcsetattr,
+            tcflush, tcgetattr, tcgetsid, tcgetwinsize, tcsetattr,
         },
     };
 
@@ -116,6 +120,17 @@ mod system {
         fn drop(&mut self) {
             let _ = tcsetattr(&self.input, OptionalActions::Now, &self.before);
         }
+    }
+
+    /// Whether stdin and stderr are the same.
+    pub fn is_one_terminal() -> bool {
+        let is_same_device = || {
+            let [input, output] = [fstat(io::stdin()).ok()?, fstat(io::stderr()).ok()?];
+            Some(input.st_rdev == output.st_rdev)
+        };
+        // One of them can be `/dev/tty`, which is the terminal of our session by another name. A session has only one.
+        let is_of_our_session = || tcgetsid(io::stdin()).is_ok() && tcgetsid(io::stderr()).is_ok();
+        is_same_device() == Some(true) || is_of_our_session()
     }
 
     /// Also for a socket, or if the system does not say.
@@ -208,6 +223,11 @@ mod system {
             return Err(io::Error::last_os_error());
         }
         Ok(())
+    }
+
+    /// A program has only one console here.
+    pub fn is_one_terminal() -> bool {
+        true
     }
 
     /// Also if the system does not say, as for `NUL`.

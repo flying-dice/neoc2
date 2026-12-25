@@ -4,16 +4,17 @@ Feature: Decide what a script may reach
   So that running it is not the same as trusting it with everything
 
   A script can calculate, print, and load any Luau file that you can read, from which it also learns whether a file is there. Each
-  module of `@lute` and `@rust` needs your permission, but for those that reach nothing outside of the script. So will each native one of a package, which is not built
-  yet. A permission is for all that the module can do:
+  module of `@lute` and `@rust/std` needs your permission, but for those that reach nothing outside of the script. What Lute's modules are made of, such as
+  `@rust/lute`, has the permission of the `@lute` module. Native modules of packages will need one too, but are not built yet. A permission is for all
+  that the module can do:
 
-  | module          | what a script can do with it                                                                    |
-  | `@lute/fs`      | read, change and delete every file that you can                                                 |
-  | `@lute/process` | see the arguments and some folders, and end the program. Not built yet: start any other program |
-  | `@lute/system`  | see which system and processor it runs on, and the folder for temporary files                   |
-  | `@rust/std/fs`  | read, change and delete every file that you can                                                 |
-  | `@rust/std/env` | see and change where the program runs, and the environment variables                            |
-  | `@rust/std`     | all that neoc offers to scripts of Rust's standard library, in one permission                   |
+  | module          | what a script can do with it                                                                                      |
+  | `@lute/fs`      | read, change and delete every file that you can                                                                   |
+  | `@lute/process` | see the arguments and some folders, and end the program. Not built yet: start any other program                   |
+  | `@lute/system`  | see which system and processor it runs on, and the folder for temporary files                                     |
+  | `@rust/std/fs`  | read, change and delete every file that you can                                                                   |
+  | `@rust/std/env` | read the environment variables, where many keep passwords, and see and change the folder that the program runs in |
+  | `@rust/std`     | all that neoc offers to scripts of Rust's standard library, in one permission                                     |
 
   These need none: `@lute/task`, which only waits and runs functions of the script, and `any`, `cmp`, `convert`, `hint`, `mem`, `primitive`, `str` and
   `string` of `@rust/std`, which only calculate.
@@ -146,10 +147,9 @@ Feature: Decide what a script may reach
     the list, as many modules at a time as fit on the screen, and asks: `no`, `once` for this run, or `always`. It keeps that last answer in your own configuration, and
     asks again only for what is added to the list. Without a terminal, such as in CI, use `NEOC_ALLOW` or `--allow`.
 
-    Your answers are in `neoc/trust.json`, in the folder `$XDG_CONFIG_HOME` if that is a full path, else on Windows in `%APPDATA%` if that is one, else in
-    `~/.config`. To take one back, delete it there. None of them counts if others than you and
-    the administrator can change the file or a folder on the way to it, or if the file or its folder `neoc` is a link. On Windows neoc does not check
-    this: `%APPDATA%` is for you alone, and if you set `XDG_CONFIG_HOME`, choose a folder that is too.
+    Your answers are in `neoc/trust.json`, in the folder `$XDG_CONFIG_HOME`, or on Windows `%APPDATA%`, if that is a full path, else in `~/.config`. To take
+    one back, delete it there. None of them counts if others than you and the administrator can change the file or a folder on the way to it, or if the
+    file or its folder `neoc` is a link. On Windows neoc does not check this, because `%APPDATA%` is for you alone.
 
     Scenario: What a project lists does not count until I accept it
       Given a file `neoc.json` containing:
@@ -205,13 +205,20 @@ Feature: Decide what a script may reach
       And stderr contains "neoc.json"
       And stderr contains "must be a list"
 
+  Rule: At a terminal, neoc asks
+
+    neoc asks the same about each other module when a script loads it, once per run. This includes modules of a list that you said no to. Here `always`
+    also writes the module into `neoc.json`.
+
+    Without a terminal nobody could answer, so neoc refuses at once. It also does that where the question could be hidden: if the terminal is too small
+    for it, if stdin and stderr are different terminals, or if what a script prints goes through a pipe.
+
+    Scenario: Without a terminal a script does not wait for an answer
+      When I run `neoc main.luau`
+      Then it exits with status 1
+      And stderr contains "permission denied for module `@lute/process`"
+
   Rule: A script cannot give itself permissions
-
-    At a terminal, neoc asks the same about each other module when a script loads it, once per run. This includes modules of a list that you said no
-    to. Here `always` also writes the module into `neoc.json`. Elsewhere nobody could answer, so a script does not wait.
-
-    neoc also does not ask, and refuses, where the question could be hidden: if the terminal is too small for it, or if what a script prints goes
-    through a pipe, as in `neoc main.luau | tee log`.
 
     Scenario: Flags behind the script are for the script, and allow nothing
       When I run `neoc main.luau -A`

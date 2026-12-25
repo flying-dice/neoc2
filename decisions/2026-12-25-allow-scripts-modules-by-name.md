@@ -33,9 +33,9 @@ anything finer.
 
 **Who says so**
 - **What a project lists is a request.** The nearest `neoc.json`, in the current folder or above it, has names in `allow`. They count once the person
-  who runs neoc has accepted them at a terminal. That answer is kept in the person's own configuration: `neoc/trust.json` in `$XDG_CONFIG_HOME`, else on
-  Windows in `%APPDATA%`, else in `~/.config`, where only a full path counts. It is for the folder of the file and for those names. So a name that is
-  added later asks again.
+  who runs neoc has accepted them at a terminal. That answer is kept in the person's own configuration: `neoc/trust.json` in
+  `$XDG_CONFIG_HOME`, or on Windows in `%APPDATA%`, else in `~/.config`. A variable that is no full path is ignored, because it could lead into the
+  project. The answer is for the folder of the file and for those names. So a name that is added later asks again.
 - **At a terminal, neoc asks for any other module**: no, once, or always, which goes into `neoc.json` and is accepted with that.
 - **Without a terminal, or with `--no-prompt`, neoc refuses** what nobody has accepted. CI uses `--allow` or `NEOC_ALLOW`.
 - **What an installed package lists grants nothing**, because a permission is for the whole run. `neoc install` prints it (still to
@@ -46,8 +46,8 @@ anything finer.
 
 ## Consequences
 
-- There is no list of functions to keep right, only the short one of modules that reach nothing. What Lute or any other module of Rust adds needs a
-  permission from the start.
+- There is no list of functions to keep right, only the short one of modules that reach nothing. A new module of Lute or of Rust needs a permission
+  from the start. For a new function in one that needs none, a test fails until somebody has looked at it.
 - This is consent, not a sandbox. `@lute/fs` cannot be allowed for reading only, and whoever can write files can change one that runs later.
 - Lute's `@std/path` needs `@lute/system` and `@lute/process`, and with that one a script will be able to start any program. So to join two paths takes
   a permission that is as good as `-A`.

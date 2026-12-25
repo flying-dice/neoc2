@@ -552,7 +552,7 @@ impl Table {
             }
         }
         if !refused.is_empty() {
-            self.refused.insert(0, module.refused);
+            self.refused.push(module.refused);
         }
         Ok(())
     }
@@ -586,8 +586,8 @@ unsafe fn allow_or_raise(l: *mut lua_State, permissions: &dyn Permissions, modul
         let place = text_at(l, -1);
         lua_settop(l, -2);
         let place = place.strip_suffix(": ").unwrap_or(&place);
-        if let Err(refusal) = abort_on_panic(|| permissions.ask(module, place)) {
-            raise(l, &refusal);
+        if let Err(denial) = abort_on_panic(|| permissions.ask(module, place)) {
+            raise(l, &denial);
         }
     }
 }
@@ -707,21 +707,21 @@ unsafe fn push_methods(l: *mut lua_State, table: &Table) {
 /// Adds the types in this table, which is also on top of the stack, to the list at that index.
 ///
 /// # Safety
-/// As for `push_methods`.
-unsafe fn add_methods(l: *mut lua_State, list: c_int, table: &Table) {
+/// As for `push_methods`. The index must count from the bottom of the stack, because more comes on top.
+unsafe fn add_methods(l: *mut lua_State, list_index: c_int, table: &Table) {
     // SAFETY: as above.
     unsafe {
         luaL_checkstack(l, LUA_MINSTACK, c"modules inside modules".as_ptr());
         if let Some(of) = table.methods_of {
-            let next = lua_objlen(l, list) + 1;
+            let next = lua_objlen(l, list_index) + 1;
             push_prepared_metatable(l, of);
-            lua_rawseti(l, list, next);
+            lua_rawseti(l, list_index, next);
             lua_pushvalue(l, -1);
-            lua_rawseti(l, list, next + 1);
+            lua_rawseti(l, list_index, next + 1);
         }
         for (name, inside) in &table.inside {
             lua_rawgetfield(l, -1, name.as_ptr());
-            add_methods(l, list, inside);
+            add_methods(l, list_index, inside);
             lua_settop(l, -2);
         }
     }
@@ -882,7 +882,7 @@ unsafe fn push_refused(l: *mut lua_State, layers: &[RefusedNames]) {
     // SAFETY: as above.
     unsafe {
         lua_createtable(l, 0, 0);
-        for (place, &refused) in (1..).zip(layers) {
+        for (place, &refused) in (1..).zip(layers.iter().rev()) {
             lua_pushlightuserdatatagged(l, refused as *mut c_void, 0);
             lua_rawseti(l, -2, place);
         }
@@ -896,7 +896,7 @@ unsafe fn push_refused(l: *mut lua_State, layers: &[RefusedNames]) {
 unsafe extern "C-unwind" fn raise_if_refused(l: *mut lua_State) -> c_int {
     abort_on_panic(|| {
         // SAFETY: the call is running, with room for a few values. The upvalue is the table from
-        // `push_metatable_of_refused`.
+        // `push_refused`, which `push_metatable_of_refused` passes on.
         unsafe {
             if lua_type(l, 2) == LUA_TSTRING {
                 raise_if_name_refused(l, FIRST_UPVALUE, bytes_at(l, 2));

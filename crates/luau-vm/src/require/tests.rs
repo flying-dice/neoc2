@@ -408,7 +408,7 @@ fn the_reason_of_the_last_module_counts_whatever_is_allowed() {
 }
 
 #[test]
-fn a_module_comes_before_a_function_with_the_same_name() {
+fn a_module_comes_before_a_function_with_the_same_name_in_its_layer() {
     const BOTH: Module = Module {
         functions: || vec![Offer::new(c"numbers", || 4.0)],
         ..SHOP

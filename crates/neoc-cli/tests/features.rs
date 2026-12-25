@@ -69,10 +69,22 @@ impl World {
         let program = Path::new(TARGET).join("release").join(program);
         self.command = Command::new(program.with_extension(env::consts::EXE_EXTENSION));
         self.command.args(arguments).current_dir(folder);
-        self.command.env_remove("NEOC_ALLOW");
-        self.command.env("XDG_CONFIG_HOME", self.configuration());
+        self.isolate_command();
         self.command.envs(self.variables.drain(..));
         self.output = Some(self.command.output().unwrap());
+    }
+
+    /// What the one who runs the tests has allowed does not count.
+    fn isolate_command(&mut self) {
+        let variable = if cfg!(windows) {
+            "APPDATA"
+        } else {
+            "XDG_CONFIG_HOME"
+        };
+        let configuration = self.configuration();
+        self.command
+            .env_remove("NEOC_ALLOW")
+            .env(variable, configuration);
     }
 
     fn run_scripts(&mut self, files: &[&str]) {
@@ -258,7 +270,7 @@ fn run_neoc_in_a_deleted_folder(world: &mut World, kind: String) {
         .args(["-c", command])
         .args([neoc.unwrap(), script]);
     world.command.current_dir(world.dir.path());
-    world.command.env_remove("NEOC_ALLOW");
+    world.isolate_command();
     world.output = Some(world.command.output().unwrap());
 }
 

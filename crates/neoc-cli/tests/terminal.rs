@@ -2,9 +2,10 @@
 #![cfg(unix)]
 
 use std::{
+    ffi::CString,
     fs::{self, File, Permissions},
     io::{Read, Write},
-    os::unix::fs::{PermissionsExt, symlink},
+    os::unix::fs::{OpenOptionsExt, PermissionsExt, symlink},
     path::Path,
     process::Command,
 };
@@ -29,10 +30,10 @@ fn run_in(project: &str, dir: &Path, size: (u16, u16), answers: &[&str]) -> Stri
     let mut answers = answers.iter();
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
     neoc.arg("main.luau");
-    let shown = talk(neoc, project, dir, size, |shown, terminal| {
+    let shown = talk(neoc, project, dir, size, |shown, controller| {
         if shown.ends_with(b"> ") {
             let answer = answers.next().map_or("\n", |answer| answer);
-            terminal.write_all(answer.as_bytes()).unwrap();
+            controller.write_all(answer.as_bytes()).unwrap();
         }
     });
     assert_eq!(answers.next(), None, "a question is missing");
@@ -48,45 +49,50 @@ fn talk(
     (rows, columns): (u16, u16),
     mut react: impl FnMut(&[u8], &mut File),
 ) -> String {
-    let ours = pty::openpt(pty::OpenptFlags::RDWR | pty::OpenptFlags::NOCTTY).unwrap();
-    pty::grantpt(&ours).unwrap();
-    pty::unlockpt(&ours).unwrap();
-    let path = pty::ptsname(&ours, Vec::new()).unwrap();
-    let its = rustix::fs::open(
+    let (mut controller, path) = open_terminal();
+    let terminal = rustix::fs::open(
         path,
         OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC,
         Mode::empty(),
     )
     .unwrap();
-    let its = File::from(its);
+    let terminal = File::from(terminal);
     let size = Winsize {
         ws_row: rows,
         ws_col: columns,
         ws_xpixel: 0,
         ws_ypixel: 0,
     };
-    tcsetwinsize(&its, size).unwrap();
+    tcsetwinsize(&terminal, size).unwrap();
 
     neoc.current_dir(dir.join(project));
     neoc.env_remove("NEOC_ALLOW")
         .env("XDG_CONFIG_HOME", dir.join("configuration"));
-    neoc.stdin(its.try_clone().unwrap())
-        .stdout(its.try_clone().unwrap())
-        .stderr(its);
+    neoc.stdin(terminal.try_clone().unwrap())
+        .stdout(terminal.try_clone().unwrap())
+        .stderr(terminal);
     let mut child = neoc.spawn().unwrap();
     // The command holds the terminal open, and the end of the output would never come.
     drop(neoc);
 
-    let mut ours = File::from(ours);
     let mut shown = Vec::new();
     let mut part = [0; 1024];
     // Linux reports the end as an error.
-    while let Ok(size @ 1..) = ours.read(&mut part) {
+    while let Ok(size @ 1..) = controller.read(&mut part) {
         shown.extend(&part[..size]);
-        react(&shown, &mut ours);
+        react(&shown, &mut controller);
     }
     child.wait().unwrap();
     String::from_utf8(shown).unwrap()
+}
+
+/// The end of a new terminal that types and sees what is shown, and the path of the other one.
+fn open_terminal() -> (File, CString) {
+    let controller = pty::openpt(pty::OpenptFlags::RDWR | pty::OpenptFlags::NOCTTY).unwrap();
+    pty::grantpt(&controller).unwrap();
+    pty::unlockpt(&controller).unwrap();
+    let path = pty::ptsname(&controller, Vec::new()).unwrap();
+    (File::from(controller), path)
 }
 
 /// A folder with the project `shop`.
@@ -244,14 +250,38 @@ fn nobody_is_asked_if_the_output_could_come_later() {
     for (redirection, asks) in [("| cat", false), ("> log", true), ("> /dev/null", true)] {
         let mut shell = Command::new("sh");
         shell.args(["-c", &format!("\"$0\" main.luau {redirection}"), neoc]);
-        let shown = talk(shell, "shop", dir.path(), SCREEN, |shown, terminal| {
+        let shown = talk(shell, "shop", dir.path(), SCREEN, |shown, controller| {
             if shown.ends_with(b"> ") {
-                terminal.write_all(b"n\n").unwrap();
+                controller.write_all(b"n\n").unwrap();
             }
         });
         assert_eq!(shown.contains("A script wants"), asks, "{shown}");
         assert!(shown.contains("permission denied"), "{shown}");
     }
+}
+
+#[test]
+fn nobody_is_asked_at_another_terminal() {
+    let dir = shop("require('@lute/process')", None);
+    let (mut other, path) = open_terminal();
+    let mut shell = Command::new("sh");
+    shell.args([
+        "-c",
+        "\"$0\" main.luau 2> \"$1\"",
+        env!("CARGO_BIN_EXE_neoc"),
+    ]);
+    shell.arg(path.to_str().unwrap());
+    // Else what is shown there is gone with the program.
+    let _open = File::options()
+        .write(true)
+        .custom_flags(OFlags::NOCTTY.bits().cast_signed())
+        .open(path.to_str().unwrap());
+    let shown = talk(shell, "shop", dir.path(), SCREEN, |_, _| {});
+    assert_eq!(shown, "");
+    let mut part = [0; 1024];
+    let size = other.read(&mut part).unwrap();
+    let shown = String::from_utf8_lossy(&part[..size]);
+    assert!(shown.contains("permission denied"), "{shown}");
 }
 
 #[test]

@@ -22,14 +22,18 @@ pub fn read(path: &Path) -> io::Result<String> {
     open_at_once(&mut options, false);
     let file = options.open(path)?;
     check_is_file(&file)?;
-    // If another program holds it all the time, the text is most likely whole all the same.
-    let _ = wait_for_lock(|| file.try_lock_shared());
+    match wait_for_lock(|| file.try_lock_shared()) {
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Err(error),
+        // Some disks on a network cannot do it. Nothing changes a file there, see `change`.
+        _ => {}
+    }
     let text = text_of(&file)?;
     Ok(if text.is_empty() { "{}".into() } else { text })
 }
 
 /// The new text comes from the one that the file has now, or from `None` if there is no file or no text. On Unix, a new
-/// file gets this mode, without what the process leaves out for all files.
+/// file gets this mode, without what the process leaves out for all files. Fails where the system cannot lock files,
+/// because two changes at once could lose one.
 pub fn change(
     path: &Path,
     mode_of_new: u32,
@@ -85,20 +89,17 @@ fn open_to_change(path: &Path, mode_of_new: u32) -> io::Result<File> {
     options.open(path)
 }
 
-/// Waits up to a second for another `neoc`.
+/// Waits up to a second for another `neoc`. Only the error after that is [`io::ErrorKind::WouldBlock`].
 fn wait_for_lock(try_lock: impl Fn() -> Result<(), TryLockError>) -> io::Result<()> {
     for _ in 0..100 {
         match try_lock() {
             Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(10)),
-            // Some disks on a network cannot do it.
-            Err(TryLockError::Error(error)) if error.kind() == io::ErrorKind::Unsupported => {
-                return Ok(());
-            }
             Err(TryLockError::Error(error)) => return Err(error),
             Ok(()) => return Ok(()),
         }
     }
-    Err(io::Error::other("another program holds it"))
+    let problem = "another program holds it";
+    Err(io::Error::new(io::ErrorKind::WouldBlock, problem))
 }
 
 /// To open a pipe can take for ever, until somebody opens its other end. `refuses_links` is for one that somebody makes
@@ -173,6 +174,19 @@ mod tests {
         let new = dir.path().join("new.json");
         assert!(change(&new, 0o600, |_| Err("no".into())).is_err());
         assert_eq!(read(&new).unwrap(), "{}");
+    }
+
+    #[test]
+    fn what_another_one_writes_is_not_read() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("letters.json");
+        fs::write(&path, "ab").unwrap();
+        let file = File::options().write(true).open(&path).unwrap();
+        file.lock().unwrap();
+        assert!(read(&path).unwrap_err().to_string().contains("holds it"));
+        assert!(change(&path, 0o600, |_| Ok("c".into())).is_err());
+        drop(file);
+        assert_eq!(read(&path).unwrap(), "ab");
     }
 
     #[test]

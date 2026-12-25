@@ -45,7 +45,7 @@ pub struct Grants {
     file: ProjectFile,
     allowed: RefCell<BTreeSet<String>>,
     /// What `neoc.json` lists and nobody has accepted.
-    not_accepted: Vec<String>,
+    not_accepted: BTreeSet<String>,
     /// Those that got a no at the terminal, so that a script cannot repeat the question until it gets a yes.
     refused: RefCell<BTreeSet<String>>,
 }
@@ -65,17 +65,17 @@ impl Grants {
         for (place, names) in [
             ("--allow", &arguments.allowed[..]),
             (VARIABLE, &variable),
-            (project_file::NAME, file.allowed()),
+            (project_file::NAME, file.listed()),
         ] {
             let result = names.iter().try_for_each(check);
             result.map_err(|problem| format!("{place}: {problem}"))?;
         }
-        let can_ask = arguments.can_ask && terminal::is_there();
+        let can_ask = arguments.can_ask && terminal::can_prompt();
         let mut grants = Self {
             everything: arguments.allows_everything,
             sources_to_show: can_ask.then(Sources::new),
             allowed: RefCell::new(arguments.allowed.iter().cloned().chain(variable).collect()),
-            not_accepted: Vec::new(),
+            not_accepted: BTreeSet::new(),
             refused: RefCell::default(),
             file,
         };
@@ -87,7 +87,7 @@ impl Grants {
     /// person who runs it has accepted it.
     fn add_project_file(&mut self) -> Result<(), String> {
         // A set, so that a name that is there twice is asked about once.
-        let listed: BTreeSet<_> = self.file.allowed().iter().cloned().collect();
+        let listed: BTreeSet<_> = self.file.listed().iter().cloned().collect();
         let mut pending: Vec<_> = listed.into_iter().collect();
         pending.retain(|name| !self.is_allowed(name));
         if pending.is_empty() {
@@ -95,7 +95,7 @@ impl Grants {
         }
         // Without a place for answers, none was ever given.
         let Ok(store) = trust::store() else {
-            self.not_accepted = pending;
+            self.not_accepted = pending.into_iter().collect();
             return Ok(());
         };
         if let Ok(path) = self.file.full_path() {
@@ -107,7 +107,7 @@ impl Grants {
         if self.can_ask() {
             self.ask_about_pending(&mut pending, &store);
         }
-        self.not_accepted = pending;
+        self.not_accepted = pending.into_iter().collect();
         Ok(())
     }
 
@@ -164,8 +164,7 @@ impl Grants {
 
     /// Whether the project's file does, and nobody accepted it.
     fn is_listed_but_not_accepted(&self, module: &str) -> bool {
-        let is_listed = |name| self.not_accepted.iter().any(|listed| listed == name);
-        names_that_cover(module).any(is_listed)
+        is_covered(module, &self.not_accepted)
     }
 
     fn can_ask(&self) -> bool {

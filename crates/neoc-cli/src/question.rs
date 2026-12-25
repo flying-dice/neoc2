@@ -86,7 +86,7 @@ impl Question<'_> {
     }
 
     fn rows(&self, columns: usize) -> usize {
-        rows(self.text().trim_start_matches(RESET), columns)
+        rows(&self.text(), columns)
     }
 
     /// Asks on stderr and reads from stdin, which must both be a terminal. It is a no if that fails.
@@ -103,13 +103,11 @@ impl Question<'_> {
         let terminal = Terminal::silenced()?;
         // What was typed until the question is there is dropped, and only then comes the mark that asks for an answer.
         terminal.drop_input()?;
-        write!(io::stderr(), "{text}")?;
+        write!(io::stderr(), "{RESET}{text}")?;
         wait_until_shown()?;
         terminal.drop_input()?;
-        // The last line has the name of the module, or how many there are. Only now, because the script could have made
-        // the window smaller.
-        let last_line = text.lines().last().unwrap_or_default();
-        if size().is_some_and(|size| rows(last_line, size.columns) > size.rows) {
+        // Only now, because somebody could have made the window smaller.
+        if size().is_some_and(|size| rows(self.needed_on_screen(&text), size.columns) > size.rows) {
             return Err(io::Error::other("the terminal is too small"));
         }
         let input = terminal.into_input()?;
@@ -117,7 +115,15 @@ impl Question<'_> {
         read_answer(&mut BufReader::new(input), &mut io::stderr())
     }
 
-    /// All but the mark behind it.
+    /// The part of the text with the names. If there is only one, the last line has it.
+    fn needed_on_screen<'t>(&self, text: &'t str) -> &'t str {
+        match self {
+            Self::ProjectFile { names, .. } if names.len() > 1 => text,
+            _ => text.lines().last().unwrap_or_default(),
+        }
+    }
+
+    /// All but [`RESET`] in front of it and [`MARK`] behind it.
     fn text(&self) -> String {
         let (text, what, file) = match *self {
             Self::Module {
@@ -156,7 +162,7 @@ impl Question<'_> {
         };
         let file = visible_path(file);
         format!(
-            "{RESET}{text}(allow always writes {file})\nAllow {what}? [n]o / allow [o]nce / allow [a]lways "
+            "{text}(allow always writes {file})\nAllow {what}? [n]o / allow [o]nce / allow [a]lways "
         )
     }
 }
@@ -262,7 +268,10 @@ mod tests {
         assert!(text.contains("Allow these 8 "), "{text}");
         // Three for each path, two for each name, and one for the answers.
         assert_eq!(question(&names).rows(80), 23, "{text}");
-        assert!(question(&names[..1]).text().contains("Allow ppp"));
+        assert_eq!(question(&names).needed_on_screen(&text), text);
+        let one = question(&names[..1]);
+        let text = one.text();
+        assert!(one.needed_on_screen(&text).starts_with("Allow ppp"));
     }
 
     #[test]
@@ -283,7 +292,6 @@ mod tests {
         ];
         for question in questions {
             let text = question.text();
-            let text = text.strip_prefix(RESET).unwrap();
             let is_plain =
                 |letter: char| letter == '\n' || letter == ' ' || letter.is_ascii_graphic();
             assert!(text.chars().all(is_plain), "{text}");

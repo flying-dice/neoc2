@@ -35,7 +35,8 @@ impl Arguments {
         Self::get().map_or(&[], |arguments| &arguments.of_script)
     }
 
-    /// Flags come first. The first argument that is none is the script, and all behind it is for the script.
+    /// Flags come first, and `--allow` takes the argument behind it. The first other one that is no flag is the script, and all
+    /// behind it is for the script.
     fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Self, String> {
         let mut result = Self {
             wants_native_code: true,
