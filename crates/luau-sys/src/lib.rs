@@ -214,6 +214,9 @@ unsafe extern "C" {
     /// From `stdout.cpp`: writes out what C still holds of what Luau printed.
     pub fn flush_stdout();
     /// From there too: writes texts as a line with tabs in between, in one piece, behind what Luau printed.
+    ///
+    /// # Safety
+    /// Each list must have `count` items, and each text the size at its place. All must stay readable until this returns.
     pub fn write_line(texts: *const *const c_char, sizes: *const usize, count: usize);
     /// From `continuation.cpp`: what Luau calls when the C function at this index can go on. Nothing if there is another value, or a function without that.
     ///

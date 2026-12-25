@@ -23,6 +23,33 @@ pub(crate) struct Copied {
     room: Room,
 }
 
+/// An error on its way to another VM. Like [`Copied`], it has room in the budget for all that can be of any size.
+pub(crate) enum Failure {
+    /// Anything but a table, which shows as what it is.
+    Value(Copied),
+    Shown {
+        /// Nothing if the error cannot be copied.
+        table: Option<Box<Copied>>,
+        /// How it shows, which a script can decide.
+        text: Copied,
+    },
+    /// Needs no room, so that it can always be told.
+    Full(Full),
+    Fixed(&'static str),
+}
+
+impl From<Full> for Failure {
+    fn from(full: Full) -> Self {
+        Self::Full(full)
+    }
+}
+
+impl Failure {
+    pub fn of_text(text: &str, budget: &Arc<Budget>) -> Self {
+        Copied::of_text(text.as_bytes(), budget).map_or_else(Self::Full, Self::Value)
+    }
+}
+
 enum Value {
     Nil,
     Boolean(bool),
@@ -65,7 +92,7 @@ impl Copied {
         l: *mut lua_State,
         first: c_int,
         budget: &Arc<Budget>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Failure> {
         // SAFETY: as above.
         unsafe {
             // The list, and in it a table, its key, its value, and the table that `add_shared` pushes again.
@@ -78,6 +105,7 @@ impl Copied {
                 list: last + 1,
                 place_by_address: HashMap::new(),
                 address_map_room: budget.room(),
+                budget: budget.clone(),
             };
             let copied = reader.read(first..=last, budget.room());
             lua_settop(l, last);
@@ -86,10 +114,10 @@ impl Copied {
     }
 
     /// A text of Rust, as a script could have given it.
-    pub fn of_text(text: &str, budget: &Arc<Budget>) -> Result<Self, Full> {
+    pub fn of_text(text: &[u8], budget: &Arc<Budget>) -> Result<Self, Full> {
         let mut room = budget.room();
         let (mut values, mut shared) = (Vec::new(), Vec::new());
-        let text = Shared::copy_text(text.as_bytes(), &mut room)?;
+        let text = Shared::copy_text(text, &mut room)?;
         room.push(&mut shared, text)?;
         room.push(&mut values, Value::SharedAt(0))?;
         Ok(Self {
@@ -97,6 +125,14 @@ impl Copied {
             shared,
             room,
         })
+    }
+
+    /// What it is, if it is just a text.
+    pub fn text(&self) -> Option<&[u8]> {
+        match (&self.values[..], &self.shared[..]) {
+            ([Value::SharedAt(0)], [Shared::Text(text)]) => Some(text),
+            _ => None,
+        }
     }
 
     pub fn count(&self) -> c_int {
@@ -114,6 +150,7 @@ impl Copied {
             luaL_checkstack(l, count.saturating_add(LUA_MINSTACK), c"values".as_ptr());
             lua_createtable(l, saturating_c_int(self.shared.len()), 0);
             let list = lua_gettop(l);
+            // All of them first, and what is in the tables after that, because it can be any of them, also the same table.
             for (place, shared) in self.shared.iter().enumerate() {
                 match shared {
                     Shared::Text(text) => lua_pushlstring(l, text.as_ptr().cast(), text.len()),
@@ -147,6 +184,16 @@ impl Copied {
         }
         count
     }
+
+    /// As [`push`](Self::push), for a copy of just one value.
+    ///
+    /// # Safety
+    /// As there.
+    pub unsafe fn push_one(&self, l: *mut lua_State) {
+        assert_eq!(self.count(), 1);
+        // SAFETY: as above.
+        unsafe { self.push(l) };
+    }
 }
 
 /// Luau has no more of anything than this, so what is cut off here fails later, when Luau is asked for so much.
@@ -166,6 +213,7 @@ struct Reader {
     place_by_address: HashMap<*const c_void, usize>,
     /// What that has of the budget, only until the values are read.
     address_map_room: Room,
+    budget: Arc<Budget>,
 }
 
 impl Reader {
@@ -173,7 +221,11 @@ impl Reader {
     ///
     /// # Safety
     /// The call must be running, with values at these indices, the list on top, and room for a few more.
-    unsafe fn read(mut self, indices: RangeInclusive<c_int>, room: Room) -> Result<Copied, String> {
+    unsafe fn read(
+        mut self,
+        indices: RangeInclusive<c_int>,
+        room: Room,
+    ) -> Result<Copied, Failure> {
         let l = self.l;
         let mut copied = Copied {
             values: Vec::new(),
@@ -204,7 +256,7 @@ impl Reader {
 
     /// # Safety
     /// As for [`read`](Self::read), but with a table on top.
-    unsafe fn fields(&mut self, room: &mut Room) -> Result<Vec<(Value, Value)>, String> {
+    unsafe fn fields(&mut self, room: &mut Room) -> Result<Vec<(Value, Value)>, Failure> {
         let l = self.l;
         let mut fields = Vec::new();
         let mut cursor = 0;
@@ -225,7 +277,7 @@ impl Reader {
 
     /// # Safety
     /// The call must be running, with a value at this index, the list where this says, and room for one more value.
-    unsafe fn value(&mut self, index: c_int) -> Result<Value, String> {
+    unsafe fn value(&mut self, index: c_int) -> Result<Value, Failure> {
         let l = self.l;
         // SAFETY: as above.
         unsafe {
@@ -239,7 +291,8 @@ impl Reader {
                     let Some(integer) = any_integer_at(l, index) else {
                         // Lute's words, and what it is.
                         let name = CStr::from_ptr(luaL_typename(l, index)).to_string_lossy();
-                        return Err(format!("Failed to copy arguments between VMs: a {name}"));
+                        let problem = format!("Failed to copy arguments between VMs: a {name}");
+                        return Err(Failure::of_text(&problem, &self.budget));
                     };
                     Value::Integer(integer)
                 }

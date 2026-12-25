@@ -34,6 +34,10 @@ impl Default for WorkerLimits {
     }
 }
 
+/// How long a script waits at its end for workers that it has stopped. Luau code ends at once. But nothing can stop a function of Rust that
+/// blocks, such as one that sleeps or reads. The thread of that ends when it returns, or with the program.
+pub(super) const LONGEST_END: Duration = Duration::from_secs(5);
+
 pub(crate) struct Scope {
     pub copy_budget: Arc<Budget>,
     registry: Mutex<Registry>,
@@ -153,7 +157,7 @@ impl Scope {
         stopped
     }
 
-    pub(super) fn stop_all(&self) {
+    fn stop_all(&self) {
         for worker in self.lock().workers.values() {
             worker.stop.stop();
         }
@@ -173,18 +177,15 @@ impl Scope {
         self.lock().workers.len()
     }
 
+    /// Stops all, for the end of the script, and waits for them, but not longer than [`LONGEST_END`].
+    pub fn end(&self) {
+        self.stop_all();
+        self.wait_at_end(LONGEST_END);
+    }
+
     /// Waits for these to end, but not for those that somebody has waited for in vain before. If some have not in this time, nobody waits for them again.
     pub(super) fn wait_for(&self, ids: &BTreeSet<WorkerId>, time: Duration) {
-        let is_over = self.wait_while(time, |registry| {
-            let mut workers = ids.iter().filter_map(|id| registry.workers.get(id));
-            workers.any(|worker| !worker.is_left_behind)
-        });
-        if !is_over {
-            for (id, worker) in &mut self.lock().workers {
-                worker.is_left_behind |= ids.contains(id);
-            }
-            self.has_changed.notify_all();
-        }
+        self.wait_for_some(time, |id| ids.contains(&id));
     }
 
     /// Waits until there is room for another worker, or until this time is over.
@@ -198,17 +199,19 @@ impl Scope {
         self.wait_while(time, |registry| !registry.workers.is_empty())
     }
 
-    /// Waits for all but those that somebody has waited for in vain before.
-    pub(super) fn wait_at_end(&self, time: Duration) {
+    /// As [`Self::wait_for`], for all.
+    fn wait_at_end(&self, time: Duration) {
+        self.wait_for_some(time, |_| true);
+    }
+
+    fn wait_for_some(&self, time: Duration, is_meant: impl Fn(WorkerId) -> bool) {
         let is_over = self.wait_while(time, |registry| {
-            registry
-                .workers
-                .values()
-                .any(|worker| !worker.is_left_behind)
+            let mut workers = registry.workers.iter();
+            workers.any(|(id, worker)| is_meant(*id) && !worker.is_left_behind)
         });
         if !is_over {
-            for worker in self.lock().workers.values_mut() {
-                worker.is_left_behind = true;
+            for (id, worker) in &mut self.lock().workers {
+                worker.is_left_behind |= is_meant(*id);
             }
             self.has_changed.notify_all();
         }
@@ -268,6 +271,13 @@ mod tests {
             workers,
             ..WorkerLimits::default()
         })
+    }
+
+    /// `neoc` has these, and its feature names them.
+    #[test]
+    fn without_other_limits_there_can_be_256_workers() {
+        let limits = WorkerLimits::default();
+        assert_eq!((limits.workers, limits.copied_bytes), (256, 1 << 30));
     }
 
     #[test]

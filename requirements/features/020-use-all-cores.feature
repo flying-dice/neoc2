@@ -155,21 +155,3 @@ Feature: Use all cores
     When I run `neoc main.luau`
     Then it exits with status 0
     And stdout is 4000 lines of "pears	apples	plums"
-
-  Scenario: A script has so many workers at once
-    Given a file `main.luau` containing:
-      """
-      local vm = require("@lute/vm")
-      local shops = {}
-      for i = 1, 256 do shops[i] = vm.create("./shop") end
-      print(#shops)
-      vm.create("./shop")
-      """
-    And a file `shop.luau` containing:
-      """
-      return { open = function() end }
-      """
-    When I run `neoc main.luau`
-    Then it exits with status 1
-    And stdout is "256"
-    And stderr contains "main.luau:5: a script and its workers can have 256 workers at once"

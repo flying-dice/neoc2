@@ -47,6 +47,7 @@ local function run(call, called, ...)
 	is_answered = true
 end
 
+-- How often the worker has collected garbage since its last call. The more often, the longer `next_call` waits until the next time.
 local collections = 0
 
 -- Takes what `next_call` returns: a call, `false` after a collection, or nothing at the end. Starts the call. Returns whether to take

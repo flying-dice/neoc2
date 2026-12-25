@@ -24,13 +24,17 @@ another thread, and gives the script its functions.
   - one budget for all copies on their way: arguments, results, errors, and what a new worker gets and tells. Room is taken before the memory is allocated, and given back when the copy is gone. Nobody
     waits for room, because who would give it back can be the one who asks: without room, the call is an error.
   - who is still there. The end of a script stops all of its workers. That needs no room and waits for nothing, and what is stopped can start no other.
+- **All that crosses between two VMs goes in one type**, `Copied`, which has its room in the budget inside: also names, paths and errors. The messages in
+  `worker/message.rs` hold nothing else that can be of any size. Reviews had found one text after the other that went past the budget.
 - **The host sets both limits**, with `Vm::add_workers`. They are apart from the limits for time and memory, which each VM has for itself. None of
   them says how much memory the process needs: a native library allocates what it likes.
-- **The end of a script is not the end of its workers.** `Vm::run` returns when the script is over. `Vm::count_workers` tells how many are still there, and
-  `Vm::wait_for_workers` waits for them. Nothing takes the results of such a worker any more.
 - **A call waits as any async function does**, and gets exactly one answer: the results, the error, or why no other answer can come: the worker cancelled it, forgot it or has ended.
-- **A worker ends with the script that started it**, whatever it is doing. The script waits for that, but at most 5 seconds for one that blocks in Rust. Once Luau has collected everything that could
-  call it, it ends when it has nothing left to do. So work that must be finished needs a call that the script waits for.
+- **The end of a script stops all of its workers**, whatever they are doing, and waits for them, 5 seconds at most for all together. Only one that blocks in
+  Rust takes longer. Nobody takes its results any more, but it stays a worker until its thread has ended: `Vm::count_workers` counts it, and
+  `Vm::wait_for_workers` waits for it.
+- **A worker that nothing can call any more ends** when it has nothing left to do, once Luau has collected everything that could. So work that must be
+  finished needs a call that the script waits for.
+- **An error that ends a worker ends the script**, such as that of a limit, also if a worker has started it. All of them share one record for this.
 - **An error that nothing in a worker catches ends only its task**, as in the script. It is reported at once, and the script has failed when it ends.
 - **A call returns its arguments, and then the results**, as in Lute and the first neoc. The arguments are the same values as before, not copies.
 - **Where Lute and we could differ otherwise, we do as the first neoc does**, also in the words of errors. We differ in two things: an error of a call that is

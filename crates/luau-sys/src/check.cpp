@@ -37,16 +37,17 @@ CHECK_FIELD(lua_Debug, 1, what, const char*);
 CHECK_FIELD(lua_Debug, 2, source, const char*);
 CHECK_FIELD(lua_Debug, 3, short_src, const char*);
 CHECK_FIELD(lua_Debug, 4, linedefined, int);
-// These are smaller than a pointer, so they are counted from the first of them.
-#define CHECK_SMALL_FIELD(offset, field, type) CHECK_FIELD_AT(lua_Debug, offsetof(lua_Debug, linedefined) + offset, field, type)
-CHECK_SMALL_FIELD(4, currentline, int);
-CHECK_SMALL_FIELD(8, protoid, int);
-CHECK_SMALL_FIELD(12, bytecodeid, int);
-CHECK_SMALL_FIELD(16, nupvals, unsigned char);
-CHECK_SMALL_FIELD(17, nparams, unsigned char);
-CHECK_SMALL_FIELD(18, isvararg, char);
-CHECK_FIELD(lua_Debug, 7, userdata, void*);
-static_assert(sizeof(lua_Debug) == 8 * sizeof(void*) + LUA_IDSIZE && LUA_IDSIZE == 256);
+// These come after fields that are smaller than a pointer, so they are counted from the first of those.
+#define CHECK_LATER_FIELD(offset, field, type) CHECK_FIELD_AT(lua_Debug, offsetof(lua_Debug, linedefined) + offset, field, type)
+CHECK_LATER_FIELD(4, currentline, int);
+CHECK_LATER_FIELD(8, protoid, int);
+CHECK_LATER_FIELD(12, bytecodeid, int);
+CHECK_LATER_FIELD(16, nupvals, unsigned char);
+CHECK_LATER_FIELD(17, nparams, unsigned char);
+CHECK_LATER_FIELD(18, isvararg, char);
+CHECK_LATER_FIELD(4 * sizeof(int) + sizeof(void*), userdata, void*); // after 3 `char`
+static_assert(offsetof(lua_Debug, ssbuf) == offsetof(lua_Debug, userdata) + sizeof(void*));
+static_assert(sizeof(lua_Debug) == offsetof(lua_Debug, ssbuf) + LUA_IDSIZE && LUA_IDSIZE == 256);
 
 static_assert(LUA_GCRESTART == 1);
 static_assert(LUA_GCCOLLECT == 2);

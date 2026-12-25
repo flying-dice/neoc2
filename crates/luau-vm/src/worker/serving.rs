@@ -12,7 +12,8 @@ use luau_sys::*;
 use tokio::{sync::oneshot, time::timeout};
 
 use super::{
-    Failure, NewVm, Origin, Reply, Request, WorkerFailure, copy_budget,
+    NewVm, Outcome, WorkerFailure, copy_budget,
+    message::{Reply, Request, Start},
     queue::Queue,
     read,
     scope::{Member, WorkerId},
@@ -20,7 +21,7 @@ use super::{
 };
 use crate::{
     budget::Budget,
-    copied::Copied,
+    copied::{Copied, Failure},
     limits::collect,
     schedule::Finish,
     state::{NativeFunction, abort_on_panic, set_function},
@@ -40,8 +41,7 @@ pub(crate) struct Serving {
     has_failed_to_start: Cell<bool>,
     /// The error that ends this worker.
     own_failure: WorkerFailure,
-    /// The first error that ended any worker of the script. All of them share it.
-    first_failure: WorkerFailure,
+    outcome: Arc<Outcome>,
     worker: Member,
     /// Has a clone in each call without an answer.
     open_calls: Rc<()>,
@@ -70,7 +70,7 @@ impl Serving {
         queue: Arc<Queue<Request>>,
         ready: mpsc::Sender<Reply>,
         own_failure: WorkerFailure,
-        first_failure: WorkerFailure,
+        outcome: Arc<Outcome>,
         worker: Member,
     ) -> Self {
         Self {
@@ -78,31 +78,32 @@ impl Serving {
             ready: Cell::new(Some(ready)),
             has_failed_to_start: Cell::new(false),
             own_failure,
-            first_failure,
+            outcome,
             worker,
             open_calls: Rc::default(),
         }
     }
 
     /// Returns `false` if there was a result before, or if nobody waits for one any more.
-    fn report_start(&self, result: Reply) -> bool {
+    fn report_start(&self, result: impl FnOnce() -> Reply) -> bool {
         let ready = self.ready.take();
         // It fails if the script was stopped while it waited for this.
-        ready.is_some_and(|ready| ready.send(result).is_ok())
+        ready.is_some_and(|ready| ready.send(result()).is_ok())
     }
 
     /// Tells why the worker ends: whoever starts it, for whom it is an error of `create`, or else its callers. The first reason
     /// counts. The script has failed then too, also if it ends as soon as a caller has heard of it. A worker that was told to end has not failed.
     pub fn fail(&self, error: &Error) {
-        if self.report_start(Err(Failure::copy_host_error(error, self.copy_budget()))) {
+        if self.report_start(|| Err(Failure::of_text(error, self.copy_budget()))) {
             self.has_failed_to_start.set(true);
         }
         if self.has_failed_to_start.get() {
             return;
         }
-        let _ = self.own_failure.set(error.clone());
+        let failure = || Failure::of_text(error, self.copy_budget());
+        self.own_failure.get_or_init(failure);
         if !self.is_stopped() {
-            let _ = self.first_failure.set(error.clone());
+            self.outcome.worker_failed(error);
         }
     }
 
@@ -113,6 +114,10 @@ impl Serving {
 
     pub fn worker_id(&self) -> WorkerId {
         self.worker.id
+    }
+
+    pub fn stop_below(&self) {
+        self.worker.scope.stop_below(self.worker.id);
     }
 
     /// Whether this has been told to end: its script has ended, or nobody waits for its start any more.
@@ -184,20 +189,21 @@ unsafe fn reply(l: *mut lua_State, result: Reply) {
     }
 }
 
-/// Runs a worker from its start to its end, on its own thread. Returns the error that ended it after its start, unless it was told to end. One of
-/// the start goes to the caller of `create` instead.
-pub(super) fn serve(new_vm: &NewVm, origin: Origin, serving: Serving) -> Result<(), Error> {
+/// Runs a worker from its start to its end, on its own thread. An error goes to [`Serving::fail`].
+pub(super) fn serve(new_vm: &NewVm, start: Start, serving: Serving) {
     let mut vm = match new_vm() {
         Ok(vm) => vm,
         Err(error) => {
-            serving.report_start(Err(Failure::copy_host_error(&error, serving.copy_budget())));
-            return Ok(());
+            // What it has of the budget is of no use any more.
+            drop(start);
+            serving.fail(&error);
+            return;
         }
     };
     let serving = Rc::new(serving);
     let tasks = vm.tasks();
     tasks.serving = Some(serving.clone());
-    tasks.has_failed_task = origin.has_failed_task;
+    tasks.outcome = start.outcome;
     if let Some(workers) = &mut tasks.workers {
         // Whatever limits its VM got for workers, it shares those of the script.
         workers.scope = serving.worker.scope.clone();
@@ -215,11 +221,11 @@ pub(super) fn serve(new_vm: &NewVm, origin: Origin, serving: Serving) -> Result<
         .watch(stopped)
         .map_err(|error| cannot_wait(&error));
     // Dropped as soon as the VM has it.
-    let mut path = Some(origin.path);
+    let mut path = Some(start.path);
     // SAFETY: the VM is open, and stays so until this is detached below. `add_globals` gets the state that it needs.
     let result = watched.and_then(|()| unsafe {
         stop.attach(vm.main());
-        let result = vm.run_with(&origin.script, include_bytes!("../worker.luau"), |l| {
+        let result = vm.run_with(start.script.get(), include_bytes!("../worker.luau"), |l| {
             if let Some(path) = path.take() {
                 add_globals(l, &path);
             }
@@ -227,14 +233,9 @@ pub(super) fn serve(new_vm: &NewVm, origin: Origin, serving: Serving) -> Result<
         stop.detach();
         result
     });
-    let Err(error) = result else {
-        return Ok(());
-    };
-    serving.fail(&error);
-    if serving.has_failed_to_start.get() || serving.is_stopped() {
-        return Ok(());
+    if let Err(error) = result {
+        serving.fail(&error);
     }
-    Err(error)
 }
 
 /// What `worker.luau` uses. It takes them out of its globals before it loads a module. A script can still get one with `debug.info`
@@ -275,8 +276,8 @@ unsafe fn serving(l: *mut lua_State) -> Rc<Serving> {
 unsafe extern "C-unwind" fn ready(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, with a list of texts.
     unsafe {
-        let names = Copied::read(l, 1, &copy_budget(l)).map_err(Failure::Said);
-        serving(l).report_start(names);
+        let names = Copied::read(l, 1, &copy_budget(l));
+        serving(l).report_start(|| names);
     }
     0
 }
@@ -284,9 +285,9 @@ unsafe extern "C-unwind" fn ready(l: *mut lua_State) -> c_int {
 unsafe extern "C-unwind" fn refuse(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, with a text.
     unsafe {
-        let problem = Copied::read(l, 1, &copy_budget(l));
-        let problem = problem.map_or_else(Failure::Said, Failure::Value);
-        serving(l).report_start(Err(problem));
+        let problem =
+            Copied::read(l, 1, &copy_budget(l)).map_or_else(|failure| failure, Failure::Value);
+        serving(l).report_start(|| Err(problem));
     }
     0
 }
@@ -324,7 +325,7 @@ unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
 unsafe extern "C-unwind" fn answer(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, with the call and the results.
     unsafe {
-        let results = read(l, 2, "results").map_err(Failure::Said);
+        let results = read(l, 2, "a worker has room for 7000 results");
         reply(l, results);
     }
     0
@@ -348,7 +349,7 @@ unsafe extern "C-unwind" fn fail_call(l: *mut lua_State) -> c_int {
                 });
                 match text {
                     Ok(text) => Failure::Shown { table, text },
-                    Err(problem) => Failure::Said(problem),
+                    Err(failure) => failure,
                 }
             }
         };

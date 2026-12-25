@@ -2,6 +2,7 @@
 
 use std::{
     collections::HashMap,
+    fmt,
     hash::Hash,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
@@ -19,16 +20,17 @@ struct Account {
 }
 
 /// There is no room until others give theirs back. Nobody waits for that: who would have to give it back can be the one who asks.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Full {
     limit_bytes: usize,
 }
 
-impl From<Full> for String {
-    fn from(full: Full) -> Self {
-        format!(
+impl fmt::Display for Full {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(
+            f,
             "the values on their way between a script and its workers can have {} together: wait for some calls first",
-            size_text(full.limit_bytes)
+            size_text(self.limit_bytes)
         )
     }
 }
@@ -116,8 +118,7 @@ impl Room {
     pub fn reserve_one<K: Eq + Hash, V>(&mut self, map: &mut HashMap<K, V>) -> Result<(), Full> {
         if map.len() == map.capacity() {
             let old = map.capacity();
-            // What fits in 16 places.
-            let more = old.max(14);
+            let more = old.max(entries_in(16));
             let bytes = estimated_map_bytes::<K, V>;
             self.move_to_larger(bytes(old), bytes(old + more), || map.reserve(more))?;
         }
@@ -125,12 +126,20 @@ impl Room {
     }
 }
 
-/// What a `HashMap` allocates today, which Rust does not promise: a power of two of places, of which it fills seven in eight, each with a byte more, and 16 bytes at the end.
+/// How many entries a `HashMap` has room for in so many places today, which Rust does not promise.
+const fn entries_in(places: usize) -> usize {
+    places / 8 * 7
+}
+
+/// What a `HashMap` allocates today, which Rust does not promise either: a power of two of places, each with a byte more, and 16 bytes at the end.
 fn estimated_map_bytes<K, V>(entries: usize) -> usize {
     if entries == 0 {
         return 0;
     }
-    let places = (entries * 8).div_ceil(7).next_power_of_two();
+    let mut places = 16;
+    while entries_in(places) < entries {
+        places *= 2;
+    }
     places * (size_of::<(K, V)>() + 1) + 16
 }
 

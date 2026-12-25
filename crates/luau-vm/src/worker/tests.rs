@@ -37,7 +37,7 @@ const MODULES: &[Module] = &[
     Module::of_functions(c"@neoc/vm", worker_functions),
 ];
 
-const FILES: [(&str, &str); 14] = [
+const FILES: [(&str, &str); 15] = [
     (
         "gate",
         "local calls = 0
@@ -110,6 +110,11 @@ const FILES: [(&str, &str); 14] = [
     ("loads_forever", "while true do end"),
     ("starts_itself", "return vm.create('./starts_itself')"),
     ("starts_busy", "local busy = vm.create('./busy') return { spin = function() busy.spin() end }"),
+    (
+        "starts_filling",
+        "local worker = vm.create('./echo')
+        return { spin = function() task.spawn(worker.fill) task.wait() while true do end end }",
+    ),
     ("nothing", "return 1"),
     ("nothing_but_busy", "task.defer(function() while true do end end) return 1"),
     ("long_name", "return { [string.rep('x', 2000000)] = print }"),
@@ -293,7 +298,8 @@ fn check_notes(source: &str, expected: &[&str]) {
         "local worker = vm.create('./echo')
         local function create(path) return vm.create(path) end
         local function why(...)
-            local _, problem = pcall(...)
+            local is_ok, problem = pcall(...)
+            assert(not is_ok)
             note(`{{if type(problem) == 'table' then problem.code or '-' else ''}}{{tostring(problem)}};`)
         end
         {source}"
@@ -713,6 +719,34 @@ fn a_script_shares_its_limits_with_all_of_its_workers() {
     assert_eq!(result, Ok(()));
     let too_many = "a script and its workers can have 3 workers at once";
     assert_eq!(notes.matches(too_many).count(), 2, "{notes}");
+}
+
+/// The one between never waits, so it cannot pass the error on.
+#[test]
+fn a_script_has_failed_if_a_worker_of_a_worker_has() {
+    let mut vm = with_notes(vm_with_memory_limit().unwrap());
+    let source = "
+        task.spawn(vm.create('./starts_filling').spin)
+        task.wait(30)
+        note('not ended')";
+    let (notes, result) = run_in(&mut vm, source);
+    assert_eq!(notes, "");
+    let error = result.unwrap_err();
+    assert!(error.contains("needs more memory"), "{error}");
+}
+
+#[test]
+fn a_script_that_can_have_no_workers_hears_of_it_at_once() {
+    let mut vm = with_notes(worker_vm().unwrap());
+    let limits = WorkerLimits {
+        workers: 0,
+        ..WorkerLimits::default()
+    };
+    vm.add_workers(limits, worker_vm);
+    let start = Instant::now();
+    let source = "for _ = 1, 100 do assert(not pcall(function() vm.create('./echo') end)) end";
+    assert_eq!(run_in(&mut vm, source).1, Ok(()));
+    assert!(start.elapsed() < Duration::from_secs(5));
 }
 
 #[test]

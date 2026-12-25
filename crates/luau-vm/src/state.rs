@@ -13,7 +13,7 @@ use std::{
 use luau_sys::*;
 
 use crate::{
-    copied::Copied,
+    copied::{Copied, Failure},
     integer::{Integer, Kind},
     memory,
     object::{self, Content, Stored},
@@ -340,38 +340,26 @@ impl<'call> State<'call> {
         Returned(count, PhantomData)
     }
 
-    /// Raises a value that came from another VM. The copy must be of one.
-    pub(crate) fn raise_copy(&self, value: &Copied) -> ! {
-        assert_eq!(value.count(), 1);
-        // SAFETY: the call is running, and has room for this value.
+    /// Raises an error that came from another VM, which has its place already, or none.
+    pub(crate) fn raise_failure(&self, failure: &Failure) -> ! {
+        let l = self.0;
+        // SAFETY: the call is running, and has room for these values.
         unsafe {
-            value.push(self.0);
-            lua_error(self.0)
-        }
-    }
-
-    /// Raises a table that came from another VM as an error that shows as `text`, or that text if there is no table. Each copy must be of
-    /// one value, a table and a text.
-    pub(crate) fn raise_shown(&self, table: Option<&Copied>, text: &Copied) -> ! {
-        let Some(table) = table else {
-            self.raise_copy(text)
-        };
-        assert!(table.count() == 1 && text.count() == 1);
-        // SAFETY: the call is running, and has room for these values. The first is a table, as `raise_table` needs it.
-        unsafe {
-            table.push(self.0);
-            assert_eq!(lua_type(self.0, -1), LUA_TTABLE);
-            text.push(self.0);
-            raise_table(self.0)
-        }
-    }
-
-    /// Raises an error that has its place already, or none.
-    pub(crate) fn raise_text(&self, text: &str) -> ! {
-        // SAFETY: the call is running, and has room for this value.
-        unsafe {
-            push_text(self.0, text.as_bytes());
-            lua_error(self.0)
+            match failure {
+                Failure::Shown {
+                    table: Some(table),
+                    text,
+                } => {
+                    table.push_one(l);
+                    text.push_one(l);
+                    assert_eq!(lua_type(l, -2), LUA_TTABLE);
+                    raise_table(l)
+                }
+                _ => {
+                    push_failure_text(l, failure);
+                    lua_error(l)
+                }
+            }
         }
     }
 
@@ -423,6 +411,35 @@ pub(crate) unsafe fn raise(l: *mut lua_State, message: &str) -> ! {
     unsafe {
         push_with_place(l, message);
         lua_error(l)
+    }
+}
+
+/// As [`raise`], for an error on its way between VMs. A table goes as its text.
+///
+/// # Safety
+/// `l` must be running a call, with room for a few values.
+pub(crate) unsafe fn raise_failure_with_place(l: *mut lua_State, failure: &Failure) -> ! {
+    // SAFETY: as above.
+    unsafe {
+        luaL_where(l, 1);
+        push_failure_text(l, failure);
+        lua_concat(l, 2);
+        lua_error(l)
+    }
+}
+
+/// Pushes the error, or the text of one that is a table.
+///
+/// # Safety
+/// `l` must be running a call, with room for a few values.
+unsafe fn push_failure_text(l: *mut lua_State, failure: &Failure) {
+    // SAFETY: as above.
+    unsafe {
+        match failure {
+            Failure::Value(value) | Failure::Shown { text: value, .. } => value.push_one(l),
+            Failure::Full(full) => push_text(l, full.to_string().as_bytes()),
+            Failure::Fixed(text) => push_text(l, text.as_bytes()),
+        }
     }
 }
 

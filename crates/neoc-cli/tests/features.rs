@@ -285,6 +285,15 @@ fn stdout_is_text(world: &mut World, step: &Step) {
     stdout_is(world, normalized_output(text_of(step)));
 }
 
+#[then(regex = "^stdout is ([0-9]+) lines of \"(.+)\"$")]
+fn stdout_is_lines_of(world: &mut World, count: usize, expected: String) {
+    let stdout = world.stdout();
+    assert_eq!(stdout.lines().count(), count, "{world:?}");
+    for line in stdout.lines() {
+        assert_eq!(line, expected, "{world:?}");
+    }
+}
+
 #[then("stdout is empty")]
 fn stdout_is_empty(world: &mut World) {
     assert!(world.output().stdout.is_empty(), "{world:?}");
@@ -299,15 +308,6 @@ fn prints_a_line_containing(world: &mut World, text: String) {
 #[then(regex = "^stderr contains \"(.+)\"$")]
 fn stderr_contains(world: &mut World, text: String) {
     assert!(world.stderr().contains(&text), "{world:?}");
-}
-
-#[then(regex = "^stdout is ([0-9]+) lines of \"(.+)\"$")]
-fn all_lines_are(world: &mut World, count: usize, expected: String) {
-    let stdout = world.stdout();
-    assert_eq!(stdout.lines().count(), count, "{world:?}");
-    for line in stdout.lines() {
-        assert_eq!(line, expected, "{world:?}");
-    }
 }
 
 #[then(regex = "^it finishes within ([0-9]+) ms$")]
