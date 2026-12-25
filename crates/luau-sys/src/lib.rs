@@ -124,7 +124,8 @@ unsafe extern "C-unwind" {
         environment: c_int,
     ) -> c_int;
 
-    // From `syntax.cpp`, for scripts to call. They check their arguments.
+    // From `syntax.cpp`, and after what they are in Lute. Unlike `luau_compile` and `luau_load`, these are functions for
+    // scripts to call. They check their arguments.
     pub fn lute_compile(l: *mut lua_State) -> c_int;
     pub fn lute_create_span(l: *mut lua_State) -> c_int;
     pub fn lute_load(l: *mut lua_State) -> c_int;

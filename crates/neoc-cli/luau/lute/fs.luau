@@ -53,7 +53,7 @@ return table.freeze({
 	stat = function(path: string): FileMetadata
 		local kind, size, is_readonly, created, accessed, modified = fs.metadata(path)
 		return {
-			type = kind,
+			type = kind :: FileType,
 			permissions = { readonly = is_readonly },
 			size = size,
 			-- As in Lute, 0 on a system that does not say it.

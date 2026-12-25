@@ -325,11 +325,11 @@ impl Navigator {
             Found::Rust(module) => module.name.to_bytes(),
             Found::Nothing | Found::Folder | Found::Several => return None,
         };
-        let in_words_of_scripts = |byte: &u8| match byte {
+        let with_forward_slash = |byte: &u8| match byte {
             b'\\' if cfg!(windows) => b'/',
             byte => *byte,
         };
-        Some(path.iter().map(in_words_of_scripts).collect())
+        Some(path.iter().map(with_forward_slash).collect())
     }
 
     /// The name of the module behind a sign: `@` for a file, and `=` for a Rust module. `None` for a path with a

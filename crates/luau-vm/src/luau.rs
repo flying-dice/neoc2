@@ -174,6 +174,7 @@ mod tests {
             assert(not pcall(luau.load, newproxy(true), '=text'))
             assert(not pcall(luau.load, compiled))
             assert(not pcall(luau.load, compiled, '=text', 5))
+            assert(not pcall(luau.load, compiled, '=te\\0xt'))
             assert(luau.load(compiled, '=text')() == 1)
             assert(compiled.bytecode and not compiled['bytecode\\0'])
             for _, take in { luau.parse, luau.parse_expression, luau.compile } do
@@ -185,6 +186,27 @@ mod tests {
                 local span = { beginLine = 1, beginColumn = place, endLine = 1, endColumn = 1 }
                 assert(not pcall(luau.create_span, span), place)
             end");
+    }
+
+    /// Luau looks up a global like `math.abs` once, unless it knows that something can replace it.
+    #[test]
+    fn what_was_loaded_sees_that_a_global_is_replaced() {
+        run("shop = { price = 1 }
+            local source = 'return function(number) return shop.price, math.abs(number) end'
+            local ask = luau.load(luau.compile(source, { optimizationlevel = 2 }), '=text')()
+            shop = { price = 2 }
+            math = { abs = function() return 'mine' end }
+            local price, amount = ask(-3)
+            assert(price == 2 and amount == 'mine')");
+    }
+
+    /// A metamethod of the options can compile too, before they are read.
+    #[test]
+    fn options_can_have_metamethods() {
+        run("local options = setmetatable({}, { __index = function(_, name)
+                return if name == 'optimizationlevel' then luau.load(luau.compile('return 2'), '=text')() else nil
+            end })
+            assert(luau.load(luau.compile('return 1', options), '=text')() == 1)");
     }
 
     /// Whatever Lute has no shape for must not get lost.
