@@ -26,6 +26,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"symlink", |a0: &[u8], a1: &[u8]| ::std::result::Result::map_err(::lute::fs::symlink(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"write", |a0: usize, a1: &[u8]| ::std::result::Result::map_err(::lute::fs::write(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
             ],
+            methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
             ],
             refused: || ::std::vec![
