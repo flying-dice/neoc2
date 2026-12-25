@@ -8,6 +8,7 @@
 // - `typeofModule` and `resolveModule` are not here.
 // - The functions need no setup: each metatable is made when it is first used.
 // - Compiled bytecode is in the memory of the VM.
+// - A source with a zero byte is an error, see `checkSource`, and so is a place in a span that is no whole number.
 //
 // Everything else is as in Lute, so that the two can be compared, and so that a script gets the same tree from both. That
 // goes for odd locations too: the one of a text in quotes ends as if the quotes were not there.
@@ -76,6 +77,16 @@ struct SourceResult
     Luau::ParseResult parseResult;
 };
 
+// Luau's parser takes a zero byte for the end, so what is behind one would get lost.
+static std::string checkSource(lua_State* L, int index)
+{
+    size_t size = 0;
+    const char* source = luaL_checklstring(L, index, &size);
+    if (memchr(source, 0, size))
+        luaL_argerror(L, index, "a source cannot have a zero byte");
+    return std::string(source, size);
+}
+
 static Luau::ParseOptions parseOptions()
 {
     Luau::ParseOptions options;
@@ -126,16 +137,16 @@ static int createSpan(lua_State* L)
 
     lua_createtable(L, 0, 4);
 
-    lua_pushinteger(L, span.beginLine);
+    lua_pushunsigned(L, span.beginLine);
     lua_setfield(L, -2, "beginLine");
 
-    lua_pushinteger(L, span.beginColumn);
+    lua_pushunsigned(L, span.beginColumn);
     lua_setfield(L, -2, "beginColumn");
 
-    lua_pushinteger(L, span.endLine);
+    lua_pushunsigned(L, span.endLine);
     lua_setfield(L, -2, "endLine");
 
-    lua_pushinteger(L, span.endColumn);
+    lua_pushunsigned(L, span.endColumn);
     lua_setfield(L, -2, "endColumn");
 
     pushSpanMetatable(L);
@@ -2419,16 +2430,6 @@ static void raiseErrors(lua_State* L, const std::vector<Luau::ParseError>& error
     luaL_error(L, "parsing failed:\n%s", message.c_str());
 }
 
-// Luau's parser takes a zero byte for the end, so what is behind one would get lost.
-static std::string checkSource(lua_State* L, int index)
-{
-    size_t size = 0;
-    const char* source = luaL_checklstring(L, index, &size);
-    if (memchr(source, 0, size))
-        luaL_argerror(L, index, "a source cannot have a zero byte");
-    return std::string(source, size);
-}
-
 int luau_parse(lua_State* L)
 {
     std::string source = checkSource(L, 1);
@@ -2534,8 +2535,7 @@ inline int check_int_field(lua_State* L, int obj_idx, const char* field_name, in
 
 int compile_luau(lua_State* L)
 {
-    size_t source_size;
-    const char* source = luaL_checklstring(L, 1, &source_size);
+    std::string source = checkSource(L, 1);
 
     Luau::CompileOptions opts{};
 
@@ -2546,7 +2546,7 @@ int compile_luau(lua_State* L)
         opts.coverageLevel = check_int_field(L, 2, "coveragelevel", 1);
     }
 
-    std::string bytecode = Luau::compile(std::string(source, source_size), opts);
+    std::string bytecode = Luau::compile(source, opts);
 
     memcpy(lua_newuserdata(L, bytecode.size()), bytecode.data(), bytecode.size());
 

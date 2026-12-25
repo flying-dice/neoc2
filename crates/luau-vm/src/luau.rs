@@ -116,7 +116,11 @@ mod tests {
             assert(not pcall(luau.load, compiled, '=text', 5))
             assert(luau.load(compiled, '=text')() == 1)
             assert(compiled.bytecode and not compiled['bytecode\\0'])
-            assert(not pcall(luau.parse, 'return 1 \\0 return 2'))
+            for _, take in { luau.parse, luau.parse_expression, luau.compile } do
+                assert(not pcall(take, '1 \\0 + 2') and not pcall(take, 'return 1 \\0 return 2'))
+            end
+            local far = { beginLine = 1, beginColumn = 1, endLine = 1, endColumn = 2 ^ 32 - 1 }
+            assert(luau.create_span(far).endColumn == 2 ^ 32 - 1)
             for _, place in { -1, 0.5, math.huge, 0 / 0, '1' } do
                 local span = { beginLine = 1, beginColumn = place, endLine = 1, endColumn = 1 }
                 assert(not pcall(luau.create_span, span), place)

@@ -53,7 +53,7 @@ Feature: Run my Lute project
       | std/syntax/utils.test.luau   |
 
     @next
-    Examples: The type of a module in `@lute/luau`, which needs Luau's type checker
+    Examples: `@lute/luau`, where three cases need Luau's type checker for the type of a module
       | file               |
       | std/luau.test.luau |
 
