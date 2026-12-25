@@ -120,7 +120,7 @@ fn a_low_level_function(_: &mut World) {}
 
 /// The example has these too. Both sets have a `broken`, so each run picks one set.
 #[given(
-    regex = "^the Rust function `(?:async )?fn (?:copies|fetch|load|broken|opposite|reversed|words|largest|smallest|half|last_position)\\(.*$"
+    regex = "^the Rust function `(?:async fn fetch|fn (?:copies|load|broken|opposite|reversed|words|largest|smallest|half|last_position))\\(.*$"
 )]
 fn an_ordinary_function(world: &mut World) {
     world.functions = "ordinary";

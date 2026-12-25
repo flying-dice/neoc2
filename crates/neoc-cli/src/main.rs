@@ -18,7 +18,14 @@ use luau_vm::{Files, Module, Permissions, Vm, task_functions, worker_functions};
 
 use crate::{arguments::Arguments, files::FilesAndLibrary};
 
-const MODULES: &[Module] = &[lute::MODULE, program::MODULE, TASK, VM];
+const MODULES: &[Module] = &[
+    lute::MODULE,
+    program::MODULE,
+    TASK,
+    VM,
+    rust_std::MODULE,
+    program::CHANGES_IN_STD,
+];
 
 const TASK: Module = Module {
     name: c"@neoc/task",

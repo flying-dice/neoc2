@@ -57,6 +57,7 @@ pub const LUA_OK: c_int = 0;
 pub const LUA_TNIL: c_int = 0;
 pub const LUA_TBOOLEAN: c_int = 1;
 pub const LUA_TNUMBER: c_int = 3;
+pub const LUA_TVECTOR: c_int = 4;
 pub const LUA_TSTRING: c_int = 5;
 pub const LUA_TTABLE: c_int = 6;
 pub const LUA_TFUNCTION: c_int = 7;
@@ -157,6 +158,8 @@ unsafe extern "C-unwind" {
     /// Null if it is anything else than a value with this tag.
     pub fn lua_touserdatatagged(l: *mut lua_State, index: c_int, tag: c_int) -> *mut c_void;
     pub fn lua_setuserdatadtor(l: *mut lua_State, tag: c_int, destructor: Option<lua_Destructor>);
+    /// Three numbers, or null for anything but a vector.
+    pub fn lua_tovector(l: *mut lua_State, index: c_int) -> *const f32;
     pub fn lua_type(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_unref(l: *mut lua_State, reference: c_int) -> c_int;
     pub fn lua_xmove(from: *mut lua_State, to: *mut lua_State, values: c_int);

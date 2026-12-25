@@ -310,8 +310,9 @@ impl Schedule {
                     None => events.recv().await,
                 }
             });
-            if let Some(event) = event {
-                self.accept(event);
+            match event {
+                Some(event) => self.accept(event),
+                None => self.wake_due(),
             }
         }
         while let Some(calls) = &mut self.calls
@@ -418,6 +419,19 @@ mod tests {
             .map(|turn| turn.coroutine.addr())
             .collect();
         assert_eq!(order, [4, 2, 3, 1]);
+    }
+
+    #[test]
+    fn who_waits_for_a_time_has_a_turn_then() {
+        let mut schedule = Schedule::default();
+        let anchor = Anchor {
+            reference: 0,
+            arguments: 0,
+        };
+        let time = Instant::now() + Duration::from_millis(5);
+        schedule.add_at(time, ptr::null_mut(), anchor);
+        schedule.wait_for_turns().unwrap();
+        assert!(schedule.next(schedule.end_of_round()).is_some());
     }
 
     /// Otherwise a script that never waits could fill the memory with them.

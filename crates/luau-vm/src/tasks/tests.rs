@@ -66,10 +66,10 @@ const MODULES: &[Module] = &[Module {
     refused: Vec::new,
 }];
 
-/// One file, which waits.
-struct OneFile;
+/// Files that wait. One of them tries to go on after that.
+struct WaitingFiles;
 
-impl Files for OneFile {
+impl Files for WaitingFiles {
     fn locate(&self, name: &Path) -> Option<PathBuf> {
         Some(Path::new("/shop").join(name))
     }
@@ -79,15 +79,29 @@ impl Files for OneFile {
     }
 
     fn real_path(&self, file: &Path) -> Option<PathBuf> {
-        (file == Path::new("/shop/waits.luau")).then(|| file.to_owned())
+        ["/shop/waits.luau", "/shop/escapes.luau"]
+            .contains(&file.to_str()?)
+            .then(|| file.to_owned())
     }
 
     fn is_directory(&self, path: &Path) -> bool {
         path == Path::new("/shop")
     }
 
-    fn read(&self, _: &Path) -> io::Result<Vec<u8>> {
-        Ok(b"require('@neoc/task').wait() note('went on') return 1".into())
+    fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
+        let escape = if file.ends_with("escapes.luau") {
+            "task.defer(function(me)
+                for _, resume in { task.defer, task.spawn, coroutine.resume } do
+                    note((string.gsub(select(-1, pcall(resume, me)), '^.*: ', '')))
+                end
+            end, coroutine.running())"
+        } else {
+            ""
+        };
+        Ok(format!(
+            "local task = require('@neoc/task') {escape} task.wait() note('went on') return 1"
+        )
+        .into())
     }
 
     fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> {
@@ -100,7 +114,7 @@ fn vm() -> Vm {
 }
 
 fn with_functions(mut vm: Vm) -> Vm {
-    vm.add_require(OneFile, MODULES, Permissions::everything())
+    vm.add_require(WaitingFiles, MODULES, Permissions::everything())
         .unwrap();
     vm.offer(c"note", |text: &str| {
         NOTES.with_borrow_mut(|notes| notes.push(text.to_owned()));
@@ -352,8 +366,12 @@ fn what_a_coroutine_leaves_for_its_end_runs() {
         task.spawn(function()
             coroutine.finally(coroutine.running(), function() error(setmetatable({}, { __tostring = function() return 'new' end })) end)
             error(nil)
+        end)
+        task.spawn(function()
+            coroutine.finally(coroutine.running(), function() error(vector.create(0 / 0, 0, 0), 0) end)
+            error(0 / 0, 0)
         end)";
-    assert_eq!(failure(source).0, "!nil !new");
+    assert_eq!(failure(source).0, "!nil !new !nan !nan, 0, 0");
     // What the script leaves is a part of the script.
     let source = "
         task.delay(60, note, 'never')
@@ -496,6 +514,11 @@ fn odd_times_are_no_time_or_a_very_long_one() {
 fn a_module_that_waits_does_not_go_on() {
     let source = "note(select(2, pcall(require, './waits')))";
     assert!(notes(source).ends_with("module can not yield"));
+    let source = "pcall(require, './escapes')";
+    assert_eq!(
+        notes(source),
+        "this coroutine is already waiting or deferred cannot resume thread with status waiting cannot resume waiting coroutine"
+    );
 }
 
 #[test]
