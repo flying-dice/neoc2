@@ -3,7 +3,7 @@
 
 use std::{io, process};
 
-use luau_vm::{Coded, Module, Offer, flush_output};
+use luau_vm::{Coded, Module, Offer, Refused, flush_output};
 
 use crate::arguments::Arguments;
 
@@ -19,6 +19,39 @@ pub const MODULE: Module = Module {
         ]
     },
     modules: Vec::new,
+    refused: Vec::new,
+};
+
+/// What `neoc` changes in `@rust/std`.
+pub const CHANGES_IN_STD: Module = Module {
+    name: c"@rust/std",
+    functions: Vec::new,
+    modules: || {
+        vec![
+            Module {
+                name: c"process",
+                functions: || vec![Offer::new(c"exit", exit)],
+                modules: Vec::new,
+                refused: || {
+                    vec![Refused {
+                        reason: "it would lose what the script has printed",
+                        names: "abort",
+                    }]
+                },
+            },
+            Module {
+                name: c"thread",
+                functions: Vec::new,
+                modules: Vec::new,
+                refused: || {
+                    vec![Refused {
+                        reason: "nothing could wake the script again",
+                        names: "park",
+                    }]
+                },
+            },
+        ]
+    },
     refused: Vec::new,
 };
 
