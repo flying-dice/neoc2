@@ -51,7 +51,7 @@ are against a question in the terminal.
 - What an allowed function returns, such as an open file, works without another question.
 - `require` needs no permission. So a script can load any Luau file that the user can read, and see from an error whether a file is there.
 - Without a permission a script also learns its arguments, the system and its processor, and the paths of `neoc`, the current folder, the home folder
-  and the folder for temporary files. It cannot look into any of them.
+  and the folder for temporary files.
 - A project written for Lute runs with its files unchanged, but whoever runs it adds the permissions, or `--allow=all`.
 - The bindgen for Rust's standard library ([issue #1](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/1)) need not change before
   `@rust/std` ships, but each of its functions needs a mark, or it is only there with `all`.
