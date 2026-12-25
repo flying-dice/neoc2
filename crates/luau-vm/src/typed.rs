@@ -280,7 +280,7 @@ where
             .map_err(message_of);
         let finish: Finish = Box::new(move |state| match result {
             Ok(result) => deliver::<R::Value>(result, state),
-            Err(message) => raise_panic(&state, &message),
+            Err(message) => raise_panic_message(&state, &message),
         });
         finish
     })
@@ -310,7 +310,7 @@ fn call_and_deliver<'call, R: Outcome>(
     // Unwind safe: `function` owns or borrows nothing that is used again after a panic.
     match catch_unwind(AssertUnwindSafe(|| R::into_result(function()))) {
         Ok(result) => deliver::<R::Value>(result, state),
-        Err(panic) => raise_panic(&state, &message_of(panic)),
+        Err(panic) => raise_panic(&state, panic),
     }
 }
 
@@ -326,7 +326,12 @@ fn deliver<'call, V: Value>(
 }
 
 #[cold]
-fn raise_panic(state: &State<'_>, message: &str) -> ! {
+fn raise_panic(state: &State<'_>, panic: Panic) -> ! {
+    raise_panic_message(state, &message_of(panic))
+}
+
+#[cold]
+fn raise_panic_message(state: &State<'_>, message: &str) -> ! {
     state.raise(&format!("{}: {message}", state.function_name()))
 }
 
