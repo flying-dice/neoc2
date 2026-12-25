@@ -42,11 +42,6 @@ GitHub leaves some files out of a release, and neoc does not notice: those of su
 Git LFS it has only the pointers, unless you turn on "Include Git LFS objects in archives" for the repository. With `export-subst`
 in `.gitattributes`, files can change after the release, which every project that has locked it then refuses.
 
-## Native modules
-
-A package can also bring native modules, which scripts cannot load yet. [What a release needs for that](../decisions/2026-12-25-lock-packages-and-name-them-in-luaurc.md)
-is in the decision.
-
 ## Write a native module
 
 A native module is a library in Rust that uses the crate `neoc-module`. That is published nowhere yet, so this needs a copy of this
