@@ -1,17 +1,19 @@
 //! The calls that a script can make, as rustc's trait solver sees them with the traits of `luau-vm`.
 
 use heck::ToSnakeCase;
+use rustc_attr_ir::lang_items::LangItem;
 use rustc_hir::{
     Mutability,
+    def::DefKind,
     def_id::{CRATE_DEF_ID, CrateNum, DefId},
 };
 use rustc_infer::infer::{BoundRegionConversionTime::FnCall, InferCtxt};
 use rustc_middle::ty::{
-    self, FnSig, GenericArg, GenericArgsRef, Ty, TyCtxt, TypeVisitableExt,
+    self, FnSig, GenericArg, GenericArgsRef, IntTy, Ty, TyCtxt, TypeVisitableExt, UintTy,
     fast_reject::{TreatParams, simplify_type},
     print::with_no_trimmed_paths,
 };
-use rustc_span::{DUMMY_SP, Symbol, sym};
+use rustc_span::{DUMMY_SP, Ident, Symbol, kw, sym};
 use rustc_trait_selection::{
     infer::InferCtxtExt,
     traits::{FulfillmentError, Obligation, ObligationCause, ObligationCtxt, TraitErrors},
@@ -19,6 +21,7 @@ use rustc_trait_selection::{
 
 use crate::{
     names::Through,
+    plan::{LuauType, Parameter, Type},
     rustc::{short, solve},
     source::{Alternatives, Fitting, Returns},
 };
@@ -277,7 +280,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let fitting = Fitting {
             path: self.path,
             parameters,
-            result_for_people: self.result(value, written_value)?,
+            result: self.result(value, written_value)?,
             result_in_source: result_in_source(value),
             code: error
                 .map(|error| self.code(error, written_error))
@@ -412,21 +415,37 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         &self,
         signature: FnSig<'tcx>,
         written: FnSig<'tcx>,
-    ) -> Result<Vec<String>, Stop<'tcx>> {
+    ) -> Result<Vec<Parameter>, Stop<'tcx>> {
+        let mut names = self.parameter_names().iter();
         let inputs = signature.inputs().iter().zip(written.inputs());
         inputs
             .map(|(&input, &written)| {
+                let name = names.next().copied().flatten();
                 // rustc checks later whether the function is content with a text that lives so long.
                 let passed = ty::fold_regions(self.tcx, input, |_, _| self.during);
                 if self.implements(self.calls.argument, input)
                     && self.ocx.sub(&self.cause, self.env, passed, input).is_ok()
+                    && let Some(luau) = self.luau_type(input)
                 {
-                    return Ok(self.full(input, written));
+                    return Ok(Parameter {
+                        name: name
+                            .filter(|name| name.name != kw::Underscore)
+                            .map(|name| name.as_str().to_owned()),
+                        of: self.in_both(input, written, luau),
+                    });
                 }
                 let reason = format!("it takes `{}`", self.short(input, written));
                 Err(Stop::Refused(Stage::Arguments, reason))
             })
             .collect()
+    }
+
+    /// rustc only keeps those of functions, and not of variants.
+    fn parameter_names(&self) -> &'tcx [Option<Ident>] {
+        match self.tcx.def_kind(self.id) {
+            DefKind::Fn | DefKind::AssocFn => self.tcx.fn_arg_idents(self.id),
+            _ => &[],
+        }
     }
 
     fn value_and_error(&self, output: Ty<'tcx>) -> (Ty<'tcx>, Option<Ty<'tcx>>) {
@@ -438,13 +457,18 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }
     }
 
-    fn result(&self, value: Ty<'tcx>, written: Ty<'tcx>) -> Result<String, Stop<'tcx>> {
+    fn result(&self, value: Ty<'tcx>, written: Ty<'tcx>) -> Result<Type, Stop<'tcx>> {
         // For a script, a function that never returns is one that returns nothing.
         if value.is_never() {
-            return Ok("()".to_owned());
+            return Ok(Type {
+                rust: "()".to_owned(),
+                luau: LuauType::Nothing,
+            });
         }
-        if self.implements(self.calls.value, value) {
-            return Ok(self.full(value, written));
+        if self.implements(self.calls.value, value)
+            && let Some(luau) = self.luau_type(value)
+        {
+            return Ok(self.in_both(value, written, luau));
         }
         let reason = format!("it gives `{}`", self.short(value, written));
         Err(Stop::Refused(Stage::Result, reason))
@@ -501,9 +525,27 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .must_apply_modulo_regions()
     }
 
-    /// A type as a signature has it.
-    fn full(&self, inferred: Ty<'tcx>, written: Ty<'tcx>) -> String {
-        self.inferred_or_written(inferred, written).to_string()
+    /// What `luau-vm` makes of a type that it takes or gives. `None` for all others.
+    fn luau_type(&self, of: Ty<'tcx>) -> Option<LuauType> {
+        match *of.kind() {
+            ty::Int(IntTy::I64) => Some(LuauType::I64),
+            ty::Uint(UintTy::U64) => Some(LuauType::U64),
+            ty::Int(_) | ty::Uint(_) | ty::Float(_) => Some(LuauType::Number),
+            ty::Ref(_, to, Mutability::Not) if to.is_str() => Some(LuauType::Text),
+            ty::Adt(text, _) if self.tcx.is_lang_item(text.did(), LangItem::String) => {
+                Some(LuauType::Text)
+            }
+            ty::Tuple(of) if of.is_empty() => Some(LuauType::Nothing),
+            _ => None,
+        }
+    }
+
+    /// A type as a signature has it, for Rust and for Luau.
+    fn in_both(&self, inferred: Ty<'tcx>, written: Ty<'tcx>, luau: LuauType) -> Type {
+        Type {
+            rust: self.inferred_or_written(inferred, written).to_string(),
+            luau,
+        }
     }
 
     /// A type as a reason has it.

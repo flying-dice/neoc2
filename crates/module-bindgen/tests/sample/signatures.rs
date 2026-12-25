@@ -31,6 +31,15 @@ pub mod offered {
         text
     }
 
+    /// The types only have names that Luau takes.
+    pub fn parameters(end: f64, _: f64, größe: f64, r#type: f64) -> f64 {
+        end + größe + r#type
+    }
+
+    #[doc = "Luau ends a comment here,\rnot_a_name: string,"]
+    #[doc = "and here,\0not_a_name: string,"]
+    pub fn ends_of_comments() {}
+
     pub fn text_for_ever() -> &'static str {
         ""
     }

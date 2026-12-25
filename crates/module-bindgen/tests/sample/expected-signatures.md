@@ -2,7 +2,7 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 90 | 102 |
+| all | 92 | 102 |
 | associated constant | 0 | 2 |
 | associated function | 7 | 5 |
 | associated type | 0 | 5 |
@@ -10,7 +10,7 @@
 | crate | 1 | 0 |
 | enum | 3 | 0 |
 | field | 0 | 7 |
-| function | 43 | 51 |
+| function | 45 | 51 |
 | method | 0 | 14 |
 | module | 9 | 0 |
 | static | 0 | 3 |
@@ -203,6 +203,7 @@
 - method `signatures::offered::WithFunction::method`: not available: it takes `&WithFunction`
 - function `signatures::offered::borrows`: offered as `(&str, &str) -> &str`
 - function `signatures::offered::ends`: offered as `() -> ()`
+- function `signatures::offered::ends_of_comments`: offered as `() -> ()`
 - function `signatures::offered::like_c`: offered as `(i32) -> i32`
 - module `signatures::offered::names`: a table
 - function `signatures::offered::names::end`: offered as `() -> ()`, which a script writes as `["end"]`
@@ -212,5 +213,6 @@
 - function `signatures::offered::names::type::plain`: offered as `() -> ()`
 - function `signatures::offered::nothing`: offered as `() -> ()`
 - function `signatures::offered::numbers`: offered as `(u8, u64, usize, f64) -> i64`
+- function `signatures::offered::parameters`: offered as `(f64, f64, f64, f64) -> f64`
 - function `signatures::offered::text_for_ever`: offered as `() -> &str`
 - function `signatures::offered::text_through_an_alias`: offered as `(&str) -> String`

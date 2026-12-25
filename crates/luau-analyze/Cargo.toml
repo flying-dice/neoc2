@@ -1,0 +1,12 @@
+[package]
+name = "luau-analyze"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "luau-analyze"
+test = false # its `main` is the one of Luau
+
+[build-dependencies]
+cc = { version = "1", features = ["parallel"] }

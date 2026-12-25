@@ -1,0 +1,50 @@
+use std::{fs, path::Path};
+
+/// The parts of Luau that `luau-analyze` consists of, as in Luau's `CMakeLists.txt`.
+const PARTS: [&str; 8] = [
+    "Common", "Ast", "Bytecode", "Compiler", "VM", "Config", "Require", "Analysis",
+];
+/// Of the command line tools, only these files are for `luau-analyze`.
+const PROGRAM: [&str; 5] = [
+    "Analyze.cpp",
+    "AnalyzeRequirer.cpp",
+    "FileUtils.cpp",
+    "Flags.cpp",
+    "VfsNavigator.cpp",
+];
+
+fn main() {
+    let luau = Path::new("../../vendor/luau");
+    let mut build = cc::Build::new();
+    build
+        .cpp(true)
+        .std("c++17")
+        .warnings(false)
+        // It checks small scripts, so what counts is how long it takes to build.
+        .opt_level(1)
+        .debug(false)
+        .define("NDEBUG", None)
+        .include(luau.join("CLI/include"));
+    if build.get_compiler().is_like_msvc() {
+        build.flag("/EHsc");
+    }
+
+    for part in PARTS {
+        let part = luau.join(part);
+        println!("cargo::rerun-if-changed={}", part.display());
+        build.include(part.join("include"));
+        for entry in fs::read_dir(part.join("src")).expect("run `git submodule update --init`") {
+            let file = entry.unwrap().path();
+            if file.extension().is_some_and(|extension| extension == "cpp") {
+                build.file(file);
+            }
+        }
+    }
+
+    let program = luau.join("CLI/src");
+    println!("cargo::rerun-if-changed={}", program.display());
+    println!("cargo::rerun-if-changed=build.rs");
+    build
+        .files(PROGRAM.map(|file| program.join(file)))
+        .compile("luau-analyze");
+}
