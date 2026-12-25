@@ -13,7 +13,7 @@ Where Luau can make it, scripts run as [native code](features/010-run-scripts-as
 
 Scripts can be [split into files](features/012-split-a-script-into-files.feature). The first parts of [Lute's library](features/013-run-my-lute-project.feature) work, measured by Lute's own tests.
 
-Tasks of a script [wait together](features/015-do-several-things-at-once.feature) for timers and for `async` Rust functions, with the functions of Lute's `task`.
+Tasks of a script [wait together](features/019-do-several-things-at-once.feature) for timers and for `async` Rust functions, with the functions of Lute's `task`.
 
 ## Next
 
