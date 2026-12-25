@@ -13,7 +13,8 @@
 // - A `|` behind several `?` is behind the last of them, where it is in the source.
 // - What is behind an expression belongs to its last token. Lute leaves it out, because only a whole source has an end.
 //   A comment there that has no end is an error.
-// - A script that replaces a global after `load` also replaces it for what was loaded. See `load_luau` in `compile.cpp`.
+// - A source is not compiled with an optimization level above 1. See `kMostOptimization` in `compile.cpp`.
+// - A script that replaces a global after `load` also replaces it for what was loaded. See `lute_load` in `compile.cpp`.
 //
 // Everything else is as in Lute, so that the two can be compared, and so that a script gets the same tree from both. That
 // goes for odd locations too: the one of a text in quotes ends as if the quotes were not there. And it goes for the kinds
@@ -34,13 +35,11 @@
 #include "syntax_depth.h"
 #include "syntax_tokens.h"
 
-#include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <memory>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
