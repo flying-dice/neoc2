@@ -942,41 +942,82 @@ fn a_collector_that_runs_during_a_call_leaves_the_arguments_alone() {
 #[global_allocator]
 static ALLOCATOR: crate::CountingAllocator = crate::CountingAllocator;
 
+/// One test, because the count is that of the whole process.
 #[test]
 fn large_objects_that_no_script_can_reach_do_not_pile_up() {
+    const MB: usize = 1 << 20;
     thread_local! {
         static ALIVE: Cell<usize> = const { Cell::new(0) };
         static MOST: Cell<usize> = const { Cell::new(0) };
     }
     struct Large(Vec<u8>);
+    impl Large {
+        fn new(bytes: Vec<u8>) -> Object<Self> {
+            ALIVE.set(ALIVE.get() + 1);
+            MOST.set(MOST.get().max(ALIVE.get()));
+            Object(Self(bytes))
+        }
+    }
     impl Drop for Large {
         fn drop(&mut self) {
             ALIVE.set(ALIVE.get() - 1);
         }
     }
+    fn elsewhere<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+        std::thread::spawn(work).join().unwrap()
+    }
 
-    let mut vm = Vm::new().unwrap();
-    vm.offer(c"make", || {
-        ALIVE.set(ALIVE.get() + 1);
-        MOST.set(MOST.get().max(ALIVE.get()));
-        Object(Large(Vec::new()))
-    })
-    .unwrap();
-    // It grows only here, as a map does.
-    vm.offer(c"grow", |large: &mut Large| {
-        large.0 = Vec::with_capacity(1 << 20)
-    })
-    .unwrap();
-    vm.offer(c"size", |large: &Large| large.0.capacity())
+    let new_vm = || {
+        let mut vm = Vm::new().unwrap();
+        vm.offer(c"make", |size: u32| {
+            Large::new(Vec::with_capacity(size as usize * MB))
+        })
         .unwrap();
-    vm.run(
-        c"=test",
-        b"local kept = make() grow(kept)
-        for n = 1, 2000 do grow(make()) end
-        assert(size(kept) == 1048576)",
-    )
-    .unwrap();
-    assert!(MOST.get() < 100, "{} at once", MOST.get());
+        // As a map does.
+        vm.offer(c"grow", |large: &mut Large, size: u32| {
+            large.0 = Vec::with_capacity(size as usize * MB);
+        })
+        .unwrap();
+        vm.offer(c"take", |_: Object<Large>| {}).unwrap();
+        vm.offer(c"received", || {
+            Large::new(elsewhere(|| Vec::with_capacity(MB)))
+        })
+        .unwrap();
+        vm.offer(c"send", || {
+            let bytes = Vec::<u8>::with_capacity(64 * MB);
+            elsewhere(move || drop(bytes));
+        })
+        .unwrap();
+        vm.offer(c"too_much", || {
+            Vec::<u8>::new().try_reserve(1 << 62).is_err()
+        })
+        .unwrap();
+        vm
+    };
+    let sources = [
+        "for n = 1, 2000 do make(1) end",
+        "for n = 1, 2000 do grow(make(0), 1) end",
+        "for n = 1, 2000 do received() end",
+        "for n = 1, 2000 do take(received()) end for n = 1, 2000 do make(1) end",
+        "for n = 1, 100 do send() end for n = 1, 2000 do make(1) end",
+        "assert(too_much()) for n = 1, 2000 do make(1) end",
+        "take(make(4000)) for n = 1, 2000 do make(1) end",
+    ];
+    for source in sources {
+        MOST.set(0);
+        new_vm().run(c"=test", source.as_bytes()).unwrap();
+        assert!(MOST.get() < 200, "{} at once: {source}", MOST.get());
+    }
+
+    // Another VM of the thread collects only its own, and does not keep this one from doing so.
+    let (mut one, mut other) = (new_vm(), new_vm());
+    other.offer(c"small", || Object(0_u8)).unwrap();
+    MOST.set(0);
+    for _ in 0..500 {
+        one.run(c"=one", b"grow(make(0), 64)").unwrap();
+        other.run(c"=other", b"small()").unwrap();
+    }
+    assert!(MOST.get() < 20, "{} at once", MOST.get());
 }
 
 #[test]

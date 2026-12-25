@@ -3,11 +3,14 @@
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     cell::Cell,
+    ffi::{c_int, c_void},
+    ptr,
+    sync::atomic::{AtomicIsize, Ordering},
 };
 
 use luau_sys::*;
 
-/// Rust's own allocator, which also counts what each thread holds. A program that gives scripts
+/// Rust's own allocator, which also counts what the program holds. One that gives scripts
 /// [objects](crate::Object) needs it:
 ///
 /// ```
@@ -15,82 +18,155 @@ use luau_sys::*;
 /// static ALLOCATOR: luau_vm::CountingAllocator = luau_vm::CountingAllocator;
 /// ```
 ///
-/// When a thread holds twice as much as after the last collection, and at least 64 MB more, the next new object has
-/// Luau collect all garbage first. What Luau itself holds does not count here, since its collector knows that.
+/// When the program holds twice as much as after the last collection of a VM, and at least 64 MB more, the next new
+/// object there has Luau collect all garbage first. What Luau itself holds does not count, since its collector knows
+/// that. But it is the time that a collection takes, so a VM that holds more than this waits for as much.
 ///
-/// Memory counts for the thread that asked for it, until any thread gives it back, so one that only gives back what
-/// others asked for collects too late.
+/// A VM only collects its own garbage, and only when it makes an object. Each thread that ends can leave up to 4 KB
+/// too much or too little in the count.
 pub struct CountingAllocator;
 
+/// How many bytes the program asked for, less those that it gave back.
+static HELD: AtomicIsize = AtomicIsize::new(0);
+
 thread_local! {
-    /// How many bytes this thread asked for, less those that it gave back. Below zero if others asked for them.
-    static HELD: Cell<isize> = const { Cell::new(0) };
-    /// With more than this, garbage is due for collection.
-    static COLLECT_ABOVE: Cell<isize> = const { Cell::new(LEAST_GARBAGE) };
+    /// What this thread has not added to `HELD` yet, so that threads seldom wait for each other. It has nothing to
+    /// initialise and nothing to drop, so it needs no memory, and works while a thread ends.
+    static CHANGE: Cell<isize> = const { Cell::new(0) };
 }
 
+/// A thread adds its changes when they are more than this.
+const MOST_UNCOUNTED: isize = 4 << 10;
 /// To collect for less would cost more time than the memory is worth.
 const LEAST_GARBAGE: isize = 64 << 20;
+/// Under which each VM has its threshold in Luau's registry. Not one of the tags in `object`.
+const THRESHOLD_KEY: c_int = 4;
 
+#[inline]
 fn count(change: isize) {
-    // Nothing to initialise and nothing to drop, so this needs no memory, and works while a thread ends.
-    HELD.set(HELD.get().wrapping_add(change));
+    let change = CHANGE.get() + change;
+    if change.unsigned_abs() > MOST_UNCOUNTED.unsigned_abs() {
+        CHANGE.set(0);
+        HELD.fetch_add(change, Ordering::Relaxed);
+    } else {
+        CHANGE.set(change);
+    }
 }
 
 /// Rust has no larger allocation than `isize::MAX`.
-fn size_of(layout: Layout) -> isize {
+fn bytes_of(layout: Layout) -> isize {
     layout.size().cast_signed()
 }
 
-// SAFETY: `System` does all the work, and to count neither panics nor asks for memory.
+// SAFETY: `System` does all the work, and to count neither panics nor asks for memory. The sum in `count` cannot
+// overflow, because it only has what the system could give.
 unsafe impl GlobalAlloc for CountingAllocator {
     #[inline]
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        count(size_of(layout));
         // SAFETY: the caller keeps the rules of the same method.
-        unsafe { System.alloc(layout) }
+        let memory = unsafe { System.alloc(layout) };
+        if !memory.is_null() {
+            count(bytes_of(layout));
+        }
+        memory
     }
 
     #[inline]
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        count(size_of(layout));
         // SAFETY: as above.
-        unsafe { System.alloc_zeroed(layout) }
+        let memory = unsafe { System.alloc_zeroed(layout) };
+        if !memory.is_null() {
+            count(bytes_of(layout));
+        }
+        memory
     }
 
     #[inline]
     unsafe fn dealloc(&self, memory: *mut u8, layout: Layout) {
-        count(-size_of(layout));
+        count(-bytes_of(layout));
         // SAFETY: as above.
         unsafe { System.dealloc(memory, layout) }
     }
 
     #[inline]
     unsafe fn realloc(&self, memory: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        count(new_size.cast_signed().wrapping_sub(size_of(layout)));
         // SAFETY: as above.
-        unsafe { System.realloc(memory, layout, new_size) }
+        let memory = unsafe { System.realloc(memory, layout, new_size) };
+        if !memory.is_null() {
+            count(new_size.cast_signed() - bytes_of(layout));
+        }
+        memory
     }
 }
 
-/// Has Luau drop what no script can reach, if this thread holds much more than after the last time.
+/// Has Luau drop what no script can reach, if the program holds much more than after the last time.
 ///
 /// # Safety
-/// `l` must be running a call.
+/// `l` must be running a call, with room for a few values.
 #[inline]
 pub(crate) unsafe fn collect_if_due(l: *mut lua_State) {
-    if HELD.get() > COLLECT_ABOVE.get() {
+    if HELD.load(Ordering::Relaxed) > LEAST_GARBAGE {
         // SAFETY: as above.
-        unsafe { collect(l) };
+        unsafe { compare_with_threshold(l) };
     }
 }
 
 /// # Safety
-/// `l` must be running a call.
+/// `l` must be running a call, with room for a few values.
 #[cold]
-unsafe fn collect(l: *mut lua_State) {
-    // SAFETY: as above. What a function uses is on the stack of its call, so it stays. No destructor unwinds.
-    unsafe { lua_gc(l, LUA_GCCOLLECT, 0) };
-    let held = HELD.get();
-    COLLECT_ABOVE.set(held.saturating_add(held.max(LEAST_GARBAGE)));
+unsafe fn compare_with_threshold(l: *mut lua_State) {
+    // SAFETY: as above. Luau keeps the threshold in place for as long as the VM is there, and no other thread uses it.
+    let threshold = unsafe { &*threshold(l) };
+    // Much can be gone since the last time without a collection.
+    // SAFETY: as above.
+    threshold.set(threshold.get().min(unsafe { next_threshold(l) }));
+    if HELD.load(Ordering::Relaxed) > threshold.get() {
+        // SAFETY: as above. What a function uses is on the stack of its call, so it stays. A full collection raises
+        // no error: it only frees and shrinks, and what it drops does not unwind.
+        unsafe {
+            lua_gc(l, LUA_GCCOLLECT, 0);
+            threshold.set(next_threshold(l));
+        }
+    }
+}
+
+/// With more than this, garbage is due for collection.
+///
+/// # Safety
+/// `l` must be alive.
+unsafe fn next_threshold(l: *mut lua_State) -> isize {
+    // SAFETY: as above.
+    let in_luau = unsafe { lua_gc(l, LUA_GCCOUNT, 0) } as isize * 1024;
+    let held = HELD.load(Ordering::Relaxed);
+    held.saturating_add(held.max(in_luau).max(LEAST_GARBAGE))
+}
+
+/// The one of this VM. The first call makes it.
+///
+/// # Safety
+/// `l` must be running a call, with room for a few values.
+unsafe fn threshold(l: *mut lua_State) -> *const Cell<isize> {
+    // SAFETY: as above. Only this function uses the key, and only for userdata with room for the threshold, which
+    // needs no destructor.
+    unsafe {
+        let is_there =
+            lua_rawgetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), THRESHOLD_KEY) != LUA_TNIL;
+        if !is_there {
+            lua_settop(l, -2);
+            let threshold = lua_newuserdatatagged(l, size_of::<Cell<isize>>(), 0);
+            threshold
+                .cast::<Cell<isize>>()
+                .write(Cell::new(next_threshold(l)));
+            lua_pushvalue(l, -1);
+            lua_rawsetptagged(
+                l,
+                LUA_REGISTRYINDEX,
+                ptr::null_mut::<c_void>(),
+                THRESHOLD_KEY,
+            );
+        }
+        let threshold = lua_touserdata(l, -1).cast();
+        lua_settop(l, -2);
+        threshold
+    }
 }
