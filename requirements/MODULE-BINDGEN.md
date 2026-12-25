@@ -70,7 +70,8 @@ every function, so it is for scripts that you trust:
 
     vm.add_require(files, &[bindings::MODULE], luau_vm::Permissions::everything())?;
 
-For scripts that are not to get every function, the package says instead [what each one needs](../decisions/2026-12-25-refuse-what-a-script-was-not-allowed.md).
+For scripts that are not to get every function, the package says instead [what each one
+needs](../decisions/2026-12-25-refuse-what-a-script-was-not-allowed.md).
 
 All three take the name that the package has for the crate. `std`, `core` and `alloc` are always there. If the package calls another crate `core`,
 only that one gets a report under this name, and so with `alloc`. The package must have the Rust version of our `rust-toolchain.toml`. It must not
@@ -140,18 +141,21 @@ The bindings are a file of Rust source with one `luau_vm::Module` for the crate,
   are `nil`, as in any table. What is inside a refused name, or in a type without a name, a script cannot even ask for.
 - If Rust lets the caller choose a type, what the script passes decides: a number, or a text.
 - A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones,
-  and which can refuse some. Of std, `neoc` refuses `process.abort`, `thread.park` and `sync.Barrier.wait`, and its
-  `process.exit` writes the output first. The types do not know of that.
+  and which can refuse some. Of std, `neoc` refuses `process.abort` and what could wait for ever, such as `thread.park` and
+  `sync.mpsc.Receiver.recv`, and its `process.exit` writes the output first. The types do not know of that.
 
 ## Values that scripts hold
 
-A script can hold a value of any struct, enum or union without type, const or lifetime parameters, such as `Basket` or `Duration`. A function can
-give one, take one for itself as `Basket`, or use it as `&Basket` or `&mut Basket`. `String` is a text in scripts and no such value, so `&String`
+A script can hold a value of any struct, enum or union without const or lifetime parameters, such as `Basket`, `Duration` or `BTreeMap`. A function
+can give one, take one for itself as `Basket`, or use it as `&Basket` or `&mut Basket`. `String` is a text in scripts and no such value, so `&String`
 and `&mut String` are not available. Nor are types without a fixed size, such as `Path`.
 
 - What the type has inside are its methods: `basket:count()` is `shop.Basket.count(basket)`. The bindings of a crate bring them for its own
-  types and for those that it passes on with `pub use`. If `shop` has functions
-  with `Duration` but does not pass it on, a `Duration` from it has no methods until a script has `require("@rust/std")`.
+  types and for those that it passes on with `pub use`. If `shop` has functions with `Duration` but does not pass it on, a `Duration` from it has
+  no methods until a script has `require("@rust/std")`.
+- A type parameter without a default is always [one type](../decisions/2026-12-23-compile-containers-for-one-type-of-value.md), `luau-vm`'s `Item`: a
+  number, a text, a boolean, a `u64` or an `i64`, each time what the script passes. So one `BTreeMap` can have all of them, and `BTreeMap<u32, u32>`
+  is another type, which no script can hold. If the function compares or hashes what it gets, as a map does with its keys, NaN is an error.
 - To the checker too, a type is the same one in the files of all crates, whatever name each of them has for it, with two exceptions:
   - if a crate uses two versions of another one, their types get an id that the files of others do not have.
   - a type that each system defines somewhere else is only the same one in the files of two crates if both have it on the same systems.
@@ -172,6 +176,12 @@ and `&mut String` are not available. Nor are types without a fixed size, such as
   - what Luau has no letter for becomes `_`, as in `Gr__e` for `Größe`
   - there is a `_` behind it in each of these cases: the name has no capital letter, as in `held_number_` for `held::number`, it ends in
     `Functions`, or another type has it already
+
+- A type with parameters has them in Luau too: `local ages: std.collections_BTreeMap<string, number> = std.collections.BTreeMap.new()`. Without a
+  type at the variable, both are `any`, since nothing in `new()` says them. For a script it is best to call the methods on the value: the ones in the
+  table of the module, as in `BTreeMap.insert(ages, "pear", 3)`, are there too, but take and give `any`.
+- Luau's old solver reports mistakes in correct scripts that use such a type, so these scripts need the new one. `luau-analyze` takes it unless told
+  otherwise. For all other types, both are fine.
 
 What borrows from a value, as `basket:first()` does with a `&Fruit`, is not available yet.
 
@@ -199,7 +209,8 @@ The checker and the editor then know what `local shop = require("@rust/shop")` g
 functions from the program that offers them, and nothing from here.
 
 - They have every function that the report offers, under the same path, and nothing else. A module or a type is only in there if it has one inside.
-- If Rust lets the caller choose a type, the function has all its signatures, as in `((value: number) -> string) & ((value: string) -> string)`.
+- If Rust lets the caller choose a type among several, the function has all its signatures, as in `((value: number) -> string) & ((value: string) ->
+  string)`.
 - Luau's checker does not know the system. So if a function gives a number on one and an integer on another, its result is `number | i64`, and the
   documentation says which is where.
 - `u64` and `i64` are types of their own, as in a script. A parameter takes a number too, which must be whole and in range when the script runs. The
@@ -209,7 +220,7 @@ functions from the program that offers them, and nothing from here.
 - The documentation is the crate's own, in front of the function, module or type. Below that of a function that can fail is the code of its error,
   since Luau's types have no word for errors. What a `pub use` adds to the documentation is left out, and so is that of Rust's primitive types.
 - Luau reports most in a script with `--!strict`, or in a project that sets it in `.luaurc`. Without it, even a wrong name can pass. Both
-  of Luau's checkers take the types.
+  of Luau's solvers take the file, but [some types need the new one](#values-that-scripts-hold).
 
 The design follows these decisions: [who decides](../decisions/2026-12-24-ask-rustc-what-a-crate-offers.md), [objects and what they
 lend](../decisions/2026-12-23-let-use-of-an-object-end-its-loans.md), [containers
@@ -223,8 +234,8 @@ their types](../decisions/2026-12-23-install-modules-as-packages.md).
 
 [Rust's standard library](features/005-use-rusts-standard-library.feature), in this order:
 
-1. What borrows from an object, and loops over it
-2. `BTreeMap`
+1. Loops over what an object has inside, such as the entries of a `BTreeMap`
+2. What borrows from an object
 
 ## Later
 

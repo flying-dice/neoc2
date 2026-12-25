@@ -1,9 +1,9 @@
 # 2026-12-25: how scripts use Rust's containers, and loop over them
 
 The owner asked for it: settle what is open with a panel of experts, from what established open source projects do, in a balanced debate. The
-consultants for Go, Node.js, Bun, Deno, Python and Lute got the same text, with two positions for each question and the design of today's neoc. Each had
-to argue both sides from its own world, with sources, and then to vote and say what would change its mind. The outcome is in
-[a decision](../decisions/2026-12-25-loop-over-rust-values-with-rusts-iterators.md).
+consultants for Go, Node.js, Bun, Deno, Python and Lute got the same text, with two positions for each question and the design of today's neoc. Each
+had to argue both sides from its own world, with sources, and then to vote and say what would change its mind. The outcome is in [a
+decision](../decisions/2026-12-25-loop-over-rust-values-with-rusts-iterators.md).
 
 ## 1. What `for .. in map` does
 
@@ -14,12 +14,13 @@ to argue both sides from its own world, with sources, and then to vote and say w
   ended](https://github.com/oven-sh/bun/pull/45304).
 - Nothing is copied for a loop that ends at the first entry. `__iter` is [Luau's own way](https://rfcs.luau.org/generalized-iteration.html).
 - What tolerates changes hides mistakes. Deleting each visited key of a JavaScript `FormData` [skips every second
-  one](https://webidl.spec.whatwg.org/#js-iterable). Python's `dict` [only notices some changes](https://docs.python.org/3/library/stdtypes.html#dictionary-view-objects).
+  one](https://webidl.spec.whatwg.org/#js-iterable). Python's `dict` [only notices some
+  changes](https://docs.python.org/3/library/stdtypes.html#dictionary-view-objects).
 
 **B: it copies all entries first.** For it:
 
-- Lute's `process.env` and goja do that, and [better-sqlite3](https://github.com/WiseLibs/better-sqlite3/blob/master/docs/api.md) says that all rows at once
-  are slightly faster if you want them all.
+- Lute's `process.env` and goja do that, and [better-sqlite3](https://github.com/WiseLibs/better-sqlite3/blob/master/docs/api.md) says that all rows
+  at once are slightly faster if you want them all.
 - To delete while looping is common, and Lua allows it for the current entry. With A it is an error, which comes one step late, and never if the
   script leaves the loop first.
 
@@ -51,7 +52,8 @@ to argue both sides from its own world, with sources, and then to vote and say w
 
 **B: Rust's adaptors too, such as `map` and `filter`.** For it:
 
-- JavaScript started without them and [added them later](https://github.com/tc39/proposal-iterator-helpers), with Rust as an example. The wish will come.
+- JavaScript started without them and [added them later](https://github.com/tc39/proposal-iterator-helpers), with Rust as an example. The wish will
+  come.
 
 **Vote: A, 6 to 0.** Unless real scripts keep writing the same chains. Adaptors that take no function, such as `rev` and `take`, have none of these
 problems.
@@ -60,8 +62,8 @@ problems.
 
 **A: `BTreeMap<K, V>` has the methods, and the table of the module has full types only for what makes one.** For it:
 
-- TypeScript has [`Map<K, V>` beside a small `MapConstructor`](https://github.com/microsoft/TypeScript/blob/v5.9.2/src/lib/es2015.collection.d.ts), and
-  rpds-py has generic stubs over one Rust class that holds anything. Lute's `Deque<T>` is generic too.
+- TypeScript has [`Map<K, V>` beside a small `MapConstructor`](https://github.com/microsoft/TypeScript/blob/v5.9.2/src/lib/es2015.collection.d.ts),
+  and rpds-py has generic stubs over one Rust class that holds anything. Lute's `Deque<T>` is generic too.
 - Luau's checker then finds a wrong key and a wrong result, which the consultant for Lute tried.
 
 **B: one type with `any` for keys and values.** For it:
