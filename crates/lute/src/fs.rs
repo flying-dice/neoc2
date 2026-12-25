@@ -193,39 +193,68 @@ fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
     }
 }
 
-/// Copies the content of a file and its permissions, as [`std::fs::copy`] does, and as Lute does: into the target if that
-/// is there. The source must be a regular file. The target can be another thing that takes bytes, such as a pipe.
+/// Copies the content of a file and its permissions, as Lute does: into the target if that is there. So whoever has that
+/// open sees the new content, and it keeps its owner, its group and its other names. As with [`std::fs::copy`], the rules
+/// beyond the permissions of Unix, such as access control lists, stay those of the target or its folder.
 ///
-/// As in Lute, and unlike with `std::fs::copy`, a file that is copied onto itself stays whole, whatever names it has.
+/// The source must be a regular file. The target can be another thing that takes bytes, such as a pipe. A file that is
+/// copied onto itself stays whole, whatever names it has.
 pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
     let (source, target) = (path_of(source)?, path_of(target)?);
     copy_file(source, target).map_err(failed_between("Error copying file", source, "to", target))
 }
 
+/// Everything is asked of the open files, so it does not matter if the paths lead to others in between.
+#[cfg(unix)]
 fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
-    // Before anything is opened, because opening a pipe waits for whoever writes to it.
-    if !fs::metadata(source)?.is_file() {
-        let problem = "the source is not a regular file";
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+
+    // Opening a pipe waits for whoever writes to it, but not with this. It means nothing for a regular file.
+    let mut source = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(source)?;
+    let about_source = source.metadata()?;
+    if !about_source.is_file() {
+        return Err(not_regular());
     }
-    if !is_same_file(source, target) {
-        fs::copy(source, target)?;
+    // A program that runs as its owner would run as the owner of the copy, which may be another one.
+    let mode = about_source.permissions().mode() & 0o777;
+    let mut target = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(mode)
+        .open(target)?;
+    let about_target = target.metadata()?;
+    let place = |about: &fs::Metadata| (about.dev(), about.ino());
+    if place(&about_source) == place(&about_target) {
+        return Ok(());
     }
+    if about_target.is_file() {
+        // First, so that nobody can open the new content who may not open the source.
+        target.set_permissions(fs::Permissions::from_mode(mode))?;
+        target.set_len(0)?;
+    }
+    io::copy(&mut source, &mut target)?;
     Ok(())
 }
 
-/// Without opening what is there, which could wait.
-#[cfg(unix)]
-fn is_same_file(path: &Path, other: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-
-    let place = |path| fs::metadata(path).map(|found| (found.dev(), found.ino()));
-    matches!((place(path), place(other)), (Ok(one), Ok(two)) if one == two)
+/// Windows itself refuses to copy a file onto itself, and leaves it whole.
+#[cfg(not(unix))]
+fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
+    if !fs::metadata(source)?.is_file() {
+        return Err(not_regular());
+    }
+    match fs::copy(source, target) {
+        Err(_) if same_file::is_same_file(source, target).unwrap_or_default() => Ok(()),
+        copied => copied.map(drop),
+    }
 }
 
-#[cfg(not(unix))]
-fn is_same_file(path: &Path, other: &Path) -> bool {
-    same_file::is_same_file(path, other).unwrap_or_default()
+fn not_regular() -> io::Error {
+    let problem = "the source is not a regular file";
+    io::Error::new(io::ErrorKind::InvalidInput, problem)
 }
 
 fn failed(action: &'static str, path: &Path) -> impl FnOnce(io::Error) -> Error {

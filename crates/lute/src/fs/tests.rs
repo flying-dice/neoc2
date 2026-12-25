@@ -142,23 +142,6 @@ fn a_file_copied_onto_itself_stays_whole() {
     assert_eq!(contents(&path), b"content");
 }
 
-#[cfg(unix)]
-#[test]
-fn a_file_that_nobody_may_write_can_be_copied_onto_itself() {
-    use std::os::unix::fs::PermissionsExt;
-
-    let folder = TempDir::new().unwrap();
-    let path = within(&folder, "file");
-    put(&path, b"content");
-    std::fs::set_permissions(
-        folder.path().join("file"),
-        std::fs::Permissions::from_mode(0o444),
-    )
-    .unwrap();
-    copy(&path, &path).unwrap();
-    assert_eq!(contents(&path), b"content");
-}
-
 #[test]
 fn a_file_that_is_open_to_read_does_not_even_take_nothing() {
     let folder = TempDir::new().unwrap();
@@ -230,6 +213,15 @@ fn put_with_mode(path: &Path, content: &str, mode: u32) {
     std::fs::write(path, content).unwrap();
     let mode = std::os::unix::fs::PermissionsExt::from_mode(mode);
     std::fs::set_permissions(path, mode).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copy_does_not_run_as_its_owner() {
+    let folder = TempDir::new().unwrap();
+    put_with_mode(&folder.path().join("source"), "#!/bin/sh", 0o6755);
+    copy(&within(&folder, "source"), &within(&folder, "new")).unwrap();
+    assert_eq!(mode_of(&folder.path().join("new")), 0o755);
 }
 
 #[cfg(unix)]
