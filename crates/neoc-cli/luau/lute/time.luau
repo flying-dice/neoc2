@@ -34,10 +34,11 @@ export type Duration = setmetatable<Span, {
 local function from_parts(seconds: number, nanoseconds: number): Duration
 	seconds += nanoseconds // NANOSECONDS_PER_SECOND
 	nanoseconds %= NANOSECONDS_PER_SECOND
-	if seconds < 0 and seconds ~= -math.huge then
-		seconds, nanoseconds = 0, 0
-	elseif not (seconds < 2 ^ 53) or seconds < 0 then
+	if not (seconds > -math.huge and seconds < 2 ^ 53) then
 		error("duration is too large", 3)
+	end
+	if seconds < 0 then
+		seconds, nanoseconds = 0, 0
 	end
 	return table.freeze(setmetatable({ seconds = seconds, nanoseconds = nanoseconds }, duration_metatable)) :: any
 end

@@ -11,7 +11,8 @@ pub fn now() -> f64 {
 const NANOSECONDS_PER_SECOND: u128 = 1_000_000_000;
 
 /// A duration times `factor`, as whole seconds and the nanoseconds on top of them. If the factor is a whole number, not
-/// a nanosecond is lost. Below 0 if the factor is, and infinite or no number if the result is.
+/// a nanosecond is lost. Otherwise the nanoseconds can be a second or more. Below 0 if the factor is, and infinite or no
+/// number if the result is.
 pub fn multiply(seconds: f64, nanoseconds: f64, factor: f64) -> (f64, f64) {
     let exact = || {
         let nanoseconds = in_nanoseconds(seconds, nanoseconds)?;

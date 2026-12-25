@@ -186,10 +186,9 @@ fn read_within(source: impl Read, size: usize) -> io::Result<Vec<u8>> {
 }
 
 fn with_unix_lines(text: Vec<u8>) -> Vec<u8> {
-    let next = text.iter().skip(1).map(Some).chain([None]);
-    let bytes = text.iter().zip(next);
-    let kept = bytes.filter(|&(&byte, next)| (byte, next) != (b'\r', Some(&b'\n')));
-    kept.map(|(&byte, _)| byte).collect()
+    let bytes = text.iter().copied().enumerate();
+    let kept = bytes.filter(|&(place, byte)| byte != b'\r' || text.get(place + 1) != Some(&b'\n'));
+    kept.map(|(_, byte)| byte).collect()
 }
 
 #[cfg(unix)]
