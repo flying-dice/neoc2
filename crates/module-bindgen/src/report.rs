@@ -61,7 +61,9 @@ impl fmt::Display for Item {
 
 impl fmt::Display for Binding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "({}) -> {}", self.parameters.join(", "), self.result)?;
+        let parameters = self.parameters.iter().map(|parameter| &*parameter.of.rust);
+        let parameters = parameters.collect::<Vec<_>>().join(", ");
+        write!(f, "({parameters}) -> {}", self.result.rust)?;
         match &self.error {
             None => Ok(()),
             Some(CodeSource::Fixed(code)) => write!(f, ", or the error '{code}'"),

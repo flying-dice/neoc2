@@ -45,7 +45,8 @@ code](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md).
 
 ## Now
 
-The plan and [the report](features/011-see-what-scripts-get-of-a-crate.feature). In a checkout of this repository, this installs it:
+The plan, [the report](features/011-see-what-scripts-get-of-a-crate.feature) and [the Luau
+types](features/014-check-scripts-against-a-crate.feature). In a checkout of this repository, this installs it:
 
     cargo install --debug --locked --path crates/module-bindgen
 
@@ -55,9 +56,14 @@ In the folder of a package that uses `luau-vm` and a crate `shop`, this prints t
 
     module-bindgen shop
 
-It takes the name that the package has for the crate. `std`, `core` and `alloc` are always there. If the package calls another crate `core`, only that
-one gets a report under this name, and so with `alloc`. The package must have the Rust version of our `rust-toolchain.toml`. It must not rename
-`luau-vm`, and must not call another crate `std`, because the bindings use both names. The report is about the system on which you run it.
+And this prints its Luau types:
+
+    module-bindgen --types shop
+
+Both take the name that the package has for the crate. `std`, `core` and `alloc` are always there. If the package calls another crate `core`, only
+that one gets a report under this name, and so with `alloc`. The package must have the Rust version of our `rust-toolchain.toml`. It must not rename
+`luau-vm`, and must not call another crate `std`, because the bindings use both names. The report and the types are about the system on which you run
+it.
 
 These are two programs. `module-bindgen` has cargo build the package, which also runs its build script and macros, and
 [asks cargo](../decisions/2026-12-24-ask-cargo-for-its-build-plan.md) which crates the package uses, where they are, and which rustc it takes. Then it
@@ -105,6 +111,25 @@ These have no line:
 - what an `impl` of a trait gives to a type: it comes with objects
 - what is inside any other alias, such as `type Old = New`, or a crate's own `type Result<T> = std::result::Result<T, Error>`
 
+The Luau types are a file for Luau's checker and for editors, which find it through `require`. Until the package manager puts it into a project, do it
+by hand: save it as `rust/shop.luau`, and have this in `.luaurc`:
+
+    { "aliases": { "rust": "./rust" } }
+
+The checker and the editor then know what `local shop = require("@rust/shop")` gives. The file is only for them: a script that runs gets its
+functions from the program that offers them, and nothing from here.
+
+- They have every function that the report offers, under the same path, and nothing else. A module or a type is only in there if it has one inside.
+- If Rust lets the caller choose a type, the function has all its signatures, as in `((value: number) -> string) & ((value: string) -> string)`.
+- `u64` and `i64` are types of their own, as in a script. A parameter takes a number too, which must be whole and in range when the script runs. The
+  checker sees a table with a metatable there, so it does not report `#count`, which is an error in a script. It does not know `u64` and `i64` as
+  results of `typeof` either, so cast the result before you compare it: `(typeof(count) :: string) == "u64"`.
+- The names of parameters come from the crate. One that Luau does not take, such as `end`, is left out.
+- The documentation is the crate's own, in front of the function, module or type. Below that of a function that can fail is the code of its error,
+  since Luau's types have no word for errors. What a `pub use` adds to the documentation is left out, and so is that of Rust's primitive types.
+- Luau reports most in a script with `--!strict`, or in a project that sets it in `.luaurc`. Without it, even a wrong name can pass. Both
+  of Luau's checkers take the types.
+
 The design follows these decisions: [who decides](../decisions/2026-12-24-ask-rustc-what-a-crate-offers.md), [objects and what they
 lend](../decisions/2026-12-23-let-use-of-an-object-end-its-loans.md), [containers
 and keys](../decisions/2026-12-23-compile-containers-for-one-type-of-value.md), [64-bit
@@ -119,8 +144,7 @@ their types](../decisions/2026-12-23-install-modules-as-packages.md).
 
 1. `std.fs.read_to_string`: text in, text or an error out. Brings the bindings, which are printed from the plan.
 2. What a script cannot use says so.
-3. The types: Luau's checker finds a mistake before the script runs.
-4. Objects, first those without type parameters, such as `Duration`, then `BTreeMap`.
+3. Objects, first those without type parameters, such as `Duration`, then `BTreeMap`.
 
 ## Later
 

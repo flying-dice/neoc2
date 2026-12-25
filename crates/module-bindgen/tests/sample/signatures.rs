@@ -31,6 +31,16 @@ pub mod offered {
         text
     }
 
+    /// The types only have names that Luau takes.
+    pub fn parameters(end: f64, _: f64, größe: f64, r#type: f64) -> f64 {
+        end + größe + r#type
+    }
+
+    #[doc = "Luau ends a comment here,\rnot_a_name: string,"]
+    #[doc = "two spaces are a line break,  "]
+    #[doc = "and here,\0not_a_name: string,"]
+    pub fn ends_of_comments() {}
+
     pub fn yes_or_no(answer: bool) -> bool {
         !answer
     }
@@ -115,6 +125,30 @@ pub mod offered {
 
 /// What a script gets when a function fails.
 pub mod errors {
+    /// The error depends on the type that the caller chooses.
+    pub fn one_for_each_type<T: Find>(what: T) -> Result<u32, T::Error> {
+        what.find()
+    }
+
+    pub trait Find {
+        type Error: std::error::Error;
+        fn find(self) -> Result<u32, Self::Error>;
+    }
+
+    impl Find for f64 {
+        type Error = HTTPParseError;
+        fn find(self) -> Result<u32, HTTPParseError> {
+            Err(HTTPParseError)
+        }
+    }
+
+    impl Find for &str {
+        type Error = KindAsText;
+        fn find(self) -> Result<u32, KindAsText> {
+            Err(KindAsText)
+        }
+    }
+
     pub type Outcome<T = u32, E = HTTPParseError> = Result<T, E>;
 
     pub fn name_of_the_type(_: &str) -> Result<u32, HTTPParseError> {
