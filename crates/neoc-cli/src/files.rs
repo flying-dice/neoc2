@@ -184,6 +184,22 @@ impl Files for FilesAndLibrary {
         let is_offered = name != "batteries" || has_library_prefix(from);
         (is_offered && self.is_directory(&folder)).then_some(folder)
     }
+
+    fn module_to_allow(&self, file: &Path) -> Option<String> {
+        module_of_lute(file.to_str()?)
+    }
+}
+
+/// The names of the modules that a script needs a permission for. All that others of the library reach is in these.
+pub fn modules_of_lute() -> Vec<String> {
+    let files = LIBRARY.iter();
+    files.filter_map(|(file, _)| module_of_lute(file)).collect()
+}
+
+fn module_of_lute(file: &str) -> Option<String> {
+    let name = file.strip_suffix(".luau")?;
+    let name = name.strip_suffix("/init").unwrap_or(name);
+    name.starts_with("@lute/").then(|| name.to_owned())
 }
 
 /// `None` also for an empty or relative `HOME`, which would lead into the current directory.

@@ -1,0 +1,191 @@
+//! `neoc.json`, the file in which a project keeps the modules that its scripts are allowed to load:
+//!
+//!     { "allow": ["@lute/fs", "pears"] }
+//!
+//! What else is in it stays as it is written, and in its order.
+
+use std::{
+    env,
+    fmt::Display,
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+use serde::Deserialize;
+use serde_json::value::RawValue;
+
+pub const NAME: &str = "neoc.json";
+
+pub struct ProjectFile {
+    path: PathBuf,
+    allow: Vec<String>,
+}
+
+impl ProjectFile {
+    /// The one in the current folder, or else in the nearest folder around it that has one. If there is none, it is
+    /// empty, and written to the current folder once something is added.
+    pub fn find() -> Result<Self, String> {
+        let current_folder = env::current_dir().unwrap_or_default();
+        // A path from the current folder also works where the full one is too long for the system.
+        let mut path = PathBuf::from(NAME);
+        for _ in current_folder.ancestors() {
+            // Also not one that the system does not let us look at.
+            if path.is_file() {
+                let text = fs::read_to_string(&path).map_err(|error| at(&path, error))?;
+                let allow = Members::parse(&text).and_then(|members| members.allow());
+                let allow = allow.map_err(|problem| at(&path, problem))?;
+                return Ok(Self { path, allow });
+            }
+            path = Path::new("..").join(path);
+        }
+        Ok(Self {
+            path: NAME.into(),
+            allow: Vec::new(),
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn allow(&self) -> &[String] {
+        &self.allow
+    }
+
+    /// Reads the file again first, so that what somebody else has changed since stays.
+    pub fn allow_always(&self, module: &str) -> Result<(), String> {
+        let text = match fs::read_to_string(&self.path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok("{}".to_owned()),
+            other => other,
+        };
+        let text = text.map_err(|error| at(&self.path, error))?;
+        let text = with_allowed(&text, module).map_err(|problem| at(&self.path, problem))?;
+        fs::write(&self.path, text).map_err(|error| at(&self.path, error))
+    }
+}
+
+fn at(path: &Path, problem: impl Display) -> String {
+    format!("{}: {problem}", path.display())
+}
+
+/// The names and values of the object that the file is, in order.
+struct Members<'a>(Vec<(String, &'a RawValue)>);
+
+impl<'a> Members<'a> {
+    fn parse(text: &'a str) -> Result<Self, String> {
+        // An editor on Windows can put this mark in front.
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+        let mut deserializer = serde_json::Deserializer::from_str(text);
+        let members = Self::deserialize(&mut deserializer).map_err(|error| error.to_string())?;
+        deserializer.end().map_err(|error| error.to_string())?;
+        Ok(members)
+    }
+
+    fn allow(&self) -> Result<Vec<String>, String> {
+        let mut members = self.0.iter();
+        let Some((_, value)) = members.find(|(name, _)| name == "allow") else {
+            return Ok(Vec::new());
+        };
+        serde_json::from_str(value.get()).map_err(|_| {
+            r#""allow" must be a list of names of modules, such as ["@lute/fs"]"#.to_owned()
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for Members<'de> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = Members<'de>;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("an object")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut members: Vec<(String, &RawValue)> = Vec::new();
+                while let Some((name, value)) = map.next_entry()? {
+                    if members.iter().any(|(other, _)| *other == name) {
+                        let problem = format!("`{name}` is there twice");
+                        return Err(serde::de::Error::custom(problem));
+                    }
+                    members.push((name, value));
+                }
+                Ok(Members(members))
+            }
+        }
+
+        deserializer.deserialize_map(Visitor)
+    }
+}
+
+/// The text of the file with this module in `allow`, which is sorted.
+fn with_allowed(text: &str, module: &str) -> Result<String, String> {
+    let members = Members::parse(text)?;
+    let mut allow = members.allow()?;
+    allow.push(module.to_owned());
+    allow.sort();
+    allow.dedup();
+    let allow: Vec<_> = allow
+        .iter()
+        .map(|name| format!("    {}", json(name)))
+        .collect();
+    let allow = format!("[\n{}\n  ]", allow.join(",\n"));
+
+    let has_allow = members.0.iter().any(|(name, _)| name == "allow");
+    let mut lines = Vec::new();
+    for (name, value) in &members.0 {
+        let value = if name == "allow" { &allow } else { value.get() };
+        lines.push(format!("  {}: {value}", json(name)));
+    }
+    if !has_allow {
+        lines.push(format!("  \"allow\": {allow}"));
+    }
+    Ok(format!("{{\n{}\n}}\n", lines.join(",\n")))
+}
+
+fn json(text: &str) -> String {
+    serde_json::Value::from(text).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_allowed_always_is_added_in_order_and_the_rest_stays() {
+        let text =
+            r#"{ "name": "shop",  "allow": ["pears", "@lute/fs"], "more": { "b":1, "a": [2] } }"#;
+        let expected = r#"{
+  "name": "shop",
+  "allow": [
+    "@lute/fs",
+    "@lute/process",
+    "pears"
+  ],
+  "more": { "b":1, "a": [2] }
+}
+"#;
+        assert_eq!(with_allowed(text, "@lute/process").unwrap(), expected);
+        assert_eq!(with_allowed(expected, "pears").unwrap(), expected);
+    }
+
+    #[test]
+    fn a_file_that_is_not_right_is_an_error() {
+        for text in [
+            "",
+            "[]",
+            "{",
+            "{} {}",
+            r#"{ "allow": "pears" }"#,
+            r#"{ "allow": [3] }"#,
+            r#"{ "allow": [], "allow": ["pears"] }"#,
+        ] {
+            assert!(with_allowed(text, "pears").is_err(), "{text}");
+        }
+    }
+}

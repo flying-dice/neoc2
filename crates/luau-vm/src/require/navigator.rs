@@ -26,7 +26,7 @@ const LUAU_CONFIGURATION: &str = ".config.luau";
 pub(crate) struct Navigator {
     files: Box<dyn Files>,
     modules: &'static [Module],
-    permissions: Rc<Permissions>,
+    permissions: Rc<dyn Permissions>,
     /// Its path, without the suffix of its file.
     path: PathBuf,
     place: Place,
@@ -68,7 +68,7 @@ enum Found {
 /// What a module is made from.
 pub(super) enum ModuleSource {
     /// All modules with this name. Each changes those before it.
-    Rust(Vec<&'static Module>, Rc<Permissions>),
+    Rust(Vec<&'static Module>),
     File(Vec<u8>),
 }
 
@@ -76,12 +76,12 @@ impl Navigator {
     pub(crate) fn new(
         files: Box<dyn Files>,
         modules: &'static [Module],
-        permissions: Permissions,
+        permissions: Rc<dyn Permissions>,
     ) -> Self {
         Self {
             files,
             modules,
-            permissions: Rc::new(permissions),
+            permissions,
             path: PathBuf::new(),
             place: Place::Files,
             found: Found::Nothing,
@@ -331,18 +331,29 @@ impl Navigator {
     /// What to load for the module that was found, or why it cannot be loaded.
     pub(super) fn source(&self) -> Result<ModuleSource, String> {
         match &self.found {
-            Found::Rust(found) => {
-                let same = self.modules.iter().filter(|other| other.name == found.name);
-                Ok(ModuleSource::Rust(
-                    same.collect(),
-                    Rc::clone(&self.permissions),
-                ))
-            }
+            Found::Rust(found) => Ok(ModuleSource::Rust(self.modules_named(found.name))),
             Found::File(File { path, real_path }) => {
                 let source = self.files.read(real_path).map(ModuleSource::File);
                 source.map_err(|error| format!("could not read '{}': {error}", path.display()))
             }
             Found::Nothing | Found::Folder | Found::Several => Err("no module".to_owned()),
+        }
+    }
+
+    pub(super) fn modules_named(&self, name: &CStr) -> Vec<&'static Module> {
+        let modules = self.modules.iter();
+        modules.filter(|module| module.name == name).collect()
+    }
+
+    pub(super) fn permissions(&self) -> Rc<dyn Permissions> {
+        Rc::clone(&self.permissions)
+    }
+
+    /// The module that scripts must be allowed before they get the file that was found.
+    pub(super) fn needed_for_file(&self) -> Option<String> {
+        match &self.found {
+            Found::File(file) => self.files.module_to_allow(&file.real_path),
+            _ => None,
         }
     }
 

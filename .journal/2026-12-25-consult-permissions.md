@@ -19,4 +19,5 @@ question in the terminal. In our draft one permission `files` was for reading an
 - A set of permissions for each module: Node.js [removed](https://github.com/nodejs/node/pull/52583) its policies.
 
 **Not known:** how many people use Deno with everything allowed. Nobody had a number.
-**Decided:** [refuse what a script was not allowed](../decisions/2026-12-25-refuse-what-a-script-was-not-allowed.md).
+**Decided:** first abilities, as above. Then the owner chose the way of the first neoc over this advice:
+[modules by name](../decisions/2026-12-25-allow-scripts-modules-by-name.md), a question at the terminal, and `neoc.json` in the project.

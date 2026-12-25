@@ -13,7 +13,7 @@ fn run(folder: &Path, script: &Path) -> (String, String) {
 /// The same with these environment variables.
 fn run_with(folder: &Path, script: &Path, variables: &[(&str, &Path)]) -> (String, String) {
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
-    neoc.arg(script).current_dir(folder);
+    neoc.arg("-A").arg(script).current_dir(folder);
     neoc.envs(variables.iter().copied());
     let output = neoc.output().unwrap();
     let text = |bytes| String::from_utf8(bytes).unwrap();

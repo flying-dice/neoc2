@@ -3,6 +3,7 @@ mod files;
 mod lute;
 mod permissions;
 mod program;
+mod project_file;
 
 use std::{
     error::Error,
@@ -14,13 +15,14 @@ use std::{
     thread,
 };
 
-use luau_vm::{Files, Module, Permissions, Vm};
+use luau_vm::{Files, Module, Vm};
 
-use crate::{arguments::Arguments, files::FilesAndLibrary};
+use crate::{arguments::Arguments, files::FilesAndLibrary, permissions::Grants};
 
 const MODULES: &[Module] = &[lute::MODULE, program::MODULE];
 
-const USAGE: &str = "usage: neoc [--no-native] [--allow=PERMISSION,...] FILE [ARGUMENT...]";
+const USAGE: &str =
+    "usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT...]";
 
 fn main() -> ExitCode {
     // Returning, unlike `process::exit`, writes out what C still holds of the script's output.
@@ -69,6 +71,7 @@ fn has_enough_stack() -> bool {
 }
 
 fn run(file: &Path, arguments: &Arguments) -> Outcome {
+    let permissions = Grants::new(arguments, MODULES)?;
     let source = fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let files = FilesAndLibrary::new();
     // Behind a `=`, a script can run but not load files, because nobody knows where to look for them.
@@ -82,11 +85,6 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome {
         Vm::new()?
     } else {
         Vm::without_native_code()?
-    };
-    let permissions = Permissions {
-        allowed: arguments.allowed.clone(),
-        needed_for: permissions::needed_for,
-        how_to_allow: |missing| format!("To allow it, run neoc with --allow={missing}"),
     };
     vm.add_require(files, MODULES, permissions)?;
     vm.run(&name, &source)?;

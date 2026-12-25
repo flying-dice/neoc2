@@ -23,7 +23,7 @@ mod typed;
 mod vm;
 
 pub use coded::Coded;
-pub use permissions::{Permission, Permissions};
+pub use permissions::{Everything, Permissions};
 pub use require::{Files, Module, Refused};
 pub use state::{Returned, State, flush_output};
 pub use typed::{Either, ErrorCode};

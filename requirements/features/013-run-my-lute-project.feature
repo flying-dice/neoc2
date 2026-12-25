@@ -3,7 +3,8 @@ Feature: Run my Lute project
   I want to run my project's scripts with neoc, without changing them
   So that I can switch runtimes and keep my code
 
-  The measure is Lute's own tests, at version 1.0.0. They run unchanged. A test file moves up from `@next` once it passes, and never back.
+  The measure is Lute's own tests, at version 1.0.0. They run unchanged, with every module
+  [allowed](017-decide-what-a-script-may-reach.feature). A test file moves up from `@next` once it passes, and never back.
 
   What is not built yet is never a function that does nothing. A module of `@lute` that is not built cannot be loaded, which is an error. If only a part
   of one is not built, that is `nil`, so a script can check for it there. A module of Lute's own `@std` cannot be loaded either if it
@@ -73,7 +74,7 @@ Feature: Run my Lute project
       fs.removeDirectory("shop", { recursive = true })
       print(fs.exists("shop"))
       """
-    When I run `neoc --allow=read,write main.luau`
+    When I run `neoc --allow @lute/fs,@lute/process,@lute/system main.luau`
     Then stdout is:
       """
       true
@@ -88,24 +89,8 @@ Feature: Run my Lute project
       local ok, problem = pcall(require("@lute/fs").open, "no such file")
       print(ok, problem.code, string.find(problem.message, "Error opening file no such file", 1, true) == 1)
       """
-    When I run `neoc --allow=read main.luau`
+    When I run `neoc --allow @lute/fs main.luau`
     Then stdout is "false	not_found	true"
-
-  Scenario Outline: Lute's functions for files need a permission
-    Given a file `main.luau` containing:
-      """
-      require("@lute/fs").<call>
-      """
-    When I run `neoc main.luau`
-    Then it exits with status 1
-    And stderr contains "--allow=<permission>"
-
-    Examples:
-      | call               | permission |
-      | open("prices")     | read       |
-      | exists("prices")   | read       |
-      | open("prices","w") | write      |
-      | remove("prices")   | write      |
 
   Scenario: Lute's library is there without installing anything
     Given a file `main.luau` containing:
@@ -123,7 +108,7 @@ Feature: Run my Lute project
       print(table.concat(process.args, " "))
       print(string.sub(process.cwd(), -#"the shop") == "the shop")
       """
-    When I run `neoc main.luau pears 3` in the folder `the shop`
+    When I run `neoc --allow @lute/process main.luau pears 3` in the folder `the shop`
     Then stdout is:
       """
       main.luau pears 3
@@ -135,7 +120,7 @@ Feature: Run my Lute project
       """
       print(table.concat(require("@lute/process").args, " "))
       """
-    When I run `neoc --no-native main.luau --no-native`
+    When I run `neoc --allow @lute/process --no-native main.luau --no-native`
     Then stdout is "main.luau --no-native"
 
   @next
@@ -154,7 +139,7 @@ Feature: Run my Lute project
       require("@lute/process").exit(3)
       print("open")
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow @lute/process main.luau`
     Then it exits with status 3
     And stdout is "closed"
 
@@ -163,7 +148,7 @@ Feature: Run my Lute project
       """
       print(pcall(require("@lute/process").exit, false) == false)
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow @lute/process main.luau`
     Then stdout is "true"
 
   Scenario: One odd argument does not keep a script from the others
@@ -172,7 +157,7 @@ Feature: Run my Lute project
       local args = require("@lute/process").args
       print(#args .. " " .. args[3])
       """
-    When I run `neoc main.luau` with an argument that is not UTF-8, and then `pears`
+    When I run `neoc --allow @lute/process main.luau` with an argument that is not UTF-8, and then `pears`
     Then stdout is "3 pears"
 
   # Only Unix lets a folder go while a program is in it. Elsewhere this only runs the script by its full path.
@@ -214,7 +199,7 @@ Feature: Run my Lute project
       print(type(require("@std/process").run))
       print(pcall(require("@std/process").run, { "ls" }) == false)
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow @lute/fs,@lute/process,@lute/system main.luau`
     Then stdout is:
       """
       nil

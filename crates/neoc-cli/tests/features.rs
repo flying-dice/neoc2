@@ -26,6 +26,8 @@ struct World {
     dir: TempDir,
     /// Which functions the example `program` gives its scripts.
     functions: &'static str,
+    /// Environment variables for the next program.
+    variables: Vec<(String, String)>,
     command: Command,
     output: Option<Output>,
 }
@@ -35,6 +37,7 @@ impl World {
         Self {
             dir: TempDir::new().unwrap(),
             functions: "low-level",
+            variables: Vec::new(),
             command: Command::new(""),
             output: None,
         }
@@ -55,6 +58,8 @@ impl World {
         let program = Path::new(TARGET).join("release").join(program);
         self.command = Command::new(program.with_extension(env::consts::EXE_EXTENSION));
         self.command.args(arguments).current_dir(folder);
+        self.command.env_remove("NEOC_ALLOW");
+        self.command.envs(self.variables.drain(..));
         self.output = Some(self.command.output().unwrap());
     }
 
@@ -85,6 +90,11 @@ fn normalized_output(text: &str) -> String {
 #[given(regex = "^a file `(.+)` containing:$")]
 fn a_file(world: &mut World, file: String, step: &Step) {
     world.write(&file, text_of(step));
+}
+
+#[given(regex = "^the environment variable `(.+)` is \"(.*)\"$")]
+fn an_environment_variable(world: &mut World, name: String, value: String) {
+    world.variables.push((name, value));
 }
 
 fn text_of(step: &Step) -> &str {
@@ -164,14 +174,17 @@ fn run_neoc_in(world: &mut World, arguments: String, folder: String) {
     world.run_in(&folder, "neoc", &all);
 }
 
-#[when("I run `neoc main.luau` with an argument that is not UTF-8, and then `pears`")]
+#[when(
+    "I run `neoc --allow @lute/process main.luau` with an argument that is not UTF-8, and then `pears`"
+)]
 fn run_neoc_with_an_odd_argument(world: &mut World) {
     #[cfg(unix)]
     let odd: std::ffi::OsString = std::os::unix::ffi::OsStringExt::from_vec(vec![b'a', 0xff]);
     #[cfg(windows)]
     let odd: std::ffi::OsString = std::os::windows::ffi::OsStringExt::from_wide(&[0xd800]);
     let folder = world.dir.path().to_path_buf();
-    let arguments = ["main.luau".as_ref(), odd.as_os_str(), "pears".as_ref()];
+    let flags = ["--allow", "@lute/process", "main.luau"].map(OsStr::new);
+    let arguments = [&flags[..], &[&odd, "pears".as_ref()]].concat();
     world.run_in(&folder, "neoc", &arguments);
 }
 
@@ -215,7 +228,7 @@ fn run_lutes_tests(world: &mut World, file: String) {
     let runner = include_str!("lute-test.luau").replace("FILE", module);
     world.write("lute-test.luau", &runner);
     let runner = world.dir.path().join("lute-test.luau");
-    world.run_in(&lute, "neoc", &["--allow=all", runner.to_str().unwrap()]);
+    world.run_in(&lute, "neoc", &["-A", runner.to_str().unwrap()]);
 }
 
 #[when("I run the script")]
