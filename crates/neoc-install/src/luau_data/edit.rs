@@ -4,6 +4,9 @@ use std::ops::Range;
 
 use super::{Entry, Field, Reader, Table, Value, is_name};
 
+/// In bytes. A longer one is not taken over for new entries.
+const LONGEST_INDENT: usize = 100;
+
 /// Another text for one place in a file.
 pub struct Edit {
     place: Range<usize>,
@@ -45,7 +48,8 @@ pub fn remove(file: &str, field: &Field) -> Edit {
         };
     }
     let line_start = file[..place.start].trim_end_matches([' ', '\t']);
-    let place = match after.trim_start_matches([' ', '\t']).strip_prefix('\n') {
+    let rest = after.trim_start_matches([' ', '\t']);
+    let place = match rest.strip_prefix(line_end(file)) {
         Some(next_line) if line_start.ends_with('\n') => {
             line_start.len()..file.len() - next_line.len()
         }
@@ -125,7 +129,12 @@ pub fn insert(file: &str, table: &Table, entries: &[String]) -> String {
 fn lines(file: &str, table: &Table, indent: &str, entries: &[String]) -> String {
     let last_entry = table.last_entry.as_ref();
     let indent_of_last = last_entry.and_then(|last| indent_before(file, last.place.start));
-    let indent_of_entry = indent_of_last.map_or_else(|| format!("{indent}\t"), str::to_owned);
+    // It is there once for each entry, so one that nobody would write could fill the memory.
+    let is_usual = |indent: &&str| indent.len() <= LONGEST_INDENT;
+    let indent_of_entry = indent_of_last.filter(is_usual).map_or_else(
+        || format!("{}\t", Some(indent).filter(is_usual).unwrap_or_default()),
+        str::to_owned,
+    );
     let line_end = line_end(file);
     let lines = entries.iter();
     let lines = lines.map(|entry| format!("{indent_of_entry}{entry},{line_end}"));
@@ -162,6 +171,10 @@ mod tests {
             ("return { a = 1, b = 2 }", "return { b = 2 }"),
             ("return { b = 2, a = 1 }", "return { b = 2, }"),
             ("return {\n\ta = 1,\n\tb = 2,\n}", "return {\n\tb = 2,\n}"),
+            (
+                "return {\r\n\ta = 1,\r\n\tb = 2,\r\n}",
+                "return {\r\n\tb = 2,\r\n}",
+            ),
             ("return {\n\ta = 1, -- one\n}", "return {\n\t-- one\n}"),
             (
                 "return { a = 1 --[[one]], b = 2 }",
@@ -181,6 +194,18 @@ mod tests {
             let edit = remove(before, field.unwrap());
             assert_eq!(apply(before, vec![edit]), after);
             parse(after).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_very_long_indentation_is_not_repeated() {
+        let indent = " ".repeat(1000);
+        for before in [
+            format!("return {{\n{indent}b = 2,\n}}"),
+            format!("return {{\n{indent}}}"),
+        ] {
+            let after = insert(&before, &parse(&before).unwrap(), &["a = 1".to_owned()]);
+            assert!(after.contains("\n\ta = 1,\n"), "{after}");
         }
     }
 

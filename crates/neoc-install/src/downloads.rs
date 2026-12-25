@@ -81,7 +81,7 @@ impl Downloads {
     /// Keeps the archive, because it will be needed again.
     fn look_into(&mut self, release: &Release) -> Result<Contents, Error> {
         if let Some(archive) = self.archives.get(release) {
-            return Contents::in_file(release, archive);
+            return Contents::unpack_file(release, archive);
         }
         let archive = self.github.archive(release)?;
         let contents = Contents::unpack(release, &archive[..])?;
@@ -93,7 +93,7 @@ impl Downloads {
     /// Drops the archive that [`Self::look_into`] has kept. Downloads one if there is none.
     fn take(&mut self, release: &Release) -> Result<Contents, Error> {
         match self.archives.remove(release) {
-            Some(archive) => Contents::in_file(release, &archive),
+            Some(archive) => Contents::unpack_file(release, &archive),
             None => Contents::unpack(release, &self.github.archive(release)?[..]),
         }
     }
@@ -123,17 +123,8 @@ impl Downloads {
         let library = self.library(package)?;
         let contents = self.take(release)?;
         contents.check_unchanged(package)?;
-        let Contents { files, manifest } = contents;
-        if manifest.dependencies != package.dependencies
-            || starts_in_src(&files) != package.starts_in_src
-            || !manifest.systems.iter().eq(package.native.keys())
-        {
-            return Err(format!(
-                "{} does not have what `{release}` needs. {}",
-                lock::FILE,
-                lock::REPAIR
-            ));
-        }
+        contents.check_needs(package)?;
+        let files = contents.files;
 
         let in_folder = |error| in_file(folder, &error);
         let place = files_in(folder, release);
@@ -181,7 +172,7 @@ struct Contents {
 }
 
 impl Contents {
-    fn in_file(release: &Release, archive: &Path) -> Result<Self, Error> {
+    fn unpack_file(release: &Release, archive: &Path) -> Result<Self, Error> {
         let file = File::open(archive).map_err(|error| in_file(archive, &error))?;
         Self::unpack(release, file)
     }
@@ -201,6 +192,23 @@ impl Contents {
     fn check_unchanged(&self, locked: &Package) -> Result<(), Error> {
         let name = locked.release.to_string();
         verify_checksum(&self.files.checksum(), &locked.checksum, &name)
+    }
+
+    /// Whether the lock file says the same as the files about what the package needs. Somebody can have edited it.
+    fn check_needs(&self, locked: &Package) -> Result<(), Error> {
+        let Self { files, manifest } = self;
+        if manifest.dependencies == locked.dependencies
+            && starts_in_src(files) == locked.starts_in_src
+            && manifest.systems.iter().eq(locked.native.keys())
+        {
+            return Ok(());
+        }
+        Err(format!(
+            "{} does not have what `{}` needs. {}",
+            lock::FILE,
+            locked.release,
+            lock::REPAIR
+        ))
     }
 }
 

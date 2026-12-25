@@ -315,6 +315,8 @@ fn package_aliases(package: &Package, packages: &Packages) -> Result<String, Err
 }
 
 /// What is left over does no harm, so an error here is not one of the installation.
+///
+/// Limit: whoever can write to the project between looking for packages and removing them is trusted, as [`disk`](crate::disk) says.
 fn remove_unneeded(project: &Project, packages: &Packages, changes: &mut Changes) -> Vec<String> {
     let needed: BTreeMap<_, _> = packages
         .values()

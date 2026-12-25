@@ -60,23 +60,24 @@ pub fn warnings_for_names(
     let lower_case = |name: &String| name.to_ascii_lowercase();
     let declared: BTreeSet<_> = package.dependencies.keys().map(lower_case).collect();
     // By folder, because a package can have very many of both. `Err` for one that computes something.
-    let mut aliases: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    let mut names_by_folder: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for Configuration { path, file, text } in configurations {
         if Path::new(path).file_name() != Some(file.name().as_ref()) {
-            // Not every system finds it by this name.
+            // A warning is for every system, and only some find a `.LUAURC`. Whoever has one of those is warned too.
             continue;
         }
         let names = file.names(text);
         let names = names.map(|names| names.iter().map(lower_case).collect::<BTreeSet<_>>());
         let folder = Path::new(path).parent().unwrap_or(Path::new(""));
-        aliases.entry(folder).or_default().push(names);
+        names_by_folder.entry(folder).or_default().push(names);
     }
     let mut unknown = BTreeSet::new();
     let mut warnings = Vec::new();
     for (path, text) in files.scripts() {
-        let aliases = folders_with_aliases_for(path).filter_map(|folder| aliases.get(folder));
-        let aliases: Result<Vec<_>, _> = aliases.flatten().map(Result::as_ref).collect();
-        let Ok(aliases) = aliases else {
+        let folders = folders_with_aliases_for(path);
+        let configurations = folders.filter_map(|folder| names_by_folder.get(folder));
+        let explained: Result<Vec<_>, _> = configurations.flatten().map(Result::as_ref).collect();
+        let Ok(explained) = explained else {
             // Whatever a file computes, Luau finds.
             continue;
         };
@@ -84,7 +85,7 @@ pub fn warnings_for_names(
             let key = lower_case(&name);
             let is_known = names::is_taken(&name)
                 || declared.contains(&key)
-                || aliases.iter().any(|names| names.contains(&key));
+                || explained.iter().any(|names| names.contains(&key));
             if !is_known && unknown.insert(key) && unknown.len() <= MOST_WARNINGS {
                 warnings.push(format!(
                     "warning: {path} of `{}` loads `@{name}`, but the package does not say what that is, so it will not be found",
