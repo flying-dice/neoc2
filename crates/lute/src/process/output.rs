@@ -2,12 +2,12 @@
 
 use std::io;
 
-pub(super) use system::{Outputs, on_right_thread};
+pub(super) use system::Outputs;
 
 const SIZE_OF_PART: usize = 64 << 10;
 
-fn add(output: &mut Vec<u8>, part: &[u8], size: usize) -> io::Result<()> {
-    if part.len() > size - output.len() {
+fn append_within(output: &mut Vec<u8>, part: &[u8], max_size: usize) -> io::Result<()> {
+    if part.len() > max_size - output.len() {
         return Err(io::ErrorKind::FileTooLarge.into());
     }
     output.try_reserve(part.len())?;
@@ -15,19 +15,43 @@ fn add(output: &mut Vec<u8>, part: &[u8], size: usize) -> io::Result<()> {
     Ok(())
 }
 
+/// Runs this where it can wait for [`Outputs`], and waits for it. Here any thread can.
+#[cfg(not(windows))]
+pub(super) fn run_outside_tokio<T>(run: impl FnOnce() -> T) -> io::Result<T> {
+    Ok(run())
+}
+
+/// Runs this where it can wait for [`Outputs`]: in another thread, because the caller's can work for a `tokio` already. The
+/// caller's waits until it is done.
+#[cfg(windows)]
+pub(super) fn run_outside_tokio<T: Send>(run: impl FnOnce() -> T + Send) -> io::Result<T> {
+    use std::{panic::resume_unwind, thread};
+
+    thread::scope(|scope| {
+        let thread = thread::Builder::new().spawn_scoped(scope, run)?;
+        thread.join().or_else(|panic| resume_unwind(panic))
+    })
+}
+
 #[cfg(unix)]
 mod system {
     use std::{
         io::{self, PipeReader, Read},
-        process::Command,
+        process::{Child, Command},
     };
 
     use rustix::{
-        event::{PollFd, PollFlags, poll},
+        event::{PollFd, PollFlags, Timespec, poll},
         io::Errno,
     };
 
-    use super::{SIZE_OF_PART, add};
+    use super::{SIZE_OF_PART, append_within};
+
+    /// How often this looks whether the program has ended while something else still has its pipes.
+    const TIME_BETWEEN_LOOKS: Timespec = Timespec {
+        tv_sec: 0,
+        tv_nsec: 50_000_000,
+    };
 
     /// The ends of the pipes of stdout and stderr where this program reads.
     pub(crate) struct Outputs([PipeReader; 2]);
@@ -42,18 +66,21 @@ mod system {
             Ok(Self([stdout, stderr]))
         }
 
-        /// What comes from both until they are closed. An error as soon as one is longer than `size`, and then this has
+        /// What comes from both until they are closed. An error as soon as one is longer than `max_size`, and then this has
         /// closed both, even if something that the program has started still writes.
-        pub(crate) fn read(self, size: usize) -> io::Result<[Vec<u8>; 2]> {
+        ///
+        /// If the program ends before, the system forgets it at once. Otherwise something that it has left behind, which has the
+        /// pipes too, would wait for ever if it waits for the program to be gone.
+        pub(crate) fn read(self, max_size: usize, program: &mut Child) -> io::Result<[Vec<u8>; 2]> {
             let mut both = [Vec::new(), Vec::new()];
             let mut part = vec![0; SIZE_OF_PART];
             let mut left: Vec<_> = self.0.into_iter().zip(&mut both).collect();
             while !left.is_empty() {
-                let place = wait_for_one(&left)?;
+                let place = wait_for_one(&left, program)?;
                 let (source, output) = &mut left[place];
                 match source.read(&mut part) {
                     Ok(0) => drop(left.remove(place)),
-                    Ok(read) => add(output, &part[..read], size)?,
+                    Ok(read) => append_within(output, &part[..read], max_size)?,
                     Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                     Err(error) => return Err(error),
                 }
@@ -63,19 +90,17 @@ mod system {
         }
     }
 
-    /// Any thread can wait here.
-    pub(crate) fn on_right_thread<T>(run: impl FnOnce() -> T) -> io::Result<T> {
-        Ok(run())
-    }
-
     /// The place of one that has something to read or was closed.
-    fn wait_for_one<T>(sources: &[(PipeReader, T)]) -> io::Result<usize> {
+    fn wait_for_one<T>(sources: &[(PipeReader, T)], program: &mut Child) -> io::Result<usize> {
         let mut asked: Vec<_> = sources
             .iter()
             .map(|(source, _)| PollFd::new(source, PollFlags::IN))
             .collect();
         loop {
-            match poll(&mut asked, None) {
+            // Once it has ended, this only gives the status again.
+            let has_ended = program.try_wait()?.is_some();
+            let longest = (!has_ended).then_some(&TIME_BETWEEN_LOOKS);
+            match poll(&mut asked, longest) {
                 Err(Errno::INTR) => continue,
                 result => result?,
             };
@@ -91,7 +116,11 @@ mod system {
 /// a name.
 #[cfg(windows)]
 mod system {
-    use std::{fs::OpenOptions, io, panic::resume_unwind, process::Command, thread};
+    use std::{
+        fs::OpenOptions,
+        io,
+        process::{Child, Command},
+    };
 
     use tokio::{
         io::AsyncReadExt,
@@ -99,7 +128,7 @@ mod system {
         runtime::{Builder, Runtime},
     };
 
-    use super::{SIZE_OF_PART, add};
+    use super::{SIZE_OF_PART, append_within};
 
     /// The ends of the pipes of stdout and stderr where this program reads.
     pub(crate) struct Outputs {
@@ -112,36 +141,28 @@ mod system {
         /// Those of a program that is not started yet. They stay open as long as the command does.
         pub(crate) fn of(command: &mut Command) -> io::Result<Self> {
             let runtime = Builder::new_current_thread().enable_io().build()?;
-            let entered = runtime.enter();
-            let (stdout, writer) = pipe()?;
+            let (stdout, writer) = runtime.block_on(pipe())?;
             command.stdout(writer);
-            let (stderr, writer) = pipe()?;
+            let (stderr, writer) = runtime.block_on(pipe())?;
             command.stderr(writer);
-            drop(entered);
             let pipes = [stdout, stderr];
             Ok(Self { pipes, runtime })
         }
 
-        /// What comes from both until they are closed. An error as soon as one is longer than `size`, and then this has
+        /// What comes from both until they are closed. An error as soon as one is longer than `max_size`, and then this has
         /// closed both, even if something that the program has started still writes.
-        pub(crate) fn read(self, size: usize) -> io::Result<[Vec<u8>; 2]> {
+        ///
+        /// Windows lists no program that has ended, so nobody has to wait for this one meanwhile.
+        pub(crate) fn read(self, max_size: usize, _: &mut Child) -> io::Result<[Vec<u8>; 2]> {
             let Self { pipes, runtime } = self;
-            let [stdout, stderr] = pipes.map(|pipe| read_to_end(pipe, size));
+            let [stdout, stderr] = pipes.map(|pipe| read_to_end(pipe, max_size));
             let both = async { tokio::try_join!(stdout, stderr) };
             runtime.block_on(both).map(<[_; 2]>::from)
         }
     }
 
-    /// A thread that works for a `tokio` of the caller must not wait for [`Outputs`], so that is what another one does.
-    pub(crate) fn on_right_thread<T: Send>(run: impl FnOnce() -> T + Send) -> io::Result<T> {
-        thread::scope(|scope| {
-            let thread = thread::Builder::new().spawn_scoped(scope, run)?;
-            thread.join().or_else(|panic| resume_unwind(panic))
-        })
-    }
-
     /// A new pipe: the end to read from, and the one for the program.
-    fn pipe() -> io::Result<(NamedPipeServer, std::fs::File)> {
+    async fn pipe() -> io::Result<(NamedPipeServer, std::fs::File)> {
         // Nobody else can guess it. Whoever could still finds no second place there.
         let mut name = [0; 16];
         getrandom::fill(&mut name).map_err(|error| io::Error::other(error.to_string()))?;
@@ -152,18 +173,18 @@ mod system {
             .max_instances(1)
             .create(&name)?;
         let writer = OpenOptions::new().write(true).open(&name)?;
+        // This does not wait, because the other end is open. Once a program has closed it, it would be an error.
+        reader.connect().await?;
         Ok((reader, writer))
     }
 
-    async fn read_to_end(mut pipe: NamedPipeServer, size: usize) -> io::Result<Vec<u8>> {
-        // The program has its end already, so this does not wait.
-        pipe.connect().await?;
+    async fn read_to_end(mut pipe: NamedPipeServer, max_size: usize) -> io::Result<Vec<u8>> {
         let mut output = Vec::new();
         let mut part = vec![0; SIZE_OF_PART];
         loop {
             match pipe.read(&mut part).await {
                 Ok(0) => return Ok(output),
-                Ok(read) => add(&mut output, &part[..read], size)?,
+                Ok(read) => append_within(&mut output, &part[..read], max_size)?,
                 // That is how Windows tells that all others have closed it.
                 Err(error) if error.kind() == io::ErrorKind::BrokenPipe => return Ok(output),
                 Err(error) => return Err(error),
@@ -175,7 +196,10 @@ mod system {
 /// Rust starts no programs there.
 #[cfg(not(any(unix, windows)))]
 mod system {
-    use std::{io, process::Command};
+    use std::{
+        io,
+        process::{Child, Command},
+    };
 
     pub(crate) struct Outputs;
 
@@ -184,12 +208,8 @@ mod system {
             Err(io::ErrorKind::Unsupported.into())
         }
 
-        pub(crate) fn read(self, _: usize) -> io::Result<[Vec<u8>; 2]> {
+        pub(crate) fn read(self, _: usize, _: &mut Child) -> io::Result<[Vec<u8>; 2]> {
             Err(io::ErrorKind::Unsupported.into())
         }
-    }
-
-    pub(crate) fn on_right_thread<T>(run: impl FnOnce() -> T) -> io::Result<T> {
-        Ok(run())
     }
 }

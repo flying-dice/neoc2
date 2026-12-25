@@ -25,7 +25,7 @@ fn read_within(
     let outputs = Outputs::of(&mut shell).unwrap();
     let mut program = shell.spawn().unwrap();
     drop(shell);
-    let output = outputs.read(size);
+    let output = outputs.read(size, &mut program);
     // If it has ended already, that is just as good.
     let _ = program.kill();
     program.wait().unwrap();
@@ -75,7 +75,7 @@ fn a_program_on_windows_writes_what_fits() {
         let outputs = Outputs::of(&mut shell).unwrap();
         let mut program = shell.spawn().unwrap();
         drop(shell);
-        let output = outputs.read(size);
+        let output = outputs.read(size, &mut program);
         let _ = program.kill();
         program.wait().unwrap();
         output
@@ -110,6 +110,13 @@ fn a_command_that_no_system_takes_is_not_copied() {
     );
     assert_eq!(refused.unwrap_err().kind(), ErrorKind::ArgumentListTooLong);
     let refused = run_in_shell(b"exit", None, None, vec![&long; 1 << 16], "default");
+    assert_eq!(refused.unwrap_err().kind(), ErrorKind::ArgumentListTooLong);
+    let path = vec![b'x'; MAX_SIZE_OF_COMMAND];
+    for (shell, directory) in [(Some(&*path), None), (None, Some(&*path))] {
+        let refused = run_in_shell(b"exit", shell, directory, vec![], "default");
+        assert_eq!(refused.unwrap_err().kind(), ErrorKind::ArgumentListTooLong);
+    }
+    let refused = run(b"no such program", vec![], Some(&path), vec![], "default");
     assert_eq!(refused.unwrap_err().kind(), ErrorKind::ArgumentListTooLong);
 }
 
@@ -151,4 +158,13 @@ fn a_shell_gets_every_quote_of_a_command() {
         run_in_shell(command.as_bytes(), None, None, vec![], "default").unwrap();
     assert_eq!(status, Some(0));
     assert!(String::from_utf8_lossy(&stdout).contains("where.exe"));
+}
+
+#[cfg(unix)]
+#[test]
+fn what_a_program_leaves_behind_sees_that_it_is_gone() {
+    let command = b"(while kill -0 $$ 2>/dev/null; do sleep 0.01; done; echo it is gone) & exit 3";
+    let (status, _, stdout, _) =
+        run_in_shell(command, Some(b"/bin/sh"), None, vec![], "default").unwrap();
+    assert_eq!((status, &*stdout), (Some(3), &b"it is gone\n"[..]));
 }

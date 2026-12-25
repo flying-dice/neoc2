@@ -15,13 +15,16 @@ use std::{
 
 use luau_sys::*;
 
-use crate::state::{Returned, State, c_function, set_function};
+use crate::{
+    state::{Returned, State, c_function, set_function},
+    tags,
+};
 
 /// The type of an [`Integer`]. Its number is the tag.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Kind {
-    U64 = 1,
-    I64 = 2,
+    U64 = tags::U64 as isize,
+    I64 = tags::I64 as isize,
 }
 
 impl Kind {

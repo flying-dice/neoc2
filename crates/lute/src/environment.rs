@@ -4,8 +4,6 @@
 //! because another thread can read it meanwhile. The changes belong to a thread, because `neoc` gives each VM a thread of
 //! its own, which ends with it. So no script gets those of another VM.
 
-#[cfg(windows)]
-use std::cmp::Ordering;
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -14,7 +12,11 @@ use std::{
     process::Command,
 };
 
+use name::Name;
+
 use crate::{error::Error, os_text};
+
+mod name;
 
 /// What a script has changed.
 struct Changes {
@@ -23,75 +25,6 @@ struct Changes {
     /// Of all of them together.
     size: usize,
 }
-
-/// The name of a variable, as the script wrote it. Two that the system takes for the same are equal.
-#[cfg_attr(not(windows), derive(PartialEq, Eq, PartialOrd, Ord))]
-struct Name(OsString);
-
-/// Windows does not tell `Path` from `PATH`. It compares two names unit by unit of UTF-16, each as its upper case.
-#[cfg(windows)]
-impl Ord for Name {
-    fn cmp(&self, other: &Self) -> Ordering {
-        use std::os::windows::ffi::OsStrExt;
-
-        let mut units = self.0.encode_wide();
-        let mut others = other.0.encode_wide();
-        loop {
-            let (unit, other) = match (units.next(), others.next()) {
-                (Some(unit), Some(other)) => (unit, other),
-                (unit, other) => return unit.is_some().cmp(&other.is_some()),
-            };
-            let order = compare_units(unit, other);
-            if order.is_ne() {
-                return order;
-            }
-        }
-    }
-}
-
-/// Which letters are the same differs between the versions of Windows, and only [`Command`] tells it without unsafe code:
-/// it keeps variables in the order of their names, and each only once.
-#[cfg(windows)]
-fn compare_units(unit: u16, other: u16) -> Ordering {
-    use std::os::windows::ffi::OsStringExt;
-
-    if unit == other {
-        return Ordering::Equal;
-    }
-    if let (Ok(unit), Ok(other)) = (u8::try_from(unit), u8::try_from(other))
-        && unit.is_ascii()
-        && other.is_ascii()
-    {
-        return unit.to_ascii_uppercase().cmp(&other.to_ascii_uppercase());
-    }
-    let [name, other] = [unit, other].map(|unit| OsString::from_wide(&[unit]));
-    let mut both = Command::new("");
-    both.env(&name, "").env(&other, "");
-    let mut names = both.get_envs().map(|(name, _)| name);
-    let first = names.next();
-    match names.next() {
-        None => Ordering::Equal,
-        Some(_) if first == Some(&name) => Ordering::Less,
-        Some(_) => Ordering::Greater,
-    }
-}
-
-#[cfg(windows)]
-impl PartialOrd for Name {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-#[cfg(windows)]
-impl PartialEq for Name {
-    fn eq(&self, other: &Self) -> bool {
-        self.cmp(other).is_eq()
-    }
-}
-
-#[cfg(windows)]
-impl Eq for Name {}
 
 /// For all changes together. No system gives a program as much in its variables.
 const MAX_SIZE_OF_CHANGES: usize = 64 << 20;
@@ -130,16 +63,16 @@ pub fn set(name: &[u8], value: Option<&[u8]>) -> Result<(), Error> {
         let is_unchanged = value == env::var_os(&name).as_deref();
         let size_of_new = size_of_change(&name, value);
         let name = Name(name);
-        let before = changes.variables.get_key_value(&name);
-        let before = before.map_or(0, |(name, value)| size_of_change(&name.0, value.as_deref()));
+        let old = changes.variables.get_key_value(&name);
+        let size_of_old = old.map_or(0, |(name, value)| size_of_change(&name.0, value.as_deref()));
         if is_unchanged {
             changes.variables.remove(&name);
-            changes.size -= before;
+            changes.size -= size_of_old;
             return Ok(());
         }
-        let size_of_all = changes.size - before + size_of_new;
+        let size_of_all = changes.size - size_of_old + size_of_new;
         if size_of_all > MAX_SIZE_OF_CHANGES {
-            return Err(Error::TooManyVariables);
+            return Err(Error::VariablesTooLarge);
         }
         // Otherwise it would keep the name as it was written before.
         changes.variables.remove(&name);
@@ -288,16 +221,5 @@ mod tests {
             let refused = give_to(&mut command, &variables).unwrap_err();
             assert_eq!(refused.kind(), ErrorKind::InvalidInput, "{variables:?}");
         }
-    }
-
-    #[test]
-    fn names_have_an_order() {
-        let is_less = |one: &str, other: &str| Name(one.into()) < Name(other.into());
-        assert!(is_less("PEARS", "PLUMS") && !is_less("PLUMS", "PEARS"));
-        assert!(is_less("PEAR", "PEARS") && is_less("PEARS", "PLÄTZE"));
-        for (name, other) in [("pears", "PEARS"), ("Plätze", "PLÄTZE")] {
-            assert_eq!(Name(name.into()) == Name(other.into()), cfg!(windows));
-        }
-        assert!(Name("Maße".into()) != Name("MASSE".into()));
     }
 }

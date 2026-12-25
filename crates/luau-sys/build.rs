@@ -23,7 +23,11 @@ fn main() {
         // CodeGen works on the inside of the VM.
         .include(luau.join("VM/src"))
         // As upstream does.
-        .flag_if_supported("-fno-math-errno");
+        .flag_if_supported("-fno-math-errno")
+        // Every function starts at a line of the processor's cache, which has 64 bytes. Otherwise the start depends on what else
+        // is in the program, so any change can move it. The same instructions of `compute/string-join` took up to 15% more time
+        // in CI, in job 46072.
+        .flag_if_supported("-falign-functions=64");
     if build.get_compiler().is_like_msvc() {
         // Errors are C++ exceptions, and may pass through `extern "C"` functions.
         build.flag("/EHs");

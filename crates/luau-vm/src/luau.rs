@@ -51,6 +51,7 @@ mod tests {
     const LUAU: Module = Module {
         name: c"@test/luau",
         functions: luau_functions,
+        methods_of: None,
         modules: Vec::new,
         refused: Vec::new,
     };

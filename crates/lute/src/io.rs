@@ -14,8 +14,8 @@ pub fn write(texts: Vec<&[u8]>) -> Result<(), Error> {
         .map_err(Error::Stdout)
 }
 
-/// What stdin has next: a line from a terminal, and from a pipe or a file as much as there is, up to 64 KiB. It
-/// waits until there is something. [`Error::EndOfInput`] if nothing will come any more.
+/// What one read of stdin gives, up to 64 KiB: a line from a terminal, and from a pipe or a file what is there. The next call
+/// can give more. It waits until there is something. [`Error::EndOfInput`] if nothing will come any more.
 pub fn read() -> Result<Vec<u8>, Error> {
     let mut input = vec![0; 1 << 16];
     let size = io::stdin().read(&mut input).map_err(Error::Stdin)?;
