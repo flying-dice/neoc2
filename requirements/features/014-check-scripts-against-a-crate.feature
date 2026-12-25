@@ -216,6 +216,7 @@ Feature: Check scripts against a crate
         | mine:pour(shop.Till.new()) |
         | mine:pour({})              |
         | mine:pour(shop.age(mine))  |
+        | print(mine["@type"])       |
 
   Rule: A type of another crate is the same one in the types of both
 
@@ -258,11 +259,10 @@ Feature: Check scripts against a crate
       Then it reports line 4, and no other
 
       Examples:
-        | mistake                              |
-        | shop.wait(std.time.Instant.now())    |
-        | std.thread.sleep(shop.opened())      |
-        | std.thread.sleep(shop.Till.new())    |
-        | print(std, shop.Till.new()["@type"]) |
+        | mistake                           |
+        | shop.wait(std.time.Instant.now()) |
+        | std.thread.sleep(shop.opened())   |
+        | std.thread.sleep(shop.Till.new()) |
 
   Rule: If a crate uses two versions of another one, their types are different types
 

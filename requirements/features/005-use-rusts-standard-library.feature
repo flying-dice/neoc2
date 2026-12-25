@@ -158,6 +158,7 @@ Feature: Use Rust's standard library
       | module       | name  | reason                                    |
       | process      | abort | it would lose what the script has printed |
       | sync.Barrier | wait  | nothing could wake the script again       |
+      | sync.Once    | wait  | nothing could wake the script again       |
       | thread       | park  | nothing could wake the script again       |
 
   Scenario: What Rust gives a script can have methods

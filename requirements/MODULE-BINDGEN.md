@@ -140,7 +140,7 @@ The bindings are a file of Rust source with one `luau_vm::Module` for the crate,
   are `nil`, as in any table. What is inside a refused name, or in a type without a name, a script cannot even ask for.
 - If Rust lets the caller choose a type, what the script passes decides: a number, or a text.
 - A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones,
-  and which can refuse some. Of std, `neoc` refuses `process.abort`, `thread.park` and `sync.Barrier.wait`, and its
+  and which can refuse some. Of std, `neoc` refuses `process.abort`, `thread.park`, `sync.Barrier.wait` and `sync.Once.wait`, and its
   `process.exit` writes the output first. The types do not know of that.
 
 ## Values that scripts hold

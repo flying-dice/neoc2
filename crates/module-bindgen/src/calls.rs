@@ -203,9 +203,12 @@ impl<'tcx> Calls<'tcx> {
     fn has_fallible_alternative(&self, id: DefId) -> bool {
         let tcx = self.tcx;
         let name = tcx.item_name(id);
-        if !["with_capacity", "reserve", "reserve_exact"].contains(&name.as_str())
-            || !self.is_in_crate_with(sym::Vec, id) && !self.is_in_crate_with(sym::HashMap, id)
-        {
+        let reserves_memory =
+            ["with_capacity", "reserve", "reserve_exact"].contains(&name.as_str());
+        let is_of_rust = [sym::Vec, sym::HashMap]
+            .iter()
+            .any(|of_crate| self.is_in_crate_with(*of_crate, id));
+        if !(reserves_memory && is_of_rust) {
             return false;
         }
         let Some(impl_id) = tcx.inherent_impl_of_assoc(id) else {
