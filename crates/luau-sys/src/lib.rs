@@ -52,7 +52,7 @@ unsafe extern "C-unwind" {
     pub fn lua_pushnumber(l: *mut lua_State, number: f64);
     pub fn lua_pushstring(l: *mut lua_State, text: *const c_char);
     pub fn lua_pushvalue(l: *mut lua_State, index: c_int);
-    pub fn lua_rawseti(l: *mut lua_State, index: c_int, place: c_int);
+    pub fn lua_rawseti(l: *mut lua_State, table_index: c_int, key: c_int);
     pub fn lua_setfield(l: *mut lua_State, index: c_int, name: *const c_char);
     pub fn lua_setlightuserdataname(l: *mut lua_State, tag: c_int, name: *const c_char);
     pub fn lua_setmetatable(l: *mut lua_State, index: c_int) -> c_int;

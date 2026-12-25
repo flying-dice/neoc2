@@ -210,8 +210,8 @@ impl Value for bool {
     }
 }
 
-/// Texts of scripts, which are bytes and need not be UTF-8.
-macro_rules! text {
+/// Texts, which are bytes in scripts and need not be UTF-8: one alone, and several as a table.
+macro_rules! owned_text {
     ($($Text:ty),*) => {$(
         impl Value for $Text {
             type During<'call> = $Text;
@@ -232,7 +232,7 @@ macro_rules! text {
     )*};
 }
 
-text!(String, Vec<u8>);
+owned_text!(String, Vec<u8>);
 
 /// Texts that a function borrows from its arguments.
 macro_rules! borrowed_text {

@@ -7,7 +7,7 @@ Feature: Offer ordinary Rust functions
 
   What a panic says also goes to stderr, with its place in the Rust code, as Rust does for every panic. A panic during another panic still ends the program.
 
-  A text of a script is bytes. A function that takes or gives `&str` or `String` only sees UTF-8, and one with `&[u8]` or `Vec<u8>` sees every byte.
+  A text of a script is bytes. A function that takes `&str` only gets UTF-8, and one that takes `&[u8]` gets any bytes. It can give `&str` and `String`, or `&[u8]` and `Vec<u8>` for bytes that may be no UTF-8.
 
   Whole numbers follow two more, "Give 64-bit integers types of their own" and "Calculate with 64-bit integers exactly or not at all". A function that takes or gives one of 128 bits does not compile.
 
@@ -40,10 +40,14 @@ Feature: Offer ordinary Rust functions
       | copies("ab")       | missing argument #2 to 'copies'                              |
       | copies("\\xff", 1) | invalid argument #1 to 'copies' (UTF-8 text expected)        |
 
-  Scenario: Yes or no is a boolean
-    When a script runs `print(opposite(true), opposite(false))`
-    Then it prints a line containing "false"
-    And it prints a line containing "true"
+  Scenario Outline: Yes or no is a boolean
+    When a script runs `print(opposite(<answer>))`
+    Then it prints "<opposite>"
+
+    Examples:
+      | answer | opposite |
+      | true   | false    |
+      | false  | true     |
 
   Scenario Outline: Only a boolean can say yes or no
     When a script runs `opposite(<argument>)`
@@ -59,9 +63,8 @@ Feature: Offer ordinary Rust functions
     Then it prints "true"
 
   Scenario: Several texts are a table, in their order
-    When a script runs `local all = words("pears and plums") print(#all, all[1], all[3])`
-    Then it prints a line containing "pears"
-    And it prints a line containing "plums"
+    When a script runs `print(table.concat(words("pears and plums"), ","))`
+    Then it prints "pears,and,plums"
 
   Scenario: No texts are an empty table
     When a script runs `print(#words(""))`

@@ -158,8 +158,8 @@ impl<'call> State<'call> {
 
     #[inline]
     pub(crate) fn return_text(self, text: &[u8]) -> Returned<'call> {
-        // SAFETY: as in `return_number`. Luau copies the text.
-        unsafe { lua_pushlstring(self.0, text.as_ptr().cast(), text.len()) };
+        // SAFETY: as in `return_number`.
+        unsafe { push_text(self.0, text) };
         Returned(1, PhantomData)
     }
 
@@ -169,12 +169,11 @@ impl<'call> State<'call> {
             self.raise(&format!("{} texts are too many for a table", texts.len()))
         };
         // SAFETY: the call is running, and has room for these two values. The table is below the text on the
-        // stack. Luau copies the text.
+        // stack.
         unsafe {
             lua_createtable(self.0, count, 0);
             for (place, text) in (1..).zip(texts) {
-                let text = text.as_ref();
-                lua_pushlstring(self.0, text.as_ptr().cast(), text.len());
+                push_text(self.0, text.as_ref());
                 lua_rawseti(self.0, -2, place);
             }
         }
@@ -225,9 +224,9 @@ impl<'call> State<'call> {
         // of a table made here.
         unsafe {
             lua_createtable(l, 0, 2);
-            lua_pushlstring(l, code.as_ptr().cast(), code.len());
+            push_text(l, code.as_bytes());
             lua_setfield(l, -2, c"code".as_ptr());
-            lua_pushlstring(l, message.as_ptr().cast(), message.len());
+            push_text(l, message.as_bytes());
             lua_setfield(l, -2, c"message".as_ptr());
 
             // Each error has its own metatable, so there is none that scripts could change for all.
@@ -247,15 +246,23 @@ impl<'call> State<'call> {
     }
 }
 
+/// # Safety
+/// `l` must be running a call, with room for this one value.
+#[inline]
+unsafe fn push_text(l: *mut lua_State, text: &[u8]) {
+    // SAFETY: as above. Luau copies the text.
+    unsafe { lua_pushlstring(l, text.as_ptr().cast(), text.len()) };
+}
+
 /// Pushes a message after the line of the script that made the running call.
 ///
 /// # Safety
 /// `l` must be running a call, with room for two values.
 unsafe fn push_with_place(l: *mut lua_State, message: &str) {
-    // SAFETY: as above. Luau copies the message.
+    // SAFETY: as above.
     unsafe {
         luaL_where(l, 1);
-        lua_pushlstring(l, message.as_ptr().cast(), message.len());
+        push_text(l, message.as_bytes());
         lua_concat(l, 2);
     }
 }
