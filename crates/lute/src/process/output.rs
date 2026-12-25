@@ -1,20 +1,10 @@
 //! Reads what a program writes to stdout and to stderr, both at once, because the program waits if nobody reads one.
 
-use std::io::{self, Read};
+use std::io;
 
-pub(super) use system::read_both;
+pub(super) use system::Outputs;
 
 const SIZE_OF_PART: usize = 64 << 10;
-
-/// The size of what was read, which is 0 at the end.
-fn read_part(source: &mut impl Read, part: &mut [u8]) -> io::Result<usize> {
-    loop {
-        match source.read(part) {
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            result => return result,
-        }
-    }
-}
 
 fn add(output: &mut Vec<u8>, part: &[u8], size: usize) -> io::Result<()> {
     if part.len() > size - output.len() {
@@ -28,10 +18,8 @@ fn add(output: &mut Vec<u8>, part: &[u8], size: usize) -> io::Result<()> {
 #[cfg(unix)]
 mod system {
     use std::{
-        fs::File,
-        io,
-        os::fd::OwnedFd,
-        process::{ChildStderr, ChildStdout},
+        io::{self, PipeReader, Read},
+        process::Command,
     };
 
     use rustix::{
@@ -39,42 +27,47 @@ mod system {
         io::Errno,
     };
 
-    use super::{SIZE_OF_PART, add, read_part};
+    use super::{SIZE_OF_PART, add};
 
-    /// What comes from both until they are closed. An error as soon as one is longer than `size`, and then this has
-    /// closed both, even if something that the program has started still writes.
-    pub(crate) fn read_both(
-        stdout: ChildStdout,
-        stderr: ChildStderr,
-        size: usize,
-    ) -> io::Result<[Vec<u8>; 2]> {
-        let sources: [OwnedFd; 2] = [stdout.into(), stderr.into()];
-        let mut sources = sources.map(|source| Some(File::from(source)));
-        let mut both = [Vec::new(), Vec::new()];
-        let mut part = vec![0; SIZE_OF_PART];
-        while let Some(place) = wait_for_one(&sources)? {
-            let source = &mut sources[place];
-            let read = source.as_mut().map(|source| read_part(source, &mut part));
-            match read.transpose()? {
-                None | Some(0) => *source = None,
-                Some(read) => add(&mut both[place], &part[..read], size)?,
-            }
+    /// The ends of the pipes of stdout and stderr where this program reads.
+    pub(crate) struct Outputs([PipeReader; 2]);
+
+    impl Outputs {
+        /// Those of a program that is not started yet. They stay open as long as the command does.
+        pub(crate) fn of(command: &mut Command) -> io::Result<Self> {
+            let (stdout, writer) = io::pipe()?;
+            command.stdout(writer);
+            let (stderr, writer) = io::pipe()?;
+            command.stderr(writer);
+            Ok(Self([stdout, stderr]))
         }
-        Ok(both)
+
+        /// What comes from both until they are closed. An error as soon as one is longer than `size`, and then this has
+        /// closed both, even if something that the program has started still writes.
+        pub(crate) fn read(self, size: usize) -> io::Result<[Vec<u8>; 2]> {
+            let mut both = [Vec::new(), Vec::new()];
+            let mut part = vec![0; SIZE_OF_PART];
+            let mut left: Vec<_> = self.0.into_iter().zip(&mut both).collect();
+            while !left.is_empty() {
+                let place = wait_for_one(&left)?;
+                let (source, output) = &mut left[place];
+                match source.read(&mut part) {
+                    Ok(0) => drop(left.remove(place)),
+                    Ok(read) => add(output, &part[..read], size)?,
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            drop(left);
+            Ok(both)
+        }
     }
 
-    /// The place of one that has something to read or was closed. `None` if no source is left.
-    fn wait_for_one(sources: &[Option<File>; 2]) -> io::Result<Option<usize>> {
-        let left = sources.iter().enumerate();
-        let left: Vec<_> = left
-            .filter_map(|(place, source)| Some((place, source.as_ref()?)))
-            .collect();
-        if left.is_empty() {
-            return Ok(None);
-        }
-        let mut asked: Vec<_> = left
+    /// The place of one that has something to read or was closed.
+    fn wait_for_one<T>(sources: &[(PipeReader, T)]) -> io::Result<usize> {
+        let mut asked: Vec<_> = sources
             .iter()
-            .map(|&(_, source)| PollFd::new(source, PollFlags::IN))
+            .map(|(source, _)| PollFd::new(source, PollFlags::IN))
             .collect();
         loop {
             match poll(&mut asked, None) {
@@ -83,63 +76,102 @@ mod system {
             };
             let ready = asked.iter().position(|one| !one.revents().is_empty());
             if let Some(ready) = ready {
-                return Ok(Some(left[ready].0));
+                return Ok(ready);
             }
         }
     }
 }
 
-#[cfg(not(unix))]
+/// The pipes of the standard library cannot stop to wait there. Those of `tokio` can, but they need a name.
+#[cfg(windows)]
 mod system {
-    use std::{
-        io::{self, Read},
-        process::{ChildStderr, ChildStdout},
-        sync::mpsc::{self, SyncSender},
-        thread,
+    use std::{fs::OpenOptions, io, process::Command};
+
+    use tokio::{
+        io::AsyncReadExt,
+        net::windows::named_pipe::{NamedPipeServer, ServerOptions},
+        runtime::{Builder, Runtime},
     };
 
-    use super::{SIZE_OF_PART, add, read_part};
+    use super::{SIZE_OF_PART, add};
 
-    /// What comes from both until they are closed. An error as soon as one is longer than `size`.
-    pub(crate) fn read_both(
-        stdout: ChildStdout,
-        stderr: ChildStderr,
-        size: usize,
-    ) -> io::Result<[Vec<u8>; 2]> {
-        // The threads wait if this one cannot keep up.
-        let (sender, receiver) = mpsc::sync_channel(1);
-        let read = |place, source: Box<dyn Read + Send>| {
-            let sender = sender.clone();
-            thread::Builder::new().spawn(move || send_parts(source, &sender, place))
-        };
-        read(0, Box::new(stdout))?;
-        read(1, Box::new(stderr))?;
-        drop(sender);
-        let mut both = [Vec::new(), Vec::new()];
-        for (place, part) in receiver {
-            add(&mut both[place], &part?, size)?;
-        }
-        Ok(both)
+    /// The ends of the pipes of stdout and stderr where this program reads.
+    pub(crate) struct Outputs {
+        // Before the runtime, which they need to the end.
+        pipes: [NamedPipeServer; 2],
+        runtime: Runtime,
     }
 
-    /// Sends what comes from there until its end, or until nobody receives it any more. After an error nobody does.
-    /// What the program has started can then still keep the pipe open, and the thread with it, but no more than a part
-    /// of the output. Windows can only end such a wait through functions that Rust calls unsafe.
-    fn send_parts(
-        mut source: impl Read,
-        sender: &SyncSender<(usize, io::Result<Vec<u8>>)>,
-        place: usize,
-    ) {
+    impl Outputs {
+        /// Those of a program that is not started yet. They stay open as long as the command does.
+        pub(crate) fn of(command: &mut Command) -> io::Result<Self> {
+            let runtime = Builder::new_current_thread().enable_io().build()?;
+            let entered = runtime.enter();
+            let (stdout, writer) = pipe()?;
+            command.stdout(writer);
+            let (stderr, writer) = pipe()?;
+            command.stderr(writer);
+            drop(entered);
+            let pipes = [stdout, stderr];
+            Ok(Self { pipes, runtime })
+        }
+
+        /// What comes from both until they are closed. An error as soon as one is longer than `size`, and then this has
+        /// closed both, even if something that the program has started still writes.
+        pub(crate) fn read(self, size: usize) -> io::Result<[Vec<u8>; 2]> {
+            let Self { pipes, runtime } = self;
+            let [stdout, stderr] = pipes.map(|pipe| read_to_end(pipe, size));
+            let both = async { tokio::try_join!(stdout, stderr) };
+            runtime.block_on(both).map(<[_; 2]>::from)
+        }
+    }
+
+    /// A new pipe: the end to read from, and the one for the program.
+    fn pipe() -> io::Result<(NamedPipeServer, std::fs::File)> {
+        // Nobody else can guess it. Whoever could still finds no second place there.
+        let mut name = [0; 16];
+        getrandom::fill(&mut name).map_err(|error| io::Error::other(error.to_string()))?;
+        let name = format!(r"\\.\pipe\lute-{:032x}", u128::from_ne_bytes(name));
+        let reader = ServerOptions::new()
+            .access_outbound(false)
+            .first_pipe_instance(true)
+            .max_instances(1)
+            .create(&name)?;
+        let writer = OpenOptions::new().write(true).open(&name)?;
+        Ok((reader, writer))
+    }
+
+    async fn read_to_end(mut pipe: NamedPipeServer, size: usize) -> io::Result<Vec<u8>> {
+        // The program has its end already, so this does not wait.
+        pipe.connect().await?;
+        let mut output = Vec::new();
         let mut part = vec![0; SIZE_OF_PART];
         loop {
-            let read = match read_part(&mut source, &mut part) {
-                Ok(0) => return,
-                read => read.map(|size| part[..size].to_vec()),
-            };
-            let has_failed = read.is_err();
-            if sender.send((place, read)).is_err() || has_failed {
-                return;
+            match pipe.read(&mut part).await {
+                Ok(0) => return Ok(output),
+                Ok(read) => add(&mut output, &part[..read], size)?,
+                // That is how Windows tells that all others have closed it.
+                Err(error) if error.kind() == io::ErrorKind::BrokenPipe => return Ok(output),
+                Err(error) => return Err(error),
             }
+        }
+    }
+}
+
+/// Rust starts no programs there.
+#[cfg(not(any(unix, windows)))]
+mod system {
+    use std::{io, process::Command};
+
+    pub(crate) struct Outputs;
+
+    impl Outputs {
+        pub(crate) fn of(_: &mut Command) -> io::Result<Self> {
+            Err(io::ErrorKind::Unsupported.into())
+        }
+
+        pub(crate) fn read(self, _: usize) -> io::Result<[Vec<u8>; 2]> {
+            Err(io::ErrorKind::Unsupported.into())
         }
     }
 }

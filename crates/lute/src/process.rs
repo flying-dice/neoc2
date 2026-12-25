@@ -4,7 +4,7 @@ use std::{
     process::{Command, ExitStatus, Stdio},
 };
 
-use output::read_both;
+use output::Outputs;
 
 use crate::{
     MAX_TEXT_SIZE, environment,
@@ -135,21 +135,19 @@ fn finish(
         .stdin(kind_of_stdio())
         .stdout(kind_of_stdio())
         .stderr(kind_of_stdio());
-    let status = command.status().map_err(Error::Spawning)?;
+    let mut program = command.spawn().map_err(Error::Spawning)?;
+    let status = program.wait().map_err(Error::Waiting)?;
     Ok((status.code(), signal(status), Vec::new(), Vec::new()))
 }
 
 /// The program finds nothing in its stdin.
 fn finish_with_output(mut command: Command) -> Result<Finished, Error> {
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    command.stdin(Stdio::null());
+    let outputs = Outputs::of(&mut command).map_err(Error::Spawning)?;
     let mut program = command.spawn().map_err(Error::Spawning)?;
-    let is_piped = "both are piped";
-    let stdout = program.stdout.take().expect(is_piped);
-    let stderr = program.stderr.take().expect(is_piped);
-    let output = read_both(stdout, stderr, MAX_TEXT_SIZE);
+    // It would keep the pipes open.
+    drop(command);
+    let output = outputs.read(MAX_TEXT_SIZE);
     if output.is_err() {
         // If it has ended already, that is just as good.
         let _ = program.kill();
