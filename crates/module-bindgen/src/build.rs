@@ -19,7 +19,7 @@ pub fn build(
         preamble: format!("{crates}\n"),
     };
     if let Some(error) = builder
-        .errors(&[BuiltBinding::OF_NOTHING])?
+        .errors(&[BindingToBuild::OF_NOTHING])?
         .into_iter()
         .next()
     {
@@ -35,15 +35,15 @@ pub fn build(
 /// What is left to try for a call, or what rustc says against the last binding.
 type Attempt = Result<Alternatives, String>;
 
-/// A binding in a build.
+/// A binding for a build, in which rustc can still refuse it.
 #[derive(Clone, Copy)]
-struct BuiltBinding<'a> {
+struct BindingToBuild<'a> {
     source: &'a str,
     /// The function that it calls, if any.
     function: Option<DefPathHash>,
 }
 
-impl BuiltBinding<'_> {
+impl BindingToBuild<'_> {
     const OF_NOTHING: Self = Self {
         source: "|| {}",
         function: None,
@@ -67,7 +67,7 @@ impl Builder<'_> {
     /// before. What it refuses can hide other errors.
     fn settle(
         &self,
-        accepted: &[BuiltBinding<'_>],
+        accepted: &[BindingToBuild<'_>],
         calls: &mut [Attempt],
     ) -> Result<(), Box<dyn Error>> {
         loop {
@@ -108,7 +108,7 @@ impl Builder<'_> {
     /// The later one is refused, because the second half is built with what is accepted of the first one.
     fn settle_by_halves(
         &self,
-        accepted: &[BuiltBinding<'_>],
+        accepted: &[BindingToBuild<'_>],
         calls: &mut [Attempt],
     ) -> Result<(), Box<dyn Error>> {
         let (one, other) = calls.split_at_mut(calls.len() / 2);
@@ -116,7 +116,7 @@ impl Builder<'_> {
         self.settle(&[accepted, &best_of(one)].concat(), other)
     }
 
-    fn errors(&self, bindings: &[BuiltBinding<'_>]) -> Result<Vec<BindingError>, Box<dyn Error>> {
+    fn errors(&self, bindings: &[BindingToBuild<'_>]) -> Result<Vec<BindingError>, Box<dyn Error>> {
         let offers = bindings.iter().enumerate().map(|(place, binding)| {
             format!(
                 "pub fn offer_{place}(vm: &mut luau_vm::Vm) {{ let _ = vm.offer(c\"\", {}); }}\n",
@@ -137,9 +137,9 @@ impl Builder<'_> {
 }
 
 /// The bindings to try next, without the calls that have none left.
-fn best_of(calls: &[Attempt]) -> Vec<BuiltBinding<'_>> {
+fn best_of(calls: &[Attempt]) -> Vec<BindingToBuild<'_>> {
     let left = calls.iter().flatten();
-    left.map(|call| BuiltBinding {
+    left.map(|call| BindingToBuild {
         source: &call.best.source,
         function: Some(call.function),
     })

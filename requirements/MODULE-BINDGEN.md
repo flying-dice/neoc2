@@ -143,7 +143,8 @@ give one, take one for itself as `Basket`, or use it as `&Basket` or `&mut Baske
 and `&mut String` are not available. Nor are types without a fixed size, such as `Path`.
 
 - What the type has inside are its methods: `basket:count()` is `shop.Basket.count(basket)`. The bindings of a crate bring them for its own
-  types and for those that it passes on with `pub use`. So a `Duration` from a function of `shop` has them after `require("@rust/std")`.
+  types and for those that it passes on with `pub use`. Until a script has `require("@rust/std")`, a
+  `Duration` from a function of `shop` has no methods.
 - To the checker too, a type is the same one in the files of all crates, whatever name each of them has for it, with two exceptions:
   - if a crate uses two versions of another one, their types get an id that the files of others do not have.
   - a type that each system defines somewhere else is only the same one in the files of two crates if both have it on the same systems.

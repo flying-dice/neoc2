@@ -100,7 +100,7 @@ pub struct HeldType {
     /// Where Rust source finds it, such as `std::time::Duration`. For a type without a public name in the crate or
     /// elsewhere, where it is defined, so Rust source cannot always have it.
     pub path: String,
-    /// Whether the crate has no public name for it. Then what the crate has at the same path is something else, such as the
+    /// Whether the crate has no public name for it on any system. Then what the crate has at the same path is something else, such as the
     /// type of a newer version of itself.
     pub is_hidden: bool,
     /// Where the type is defined, with the systems on which a function has it from there. Each system can define it elsewhere.
@@ -266,16 +266,21 @@ fn unify_held_types(plans: &mut [Plan]) {
             .then(|| of.definitions.keys().cloned().collect::<Vec<_>>());
         (of.path.clone(), definitions)
     };
-    let mut unified: BTreeMap<_, BTreeMap<Definition, Systems>> = BTreeMap::new();
+    // Whether the type is hidden on all systems, and its definitions.
+    let mut unified: BTreeMap<_, (bool, BTreeMap<Definition, Systems>)> = BTreeMap::new();
     for of in of_plans.iter().flat_map(BTreeMap::keys) {
-        let definitions = unified.entry(key(of)).or_default();
+        let first = || (true, BTreeMap::new());
+        let (is_hidden, definitions) = unified.entry(key(of)).or_insert_with(first);
+        *is_hidden &= of.is_hidden;
         for (definition, systems) in &of.definitions {
             let already = definitions.entry(definition.clone()).or_default();
             already.extend(systems.iter().cloned());
         }
     }
     for of in plans.iter_mut().flat_map(Plan::each_held_type_mut) {
-        of.definitions.clone_from(&unified[&key(of)]);
+        let (is_hidden, definitions) = &unified[&key(of)];
+        of.is_hidden = *is_hidden;
+        of.definitions.clone_from(definitions);
     }
 }
 

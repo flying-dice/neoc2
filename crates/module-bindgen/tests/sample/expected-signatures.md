@@ -150,26 +150,26 @@
 - variant `signatures::held::Hiding::Names`: not available: scripts only get functions
 - associated function `signatures::held::Hiding::Names`: offered as `(u32) -> Hiding`
 - field `signatures::held::Hiding::Names::field`: not available: scripts only get functions
-- struct `signatures::held::Of`: a table
-- field `signatures::held::Of::0`: not available: scripts only get functions
 - struct `signatures::held::OfOneThread`: a table
 - field `signatures::held::OfOneThread::0`: not available: scripts only get functions
+- struct `signatures::held::WithParameter`: a table
+- field `signatures::held::WithParameter::0`: not available: scripts only get functions
 - enum `signatures::held::WithoutFunctions`: a table
 - variant `signatures::held::WithoutFunctions::One`: not available: scripts only get functions
 - function `signatures::held::borrows`: not available: it gives `signatures::held::Borrows<'_>`
 - function `signatures::held::chosen`: not available: none of these holds: `f64: Into<Coin>`, `&str: Into<Coin>`
 - module `signatures::held::end`: a table, which a script writes as `["end"]`
 - struct `signatures::held::end::Of`: a table
-- function `signatures::held::end::give`: offered as `() -> signatures::held::end::Of`
+- function `signatures::held::end::give`: offered as `() -> Of`
 - struct `signatures::held::end_Of`: a table
 - function `signatures::held::give`: offered as `() -> end_Of`
 - struct `signatures::held::number`: a table
-- function `signatures::held::of_a_number`: not available: it gives `signatures::held::Of<u32>`
 - function `signatures::held::of_another_crate`: offered as `(Duration) -> Duration`
 - function `signatures::held::of_one_thread`: offered as `() -> OfOneThread`
 - function `signatures::held::one`: offered as `() -> WithoutFunctions`
 - function `signatures::held::unnamed`: offered as `() -> held::private::Unnamed`
 - function `signatures::held::unseen`: offered as `() -> signatures::held::secret::Unseen`
+- function `signatures::held::with_a_number`: not available: it gives `WithParameter<u32>`
 - function `signatures::held::zero`: offered as `() -> number`
 - module `signatures::kept`: a table
 - struct `signatures::kept::Borrows`: a table

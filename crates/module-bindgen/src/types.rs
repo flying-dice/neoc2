@@ -41,9 +41,8 @@ impl Plan {
         printer: &SignaturePrinter<'_>,
     ) {
         let name = &printer.names[of];
-        let functions = (!of.is_hidden)
-            .then(|| root.find(&self.crate_name, &of.path))
-            .flatten();
+        let functions = root.find(&self.crate_name, &of.path);
+        let functions = functions.filter(|_| !of.is_hidden);
         // Elsewhere, a module can have the path, whose functions are no methods.
         let functions = functions.map(|entry| entry.only_on(held_on));
         let functions = functions.filter(Entry::is_table);
@@ -87,7 +86,8 @@ impl Plan {
             other => &[other],
         };
         let is_there = |definition: &Definition| crates.contains(&&*definition.crate_name);
-        // One is enough. Where the type comes from another crate, this one has the same name for it, and its module the methods.
+        // A type can come from this crate on one system, and from another crate on the next. This crate has the same path for
+        // both, so its module has the methods on both.
         of.definitions.keys().any(is_there)
     }
 }
