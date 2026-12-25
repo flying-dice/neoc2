@@ -5,19 +5,20 @@ use std::{
     ffi::{CStr, CString, c_int},
     io,
     path::{Path, PathBuf},
-    ptr, thread,
+    thread,
     time::Duration,
 };
 
 use luau_sys::{
-    LUA_OK, LUA_TFUNCTION, LUA_TSTRING, lua_State, lua_close, lua_cpcall, lua_newstate, lua_settop,
+    LUA_OK, LUA_TFUNCTION, LUA_TSTRING, lua_State, lua_close, lua_cpcall, lua_settop,
     lua_touserdata, lua_type,
 };
 
 use super::configuration;
 use crate::{
     Error, Files, Limits, Module, Object, ObjectType, Offer, Permission, Permissions, Refused, Vm,
-    tests::{ALLOCATIONS_LEFT, allocate, memory_limit, time_limit, vm_with_refusing_allocator},
+    limits::Limiter,
+    tests::{ALLOCATIONS_LEFT, memory_limit, time_limit},
     vm::load_source,
 };
 
@@ -636,9 +637,10 @@ fn a_configuration_without_memory_is_an_error() {
             allocations,
             type_left_to_run: LUA_TSTRING,
         };
-        // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
+        let limiter = Limiter::new();
+        // SAFETY: nobody else has the new state, and it is closed before the limiter goes.
         let status = unsafe {
-            let l = lua_newstate(Some(allocate), ptr::null_mut());
+            let l = limiter.new_state();
             assert!(!l.is_null());
             let status = lua_cpcall(l, Some(prepare), (&raw mut attempt).cast());
             // An error skips the line that does this in `prepare`.
@@ -1226,7 +1228,7 @@ fn a_module_that_runs_out_of_memory_leaves_the_methods_as_they_are() {
     // Luau asks for memory for many small values at once, so other ones must have it ask at each place.
     for others in 0..500 {
         OTHERS.set(others);
-        let mut vm = vm_with_refusing_allocator().unwrap();
+        let mut vm = Vm::without_native_code().unwrap();
         vm.offer(c"pear", || Object::new(Pear)).unwrap();
         vm.offer(c"pip", || Object::new(Pip)).unwrap();
         vm.offer(c"others_before", || OTHERS.get()).unwrap();

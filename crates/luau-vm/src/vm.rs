@@ -57,22 +57,8 @@ impl Vm {
     /// and a busy one takes longer.
     pub fn without_native_code() -> Result<Self, Error> {
         let limiter = Rc::new(Limiter::new());
-        // SAFETY: nobody else has the new state. The `Rc` keeps the limiter in place, and the VM drops
-        // it after the state is closed.
-        unsafe { Self::open(limiter.new_state(), limiter) }
-    }
-
-    /// Whether Luau can make native code on this machine.
-    pub fn supports_native_code() -> bool {
-        // SAFETY: it only looks at the processor.
-        unsafe { luau_codegen_supported() != 0 }
-    }
-
-    /// # Safety
-    /// `l` must be null or a new main state, which this VM then owns. It must come from
-    /// [`Limiter::new_state`] of this `limiter`, or have an allocator without data, and then the VM must
-    /// never get a limit.
-    pub(crate) unsafe fn open(l: *mut lua_State, limiter: Rc<Limiter>) -> Result<Self, Error> {
+        // SAFETY: the `Rc` keeps the limiter in place, and the VM drops it after the state is closed.
+        let l = unsafe { limiter.new_state() };
         if l.is_null() {
             return Err("not enough memory".into());
         }
@@ -83,8 +69,7 @@ impl Vm {
             navigator: ptr::null_mut(),
             tasks,
         };
-        // SAFETY: the VM is open and idle, and `l` is running a protected call. Dropping the VM closes
-        // it before the limiter goes.
+        // SAFETY: the VM is open and idle, and `l` is running a protected call.
         unsafe {
             vm.limiter.attach(vm.main);
             protect(l, |l| {
@@ -98,7 +83,13 @@ impl Vm {
         Ok(vm)
     }
 
-    pub(crate) fn with_native_code(self) -> Result<Self, Error> {
+    /// Whether Luau can make native code on this machine.
+    pub fn supports_native_code() -> bool {
+        // SAFETY: it only looks at the processor.
+        unsafe { luau_codegen_supported() != 0 }
+    }
+
+    fn with_native_code(self) -> Result<Self, Error> {
         // SAFETY: the VM is open, and owning it means it is idle. `l` is running a protected call.
         unsafe {
             protect(self.main, |l| {
@@ -137,8 +128,8 @@ impl Vm {
     /// script stops, and so does one of Luau's own, which can take many seconds. What the
     /// limits leave out is in `requirements/features/018-keep-a-script-within-limits.feature`.
     pub fn limit(&mut self, limits: Limits) {
-        // SAFETY: the VM is open, and `open` attached its main state.
-        unsafe { self.limiter.set(limits) };
+        // SAFETY: the VM is open, and its main state is attached.
+        unsafe { self.limiter.set_limits(limits) };
     }
 
     /// Gives every script that runs from now on an ordinary Rust function as a global.

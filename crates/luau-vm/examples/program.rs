@@ -12,7 +12,7 @@ use luau_vm::{CountingAllocator, ErrorCode, Limits, Object, Vm};
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
-type Outcome = Result<ExitCode, Box<dyn Error + Send + Sync>>;
+type Outcome<T = ExitCode> = Result<T, Box<dyn Error + Send + Sync>>;
 
 fn main() -> Outcome {
     let thread = thread::Builder::new().stack_size(Vm::STACK_SIZE);
@@ -45,9 +45,7 @@ fn run() -> Outcome {
 }
 
 /// Takes the flags at the start of the arguments.
-fn limits_from(
-    arguments: &mut Peekable<impl Iterator<Item = String>>,
-) -> Result<Limits, Box<dyn Error + Send + Sync>> {
+fn limits_from(arguments: &mut Peekable<impl Iterator<Item = String>>) -> Outcome<Limits> {
     let mut limits = Limits::default();
     while let Some(flag) = arguments.next_if(|argument| argument.starts_with("--")) {
         let value = arguments.next().ok_or("a limit needs a value")?;
