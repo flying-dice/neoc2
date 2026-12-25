@@ -30,6 +30,8 @@ call functions of a C library, and the script says what they take, where a mista
 - **Only kinds of values are added.** `neoc` refuses a module with a kind that it does not know. Any other change gets a new symbol, and `neoc` keeps the old one.
 - **Rust authors use the crate `neoc-module`,** which takes ordinary functions as `Vm::offer` does. The interface is plain C, so other languages can follow it.
 - **`native.luau` stands for the library.** `require` finds it as any file, and Luau's checker reads its types. `neoc` loads the library next to it instead.
+- **Loading a library needs the permission `all`,** which `neoc` checks before it opens the file, because opening it already runs its code. No smaller
+  permission can hold compiled code back.
 - **A package cannot have a library among its files.** `neoc install` says that a package has native code only if its release declares it.
 
 ## Consequences
@@ -39,6 +41,6 @@ call functions of a C library, and the script says what they take, where a mista
 - `neoc` is 21 KB larger, and a script without a native module starts with 0.1% more instructions.
 - Functions with values of their own, such as an open file, callbacks, and functions that wait are not possible yet. Each is a new kind, or a new symbol.
 - A module cannot keep something for one VM. What it keeps is there for all of them, and it must be ready for several threads.
-- Nobody checks what a module says about itself. A wrong pointer ends `neoc`, and loading a library already runs its code. So once
-  [permissions](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/6) are there, loading one must need `all`.
+- Nobody checks what a module says about itself. A wrong pointer ends `neoc`, and one that was allowed can do whatever the user can. The
+  check comes with [the permissions themselves](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/6): this is not merged before them.
 - `neoc-module` is not published. Until then, authors outside of this group cannot use it.
