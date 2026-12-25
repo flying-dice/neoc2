@@ -25,7 +25,7 @@ use crate::{
     object::{ObjectType, prepare_methods, publish_methods},
     permissions::{Permissions, push_denied},
     state::{abort_on_panic, bytes_at, raise, set_function},
-    tasks::stop_waiting,
+    tasks::retire,
     vm::{Offer, load_source},
 };
 
@@ -456,8 +456,8 @@ unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: Vec<u8>) {
                 raise(l, &format!("{name}: {problem}"))
             };
             let status = lua_resume(state, l, 0);
-            // It may have scheduled itself or wait, and nothing goes on with it, however it ended.
-            stop_waiting(l, state);
+            // Also if it has yielded: nothing goes on with it.
+            retire(l, state);
             match status {
                 LUA_OK if lua_gettop(state) == 1 => {
                     lua_xmove(state, l, 1);
