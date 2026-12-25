@@ -18,10 +18,31 @@ template<class F> static void protect(lua_State* L, F body) {
     if (lua_cpcall(L, trampoline<F>, &body) != LUA_OK) fail(lua_tostring(L, -1));
 }
 
+// Luau's, but each line in one piece.
+static int print(lua_State* L) {
+    std::string line;
+    for (int i = 1, n = lua_gettop(L); i <= n; i++) {
+        size_t size;
+        const char* text = luaL_tolstring(L, i, &size);
+        if (i > 1) line += '\t';
+        line.append(text, size);
+        lua_pop(L, 1);
+    }
+    line += '\n';
+    fwrite(line.data(), 1, line.size(), stdout);
+    return 0;
+}
+
 static lua_State* open_vm() {
     lua_State* L = luaL_newstate();
     if (!L) fail("not enough memory");
-    protect(L, [](lua_State* L) { luaL_openlibs(L), luaL_sandbox(L); });
+    protect(L, [](lua_State* L) {
+        luaL_openlibs(L);
+        lua_pushstring(L, "print");
+        lua_pushcclosurek(L, print, "print", 1, nullptr);
+        lua_setfield(L, LUA_GLOBALSINDEX, "print");
+        luaL_sandbox(L);
+    });
     protect(L, [](lua_State* L) {
         if (luau_codegen_supported()) luau_codegen_create(L);
     });
