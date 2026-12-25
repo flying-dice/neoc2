@@ -440,31 +440,45 @@ fn a_vm_without_workers_says_so() {
 
 #[test]
 fn a_script_and_its_workers_have_limits_of_their_own() {
-    fn limited_vm() -> Result<Vm, Error> {
+    // Apart, because valgrind takes long to fill the memory.
+    fn vm_with_time_limit() -> Result<Vm, Error> {
         let mut vm = worker_vm()?;
-        vm.add_workers(limited_vm);
+        vm.add_workers(vm_with_time_limit);
         vm.limit(Limits {
             time: Some(Duration::from_millis(1500)),
+            memory: None,
+        });
+        Ok(vm)
+    }
+    fn vm_with_memory_limit() -> Result<Vm, Error> {
+        let mut vm = worker_vm()?;
+        vm.add_workers(vm_with_memory_limit);
+        vm.limit(Limits {
+            time: None,
             memory: Some(4 << 20),
         });
         Ok(vm)
     }
+    type NewVm = fn() -> Result<Vm, Error>;
     let start = Instant::now();
-    for (source, expected) in [
+    for (new_vm, source, expected) in [
         (
+            vm_with_time_limit as NewVm,
             "vm.create('./busy').spin()",
             "the script takes longer than its limit of 1.5s",
         ),
         (
+            vm_with_time_limit,
             "vm.create('./loads_forever')",
             "the script takes longer than its limit of 1.5s",
         ),
         (
+            vm_with_memory_limit,
             "vm.create('./echo').fill()",
             "echo.luau:9: the script needs more memory than its limit of 4 MiB",
         ),
     ] {
-        let mut vm = with_notes(limited_vm().unwrap());
+        let mut vm = with_notes(new_vm().unwrap());
         let error = run_in(&mut vm, source).1.unwrap_err();
         assert!(error.ends_with(expected), "{source}: {error}");
         vm.limit(Limits::default());
