@@ -14,9 +14,13 @@ use std::{
     thread,
 };
 
-use luau_vm::{Files, Module, Permissions, Vm, task_functions};
+use luau_vm::{CountingAllocator, Files, Module, Permissions, Vm, task_functions};
 
 use crate::{arguments::Arguments, files::FilesAndLibrary};
+
+/// So that Luau collects large values of Rust in time.
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 const MODULES: &[Module] = &[
     lute::MODULE,
@@ -31,6 +35,7 @@ const TASK: Module = Module {
     functions: task_functions,
     modules: Vec::new,
     refused: Vec::new,
+    methods_of: None,
 };
 
 const USAGE: &str = "usage: neoc [--no-native] [--allow=PERMISSION,...] FILE [ARGUMENT...]";

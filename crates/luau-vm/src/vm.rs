@@ -10,6 +10,7 @@ use luau_sys::*;
 
 use crate::{
     integer::add_types,
+    object::{self, forget_methods},
     permissions::Permissions,
     require::{Files, Module, Navigator, push_require},
     state::{
@@ -17,7 +18,7 @@ use crate::{
         set_function, text_at,
     },
     tasks::{self, Tasks},
-    typed::{AsyncFunction, Function},
+    typed::{Arguments, AsyncFunction, Function, call},
 };
 
 /// One Luau VM, for one thread.
@@ -75,6 +76,7 @@ impl Vm {
         // SAFETY: the VM is open and idle, and `l` is running a protected call.
         unsafe {
             protect(l, |l| {
+                object::prepare(l);
                 luaL_openlibs(l);
                 tasks::install(l, vm.tasks);
                 luaL_sandbox(l);
@@ -108,9 +110,11 @@ impl Vm {
     /// # Ok::<(), luau_vm::Error>(())
     /// ```
     ///
-    /// It takes up to 8 arguments: `f64`, `&str`, and whole numbers of up to 64 bits. It returns
-    /// nothing, `f64`, `String`, a `&str` from its arguments, such a whole number, or a `Result` of
-    /// one of these with an error that implements [`ErrorCode`](crate::ErrorCode). A script that
+    /// The function takes up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, whole numbers of up to 64 bits, and
+    /// for a type `T` of your own `&T`, `&mut T` and `Object<T>`. It returns nothing, `f64`, `bool`, `String`,
+    /// `Vec<u8>`, a `&str` or `&[u8]` from its arguments, such a whole number, a `Vec` of `String` or `Vec<u8>`,
+    /// an `Object<T>`, or a `Result` of one of these with an error that implements
+    /// [`ErrorCode`](crate::ErrorCode). [`Object`](crate::Object) says how scripts hold a `T`. A script that
     /// passes something else gets an error, as it does for an `Err`, and for a panic. When Rust
     /// itself runs out of memory, the process ends.
     ///
@@ -136,14 +140,15 @@ impl Vm {
     /// The function cannot capture anything. Do not give it the name of one of Luau's own, such as
     /// `type`: scripts may still get that one. [`register`](Self::register) has the
     /// same rules.
-    pub fn offer<F, Arguments, R>(&mut self, name: &CStr, function: F) -> Result<(), Error>
+    pub fn offer<F, A, R>(&mut self, name: &CStr, function: F) -> Result<(), Error>
     where
-        F: for<'call> Function<'call, Arguments, R> + 'static,
+        F: for<'call> Function<'call, A, R> + 'static,
+        A: Arguments,
     {
-        if <F as Function<'static, Arguments, R>>::NEEDS_INTEGER_TYPES {
+        if <F as Function<'static, A, R>>::NEEDS_INTEGER_TYPES {
             self.add_integer_types()?;
         }
-        self.register(name, move |state| function.call(state))
+        self.register(name, move |state| call(&function, state))
     }
 
     fn add_integer_types(&mut self) -> Result<(), Error> {
@@ -170,7 +175,7 @@ impl Vm {
     ///
     /// It runs on the thread of the VM, in a tokio runtime with everything that the program has enabled in tokio. So it
     /// must not block that thread: `tokio::task::spawn_blocking` is for what does. A text that it gets stays in the memory of the VM
-    /// until the call is over. What it returns must be its own, such as a `String` and not a `&str`.
+    /// until the call is over. What it returns must be its own, such as a `String` and not a `&str`. It cannot take an [`Object`](crate::Object).
     ///
     /// A script always waits for it, also if it has nothing to wait for itself. If the script ends or closes the coroutine
     /// before that, the future is dropped. If it tries to resume the coroutine by other means, that is an error
@@ -329,6 +334,7 @@ impl Vm {
                 // Modules are kept for the VM, and this script must not find what others did to them.
                 if !self.navigator.is_null() {
                     luarequire_clearcache(main);
+                    forget_methods(main);
                 }
                 // A script can replace the globals of the state it runs on, so none runs on `main`.
                 script = lua_newthread(main);
@@ -368,12 +374,13 @@ pub struct Offer {
 
 impl Offer {
     /// Takes the functions that [`Vm::offer`] takes.
-    pub fn new<F, Arguments, R>(name: &'static CStr, function: F) -> Self
+    pub fn new<F, A, R>(name: &'static CStr, function: F) -> Self
     where
-        F: for<'call> Function<'call, Arguments, R> + 'static,
+        F: for<'call> Function<'call, A, R> + 'static,
+        A: Arguments,
     {
-        let native = c_function(move |state: State<'_>| function.call(state));
-        let needs_integer_types = <F as Function<'static, Arguments, R>>::NEEDS_INTEGER_TYPES;
+        let native = c_function(move |state: State<'_>| call(&function, state));
+        let needs_integer_types = <F as Function<'static, A, R>>::NEEDS_INTEGER_TYPES;
         // SAFETY: `c_function` makes one that is sound to call from any script.
         unsafe { Self::from_native_function(name, native, needs_integer_types) }
     }
