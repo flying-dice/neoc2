@@ -88,7 +88,7 @@ impl Manifest {
             luau_data::insert(&self.text, package, &[dependencies])
         };
         // Or else the next run would refuse it.
-        luau_data::check_size(&text)?;
+        luau_data::check_parsable(&text)?;
         self.text = text;
         self.dependencies.insert(name.to_owned(), release.clone());
         Ok(())

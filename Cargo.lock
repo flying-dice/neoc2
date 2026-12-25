@@ -995,6 +995,7 @@ dependencies = [
  "futures",
  "luau-vm",
  "lute",
+ "rust-std",
  "rustix",
  "serde_json",
  "tempfile",
@@ -1217,6 +1218,13 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "rust-std"
+version = "0.1.0"
+dependencies = [
+ "luau-vm",
 ]
 
 [[package]]
