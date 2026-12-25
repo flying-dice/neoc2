@@ -24,12 +24,17 @@ public:
     Blocks(const Blocks&) = delete;
     Blocks& operator=(const Blocks&) = delete;
 
-    // What the table takes once it has one block more.
-    size_t sizeWithOneMore() const;
+    // What the table itself takes.
     size_t size() const;
 
-    // False if there is no memory for it.
-    bool add(void* block, size_t size);
+    // What a larger table takes, which one more block needs, or 0 if there is room.
+    size_t sizeToGrow() const;
+
+    // To that size. False if there is no memory for it.
+    bool grow();
+
+    // There must be room.
+    void add(void* block, size_t size);
 
     // The size of the block that is gone now, or nothing if it is not here.
     std::optional<size_t> remove(void* block);
@@ -43,8 +48,7 @@ private:
     };
 
     size_t placeFor(void* block) const;
-    size_t capacityWithOneMore() const;
-    bool resize(size_t newCapacity);
+    size_t capacityToGrow() const;
 
     // A block is at the place for its address, or behind that with none free between them.
     Entry* entries = nullptr;
@@ -63,11 +67,11 @@ public:
     NativeMemory(const NativeMemory&) = delete;
     NativeMemory& operator=(const NativeMemory&) = delete;
 
-    // False if the block cannot count, and then it must not be used.
-    bool add(void* block, size_t size);
+    // A block that counts, or null. The host is asked before the system.
+    void* allocate(size_t size);
 
     // Before `free`. A block that none of these has counted on this thread is of somebody else.
-    static void remove(void* block);
+    static void removeFromActiveScopes(void* block);
 
     // The one that counts on this thread, or null.
     static thread_local NativeMemory* current;
@@ -75,6 +79,7 @@ public:
 private:
     bool take(size_t size);
     void giveBack(size_t size);
+    bool makeRoomForBlock();
 
     lua_State* L;
     lute_NativeMemory host;

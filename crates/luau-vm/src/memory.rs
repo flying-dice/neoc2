@@ -1,4 +1,5 @@
-//! How much memory the Rust values have that scripts hold, and how much Luau's own tools take. Luau's collector sees neither.
+//! Luau's collector does not see how much memory the Rust values have that scripts hold. So this counts what the whole program
+//! asks for, and has Luau collect when that has grown a lot.
 
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -36,7 +37,7 @@ static HELD: AtomicIsize = AtomicIsize::new(0);
 thread_local! {
     /// So that threads seldom wait for each other. Rust lets an allocator use it: what it needs itself comes from
     /// `System`.
-    static CHANGE: Uncounted = const { Uncounted(Cell::new(0)) };
+    static UNCOUNTED: Uncounted = const { Uncounted(Cell::new(0)) };
 }
 
 /// What a thread has not added to `HELD` yet.
@@ -55,13 +56,13 @@ const LEAST_GROWTH: isize = 64 << 20;
 
 #[inline]
 fn count(change: isize) {
-    let access = CHANGE.try_with(|Uncounted(uncounted)| {
-        let change = uncounted.get() + change;
-        if change.unsigned_abs() > MOST_UNCOUNTED.unsigned_abs() {
+    let access = UNCOUNTED.try_with(|Uncounted(uncounted)| {
+        let pending = uncounted.get() + change;
+        if pending.unsigned_abs() > MOST_UNCOUNTED.unsigned_abs() {
             uncounted.set(0);
-            HELD.fetch_add(change, Ordering::Relaxed);
+            HELD.fetch_add(pending, Ordering::Relaxed);
         } else {
-            uncounted.set(change);
+            uncounted.set(pending);
         }
     });
     // At its end, a thread can still ask for memory after it added its last changes.
@@ -186,33 +187,3 @@ unsafe fn threshold_of(l: *mut lua_State) -> *const Cell<isize> {
         memory.cast()
     }
 }
-
-thread_local! {
-    /// How much more Luau's parser, compiler and type checker may take for the scripts of this thread, so that a source cannot fill the
-    /// memory of the computer. It is enough for an ordinary source of 16 MB.
-    pub(crate) static LEFT_FOR_TOOLS: Cell<usize> = const { Cell::new(1 << 30) };
-}
-
-/// Counts what they take, also for the [limit](crate::Limits::memory) of the script. With too little left, a script gets
-/// the error "not enough memory".
-pub(crate) const MEMORY_FOR_TOOLS: lute_NativeMemory = {
-    unsafe extern "C" fn take(l: *mut lua_State, size: usize) -> bool {
-        let Some(left) = LEFT_FOR_TOOLS.get().checked_sub(size) else {
-            return false;
-        };
-        // SAFETY: only a tool that a script has called asks for it.
-        let allowed = unsafe { limits::take(l, size) };
-        if allowed {
-            LEFT_FOR_TOOLS.set(left);
-        }
-        allowed
-    }
-
-    unsafe extern "C" fn give_back(l: *mut lua_State, size: usize) {
-        // SAFETY: as above, and it is what `take` has counted.
-        unsafe { limits::give_back(l, size) };
-        LEFT_FOR_TOOLS.set(LEFT_FOR_TOOLS.get() + size);
-    }
-
-    lute_NativeMemory { take, give_back }
-};

@@ -5,7 +5,7 @@ use argon2::{
     password_hash::{Error as HashingError, phc::PasswordHash},
 };
 use blake2::{Blake2b, digest::consts::U32};
-use crypto_secretbox::{Key, KeyInit, Nonce, XSalsa20Poly1305, aead::Aead};
+use crypto_secretbox::{Key, KeyInit, Nonce, Tag, XSalsa20Poly1305, aead::AeadInPlace};
 use md5::Md5;
 use sha1::Sha1;
 use sha2::{Digest, Sha256, Sha512};
@@ -14,6 +14,8 @@ use crate::error::{Error, shown};
 
 const KEY_SIZE: usize = XSalsa20Poly1305::KEY_SIZE;
 const NONCE_SIZE: usize = XSalsa20Poly1305::NONCE_SIZE;
+/// A sealed message starts with a tag that proves it unchanged.
+const TAG_SIZE: usize = XSalsa20Poly1305::TAG_SIZE;
 /// What a password hash costs. `crypto_pwhash_MEMLIMIT_SENSITIVE`, in KiB.
 pub(crate) const PASSWORD_MEMORY_KIB: u32 = 1 << 20;
 /// `crypto_pwhash_OPSLIMIT_SENSITIVE`.
@@ -39,21 +41,43 @@ pub fn new_key() -> Result<Vec<u8>, Error> {
 /// Encrypts a message, so that [`open`] also notices any change to it. Gives what it has become, and the nonce, which
 /// is random and no secret.
 pub fn seal(message: &[u8], key: &[u8]) -> Result<(Vec<u8>, Vec<u8>), Error> {
+    let cipher = cipher(key)?;
     let nonce = random::<NONCE_SIZE>()?;
-    let sealed = cipher(key)?.encrypt(&Nonce::from(nonce), message);
+    let mut sealed = copied(&[&[0; TAG_SIZE], message])?;
+    let (place_of_tag, message) = sealed.split_at_mut(TAG_SIZE);
+    let tag = cipher.encrypt_in_place_detached(&Nonce::from(nonce), b"", message);
     // It only fails for a message that is longer than any memory.
-    let sealed = sealed.map_err(|_| Error::CannotSeal)?;
+    place_of_tag.copy_from_slice(&tag.map_err(|_| Error::CannotSealBox)?);
     Ok((sealed, nonce.into()))
 }
 
-/// The message that [`seal`] got. [`Error::CannotOpen`] if the sealed bytes, the nonce or the key are not
+/// The message that [`seal`] got. [`Error::CannotOpenBox`] if the sealed bytes, the nonce or the key are not
 /// those of it, and [`Error::WrongLength`] if a nonce or a key cannot have this length.
 pub fn open(sealed: &[u8], nonce: &[u8], key: &[u8]) -> Result<Vec<u8>, Error> {
-    let nonce: [u8; NONCE_SIZE] = nonce
-        .try_into()
-        .map_err(|_| Error::WrongLength("nonce", NONCE_SIZE))?;
-    let opened = cipher(key)?.decrypt(&Nonce::from(nonce), sealed);
-    opened.map_err(|_| Error::CannotOpen)
+    let nonce: [u8; NONCE_SIZE] = nonce.try_into().map_err(|_| Error::WrongLength {
+        what: "nonce",
+        expected: NONCE_SIZE,
+    })?;
+    let cipher = cipher(key)?;
+    let (tag, message) = sealed
+        .split_first_chunk::<TAG_SIZE>()
+        .ok_or(Error::CannotOpenBox)?;
+    let mut message = copied(&[message])?;
+    cipher
+        .decrypt_in_place_detached(&Nonce::from(nonce), b"", &mut message, &Tag::from(*tag))
+        .map_err(|_| Error::CannotOpenBox)?;
+    Ok(message)
+}
+
+/// These bytes, one behind the other. A script can pass so many that there is no memory for another copy.
+fn copied(parts: &[&[u8]]) -> Result<Vec<u8>, Error> {
+    let mut all = Vec::new();
+    for part in parts {
+        all.try_reserve_exact(part.len())
+            .map_err(|_| Error::NotEnoughMemory)?;
+        all.extend_from_slice(part);
+    }
+    Ok(all)
 }
 
 /// What to keep of a password, so that [`is_password`] knows it again: a text for all of libsodium's functions, with
@@ -106,9 +130,10 @@ pub fn is_password(hash: &[u8], password: &[u8]) -> Result<bool, Error> {
 }
 
 fn cipher(key: &[u8]) -> Result<XSalsa20Poly1305, Error> {
-    let key: [u8; KEY_SIZE] = key
-        .try_into()
-        .map_err(|_| Error::WrongLength("key", KEY_SIZE))?;
+    let key: [u8; KEY_SIZE] = key.try_into().map_err(|_| Error::WrongLength {
+        what: "key",
+        expected: KEY_SIZE,
+    })?;
     Ok(XSalsa20Poly1305::new(&Key::from(key)))
 }
 

@@ -23,17 +23,9 @@
 
 #include "lute/type.h"
 
+#include "lute.h"
 #include "native_memory.h"
 #include "syntax_depth.h"
-
-// As in `lib.rs`, which says what each of them does.
-struct lute_ModuleFiles
-{
-    lua_CFunction read;
-    lua_CFunction resolve;
-    lua_CFunction configurations;
-    int (*prepare_configuration)(lua_State*);
-};
 
 namespace
 {

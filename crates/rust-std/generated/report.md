@@ -2,9 +2,9 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 1925 | 29693 |
+| all | 2258 | 29361 |
 | associated constant | 0 | 350 |
-| associated function | 58 | 2590 |
+| associated function | 117 | 2531 |
 | associated type | 0 | 74 |
 | attribute macro | 0 | 16 |
 | constant | 0 | 557 |
@@ -13,9 +13,9 @@
 | enum | 30 | 33 |
 | field | 0 | 419 |
 | foreign type | 0 | 1 |
-| function | 50 | 16685 |
+| function | 79 | 16656 |
 | macro | 0 | 80 |
-| method | 1124 | 7840 |
+| method | 1360 | 7605 |
 | module | 115 | 35 |
 | primitive type | 17 | 0 |
 | struct | 502 | 181 |
@@ -23,7 +23,7 @@
 | trait alias | 0 | 1 |
 | type alias | 26 | 205 |
 | union | 1 | 0 |
-| variant | 1 | 388 |
+| variant | 10 | 379 |
 
 ## Every public item
 
@@ -132,25 +132,25 @@
 - trait `std::alloc::GlobalAllocator`: not available: it is not in stable Rust (`allocator_ext`)
 - struct `std::alloc::Layout`: a table
 - method `std::alloc::Layout::adjust_alignment_to`: not available: it is not in stable Rust (`ptr_alignment_type`)
-- method `std::alloc::Layout::align`: not available: it takes `&Layout`
-- method `std::alloc::Layout::align_to`: not available: it takes `&Layout`
+- method `std::alloc::Layout::align`: offered as `(&Layout) -> usize`
+- method `std::alloc::Layout::align_to`: offered as `(&Layout, usize) -> Layout, or the error 'layout_error'`
 - method `std::alloc::Layout::alignment`: not available: it is not in stable Rust (`ptr_alignment_type`)
-- associated function `std::alloc::Layout::array`: not available: it gives `Layout`
-- method `std::alloc::Layout::dangling_ptr`: not available: it takes `&Layout`
-- method `std::alloc::Layout::extend`: not available: it takes `&Layout`
-- method `std::alloc::Layout::extend_packed`: not available: it takes `&Layout`
-- associated function `std::alloc::Layout::for_value`: not available: it gives `Layout`
+- associated function `std::alloc::Layout::array`: not available: nothing in a call tells rustc its type parameter `T`
+- method `std::alloc::Layout::dangling_ptr`: not available: it gives `NonNull<u8>`
+- method `std::alloc::Layout::extend`: not available: it gives `(Layout, usize)`
+- method `std::alloc::Layout::extend_packed`: offered as `(&Layout, Layout) -> Layout, or the error 'layout_error'`
+- associated function `std::alloc::Layout::for_value`: offered as `(&str) -> Layout`
 - associated function `std::alloc::Layout::for_value_raw`: not available: it is unsafe
-- associated function `std::alloc::Layout::from_size_align`: not available: it gives `Layout`
+- associated function `std::alloc::Layout::from_size_align`: offered as `(usize, usize) -> Layout, or the error 'layout_error'`
 - associated function `std::alloc::Layout::from_size_align_unchecked`: not available: it is unsafe
 - associated function `std::alloc::Layout::from_size_alignment`: not available: it is not in stable Rust (`ptr_alignment_type`)
 - associated function `std::alloc::Layout::from_size_alignment_unchecked`: not available: it is not in stable Rust (`ptr_alignment_type`)
-- associated function `std::alloc::Layout::new`: not available: it gives `Layout`
-- method `std::alloc::Layout::pad_to_align`: not available: it takes `&Layout`
+- associated function `std::alloc::Layout::new`: not available: nothing in a call tells rustc its type parameter `T`
+- method `std::alloc::Layout::pad_to_align`: offered as `(&Layout) -> Layout`
 - method `std::alloc::Layout::padding_needed_for`: not available: it is not in stable Rust (`ptr_alignment_type`)
-- method `std::alloc::Layout::repeat`: not available: it takes `&Layout`
-- method `std::alloc::Layout::repeat_packed`: not available: it takes `&Layout`
-- method `std::alloc::Layout::size`: not available: it takes `&Layout`
+- method `std::alloc::Layout::repeat`: not available: it gives `(Layout, usize)`
+- method `std::alloc::Layout::repeat_packed`: offered as `(&Layout, usize) -> Layout, or the error 'layout_error'`
+- method `std::alloc::Layout::size`: offered as `(&Layout) -> usize`
 - type alias `std::alloc::LayoutErr`: not available: scripts only get functions
 - struct `std::alloc::LayoutError`: a table
 - trait `std::alloc::StaticAllocator`: not available: it is not in stable Rust (`allocator_ext`)
@@ -158,7 +158,7 @@
 - function `std::alloc::alloc`: not available: it is unsafe
 - function `std::alloc::alloc_zeroed`: not available: it is unsafe
 - function `std::alloc::dealloc`: not available: it is unsafe
-- function `std::alloc::handle_alloc_error`: not available: it takes `Layout`
+- function `std::alloc::handle_alloc_error`: not available: it aborts the program
 - function `std::alloc::realloc`: not available: it is unsafe
 - function `std::alloc::set_alloc_error_hook`: not available: it is not in stable Rust (`alloc_error_hook`)
 - function `std::alloc::take_alloc_error_hook`: not available: it is not in stable Rust (`alloc_error_hook`)
@@ -176,7 +176,7 @@
 - method `std::any::TypeId::info`: not available: it is not in stable Rust (`type_info`)
 - method `std::any::TypeId::is_signed`: not available: it is not in stable Rust (`type_info`)
 - method `std::any::TypeId::non_exhaustive`: not available: it is not in stable Rust (`type_info`)
-- associated function `std::any::TypeId::of`: not available: it gives `TypeId`
+- associated function `std::any::TypeId::of`: not available: nothing in a call tells rustc its type parameter `T`
 - method `std::any::TypeId::points_mutably`: not available: it is not in stable Rust (`type_info`)
 - method `std::any::TypeId::points_to`: not available: it is not in stable Rust (`type_info`)
 - method `std::any::TypeId::size`: not available: it is not in stable Rust (`type_info`)
@@ -10887,8 +10887,8 @@
 - constant `std::arch::x86_64::_XABORT_RETRY`: not available: it is not in stable Rust (`stdarch_x86_rtm`) (only on x86_64)
 - constant `std::arch::x86_64::_XBEGIN_STARTED`: not available: it is not in stable Rust (`stdarch_x86_rtm`) (only on x86_64)
 - constant `std::arch::x86_64::_XCR_XFEATURE_ENABLED_MASK`: not available: scripts only get functions (only on x86_64)
-- function `std::arch::x86_64::__cpuid`: not available: it gives `CpuidResult` (only on x86_64)
-- function `std::arch::x86_64::__cpuid_count`: not available: it gives `CpuidResult` (only on x86_64)
+- function `std::arch::x86_64::__cpuid`: offered as `(u32) -> CpuidResult` (only on x86_64)
+- function `std::arch::x86_64::__cpuid_count`: offered as `(u32, u32) -> CpuidResult` (only on x86_64)
 - function `std::arch::x86_64::__get_cpuid_max`: offered as `(u32) -> (u32, u32)` (only on x86_64)
 - struct `std::arch::x86_64::__m128`: a table (only on x86_64)
 - struct `std::arch::x86_64::__m128bh`: a table (only on x86_64)
@@ -17395,7 +17395,7 @@
 - method `std::ascii::Char::to_u8`: not available: it is not in stable Rust (`ascii_char`)
 - method `std::ascii::Char::to_uppercase`: not available: it is not in stable Rust (`ascii_char`)
 - struct `std::ascii::EscapeDefault`: a table
-- function `std::ascii::escape_default`: not available: it gives `std::ascii::EscapeDefault`
+- function `std::ascii::escape_default`: offered as `(u8) -> std::ascii::EscapeDefault`
 - macro `std::assert`: not available: scripts only get functions
 - macro `std::assert_eq`: not available: scripts only get functions
 - macro `std::assert_matches`: not available: scripts only get functions
@@ -17416,11 +17416,11 @@
 - attribute macro `std::autodiff::autodiff_reverse`: not available: it is not in stable Rust (`autodiff`)
 - module `std::backtrace`: a table
 - struct `std::backtrace::Backtrace`: a table
-- associated function `std::backtrace::Backtrace::capture`: not available: it gives `Backtrace`
-- associated function `std::backtrace::Backtrace::disabled`: not available: it gives `Backtrace`
-- associated function `std::backtrace::Backtrace::force_capture`: not available: it gives `Backtrace`
+- associated function `std::backtrace::Backtrace::capture`: offered as `() -> Backtrace`
+- associated function `std::backtrace::Backtrace::disabled`: offered as `() -> Backtrace`
+- associated function `std::backtrace::Backtrace::force_capture`: offered as `() -> Backtrace`
 - method `std::backtrace::Backtrace::frames`: not available: it is not in stable Rust (`backtrace_frames`)
-- method `std::backtrace::Backtrace::status`: not available: it takes `&Backtrace`
+- method `std::backtrace::Backtrace::status`: offered as `(&Backtrace) -> BacktraceStatus`
 - struct `std::backtrace::BacktraceFrame`: not available: it is not in stable Rust (`backtrace_frames`)
 - enum `std::backtrace::BacktraceStatus`: a table
 - variant `std::backtrace::BacktraceStatus::Captured`: not available: scripts only get functions
@@ -17617,7 +17617,7 @@
 - struct `std::char::CharTryFromError`: a table
 - struct `std::char::DecodeUtf16`: a table
 - struct `std::char::DecodeUtf16Error`: a table
-- method `std::char::DecodeUtf16Error::unpaired_surrogate`: not available: it takes `&DecodeUtf16Error`
+- method `std::char::DecodeUtf16Error::unpaired_surrogate`: offered as `(&DecodeUtf16Error) -> u16`
 - struct `std::char::EscapeDebug`: a table
 - struct `std::char::EscapeDefault`: a table
 - struct `std::char::EscapeUnicode`: a table
@@ -17661,14 +17661,14 @@
 - variant `std::cmp::Ordering::Equal`: not available: scripts only get functions
 - variant `std::cmp::Ordering::Greater`: not available: scripts only get functions
 - variant `std::cmp::Ordering::Less`: not available: scripts only get functions
-- method `std::cmp::Ordering::is_eq`: not available: it takes `std::cmp::Ordering`
-- method `std::cmp::Ordering::is_ge`: not available: it takes `std::cmp::Ordering`
-- method `std::cmp::Ordering::is_gt`: not available: it takes `std::cmp::Ordering`
-- method `std::cmp::Ordering::is_le`: not available: it takes `std::cmp::Ordering`
-- method `std::cmp::Ordering::is_lt`: not available: it takes `std::cmp::Ordering`
-- method `std::cmp::Ordering::is_ne`: not available: it takes `std::cmp::Ordering`
-- method `std::cmp::Ordering::reverse`: not available: it takes `std::cmp::Ordering`
-- method `std::cmp::Ordering::then`: not available: it takes `std::cmp::Ordering`
+- method `std::cmp::Ordering::is_eq`: offered as `(std::cmp::Ordering) -> bool`
+- method `std::cmp::Ordering::is_ge`: offered as `(std::cmp::Ordering) -> bool`
+- method `std::cmp::Ordering::is_gt`: offered as `(std::cmp::Ordering) -> bool`
+- method `std::cmp::Ordering::is_le`: offered as `(std::cmp::Ordering) -> bool`
+- method `std::cmp::Ordering::is_lt`: offered as `(std::cmp::Ordering) -> bool`
+- method `std::cmp::Ordering::is_ne`: offered as `(std::cmp::Ordering) -> bool`
+- method `std::cmp::Ordering::reverse`: offered as `(std::cmp::Ordering) -> std::cmp::Ordering`
+- method `std::cmp::Ordering::then`: offered as `(std::cmp::Ordering, std::cmp::Ordering) -> std::cmp::Ordering`, which a script writes as `["then"]`
 - method `std::cmp::Ordering::then_with`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
 - derive macro `std::cmp::PartialEq`: not available: scripts only get functions
 - trait `std::cmp::PartialEq`: not available: scripts only get functions
@@ -17793,14 +17793,14 @@
 - method `std::collections::BinaryHeap::pop`: not available: it takes `&mut BinaryHeap<T, A>`
 - method `std::collections::BinaryHeap::pop_if`: not available: it is not in stable Rust (`binary_heap_pop_if`)
 - method `std::collections::BinaryHeap::push`: not available: it takes `&mut BinaryHeap<T, A>`
-- method `std::collections::BinaryHeap::reserve`: not available: it takes `&mut BinaryHeap<T, A>`
-- method `std::collections::BinaryHeap::reserve_exact`: not available: it takes `&mut BinaryHeap<T, A>`
+- method `std::collections::BinaryHeap::reserve`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
+- method `std::collections::BinaryHeap::reserve_exact`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - method `std::collections::BinaryHeap::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a _)`, `for<'a> &str: FnMut(&'a _)`
 - method `std::collections::BinaryHeap::shrink_to`: not available: it takes `&mut BinaryHeap<T, A>`
 - method `std::collections::BinaryHeap::shrink_to_fit`: not available: it takes `&mut BinaryHeap<T, A>`
 - method `std::collections::BinaryHeap::try_reserve`: not available: it takes `&mut BinaryHeap<T, A>`
 - method `std::collections::BinaryHeap::try_reserve_exact`: not available: it takes `&mut BinaryHeap<T, A>`
-- associated function `std::collections::BinaryHeap::with_capacity`: not available: it gives `BinaryHeap<T>`
+- associated function `std::collections::BinaryHeap::with_capacity`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - associated function `std::collections::BinaryHeap::with_capacity_in`: not available: it is not in stable Rust (`allocator_ext`)
 - struct `std::collections::HashMap`: a table
 - method `std::collections::HashMap::capacity`: not available: it takes `&HashMap<K, V, S, A>`
@@ -17827,7 +17827,7 @@
 - associated function `std::collections::HashMap::new_in`: not available: it is not in stable Rust (`allocator_ext`)
 - method `std::collections::HashMap::remove`: not available: it takes `&mut HashMap<K, V, S, A>`
 - method `std::collections::HashMap::remove_entry`: not available: it takes `&mut HashMap<K, V, S, A>`
-- method `std::collections::HashMap::reserve`: not available: it takes `&mut HashMap<K, V, S, A>`
+- method `std::collections::HashMap::reserve`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - method `std::collections::HashMap::retain`: not available: none of these holds: `for<'a, 'b> f64: FnMut(&'a _, &'b mut _)`, `for<'a, 'b> &str: FnMut(&'a _, &'b mut _)`
 - method `std::collections::HashMap::shrink_to`: not available: it takes `&mut HashMap<K, V, S, A>`
 - method `std::collections::HashMap::shrink_to_fit`: not available: it takes `&mut HashMap<K, V, S, A>`
@@ -17835,7 +17835,7 @@
 - method `std::collections::HashMap::try_reserve`: not available: it takes `&mut HashMap<K, V, S, A>`
 - method `std::collections::HashMap::values`: not available: it takes `&HashMap<K, V, S, A>`
 - method `std::collections::HashMap::values_mut`: not available: it takes `&mut HashMap<K, V, S, A>`
-- associated function `std::collections::HashMap::with_capacity`: not available: it gives `HashMap<K, V>`
+- associated function `std::collections::HashMap::with_capacity`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - associated function `std::collections::HashMap::with_capacity_and_hasher`: not available: it gives `HashMap<K, V, S>`
 - associated function `std::collections::HashMap::with_capacity_and_hasher_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::collections::HashMap::with_capacity_in`: not available: it is not in stable Rust (`allocator_ext`)
@@ -17865,7 +17865,7 @@
 - associated function `std::collections::HashSet::new_in`: not available: it is not in stable Rust (`allocator_ext`)
 - method `std::collections::HashSet::remove`: not available: it takes `&mut HashSet<T, S, A>`
 - method `std::collections::HashSet::replace`: not available: it takes `&mut HashSet<T, S, A>`
-- method `std::collections::HashSet::reserve`: not available: it takes `&mut HashSet<T, S, A>`
+- method `std::collections::HashSet::reserve`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - method `std::collections::HashSet::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a _)`, `for<'a> &str: FnMut(&'a _)`
 - method `std::collections::HashSet::shrink_to`: not available: it takes `&mut HashSet<T, S, A>`
 - method `std::collections::HashSet::shrink_to_fit`: not available: it takes `&mut HashSet<T, S, A>`
@@ -17873,7 +17873,7 @@
 - method `std::collections::HashSet::take`: not available: it takes `&mut HashSet<T, S, A>`
 - method `std::collections::HashSet::try_reserve`: not available: it takes `&mut HashSet<T, S, A>`
 - method `std::collections::HashSet::union`: not available: it takes `&'a HashSet<T, S, A>`
-- associated function `std::collections::HashSet::with_capacity`: not available: it gives `HashSet<T>`
+- associated function `std::collections::HashSet::with_capacity`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - associated function `std::collections::HashSet::with_capacity_and_hasher`: not available: it gives `HashSet<T, S>`
 - associated function `std::collections::HashSet::with_capacity_and_hasher_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::collections::HashSet::with_capacity_in`: not available: it is not in stable Rust (`allocator_ext`)
@@ -17957,8 +17957,8 @@
 - method `std::collections::VecDeque::range`: not available: none of these holds: `f64: RangeBounds<usize>`, `&str: RangeBounds<usize>`
 - method `std::collections::VecDeque::range_mut`: not available: none of these holds: `f64: RangeBounds<usize>`, `&str: RangeBounds<usize>`
 - method `std::collections::VecDeque::remove`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::reserve`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::reserve_exact`: not available: it takes `&mut VecDeque<T, A>`
+- method `std::collections::VecDeque::reserve`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
+- method `std::collections::VecDeque::reserve_exact`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - method `std::collections::VecDeque::resize`: not available: it takes `&mut VecDeque<T, A>`
 - method `std::collections::VecDeque::resize_with`: not available: none of these holds: `f64: FnMut()`, `&str: FnMut()`
 - method `std::collections::VecDeque::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a _)`, `for<'a> &str: FnMut(&'a _)`
@@ -17978,7 +17978,7 @@
 - method `std::collections::VecDeque::try_reserve`: not available: it takes `&mut VecDeque<T, A>`
 - method `std::collections::VecDeque::try_reserve_exact`: not available: it takes `&mut VecDeque<T, A>`
 - associated function `std::collections::VecDeque::try_with_capacity`: not available: it is not in stable Rust (`try_with_capacity`)
-- associated function `std::collections::VecDeque::with_capacity`: not available: it gives `VecDeque<T>`
+- associated function `std::collections::VecDeque::with_capacity`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - associated function `std::collections::VecDeque::with_capacity_in`: not available: it is not in stable Rust (`allocator_ext`)
 - module `std::collections::binary_heap`: a table
 - struct `std::collections::binary_heap::Drain`: a table
@@ -18288,12 +18288,12 @@
 - struct `std::env::SplitPaths`: a table
 - enum `std::env::VarError`: a table
 - variant `std::env::VarError::NotPresent`: not available: scripts only get functions
-- variant `std::env::VarError::NotUnicode`: not available: it takes `OsString`
+- variant `std::env::VarError::NotUnicode`: offered as `(OsString) -> VarError`
 - field `std::env::VarError::NotUnicode::0`: not available: scripts only get functions
 - struct `std::env::Vars`: a table
 - struct `std::env::VarsOs`: a table
-- function `std::env::args`: not available: it gives `Args`
-- function `std::env::args_os`: not available: it gives `ArgsOs`
+- function `std::env::args`: offered as `() -> Args`
+- function `std::env::args_os`: offered as `() -> ArgsOs`
 - module `std::env::consts`: a table
 - constant `std::env::consts::ARCH`: not available: scripts only get functions
 - constant `std::env::consts::DLL_EXTENSION`: not available: scripts only get functions
@@ -18303,19 +18303,19 @@
 - constant `std::env::consts::EXE_SUFFIX`: not available: scripts only get functions
 - constant `std::env::consts::FAMILY`: not available: scripts only get functions
 - constant `std::env::consts::OS`: not available: scripts only get functions
-- function `std::env::current_dir`: not available: it gives `PathBuf`
-- function `std::env::current_exe`: not available: it gives `PathBuf`
+- function `std::env::current_dir`: offered as `() -> PathBuf, or an error by its kind, else 'error'`
+- function `std::env::current_exe`: offered as `() -> PathBuf, or an error by its kind, else 'error'`
 - function `std::env::home_dir`: not available: it gives `Option<PathBuf>`
 - function `std::env::join_paths`: not available: none of these holds: `f64: IntoIterator`, `&str: IntoIterator`
 - function `std::env::remove_var`: not available: it is unsafe
 - function `std::env::set_current_dir`: offered as `(&str) -> (), or an error by its kind, else 'error'`
 - function `std::env::set_var`: not available: it is unsafe
 - function `std::env::split_paths`: not available: it gives `SplitPaths<'_>`
-- function `std::env::temp_dir`: not available: it gives `PathBuf`
+- function `std::env::temp_dir`: offered as `() -> PathBuf`
 - function `std::env::var`: offered as `(&str) -> String, or the error 'var_error'`
 - function `std::env::var_os`: not available: it gives `Option<OsString>`
-- function `std::env::vars`: not available: it gives `Vars`
-- function `std::env::vars_os`: not available: it gives `VarsOs`
+- function `std::env::vars`: offered as `() -> Vars`
+- function `std::env::vars_os`: offered as `() -> VarsOs`
 - macro `std::eprint`: not available: scripts only get functions
 - macro `std::eprintln`: not available: scripts only get functions
 - module `std::error`: a table
@@ -18499,33 +18499,34 @@
 - method `std::ffi::CStr::to_str`: not available: it takes `&CStr`
 - method `std::ffi::CStr::to_string_lossy`: not available: it takes `&CStr`
 - struct `std::ffi::CString`: a table
-- method `std::ffi::CString::as_bytes`: not available: it takes `&CString`
-- method `std::ffi::CString::as_bytes_with_nul`: not available: it takes `&CString`
-- method `std::ffi::CString::as_c_str`: not available: it takes `&CString`
+- method `std::ffi::CString::as_bytes`: offered as `(&CString) -> &[u8]`
+- method `std::ffi::CString::as_bytes_with_nul`: offered as `(&CString) -> &[u8]`
+- method `std::ffi::CString::as_c_str`: not available: it gives `&CStr`
 - associated function `std::ffi::CString::from_raw`: not available: it is unsafe
 - associated function `std::ffi::CString::from_vec_unchecked`: not available: it is unsafe
 - associated function `std::ffi::CString::from_vec_with_nul`: not available: it takes `Vec<u8>`
 - associated function `std::ffi::CString::from_vec_with_nul_unchecked`: not available: it is unsafe
-- method `std::ffi::CString::into_boxed_c_str`: not available: it takes `CString`
-- method `std::ffi::CString::into_bytes`: not available: it takes `CString`
-- method `std::ffi::CString::into_bytes_with_nul`: not available: it takes `CString`
-- method `std::ffi::CString::into_raw`: not available: it takes `CString`
-- method `std::ffi::CString::into_string`: not available: it takes `CString`
-- associated function `std::ffi::CString::new`: not available: it gives `CString`
+- method `std::ffi::CString::into_boxed_c_str`: not available: it gives `Box<CStr>`
+- method `std::ffi::CString::into_bytes`: offered as `(CString) -> Vec<u8>`
+- method `std::ffi::CString::into_bytes_with_nul`: offered as `(CString) -> Vec<u8>`
+- method `std::ffi::CString::into_raw`: not available: it gives `*mut i8` (only on linux with x86_64 and macos with aarch64 and macos with x86_64 and windows with aarch64 and windows with x86_64)
+- method `std::ffi::CString::into_raw`: not available: it gives `*mut u8` (only on linux with aarch64)
+- method `std::ffi::CString::into_string`: offered as `(CString) -> String, or the error 'into_string_error'`
+- associated function `std::ffi::CString::new`: offered as `(&str) -> CString, or the error 'nul_error'`
 - struct `std::ffi::FromBytesUntilNulError`: a table
 - enum `std::ffi::FromBytesWithNulError`: a table
 - variant `std::ffi::FromBytesWithNulError::InteriorNul`: not available: scripts only get functions
 - field `std::ffi::FromBytesWithNulError::InteriorNul::position`: not available: scripts only get functions
 - variant `std::ffi::FromBytesWithNulError::NotNulTerminated`: not available: scripts only get functions
 - struct `std::ffi::FromVecWithNulError`: a table
-- method `std::ffi::FromVecWithNulError::as_bytes`: not available: it takes `&FromVecWithNulError`
-- method `std::ffi::FromVecWithNulError::into_bytes`: not available: it takes `FromVecWithNulError`
+- method `std::ffi::FromVecWithNulError::as_bytes`: offered as `(&FromVecWithNulError) -> &[u8]`
+- method `std::ffi::FromVecWithNulError::into_bytes`: offered as `(FromVecWithNulError) -> Vec<u8>`
 - struct `std::ffi::IntoStringError`: a table
-- method `std::ffi::IntoStringError::into_cstring`: not available: it takes `IntoStringError`
-- method `std::ffi::IntoStringError::utf8_error`: not available: it takes `&IntoStringError`
+- method `std::ffi::IntoStringError::into_cstring`: offered as `(IntoStringError) -> CString`
+- method `std::ffi::IntoStringError::utf8_error`: offered as `(&IntoStringError) -> Utf8Error`
 - struct `std::ffi::NulError`: a table
-- method `std::ffi::NulError::into_vec`: not available: it takes `NulError`
-- method `std::ffi::NulError::nul_position`: not available: it takes `&NulError`
+- method `std::ffi::NulError::into_vec`: offered as `(NulError) -> Vec<u8>`
+- method `std::ffi::NulError::nul_position`: offered as `(&NulError) -> usize`
 - struct `std::ffi::OsStr`: a table
 - method `std::ffi::OsStr::as_encoded_bytes`: not available: it takes `&OsStr`
 - method `std::ffi::OsStr::as_os_str`: not available: it is not in stable Rust (`str_as_str`)
@@ -18548,24 +18549,24 @@
 - method `std::ffi::OsStr::to_str`: not available: it takes `&OsStr`
 - method `std::ffi::OsStr::to_string_lossy`: not available: it takes `&OsStr`
 - struct `std::ffi::OsString`: a table
-- method `std::ffi::OsString::as_os_str`: not available: it takes `&OsString`
-- method `std::ffi::OsString::capacity`: not available: it takes `&OsString`
-- method `std::ffi::OsString::clear`: not available: it takes `&mut OsString`
+- method `std::ffi::OsString::as_os_str`: not available: it gives `&OsStr`
+- method `std::ffi::OsString::capacity`: offered as `(&OsString) -> usize`
+- method `std::ffi::OsString::clear`: offered as `(&mut OsString) -> ()`
 - associated function `std::ffi::OsString::from_encoded_bytes_unchecked`: not available: it is unsafe
-- method `std::ffi::OsString::into_boxed_os_str`: not available: it takes `OsString`
-- method `std::ffi::OsString::into_encoded_bytes`: not available: it takes `OsString`
-- method `std::ffi::OsString::into_string`: not available: it takes `OsString`
-- method `std::ffi::OsString::leak`: not available: it takes `OsString`
-- associated function `std::ffi::OsString::new`: not available: it gives `OsString`
-- method `std::ffi::OsString::push`: not available: it takes `&mut OsString`
-- method `std::ffi::OsString::reserve`: not available: it takes `&mut OsString`
-- method `std::ffi::OsString::reserve_exact`: not available: it takes `&mut OsString`
-- method `std::ffi::OsString::shrink_to`: not available: it takes `&mut OsString`
-- method `std::ffi::OsString::shrink_to_fit`: not available: it takes `&mut OsString`
+- method `std::ffi::OsString::into_boxed_os_str`: not available: it gives `Box<OsStr>`
+- method `std::ffi::OsString::into_encoded_bytes`: offered as `(OsString) -> Vec<u8>`
+- method `std::ffi::OsString::into_string`: not available: it fails with `OsString`, which is no `Error`
+- method `std::ffi::OsString::leak`: not available: it gives `&mut OsStr`
+- associated function `std::ffi::OsString::new`: offered as `() -> OsString`
+- method `std::ffi::OsString::push`: offered as `(&mut OsString, &str) -> ()`
+- method `std::ffi::OsString::reserve`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
+- method `std::ffi::OsString::reserve_exact`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
+- method `std::ffi::OsString::shrink_to`: offered as `(&mut OsString, usize) -> ()`
+- method `std::ffi::OsString::shrink_to_fit`: offered as `(&mut OsString) -> ()`
 - method `std::ffi::OsString::truncate`: not available: it is not in stable Rust (`os_string_truncate`)
-- method `std::ffi::OsString::try_reserve`: not available: it takes `&mut OsString`
-- method `std::ffi::OsString::try_reserve_exact`: not available: it takes `&mut OsString`
-- associated function `std::ffi::OsString::with_capacity`: not available: it gives `OsString`
+- method `std::ffi::OsString::try_reserve`: offered as `(&mut OsString, usize) -> (), or the error 'try_reserve_error'`
+- method `std::ffi::OsString::try_reserve_exact`: offered as `(&mut OsString, usize) -> (), or the error 'try_reserve_error'`
+- associated function `std::ffi::OsString::with_capacity`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - trait `std::ffi::VaArgSafe`: not available: it is not in stable Rust (`c_variadic_va_arg_safe`)
 - struct `std::ffi::VaList`: a table
 - method `std::ffi::VaList::next_arg`: not available: it is unsafe
@@ -18774,90 +18775,90 @@
 - method `std::fs::Dir::rename`: not available: it is not in stable Rust (`dirfd`)
 - method `std::fs::Dir::try_clone`: not available: it is not in stable Rust (`dirfd`)
 - struct `std::fs::DirBuilder`: a table
-- method `std::fs::DirBuilder::create`: not available: it takes `&DirBuilder`
-- associated function `std::fs::DirBuilder::new`: not available: it gives `DirBuilder`
-- method `std::fs::DirBuilder::recursive`: not available: it takes `&mut DirBuilder`
+- method `std::fs::DirBuilder::create`: offered as `(&DirBuilder, &str) -> (), or an error by its kind, else 'error'`
+- associated function `std::fs::DirBuilder::new`: offered as `() -> DirBuilder`
+- method `std::fs::DirBuilder::recursive`: not available: it gives `&mut DirBuilder`
 - struct `std::fs::DirEntry`: a table
-- method `std::fs::DirEntry::file_name`: not available: it takes `&DirEntry`
-- method `std::fs::DirEntry::file_type`: not available: it takes `&DirEntry`
-- method `std::fs::DirEntry::metadata`: not available: it takes `&DirEntry`
-- method `std::fs::DirEntry::path`: not available: it takes `&DirEntry`
+- method `std::fs::DirEntry::file_name`: offered as `(&DirEntry) -> OsString`
+- method `std::fs::DirEntry::file_type`: offered as `(&DirEntry) -> FileType, or an error by its kind, else 'error'`
+- method `std::fs::DirEntry::metadata`: offered as `(&DirEntry) -> Metadata, or an error by its kind, else 'error'`
+- method `std::fs::DirEntry::path`: offered as `(&DirEntry) -> PathBuf`
 - struct `std::fs::File`: a table
-- associated function `std::fs::File::create`: not available: it gives `File`
+- associated function `std::fs::File::create`: offered as `(&str) -> File, or an error by its kind, else 'error'`
 - associated function `std::fs::File::create_buffered`: not available: it is not in stable Rust (`file_buffered`)
-- associated function `std::fs::File::create_new`: not available: it gives `File`
-- method `std::fs::File::lock`: not available: it takes `&File`
-- method `std::fs::File::lock_shared`: not available: it takes `&File`
-- method `std::fs::File::metadata`: not available: it takes `&File`
-- associated function `std::fs::File::open`: not available: it gives `File`
+- associated function `std::fs::File::create_new`: offered as `(&str) -> File, or an error by its kind, else 'error'`
+- method `std::fs::File::lock`: offered as `(&File) -> (), or an error by its kind, else 'error'`
+- method `std::fs::File::lock_shared`: offered as `(&File) -> (), or an error by its kind, else 'error'`
+- method `std::fs::File::metadata`: offered as `(&File) -> Metadata, or an error by its kind, else 'error'`
+- associated function `std::fs::File::open`: offered as `(&str) -> File, or an error by its kind, else 'error'`
 - associated function `std::fs::File::open_buffered`: not available: it is not in stable Rust (`file_buffered`)
-- associated function `std::fs::File::options`: not available: it gives `OpenOptions`
-- method `std::fs::File::set_len`: not available: it takes `&File`
-- method `std::fs::File::set_modified`: not available: it takes `&File`
-- method `std::fs::File::set_permissions`: not available: it takes `&File`
-- method `std::fs::File::set_times`: not available: it takes `&File`
-- method `std::fs::File::sync_all`: not available: it takes `&File`
-- method `std::fs::File::sync_data`: not available: it takes `&File`
-- method `std::fs::File::try_clone`: not available: it takes `&File`
-- method `std::fs::File::try_lock`: not available: it takes `&File`
-- method `std::fs::File::try_lock_shared`: not available: it takes `&File`
-- method `std::fs::File::unlock`: not available: it takes `&File`
+- associated function `std::fs::File::options`: offered as `() -> OpenOptions`
+- method `std::fs::File::set_len`: offered as `(&File, u64) -> (), or an error by its kind, else 'error'`
+- method `std::fs::File::set_modified`: offered as `(&File, SystemTime) -> (), or an error by its kind, else 'error'`
+- method `std::fs::File::set_permissions`: offered as `(&File, std::fs::Permissions) -> (), or an error by its kind, else 'error'`
+- method `std::fs::File::set_times`: offered as `(&File, FileTimes) -> (), or an error by its kind, else 'error'`
+- method `std::fs::File::sync_all`: offered as `(&File) -> (), or an error by its kind, else 'error'`
+- method `std::fs::File::sync_data`: offered as `(&File) -> (), or an error by its kind, else 'error'`
+- method `std::fs::File::try_clone`: offered as `(&File) -> File, or an error by its kind, else 'error'`
+- method `std::fs::File::try_lock`: offered as `(&File) -> (), or the error 'try_lock_error'`
+- method `std::fs::File::try_lock_shared`: offered as `(&File) -> (), or the error 'try_lock_error'`
+- method `std::fs::File::unlock`: offered as `(&File) -> (), or an error by its kind, else 'error'`
 - struct `std::fs::FileTimes`: a table
-- associated function `std::fs::FileTimes::new`: not available: it gives `FileTimes`
-- method `std::fs::FileTimes::set_accessed`: not available: it takes `FileTimes`
-- method `std::fs::FileTimes::set_modified`: not available: it takes `FileTimes`
+- associated function `std::fs::FileTimes::new`: offered as `() -> FileTimes`
+- method `std::fs::FileTimes::set_accessed`: offered as `(FileTimes, SystemTime) -> FileTimes`
+- method `std::fs::FileTimes::set_modified`: offered as `(FileTimes, SystemTime) -> FileTimes`
 - struct `std::fs::FileType`: a table
-- method `std::fs::FileType::is_dir`: not available: it takes `&FileType`
-- method `std::fs::FileType::is_file`: not available: it takes `&FileType`
-- method `std::fs::FileType::is_symlink`: not available: it takes `&FileType`
+- method `std::fs::FileType::is_dir`: offered as `(&FileType) -> bool`
+- method `std::fs::FileType::is_file`: offered as `(&FileType) -> bool`
+- method `std::fs::FileType::is_symlink`: offered as `(&FileType) -> bool`
 - struct `std::fs::Metadata`: a table
-- method `std::fs::Metadata::accessed`: not available: it takes `&Metadata`
-- method `std::fs::Metadata::created`: not available: it takes `&Metadata`
-- method `std::fs::Metadata::file_type`: not available: it takes `&Metadata`
-- method `std::fs::Metadata::is_dir`: not available: it takes `&Metadata`
-- method `std::fs::Metadata::is_file`: not available: it takes `&Metadata`
-- method `std::fs::Metadata::is_symlink`: not available: it takes `&Metadata`
-- method `std::fs::Metadata::len`: not available: it takes `&Metadata`
-- method `std::fs::Metadata::modified`: not available: it takes `&Metadata`
-- method `std::fs::Metadata::permissions`: not available: it takes `&Metadata`
+- method `std::fs::Metadata::accessed`: offered as `(&Metadata) -> SystemTime, or an error by its kind, else 'error'`
+- method `std::fs::Metadata::created`: offered as `(&Metadata) -> SystemTime, or an error by its kind, else 'error'`
+- method `std::fs::Metadata::file_type`: offered as `(&Metadata) -> FileType`
+- method `std::fs::Metadata::is_dir`: offered as `(&Metadata) -> bool`
+- method `std::fs::Metadata::is_file`: offered as `(&Metadata) -> bool`
+- method `std::fs::Metadata::is_symlink`: offered as `(&Metadata) -> bool`
+- method `std::fs::Metadata::len`: offered as `(&Metadata) -> u64`
+- method `std::fs::Metadata::modified`: offered as `(&Metadata) -> SystemTime, or an error by its kind, else 'error'`
+- method `std::fs::Metadata::permissions`: offered as `(&Metadata) -> std::fs::Permissions`
 - struct `std::fs::OpenOptions`: a table
-- method `std::fs::OpenOptions::append`: not available: it takes `&mut OpenOptions`
-- method `std::fs::OpenOptions::create`: not available: it takes `&mut OpenOptions`
-- method `std::fs::OpenOptions::create_new`: not available: it takes `&mut OpenOptions`
-- associated function `std::fs::OpenOptions::new`: not available: it gives `OpenOptions`
-- method `std::fs::OpenOptions::open`: not available: it takes `&OpenOptions`
-- method `std::fs::OpenOptions::read`: not available: it takes `&mut OpenOptions`
-- method `std::fs::OpenOptions::truncate`: not available: it takes `&mut OpenOptions`
-- method `std::fs::OpenOptions::write`: not available: it takes `&mut OpenOptions`
+- method `std::fs::OpenOptions::append`: not available: it gives `&mut OpenOptions`
+- method `std::fs::OpenOptions::create`: not available: it gives `&mut OpenOptions`
+- method `std::fs::OpenOptions::create_new`: not available: it gives `&mut OpenOptions`
+- associated function `std::fs::OpenOptions::new`: offered as `() -> OpenOptions`
+- method `std::fs::OpenOptions::open`: offered as `(&OpenOptions, &str) -> File, or an error by its kind, else 'error'`
+- method `std::fs::OpenOptions::read`: not available: it gives `&mut OpenOptions`
+- method `std::fs::OpenOptions::truncate`: not available: it gives `&mut OpenOptions`
+- method `std::fs::OpenOptions::write`: not available: it gives `&mut OpenOptions`
 - struct `std::fs::Permissions`: a table
-- method `std::fs::Permissions::readonly`: not available: it takes `&std::fs::Permissions`
-- method `std::fs::Permissions::set_readonly`: not available: it takes `&mut std::fs::Permissions`
+- method `std::fs::Permissions::readonly`: offered as `(&std::fs::Permissions) -> bool`
+- method `std::fs::Permissions::set_readonly`: offered as `(&mut std::fs::Permissions, bool) -> ()`
 - struct `std::fs::ReadDir`: a table
 - enum `std::fs::TryLockError`: a table
-- variant `std::fs::TryLockError::Error`: not available: it takes `std::io::Error`
+- variant `std::fs::TryLockError::Error`: offered as `(std::io::Error) -> std::fs::TryLockError`
 - field `std::fs::TryLockError::Error::0`: not available: scripts only get functions
 - variant `std::fs::TryLockError::WouldBlock`: not available: scripts only get functions
-- function `std::fs::canonicalize`: not available: it gives `PathBuf`
+- function `std::fs::canonicalize`: offered as `(&str) -> PathBuf, or an error by its kind, else 'error'`
 - function `std::fs::copy`: offered as `(&str, &str) -> u64, or an error by its kind, else 'error'`
 - function `std::fs::create_dir`: offered as `(&str) -> (), or an error by its kind, else 'error'`
 - function `std::fs::create_dir_all`: offered as `(&str) -> (), or an error by its kind, else 'error'`
 - function `std::fs::exists`: offered as `(&str) -> bool, or an error by its kind, else 'error'`
 - function `std::fs::hard_link`: offered as `(&str, &str) -> (), or an error by its kind, else 'error'`
-- function `std::fs::metadata`: not available: it gives `Metadata`
+- function `std::fs::metadata`: offered as `(&str) -> Metadata, or an error by its kind, else 'error'`
 - function `std::fs::read`: offered as `(&str) -> Vec<u8>, or an error by its kind, else 'error'`
-- function `std::fs::read_dir`: not available: it gives `ReadDir`
-- function `std::fs::read_link`: not available: it gives `PathBuf`
+- function `std::fs::read_dir`: offered as `(&str) -> ReadDir, or an error by its kind, else 'error'`
+- function `std::fs::read_link`: offered as `(&str) -> PathBuf, or an error by its kind, else 'error'`
 - function `std::fs::read_to_string`: offered as `(&str) -> String, or an error by its kind, else 'error'`
 - function `std::fs::remove_dir`: offered as `(&str) -> (), or an error by its kind, else 'error'`
 - function `std::fs::remove_dir_all`: offered as `(&str) -> (), or an error by its kind, else 'error'`
 - function `std::fs::remove_file`: offered as `(&str) -> (), or an error by its kind, else 'error'`
 - function `std::fs::rename`: offered as `(&str, &str) -> (), or an error by its kind, else 'error'`
-- function `std::fs::set_permissions`: not available: it takes `std::fs::Permissions`
+- function `std::fs::set_permissions`: offered as `(&str, std::fs::Permissions) -> (), or an error by its kind, else 'error'`
 - function `std::fs::set_permissions_nofollow`: not available: it is not in stable Rust (`set_permissions_nofollow`)
-- function `std::fs::set_times`: not available: it takes `FileTimes`
-- function `std::fs::set_times_nofollow`: not available: it takes `FileTimes`
+- function `std::fs::set_times`: offered as `(&str, FileTimes) -> (), or an error by its kind, else 'error'`
+- function `std::fs::set_times_nofollow`: offered as `(&str, FileTimes) -> (), or an error by its kind, else 'error'`
 - function `std::fs::soft_link`: offered as `(&str, &str) -> (), or an error by its kind, else 'error'`
-- function `std::fs::symlink_metadata`: not available: it gives `Metadata`
+- function `std::fs::symlink_metadata`: offered as `(&str) -> Metadata, or an error by its kind, else 'error'`
 - function `std::fs::write`: offered as `(&str, &str) -> (), or an error by its kind, else 'error'`
 - module `std::future`: a table
 - trait `std::future::AsyncDrop`: not available: it is not in stable Rust (`async_drop`)
@@ -18887,7 +18888,7 @@
 - struct `std::hash::BuildHasherDefault`: a table
 - associated function `std::hash::BuildHasherDefault::new`: not available: it gives `BuildHasherDefault<H>`
 - struct `std::hash::DefaultHasher`: a table
-- associated function `std::hash::DefaultHasher::new`: not available: it gives `DefaultHasher`
+- associated function `std::hash::DefaultHasher::new`: offered as `() -> DefaultHasher`
 - derive macro `std::hash::Hash`: not available: scripts only get functions
 - trait `std::hash::Hash`: not available: scripts only get functions
 - method `std::hash::Hash::hash`: not available: it belongs to a trait
@@ -18910,10 +18911,10 @@
 - method `std::hash::Hasher::write_u8`: not available: it belongs to a trait
 - method `std::hash::Hasher::write_usize`: not available: it belongs to a trait
 - struct `std::hash::RandomState`: a table
-- associated function `std::hash::RandomState::new`: not available: it gives `RandomState`
+- associated function `std::hash::RandomState::new`: offered as `() -> RandomState`
 - struct `std::hash::SipHasher`: a table
-- associated function `std::hash::SipHasher::new`: not available: it gives `SipHasher`
-- associated function `std::hash::SipHasher::new_with_keys`: not available: it gives `SipHasher`
+- associated function `std::hash::SipHasher::new`: offered as `() -> SipHasher`
+- associated function `std::hash::SipHasher::new_with_keys`: offered as `(u64, u64) -> SipHasher`
 - macro `std::hash_map`: not available: it is not in stable Rust (`hash_map_macro`)
 - module `std::hint`: a table
 - enum `std::hint::Locality`: not available: it is not in stable Rust (`hint_prefetch`)
@@ -19415,16 +19416,16 @@
 - method `std::io::Cursor::split_mut`: not available: it is not in stable Rust (`cursor_split`)
 - struct `std::io::Empty`: a table
 - struct `std::io::Error`: a table
-- method `std::io::Error::downcast`: not available: it takes `std::io::Error`
-- associated function `std::io::Error::from_raw_os_error`: not available: it gives `std::io::Error`
-- method `std::io::Error::get_mut`: not available: it takes `&mut std::io::Error`
-- method `std::io::Error::get_ref`: not available: it takes `&std::io::Error`
-- method `std::io::Error::into_inner`: not available: it takes `std::io::Error`
-- method `std::io::Error::kind`: not available: it takes `&std::io::Error`
-- associated function `std::io::Error::last_os_error`: not available: it gives `std::io::Error`
-- associated function `std::io::Error::new`: not available: it takes `ErrorKind`
-- associated function `std::io::Error::other`: not available: it gives `std::io::Error`
-- method `std::io::Error::raw_os_error`: not available: it takes `&std::io::Error`
+- method `std::io::Error::downcast`: not available: nothing in a call tells rustc its type parameter `E`
+- associated function `std::io::Error::from_raw_os_error`: offered as `(i32) -> std::io::Error`
+- method `std::io::Error::get_mut`: not available: it gives `Option<&mut dyn std::error::Error + Send + Sync>`
+- method `std::io::Error::get_ref`: not available: it gives `Option<&dyn std::error::Error + Send + Sync>`
+- method `std::io::Error::into_inner`: not available: it gives `Option<Box<dyn std::error::Error + Send + Sync>>`
+- method `std::io::Error::kind`: offered as `(&std::io::Error) -> ErrorKind`
+- associated function `std::io::Error::last_os_error`: offered as `() -> std::io::Error`
+- associated function `std::io::Error::new`: offered as `(ErrorKind, &str) -> std::io::Error`
+- associated function `std::io::Error::other`: offered as `(&str) -> std::io::Error`
+- method `std::io::Error::raw_os_error`: offered as `(&std::io::Error) -> Option<i32>`
 - enum `std::io::ErrorKind`: a table
 - variant `std::io::ErrorKind::AddrInUse`: not available: scripts only get functions
 - variant `std::io::ErrorKind::AddrNotAvailable`: not available: scripts only get functions
@@ -19494,9 +19495,9 @@
 - associated function `std::io::LineWriter::with_capacity`: not available: none of these holds: `f64: std::io::Write`, `&str: std::io::Write`
 - struct `std::io::Lines`: a table
 - struct `std::io::PipeReader`: a table
-- method `std::io::PipeReader::try_clone`: not available: it takes `&PipeReader`
+- method `std::io::PipeReader::try_clone`: offered as `(&PipeReader) -> PipeReader, or an error by its kind, else 'error'`
 - struct `std::io::PipeWriter`: a table
-- method `std::io::PipeWriter::try_clone`: not available: it takes `&PipeWriter`
+- method `std::io::PipeWriter::try_clone`: offered as `(&PipeWriter) -> PipeWriter, or an error by its kind, else 'error'`
 - type alias `std::io::RawOsError`: not available: it is not in stable Rust (`raw_os_error_ty`)
 - trait `std::io::Read`: not available: scripts only get functions
 - method `std::io::Read::by_ref`: not available: it belongs to a trait
@@ -19567,24 +19568,24 @@
 - method `std::io::Seek::stream_len`: not available: it is not in stable Rust (`seek_stream_len`)
 - method `std::io::Seek::stream_position`: not available: it belongs to a trait
 - enum `std::io::SeekFrom`: a table
-- variant `std::io::SeekFrom::Current`: not available: it gives `SeekFrom`
+- variant `std::io::SeekFrom::Current`: offered as `(i64) -> SeekFrom`
 - field `std::io::SeekFrom::Current::0`: not available: scripts only get functions
-- variant `std::io::SeekFrom::End`: not available: it gives `SeekFrom`
+- variant `std::io::SeekFrom::End`: offered as `(i64) -> SeekFrom`
 - field `std::io::SeekFrom::End::0`: not available: scripts only get functions
-- variant `std::io::SeekFrom::Start`: not available: it gives `SeekFrom`
+- variant `std::io::SeekFrom::Start`: offered as `(u64) -> SeekFrom`
 - field `std::io::SeekFrom::Start::0`: not available: scripts only get functions
 - struct `std::io::Sink`: a table
 - struct `std::io::Split`: a table
 - struct `std::io::Stderr`: a table
-- method `std::io::Stderr::lock`: not available: it takes `&Stderr`
+- method `std::io::Stderr::lock`: not available: it gives `StderrLock<'_>`
 - struct `std::io::StderrLock`: a table
 - struct `std::io::Stdin`: a table
-- method `std::io::Stdin::lines`: not available: it takes `Stdin`
-- method `std::io::Stdin::lock`: not available: it takes `&Stdin`
-- method `std::io::Stdin::read_line`: not available: it takes `&Stdin`
+- method `std::io::Stdin::lines`: not available: it gives `std::io::Lines<StdinLock<'_>>`
+- method `std::io::Stdin::lock`: not available: it gives `StdinLock<'_>`
+- method `std::io::Stdin::read_line`: not available: it takes `&mut String`
 - struct `std::io::StdinLock`: a table
 - struct `std::io::Stdout`: a table
-- method `std::io::Stdout::lock`: not available: it takes `&Stdout`
+- method `std::io::Stdout::lock`: not available: it gives `StdoutLock<'_>`
 - struct `std::io::StdoutLock`: a table
 - struct `std::io::Take`: a table
 - method `std::io::Take::get_mut`: not available: it takes `&mut std::io::Take<T>`
@@ -19603,18 +19604,18 @@
 - method `std::io::Write::write_fmt`: not available: it belongs to a trait
 - method `std::io::Write::write_vectored`: not available: it belongs to a trait
 - struct `std::io::WriterPanicked`: a table
-- method `std::io::WriterPanicked::into_inner`: not available: it takes `WriterPanicked`
+- method `std::io::WriterPanicked::into_inner`: offered as `(WriterPanicked) -> Vec<u8>`
 - macro `std::io::const_error`: not available: it is not in stable Rust (`io_const_error`)
 - function `std::io::copy`: not available: it takes `&mut R`
-- function `std::io::empty`: not available: it gives `std::io::Empty`
+- function `std::io::empty`: offered as `() -> std::io::Empty`
 - function `std::io::pipe`: not available: it gives `(PipeReader, PipeWriter)`
 - module `std::io::prelude`: a table
 - function `std::io::read_to_string`: not available: none of these holds: `f64: std::io::Read`, `&str: std::io::Read`
-- function `std::io::repeat`: not available: it gives `std::io::Repeat`
-- function `std::io::sink`: not available: it gives `Sink`
-- function `std::io::stderr`: not available: it gives `Stderr`
-- function `std::io::stdin`: not available: it gives `Stdin`
-- function `std::io::stdout`: not available: it gives `Stdout`
+- function `std::io::repeat`: offered as `(u8) -> std::io::Repeat`, which a script writes as `["repeat"]`
+- function `std::io::sink`: offered as `() -> Sink`
+- function `std::io::stderr`: offered as `() -> Stderr`
+- function `std::io::stdin`: offered as `() -> Stdin`
+- function `std::io::stdout`: offered as `() -> Stdout`
 - macro `std::is_x86_feature_detected`: not available: scripts only get functions
 - module `std::isize`: a table
 - constant `std::isize::MAX`: not available: scripts only get functions
@@ -19991,21 +19992,21 @@
 - struct `std::net::Incoming`: a table
 - struct `std::net::IntoIncoming`: not available: it is not in stable Rust (`tcplistener_into_incoming`)
 - enum `std::net::IpAddr`: a table
-- variant `std::net::IpAddr::V4`: not available: it takes `Ipv4Addr`
+- variant `std::net::IpAddr::V4`: offered as `(Ipv4Addr) -> IpAddr`
 - field `std::net::IpAddr::V4::0`: not available: scripts only get functions
-- variant `std::net::IpAddr::V6`: not available: it takes `Ipv6Addr`
+- variant `std::net::IpAddr::V6`: offered as `(Ipv6Addr) -> IpAddr`
 - field `std::net::IpAddr::V6::0`: not available: scripts only get functions
 - method `std::net::IpAddr::as_octets`: not available: it is not in stable Rust (`ip_as_octets`)
 - method `std::net::IpAddr::is_benchmarking`: not available: it is not in stable Rust (`ip`)
 - method `std::net::IpAddr::is_documentation`: not available: it is not in stable Rust (`ip`)
 - method `std::net::IpAddr::is_global`: not available: it is not in stable Rust (`ip`)
-- method `std::net::IpAddr::is_ipv4`: not available: it takes `&IpAddr`
-- method `std::net::IpAddr::is_ipv6`: not available: it takes `&IpAddr`
-- method `std::net::IpAddr::is_loopback`: not available: it takes `&IpAddr`
-- method `std::net::IpAddr::is_multicast`: not available: it takes `&IpAddr`
-- method `std::net::IpAddr::is_unspecified`: not available: it takes `&IpAddr`
+- method `std::net::IpAddr::is_ipv4`: offered as `(&IpAddr) -> bool`
+- method `std::net::IpAddr::is_ipv6`: offered as `(&IpAddr) -> bool`
+- method `std::net::IpAddr::is_loopback`: offered as `(&IpAddr) -> bool`
+- method `std::net::IpAddr::is_multicast`: offered as `(&IpAddr) -> bool`
+- method `std::net::IpAddr::is_unspecified`: offered as `(&IpAddr) -> bool`
 - associated function `std::net::IpAddr::parse_ascii`: not available: it is not in stable Rust (`addr_parse_ascii`)
-- method `std::net::IpAddr::to_canonical`: not available: it takes `&IpAddr`
+- method `std::net::IpAddr::to_canonical`: offered as `(&IpAddr) -> IpAddr`
 - associated function `std::net::IpAddr::unspecified_from`: not available: it is not in stable Rust (`addr_unspecified_from`)
 - struct `std::net::Ipv4Addr`: a table
 - associated constant `std::net::Ipv4Addr::BITS`: not available: scripts only get functions
@@ -20013,25 +20014,25 @@
 - associated constant `std::net::Ipv4Addr::LOCALHOST`: not available: scripts only get functions
 - associated constant `std::net::Ipv4Addr::UNSPECIFIED`: not available: scripts only get functions
 - method `std::net::Ipv4Addr::as_octets`: not available: it is not in stable Rust (`ip_as_octets`)
-- associated function `std::net::Ipv4Addr::from_bits`: not available: it gives `Ipv4Addr`
+- associated function `std::net::Ipv4Addr::from_bits`: offered as `(u32) -> Ipv4Addr`
 - associated function `std::net::Ipv4Addr::from_octets`: not available: it takes `[u8; 4]`
 - method `std::net::Ipv4Addr::is_benchmarking`: not available: it is not in stable Rust (`ip`)
-- method `std::net::Ipv4Addr::is_broadcast`: not available: it takes `&Ipv4Addr`
-- method `std::net::Ipv4Addr::is_documentation`: not available: it takes `&Ipv4Addr`
+- method `std::net::Ipv4Addr::is_broadcast`: offered as `(&Ipv4Addr) -> bool`
+- method `std::net::Ipv4Addr::is_documentation`: offered as `(&Ipv4Addr) -> bool`
 - method `std::net::Ipv4Addr::is_global`: not available: it is not in stable Rust (`ip`)
-- method `std::net::Ipv4Addr::is_link_local`: not available: it takes `&Ipv4Addr`
-- method `std::net::Ipv4Addr::is_loopback`: not available: it takes `&Ipv4Addr`
-- method `std::net::Ipv4Addr::is_multicast`: not available: it takes `&Ipv4Addr`
-- method `std::net::Ipv4Addr::is_private`: not available: it takes `&Ipv4Addr`
+- method `std::net::Ipv4Addr::is_link_local`: offered as `(&Ipv4Addr) -> bool`
+- method `std::net::Ipv4Addr::is_loopback`: offered as `(&Ipv4Addr) -> bool`
+- method `std::net::Ipv4Addr::is_multicast`: offered as `(&Ipv4Addr) -> bool`
+- method `std::net::Ipv4Addr::is_private`: offered as `(&Ipv4Addr) -> bool`
 - method `std::net::Ipv4Addr::is_reserved`: not available: it is not in stable Rust (`ip`)
 - method `std::net::Ipv4Addr::is_shared`: not available: it is not in stable Rust (`ip`)
-- method `std::net::Ipv4Addr::is_unspecified`: not available: it takes `&Ipv4Addr`
-- associated function `std::net::Ipv4Addr::new`: not available: it gives `Ipv4Addr`
-- method `std::net::Ipv4Addr::octets`: not available: it takes `&Ipv4Addr`
+- method `std::net::Ipv4Addr::is_unspecified`: offered as `(&Ipv4Addr) -> bool`
+- associated function `std::net::Ipv4Addr::new`: offered as `(u8, u8, u8, u8) -> Ipv4Addr`
+- method `std::net::Ipv4Addr::octets`: not available: it gives `[u8; 4]`
 - associated function `std::net::Ipv4Addr::parse_ascii`: not available: it is not in stable Rust (`addr_parse_ascii`)
-- method `std::net::Ipv4Addr::to_bits`: not available: it takes `Ipv4Addr`
-- method `std::net::Ipv4Addr::to_ipv6_compatible`: not available: it takes `&Ipv4Addr`
-- method `std::net::Ipv4Addr::to_ipv6_mapped`: not available: it takes `&Ipv4Addr`
+- method `std::net::Ipv4Addr::to_bits`: offered as `(Ipv4Addr) -> u32`
+- method `std::net::Ipv4Addr::to_ipv6_compatible`: offered as `(&Ipv4Addr) -> Ipv6Addr`
+- method `std::net::Ipv4Addr::to_ipv6_mapped`: offered as `(&Ipv4Addr) -> Ipv6Addr`
 - struct `std::net::Ipv6Addr`: a table
 - associated constant `std::net::Ipv6Addr::BITS`: not available: scripts only get functions
 - associated constant `std::net::Ipv6Addr::LOCALHOST`: not available: scripts only get functions
@@ -20044,22 +20045,22 @@
 - method `std::net::Ipv6Addr::is_documentation`: not available: it is not in stable Rust (`ip`)
 - method `std::net::Ipv6Addr::is_global`: not available: it is not in stable Rust (`ip`)
 - method `std::net::Ipv6Addr::is_ipv4_mapped`: not available: it is not in stable Rust (`ip`)
-- method `std::net::Ipv6Addr::is_loopback`: not available: it takes `&Ipv6Addr`
-- method `std::net::Ipv6Addr::is_multicast`: not available: it takes `&Ipv6Addr`
+- method `std::net::Ipv6Addr::is_loopback`: offered as `(&Ipv6Addr) -> bool`
+- method `std::net::Ipv6Addr::is_multicast`: offered as `(&Ipv6Addr) -> bool`
 - method `std::net::Ipv6Addr::is_unicast`: not available: it is not in stable Rust (`ip`)
 - method `std::net::Ipv6Addr::is_unicast_global`: not available: it is not in stable Rust (`ip`)
-- method `std::net::Ipv6Addr::is_unicast_link_local`: not available: it takes `&Ipv6Addr`
-- method `std::net::Ipv6Addr::is_unique_local`: not available: it takes `&Ipv6Addr`
-- method `std::net::Ipv6Addr::is_unspecified`: not available: it takes `&Ipv6Addr`
+- method `std::net::Ipv6Addr::is_unicast_link_local`: offered as `(&Ipv6Addr) -> bool`
+- method `std::net::Ipv6Addr::is_unique_local`: offered as `(&Ipv6Addr) -> bool`
+- method `std::net::Ipv6Addr::is_unspecified`: offered as `(&Ipv6Addr) -> bool`
 - method `std::net::Ipv6Addr::multicast_scope`: not available: it is not in stable Rust (`ip`)
-- associated function `std::net::Ipv6Addr::new`: not available: it gives `Ipv6Addr`
-- method `std::net::Ipv6Addr::octets`: not available: it takes `&Ipv6Addr`
+- associated function `std::net::Ipv6Addr::new`: offered as `(u16, u16, u16, u16, u16, u16, u16, u16) -> Ipv6Addr`
+- method `std::net::Ipv6Addr::octets`: not available: it gives `[u8; 16]`
 - associated function `std::net::Ipv6Addr::parse_ascii`: not available: it is not in stable Rust (`addr_parse_ascii`)
-- method `std::net::Ipv6Addr::segments`: not available: it takes `&Ipv6Addr`
-- method `std::net::Ipv6Addr::to_bits`: not available: it takes `Ipv6Addr`
-- method `std::net::Ipv6Addr::to_canonical`: not available: it takes `&Ipv6Addr`
-- method `std::net::Ipv6Addr::to_ipv4`: not available: it takes `&Ipv6Addr`
-- method `std::net::Ipv6Addr::to_ipv4_mapped`: not available: it takes `&Ipv6Addr`
+- method `std::net::Ipv6Addr::segments`: not available: it gives `[u16; 8]`
+- method `std::net::Ipv6Addr::to_bits`: not available: it gives `u128`
+- method `std::net::Ipv6Addr::to_canonical`: offered as `(&Ipv6Addr) -> IpAddr`
+- method `std::net::Ipv6Addr::to_ipv4`: not available: it gives `Option<Ipv4Addr>`
+- method `std::net::Ipv6Addr::to_ipv4_mapped`: not available: it gives `Option<Ipv4Addr>`
 - enum `std::net::Ipv6MulticastScope`: not available: it is not in stable Rust (`ip`)
 - variant `std::net::Ipv6MulticastScope::AdminLocal`: not available: it is not in stable Rust (`ip`)
 - variant `std::net::Ipv6MulticastScope::Global`: not available: it is not in stable Rust (`ip`)
@@ -20080,107 +20081,107 @@
 - variant `std::net::Shutdown::Read`: not available: scripts only get functions
 - variant `std::net::Shutdown::Write`: not available: scripts only get functions
 - enum `std::net::SocketAddr`: a table
-- variant `std::net::SocketAddr::V4`: not available: it takes `SocketAddrV4`
+- variant `std::net::SocketAddr::V4`: offered as `(SocketAddrV4) -> std::net::SocketAddr`
 - field `std::net::SocketAddr::V4::0`: not available: scripts only get functions
-- variant `std::net::SocketAddr::V6`: not available: it takes `SocketAddrV6`
+- variant `std::net::SocketAddr::V6`: offered as `(SocketAddrV6) -> std::net::SocketAddr`
 - field `std::net::SocketAddr::V6::0`: not available: scripts only get functions
-- method `std::net::SocketAddr::ip`: not available: it takes `&std::net::SocketAddr`
-- method `std::net::SocketAddr::is_ipv4`: not available: it takes `&std::net::SocketAddr`
-- method `std::net::SocketAddr::is_ipv6`: not available: it takes `&std::net::SocketAddr`
-- associated function `std::net::SocketAddr::new`: not available: it takes `IpAddr`
+- method `std::net::SocketAddr::ip`: offered as `(&std::net::SocketAddr) -> IpAddr`
+- method `std::net::SocketAddr::is_ipv4`: offered as `(&std::net::SocketAddr) -> bool`
+- method `std::net::SocketAddr::is_ipv6`: offered as `(&std::net::SocketAddr) -> bool`
+- associated function `std::net::SocketAddr::new`: offered as `(IpAddr, u16) -> std::net::SocketAddr`
 - associated function `std::net::SocketAddr::parse_ascii`: not available: it is not in stable Rust (`addr_parse_ascii`)
-- method `std::net::SocketAddr::port`: not available: it takes `&std::net::SocketAddr`
-- method `std::net::SocketAddr::set_ip`: not available: it takes `&mut std::net::SocketAddr`
-- method `std::net::SocketAddr::set_port`: not available: it takes `&mut std::net::SocketAddr`
+- method `std::net::SocketAddr::port`: offered as `(&std::net::SocketAddr) -> u16`
+- method `std::net::SocketAddr::set_ip`: offered as `(&mut std::net::SocketAddr, IpAddr) -> ()`
+- method `std::net::SocketAddr::set_port`: offered as `(&mut std::net::SocketAddr, u16) -> ()`
 - associated function `std::net::SocketAddr::unspecified_from`: not available: it is not in stable Rust (`addr_unspecified_from`)
 - struct `std::net::SocketAddrV4`: a table
-- method `std::net::SocketAddrV4::ip`: not available: it takes `&SocketAddrV4`
-- associated function `std::net::SocketAddrV4::new`: not available: it takes `Ipv4Addr`
+- method `std::net::SocketAddrV4::ip`: not available: it gives `&Ipv4Addr`
+- associated function `std::net::SocketAddrV4::new`: offered as `(Ipv4Addr, u16) -> SocketAddrV4`
 - associated function `std::net::SocketAddrV4::parse_ascii`: not available: it is not in stable Rust (`addr_parse_ascii`)
-- method `std::net::SocketAddrV4::port`: not available: it takes `&SocketAddrV4`
-- method `std::net::SocketAddrV4::set_ip`: not available: it takes `&mut SocketAddrV4`
-- method `std::net::SocketAddrV4::set_port`: not available: it takes `&mut SocketAddrV4`
+- method `std::net::SocketAddrV4::port`: offered as `(&SocketAddrV4) -> u16`
+- method `std::net::SocketAddrV4::set_ip`: offered as `(&mut SocketAddrV4, Ipv4Addr) -> ()`
+- method `std::net::SocketAddrV4::set_port`: offered as `(&mut SocketAddrV4, u16) -> ()`
 - struct `std::net::SocketAddrV6`: a table
-- method `std::net::SocketAddrV6::flowinfo`: not available: it takes `&SocketAddrV6`
-- method `std::net::SocketAddrV6::ip`: not available: it takes `&SocketAddrV6`
-- associated function `std::net::SocketAddrV6::new`: not available: it takes `Ipv6Addr`
+- method `std::net::SocketAddrV6::flowinfo`: offered as `(&SocketAddrV6) -> u32`
+- method `std::net::SocketAddrV6::ip`: not available: it gives `&Ipv6Addr`
+- associated function `std::net::SocketAddrV6::new`: offered as `(Ipv6Addr, u16, u32, u32) -> SocketAddrV6`
 - associated function `std::net::SocketAddrV6::parse_ascii`: not available: it is not in stable Rust (`addr_parse_ascii`)
-- method `std::net::SocketAddrV6::port`: not available: it takes `&SocketAddrV6`
-- method `std::net::SocketAddrV6::scope_id`: not available: it takes `&SocketAddrV6`
-- method `std::net::SocketAddrV6::set_flowinfo`: not available: it takes `&mut SocketAddrV6`
-- method `std::net::SocketAddrV6::set_ip`: not available: it takes `&mut SocketAddrV6`
-- method `std::net::SocketAddrV6::set_port`: not available: it takes `&mut SocketAddrV6`
-- method `std::net::SocketAddrV6::set_scope_id`: not available: it takes `&mut SocketAddrV6`
+- method `std::net::SocketAddrV6::port`: offered as `(&SocketAddrV6) -> u16`
+- method `std::net::SocketAddrV6::scope_id`: offered as `(&SocketAddrV6) -> u32`
+- method `std::net::SocketAddrV6::set_flowinfo`: offered as `(&mut SocketAddrV6, u32) -> ()`
+- method `std::net::SocketAddrV6::set_ip`: offered as `(&mut SocketAddrV6, Ipv6Addr) -> ()`
+- method `std::net::SocketAddrV6::set_port`: offered as `(&mut SocketAddrV6, u16) -> ()`
+- method `std::net::SocketAddrV6::set_scope_id`: offered as `(&mut SocketAddrV6, u32) -> ()`
 - struct `std::net::TcpListener`: a table
-- method `std::net::TcpListener::accept`: not available: it takes `&TcpListener`
-- associated function `std::net::TcpListener::bind`: not available: it gives `TcpListener`
-- method `std::net::TcpListener::incoming`: not available: it takes `&TcpListener`
+- method `std::net::TcpListener::accept`: not available: it gives `(TcpStream, std::net::SocketAddr)`
+- associated function `std::net::TcpListener::bind`: offered as `(&str) -> TcpListener, or an error by its kind, else 'error'`
+- method `std::net::TcpListener::incoming`: not available: it gives `std::net::Incoming<'_>`
 - method `std::net::TcpListener::into_incoming`: not available: it is not in stable Rust (`tcplistener_into_incoming`)
-- method `std::net::TcpListener::local_addr`: not available: it takes `&TcpListener`
-- method `std::net::TcpListener::only_v6`: not available: it takes `&TcpListener`
-- method `std::net::TcpListener::set_nonblocking`: not available: it takes `&TcpListener`
-- method `std::net::TcpListener::set_only_v6`: not available: it takes `&TcpListener`
-- method `std::net::TcpListener::set_ttl`: not available: it takes `&TcpListener`
-- method `std::net::TcpListener::take_error`: not available: it takes `&TcpListener`
-- method `std::net::TcpListener::try_clone`: not available: it takes `&TcpListener`
-- method `std::net::TcpListener::ttl`: not available: it takes `&TcpListener`
+- method `std::net::TcpListener::local_addr`: offered as `(&TcpListener) -> std::net::SocketAddr, or an error by its kind, else 'error'`
+- method `std::net::TcpListener::only_v6`: offered as `(&TcpListener) -> bool, or an error by its kind, else 'error'`
+- method `std::net::TcpListener::set_nonblocking`: offered as `(&TcpListener, bool) -> (), or an error by its kind, else 'error'`
+- method `std::net::TcpListener::set_only_v6`: offered as `(&TcpListener, bool) -> (), or an error by its kind, else 'error'`
+- method `std::net::TcpListener::set_ttl`: offered as `(&TcpListener, u32) -> (), or an error by its kind, else 'error'`
+- method `std::net::TcpListener::take_error`: not available: it gives `Option<std::io::Error>`
+- method `std::net::TcpListener::try_clone`: offered as `(&TcpListener) -> TcpListener, or an error by its kind, else 'error'`
+- method `std::net::TcpListener::ttl`: offered as `(&TcpListener) -> u32, or an error by its kind, else 'error'`
 - struct `std::net::TcpStream`: a table
-- associated function `std::net::TcpStream::connect`: not available: it gives `TcpStream`
-- associated function `std::net::TcpStream::connect_timeout`: not available: it takes `&std::net::SocketAddr`
+- associated function `std::net::TcpStream::connect`: offered as `(&str) -> TcpStream, or an error by its kind, else 'error'`
+- associated function `std::net::TcpStream::connect_timeout`: offered as `(&std::net::SocketAddr, Duration) -> TcpStream, or an error by its kind, else 'error'`
 - method `std::net::TcpStream::keepalive`: not available: it is not in stable Rust (`tcp_keepalive`)
 - method `std::net::TcpStream::linger`: not available: it is not in stable Rust (`tcp_linger`)
-- method `std::net::TcpStream::local_addr`: not available: it takes `&TcpStream`
-- method `std::net::TcpStream::nodelay`: not available: it takes `&TcpStream`
-- method `std::net::TcpStream::peek`: not available: it takes `&TcpStream`
-- method `std::net::TcpStream::peer_addr`: not available: it takes `&TcpStream`
-- method `std::net::TcpStream::read_timeout`: not available: it takes `&TcpStream`
+- method `std::net::TcpStream::local_addr`: offered as `(&TcpStream) -> std::net::SocketAddr, or an error by its kind, else 'error'`
+- method `std::net::TcpStream::nodelay`: offered as `(&TcpStream) -> bool, or an error by its kind, else 'error'`
+- method `std::net::TcpStream::peek`: not available: it takes `&mut [u8]`
+- method `std::net::TcpStream::peer_addr`: offered as `(&TcpStream) -> std::net::SocketAddr, or an error by its kind, else 'error'`
+- method `std::net::TcpStream::read_timeout`: not available: it gives `Option<Duration>`
 - method `std::net::TcpStream::set_keepalive`: not available: it is not in stable Rust (`tcp_keepalive`)
 - method `std::net::TcpStream::set_linger`: not available: it is not in stable Rust (`tcp_linger`)
-- method `std::net::TcpStream::set_nodelay`: not available: it takes `&TcpStream`
-- method `std::net::TcpStream::set_nonblocking`: not available: it takes `&TcpStream`
-- method `std::net::TcpStream::set_read_timeout`: not available: it takes `&TcpStream`
-- method `std::net::TcpStream::set_ttl`: not available: it takes `&TcpStream`
-- method `std::net::TcpStream::set_write_timeout`: not available: it takes `&TcpStream`
-- method `std::net::TcpStream::shutdown`: not available: it takes `&TcpStream`
-- method `std::net::TcpStream::take_error`: not available: it takes `&TcpStream`
-- method `std::net::TcpStream::try_clone`: not available: it takes `&TcpStream`
-- method `std::net::TcpStream::ttl`: not available: it takes `&TcpStream`
-- method `std::net::TcpStream::write_timeout`: not available: it takes `&TcpStream`
+- method `std::net::TcpStream::set_nodelay`: offered as `(&TcpStream, bool) -> (), or an error by its kind, else 'error'`
+- method `std::net::TcpStream::set_nonblocking`: offered as `(&TcpStream, bool) -> (), or an error by its kind, else 'error'`
+- method `std::net::TcpStream::set_read_timeout`: not available: it takes `Option<Duration>`
+- method `std::net::TcpStream::set_ttl`: offered as `(&TcpStream, u32) -> (), or an error by its kind, else 'error'`
+- method `std::net::TcpStream::set_write_timeout`: not available: it takes `Option<Duration>`
+- method `std::net::TcpStream::shutdown`: offered as `(&TcpStream, Shutdown) -> (), or an error by its kind, else 'error'`
+- method `std::net::TcpStream::take_error`: not available: it gives `Option<std::io::Error>`
+- method `std::net::TcpStream::try_clone`: offered as `(&TcpStream) -> TcpStream, or an error by its kind, else 'error'`
+- method `std::net::TcpStream::ttl`: offered as `(&TcpStream) -> u32, or an error by its kind, else 'error'`
+- method `std::net::TcpStream::write_timeout`: not available: it gives `Option<Duration>`
 - trait `std::net::ToSocketAddrs`: not available: scripts only get functions
 - associated type `std::net::ToSocketAddrs::Iter`: not available: scripts only get functions
 - method `std::net::ToSocketAddrs::to_socket_addrs`: not available: it belongs to a trait
 - struct `std::net::UdpSocket`: a table
-- associated function `std::net::UdpSocket::bind`: not available: it gives `UdpSocket`
-- method `std::net::UdpSocket::broadcast`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::connect`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::join_multicast_v4`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::join_multicast_v6`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::leave_multicast_v4`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::leave_multicast_v6`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::local_addr`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::multicast_loop_v4`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::multicast_loop_v6`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::multicast_ttl_v4`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::peek`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::peek_from`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::peer_addr`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::read_timeout`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::recv`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::recv_from`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::send`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::send_to`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::set_broadcast`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::set_multicast_loop_v4`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::set_multicast_loop_v6`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::set_multicast_ttl_v4`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::set_nonblocking`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::set_read_timeout`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::set_ttl`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::set_write_timeout`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::take_error`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::try_clone`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::ttl`: not available: it takes `&UdpSocket`
-- method `std::net::UdpSocket::write_timeout`: not available: it takes `&UdpSocket`
+- associated function `std::net::UdpSocket::bind`: offered as `(&str) -> UdpSocket, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::broadcast`: offered as `(&UdpSocket) -> bool, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::connect`: offered as `(&UdpSocket, &str) -> (), or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::join_multicast_v4`: offered as `(&UdpSocket, &Ipv4Addr, &Ipv4Addr) -> (), or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::join_multicast_v6`: offered as `(&UdpSocket, &Ipv6Addr, u32) -> (), or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::leave_multicast_v4`: offered as `(&UdpSocket, &Ipv4Addr, &Ipv4Addr) -> (), or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::leave_multicast_v6`: offered as `(&UdpSocket, &Ipv6Addr, u32) -> (), or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::local_addr`: offered as `(&UdpSocket) -> std::net::SocketAddr, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::multicast_loop_v4`: offered as `(&UdpSocket) -> bool, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::multicast_loop_v6`: offered as `(&UdpSocket) -> bool, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::multicast_ttl_v4`: offered as `(&UdpSocket) -> u32, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::peek`: not available: it takes `&mut [u8]`
+- method `std::net::UdpSocket::peek_from`: not available: it takes `&mut [u8]`
+- method `std::net::UdpSocket::peer_addr`: offered as `(&UdpSocket) -> std::net::SocketAddr, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::read_timeout`: not available: it gives `Option<Duration>`
+- method `std::net::UdpSocket::recv`: not available: it takes `&mut [u8]`
+- method `std::net::UdpSocket::recv_from`: not available: it takes `&mut [u8]`
+- method `std::net::UdpSocket::send`: offered as `(&UdpSocket, &[u8]) -> usize, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::send_to`: offered as `(&UdpSocket, &[u8], &str) -> usize, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::set_broadcast`: offered as `(&UdpSocket, bool) -> (), or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::set_multicast_loop_v4`: offered as `(&UdpSocket, bool) -> (), or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::set_multicast_loop_v6`: offered as `(&UdpSocket, bool) -> (), or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::set_multicast_ttl_v4`: offered as `(&UdpSocket, u32) -> (), or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::set_nonblocking`: offered as `(&UdpSocket, bool) -> (), or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::set_read_timeout`: not available: it takes `Option<Duration>`
+- method `std::net::UdpSocket::set_ttl`: offered as `(&UdpSocket, u32) -> (), or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::set_write_timeout`: not available: it takes `Option<Duration>`
+- method `std::net::UdpSocket::take_error`: not available: it gives `Option<std::io::Error>`
+- method `std::net::UdpSocket::try_clone`: offered as `(&UdpSocket) -> UdpSocket, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::ttl`: offered as `(&UdpSocket) -> u32, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::write_timeout`: not available: it gives `Option<Duration>`
 - function `std::net::hostname`: not available: it is not in stable Rust (`gethostname`)
 - module `std::num`: a table
 - struct `std::num::Complex`: not available: it is not in stable Rust (`complex_numbers`)
@@ -21205,7 +21206,7 @@
 - method `std::num::NonZeroUsize::unchecked_mul`: not available: it is not in stable Rust (`nonzero_ops`)
 - struct `std::num::ParseFloatError`: a table
 - struct `std::num::ParseIntError`: a table
-- method `std::num::ParseIntError::kind`: not available: it takes `&ParseIntError`
+- method `std::num::ParseIntError::kind`: not available: it gives `&IntErrorKind`
 - struct `std::num::Saturating`: a table
 - field `std::num::Saturating::0`: not available: scripts only get functions
 - associated constant `std::num::Saturating::BITS`: not available: scripts only get functions
@@ -21959,7 +21960,7 @@
 - trait `std::os::fd::IntoRawFd`: not available: scripts only get functions (only on linux and macos)
 - method `std::os::fd::IntoRawFd::into_raw_fd`: not available: it belongs to a trait (only on linux and macos)
 - struct `std::os::fd::OwnedFd`: a table (only on linux and macos)
-- method `std::os::fd::OwnedFd::try_clone`: not available: it takes `&OwnedFd` (only on linux and macos)
+- method `std::os::fd::OwnedFd::try_clone`: offered as `(&OwnedFd) -> OwnedFd, or an error by its kind, else 'error'` (only on linux and macos)
 - type alias `std::os::fd::RawFd`: not available: scripts only get functions (only on linux and macos)
 - constant `std::os::fd::STDERR`: not available: it is not in stable Rust (`stdio_fd_consts`) (only on linux and macos)
 - constant `std::os::fd::STDIN`: not available: it is not in stable Rust (`stdio_fd_consts`) (only on linux and macos)
@@ -22166,9 +22167,9 @@
 - struct `std::os::unix::net::ScmCredentials`: not available: it is not in stable Rust (`unix_socket_ancillary_data`) (only on linux)
 - struct `std::os::unix::net::ScmRights`: not available: it is not in stable Rust (`unix_socket_ancillary_data`) (only on linux)
 - struct `std::os::unix::net::SocketAddr`: a table (only on linux and macos)
-- method `std::os::unix::net::SocketAddr::as_pathname`: not available: it takes `&std::os::unix::net::SocketAddr` (only on linux and macos)
-- associated function `std::os::unix::net::SocketAddr::from_pathname`: not available: it gives `std::os::unix::net::SocketAddr` (only on linux and macos)
-- method `std::os::unix::net::SocketAddr::is_unnamed`: not available: it takes `&std::os::unix::net::SocketAddr` (only on linux and macos)
+- method `std::os::unix::net::SocketAddr::as_pathname`: not available: it gives `Option<&Path>` (only on linux and macos)
+- associated function `std::os::unix::net::SocketAddr::from_pathname`: offered as `(&str) -> std::os::unix::net::SocketAddr, or an error by its kind, else 'error'` (only on linux and macos)
+- method `std::os::unix::net::SocketAddr::is_unnamed`: offered as `(&std::os::unix::net::SocketAddr) -> bool` (only on linux and macos)
 - struct `std::os::unix::net::SocketAncillary`: not available: it is not in stable Rust (`unix_socket_ancillary_data`) (only on linux)
 - method `std::os::unix::net::SocketAncillary::add_creds`: not available: it is not in stable Rust (`unix_socket_ancillary_data`) (only on linux)
 - method `std::os::unix::net::SocketAncillary::add_fds`: not available: it is not in stable Rust (`unix_socket_ancillary_data`) (only on linux)
@@ -22192,62 +22193,62 @@
 - field `std::os::unix::net::UCred::pid`: not available: it is not in stable Rust (`peer_credentials_unix_socket`) (only on linux and macos)
 - field `std::os::unix::net::UCred::uid`: not available: it is not in stable Rust (`peer_credentials_unix_socket`) (only on linux and macos)
 - struct `std::os::unix::net::UnixDatagram`: a table (only on linux and macos)
-- associated function `std::os::unix::net::UnixDatagram::bind`: not available: it gives `UnixDatagram` (only on linux and macos)
-- associated function `std::os::unix::net::UnixDatagram::bind_addr`: not available: it takes `&std::os::unix::net::SocketAddr` (only on linux and macos)
-- method `std::os::unix::net::UnixDatagram::connect`: not available: it takes `&UnixDatagram` (only on linux and macos)
-- method `std::os::unix::net::UnixDatagram::connect_addr`: not available: it takes `&UnixDatagram` (only on linux and macos)
-- method `std::os::unix::net::UnixDatagram::local_addr`: not available: it takes `&UnixDatagram` (only on linux and macos)
+- associated function `std::os::unix::net::UnixDatagram::bind`: offered as `(&str) -> UnixDatagram, or an error by its kind, else 'error'` (only on linux and macos)
+- associated function `std::os::unix::net::UnixDatagram::bind_addr`: offered as `(&std::os::unix::net::SocketAddr) -> UnixDatagram, or an error by its kind, else 'error'` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::connect`: offered as `(&UnixDatagram, &str) -> (), or an error by its kind, else 'error'` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::connect_addr`: offered as `(&UnixDatagram, &std::os::unix::net::SocketAddr) -> (), or an error by its kind, else 'error'` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::local_addr`: offered as `(&UnixDatagram) -> std::os::unix::net::SocketAddr, or an error by its kind, else 'error'` (only on linux and macos)
 - associated function `std::os::unix::net::UnixDatagram::pair`: not available: it gives `(UnixDatagram, UnixDatagram)` (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::peek`: not available: it is not in stable Rust (`unix_socket_peek`) (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::peek_from`: not available: it is not in stable Rust (`unix_socket_peek`) (only on linux and macos)
-- method `std::os::unix::net::UnixDatagram::peer_addr`: not available: it takes `&UnixDatagram` (only on linux and macos)
-- method `std::os::unix::net::UnixDatagram::read_timeout`: not available: it takes `&UnixDatagram` (only on linux and macos)
-- method `std::os::unix::net::UnixDatagram::recv`: not available: it takes `&UnixDatagram` (only on linux and macos)
-- method `std::os::unix::net::UnixDatagram::recv_from`: not available: it takes `&UnixDatagram` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::peer_addr`: offered as `(&UnixDatagram) -> std::os::unix::net::SocketAddr, or an error by its kind, else 'error'` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::read_timeout`: not available: it gives `Option<Duration>` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::recv`: not available: it takes `&mut [u8]` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::recv_from`: not available: it takes `&mut [u8]` (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::recv_vectored_with_ancillary`: not available: it is not in stable Rust (`unix_socket_ancillary_data`) (only on linux)
 - method `std::os::unix::net::UnixDatagram::recv_vectored_with_ancillary_from`: not available: it is not in stable Rust (`unix_socket_ancillary_data`) (only on linux)
-- method `std::os::unix::net::UnixDatagram::send`: not available: it takes `&UnixDatagram` (only on linux and macos)
-- method `std::os::unix::net::UnixDatagram::send_to`: not available: it takes `&UnixDatagram` (only on linux and macos)
-- method `std::os::unix::net::UnixDatagram::send_to_addr`: not available: it takes `&UnixDatagram` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::send`: offered as `(&UnixDatagram, &[u8]) -> usize, or an error by its kind, else 'error'` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::send_to`: offered as `(&UnixDatagram, &[u8], &str) -> usize, or an error by its kind, else 'error'` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::send_to_addr`: offered as `(&UnixDatagram, &[u8], &std::os::unix::net::SocketAddr) -> usize, or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::send_vectored_with_ancillary`: not available: it is not in stable Rust (`unix_socket_ancillary_data`) (only on linux)
 - method `std::os::unix::net::UnixDatagram::send_vectored_with_ancillary_to`: not available: it is not in stable Rust (`unix_socket_ancillary_data`) (only on linux)
 - method `std::os::unix::net::UnixDatagram::set_mark`: not available: it is not in stable Rust (`unix_set_mark`) (only on linux)
-- method `std::os::unix::net::UnixDatagram::set_nonblocking`: not available: it takes `&UnixDatagram` (only on linux and macos)
-- method `std::os::unix::net::UnixDatagram::set_read_timeout`: not available: it takes `&UnixDatagram` (only on linux and macos)
-- method `std::os::unix::net::UnixDatagram::set_write_timeout`: not available: it takes `&UnixDatagram` (only on linux and macos)
-- method `std::os::unix::net::UnixDatagram::shutdown`: not available: it takes `&UnixDatagram` (only on linux and macos)
-- method `std::os::unix::net::UnixDatagram::take_error`: not available: it takes `&UnixDatagram` (only on linux and macos)
-- method `std::os::unix::net::UnixDatagram::try_clone`: not available: it takes `&UnixDatagram` (only on linux and macos)
-- associated function `std::os::unix::net::UnixDatagram::unbound`: not available: it gives `UnixDatagram` (only on linux and macos)
-- method `std::os::unix::net::UnixDatagram::write_timeout`: not available: it takes `&UnixDatagram` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::set_nonblocking`: offered as `(&UnixDatagram, bool) -> (), or an error by its kind, else 'error'` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::set_read_timeout`: not available: it takes `Option<Duration>` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::set_write_timeout`: not available: it takes `Option<Duration>` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::shutdown`: offered as `(&UnixDatagram, Shutdown) -> (), or an error by its kind, else 'error'` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::take_error`: not available: it gives `Option<std::io::Error>` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::try_clone`: offered as `(&UnixDatagram) -> UnixDatagram, or an error by its kind, else 'error'` (only on linux and macos)
+- associated function `std::os::unix::net::UnixDatagram::unbound`: offered as `() -> UnixDatagram, or an error by its kind, else 'error'` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::write_timeout`: not available: it gives `Option<Duration>` (only on linux and macos)
 - struct `std::os::unix::net::UnixListener`: a table (only on linux and macos)
-- method `std::os::unix::net::UnixListener::accept`: not available: it takes `&UnixListener` (only on linux and macos)
-- associated function `std::os::unix::net::UnixListener::bind`: not available: it gives `UnixListener` (only on linux and macos)
-- associated function `std::os::unix::net::UnixListener::bind_addr`: not available: it takes `&std::os::unix::net::SocketAddr` (only on linux and macos)
-- method `std::os::unix::net::UnixListener::incoming`: not available: it takes `&UnixListener` (only on linux and macos)
-- method `std::os::unix::net::UnixListener::local_addr`: not available: it takes `&UnixListener` (only on linux and macos)
-- method `std::os::unix::net::UnixListener::set_nonblocking`: not available: it takes `&UnixListener` (only on linux and macos)
-- method `std::os::unix::net::UnixListener::take_error`: not available: it takes `&UnixListener` (only on linux and macos)
-- method `std::os::unix::net::UnixListener::try_clone`: not available: it takes `&UnixListener` (only on linux and macos)
+- method `std::os::unix::net::UnixListener::accept`: not available: it gives `(UnixStream, std::os::unix::net::SocketAddr)` (only on linux and macos)
+- associated function `std::os::unix::net::UnixListener::bind`: offered as `(&str) -> UnixListener, or an error by its kind, else 'error'` (only on linux and macos)
+- associated function `std::os::unix::net::UnixListener::bind_addr`: offered as `(&std::os::unix::net::SocketAddr) -> UnixListener, or an error by its kind, else 'error'` (only on linux and macos)
+- method `std::os::unix::net::UnixListener::incoming`: not available: it gives `std::os::unix::net::Incoming<'_>` (only on linux and macos)
+- method `std::os::unix::net::UnixListener::local_addr`: offered as `(&UnixListener) -> std::os::unix::net::SocketAddr, or an error by its kind, else 'error'` (only on linux and macos)
+- method `std::os::unix::net::UnixListener::set_nonblocking`: offered as `(&UnixListener, bool) -> (), or an error by its kind, else 'error'` (only on linux and macos)
+- method `std::os::unix::net::UnixListener::take_error`: not available: it gives `Option<std::io::Error>` (only on linux and macos)
+- method `std::os::unix::net::UnixListener::try_clone`: offered as `(&UnixListener) -> UnixListener, or an error by its kind, else 'error'` (only on linux and macos)
 - struct `std::os::unix::net::UnixStream`: a table (only on linux and macos)
-- associated function `std::os::unix::net::UnixStream::connect`: not available: it gives `UnixStream` (only on linux and macos)
-- associated function `std::os::unix::net::UnixStream::connect_addr`: not available: it takes `&std::os::unix::net::SocketAddr` (only on linux and macos)
-- method `std::os::unix::net::UnixStream::local_addr`: not available: it takes `&UnixStream` (only on linux and macos)
+- associated function `std::os::unix::net::UnixStream::connect`: offered as `(&str) -> UnixStream, or an error by its kind, else 'error'` (only on linux and macos)
+- associated function `std::os::unix::net::UnixStream::connect_addr`: offered as `(&std::os::unix::net::SocketAddr) -> UnixStream, or an error by its kind, else 'error'` (only on linux and macos)
+- method `std::os::unix::net::UnixStream::local_addr`: offered as `(&UnixStream) -> std::os::unix::net::SocketAddr, or an error by its kind, else 'error'` (only on linux and macos)
 - associated function `std::os::unix::net::UnixStream::pair`: not available: it gives `(UnixStream, UnixStream)` (only on linux and macos)
 - method `std::os::unix::net::UnixStream::peek`: not available: it is not in stable Rust (`unix_socket_peek`) (only on linux and macos)
-- method `std::os::unix::net::UnixStream::peer_addr`: not available: it takes `&UnixStream` (only on linux and macos)
+- method `std::os::unix::net::UnixStream::peer_addr`: offered as `(&UnixStream) -> std::os::unix::net::SocketAddr, or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixStream::peer_cred`: not available: it is not in stable Rust (`peer_credentials_unix_socket`) (only on linux and macos)
-- method `std::os::unix::net::UnixStream::read_timeout`: not available: it takes `&UnixStream` (only on linux and macos)
+- method `std::os::unix::net::UnixStream::read_timeout`: not available: it gives `Option<Duration>` (only on linux and macos)
 - method `std::os::unix::net::UnixStream::recv_vectored_with_ancillary`: not available: it is not in stable Rust (`unix_socket_ancillary_data`) (only on linux)
 - method `std::os::unix::net::UnixStream::send_vectored_with_ancillary`: not available: it is not in stable Rust (`unix_socket_ancillary_data`) (only on linux)
 - method `std::os::unix::net::UnixStream::set_mark`: not available: it is not in stable Rust (`unix_set_mark`) (only on linux)
-- method `std::os::unix::net::UnixStream::set_nonblocking`: not available: it takes `&UnixStream` (only on linux and macos)
-- method `std::os::unix::net::UnixStream::set_read_timeout`: not available: it takes `&UnixStream` (only on linux and macos)
-- method `std::os::unix::net::UnixStream::set_write_timeout`: not available: it takes `&UnixStream` (only on linux and macos)
-- method `std::os::unix::net::UnixStream::shutdown`: not available: it takes `&UnixStream` (only on linux and macos)
-- method `std::os::unix::net::UnixStream::take_error`: not available: it takes `&UnixStream` (only on linux and macos)
-- method `std::os::unix::net::UnixStream::try_clone`: not available: it takes `&UnixStream` (only on linux and macos)
-- method `std::os::unix::net::UnixStream::write_timeout`: not available: it takes `&UnixStream` (only on linux and macos)
+- method `std::os::unix::net::UnixStream::set_nonblocking`: offered as `(&UnixStream, bool) -> (), or an error by its kind, else 'error'` (only on linux and macos)
+- method `std::os::unix::net::UnixStream::set_read_timeout`: not available: it takes `Option<Duration>` (only on linux and macos)
+- method `std::os::unix::net::UnixStream::set_write_timeout`: not available: it takes `Option<Duration>` (only on linux and macos)
+- method `std::os::unix::net::UnixStream::shutdown`: offered as `(&UnixStream, Shutdown) -> (), or an error by its kind, else 'error'` (only on linux and macos)
+- method `std::os::unix::net::UnixStream::take_error`: not available: it gives `Option<std::io::Error>` (only on linux and macos)
+- method `std::os::unix::net::UnixStream::try_clone`: offered as `(&UnixStream) -> UnixStream, or an error by its kind, else 'error'` (only on linux and macos)
+- method `std::os::unix::net::UnixStream::write_timeout`: not available: it gives `Option<Duration>` (only on linux and macos)
 - module `std::os::unix::prelude`: a table (only on linux and macos)
 - trait `std::os::unix::prelude::ChildExt`: not available: it is not in stable Rust (`unix_send_signal`) (only on linux and macos)
 - method `std::os::unix::prelude::ChildExt::kill_process_group`: not available: it is not in stable Rust (`unix_send_signal`) (only on linux and macos)
@@ -22357,9 +22358,9 @@
 - struct `std::os::windows::io::InvalidHandleError`: a table (only on windows)
 - struct `std::os::windows::io::NullHandleError`: a table (only on windows)
 - struct `std::os::windows::io::OwnedHandle`: a table (only on windows)
-- method `std::os::windows::io::OwnedHandle::try_clone`: not available: it takes `&OwnedHandle` (only on windows)
+- method `std::os::windows::io::OwnedHandle::try_clone`: offered as `(&OwnedHandle) -> OwnedHandle, or an error by its kind, else 'error'` (only on windows)
 - struct `std::os::windows::io::OwnedSocket`: a table (only on windows)
-- method `std::os::windows::io::OwnedSocket::try_clone`: not available: it takes `&OwnedSocket` (only on windows)
+- method `std::os::windows::io::OwnedSocket::try_clone`: offered as `(&OwnedSocket) -> OwnedSocket, or an error by its kind, else 'error'` (only on windows)
 - type alias `std::os::windows::io::RawHandle`: not available: scripts only get functions (only on windows)
 - type alias `std::os::windows::io::RawSocket`: not available: scripts only get functions (only on windows)
 - trait `std::os::windows::io::StdioExt`: not available: it is not in stable Rust (`stdio_swap`) (only on windows)
@@ -22524,30 +22525,30 @@
 - method `std::path::Path::with_file_name`: not available: it takes `&Path`
 - method `std::path::Path::with_trailing_sep`: not available: it is not in stable Rust (`path_trailing_sep`)
 - struct `std::path::PathBuf`: a table
-- method `std::path::PathBuf::add_extension`: not available: it takes `&mut PathBuf`
-- method `std::path::PathBuf::as_mut_os_string`: not available: it takes `&mut PathBuf`
-- method `std::path::PathBuf::as_path`: not available: it takes `&PathBuf`
-- method `std::path::PathBuf::capacity`: not available: it takes `&PathBuf`
-- method `std::path::PathBuf::clear`: not available: it takes `&mut PathBuf`
-- method `std::path::PathBuf::into_boxed_path`: not available: it takes `PathBuf`
-- method `std::path::PathBuf::into_os_string`: not available: it takes `PathBuf`
-- method `std::path::PathBuf::into_string`: not available: it takes `PathBuf`
-- method `std::path::PathBuf::leak`: not available: it takes `PathBuf`
-- associated function `std::path::PathBuf::new`: not available: it gives `PathBuf`
-- method `std::path::PathBuf::pop`: not available: it takes `&mut PathBuf`
+- method `std::path::PathBuf::add_extension`: offered as `(&mut PathBuf, &str) -> bool`
+- method `std::path::PathBuf::as_mut_os_string`: not available: it gives `&mut OsString`
+- method `std::path::PathBuf::as_path`: not available: it gives `&Path`
+- method `std::path::PathBuf::capacity`: offered as `(&PathBuf) -> usize`
+- method `std::path::PathBuf::clear`: offered as `(&mut PathBuf) -> ()`
+- method `std::path::PathBuf::into_boxed_path`: not available: it gives `Box<Path>`
+- method `std::path::PathBuf::into_os_string`: offered as `(PathBuf) -> OsString`
+- method `std::path::PathBuf::into_string`: not available: it fails with `PathBuf`, which is no `Error`
+- method `std::path::PathBuf::leak`: not available: it gives `&mut Path`
+- associated function `std::path::PathBuf::new`: offered as `() -> PathBuf`
+- method `std::path::PathBuf::pop`: offered as `(&mut PathBuf) -> bool`
 - method `std::path::PathBuf::pop_trailing_sep`: not available: it is not in stable Rust (`path_trailing_sep`)
-- method `std::path::PathBuf::push`: not available: it takes `&mut PathBuf`
+- method `std::path::PathBuf::push`: offered as `(&mut PathBuf, &str) -> ()`
 - method `std::path::PathBuf::push_trailing_sep`: not available: it is not in stable Rust (`path_trailing_sep`)
-- method `std::path::PathBuf::reserve`: not available: it takes `&mut PathBuf`
-- method `std::path::PathBuf::reserve_exact`: not available: it takes `&mut PathBuf`
-- method `std::path::PathBuf::set_extension`: not available: it takes `&mut PathBuf`
-- method `std::path::PathBuf::set_file_name`: not available: it takes `&mut PathBuf`
+- method `std::path::PathBuf::reserve`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
+- method `std::path::PathBuf::reserve_exact`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
+- method `std::path::PathBuf::set_extension`: offered as `(&mut PathBuf, &str) -> bool`
+- method `std::path::PathBuf::set_file_name`: offered as `(&mut PathBuf, &str) -> ()`
 - method `std::path::PathBuf::set_trailing_sep`: not available: it is not in stable Rust (`path_trailing_sep`)
-- method `std::path::PathBuf::shrink_to`: not available: it takes `&mut PathBuf`
-- method `std::path::PathBuf::shrink_to_fit`: not available: it takes `&mut PathBuf`
-- method `std::path::PathBuf::try_reserve`: not available: it takes `&mut PathBuf`
-- method `std::path::PathBuf::try_reserve_exact`: not available: it takes `&mut PathBuf`
-- associated function `std::path::PathBuf::with_capacity`: not available: it gives `PathBuf`
+- method `std::path::PathBuf::shrink_to`: offered as `(&mut PathBuf, usize) -> ()`
+- method `std::path::PathBuf::shrink_to_fit`: offered as `(&mut PathBuf) -> ()`
+- method `std::path::PathBuf::try_reserve`: offered as `(&mut PathBuf, usize) -> (), or the error 'try_reserve_error'`
+- method `std::path::PathBuf::try_reserve_exact`: offered as `(&mut PathBuf, usize) -> (), or the error 'try_reserve_error'`
+- associated function `std::path::PathBuf::with_capacity`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - enum `std::path::Prefix`: a table
 - variant `std::path::Prefix::DeviceNS`: not available: it takes `&OsStr`
 - field `std::path::Prefix::DeviceNS::0`: not available: scripts only get functions
@@ -22570,7 +22571,7 @@
 - constant `std::path::SEPARATORS`: not available: it is not in stable Rust (`const_path_separators`)
 - constant `std::path::SEPARATORS_STR`: not available: it is not in stable Rust (`const_path_separators`)
 - struct `std::path::StripPrefixError`: a table
-- function `std::path::absolute`: not available: it gives `PathBuf`
+- function `std::path::absolute`: offered as `(&str) -> PathBuf, or an error by its kind, else 'error'`
 - function `std::path::is_separator`: not available: it takes `char`
 - module `std::pin`: a table
 - struct `std::pin::Pin`: a table
@@ -22836,7 +22837,7 @@
 - method `std::primitive::f64::clamp`: offered as `(f64, f64, f64) -> f64`
 - method `std::primitive::f64::clamp_magnitude`: not available: it is not in stable Rust (`clamp_magnitude`)
 - method `std::primitive::f64::clamp_to`: not available: it is not in stable Rust (`clamp_to`)
-- method `std::primitive::f64::classify`: not available: it gives `FpCategory`
+- method `std::primitive::f64::classify`: offered as `(f64) -> FpCategory`
 - method `std::primitive::f64::copysign`: offered as `(f64, f64) -> f64`
 - method `std::primitive::f64::cos`: offered as `(f64) -> f64`
 - method `std::primitive::f64::cosh`: offered as `(f64) -> f64`
@@ -23897,18 +23898,18 @@
 - method `std::primitive::str::split_whitespace`: not available: it gives `SplitWhitespace<'_>`
 - method `std::primitive::str::splitn`: not available: it gives `std::str::SplitN<'_, &str>`
 - method `std::primitive::str::starts_with`: offered as `(&str, &str) -> bool`
-- method `std::primitive::str::strip_circumfix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:673:64: 673:125}` as it is (only on windows with aarch64)
-- method `std::primitive::str::strip_circumfix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:676:64: 676:125}` as it is (only on linux with aarch64 and macos with aarch64)
-- method `std::primitive::str::strip_circumfix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:677:64: 677:125}` as it is (only on windows with x86_64)
-- method `std::primitive::str::strip_circumfix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:680:64: 680:125}` as it is (only on linux with x86_64 and macos with x86_64)
-- method `std::primitive::str::strip_prefix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:671:64: 671:115}` as it is (only on windows with aarch64)
-- method `std::primitive::str::strip_prefix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:674:64: 674:115}` as it is (only on linux with aarch64 and macos with aarch64)
-- method `std::primitive::str::strip_prefix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:675:64: 675:115}` as it is (only on windows with x86_64)
-- method `std::primitive::str::strip_prefix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:678:64: 678:115}` as it is (only on linux with x86_64 and macos with x86_64)
-- method `std::primitive::str::strip_suffix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:672:64: 672:115}` as it is (only on windows with aarch64)
-- method `std::primitive::str::strip_suffix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:675:64: 675:115}` as it is (only on linux with aarch64 and macos with aarch64)
-- method `std::primitive::str::strip_suffix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:676:64: 676:115}` as it is (only on windows with x86_64)
-- method `std::primitive::str::strip_suffix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:679:64: 679:115}` as it is (only on linux with x86_64 and macos with x86_64)
+- method `std::primitive::str::strip_circumfix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:905:64: 905:125}` as it is (only on windows with aarch64)
+- method `std::primitive::str::strip_circumfix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:908:64: 908:125}` as it is (only on linux with aarch64 and macos with aarch64)
+- method `std::primitive::str::strip_circumfix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:911:64: 911:125}` as it is (only on windows with x86_64)
+- method `std::primitive::str::strip_circumfix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:914:64: 914:125}` as it is (only on linux with x86_64 and macos with x86_64)
+- method `std::primitive::str::strip_prefix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:903:64: 903:115}` as it is (only on windows with aarch64)
+- method `std::primitive::str::strip_prefix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:906:64: 906:115}` as it is (only on linux with aarch64 and macos with aarch64)
+- method `std::primitive::str::strip_prefix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:909:64: 909:115}` as it is (only on windows with x86_64)
+- method `std::primitive::str::strip_prefix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:912:64: 912:115}` as it is (only on linux with x86_64 and macos with x86_64)
+- method `std::primitive::str::strip_suffix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:904:64: 904:115}` as it is (only on windows with aarch64)
+- method `std::primitive::str::strip_suffix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:907:64: 907:115}` as it is (only on linux with aarch64 and macos with aarch64)
+- method `std::primitive::str::strip_suffix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:910:64: 910:115}` as it is (only on windows with x86_64)
+- method `std::primitive::str::strip_suffix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:913:64: 913:115}` as it is (only on linux with x86_64 and macos with x86_64)
 - method `std::primitive::str::substr_range`: not available: it gives `Option<std::range::Range<usize>>`
 - method `std::primitive::str::to_ascii_lowercase`: offered as `(&str) -> String`
 - method `std::primitive::str::to_ascii_uppercase`: offered as `(&str) -> String`
@@ -24608,7 +24609,7 @@
 - method `std::primitive::u8::div_exact`: not available: it is not in stable Rust (`exact_div`)
 - method `std::primitive::u8::div_floor`: not available: it is not in stable Rust (`int_roundings`)
 - method `std::primitive::u8::eq_ignore_ascii_case`: not available: it takes `&u8`
-- method `std::primitive::u8::escape_ascii`: not available: it gives `std::ascii::EscapeDefault`
+- method `std::primitive::u8::escape_ascii`: offered as `(u8) -> std::ascii::EscapeDefault`
 - method `std::primitive::u8::extract_bits`: not available: it is not in stable Rust (`uint_gather_scatter_bits`)
 - method `std::primitive::u8::format_into`: not available: it takes `&mut NumBuffer<u8>`
 - associated function `std::primitive::u8::from_ascii_bytes`: not available: it is not in stable Rust (`int_from_ascii`)
@@ -24900,35 +24901,35 @@
 - macro `std::println`: not available: scripts only get functions
 - module `std::process`: a table
 - struct `std::process::Child`: a table
-- method `std::process::Child::id`: not available: it takes `&Child`
-- method `std::process::Child::kill`: not available: it takes `&mut Child`
+- method `std::process::Child::id`: offered as `(&Child) -> u32`
+- method `std::process::Child::kill`: offered as `(&mut Child) -> (), or an error by its kind, else 'error'`
 - field `std::process::Child::stderr`: not available: scripts only get functions
 - field `std::process::Child::stdin`: not available: scripts only get functions
 - field `std::process::Child::stdout`: not available: scripts only get functions
-- method `std::process::Child::try_wait`: not available: it takes `&mut Child`
-- method `std::process::Child::wait`: not available: it takes `&mut Child`
-- method `std::process::Child::wait_with_output`: not available: it takes `Child`
+- method `std::process::Child::try_wait`: not available: it gives `Option<ExitStatus>`
+- method `std::process::Child::wait`: offered as `(&mut Child) -> ExitStatus, or an error by its kind, else 'error'`
+- method `std::process::Child::wait_with_output`: offered as `(Child) -> Output, or an error by its kind, else 'error'`
 - struct `std::process::ChildStderr`: a table
 - struct `std::process::ChildStdin`: a table
 - struct `std::process::ChildStdout`: a table
 - struct `std::process::Command`: a table
-- method `std::process::Command::arg`: not available: it takes `&mut Command`
+- method `std::process::Command::arg`: not available: it gives `&mut Command`
 - method `std::process::Command::args`: not available: none of these holds: `f64: IntoIterator`, `&str: IntoIterator`
-- method `std::process::Command::current_dir`: not available: it takes `&mut Command`
-- method `std::process::Command::env`: not available: it takes `&mut Command`
-- method `std::process::Command::env_clear`: not available: it takes `&mut Command`
-- method `std::process::Command::env_remove`: not available: it takes `&mut Command`
+- method `std::process::Command::current_dir`: not available: it gives `&mut Command`
+- method `std::process::Command::env`: not available: it gives `&mut Command`
+- method `std::process::Command::env_clear`: not available: it gives `&mut Command`
+- method `std::process::Command::env_remove`: not available: it gives `&mut Command`
 - method `std::process::Command::envs`: not available: none of these holds: `f64: IntoIterator`, `&str: IntoIterator`
-- method `std::process::Command::get_args`: not available: it takes `&Command`
-- method `std::process::Command::get_current_dir`: not available: it takes `&Command`
+- method `std::process::Command::get_args`: not available: it gives `CommandArgs<'_>`
+- method `std::process::Command::get_current_dir`: not available: it gives `Option<&Path>`
 - method `std::process::Command::get_env_clear`: not available: it is not in stable Rust (`command_resolved_envs`)
-- method `std::process::Command::get_envs`: not available: it takes `&Command`
-- method `std::process::Command::get_program`: not available: it takes `&Command`
+- method `std::process::Command::get_envs`: not available: it gives `CommandEnvs<'_>`
+- method `std::process::Command::get_program`: not available: it gives `&OsStr`
 - method `std::process::Command::get_resolved_envs`: not available: it is not in stable Rust (`command_resolved_envs`)
-- associated function `std::process::Command::new`: not available: it gives `Command`
-- method `std::process::Command::output`: not available: it takes `&mut Command`
-- method `std::process::Command::spawn`: not available: it takes `&mut Command`
-- method `std::process::Command::status`: not available: it takes `&mut Command`
+- associated function `std::process::Command::new`: offered as `(&str) -> Command`
+- method `std::process::Command::output`: offered as `(&mut Command) -> Output, or an error by its kind, else 'error'`
+- method `std::process::Command::spawn`: offered as `(&mut Command) -> Child, or an error by its kind, else 'error'`
+- method `std::process::Command::status`: offered as `(&mut Command) -> ExitStatus, or an error by its kind, else 'error'`
 - method `std::process::Command::stderr`: not available: none of these holds: `f64: Into<Stdio>`, `&str: Into<Stdio>`
 - method `std::process::Command::stdin`: not available: none of these holds: `f64: Into<Stdio>`, `&str: Into<Stdio>`
 - method `std::process::Command::stdout`: not available: none of these holds: `f64: Into<Stdio>`, `&str: Into<Stdio>`
@@ -24940,9 +24941,9 @@
 - associated constant `std::process::ExitCode::SUCCESS`: not available: scripts only get functions
 - method `std::process::ExitCode::exit_process`: not available: it is not in stable Rust (`exitcode_exit_method`)
 - struct `std::process::ExitStatus`: a table
-- method `std::process::ExitStatus::code`: not available: it takes `&ExitStatus`
+- method `std::process::ExitStatus::code`: offered as `(&ExitStatus) -> Option<i32>`
 - method `std::process::ExitStatus::exit_ok`: not available: it is not in stable Rust (`exit_status_error`)
-- method `std::process::ExitStatus::success`: not available: it takes `&ExitStatus`
+- method `std::process::ExitStatus::success`: offered as `(&ExitStatus) -> bool`
 - struct `std::process::ExitStatusError`: not available: it is not in stable Rust (`exit_status_error`)
 - method `std::process::ExitStatusError::code`: not available: it is not in stable Rust (`exit_status_error`)
 - method `std::process::ExitStatusError::code_nonzero`: not available: it is not in stable Rust (`exit_status_error`)
@@ -24953,13 +24954,13 @@
 - field `std::process::Output::stderr`: not available: scripts only get functions
 - field `std::process::Output::stdout`: not available: scripts only get functions
 - struct `std::process::Stdio`: a table
-- associated function `std::process::Stdio::inherit`: not available: it gives `Stdio`
+- associated function `std::process::Stdio::inherit`: offered as `() -> Stdio`
 - method `std::process::Stdio::makes_pipe`: not available: it is not in stable Rust (`stdio_makes_pipe`)
-- associated function `std::process::Stdio::null`: not available: it gives `Stdio`
-- associated function `std::process::Stdio::piped`: not available: it gives `Stdio`
+- associated function `std::process::Stdio::null`: offered as `() -> Stdio`
+- associated function `std::process::Stdio::piped`: offered as `() -> Stdio`
 - trait `std::process::Termination`: not available: scripts only get functions
 - method `std::process::Termination::report`: not available: it belongs to a trait
-- function `std::process::abort`: offered as `() -> ()`
+- function `std::process::abort`: not available: it aborts the program
 - function `std::process::abort_immediate`: not available: it is not in stable Rust (`abort_immediate`)
 - function `std::process::exit`: offered as `(i32) -> ()`
 - function `std::process::id`: offered as `() -> u32`
@@ -30070,8 +30071,8 @@
 - method `std::str::Utf8Chunk::valid`: not available: it takes `&Utf8Chunk<'_>`
 - struct `std::str::Utf8Chunks`: a table
 - struct `std::str::Utf8Error`: a table
-- method `std::str::Utf8Error::error_len`: not available: it takes `&Utf8Error`
-- method `std::str::Utf8Error::valid_up_to`: not available: it takes `&Utf8Error`
+- method `std::str::Utf8Error::error_len`: offered as `(&Utf8Error) -> Option<usize>`
+- method `std::str::Utf8Error::valid_up_to`: offered as `(&Utf8Error) -> usize`
 - function `std::str::from_boxed_utf8_unchecked`: not available: it is unsafe
 - function `std::str::from_raw_parts`: not available: it is not in stable Rust (`str_from_raw_parts`)
 - function `std::str::from_raw_parts_mut`: not available: it is not in stable Rust (`str_from_raw_parts`)
@@ -30123,10 +30124,10 @@
 - method `std::string::Drain::as_str`: not available: it takes `&std::string::Drain<'_>`
 - struct `std::string::FromUtf16Error`: a table
 - struct `std::string::FromUtf8Error`: a table
-- method `std::string::FromUtf8Error::as_bytes`: not available: it takes `&FromUtf8Error`
-- method `std::string::FromUtf8Error::into_bytes`: not available: it takes `FromUtf8Error`
-- method `std::string::FromUtf8Error::into_utf8_lossy`: not available: it takes `FromUtf8Error`
-- method `std::string::FromUtf8Error::utf8_error`: not available: it takes `&FromUtf8Error`
+- method `std::string::FromUtf8Error::as_bytes`: offered as `(&FromUtf8Error) -> &[u8]`
+- method `std::string::FromUtf8Error::into_bytes`: offered as `(FromUtf8Error) -> Vec<u8>`
+- method `std::string::FromUtf8Error::into_utf8_lossy`: offered as `(FromUtf8Error) -> String`
+- method `std::string::FromUtf8Error::utf8_error`: offered as `(&FromUtf8Error) -> Utf8Error`
 - struct `std::string::IntoChars`: not available: it is not in stable Rust (`string_into_chars`)
 - method `std::string::IntoChars::as_str`: not available: it is not in stable Rust (`string_into_chars`)
 - method `std::string::IntoChars::into_string`: not available: it is not in stable Rust (`string_into_chars`)
@@ -30169,8 +30170,8 @@
 - method `std::string::String::replace_first`: not available: it is not in stable Rust (`string_replace_in_place`)
 - method `std::string::String::replace_last`: not available: it is not in stable Rust (`string_replace_in_place`)
 - method `std::string::String::replace_range`: not available: none of these holds: `f64: RangeBounds<usize>`, `&str: RangeBounds<usize>`
-- method `std::string::String::reserve`: not available: it takes `&mut String`
-- method `std::string::String::reserve_exact`: not available: it takes `&mut String`
+- method `std::string::String::reserve`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
+- method `std::string::String::reserve_exact`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - method `std::string::String::retain`: not available: none of these holds: `f64: FnMut(char)`, `&str: FnMut(char)`
 - method `std::string::String::shrink_to`: not available: it takes `&mut String`
 - method `std::string::String::shrink_to_fit`: not available: it takes `&mut String`
@@ -30179,7 +30180,7 @@
 - method `std::string::String::try_reserve`: not available: it takes `&mut String`
 - method `std::string::String::try_reserve_exact`: not available: it takes `&mut String`
 - associated function `std::string::String::try_with_capacity`: not available: it is not in stable Rust (`try_with_capacity`)
-- associated function `std::string::String::with_capacity`: offered as `(usize) -> String`
+- associated function `std::string::String::with_capacity`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - trait `std::string::ToString`: not available: scripts only get functions
 - method `std::string::ToString::to_string`: not available: it belongs to a trait
 - macro `std::stringify`: not available: scripts only get functions
@@ -30241,17 +30242,17 @@
 - associated function `std::sync::Arc::unwrap_or_clone`: not available: it takes `Arc<T, A>`
 - associated function `std::sync::Arc::weak_count`: not available: it takes `&Arc<T, A>`
 - struct `std::sync::Barrier`: a table
-- associated function `std::sync::Barrier::new`: not available: it gives `Barrier`
-- method `std::sync::Barrier::wait`: not available: it takes `&Barrier`
+- associated function `std::sync::Barrier::new`: offered as `(usize) -> Barrier`
+- method `std::sync::Barrier::wait`: offered as `(&Barrier) -> BarrierWaitResult`
 - struct `std::sync::BarrierWaitResult`: a table
-- method `std::sync::BarrierWaitResult::is_leader`: not available: it takes `&BarrierWaitResult`
+- method `std::sync::BarrierWaitResult::is_leader`: offered as `(&BarrierWaitResult) -> bool`
 - struct `std::sync::Condvar`: a table
-- associated function `std::sync::Condvar::new`: not available: it gives `std::sync::Condvar`
-- method `std::sync::Condvar::notify_all`: not available: it takes `&std::sync::Condvar`
-- method `std::sync::Condvar::notify_one`: not available: it takes `&std::sync::Condvar`
-- method `std::sync::Condvar::wait`: not available: it takes `&std::sync::Condvar`
-- method `std::sync::Condvar::wait_timeout`: not available: it takes `&std::sync::Condvar`
-- method `std::sync::Condvar::wait_timeout_ms`: not available: it takes `&std::sync::Condvar`
+- associated function `std::sync::Condvar::new`: offered as `() -> std::sync::Condvar`
+- method `std::sync::Condvar::notify_all`: offered as `(&std::sync::Condvar) -> ()`
+- method `std::sync::Condvar::notify_one`: offered as `(&std::sync::Condvar) -> ()`
+- method `std::sync::Condvar::wait`: not available: it takes `std::sync::MutexGuard<'a, T>`
+- method `std::sync::Condvar::wait_timeout`: not available: it takes `std::sync::MutexGuard<'a, T>`
+- method `std::sync::Condvar::wait_timeout_ms`: not available: it takes `std::sync::MutexGuard<'a, T>`
 - method `std::sync::Condvar::wait_timeout_while`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut _)`, `for<'a> &str: FnMut(&'a mut _)`
 - method `std::sync::Condvar::wait_while`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut _)`, `for<'a> &str: FnMut(&'a mut _)`
 - struct `std::sync::LazyLock`: a table
@@ -30292,10 +30293,10 @@
 - struct `std::sync::Once`: a table
 - method `std::sync::Once::call_once`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
 - method `std::sync::Once::call_once_force`: not available: none of these holds: `for<'a> f64: FnOnce(&'a OnceState)`, `for<'a> &str: FnOnce(&'a OnceState)`
-- method `std::sync::Once::is_completed`: not available: it takes `&std::sync::Once`
-- associated function `std::sync::Once::new`: not available: it gives `std::sync::Once`
-- method `std::sync::Once::wait`: not available: it takes `&std::sync::Once`
-- method `std::sync::Once::wait_force`: not available: it takes `&std::sync::Once`
+- method `std::sync::Once::is_completed`: offered as `(&std::sync::Once) -> bool`
+- associated function `std::sync::Once::new`: offered as `() -> std::sync::Once`
+- method `std::sync::Once::wait`: offered as `(&std::sync::Once) -> ()`
+- method `std::sync::Once::wait_force`: offered as `(&std::sync::Once) -> ()`
 - struct `std::sync::OnceLock`: a table
 - method `std::sync::OnceLock::get`: not available: it takes `&OnceLock<T>`
 - method `std::sync::OnceLock::get_mut`: not available: it takes `&mut OnceLock<T>`
@@ -30313,7 +30314,7 @@
 - method `std::sync::OnceLock::try_insert`: not available: it is not in stable Rust (`once_cell_try_insert`)
 - method `std::sync::OnceLock::wait`: not available: it takes `&OnceLock<T>`
 - struct `std::sync::OnceState`: a table
-- method `std::sync::OnceState::is_poisoned`: not available: it takes `&OnceState`
+- method `std::sync::OnceState::is_poisoned`: offered as `(&OnceState) -> bool`
 - struct `std::sync::PoisonError`: a table
 - method `std::sync::PoisonError::get_mut`: not available: it takes `&mut PoisonError<T>`
 - method `std::sync::PoisonError::get_ref`: not available: it takes `&PoisonError<T>`
@@ -30373,7 +30374,7 @@
 - associated function `std::sync::UniqueArc::unwrap_with_allocator`: not available: it is not in stable Rust (`unique_rc_arc`)
 - associated function `std::sync::UniqueArc::write`: not available: it is not in stable Rust (`unique_rc_arc`)
 - struct `std::sync::WaitTimeoutResult`: a table
-- method `std::sync::WaitTimeoutResult::timed_out`: not available: it takes `&WaitTimeoutResult`
+- method `std::sync::WaitTimeoutResult::timed_out`: offered as `(&WaitTimeoutResult) -> bool`
 - struct `std::sync::Weak`: a table
 - method `std::sync::Weak::allocator`: not available: it is not in stable Rust (`allocator_ext`)
 - method `std::sync::Weak::as_ptr`: not available: it takes `&std::sync::Weak<T, A>`
@@ -31192,8 +31193,8 @@
 - variant `std::sync::atomic::Ordering::Relaxed`: not available: scripts only get functions
 - variant `std::sync::atomic::Ordering::Release`: not available: scripts only get functions
 - variant `std::sync::atomic::Ordering::SeqCst`: not available: scripts only get functions
-- function `std::sync::atomic::compiler_fence`: not available: it takes `std::sync::atomic::Ordering`
-- function `std::sync::atomic::fence`: not available: it takes `std::sync::atomic::Ordering`
+- function `std::sync::atomic::compiler_fence`: offered as `(std::sync::atomic::Ordering) -> ()`
+- function `std::sync::atomic::fence`: offered as `(std::sync::atomic::Ordering) -> ()`
 - function `std::sync::atomic::spin_loop_hint`: offered as `() -> ()`
 - module `std::sync::mpmc`: not available: it is not in stable Rust (`mpmc_channel`)
 - struct `std::sync::mpmc::IntoIter`: not available: it is not in stable Rust (`mpmc_channel`)
@@ -31340,7 +31341,7 @@
 - module `std::task`: a table
 - struct `std::task::Context`: a table
 - method `std::task::Context::ext`: not available: it is not in stable Rust (`context_ext`)
-- associated function `std::task::Context::from_waker`: not available: it takes `&Waker`
+- associated function `std::task::Context::from_waker`: not available: it gives `Context<'_>`
 - method `std::task::Context::local_waker`: not available: it is not in stable Rust (`local_waker`)
 - method `std::task::Context::waker`: not available: it takes `&Context<'_>`
 - struct `std::task::ContextBuilder`: not available: it is not in stable Rust (`local_waker`)
@@ -31382,28 +31383,28 @@
 - method `std::task::Wake::wake`: not available: it belongs to a trait
 - method `std::task::Wake::wake_by_ref`: not available: it belongs to a trait
 - struct `std::task::Waker`: a table
-- method `std::task::Waker::data`: not available: it takes `&Waker`
+- method `std::task::Waker::data`: not available: it gives `*const ()`
 - associated function `std::task::Waker::from_fn_ptr`: not available: it is not in stable Rust (`waker_from_fn_ptr`)
 - associated function `std::task::Waker::from_raw`: not available: it is unsafe
 - associated function `std::task::Waker::new`: not available: it is unsafe
 - associated function `std::task::Waker::noop`: not available: it gives `&Waker`
-- method `std::task::Waker::vtable`: not available: it takes `&Waker`
-- method `std::task::Waker::wake`: not available: it takes `Waker`
-- method `std::task::Waker::wake_by_ref`: not available: it takes `&Waker`
-- method `std::task::Waker::will_wake`: not available: it takes `&Waker`
+- method `std::task::Waker::vtable`: not available: it gives `&RawWakerVTable`
+- method `std::task::Waker::wake`: offered as `(Waker) -> ()`
+- method `std::task::Waker::wake_by_ref`: offered as `(&Waker) -> ()`
+- method `std::task::Waker::will_wake`: offered as `(&Waker, &Waker) -> bool`
 - function `std::task::local_waker_fn`: not available: it is not in stable Rust (`waker_fn`)
 - macro `std::task::ready`: not available: scripts only get functions
 - function `std::task::waker_fn`: not available: it is not in stable Rust (`waker_fn`)
 - module `std::thread`: a table
 - struct `std::thread::AccessError`: a table
 - struct `std::thread::Builder`: a table
-- method `std::thread::Builder::name`: not available: it takes `Builder`
-- associated function `std::thread::Builder::new`: not available: it gives `Builder`
+- method `std::thread::Builder::name`: not available: it takes `String`
+- associated function `std::thread::Builder::new`: offered as `() -> Builder`
 - method `std::thread::Builder::no_hooks`: not available: it is not in stable Rust (`thread_spawn_hook`)
 - method `std::thread::Builder::spawn`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
 - method `std::thread::Builder::spawn_scoped`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
 - method `std::thread::Builder::spawn_unchecked`: not available: it is unsafe
-- method `std::thread::Builder::stack_size`: not available: it takes `Builder`
+- method `std::thread::Builder::stack_size`: offered as `(Builder, usize) -> Builder`
 - struct `std::thread::JoinHandle`: a table
 - method `std::thread::JoinHandle::is_finished`: not available: it takes `&JoinHandle<T>`
 - method `std::thread::JoinHandle::join`: not available: it takes `JoinHandle<T>`
@@ -31430,23 +31431,23 @@
 - method `std::thread::ScopedJoinHandle::thread`: not available: it takes `&ScopedJoinHandle<'_, T>`
 - struct `std::thread::Thread`: a table
 - associated function `std::thread::Thread::from_raw`: not available: it is not in stable Rust (`thread_raw`)
-- method `std::thread::Thread::id`: not available: it takes `&Thread`
+- method `std::thread::Thread::id`: offered as `(&Thread) -> ThreadId`
 - method `std::thread::Thread::into_raw`: not available: it is not in stable Rust (`thread_raw`)
-- method `std::thread::Thread::name`: not available: it takes `&Thread`
+- method `std::thread::Thread::name`: offered as `(&Thread) -> Option<&str>`
 - method `std::thread::Thread::os_id`: not available: it is not in stable Rust (`thread_os_id`)
-- method `std::thread::Thread::unpark`: not available: it takes `&Thread`
+- method `std::thread::Thread::unpark`: offered as `(&Thread) -> ()`
 - struct `std::thread::ThreadId`: a table
 - method `std::thread::ThreadId::as_u64`: not available: it is not in stable Rust (`thread_id_value`)
 - function `std::thread::add_spawn_hook`: not available: it is not in stable Rust (`thread_spawn_hook`)
 - function `std::thread::available_parallelism`: not available: it gives `NonZero<usize>`
-- function `std::thread::current`: not available: it gives `Thread`
+- function `std::thread::current`: offered as `() -> Thread`
 - function `std::thread::current_id`: not available: it is not in stable Rust (`current_thread_id`)
 - function `std::thread::panicking`: offered as `() -> bool`
 - function `std::thread::park`: offered as `() -> ()`
-- function `std::thread::park_timeout`: not available: it takes `Duration`
+- function `std::thread::park_timeout`: offered as `(Duration) -> ()`
 - function `std::thread::park_timeout_ms`: offered as `(u32) -> ()`
 - function `std::thread::scope`: not available: none of these holds: `for<'a> f64: FnOnce(&'a Scope<'a, '_>)`, `for<'a> &str: FnOnce(&'a Scope<'a, '_>)`
-- function `std::thread::sleep`: not available: it takes `Duration`
+- function `std::thread::sleep`: offered as `(Duration) -> ()`
 - function `std::thread::sleep_ms`: offered as `(u32) -> ()`
 - function `std::thread::sleep_until`: not available: it is not in stable Rust (`thread_sleep_until`)
 - function `std::thread::spawn`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
@@ -31464,70 +31465,70 @@
 - associated constant `std::time::Duration::SECOND`: not available: it is not in stable Rust (`duration_constants`)
 - associated constant `std::time::Duration::WEEK`: not available: it is not in stable Rust (`duration_constants`)
 - associated constant `std::time::Duration::ZERO`: not available: scripts only get functions
-- method `std::time::Duration::abs_diff`: not available: it takes `Duration`
-- method `std::time::Duration::as_micros`: not available: it takes `&Duration`
-- method `std::time::Duration::as_millis`: not available: it takes `&Duration`
+- method `std::time::Duration::abs_diff`: offered as `(Duration, Duration) -> Duration`
+- method `std::time::Duration::as_micros`: not available: it gives `u128`
+- method `std::time::Duration::as_millis`: not available: it gives `u128`
 - method `std::time::Duration::as_millis_f32`: not available: it is not in stable Rust (`duration_millis_float`)
 - method `std::time::Duration::as_millis_f64`: not available: it is not in stable Rust (`duration_millis_float`)
-- method `std::time::Duration::as_nanos`: not available: it takes `&Duration`
-- method `std::time::Duration::as_secs`: not available: it takes `&Duration`
-- method `std::time::Duration::as_secs_f32`: not available: it takes `&Duration`
-- method `std::time::Duration::as_secs_f64`: not available: it takes `&Duration`
-- method `std::time::Duration::checked_add`: not available: it takes `Duration`
-- method `std::time::Duration::checked_div`: not available: it takes `Duration`
-- method `std::time::Duration::checked_mul`: not available: it takes `Duration`
-- method `std::time::Duration::checked_sub`: not available: it takes `Duration`
+- method `std::time::Duration::as_nanos`: not available: it gives `u128`
+- method `std::time::Duration::as_secs`: offered as `(&Duration) -> u64`
+- method `std::time::Duration::as_secs_f32`: not available: it gives `f32`
+- method `std::time::Duration::as_secs_f64`: offered as `(&Duration) -> f64`
+- method `std::time::Duration::checked_add`: not available: it gives `Option<Duration>`
+- method `std::time::Duration::checked_div`: not available: it gives `Option<Duration>`
+- method `std::time::Duration::checked_mul`: not available: it gives `Option<Duration>`
+- method `std::time::Duration::checked_sub`: not available: it gives `Option<Duration>`
 - method `std::time::Duration::div_duration_ceil`: not available: it is not in stable Rust (`duration_integer_division`)
-- method `std::time::Duration::div_duration_f32`: not available: it takes `Duration`
-- method `std::time::Duration::div_duration_f64`: not available: it takes `Duration`
+- method `std::time::Duration::div_duration_f32`: not available: it gives `f32`
+- method `std::time::Duration::div_duration_f64`: offered as `(Duration, Duration) -> f64`
 - method `std::time::Duration::div_duration_floor`: not available: it is not in stable Rust (`duration_integer_division`)
-- method `std::time::Duration::div_f32`: not available: it takes `Duration`
-- method `std::time::Duration::div_f64`: not available: it takes `Duration`
+- method `std::time::Duration::div_f32`: not available: it takes `f32`
+- method `std::time::Duration::div_f64`: offered as `(Duration, f64) -> Duration`
 - associated function `std::time::Duration::from_days`: not available: it is not in stable Rust (`duration_constructors`)
-- associated function `std::time::Duration::from_hours`: not available: it gives `Duration`
-- associated function `std::time::Duration::from_micros`: not available: it gives `Duration`
-- associated function `std::time::Duration::from_millis`: not available: it gives `Duration`
-- associated function `std::time::Duration::from_mins`: not available: it gives `Duration`
-- associated function `std::time::Duration::from_nanos`: not available: it gives `Duration`
+- associated function `std::time::Duration::from_hours`: offered as `(u64) -> Duration`
+- associated function `std::time::Duration::from_micros`: offered as `(u64) -> Duration`
+- associated function `std::time::Duration::from_millis`: offered as `(u64) -> Duration`
+- associated function `std::time::Duration::from_mins`: offered as `(u64) -> Duration`
+- associated function `std::time::Duration::from_nanos`: offered as `(u64) -> Duration`
 - associated function `std::time::Duration::from_nanos_u128`: not available: it takes `u128`
-- associated function `std::time::Duration::from_secs`: not available: it gives `Duration`
+- associated function `std::time::Duration::from_secs`: offered as `(u64) -> Duration`
 - associated function `std::time::Duration::from_secs_f32`: not available: it takes `f32`
-- associated function `std::time::Duration::from_secs_f64`: not available: it gives `Duration`
+- associated function `std::time::Duration::from_secs_f64`: offered as `(f64) -> Duration`
 - associated function `std::time::Duration::from_weeks`: not available: it is not in stable Rust (`duration_constructors`)
-- method `std::time::Duration::is_zero`: not available: it takes `&Duration`
-- method `std::time::Duration::mul_f32`: not available: it takes `Duration`
-- method `std::time::Duration::mul_f64`: not available: it takes `Duration`
-- associated function `std::time::Duration::new`: not available: it gives `Duration`
-- method `std::time::Duration::saturating_add`: not available: it takes `Duration`
-- method `std::time::Duration::saturating_mul`: not available: it takes `Duration`
-- method `std::time::Duration::saturating_sub`: not available: it takes `Duration`
-- method `std::time::Duration::subsec_micros`: not available: it takes `&Duration`
-- method `std::time::Duration::subsec_millis`: not available: it takes `&Duration`
-- method `std::time::Duration::subsec_nanos`: not available: it takes `&Duration`
+- method `std::time::Duration::is_zero`: offered as `(&Duration) -> bool`
+- method `std::time::Duration::mul_f32`: not available: it takes `f32`
+- method `std::time::Duration::mul_f64`: offered as `(Duration, f64) -> Duration`
+- associated function `std::time::Duration::new`: offered as `(u64, u32) -> Duration`
+- method `std::time::Duration::saturating_add`: offered as `(Duration, Duration) -> Duration`
+- method `std::time::Duration::saturating_mul`: offered as `(Duration, u32) -> Duration`
+- method `std::time::Duration::saturating_sub`: offered as `(Duration, Duration) -> Duration`
+- method `std::time::Duration::subsec_micros`: offered as `(&Duration) -> u32`
+- method `std::time::Duration::subsec_millis`: offered as `(&Duration) -> u32`
+- method `std::time::Duration::subsec_nanos`: offered as `(&Duration) -> u32`
 - associated function `std::time::Duration::try_from_secs_f32`: not available: it takes `f32`
-- associated function `std::time::Duration::try_from_secs_f64`: not available: it gives `Duration`
+- associated function `std::time::Duration::try_from_secs_f64`: offered as `(f64) -> Duration, or the error 'try_from_float_secs_error'`
 - struct `std::time::Instant`: a table
-- method `std::time::Instant::checked_add`: not available: it takes `&Instant`
-- method `std::time::Instant::checked_duration_since`: not available: it takes `&Instant`
-- method `std::time::Instant::checked_sub`: not available: it takes `&Instant`
-- method `std::time::Instant::duration_since`: not available: it takes `&Instant`
-- method `std::time::Instant::elapsed`: not available: it takes `&Instant`
-- associated function `std::time::Instant::now`: not available: it gives `Instant`
-- method `std::time::Instant::saturating_duration_since`: not available: it takes `&Instant`
+- method `std::time::Instant::checked_add`: not available: it gives `Option<Instant>`
+- method `std::time::Instant::checked_duration_since`: not available: it gives `Option<Duration>`
+- method `std::time::Instant::checked_sub`: not available: it gives `Option<Instant>`
+- method `std::time::Instant::duration_since`: offered as `(&Instant, Instant) -> Duration`
+- method `std::time::Instant::elapsed`: offered as `(&Instant) -> Duration`
+- associated function `std::time::Instant::now`: offered as `() -> Instant`
+- method `std::time::Instant::saturating_duration_since`: offered as `(&Instant, Instant) -> Duration`
 - struct `std::time::SystemTime`: a table
 - associated constant `std::time::SystemTime::MAX`: not available: it is not in stable Rust (`time_systemtime_limits`)
 - associated constant `std::time::SystemTime::MIN`: not available: it is not in stable Rust (`time_systemtime_limits`)
 - associated constant `std::time::SystemTime::UNIX_EPOCH`: not available: scripts only get functions
-- method `std::time::SystemTime::checked_add`: not available: it takes `&SystemTime`
-- method `std::time::SystemTime::checked_sub`: not available: it takes `&SystemTime`
-- method `std::time::SystemTime::duration_since`: not available: it takes `&SystemTime`
-- method `std::time::SystemTime::elapsed`: not available: it takes `&SystemTime`
-- associated function `std::time::SystemTime::now`: not available: it gives `SystemTime`
+- method `std::time::SystemTime::checked_add`: not available: it gives `Option<SystemTime>`
+- method `std::time::SystemTime::checked_sub`: not available: it gives `Option<SystemTime>`
+- method `std::time::SystemTime::duration_since`: offered as `(&SystemTime, SystemTime) -> Duration, or the error 'system_time_error'`
+- method `std::time::SystemTime::elapsed`: offered as `(&SystemTime) -> Duration, or the error 'system_time_error'`
+- associated function `std::time::SystemTime::now`: offered as `() -> SystemTime`
 - method `std::time::SystemTime::saturating_add`: not available: it is not in stable Rust (`time_saturating_systemtime`)
 - method `std::time::SystemTime::saturating_duration_since`: not available: it is not in stable Rust (`time_saturating_systemtime`)
 - method `std::time::SystemTime::saturating_sub`: not available: it is not in stable Rust (`time_saturating_systemtime`)
 - struct `std::time::SystemTimeError`: a table
-- method `std::time::SystemTimeError::duration`: not available: it takes `&SystemTimeError`
+- method `std::time::SystemTimeError::duration`: offered as `(&SystemTimeError) -> Duration`
 - struct `std::time::TryFromFloatSecsError`: a table
 - constant `std::time::UNIX_EPOCH`: not available: scripts only get functions
 - macro `std::todo`: not available: scripts only get functions
@@ -31617,8 +31618,8 @@
 - method `std::vec::Vec::push_within_capacity`: not available: it is not in stable Rust (`vec_push_within_capacity`)
 - method `std::vec::Vec::recycle`: not available: it is not in stable Rust (`vec_recycle`)
 - method `std::vec::Vec::remove`: not available: it takes `&mut Vec<T, A>`
-- method `std::vec::Vec::reserve`: not available: it takes `&mut Vec<T, A>`
-- method `std::vec::Vec::reserve_exact`: not available: it takes `&mut Vec<T, A>`
+- method `std::vec::Vec::reserve`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
+- method `std::vec::Vec::reserve_exact`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - method `std::vec::Vec::resize`: not available: it takes `&mut Vec<T, A>`
 - method `std::vec::Vec::resize_with`: not available: none of these holds: `f64: FnMut()`, `&str: FnMut()`
 - method `std::vec::Vec::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a _)`, `for<'a> &str: FnMut(&'a _)`
@@ -31639,7 +31640,7 @@
 - method `std::vec::Vec::try_shrink_to_fit`: not available: it is not in stable Rust (`vec_fallible_shrink`)
 - associated function `std::vec::Vec::try_with_capacity`: not available: it is not in stable Rust (`try_with_capacity`)
 - associated function `std::vec::Vec::try_with_capacity_in`: not available: it is not in stable Rust (`allocator_ext`)
-- associated function `std::vec::Vec::with_capacity`: not available: it gives `Vec<T>`
+- associated function `std::vec::Vec::with_capacity`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - associated function `std::vec::Vec::with_capacity_in`: not available: none of these holds: `f64: Allocator`, `&str: Allocator`
 - module `std::view`: not available: it is not in stable Rust (`view_type_macro`)
 - macro `std::view::view_type`: not available: it is not in stable Rust (`view_type_macro`)

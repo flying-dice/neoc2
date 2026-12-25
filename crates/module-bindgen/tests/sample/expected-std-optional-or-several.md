@@ -1,3 +1,4 @@
+- method `std::io::Error::raw_os_error`: offered as `(&std::io::Error) -> Option<i32>`
 - variant `std::option::Option::Some`: offered as `(f64) -> Option<f64>`
 - method `std::option::Option::unwrap_or`: offered as `(Option<f64>, f64) -> f64` or `(Option<&str>, &str) -> &str`
 - method `std::primitive::bool::then_some`: offered as `(bool, f64) -> Option<f64>`
@@ -365,3 +366,6 @@
 - method `std::primitive::usize::overflowing_shr`: offered as `(usize, u32) -> (usize, bool)`
 - method `std::primitive::usize::overflowing_sub`: offered as `(usize, usize) -> (usize, bool)`
 - method `std::primitive::usize::overflowing_sub_signed`: offered as `(usize, isize) -> (usize, bool)`
+- method `std::process::ExitStatus::code`: offered as `(&ExitStatus) -> Option<i32>`
+- method `std::str::Utf8Error::error_len`: offered as `(&Utf8Error) -> Option<usize>`
+- method `std::thread::Thread::name`: offered as `(&Thread) -> Option<&str>`

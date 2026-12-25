@@ -5,9 +5,12 @@ use std::{array, collections::HashMap, fs, io, iter, str::FromStr};
 use crate::error::Error;
 
 /// Seven texts for each processor, one behind the other: model, speed, user, nice, system, idle and irq. The speed is in
-/// MHz. The others are for how many milliseconds since the start of the system it has worked for programs, for such that
-/// give way to others, for the system itself, for nobody, and for interrupts. It is one flat list of texts, because
-/// `luau-vm` gives scripts no other lists. Only Linux says all this: [`Error::Path`] on any other system.
+/// MHz. The last five are times since the start of the system, in milliseconds: how long the processor has worked for
+/// programs, for programs with a lower priority, for the system itself, for nobody, and for interrupts of the hardware.
+/// Where the system does not say them, the model is `unknown` and the speed 0.
+///
+/// It is one flat list of texts, because `luau-vm` gives scripts no other lists. Only Linux says all this: [`Error::Path`] on
+/// any other system.
 pub fn processors() -> Result<Vec<String>, Error> {
     if !cfg!(target_os = "linux") {
         return Err(Error::Path {

@@ -12,6 +12,7 @@
 
 #include "Luau/Require.h"
 
+#include "lute.h"
 #include "native_memory.h"
 
 #define CHECK(function, ...) static_assert(std::is_same_v<decltype(&function), __VA_ARGS__>, #function " has changed")
@@ -38,6 +39,12 @@ static_assert(offsetof(lua_Debug, currentline) == 4 * sizeof(void*) + sizeof(int
 static_assert(offsetof(lua_Debug, userdata) == 4 * sizeof(void*) + 4 * sizeof(int) + sizeof(void*)); // after 3 `char`
 static_assert(sizeof(lua_Debug) == offsetof(lua_Debug, ssbuf) + 256 && LUA_IDSIZE == 256);
 static_assert(offsetof(lua_Debug, ssbuf) == offsetof(lua_Debug, userdata) + sizeof(void*));
+
+CHECK_FIELD(lute_ModuleFiles, 0, read, lua_CFunction);
+CHECK_FIELD(lute_ModuleFiles, 1, resolve, lua_CFunction);
+CHECK_FIELD(lute_ModuleFiles, 2, configurations, lua_CFunction);
+CHECK_FIELD(lute_ModuleFiles, 3, prepare_configuration, int (*)(lua_State*));
+static_assert(sizeof(lute_ModuleFiles) == 4 * sizeof(void*));
 
 CHECK_FIELD(lute_NativeMemory, 0, take, bool (*)(lua_State*, size_t));
 CHECK_FIELD(lute_NativeMemory, 1, give_back, void (*)(lua_State*, size_t));
@@ -130,6 +137,12 @@ CHECK(luau_codegen_create, void (*)(lua_State*));
 CHECK(luau_codegen_supported, int (*)());
 CHECK(luau_compile, char* (*)(const char*, size_t, lua_CompileOptions*, size_t*));
 CHECK(luau_load, int (*)(lua_State*, const char*, const char*, size_t, int));
+CHECK(lute_compile, int (*)(lua_State*, lute_NativeMemory));
+CHECK(lute_create_span, int (*)(lua_State*));
+CHECK(lute_load, int (*)(lua_State*));
+CHECK(lute_parse, int (*)(lua_State*, lute_NativeMemory));
+CHECK(lute_parse_expression, int (*)(lua_State*, lute_NativeMemory));
+CHECK(lute_type_of_module, int (*)(lua_State*, lute_ModuleFiles, lute_NativeMemory));
 
 // These return void, which Rust calls `!`: `[[noreturn]]` is not part of the type everywhere.
 static_assert(std::is_void_v<decltype(lua_error(nullptr))>);

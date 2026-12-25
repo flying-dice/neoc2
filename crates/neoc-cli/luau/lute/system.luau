@@ -29,7 +29,7 @@ return table.freeze({
 		local _, available = system.memory()
 		return available / BYTES_PER_MEBIBYTE
 	end,
-	-- Only on Linux. On any other system it is an error, because there Rust needs unsafe code for this.
+	-- Only on Linux, where files in `/proc` say this. On any other system it is an error.
 	cpus = function(): { CpuInfo }
 		local cpus = {}
 		local texts = system.processors()

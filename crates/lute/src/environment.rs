@@ -49,7 +49,7 @@ thread_local! {
     };
 }
 
-/// Nothing if there is no such variable.
+/// Nothing if there is no such variable, or none can have this name.
 pub fn get(name: &[u8]) -> Result<Option<Vec<u8>>, Error> {
     // The system would take a name with a `=` for the start of another variable.
     let Ok(name) = checked_name(name) else {

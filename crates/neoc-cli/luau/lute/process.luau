@@ -80,6 +80,8 @@ local function result(status: number?, signal: number?, stdout: string, stderr: 
 	}
 end
 
+-- What a script changes here holds for that script and the programs that it starts. A loop goes over the variables as they are
+-- when it begins.
 local env = setmetatable({}, {
 	__index = function(_, name: string): string?
 		return environment.get(name)
