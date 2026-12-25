@@ -8,13 +8,12 @@
 // - What Lute 1.0.0 has no shape for, such as syntax that Luau has got since, is an error. See `refuse`.
 // - `typeofModule` and `resolveModule` are not here.
 // - The functions need no setup: each metatable is made when it is first used.
-// - Compiled bytecode is in the memory of the VM. While a source is in use, the VM also counts what its tree takes.
+// - Compiled bytecode is in the memory of the VM. What Luau takes for a source counts for it too, see `native_memory.h`.
 // - A source or a name with a zero byte is an error, and so is a place in a span that is no whole number.
 // - Syntax that is nested too deeply is an error, see `syntax_depth.h`.
 // - A `|` behind several `?` is behind the last of them, where it is in the source.
 // - What is behind an expression belongs to its last token. Lute leaves it out, because only a whole source has an end.
 //   A comment there that has no end is an error.
-// - A source is not compiled with an optimization level above 1. See `kMostOptimization` in `compile.cpp`.
 // - A script that replaces a global after `load` also replaces it for what was loaded. See `lute_load` in `compile.cpp`.
 //
 // Everything else is as in Lute, so that the two can be compared, and so that a script gets the same tree from both. That
@@ -32,6 +31,7 @@
 #include "lua.h"
 #include "lualib.h"
 
+#include "native_memory.h"
 #include "script_values.h"
 #include "syntax_depth.h"
 #include "syntax_tokens.h"
@@ -55,20 +55,20 @@ static void deepFreeze(lua_State* L)
 {
     lua_rawcheckstack(L, 4);
     lua_newtable(L);
-    int left = lua_gettop(L);
-    lua_pushvalue(L, left - 1);
-    lua_rawseti(L, left, 1);
+    int pending = lua_gettop(L);
+    lua_pushvalue(L, pending - 1);
+    lua_rawseti(L, pending, 1);
 
-    for (int count = 1; count > 0;)
+    for (int pendingCount = 1; pendingCount > 0;)
     {
-        lua_rawgeti(L, left, count--);
+        lua_rawgeti(L, pending, pendingCount--);
         lua_setreadonly(L, -1, 1);
         lua_pushnil(L);
         while (lua_next(L, -2) != 0)
         {
             // A frozen one was here before: a local is in the tree once for each place that names it.
             if (lua_istable(L, -1) && !lua_getreadonly(L, -1))
-                lua_rawseti(L, left, ++count);
+                lua_rawseti(L, pending, ++pendingCount);
             else
                 lua_pop(L, 1);
         }
@@ -1611,11 +1611,7 @@ struct AstSerialize final : TokenSerialize
                         lua_rawcheckstack(L, 2);
                         lua_createtable(L, 0, preambleSize + 2);
 
-                        Luau::Position initialPosition = item.stringPosition;
-                        Luau::Position endPosition = {
-                            initialPosition.line, initialPosition.column + static_cast<uint32_t>(strlen(item.stringInfo->sourceString.data))
-                        };
-                        withLocation(Luau::Location{initialPosition, endPosition});
+                        withLocation(locationWithoutQuotes(item.stringPosition, item.stringInfo->sourceString.data));
 
                         lua_pushstring(L, "type");
                         lua_setfield(L, -2, "kind");
@@ -1643,7 +1639,7 @@ struct AstSerialize final : TokenSerialize
                         // For simplicity, lets set the current position manually
                         // If string part was single line, end position = current position + 2 (start and end character)
                         // If string parts was multi line, end position = current position + 1 (just end character)
-                        if (initialPosition.line == currentPosition.line)
+                        if (item.stringPosition.line == currentPosition.line)
                             currentPosition.column += 2;
                         else
                             currentPosition.column += 1;
@@ -2043,8 +2039,18 @@ struct AstSerialize final : TokenSerialize
         lua_setfield(L, -2, "type");
     }
 
-    // Only for what has no function of its own below.
+    // Only for what has no function of its own below. Types do not get here on their own, so they have the two after it.
     bool visit(Luau::AstNode* node) override
+    {
+        refuse(node->location.begin);
+    }
+
+    bool visit(Luau::AstType* node) override
+    {
+        refuse(node->location.begin);
+    }
+
+    bool visit(Luau::AstTypePack* node) override
     {
         refuse(node->location.begin);
     }
@@ -2384,7 +2390,7 @@ static void raiseErrors(lua_State* L, const std::vector<Luau::ParseError>& error
 
 int luau_parse(lua_State* L)
 {
-    std::string source = checkSourceAndSetMemoryAside(L, 1);
+    std::string source = checkSource(L, 1);
 
     SourceResult result = parse(source);
 
@@ -2423,7 +2429,7 @@ int luau_parse(lua_State* L)
 
 int luau_parseexpr(lua_State* L)
 {
-    std::string source = checkSourceAndSetMemoryAside(L, 1);
+    std::string source = checkSource(L, 1);
 
     ExprResult result = parseExpr(source);
 
@@ -2447,12 +2453,12 @@ extern "C"
 
 int lute_parse(lua_State* L)
 {
-    return luau_parse(L);
+    return withNativeMemory(L, luau_parse);
 }
 
 int lute_parse_expression(lua_State* L)
 {
-    return luau_parseexpr(L);
+    return withNativeMemory(L, luau_parseexpr);
 }
 
 int lute_create_span(lua_State* L)

@@ -46,6 +46,7 @@ fn main() {
         .files([
             "src/check.cpp",
             "src/compile.cpp",
+            "src/native_memory.cpp",
             "src/stdout.cpp",
             "src/syntax.cpp",
         ])

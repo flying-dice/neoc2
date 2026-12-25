@@ -27,7 +27,8 @@
 namespace
 {
 
-constexpr const char kSpace[] = " \t\r\n\v\f;";
+// What can be between two tokens besides comments. No node has the `;` behind a statement.
+constexpr const char kBetweenTokens[] = " \t\r\n\v\f;";
 constexpr const char kSpanType[] = "span";
 
 // The lines as Luau's lexer counts them. Lute also starts one after a `\r` alone, and then reads tokens at wrong places.
@@ -235,8 +236,7 @@ struct TokenSerialize : Luau::AstVisitor
         size_t endOffset = offsetOf(newPos);
 
         std::string_view trivia = source.substr(startOffset, endOffset - startOffset);
-        // Lute has semicolons between statements in the whitespace too.
-        for (size_t i = trivia.find_first_not_of(kSpace); i != std::string_view::npos; i = trivia.find_first_not_of(kSpace, i + 1))
+        for (size_t i = trivia.find_first_not_of(kBetweenTokens); i != std::string_view::npos; i = trivia.find_first_not_of(kBetweenTokens, i + 1))
             if (offsetsAllowedInTrivia.count(startOffset + i) == 0)
                 refuse(currentPosition);
 
@@ -389,8 +389,14 @@ struct TokenSerialize : Luau::AstVisitor
         serializeUncheckedToken(position, text);
     }
 
-    // For what is inside of quotes, where the position is the one of the quote. As in Lute 1.0.0, the location of the token
-    // ends as if the quotes and the ends of lines in it were not there. A script gets the same numbers from both.
+    // Of a text in quotes, where the position is the one of the quote. As in Lute 1.0.0, it ends as if the quotes and the ends of
+    // lines in it were not there. A script gets the same numbers from both.
+    static Luau::Location locationWithoutQuotes(Luau::Position position, const char* text)
+    {
+        return {position, {position.line, position.column + static_cast<uint32_t>(strlen(text))}};
+    }
+
+    // For what is inside of quotes, see above.
     void serializeUncheckedToken(Luau::Position position, const char* text)
     {
         lua_rawcheckstack(L, 3);
@@ -402,12 +408,7 @@ struct TokenSerialize : Luau::AstVisitor
         {
             trailing = countTrailing(trivia);
 
-            lua_getref(L, lastTokenRef);
-            LUAU_ASSERT(lua_istable(L, -1));
-
-            serializeTrivia(trivia.data(), trailing);
-            lua_setfield(L, -2, "trailingTrivia");
-            lua_pop(L, 1);
+            completeLastToken(trivia.data(), trailing);
             lua_unref(L, lastTokenRef);
             lastTokenRef = LUA_NOREF;
         }
@@ -415,12 +416,9 @@ struct TokenSerialize : Luau::AstVisitor
         LUAU_ASSERT(lua_istable(L, -2));
         lua_setfield(L, -2, "leadingTrivia");
 
-        size_t textLength = strlen(text);
+        withLocation(locationWithoutQuotes(position, text));
 
-        Luau::Position endPosition{position.line, position.column + static_cast<uint32_t>(textLength)};
-        withLocation(Luau::Location{position, endPosition});
-
-        lua_pushlstring(L, text, textLength);
+        lua_pushstring(L, text);
         lua_setfield(L, -2, "text");
         advancePosition(text);
 
@@ -439,9 +437,17 @@ struct TokenSerialize : Luau::AstVisitor
         size_t line = lineOffsets.size() - 1;
         const auto trivia = extractTrivia(Luau::Position(line, source.size() - lineOffsets[line]));
 
+        completeLastToken(trivia.data(), trivia.size());
+    }
+
+private:
+    void completeLastToken(const Trivia* trailing, size_t count)
+    {
         lua_rawcheckstack(L, 1);
         lua_getref(L, lastTokenRef);
-        serializeTrivia(trivia.data(), trivia.size());
+        LUAU_ASSERT(lua_istable(L, -1));
+
+        serializeTrivia(trailing, count);
         lua_setfield(L, -2, "trailingTrivia");
         lua_pop(L, 1);
     }

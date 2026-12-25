@@ -20,7 +20,10 @@ include:
 test:
   extends: .rust
   variables:
-    VALGRIND: valgrind --error-exitcode=1 --leak-check=full --errors-for-leak-kinds=definite,indirect
+    # The last option keeps the `operator new` of `native_memory.cpp`, for which Valgrind has one of its own.
+    VALGRIND: >-
+      valgrind --error-exitcode=1 --leak-check=full --errors-for-leak-kinds=definite,indirect
+      --soname-synonyms=somalloc=nouserintercepts
   script:
     - cargo fmt --check
     - cargo clippy --workspace --all-targets -- -D warnings

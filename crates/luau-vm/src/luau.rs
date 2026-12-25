@@ -39,9 +39,13 @@ unsafe extern "C-unwind" fn load(l: *mut lua_State) -> c_int {
 mod tests {
     use super::*;
     use crate::{Files, Module, Permissions, Vm};
+    use luau_sys::lua_newstate;
     use std::{
+        cell::Cell,
+        ffi::c_void,
         io,
         path::{Path, PathBuf},
+        ptr,
     };
 
     const LUAU: Module = Module {
@@ -228,77 +232,64 @@ mod tests {
             end");
     }
 
-    /// Luau's compiler is not in the memory of the VM, so what it makes must stay in proportion to the source.
+    /// Luau's parser and compiler have memory of their own, and can make much of a short source.
     #[test]
-    fn a_short_source_does_not_compile_to_much_more() {
-        run("local parts = { 'local function f0(x) print(x) end' }
-            for level = 1, 5 do
-                table.insert(parts, `local function f{level}(x) {string.rep(`f{level - 1}(x) `, 6)} end`)
+    fn what_a_source_takes_counts_for_the_memory_of_the_vm() {
+        // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
+        let mut vm =
+            unsafe { Vm::open(lua_newstate(Some(allocate_within_limit), ptr::null_mut())) }
+                .unwrap();
+        vm.add_require(Shop, &[LUAU], Permissions::everything())
+            .unwrap();
+        vm.run(
+            c"@/shop/main.luau",
+            b"local luau = require('@test/luau')
+            local copied = { 'local function f0(x) print(x) end' }
+            for level = 1, 7 do
+                copied[level + 1] = `local function f{level}(x) {string.rep(`f{level - 1}(x) `, 6)} end`
             end
-            local source = table.concat(parts, '\\n') .. '\\n' .. string.rep('f5(1) ', 10)
-            local native = string.gsub(source, 'local function f5', '@native local function f5')
-            for _, source in { source, '--!optimize 2\\n' .. source, '--!native\\n' .. source, native } do
-                for _, options in { {}, { optimizationlevel = 2 } } do
-                    assert(#luau.compile(source, options).bytecode < 4 * #source)
+            copied[9] = string.rep('f7(1) ', 10)
+            local joined = { `local text = '{string.rep('a', 4000)}'` }
+            for line = 1, 5000 do
+                joined[line + 1] = `print(text .. '{line}')`
+            end
+            local sources = {
+                [luau.compile] = { '--!optimize 2\\n' .. table.concat(copied, '\\n'), table.concat(joined, '\\n') },
+                [luau.parse] = { string.rep('f()', 100000) },
+                [luau.parse_expression] = { `\\{{string.rep('1,', 200000)}\\}` },
+            }
+            for run, sources in sources do
+                for _, source in sources do
+                    local is_done, problem = pcall(run, source)
+                    assert(not is_done and problem == 'not enough memory', tostring(problem))
+                    run('a()')
                 end
-            end");
+            end",
+        )
+        .unwrap();
+        drop(vm);
+        assert_eq!(USED.get(), 0);
     }
 
-    /// Luau joins constant texts when it compiles.
-    #[test]
-    fn joined_texts_count_for_the_memory_of_the_vm() {
-        run("local lines = { `local text = '{string.rep('a', 4000)}'` }
-            for line = 1, 1000 do
-                table.insert(lines, `print(text .. '{line}')`)
-            end
-            local source = table.concat(lines, '\\n')
-            local before = gcinfo()
-            local compiled = luau.compile(source)
-            assert(gcinfo() - before > 2 * #compiled.bytecode // 1024)");
-        // Each is in the text 1000 times.
-        for constant in [
-            "text",
-            "(text :: string)",
-            "all.text",
-            "if true then text else x",
-            "x and text",
-            "part .. part",
-        ] {
-            run(&format!(
-                "local long, part = string.rep('%', 4000), string.rep('a', 2000)
-                local lines = {{
-                    `local text, part = '{{long}}', '{{part}}'`,
-                    'local all = {{ text = text }}',
-                    'print(`' .. string.rep('{{{constant}}}', 1000) .. '`)',
-                }}
-                local before = gcinfo()
-                luau.compile(table.concat(lines, '\\n'))
-                assert(gcinfo() - before > 20000, gcinfo() - before)"
-            ));
+    const LIMIT: usize = 8 << 20;
+
+    thread_local! {
+        static USED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    unsafe extern "C-unwind" fn allocate_within_limit(
+        data: *mut c_void,
+        memory: *mut c_void,
+        old_size: usize,
+        new_size: usize,
+    ) -> *mut c_void {
+        let used = USED.get() - old_size + new_size;
+        if new_size > old_size && used > LIMIT {
+            return ptr::null_mut();
         }
-    }
-
-    /// Each part is looked at once, and not again for each join that it is in.
-    #[test]
-    fn a_long_chain_before_a_large_table_compiles() {
-        run(
-            "local source = `return {string.rep('a..', 900)}\\{{string.rep('x,', 200000)}\\}`
-            local start = os.clock()
-            luau.compile(source)
-            assert(os.clock() - start < 5)",
-        );
-    }
-
-    /// Otherwise a limit on the memory would stop ordinary scripts.
-    #[test]
-    fn joining_what_is_not_constant_counts_for_nothing() {
-        run(
-            "local source = `local long = '{string.rep('a', 4000)}'\\nlocal function join(x, y)\\n`
-                .. string.rep('print(x .. y.name .. `{x} {y.name}`)\\n', 1000) .. 'end'
-            local before = gcinfo()
-            luau.compile(source)
-            assert(gcinfo() - before < 10000, gcinfo() - before)",
-        );
+        USED.set(used);
+        // SAFETY: as Luau asked.
+        unsafe { crate::tests::allocate(data, memory, old_size, new_size) }
     }
 
     #[test]
