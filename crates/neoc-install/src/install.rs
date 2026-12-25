@@ -17,7 +17,7 @@ use crate::{
     lock::{self, Lock, Package, Packages},
     manifest::{self, Manifest},
     names::{self, Dependencies},
-    project::{Project, in_file},
+    project::{Project, check_size, in_file},
     release::{Release, ReleaseLine, Repository, parse_version},
     select::select,
 };
@@ -77,14 +77,12 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     // Nothing in the project changes before all of it is ready.
     let mut prepared = Prepared::new(&project)?;
     let mut report = prepare_packages(&missing, &lock.packages, &mut downloads, &mut prepared)?;
-    if !lock_fits {
-        report.extend(warnings_for_native_code(&lock));
-    }
     prepare_files(&project, &before, &lock, &mut prepared)?;
     if matches!(request, Request::Package(_)) {
         prepared.add_file(Path::new(manifest::FILE), manifest.text())?;
     }
     if !lock_fits {
+        report.extend(warnings_for_native_code(&lock));
         prepared.add_file(Path::new(lock::FILE), &lock.text())?;
     }
     report.extend(change_project(
@@ -419,8 +417,10 @@ fn create_folder(folder: &Path) -> Result<PathBuf, Error> {
     Ok(folder.to_owned())
 }
 
+/// Nothing that the next run would refuse to read.
 fn write_file(file: &Path, text: &str) -> Result<(), Error> {
-    fs::write(file, text).map_err(|error| in_file(file, &error))
+    let written = check_size(text.len()).and_then(|()| fs::write(file, text));
+    written.map_err(|error| in_file(file, &error))
 }
 
 fn installed_line(package: &Package) -> String {

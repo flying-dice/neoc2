@@ -153,7 +153,9 @@ impl Package {
         let release: Release = text("release")?.parse()?;
         let check = |checksum: &str| match checksum::is_valid(checksum) {
             true => Ok(checksum.to_owned()),
-            false => Err(format!("a checksum of `{release}` is not one")),
+            false => Err(format!(
+                "a checksum of `{release}` does not have 64 digits from 0 to 9 and a to f"
+            )),
         };
         let checksum = check(text("checksum")?)?;
         let starts_in_src = table.get("starts_in_src").map(|value| {

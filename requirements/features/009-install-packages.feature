@@ -170,7 +170,7 @@ Feature: Install packages
       And stderr contains "Somebody changed the release after it was published"
       And my project has no packages
 
-    Scenario: A package that somebody else has locked again is installed again
+    Scenario: A version whose checksum somebody has locked again is installed again
       Given `example/pears` has replaced `v1.2.0` by the files:
         | init.luau | return { count = 9 } |
       And somebody else has locked my project again
@@ -228,6 +228,36 @@ Feature: Install packages
       When I run `neoc install example/pears`
       Then it prints a line containing "installed example/pears@v1.2.0"
       And it prints a line containing "warning: src/test.luau of `example/pears@v1.2.0` loads `@plums`"
+
+    Scenario: A name that led into the author's own packages is a warning too
+      Given `example/pears` has released `v1.2.0` with the files:
+        | .luaurc         | { "aliases": { "plums": "./neoc_packages/github.com/example/plums@v1.0.0/plums" } } |
+        | tests/.luaurc   | { "aliases": { "figs": "./figs" } }                                                   |
+        | tests/a.luau    | return require("@figs")                                                               |
+        | src/shop.luau   | return { require("@plums"), require("@figs") }                                        |
+      When I run `neoc install example/pears`
+      Then it prints a line containing "warning: src/shop.luau of `example/pears@v1.2.0` loads `@plums`"
+      And it prints a line containing "warning: src/shop.luau of `example/pears@v1.2.0` loads `@figs`"
+
+    Scenario: Only the first of many names that a package does not explain are listed
+      Given `example/pears` has released `v1.2.0` with the files:
+        | many.luau | return { require("@a10"), require("@a11"), require("@a12"), require("@a13"), require("@a14"), require("@a15"), require("@a16"), require("@a17"), require("@a18"), require("@a19"), require("@a20"), require("@a21"), require("@a22"), require("@a23"), require("@a24"), require("@a25"), require("@a26"), require("@a27"), require("@a28"), require("@a29"), require("@a30"), require("@a31"), require("@a32") } |
+      When I run `neoc install example/pears`
+      Then it prints a line containing "loads `@a29`"
+      And it prints a line containing "warning: `example/pears@v1.2.0` loads 3 more names"
+
+    Scenario: A package can be called batteries
+      Only Lute's own library gets those of neoc.
+
+      Given `example/batteries` has released `v1.0.0` with the files:
+        | init.luau | return 5 |
+      And a file `main.luau` containing:
+        """
+        print(require("@batteries"))
+        """
+      When I run `neoc install example/batteries`
+      And I run `neoc main.luau`
+      Then stdout is "5"
 
     Scenario: Compatible versions become one, the newest that anyone names
       Given `example/plums` has released `v1.0.0`, `v1.1.0` and `v1.2.0`
@@ -292,7 +322,7 @@ Feature: Install packages
       And stderr contains "Somebody changed the release after it was published"
       And my project is as it was
 
-    Scenario: A package that uses Lute as a package gets the `@lute` of neoc
+    Scenario: A package that uses Lute as a package gets no alias for it
       The other package has no `init.luau`, and `@lute` stays what neoc has itself.
 
       Given `luau-lang/lute` has released `v1.0.0` with only the file `batteries/base64.luau`

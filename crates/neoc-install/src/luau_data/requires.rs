@@ -9,7 +9,11 @@ use super::{Mistake, Reader};
 pub fn required_names(file: &str) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     let mut search = Search {
-        reader: Reader::new(file, 0),
+        reader: Reader {
+            // A file can have so many that they would fill the memory.
+            keeps_comments: false,
+            ..Reader::new(file, 0)
+        },
         braces: Vec::new(),
     };
     while let Ok(Some(found)) = search.next() {
@@ -64,7 +68,7 @@ impl Search<'_> {
             }
             is_member = matches!(next, '.' | ':');
             match next {
-                '"' | '\'' => drop(self.reader.text()?),
+                '"' | '\'' => drop(self.reader.bytes()?),
                 '[' if self.reader.long_text()?.is_some() => {}
                 _ => {
                     self.reader.at += next.len_utf8();
@@ -88,7 +92,8 @@ impl Search<'_> {
         let has_parenthesis = self.reader.take("(");
         self.reader.skip_space()?;
         let text = if self.reader.rest().starts_with(['"', '\'']) {
-            Some(self.reader.text()?)
+            // What is no text is no name either.
+            String::from_utf8(self.reader.bytes()?).ok()
         } else {
             self.reader.long_text()?.map(str::to_owned)
         };
@@ -103,7 +108,9 @@ impl Search<'_> {
                 b'`' => return,
                 b'{' => return self.braces.push(Brace::Text),
                 // Whole letters follow, but only the first byte matters here.
-                b'\\' => drop(self.reader.take_byte()),
+                b'\\' => {
+                    self.reader.take_byte();
+                }
                 _ => {}
             }
         }
@@ -123,6 +130,8 @@ mod tests {
             "require --[[ this ]] ( [[@pears]] )",
             "print(`{ { require(\"@pears\") } } \\``)",
             "print('v' .. require(\"@pears\"))",
+            "require([[\n@pears]]) -- and [[\n",
+            "local byte = '\\255' require('\\255') require('@pears')",
             "local s = `ä\\{` .. `}` require(\"@pears\")",
         ] {
             assert_eq!(names(file), ["pears"], "{file}");

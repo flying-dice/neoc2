@@ -163,8 +163,9 @@ fn is_number(word: &str) -> bool {
 struct Reader<'a> {
     file: &'a str,
     at: usize,
-    /// Those that it has skipped.
+    /// Those that it has skipped, if somebody wants to know.
     comments: Vec<Range<usize>>,
+    keeps_comments: bool,
 }
 
 impl<'a> Reader<'a> {
@@ -173,6 +174,7 @@ impl<'a> Reader<'a> {
             file,
             at,
             comments: Vec::new(),
+            keeps_comments: true,
         }
     }
 
@@ -250,7 +252,9 @@ impl<'a> Reader<'a> {
             if self.long_text()?.is_none() {
                 self.at += self.rest().find('\n').unwrap_or(self.rest().len());
             }
-            self.comments.push(start..self.at);
+            if self.keeps_comments {
+                self.comments.push(start..self.at);
+            }
         }
     }
 
@@ -272,7 +276,10 @@ impl<'a> Reader<'a> {
             .find(&end)
             .ok_or_else(|| mistake(self.at, "a text or comment has no end"))?;
         self.at = self.file.len() - text.len() + length + end.len();
-        Ok(Some(&text[..length]))
+        let text = &text[..length];
+        // Luau leaves out a first line that is empty.
+        let without_line = text.strip_prefix("\r\n").or(text.strip_prefix('\n'));
+        Ok(Some(without_line.unwrap_or(text)))
     }
 
     fn value(&mut self, depth: usize) -> Result<Value, Mistake> {
@@ -283,11 +290,6 @@ impl<'a> Reader<'a> {
             Some(b'"' | b'\'') => Kind::Text(self.text()?),
             Some(b'[') => {
                 let text = self.long_text()?.ok_or_else(|| self.not_data())?;
-                // Luau leaves out a first line that is empty.
-                let text = text
-                    .strip_prefix("\r\n")
-                    .or(text.strip_prefix('\n'))
-                    .unwrap_or(text);
                 Kind::Text(text.to_owned())
             }
             _ => self.other()?,
@@ -325,17 +327,23 @@ impl<'a> Reader<'a> {
     /// Reads what is between quotes.
     fn text(&mut self) -> Result<String, Mistake> {
         let start = self.at;
+        let text = self.bytes()?;
+        String::from_utf8(text).map_err(|_| mistake(start, "a text is not UTF-8"))
+    }
+
+    /// As [`Self::text`], which need not be UTF-8 for Luau.
+    fn bytes(&mut self) -> Result<Vec<u8>, Mistake> {
+        let start = self.at;
         let quote = self.take_byte();
         let mut text = Vec::new();
         loop {
             match self.take_byte() {
                 None | Some(b'\n' | b'\r') => return Err(mistake(start, "a text has no end")),
-                byte if byte == quote => break,
+                byte if byte == quote => return Ok(text),
                 Some(b'\\') => self.escape(&mut text)?,
                 Some(byte) => text.push(byte),
             }
         }
-        String::from_utf8(text).map_err(|_| mistake(start, "a text is not UTF-8"))
     }
 
     /// Reads what is behind a `\`.

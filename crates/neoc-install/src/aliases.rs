@@ -7,7 +7,7 @@ use jsonc_parser::{
 
 use crate::{
     Error,
-    luau_data::{self, Table},
+    luau_data::{self, Field, Table},
     manifest,
 };
 
@@ -54,10 +54,7 @@ impl ConfigurationFile {
             }
             Self::Luau => {
                 let file = luau_data::parse(text)?;
-                let luau = table_in(&file, "luau")?;
-                let table = luau.map(|luau| table_in(luau, "aliases")).transpose()?;
-                let fields = table.flatten().map(|table| table.fields.as_slice());
-                let fields = fields.unwrap_or_default().iter();
+                let fields = aliases_in(&file)?.iter();
                 fields.map(|field| field.name.clone()).collect()
             }
         })
@@ -98,16 +95,12 @@ fn replace_in_luau(text: &str, folder: &str, aliases: &Aliases) -> Result<String
     let mut wanted = Wanted::new(folder, aliases);
     let mut edits = Vec::new();
     let file = luau_data::parse(text)?;
-    if let Some(luau) = table_in(&file, "luau")?
-        && let Some(table) = table_in(luau, "aliases")?
-    {
-        for field in &table.fields {
-            match wanted.change_of(&field.name, field.value.text())? {
-                Change::Nothing => {}
-                Change::Remove => edits.push(luau_data::remove(text, field)),
-                Change::LeadTo(path) => {
-                    edits.push(luau_data::replace(&field.value, format!("\"{path}\"")));
-                }
+    for field in aliases_in(&file)? {
+        match wanted.change_of(&field.name, field.value.text())? {
+            Change::Nothing => {}
+            Change::Remove => edits.push(luau_data::remove(text, field)),
+            Change::LeadTo(path) => {
+                edits.push(luau_data::replace(&field.value, format!("\"{path}\"")));
             }
         }
     }
@@ -132,6 +125,13 @@ fn replace_in_luau(text: &str, folder: &str, aliases: &Aliases) -> Result<String
         };
         text = luau_data::insert(&text, table, &[format!("{name} = {{}}")]);
     }
+}
+
+/// Empty if a `.config.luau` with this table has none.
+fn aliases_in(file: &Table) -> Result<&[Field], Error> {
+    let luau = table_in(file, "luau")?;
+    let table = luau.map(|luau| table_in(luau, "aliases")).transpose()?;
+    Ok(table.flatten().map_or(&[], |table| &table.fields))
 }
 
 fn table_in<'a>(table: &'a Table, name: &str) -> Result<Option<&'a Table>, Error> {
