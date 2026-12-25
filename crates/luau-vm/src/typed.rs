@@ -322,21 +322,22 @@ impl Argument for Vec<&str> {
     }
 
     fn read<'call>(state: &State<'call>, argument: c_int) -> Vec<&'call str> {
-        /// Looking such a text up takes longer than checking it again.
+        /// Checking such a text again takes no longer than looking it up.
         const SHORT: usize = 256;
 
         // A table can name the same text at each place, and to check a long one so often would take hours.
-        let mut checked: HashMap<_, &'call str> = HashMap::new();
+        let mut checked: HashMap<_, Option<&'call str>> = HashMap::new();
         let mut result = Vec::new();
         for (place, text) in (1..).zip(state.texts(argument)) {
-            let known = checked.get(&text.as_ptr()).copied();
-            let text = known.or_else(|| str::from_utf8(text).ok());
-            let Some(text) = text else {
+            let check = || str::from_utf8(text).ok();
+            let checked = if text.len() <= SHORT {
+                check()
+            } else {
+                *checked.entry(text.as_ptr()).or_insert_with(check)
+            };
+            let Some(text) = checked else {
                 state.refuse(argument, &format!("UTF-8 text expected at {place}"));
             };
-            if text.len() > SHORT {
-                checked.insert(text.as_ptr(), text);
-            }
             result.push(text);
         }
         result

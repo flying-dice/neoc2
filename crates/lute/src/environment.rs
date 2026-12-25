@@ -37,8 +37,8 @@ const OVERHEAD_OF_CHANGE: usize = 256;
 
 /// How much memory a change takes, so that many short ones count too.
 fn size_of_change(name: &OsStr, value: Option<&OsStr>) -> usize {
-    // The key is as long as the name.
-    2 * name.len() + value.map_or(0, OsStr::len) + OVERHEAD_OF_CHANGE
+    // The name and its key, where two bytes can become three.
+    3 * name.len() + value.map_or(0, OsStr::len) + OVERHEAD_OF_CHANGE
 }
 
 impl Change {
@@ -185,13 +185,12 @@ mod tests {
     fn a_change_is_seen_and_a_wrong_name_or_value_refused() {
         set(b"LUTE_PEARS", Some(b"3")).unwrap();
         assert_eq!(get(b"LUTE_PEARS").unwrap().unwrap(), b"3");
-        assert!(
-            all()
-                .unwrap()
-                .as_chunks()
-                .0
-                .contains(&[b"LUTE_PEARS".to_vec(), b"3".to_vec()])
-        );
+        // Windows may have it by another name, such as `lute_pears`.
+        let listed = all().unwrap();
+        let is_listed = |[name, value]: &[Vec<u8>; 2]| {
+            key(os_text::from_bytes(name).unwrap()) == "LUTE_PEARS" && value == b"3"
+        };
+        assert!(listed.as_chunks().0.iter().any(is_listed));
         set(b"LUTE_PEARS", None).unwrap();
         assert_eq!(get(b"LUTE_PEARS").unwrap(), None);
         // Whoever runs the tests may have it.

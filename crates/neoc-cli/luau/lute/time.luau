@@ -29,13 +29,16 @@ export type Duration = setmetatable<Span, {
 	read __tostring: (Duration) -> string,
 }>
 
--- How often `unit` is in `count` as a whole, and what is left. `//` and `%` are off by one for some large numbers.
+-- How often `unit` is in `count` as a whole, and what is left. From 2^53 on, `//` and `%` can be off by one.
 local function split(count: number, unit: number): (number, number)
 	local rest = math.fmod(count, unit)
 	if rest < 0 then
 		rest += unit
 	end
-	return math.round((count - rest) / unit), rest
+	if count < 2 ^ 53 then
+		return count // 1 // unit, rest
+	end
+	return (time.divide(count // 1, 0, unit)), rest
 end
 
 -- For a function that a script calls: errors are at its line. The nanoseconds are whole, and can be a second or more, or
@@ -169,12 +172,8 @@ local instant_metatable = {
 export type Instant = setmetatable<Span, typeof(instant_metatable)>
 
 local function now(): Instant
-	local nanoseconds = time.now()
-	local span = {
-		seconds = nanoseconds // NANOSECONDS_PER_SECOND,
-		nanoseconds = nanoseconds % NANOSECONDS_PER_SECOND,
-	}
-	return table.freeze(setmetatable(span, instant_metatable)) :: any
+	local seconds, nanoseconds = split(time.now(), NANOSECONDS_PER_SECOND)
+	return table.freeze(setmetatable({ seconds = seconds, nanoseconds = nanoseconds }, instant_metatable)) :: any
 end
 
 local function since(instant: Instant): number
