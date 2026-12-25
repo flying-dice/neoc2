@@ -10,7 +10,7 @@ use std::{
 
 use luau_sys::*;
 
-use crate::tags;
+use crate::{limits, tags};
 
 /// Rust's own allocator, which also counts what the program holds. One that gives scripts
 /// [objects](crate::Object) needs it:
@@ -141,7 +141,7 @@ unsafe fn collect_if_over_threshold(l: *mut lua_State) {
         // SAFETY: as above. What a function uses is on the stack of its call, so it stays. A full collection raises
         // no error: it only frees and shrinks, and what it drops does not unwind.
         unsafe {
-            lua_gc(l, LUA_GCCOLLECT, 0);
+            limits::collect(l);
             threshold.set(next_threshold(l));
         }
     }
@@ -193,14 +193,24 @@ thread_local! {
     pub(crate) static LEFT_FOR_TOOLS: Cell<usize> = const { Cell::new(1 << 30) };
 }
 
-/// Counts what they take. With too little left, a script gets the error "not enough memory".
+/// Counts what they take, also for the [limit](crate::Limits::memory) of the script. With too little left, a script gets
+/// the error "not enough memory".
 pub(crate) const MEMORY_FOR_TOOLS: lute_NativeMemory = {
-    unsafe extern "C" fn take(_: *mut lua_State, size: usize) -> bool {
-        let left = LEFT_FOR_TOOLS.get().checked_sub(size);
-        left.inspect(|&left| LEFT_FOR_TOOLS.set(left)).is_some()
+    unsafe extern "C" fn take(l: *mut lua_State, size: usize) -> bool {
+        let Some(left) = LEFT_FOR_TOOLS.get().checked_sub(size) else {
+            return false;
+        };
+        // SAFETY: only a tool that a script has called asks for it.
+        let allowed = unsafe { limits::take(l, size) };
+        if allowed {
+            LEFT_FOR_TOOLS.set(left);
+        }
+        allowed
     }
 
-    unsafe extern "C" fn give_back(_: *mut lua_State, size: usize) {
+    unsafe extern "C" fn give_back(l: *mut lua_State, size: usize) {
+        // SAFETY: as above, and it is what `take` has counted.
+        unsafe { limits::give_back(l, size) };
         LEFT_FOR_TOOLS.set(LEFT_FOR_TOOLS.get() + size);
     }
 

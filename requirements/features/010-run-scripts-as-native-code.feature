@@ -4,7 +4,7 @@ Feature: Run scripts as native code
   So that it is fast without changing it
 
   neoc compiles every script to native code before it runs. Where Luau cannot make native code, its interpreter runs the script.
-  It also runs what a script compiles and loads itself with `@lute/luau`, as in Lute.
+  The interpreter also runs what a script compiles and loads itself with `@lute/luau`, as in Lute.
 
   Luau can make native code on ARM64, and on x86-64 with AVX. A scenario with `@native` is only for these machines.
 
