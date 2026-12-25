@@ -82,7 +82,7 @@ impl<'call> State<'call> {
     /// Whether a script passed `nil`, or nothing at all.
     #[inline]
     pub(crate) fn is_missing(&self, argument: c_int) -> bool {
-        self.luau_type(argument) <= LUA_TNIL
+        matches!(self.luau_type(argument), LUA_TNONE | LUA_TNIL)
     }
 
     /// The texts in a table at the places from 1 to its length, `rawlen` in Luau, so without a metamethod. Anything else at one of them, also `nil`,

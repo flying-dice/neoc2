@@ -159,8 +159,9 @@ functions from the program that offers them, and nothing from here.
 - An `Option` of a single value is a type that can be nil, as in `number?`. A tuple of two to eight single values is several results, as in
   `(string, number?)`. It cannot be a parameter, and `()` is no single value.
 - Luau's checker does not know the system. So if a function gives a number on one and an integer on another, its result is `number | i64`, and the
-  documentation says which is where. If they do not agree and one of them gives several results, as `(string, number)` beside `string`, the type is `...any`, because
-  Luau has none for that. A parameter can only be left out if it can be on every system.
+  documentation says which is where. If a call with the same parameters gives several results on one, as
+  `(string, number)`, and something else on another, as `string`, the type is `...any`, because Luau has none for that. A parameter can only be left
+  out if every system then has all that it needs.
 - `u64` and `i64` are types of their own, as in a script. A parameter takes a number too, which must be whole and in range when the script runs. The
   checker sees a table with a metatable there, so it does not report `#count`, which is an error in a script. It does not know `u64` and `i64` as
   results of `typeof` either, so cast the result before you compare it: `(typeof(count) :: string) == "u64"`.

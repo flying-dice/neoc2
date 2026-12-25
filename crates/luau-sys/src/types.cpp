@@ -269,10 +269,11 @@ static int typeOfModule(lua_State* L, lute_ModuleFiles functions)
 } // namespace
 
 // For a script to call with the path of a module. Leaves the types that it returns, or nil if there is no such module.
-extern "C" int lute_type_of_module(lua_State* L, lute_ModuleFiles functions)
+extern "C" int lute_type_of_module(lua_State* L, lute_ModuleFiles functions, lute_NativeMemory memory)
 {
     return withNativeMemory(
         L,
+        memory,
         [functions](lua_State* L)
         {
             return typeOfModule(L, functions);

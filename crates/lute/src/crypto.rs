@@ -10,7 +10,7 @@ use md5::Md5;
 use sha1::Sha1;
 use sha2::{Digest, Sha256, Sha512};
 
-use crate::error::Error;
+use crate::error::{Error, shown};
 
 const KEY_SIZE: usize = XSalsa20Poly1305::KEY_SIZE;
 const NONCE_SIZE: usize = XSalsa20Poly1305::NONCE_SIZE;
@@ -27,7 +27,7 @@ pub fn digest(function: &str, message: &[u8]) -> Result<Vec<u8>, Error> {
         "sha256" => Sha256::digest(message).to_vec(),
         "sha512" => Sha512::digest(message).to_vec(),
         "blake2b256" => Blake2b::<U32>::digest(message).to_vec(),
-        _ => return Err(Error::UnknownHash(function.to_owned())),
+        _ => return Err(Error::UnknownHash(shown(function.as_bytes()))),
     })
 }
 

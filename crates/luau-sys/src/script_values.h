@@ -6,25 +6,23 @@
 
 #include <cstddef>
 #include <cstring>
-#include <string>
+#include <string_view>
 
-namespace
-{
-
-static std::string checkSource(lua_State* L, int index)
+// In the memory of the VM, which has it for as long as the argument is there.
+inline std::string_view checkSource(lua_State* L, int index)
 {
     size_t size = 0;
     const char* source = luaL_checklstring(L, index, &size);
     // Luau's parser takes one for the end, so what is behind it would get lost.
     if (memchr(source, 0, size))
         luaL_argerror(L, index, "a source cannot have a zero byte");
-    return std::string(source, size);
+    return {source, size};
 }
 
 // Leaves the metatable of a type, which `fill` completes the first time. Only then does the registry get it: a script can
 // catch it if memory runs out before, and must not find half of one later.
 template<typename F>
-static void pushMetatable(lua_State* L, const char* type, F fill)
+void pushMetatable(lua_State* L, const char* type, F fill)
 {
     lua_rawcheckstack(L, 3);
 
@@ -37,5 +35,3 @@ static void pushMetatable(lua_State* L, const char* type, F fill)
     lua_pushvalue(L, -1);
     lua_setfield(L, LUA_REGISTRYINDEX, type);
 }
-
-} // namespace

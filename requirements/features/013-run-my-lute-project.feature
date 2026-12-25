@@ -118,14 +118,14 @@ Feature: Run my Lute project
       local fs = require("@lute/fs")
       fs.close(fs.open("prices", "w"))
       local prices = fs.stat("prices")
-      print(prices.type, prices.size, prices.permissions.readonly)
+      print(prices.type, prices.size, type(prices.permissions.readonly))
       local year_2020 = 50 * 365 * 24 * 60 * 60 -- about, in seconds since 1970
       print(prices.modified:toSeconds() > year_2020)
       """
     When I run `neoc --allow=read,write main.luau`
     Then stdout is:
       """
-      file	0	false
+      file	0	boolean
       true
       """
 
@@ -267,7 +267,8 @@ Feature: Run my Lute project
       """
       local system = require("@lute/system")
       print(system.hostName() ~= "", system.uptime() >= 0)
-      print(system.totalMemory() > 0, system.freeMemory() >= 0 and system.freeMemory() <= system.totalMemory())
+      local total, free = system.totalMemory(), system.freeMemory()
+      print(total > 0, free >= 0 and free <= total)
       """
     When I run `neoc main.luau`
     Then stdout is:

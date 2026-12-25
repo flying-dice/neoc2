@@ -154,19 +154,53 @@ fn signatures_by_kinds(signatures: &[(&Binding, Systems)]) -> Vec<String> {
             None => calls.push((kinds, vec![binding])),
         }
     }
+    let systems: Systems = signatures.iter().flat_map(|(_, on)| on).cloned().collect();
+    // It need not be the same signature on each.
+    let has_every_system = |fits: &dyn Fn(&Binding) -> bool| {
+        systems.iter().all(|system| {
+            let mut there = signatures.iter().filter(|(_, on)| on.contains(system));
+            there.any(|(binding, _)| fits(binding))
+        })
+    };
     let calls = calls.iter();
     calls
-        .map(|(kinds, bindings)| merged_signature(kinds, bindings))
+        .map(|(kinds, bindings)| merged_signature(kinds, bindings, has_every_system))
         .collect()
 }
 
 /// One signature for all of these bindings. A parameter whose types differ gets its kind, and results that differ become a
-/// union. There is at least one. `kinds` are those of the parameters, of which each has as many.
-fn merged_signature(kinds: &[LuauType], bindings: &[&Binding]) -> String {
+/// union. There is at least one. `kinds` are those of the parameters, of which each has as many. `has_every_system` tells
+/// whether each system has a signature like this: a parameter is only optional if they all take a call without it.
+fn merged_signature(
+    kinds: &[LuauType],
+    bindings: &[&Binding],
+    has_every_system: impl Fn(&dyn Fn(&Binding) -> bool) -> bool,
+) -> String {
     let mut merged = bindings[0].clone();
-    for (place, parameter) in merged.parameters.iter_mut().enumerate() {
-        let all = bindings.iter().map(|one| &one.parameters[place].of.luau);
-        parameter.of.luau = type_on_all_systems(&all.collect::<Vec<_>>(), &kinds[place]);
+    let mut are_all_behind_optional = true;
+    for (place, parameter) in merged.parameters.iter_mut().enumerate().rev() {
+        let mut others = bindings.iter().map(|one| &one.parameters[place]);
+        let first = required(&parameter.of.luau);
+        let is_same = others
+            .clone()
+            .all(|other| required(&other.of.luau) == first);
+        let of = if is_same { first } else { &kinds[place] }.clone();
+        let fits_without = |binding: &Binding| {
+            let mut left_out = binding.parameters.iter().skip(place);
+            if are_all_behind_optional {
+                left_out.all(is_optional)
+            } else {
+                // The call has those behind it, so this one is nil.
+                left_out.next().is_none_or(is_optional)
+            }
+        };
+        let is_optional = others.all(is_optional) && has_every_system(&fits_without);
+        are_all_behind_optional &= is_optional;
+        parameter.of.luau = if is_optional {
+            LuauType::Optional(Box::new(of))
+        } else {
+            of
+        };
     }
     let mut results = Vec::new();
     for binding in bindings {
@@ -188,17 +222,8 @@ fn merged_signature(kinds: &[LuauType], bindings: &[&Binding]) -> String {
     }
 }
 
-/// The type of a parameter that has these on several systems. It is `kind` if they are not the same. A script can only leave
-/// it out if it can on every system.
-fn type_on_all_systems(all: &[&LuauType], kind: &LuauType) -> LuauType {
-    let first = required(all[0]);
-    let is_same = all.iter().all(|one| required(one) == first);
-    let of = if is_same { first } else { kind }.clone();
-    if all.iter().all(|one| matches!(one, LuauType::Optional(_))) {
-        LuauType::Optional(Box::new(of))
-    } else {
-        of
-    }
+fn is_optional(parameter: &Parameter) -> bool {
+    matches!(parameter.of.luau, LuauType::Optional(_))
 }
 
 /// The type without the choice to leave it out.

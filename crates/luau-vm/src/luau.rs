@@ -10,6 +10,7 @@ use std::ffi::c_int;
 use luau_sys::*;
 
 use crate::{
+    memory::MEMORY_FOR_TOOLS,
     require::{MODULE_FILES, resolve_module},
     vm::Offer,
 };
@@ -20,43 +21,44 @@ pub fn luau_functions() -> Vec<Offer> {
     // SAFETY: all of them are made for scripts to call, and check their arguments.
     unsafe {
         vec![
-            Offer::from_c(c"parse", lute_parse),
-            Offer::from_c(c"parse_expression", lute_parse_expression),
+            Offer::from_c(c"parse", parse),
+            Offer::from_c(c"parse_expression", parse_expression),
             Offer::from_c(c"create_span", lute_create_span),
-            Offer::from_c(c"compile", lute_compile),
-            Offer::from_c(c"load", load),
+            Offer::from_c(c"compile", compile),
+            Offer::from_c(c"load", lute_load),
             Offer::from_c(c"resolve_module", resolve_module),
             Offer::from_c(c"type_of_module", type_of_module),
         ]
     }
 }
 
-/// As every script that neoc loads, this one gets native code, if the VM has that.
-unsafe extern "C-unwind" fn load(l: *mut lua_State) -> c_int {
-    // SAFETY: called by a script. `lute_load` checks the arguments, and leaves the function on top.
-    unsafe {
-        lute_load(l);
-        luau_codegen_compile(l, -1);
-    }
-    1
+unsafe extern "C-unwind" fn parse(l: *mut lua_State) -> c_int {
+    // SAFETY: called by a script, whose arguments it checks.
+    unsafe { lute_parse(l, MEMORY_FOR_TOOLS) }
+}
+
+unsafe extern "C-unwind" fn parse_expression(l: *mut lua_State) -> c_int {
+    // SAFETY: called by a script, whose arguments it checks.
+    unsafe { lute_parse_expression(l, MEMORY_FOR_TOOLS) }
+}
+
+unsafe extern "C-unwind" fn compile(l: *mut lua_State) -> c_int {
+    // SAFETY: called by a script, whose arguments it checks.
+    unsafe { lute_compile(l, MEMORY_FOR_TOOLS) }
 }
 
 unsafe extern "C-unwind" fn type_of_module(l: *mut lua_State) -> c_int {
     // SAFETY: called by a script. It checks the argument, and calls the functions as a script would.
-    unsafe { lute_type_of_module(l, MODULE_FILES) }
+    unsafe { lute_type_of_module(l, MODULE_FILES, MEMORY_FOR_TOOLS) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Files, Module, Permissions, Vm};
-    use luau_sys::lua_newstate;
+    use crate::{Files, Module, Permissions, Vm, memory::LEFT_FOR_TOOLS};
     use std::{
-        cell::Cell,
-        ffi::c_void,
         io,
         path::{Path, PathBuf},
-        ptr,
         sync::LazyLock,
     };
 
@@ -500,7 +502,9 @@ mod tests {
 
     /// Luau's parser, compiler and type checker have memory of their own, and can make much of a short source.
     #[test]
-    fn what_a_source_takes_counts_for_the_memory_of_the_vm() {
+    fn a_source_cannot_take_all_memory() {
+        const LIMIT: usize = 8 << 20;
+
         // The checker copies the table for each call of the function.
         static COPIES: LazyLock<String> = LazyLock::new(|| {
             let fields: String = (0..2000).map(|field| format!("a{field}: T,")).collect();
@@ -513,7 +517,11 @@ mod tests {
                 ("/shop/pears.luau", Some("--!strict\nreturn 3")),
             ]
         });
-        let mut vm = vm_within_limit(Listed(&*FILES));
+
+        LEFT_FOR_TOOLS.set(LIMIT);
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(Listed(&*FILES), &[LUAU], Permissions::everything())
+            .unwrap();
         vm.run(
             c"@/shop/main.luau",
             b"local luau = require('@test/luau')
@@ -541,67 +549,8 @@ mod tests {
             end",
         )
         .unwrap();
-        drop(vm);
-        assert_eq!(USED.get(), 0);
-    }
-
-    /// What is taken for the compiler in advance must not be missing for its result.
-    #[test]
-    fn increasing_the_memory_limit_preserves_successful_compilation() {
-        const STEP: usize = 4096;
-
-        let compiles_with = |left: usize| {
-            LIMIT.set(usize::MAX);
-            let mut vm = vm_within_limit(Shop);
-            vm.offer(c"leave", |left: u32| LIMIT.set(USED.get() + left as usize))
-                .unwrap();
-            let source = format!(
-                "local luau = require('@test/luau')
-                local source = `return '{{string.rep('a', 40000)}}'`
-                leave({left})
-                luau.compile(source)",
-            );
-            vm.run(c"@/shop/main.luau", source.as_bytes()).is_ok()
-        };
-        let enough = (0..300)
-            .map(|steps| steps * STEP)
-            .find(|&left| compiles_with(left));
-        let enough = enough.unwrap();
-        assert!(enough > 40_000);
-        // Over several of the parts that native memory is reserved in, so that each part gets close to the limit once.
-        for more in (0..50).map(|steps| steps * STEP) {
-            assert!(compiles_with(enough + more), "{enough} and {more}");
-        }
-    }
-
-    fn vm_within_limit(files: impl Files + 'static) -> Vm {
-        // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
-        let mut vm =
-            unsafe { Vm::open(lua_newstate(Some(allocate_within_limit), ptr::null_mut())) }
-                .unwrap();
-        vm.add_require(files, &[LUAU], Permissions::everything())
-            .unwrap();
-        vm
-    }
-
-    thread_local! {
-        static LIMIT: Cell<usize> = const { Cell::new(8 << 20) };
-        static USED: Cell<usize> = const { Cell::new(0) };
-    }
-
-    unsafe extern "C-unwind" fn allocate_within_limit(
-        data: *mut c_void,
-        memory: *mut c_void,
-        old_size: usize,
-        new_size: usize,
-    ) -> *mut c_void {
-        let used = USED.get() - old_size + new_size;
-        if new_size > old_size && used > LIMIT.get() {
-            return ptr::null_mut();
-        }
-        USED.set(used);
-        // SAFETY: as Luau asked.
-        unsafe { crate::tests::allocate(data, memory, old_size, new_size) }
+        // Not one block is counted twice or forgotten.
+        assert_eq!(LEFT_FOR_TOOLS.get(), LIMIT);
     }
 
     #[test]

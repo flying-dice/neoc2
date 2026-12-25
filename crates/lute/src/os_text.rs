@@ -3,6 +3,8 @@
 use std::ffi::{OsStr, OsString};
 
 use crate::error::Error;
+#[cfg(not(unix))]
+use crate::error::shown;
 
 #[cfg(unix)]
 pub fn from_bytes(bytes: &[u8]) -> Result<&OsStr, Error> {
@@ -13,7 +15,7 @@ pub fn from_bytes(bytes: &[u8]) -> Result<&OsStr, Error> {
 pub fn from_bytes(bytes: &[u8]) -> Result<&OsStr, Error> {
     let text = std::str::from_utf8(bytes);
     text.map(OsStr::new)
-        .map_err(|_| Error::NotUtf8(String::from_utf8_lossy(bytes).as_ref().into()))
+        .map_err(|_| Error::NotUtf8(shown(bytes).into()))
 }
 
 #[cfg(unix)]

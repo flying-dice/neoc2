@@ -43,7 +43,8 @@ impl Ord for Name {
 }
 
 /// Which letters are the same differs between the versions of Windows, and only [`Command`] tells it without unsafe code:
-/// it keeps variables in the order of their names, and each only once.
+/// it keeps variables in the order of their names, and each only once. Rust does not promise that order. If it ever changes,
+/// `names_have_an_order` fails on Windows.
 #[cfg(windows)]
 fn compare_as_system(name: Vec<u16>, other: Vec<u16>) -> Ordering {
     use std::os::windows::ffi::OsStringExt;

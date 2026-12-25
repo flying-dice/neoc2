@@ -1,7 +1,9 @@
 #include "native_memory.h"
 
-#include <algorithm>
+#include <atomic>
 #include <cstdlib>
+#include <cstring>
+#include <limits>
 
 #if defined(__APPLE__)
 #include <malloc/malloc.h>
@@ -27,104 +29,59 @@ size_t usableSize(void* block)
 #endif
 }
 
+// Each block has the `id` of the one that has counted it, or 0. It is at the end, so that `free` takes the block as it is, also from a
+// part of the program with an `operator new` of its own. Such a block has anything there, which is no `id` of a living one.
+char* placeOfId(void* block, size_t size)
+{
+    // `volatile` hides from the compiler how much was asked for, because this can be behind that. The C library allows it.
+    void* volatile hidden = block;
+    return static_cast<char*>(hidden) + size - sizeof(uint64_t);
+}
+
+uint64_t newId()
+{
+    // Unlike a small number, this is hardly the end of anything else.
+    static std::atomic<uint64_t> next{0x9e3779b97f4a7c15};
+    return next.fetch_add(1, std::memory_order_relaxed);
+}
+
 } // namespace
 
 thread_local NativeMemory* NativeMemory::current = nullptr;
 
-NativeMemory::NativeMemory(lua_State* L)
-    : L(L)
+NativeMemory::NativeMemory(lua_State* L, lute_NativeMemory host)
+    : id(newId())
+    , L(L)
+    , host(host)
     , outer(current)
-    , previousAllocator(L->global->frealloc)
-    , previousData(L->global->ud)
 {
-    L->global->frealloc = allocateForVm;
-    L->global->ud = this;
     current = this;
 }
 
 NativeMemory::~NativeMemory()
 {
-    used = 0;
-    giveBackUnused();
-    L->global->frealloc = previousAllocator;
-    L->global->ud = previousData;
     current = outer;
+    host.give_back(L, taken);
 }
 
-void* NativeMemory::allocateForVm(void* data, void* block, size_t oldSize, size_t newSize)
+bool NativeMemory::take(size_t size)
 {
-    auto memory = static_cast<NativeMemory*>(data);
-    // So that what is reserved and not used yet is not missing in the VM.
-    if (newSize > oldSize)
-        memory->giveBackUnused();
-    return memory->askVm(block, oldSize, newSize);
-}
-
-void* NativeMemory::askVm(void* block, size_t oldSize, size_t newSize)
-{
-    NativeMemory* counting = current;
-    current = nullptr;
-    void* result = previousAllocator(previousData, block, oldSize, newSize);
-    current = counting;
-    return result;
-}
-
-bool NativeMemory::reserve(size_t size)
-{
-    Reserved wanted{reserved, size};
-    auto block = static_cast<Reserved*>(askVm(nullptr, 0, wanted.sizeOfBlock()));
-    if (!block)
+    if (!host.take(L, size))
         return false;
-    *block = wanted;
-    reserved = block;
-    reservedSize += size;
+    taken += size;
     return true;
 }
 
-void NativeMemory::giveBackUnused()
+void NativeMemory::giveBack(uint64_t id, size_t size)
 {
-    while (reserved && reservedSize - used >= reserved->size)
+    for (NativeMemory* memory = current; memory; memory = memory->outer)
     {
-        Reserved* next = reserved->next;
-        reservedSize -= reserved->size;
-        askVm(reserved, reserved->sizeOfBlock(), 0);
-        reserved = next;
-    }
-    size_t unused = reservedSize - used;
-    if (unused == 0)
+        if (memory->id != id)
+            continue;
+        memory->taken -= size;
+        memory->host.give_back(memory->L, size);
         return;
-    Reserved wanted{reserved->next, reserved->size - unused};
-    // Luau counts on it that memory can always be made smaller, but it can move.
-    if (void* smaller = askVm(reserved, reserved->sizeOfBlock(), wanted.sizeOfBlock()))
-    {
-        reserved = static_cast<Reserved*>(smaller);
-        *reserved = wanted;
-        reservedSize = used;
     }
-}
-
-bool NativeMemory::grow(size_t size)
-{
-    // So that this does not ask for each small piece.
-    constexpr size_t kUsual = size_t(1) << 16;
-
-    if (used + size > reservedSize)
-    {
-        size_t missing = used + size - reservedSize;
-        // The VM can have less left than usual, and still enough.
-        bool isReserved = missing < kUsual && reserve(kUsual);
-        if (!isReserved && !reserve(missing))
-            return false;
-    }
-    used += size;
-    return true;
-}
-
-void NativeMemory::shrink(size_t size)
-{
-    // This counts by how much C++ has grown on this thread, and not whose memory it is. Luau's tools free nothing of their caller.
-    // But a collection of the VM can end something of the host that does, and then there is as much room for more.
-    used -= std::min(used, size);
 }
 
 [[noreturn]] void raiseOutOfMemory(lua_State* L)
@@ -132,21 +89,26 @@ void NativeMemory::shrink(size_t size)
     luaD_throw(L, LUA_ERRMEM);
 }
 
-// These take the place of those of C++. Nothing changes where no `NativeMemory` lives. The throwing `new` and the `delete`
-// without a size would do, because the others of the C++ library call them. But Valgrind has its own for that library, also with the option in `.gitlab-ci.yml`, and
-// would see memory from one that is given back to the other.
+// These take the place of those of C++. The throwing `new` and the `delete` without a size would do, because the others of the
+// C++ library call them. But Valgrind has its own for that library, also with the option in `.gitlab-ci.yml`, and would see
+// memory from one that is given back to the other.
 
 void* operator new(size_t size)
 {
-    void* block = malloc(std::max(size, size_t(1)));
+    if (size > std::numeric_limits<size_t>::max() - sizeof(uint64_t))
+        throw std::bad_alloc();
+    void* block = malloc(size + sizeof(uint64_t));
     if (!block)
         throw std::bad_alloc();
+    size_t usable = usableSize(block);
     NativeMemory* memory = NativeMemory::current;
-    if (memory && !memory->grow(usableSize(block)))
+    if (memory && !memory->take(usable))
     {
         free(block);
         throw std::bad_alloc();
     }
+    uint64_t id = memory ? memory->id : 0;
+    memcpy(placeOfId(block, usable), &id, sizeof(id));
     return block;
 }
 
@@ -169,7 +131,15 @@ void operator delete(void* block, size_t) noexcept
 
 void operator delete(void* block) noexcept
 {
-    if (NativeMemory* memory = NativeMemory::current; memory && block)
-        memory->shrink(usableSize(block));
+    if (NativeMemory::current && block)
+    {
+        size_t usable = usableSize(block);
+        if (usable >= sizeof(uint64_t))
+        {
+            uint64_t id;
+            memcpy(&id, placeOfId(block, usable), sizeof(id));
+            NativeMemory::giveBack(id, usable);
+        }
+    }
     free(block);
 }
