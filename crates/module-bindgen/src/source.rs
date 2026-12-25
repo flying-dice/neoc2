@@ -118,7 +118,9 @@ impl Returns {
                 let (one, other) = (one.convert("one"), other.convert("other"));
                 format!("{{ let (one, other) = {value}; ({one}, {other}) }}")
             }
-            _ => format!("{}({value})", self.conversion()),
+            Self::Never | Self::Text | Self::Object | Self::AsItIs(_) => {
+                format!("{}({value})", self.conversion())
+            }
         }
     }
 
@@ -128,7 +130,9 @@ impl Returns {
             Self::Never => "|never| -> () { never }".to_owned(),
             Self::Text => "::std::borrow::ToOwned::to_owned".to_owned(),
             Self::Object => "::luau_vm::Object::new".to_owned(),
-            _ => format!("|result| {}", self.convert("result")),
+            Self::Optional(_) | Self::Pair(_) | Self::AsItIs(_) => {
+                format!("|result| {}", self.convert("result"))
+            }
         }
     }
 }
