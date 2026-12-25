@@ -44,16 +44,17 @@ pub enum Error {
         what: &'static str,
         error: sysinfo::Error,
     },
-    /// The variables that a script has changed would take too much memory.
-    TooManyVariables,
     /// A program would get more in its arguments and variables than any system allows.
     TooLongCommand,
+    /// The variables that a script has changed would take too much memory.
+    TooManyVariables,
     UnknownHash(String),
     UnknownMode(String),
     UnknownStdio(String),
     VariableName(String),
     VariableValue(String),
     VariableWithoutValue(String),
+    Waiting(io::Error),
     Writing(io::Error),
     /// What has another length than this number of bytes.
     WrongLength(&'static str, usize),
@@ -72,6 +73,7 @@ impl Error {
             | Self::Reading(error)
             | Self::ProgramOutput(error)
             | Self::Spawning(error)
+            | Self::Waiting(error)
             | Self::Writing(error) => error.kind(),
             Self::CannotOpen => io::ErrorKind::InvalidData,
             Self::CannotSeal
@@ -163,6 +165,7 @@ impl fmt::Display for Error {
             Self::VariableWithoutValue(name) => {
                 write!(f, "the environment variable {name} has no value")
             }
+            Self::Waiting(error) => write!(f, "Failed to wait for the process: {error}"),
             Self::Writing(error) => write!(f, "Error writing file: {error}"),
             Self::WrongLength(what, expected) => write!(f, "{what} should be {expected} bytes"),
         }

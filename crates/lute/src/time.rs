@@ -12,7 +12,7 @@ const NANOSECONDS_PER_SECOND: u128 = 1_000_000_000;
 
 /// A duration times `factor`, as whole seconds and the nanoseconds on top of them. A part of a nanosecond is left out if
 /// the factor is a whole number, and rounded if not, because 0.7 is stored as a little less than that. Below 0 if the
-/// factor is, and infinite or no number if the result is.
+/// factor is and the duration is not 0, and infinite or no number if the result is.
 pub fn multiply(seconds: f64, nanoseconds: f64, factor: f64) -> (f64, f64) {
     let exact = || {
         let nanoseconds = in_nanoseconds(seconds, nanoseconds)?;

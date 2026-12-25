@@ -26,6 +26,7 @@ export type Duration = setmetatable<Span, {
 	read __eq: (Duration, Duration) -> boolean,
 	read __lt: (Duration, Duration) -> boolean,
 	read __le: (Duration, Duration) -> boolean,
+	read __tostring: (Duration) -> string,
 }>
 
 -- How often `unit` is in `count` as a whole, and what is left. `//` and `%` are off by one for some large numbers.

@@ -32,7 +32,7 @@ struct Change {
 /// For all changes together. No system gives a program as much in its variables.
 const MAX_SIZE_OF_CHANGES: usize = 64 << 20;
 
-/// More than what the map and the system need for each of the three texts of a change.
+/// More than what the map and the system need for a change besides its texts.
 const OVERHEAD_OF_CHANGE: usize = 256;
 
 /// How much memory a change takes, so that many short ones count too.

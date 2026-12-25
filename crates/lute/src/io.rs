@@ -1,3 +1,5 @@
+//! Standard input and output, as bytes.
+
 use std::io::{self, Read, Write};
 
 use crate::error::Error;

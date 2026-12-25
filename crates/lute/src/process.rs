@@ -150,7 +150,7 @@ fn finish_with_output(mut command: Command) -> Result<Finished, Error> {
         // If it has ended already, that is just as good.
         let _ = program.kill();
     }
-    let status = program.wait().map_err(Error::Spawning)?;
+    let status = program.wait().map_err(Error::Waiting)?;
     let [stdout, stderr] = output?.map(with_unix_lines);
     Ok((status.code(), signal(status), stdout, stderr))
 }
