@@ -94,12 +94,11 @@ fn joined(words: Vec<&str>, separator: Option<&str>) -> String {
     let separators = separator.len().checked_mul(words.len().saturating_sub(1));
     let mut sizes = words.iter().map(|word| word.len());
     let size = separators.and_then(|size| sizes.try_fold(size, usize::checked_add));
-    assert!(
-        size.is_some_and(|size| size <= MAX_SIZE),
-        "the text would be too long"
-    );
+    let size = size
+        .filter(|&size| size <= MAX_SIZE)
+        .expect("the text would be too long");
     let mut text = String::new();
-    text.try_reserve_exact(size.unwrap_or(0))
+    text.try_reserve_exact(size)
         .expect("there is no memory for the text");
     for (place, word) in words.iter().enumerate() {
         if place > 0 {

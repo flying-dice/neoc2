@@ -19,8 +19,8 @@ pub fn multiply(seconds: f64, nanoseconds: f64, factor: f64) -> (f64, f64) {
         halved(nanoseconds, numerator, halvings)
     };
     let inexact = inexact_seconds(seconds, nanoseconds) * factor;
-    let is_result_finite = [seconds, nanoseconds, factor].map(f64::is_finite) == [true; 3];
-    in_parts(exact(), inexact, is_result_finite)
+    let clamp_overflow = [seconds, nanoseconds, factor].map(f64::is_finite) == [true; 3];
+    in_parts(exact(), inexact, clamp_overflow)
 }
 
 /// As [`multiply`], for a duration that is divided. A part of a nanosecond is left out if the divisor is a whole number.
@@ -31,8 +31,8 @@ pub fn divide(seconds: f64, nanoseconds: f64, divisor: f64) -> (f64, f64) {
         divided(nanoseconds, numerator, halvings)
     };
     let inexact = inexact_seconds(seconds, nanoseconds) / divisor;
-    let is_result_finite = seconds.is_finite() && nanoseconds.is_finite() && divisor != 0.0;
-    in_parts(exact(), inexact, is_result_finite)
+    let clamp_overflow = seconds.is_finite() && nanoseconds.is_finite() && divisor != 0.0;
+    in_parts(exact(), inexact, clamp_overflow)
 }
 
 fn inexact_seconds(seconds: f64, nanoseconds: f64) -> f64 {

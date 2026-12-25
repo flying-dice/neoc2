@@ -155,37 +155,48 @@ fn signatures_by_kinds(signatures: &[(&Binding, Systems)]) -> Vec<String> {
         }
     }
     let systems: Systems = signatures.iter().flat_map(|(_, on)| on).cloned().collect();
-    // Also if another signature is the one that takes it there.
-    let can_be_nil = |place: usize| {
-        let takes_nil = |binding: &Binding| binding.parameters.get(place).is_none_or(is_optional);
+    // It need not be the same signature on each.
+    let has_every_system = |fits: &dyn Fn(&Binding) -> bool| {
         systems.iter().all(|system| {
             let mut there = signatures.iter().filter(|(_, on)| on.contains(system));
-            there.any(|(binding, _)| takes_nil(binding))
+            there.any(|(binding, _)| fits(binding))
         })
     };
     let calls = calls.iter();
     calls
-        .map(|(kinds, bindings)| merged_signature(kinds, bindings, can_be_nil))
+        .map(|(kinds, bindings)| merged_signature(kinds, bindings, has_every_system))
         .collect()
 }
 
 /// One signature for all of these bindings. A parameter whose types differ gets its kind, and results that differ become a
-/// union. There is at least one. `kinds` are those of the parameters, of which each has as many. `can_be_nil` tells whether every
-/// system takes nil at a place: only then a script can leave it out.
+/// union. There is at least one. `kinds` are those of the parameters, of which each has as many. `has_every_system` tells
+/// whether each system has a signature like this: a parameter is only optional if they all take a call without it.
 fn merged_signature(
     kinds: &[LuauType],
     bindings: &[&Binding],
-    can_be_nil: impl Fn(usize) -> bool,
+    has_every_system: impl Fn(&dyn Fn(&Binding) -> bool) -> bool,
 ) -> String {
     let mut merged = bindings[0].clone();
-    for (place, parameter) in merged.parameters.iter_mut().enumerate() {
+    let mut are_all_behind_optional = true;
+    for (place, parameter) in merged.parameters.iter_mut().enumerate().rev() {
         let mut others = bindings.iter().map(|one| &one.parameters[place]);
         let first = required(&parameter.of.luau);
         let is_same = others
             .clone()
             .all(|other| required(&other.of.luau) == first);
         let of = if is_same { first } else { &kinds[place] }.clone();
-        parameter.of.luau = if others.all(is_optional) && can_be_nil(place) {
+        let fits_without = |binding: &Binding| {
+            let mut left_out = binding.parameters.iter().skip(place);
+            if are_all_behind_optional {
+                left_out.all(is_optional)
+            } else {
+                // The call has those behind it, so this one is nil.
+                left_out.next().is_none_or(is_optional)
+            }
+        };
+        let is_optional = others.all(is_optional) && has_every_system(&fits_without);
+        are_all_behind_optional &= is_optional;
+        parameter.of.luau = if is_optional {
             LuauType::Optional(Box::new(of))
         } else {
             of

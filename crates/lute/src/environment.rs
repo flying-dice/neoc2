@@ -61,6 +61,9 @@ pub fn get(name: &[u8]) -> Result<Option<Vec<u8>>, Error> {
 /// Sets a variable, or removes it if there is no value. Remembers it only if it then differs from the one of the process.
 pub fn set(name: &[u8], value: Option<&[u8]>) -> Result<(), Error> {
     let name = checked_name(name)?.to_owned();
+    if value.is_some_and(|value| value.len() > MAX_SIZE_OF_CHANGES) {
+        return Err(Error::VariablesTooLarge);
+    }
     let value = value.map(|value| checked_value(&name, value)).transpose()?;
     CHANGES.with_borrow_mut(|changes| {
         let is_unchanged = value == env::var_os(&name).as_deref();
