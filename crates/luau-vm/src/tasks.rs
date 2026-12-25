@@ -34,7 +34,7 @@ pub(crate) struct Tasks {
     phase: Phase,
     /// Of this run. A worker has that of its script.
     pub outcome: Arc<Outcome>,
-    /// Tells of that error, when it happens.
+    /// Tells of an error that a coroutine other than the script did not catch, when it happens.
     pub report: Rc<dyn Fn(&str)>,
     /// Scripts have numbers for times, counted from here.
     start: Instant,
@@ -243,7 +243,7 @@ unsafe fn end_workers(main: *mut lua_State, result: Result<(), Error>) -> Result
     // SAFETY: as above.
     unsafe {
         let (serving, scope, outcome) = with_tasks(main, |tasks| {
-            let scope = tasks.workers.as_mut().map(Workers::end);
+            let scope = tasks.workers.as_mut().map(Workers::finish_run);
             (tasks.serving.clone(), scope, tasks.outcome.clone())
         });
         let result = if let Some(serving) = &serving {

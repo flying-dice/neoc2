@@ -36,15 +36,24 @@ use crate::{
 /// What a worker has of its calls.
 pub(crate) struct Serving {
     queue: Arc<Queue<Request>>,
-    /// For the names of the functions, once.
-    ready: Cell<Option<mpsc::Sender<Reply>>>,
-    has_failed_to_start: Cell<bool>,
+    start_state: Cell<StartState>,
     /// The error that ends this worker.
     own_failure: WorkerFailure,
     outcome: Arc<Outcome>,
     worker: Member,
     /// Has a clone in each call without an answer.
     open_calls: Rc<()>,
+}
+
+/// It goes from the first of these to one of the others, and stays there.
+#[derive(Default)]
+enum StartState {
+    /// With who waits for the names of the functions.
+    Starting(mpsc::Sender<Reply>),
+    Started,
+    /// All that goes wrong later is no matter of the script any more. It has the reason, and can go on.
+    #[default]
+    Refused,
 }
 
 /// What a worker does next.
@@ -75,8 +84,7 @@ impl Serving {
     ) -> Self {
         Self {
             queue,
-            ready: Cell::new(Some(ready)),
-            has_failed_to_start: Cell::new(false),
+            start_state: Cell::new(StartState::Starting(ready)),
             own_failure,
             outcome,
             worker,
@@ -84,27 +92,49 @@ impl Serving {
         }
     }
 
-    /// Returns `false` if there was a result before, or if nobody waits for one any more.
-    fn report_start(&self, result: impl FnOnce() -> Reply) -> bool {
-        let ready = self.ready.take();
-        // It fails if the script was stopped while it waited for this.
-        ready.is_some_and(|ready| ready.send(result()).is_ok())
+    /// Tells whoever starts this. Does nothing if that has its answer.
+    fn report_start(&self, result: impl FnOnce() -> Reply) {
+        self.start_state.set(match self.start_state.take() {
+            StartState::Starting(ready) => {
+                let result = result();
+                let state = match result {
+                    Ok(_) => StartState::Started,
+                    Err(_) => StartState::Refused,
+                };
+                // It fails if the script was stopped while it waited for this.
+                let _ = ready.send(result);
+                state
+            }
+            known => known,
+        });
     }
 
-    /// Tells why the worker ends: whoever starts it, for whom it is an error of `create`, or else its callers. The first reason
-    /// counts. The script has failed then too, also if it ends as soon as a caller has heard of it. A worker that was told to end has not failed.
+    /// Tells why the worker ends. The first reason counts. For one that has not started, that is an error of `create`. Otherwise its callers get it,
+    /// and the script has failed too, also if it ends as soon as a caller has heard of it. A worker that was told to end has not failed.
     pub fn fail(&self, error: &Error) {
-        if self.report_start(|| Err(Failure::of_text(error, self.copy_budget()))) {
-            self.has_failed_to_start.set(true);
-        }
-        if self.has_failed_to_start.get() {
+        let copy = || Failure::of_text(error, self.copy_budget());
+        self.report_start(|| Err(copy()));
+        let state = self.start_state.take();
+        let has_started = matches!(state, StartState::Started);
+        self.start_state.set(state);
+        if !has_started {
             return;
         }
-        let failure = || Failure::of_text(error, self.copy_budget());
-        self.own_failure.get_or_init(failure);
-        if !self.is_stopped() {
-            self.outcome.worker_failed(error);
+        if self.is_stopped() {
+            let _ = self.own_failure.set(Failure::Fixed(STOPPED).into());
+            return;
         }
+        let failure = self.own_failure.get_or_init(|| {
+            let failure = match copy() {
+                // It is too late to wait for calls, as that would say.
+                Failure::Full(_) => {
+                    Failure::Fixed("a worker has failed, and there is no room to say why")
+                }
+                failure => failure,
+            };
+            failure.into()
+        });
+        self.outcome.worker_failed(failure.clone());
     }
 
     /// That of the script, for the calls.
@@ -325,7 +355,7 @@ unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
 unsafe extern "C-unwind" fn answer(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, with the call and the results.
     unsafe {
-        let results = read(l, 2, "a worker has room for 7000 results");
+        let results = read(l, 2, "results");
         reply(l, results);
     }
     0

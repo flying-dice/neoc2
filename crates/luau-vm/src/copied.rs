@@ -3,6 +3,7 @@
 use std::{
     collections::HashMap,
     ffi::{CStr, c_int, c_void},
+    fmt,
     ops::RangeInclusive,
     sync::Arc,
 };
@@ -35,7 +36,28 @@ pub(crate) enum Failure {
     },
     /// Needs no room, so that it can always be told.
     Full(Full),
+    /// For a text that is a part of the program, and so needs no room either. All others are made with [`Failure::of_text`].
     Fixed(&'static str),
+    /// More arguments or results, as this says, than [`MAX_VALUES`].
+    TooMany(&'static str),
+}
+
+/// More would not fit on the stack of Luau's C functions, together with what the worker puts there.
+pub(crate) const MAX_VALUES: c_int = 7000;
+
+/// As the error of a script, or of the host.
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Value(copy) | Self::Shown { text: copy, .. } => match copy.text() {
+                Some(text) => f.write_str(&String::from_utf8_lossy(text)),
+                None => f.write_str("an error that is not a text"),
+            },
+            Self::Full(full) => full.fmt(f),
+            Self::Fixed(text) => f.write_str(text),
+            Self::TooMany(what) => write!(f, "a worker has room for {MAX_VALUES} {what}"),
+        }
+    }
 }
 
 impl From<Full> for Failure {
@@ -107,7 +129,7 @@ impl Copied {
                 address_map_room: budget.room(),
                 budget: budget.clone(),
             };
-            let copied = reader.read(first..=last, budget.room());
+            let copied = reader.read(first..=last);
             lua_settop(l, last);
             copied
         }
@@ -221,16 +243,12 @@ impl Reader {
     ///
     /// # Safety
     /// The call must be running, with values at these indices, the list on top, and room for a few more.
-    unsafe fn read(
-        mut self,
-        indices: RangeInclusive<c_int>,
-        room: Room,
-    ) -> Result<Copied, Failure> {
+    unsafe fn read(mut self, indices: RangeInclusive<c_int>) -> Result<Copied, Failure> {
         let l = self.l;
         let mut copied = Copied {
             values: Vec::new(),
             shared: Vec::new(),
-            room,
+            room: self.budget.room(),
         };
         // SAFETY: as above. Each index is of something pushed here, or of one of the values.
         unsafe {

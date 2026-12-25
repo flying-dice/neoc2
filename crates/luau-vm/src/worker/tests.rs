@@ -37,7 +37,7 @@ const MODULES: &[Module] = &[
     Module::of_functions(c"@neoc/vm", worker_functions),
 ];
 
-const FILES: [(&str, &str); 15] = [
+const FILES: [(&str, &str); 16] = [
     (
         "gate",
         "local calls = 0
@@ -114,6 +114,11 @@ const FILES: [(&str, &str); 15] = [
         "starts_filling",
         "local worker = vm.create('./echo')
         return { spin = function() task.spawn(worker.fill) task.wait() while true do end end }",
+    ),
+    (
+        "refused_and_filling",
+        "task.defer(function() local all = {} while true do table.insert(all, string.rep('x', 100000) .. #all) end end)
+        return 1",
     ),
     ("nothing", "return 1"),
     ("nothing_but_busy", "task.defer(function() while true do end end) return 1"),
@@ -697,6 +702,17 @@ fn a_worker_that_blocks_is_left_behind_but_counts() {
         )
     );
     assert!(start.elapsed() < Duration::from_secs(4));
+    // Nor does one wait for room where there can be none.
+    let no_workers = WorkerLimits {
+        workers: 0,
+        ..limits
+    };
+    vm.add_workers(no_workers, blocking_vm);
+    let start = Instant::now();
+    let source = "for _ = 1, 100 do assert(not pcall(function() vm.create('./echo') end)) end";
+    assert_eq!(run_in(&mut vm, source).1, Ok(()));
+    assert!(start.elapsed() < Duration::from_secs(5));
+    vm.add_workers(limits, blocking_vm);
     IS_RELEASED.store(true, Ordering::Relaxed);
     assert!(vm.wait_for_workers(Duration::MAX));
     assert_eq!(vm.count_workers(), 0);
@@ -721,7 +737,7 @@ fn a_script_shares_its_limits_with_all_of_its_workers() {
     assert_eq!(notes.matches(too_many).count(), 2, "{notes}");
 }
 
-/// The one between never waits, so it cannot pass the error on.
+/// The one between waits just once, for the other to begin, and then never again. So it cannot pass the error on.
 #[test]
 fn a_script_has_failed_if_a_worker_of_a_worker_has() {
     let mut vm = with_notes(vm_with_memory_limit().unwrap());
@@ -735,18 +751,14 @@ fn a_script_has_failed_if_a_worker_of_a_worker_has() {
     assert!(error.contains("needs more memory"), "{error}");
 }
 
+/// Its module has started a task that fails after that.
 #[test]
-fn a_script_that_can_have_no_workers_hears_of_it_at_once() {
-    let mut vm = with_notes(worker_vm().unwrap());
-    let limits = WorkerLimits {
-        workers: 0,
-        ..WorkerLimits::default()
-    };
-    vm.add_workers(limits, worker_vm);
-    let start = Instant::now();
-    let source = "for _ = 1, 100 do assert(not pcall(function() vm.create('./echo') end)) end";
-    assert_eq!(run_in(&mut vm, source).1, Ok(()));
-    assert!(start.elapsed() < Duration::from_secs(5));
+fn a_worker_that_was_refused_fails_nothing_more() {
+    let mut vm = with_notes(vm_with_memory_limit().unwrap());
+    let source = "
+        for _ = 1, 5 do assert(not pcall(function() vm.create('./refused_and_filling') end)) end
+        note('goes on')";
+    assert_eq!(run_in(&mut vm, source), ("goes on".into(), Ok(())));
 }
 
 #[test]

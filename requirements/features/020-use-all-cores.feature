@@ -14,8 +14,8 @@ Feature: Use all cores
   memory the copies can have that are on their way. `neoc` allows 256 workers and 1 GiB. A program that hosts the VM sets its own, apart from the limits
   that each VM has for time and memory.
 
-  A worker ends with the script. Only one that is in a function of Rust cannot be stopped before that returns. The script waits 5 seconds for it, and then ends
-  without it, but the worker counts until its thread has ended. The host can ask how many are left, and wait for them.
+  A worker ends with the script. Only one that is in a function of Rust cannot be stopped before that returns. The script waits 5 seconds for all
+  of these together, and then ends without them, but each counts until its thread has ended. The host can ask how many are left, and wait for them.
 
   Scenario: A worker calculates while the script goes on
     Given a file `main.luau` containing:
@@ -121,7 +121,7 @@ Feature: Use all cores
     When I run `neoc main.luau`
     Then stdout is "true	1	2"
 
-  Scenario: An error that a worker does not catch is told, and the script goes on
+  Scenario: An error that a task of a worker does not catch is told, and the script goes on
     Given a file `main.luau` containing:
       """
       local vm = require("@lute/vm")

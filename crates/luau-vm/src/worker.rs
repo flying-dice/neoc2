@@ -17,7 +17,7 @@ use tokio::sync::oneshot;
 
 use crate::{
     budget::Budget,
-    copied::{Copied, Failure},
+    copied::{Copied, Failure, MAX_VALUES},
     limits::collect,
     schedule::Finish,
     state::{NativeFunction, Returned, State, abort_on_panic, raise_failure_with_place},
@@ -74,10 +74,7 @@ pub fn worker_functions() -> Vec<Offer> {
 }
 
 /// The error that ended one worker, for its callers. Empty while it runs, and if it ended without one.
-type WorkerFailure = Arc<OnceLock<Failure>>;
-
-/// More would not fit on the stack of Luau's C functions, together with what the worker puts there.
-const MAX_VALUES: c_int = 7000;
+type WorkerFailure = Arc<OnceLock<Arc<Failure>>>;
 
 /// What the functions of a worker have in the VM of its caller, and each call. The worker can end when all of them are gone.
 struct WorkerHandle {
@@ -116,8 +113,8 @@ impl Workers {
         }
     }
 
-    /// For a script that has ended. Returns what it has to end then, if it is not a worker itself.
-    pub fn end(&mut self) -> Arc<Scope> {
+    /// For a script that has ended. Unless it is a worker itself, it must [end](Scope::end) what this returns: this ends nothing.
+    pub fn finish_run(&mut self) -> Arc<Scope> {
         self.is_watching = false;
         self.scope.clone()
     }
@@ -208,8 +205,8 @@ unsafe fn admit(l: *mut lua_State, scope: &Arc<Scope>) -> Result<Slot, Failure> 
             tasks.serving.as_ref().map(|serving| serving.worker_id())
         });
         let admitted = scope.admit(parent).or_else(|refused| {
-            // With no worker at all, there is nothing to wait for.
-            if refused == Refused::TooMany && scope.count() > 0 {
+            // Where there can be none, no other makes room.
+            if refused == Refused::TooMany && scope.most_workers() > 0 {
                 // Luau may not have found yet that nothing can call some of them.
                 collect(l);
                 scope.wait_for_room(LONGEST_WAIT);
@@ -273,12 +270,10 @@ fn spawn_worker(new_vm: NewVm, start: Start, slot: Slot) -> io::Result<Started> 
         let outcome = start.outcome.clone();
         move || Serving::new(queue, ready, own_failure, outcome, member)
     };
-    let outcome = start.outcome.clone();
     let worker_thread = thread::Builder::new()
         .stack_size(Vm::STACK_SIZE)
         .spawn(move || {
             serve(&new_vm, start, serving());
-            outcome.wake();
         })?;
     // It waits for this, or until `thread_sender` is gone without one.
     let _ = thread_sender.send(worker_thread);
@@ -322,15 +317,15 @@ unsafe fn copy_budget(l: *mut lua_State) -> Arc<Budget> {
     }
 }
 
-/// Copies the arguments or results from `first` on. `too_many` is the error for more than [`MAX_VALUES`].
+/// Copies the arguments or results from `first` on. `what` says which of them, for an error.
 ///
 /// # Safety
 /// `l` must be running a call.
-unsafe fn read(l: *mut lua_State, first: c_int, too_many: &'static str) -> Reply {
+unsafe fn read(l: *mut lua_State, first: c_int, what: &'static str) -> Reply {
     // SAFETY: as above.
     unsafe {
         if lua_gettop(l) - first + 1 > MAX_VALUES {
-            return Err(Failure::Fixed(too_many));
+            return Err(Failure::TooMany(what));
         }
         Copied::read(l, first, &copy_budget(l))
     }
@@ -342,8 +337,8 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
     unsafe {
         // Before the worker gets something to do.
         check_can_wait(l);
-        let arguments = read(l, 1, "a worker has room for 7000 arguments")
-            .unwrap_or_else(|failure| raise_failure_with_place(l, &failure));
+        let arguments =
+            read(l, 1, "arguments").unwrap_or_else(|failure| raise_failure_with_place(l, &failure));
         let handle = (*lua_touserdata(l, FIRST_UPVALUE - 1).cast::<Arc<WorkerHandle>>()).clone();
         let (reply, answer) = oneshot::channel();
         let request = Request {
@@ -364,7 +359,9 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
                     Err(_) => {
                         const FORGOTTEN: Failure =
                             Failure::Fixed("nothing in the worker goes on with this call");
-                        state.raise_failure(handle.failure.get().unwrap_or(&FORGOTTEN))
+                        state.raise_failure(
+                            handle.failure.get().map_or(&FORGOTTEN, |failure| failure),
+                        )
                     }
                 });
                 finish
@@ -376,9 +373,9 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
 /// Gives the caller its answer.
 fn finish_with_reply<'call>(state: State<'call>, reply: &Reply) -> Returned<'call> {
     match reply {
-        Ok(results) if state.argument_count() + results.count() > MAX_VALUES => {
-            state.raise("a call of a worker has room for 7000 arguments and results together")
-        }
+        Ok(results) if state.argument_count() + results.count() > MAX_VALUES => state.raise(
+            &format!("a call of a worker has room for {MAX_VALUES} arguments and results together"),
+        ),
         Ok(results) => state.return_after_arguments(results),
         Err(failure) => state.raise_failure(failure),
     }

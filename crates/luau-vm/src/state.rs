@@ -356,7 +356,7 @@ impl<'call> State<'call> {
                     raise_table(l)
                 }
                 _ => {
-                    push_failure_text(l, failure);
+                    push_failure_value(l, failure);
                     lua_error(l)
                 }
             }
@@ -422,23 +422,24 @@ pub(crate) unsafe fn raise_failure_with_place(l: *mut lua_State, failure: &Failu
     // SAFETY: as above.
     unsafe {
         luaL_where(l, 1);
-        push_failure_text(l, failure);
+        push_failure_value(l, failure);
         lua_concat(l, 2);
         lua_error(l)
     }
 }
 
-/// Pushes the error, or the text of one that is a table.
+/// Pushes the error as it is, or the text of one that is a table.
 ///
 /// # Safety
 /// `l` must be running a call, with room for a few values.
-unsafe fn push_failure_text(l: *mut lua_State, failure: &Failure) {
+unsafe fn push_failure_value(l: *mut lua_State, failure: &Failure) {
     // SAFETY: as above.
     unsafe {
         match failure {
             Failure::Value(value) | Failure::Shown { text: value, .. } => value.push_one(l),
-            Failure::Full(full) => push_text(l, full.to_string().as_bytes()),
-            Failure::Fixed(text) => push_text(l, text.as_bytes()),
+            Failure::Full(_) | Failure::Fixed(_) | Failure::TooMany(_) => {
+                push_text(l, failure.to_string().as_bytes());
+            }
         }
     }
 }
