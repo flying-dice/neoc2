@@ -345,8 +345,7 @@ const MOST_RESULTS: usize = 8;
 
 /// What a script has for an `Option` of this type. Each of several results can be `nil` then.
 ///
-/// `None` if a script could not tell from the first result whether there is any: with another `None` or `()` in its place, whatever
-/// comes behind that.
+/// `None` if the first or only result is an `Option` itself or `()`: a script could not tell its `nil` from that for no result.
 fn or_nil(of: LuauType) -> Option<LuauType> {
     match of {
         LuauType::Nothing | LuauType::Optional(_) => None,
@@ -883,9 +882,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         while let Some(part) = pending.pop() {
             match *part.kind() {
                 ty::Tuple(both) if both.len() == 2 => pending.extend(both),
-                ty::Adt(option, of) if self.tcx.is_diagnostic_item(sym::Option, option.did()) => {
-                    pending.push(of.type_at(0))
-                }
+                _ if let Some(inside) = self.inside_option(part) => pending.push(inside),
                 _ => results += 1,
             }
             if results > MOST_RESULTS {
@@ -893,6 +890,16 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             }
         }
         false
+    }
+
+    /// The `T` of an `Option<T>`.
+    fn inside_option(&self, of: Ty<'tcx>) -> Option<Ty<'tcx>> {
+        match *of.kind() {
+            ty::Adt(option, inside) if self.tcx.is_diagnostic_item(sym::Option, option.did()) => {
+                Some(inside.type_at(0))
+            }
+            _ => None,
+        }
     }
 
     /// What a script gets for a value, and how. `None` if it cannot have it.
@@ -918,8 +925,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             _ => written,
         };
         Some(match *value.kind() {
-            ty::Adt(option, of) if self.tcx.is_diagnostic_item(sym::Option, option.did()) => {
-                let (inside, returns) = self.given(of.type_at(0), written_part(0))?;
+            _ if let Some(inside) = self.inside_option(value) => {
+                let (inside, returns) = self.given(inside, written_part(0))?;
                 (or_nil(inside)?, Returns::Optional(Box::new(returns)))
             }
             ty::Tuple(both) if let [one, other] = both[..] => {
