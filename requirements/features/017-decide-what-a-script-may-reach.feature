@@ -10,7 +10,11 @@ Feature: Decide what a script may reach
   | `@lute/fs`      | read, change and delete every file that you can                                                 |
   | `@lute/process` | see the arguments and some folders, and end the program. Not built yet: start any other program |
   | `@lute/system`  | see which system and processor it runs on                                                       |
-  | `@rust/std`     | not built yet: use the functions of Rust's standard library that neoc offers to scripts         |
+  | `@rust/std/fs`  | read, change and delete every file that you can                                                 |
+  | `@rust/std/env` | see and change where the program runs, and the environment variables                            |
+  | `@rust/std`     | all that neoc offers to scripts of Rust's standard library, in one permission                   |
+
+  Modules of `@rust/std` that only calculate need none: `any`, `cmp`, `convert`, `hint`, `mem`, `primitive`, `str` and `string`.
 
   Lute's `@std` needs none itself, but for what it loads of `@lute`.
 
@@ -100,7 +104,6 @@ Feature: Decide what a script may reach
         | print(require("@std/tableext").map({ "@rust/lute" }, require)[1].fs) | @lute/fs      |
         | require("@std/tableext").map({ "@lute/fs" }, require)                | @lute/fs      |
 
-    @next
     Scenario: Each module of Rust's standard library is allowed by itself
       Given a file `prices.txt` containing:
         """
@@ -117,7 +120,14 @@ Feature: Decide what a script may reach
       And it prints a line containing "pears 3"
       And stderr contains "main.luau:3: permission denied for module `@rust/std/process`"
 
-    @next
+    Scenario: What only calculates needs no permission
+      Given a file `main.luau` containing:
+        """
+        print(require("@rust/std").primitive.f64.sqrt(16))
+        """
+      When I run `neoc main.luau`
+      Then stdout is "4"
+
     Scenario: The whole standard library is allowed by its name
       Given a file `main.luau` containing:
         """

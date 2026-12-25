@@ -27,7 +27,8 @@ three then had to drop their role.
 - The second round looked at the bindings of `@rust/std`: 830 of 863 functions are in eight modules that only calculate. The one who argued for
   "yes" changed sides, because so short a list can be checked.
 
-**Outcome:** no, for a short list of whole modules. What is not on it is refused, and a test shows each function that is added to one of them.
+**Outcome:** no, for a short list of whole modules. What is not on it is refused, and a test shows each function that is added to one
+of them.
 
 ## 3. What names a native module?
 

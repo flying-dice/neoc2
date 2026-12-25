@@ -52,4 +52,4 @@ anything finer.
 - An answer at the terminal can be tricked out of people, as [Deno](https://github.com/advisories/GHSA-mc52-jpm2-cqh6) has seen. neoc
   resets how text looks, ignores what was typed before the question, and shows characters that a terminal obeys as codes. But a script can still print
   something misleading before it.
-- Still to come: `@rust/std`, native modules, and what packages list.
+- Still to come: native modules, and what packages list.

@@ -22,6 +22,19 @@ use crate::{
 /// The same names as for `--allow`. A program that a script starts gets it too, unlike the flag.
 const VARIABLE: &str = "NEOC_ALLOW";
 
+/// The modules of `@rust/std` that only calculate, and so need no permission. To add one, look at what each of its
+/// functions calls. A test shows those that a new Rust adds.
+const ONLY_CALCULATE: [&str; 8] = [
+    "any",
+    "cmp",
+    "convert",
+    "hint",
+    "mem",
+    "primitive",
+    "str",
+    "string",
+];
+
 pub struct Grants {
     everything: bool,
     /// Set if somebody can answer at a terminal.
@@ -169,6 +182,11 @@ fn name_to_allow(module: &str) -> Cow<'_, str> {
     behind_lute(module).map_or(module.into(), Cow::Owned)
 }
 
+fn only_calculates(module: &str) -> bool {
+    let in_std = module.strip_prefix("@rust/std/");
+    in_std.is_some_and(|name| ONLY_CALCULATE.contains(&name))
+}
+
 /// `@rust/std` brings `@rust/std/fs`, but not the other way around.
 fn covers(allowed: &str, module: &str) -> bool {
     let rest = module.strip_prefix(allowed);
@@ -182,7 +200,7 @@ impl Permissions for Grants {
             let allowed = self.allowed.borrow();
             allowed.iter().any(|name| covers(name, module))
         };
-        self.everything || is_named()
+        self.everything || only_calculates(module) || is_named()
     }
 
     fn ask(&self, module: &str, place: &str) -> Result<(), String> {
