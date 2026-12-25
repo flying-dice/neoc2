@@ -116,6 +116,8 @@ pub struct Definition {
 
 impl HeldType {
     /// No two types have the same. A type has the same one in the plans of all crates that have it on the same systems.
+    /// A plan does not know the definition for a system where no function of its crate has the type. So a type with several
+    /// definitions is another one in the file of a crate that has it on fewer systems.
     pub(crate) fn identity(&self) -> String {
         let all: Systems = self.definitions.values().flatten().cloned().collect();
         let definitions = self.definitions.iter();
@@ -222,7 +224,7 @@ impl Plan {
         held_types
     }
 
-    fn held_types_mut(&mut self) -> impl Iterator<Item = &mut HeldType> {
+    pub(crate) fn held_types_mut(&mut self) -> impl Iterator<Item = &mut HeldType> {
         let bindings = self
             .items
             .iter_mut()
@@ -242,13 +244,8 @@ impl Plan {
 /// But if one plan already has several types under a path, such as those of two versions of a crate, nothing says which
 /// of them belong together.
 fn unify_held_types(plans: &mut [Plan]) {
-    let mut ambiguous = BTreeSet::new();
-    for plan in &*plans {
-        let mut paths = BTreeSet::new();
-        let held_types = plan.held_types().into_keys();
-        let repeated = held_types.filter(|of| !paths.insert(&of.path));
-        ambiguous.extend(repeated.map(|of| of.path.clone()));
-    }
+    let of_plans: Vec<_> = plans.iter().map(Plan::held_types).collect();
+    let ambiguous = paths_of_several_types(&of_plans);
     let key = |of: &HeldType| {
         let definitions = ambiguous
             .contains(&of.path)
@@ -256,7 +253,7 @@ fn unify_held_types(plans: &mut [Plan]) {
         (of.path.clone(), definitions)
     };
     let mut unified: BTreeMap<_, BTreeMap<Definition, Systems>> = BTreeMap::new();
-    for of in plans.iter().flat_map(|plan| plan.held_types().into_keys()) {
+    for of in of_plans.iter().flat_map(BTreeMap::keys) {
         let definitions = unified.entry(key(of)).or_default();
         for (definition, systems) in &of.definitions {
             let already = definitions.entry(definition.clone()).or_default();
@@ -266,6 +263,17 @@ fn unify_held_types(plans: &mut [Plan]) {
     for of in plans.iter_mut().flat_map(Plan::held_types_mut) {
         of.definitions.clone_from(&unified[&key(of)]);
     }
+}
+
+/// Those that lead to several types on one system.
+fn paths_of_several_types(of_plans: &[BTreeMap<&HeldType, Systems>]) -> BTreeSet<String> {
+    let mut paths = BTreeSet::new();
+    for of_plan in of_plans {
+        let mut before = BTreeSet::new();
+        let repeated = of_plan.keys().filter(|of| !before.insert(&of.path));
+        paths.extend(repeated.map(|of| of.path.clone()));
+    }
+    paths
 }
 
 impl Binding {

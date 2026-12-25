@@ -125,7 +125,7 @@ The bindings are a file of Rust source with one `luau_vm::Module` for the crate,
   are `nil`, as in any table. What is inside a refused name, or in a type without a name, a script cannot even ask for.
 - If Rust lets the caller choose a type, what the script passes decides: a number, or a text.
 - A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones,
-  and which can refuse some, such as one that ends the program. The types do not know of that.
+  and which can refuse some, such as `process::abort` and `alloc::handle_alloc_error` of std, which end the program. The types do not know of that.
 
 ## Values that scripts hold
 
@@ -138,11 +138,13 @@ and `&mut String` are not available.
 - To the checker too, a type is the same one in the files of all crates, whatever name each of them has for it. Only if a crate uses two versions of
   another one, their types get an id that the files of others do not have. And a type that each system defines somewhere else is only the same one in
   the files of two crates if both have it on the same systems.
-- There are two mistakes that the checker does not find, and that are errors when the script runs:
+- There are three mistakes that the checker does not find, and that are errors when the script runs:
   - a method that does not exist, on a value from a function of another crate, as in `local age = shop.age()` and then `age:refuel()`. Only the file
     of the type's own crate has its methods.
   - with Luau's new solver, a variable of the wrong type between two crates, as in `local opened = shop.opened()`, which gives an `Instant`, and
     then `std.thread.sleep(opened)`, which takes a `Duration`. This solver finds no difference between a type with methods and one that may have any.
+  - a value of one version of a crate for a function that takes another version, if the two functions are in the files of two crates that each know
+    only one version. A file has no id for the only version, since the id changes with how the crate was built.
 - A function that takes a value leaves the script nothing of it: to use it again is an error that names this function. If the type is `Copy`, the
   function gets a copy, as in Rust.
 - The Luau types have one for each type of such a value, for a script to name, as in `basket: shop.Basket`. It has the names of the path, as in

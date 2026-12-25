@@ -981,6 +981,8 @@ fn large_objects_that_no_script_can_reach_do_not_pile_up() {
         })
         .unwrap();
         vm.offer(c"take", |_: Object<Large>| {}).unwrap();
+        vm.offer(c"drop", |_: Anything| {}).unwrap();
+        vm.offer(c"alive", || ALIVE.get() as u32).unwrap();
         vm.offer(c"received", || {
             Large::new(elsewhere(|| Vec::with_capacity(MB)))
         })
@@ -1035,6 +1037,18 @@ fn large_objects_that_no_script_can_reach_do_not_pile_up() {
         MOST.set(0);
         new_vm().run(c"=test", source.as_bytes()).unwrap();
         assert!(MOST.get() < 200, "{} at once with {what}", MOST.get());
+    }
+
+    for function in ["take", "drop"] {
+        let source = format!(
+            "local function leave(size) grow(make(0), size) end
+            leave(64)
+            local small = make(0)
+            leave(256)
+            {function}(small)
+            assert(alive() == 0, alive())"
+        );
+        new_vm().run(c"=test", source.as_bytes()).unwrap();
     }
 
     // Another VM of the thread collects only its own, and does not keep this one from doing so.
