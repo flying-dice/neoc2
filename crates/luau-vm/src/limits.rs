@@ -36,8 +36,6 @@ pub(crate) struct Limiter {
     /// The state of the script whose memory is limited. Null if no script runs, or without such a limit.
     memory_limited_script: Cell<*mut lua_State>,
     deadline: Cell<Option<Instant>>,
-    /// How often the script went on although garbage was due.
-    turns_waited: Cell<u32>,
     /// Whether `stopped` is for memory that was refused, and nothing has shown yet who asked for it.
     /// Luau asks for some during a collection too, and can do without.
     refused_just_now: Cell<bool>,
@@ -60,7 +58,6 @@ impl Limiter {
             memory_limited_script: Cell::new(ptr::null_mut()),
             refused_just_now: Cell::new(false),
             deadline: Cell::new(None),
-            turns_waited: Cell::new(0),
             stopped: RefCell::default(),
         }
     }
@@ -78,7 +75,7 @@ impl Limiter {
     ///
     /// # Safety
     /// `main` must be an idle main state, and `self` must stay in place until it is closed. Call
-    /// [`detach`](Self::detach) first.
+    /// [`detach`](Self::detach) before closing it.
     pub unsafe fn attach(&self, main: *mut lua_State) {
         self.main.set(main);
     }
@@ -106,13 +103,13 @@ impl Limiter {
         let alarm = self
             .deadline
             .get()
-            .map(|at| unsafe { Alarm::new(at, interrupt_of(main), INTERRUPT) })
+            .map(|at| unsafe { Alarm::new(at, interrupt_of(main), TIME_IS_UP) })
             .transpose()
             .map_err(|error| format!("cannot limit the time of a script: {error}"))?;
         if self.is_too_late() {
             // The watchdog may need a moment, in which a script could do something.
             // SAFETY: the VM is open.
-            unsafe { interrupt_of(main) }.store(INTERRUPT, Ordering::Relaxed);
+            unsafe { interrupt_of(main) }.store(TIME_IS_UP, Ordering::Relaxed);
         }
 
         let result = run();
@@ -191,7 +188,7 @@ impl Limiter {
         // SAFETY: a script runs, so its state and the VM are alive.
         unsafe {
             self.record_stop(script, reason);
-            interrupt_of(script).store(INTERRUPT, Ordering::Relaxed);
+            start_interrupting(script);
         }
     }
 
@@ -228,11 +225,10 @@ impl Limiter {
     /// Has [`interrupt`] called at the next place where Luau may collect, which is then the next
     /// time that something is made. Here, Luau is in the middle of something.
     fn request_collection(&self) {
-        self.turns_waited.set(0);
         // SAFETY: only a limit asks for collections, and it is set while the VM is open.
         unsafe {
             lua_gc(self.main.get(), LUA_GCRESTART, 0); // Only sets a number.
-            interrupt_of(self.main.get()).store(INTERRUPT, Ordering::Relaxed);
+            start_interrupting(self.main.get());
         }
     }
 
@@ -264,45 +260,10 @@ impl Limiter {
         self.refused_just_now.set(false);
         if self.used.get() > self.collect_above.get() {
             self.collect(l);
-            self.stop_interrupting(l);
         }
-    }
-
-    /// At a turn of a loop, a call or a return. Returns whether the script must stop, and otherwise
-    /// counts how long a collection has been due. Here an error is possible, but native code relies on
-    /// it that nothing in the VM changes.
-    ///
-    /// # Safety
-    /// `l` must be running.
-    unsafe fn at_script_step(&self, l: *mut lua_State) -> bool {
-        /// Making something can take a while, and until then a loop is slower.
-        const MOST_TURNS_TO_WAIT: u32 = 1000;
-
-        if self.is_too_late() {
-            // SAFETY: as above.
-            unsafe { self.stop_for_time(l) };
-        }
-        if self.was_stopped() {
-            return true;
-        }
-        let turns = self.turns_waited.get() + 1;
-        self.turns_waited.set(turns);
-        if turns >= MOST_TURNS_TO_WAIT {
-            // The next larger piece of memory asks for a collection again.
-            self.stop_interrupting(l);
-        }
-        false
-    }
-
-    /// Has loops, calls and returns pass without a call to [`interrupt`] again.
-    fn stop_interrupting(&self, l: *mut lua_State) {
-        // SAFETY: `l` is running.
-        let interrupt = unsafe { interrupt_of(l) };
-        interrupt.store(ptr::null_mut(), Ordering::Relaxed);
-        // Clear first, then check. The other way round, this could erase what the watchdog sets in
-        // between, and nothing would stop the script.
-        if self.is_too_late() || self.was_stopped() {
-            interrupt.store(INTERRUPT, Ordering::Relaxed);
+        if !self.was_stopped() {
+            // SAFETY: `l` is running.
+            unsafe { stop_interrupting(l) };
         }
     }
 }
@@ -347,29 +308,82 @@ unsafe extern "C-unwind" fn allocate(
     }
 }
 
-/// [`interrupt`], as Luau holds it.
+/// [`interrupt`] and [`time_is_up`], as Luau holds them.
 const INTERRUPT: *mut () = interrupt as *mut ();
+const TIME_IS_UP: *mut () = time_is_up as *mut ();
 
 /// Once this is set, Luau calls it at each turn of a loop, call and return, and before and after
-/// each step of a collection.
+/// each step of a collection. It is set while a collection is due, and from when a script is to stop
+/// until it has ended. So a script that catches the error gets it again at once.
 ///
-/// It stays set when a script is to stop, so a script that catches the error gets it again at once.
+/// At a turn, call or return an error is possible, but native code relies on it that nothing in the VM
+/// changes. So a collection waits for a step of Luau's own, however long a script goes on without
+/// making something. If we did not wait, one large piece could be refused while there is garbage.
 unsafe extern "C-unwind" fn interrupt(l: *mut lua_State, collecting: c_int) {
-    let mut limiter = ptr::null_mut();
-    // SAFETY: `l` is running. Only a limiter sets this, and only a VM from `new_state` has one that
-    // does, which gave its address with the allocator.
+    // SAFETY: `l` is running, and only a limiter sets this.
     unsafe {
-        lua_getallocf(l, &mut limiter);
-        let limiter = &*limiter.cast::<Limiter>();
+        let limiter = limiter_of(l);
         if collecting >= 0 {
             limiter.at_collection_step(l, collecting);
-        } else if limiter.at_script_step(l) {
+        } else if limiter.was_stopped() {
             lua_rawcheckstack(l, 1);
             // The reason goes to the host. Only an error handler of the script could see this value.
             lua_pushnil(l);
             lua_error(l)
         }
     }
+}
+
+/// What the watchdog sets in place of [`interrupt`]. Nothing takes its place until the script has ended.
+unsafe extern "C-unwind" fn time_is_up(l: *mut lua_State, collecting: c_int) {
+    // SAFETY: as in `interrupt`.
+    unsafe {
+        if collecting < 0 {
+            limiter_of(l).stop_for_time(l);
+        }
+        interrupt(l, collecting);
+    }
+}
+
+/// # Safety
+/// `l` must be running a script of a [`Vm`](crate::Vm) that has a limit.
+unsafe fn limiter_of<'vm>(l: *mut lua_State) -> &'vm Limiter {
+    let mut limiter = ptr::null_mut();
+    // SAFETY: only a VM from `new_state` gets a limit, which gave its limiter with the allocator.
+    unsafe {
+        lua_getallocf(l, &mut limiter);
+        &*limiter.cast()
+    }
+}
+
+/// Has Luau call [`interrupt`], unless the time is up.
+///
+/// # Safety
+/// `l` must be alive.
+unsafe fn start_interrupting(l: *mut lua_State) {
+    // SAFETY: as above.
+    let interrupt = unsafe { interrupt_of(l) };
+    let _ = interrupt.compare_exchange(
+        ptr::null_mut(),
+        INTERRUPT,
+        Ordering::Relaxed,
+        Ordering::Relaxed,
+    );
+}
+
+/// Has loops, calls and returns pass without a call to [`interrupt`] again, unless the time is up.
+///
+/// # Safety
+/// `l` must be alive.
+unsafe fn stop_interrupting(l: *mut lua_State) {
+    // SAFETY: as above.
+    let interrupt = unsafe { interrupt_of(l) };
+    let _ = interrupt.compare_exchange(
+        INTERRUPT,
+        ptr::null_mut(),
+        Ordering::Relaxed,
+        Ordering::Relaxed,
+    );
 }
 
 /// Luau's `interrupt`, which another thread may set at any time.
@@ -424,12 +438,9 @@ fn size_text(size: usize) -> String {
 /// `l` must be running a script of a [`Vm`](crate::Vm) that limits the time.
 #[cfg(test)]
 pub(crate) unsafe fn end_time(l: *mut lua_State) {
-    let mut limiter = ptr::null_mut();
     // SAFETY: as above.
     unsafe {
-        lua_getallocf(l, &mut limiter);
-        let limiter = &*limiter.cast::<Limiter>();
-        limiter.deadline.set(Some(Instant::now()));
-        interrupt_of(l).store(INTERRUPT, Ordering::Relaxed);
+        limiter_of(l).deadline.set(Some(Instant::now()));
+        interrupt_of(l).store(TIME_IS_UP, Ordering::Relaxed);
     }
 }

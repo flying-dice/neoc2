@@ -41,7 +41,9 @@ There the VM may change, but an error is not possible.
 ## Consequences
 
 - A script without limits runs the same instructions as before. Starting a VM takes 0.35% more, because we count its memory.
-- A limited script is as fast in loops. Limiting the time adds about 10 µs to a run, on a cloud machine. With a memory limit, collecting costs more
+- A limited script is as fast in loops, with one exception. When a collection is due, `interrupt` stays set until the script makes something, and
+  a loop that makes nothing took 2.4 times as long meanwhile.
+- Limiting the time adds about 10 µs to a run, on a cloud machine. With a memory limit, collecting costs more
   the fuller the VM is: a script that kept three quarters of its limit in small tables, and replaced them all the time, took three to five times as long.
 - Of a limit of 64 MiB, a script that keeps replacing small tables can use about 48 MiB, and with texts of 1 KB about 55. Beyond that, garbage can
   stop it. So can a single piece that is larger than half of what is free.

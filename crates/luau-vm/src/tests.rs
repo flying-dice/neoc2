@@ -714,19 +714,24 @@ impl ErrorCode for Missing {
     }
 }
 
+/// A VM that takes its memory through [`allocate`].
+fn vm_with_refusing_allocator() -> Result<Vm, crate::Error> {
+    // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state. No test
+    // gives the VM a limit.
+    unsafe {
+        Vm::open(
+            lua_newstate(Some(allocate), ptr::null_mut()),
+            Rc::new(Limiter::new()),
+        )
+    }
+}
+
 #[test]
 fn offering_an_integer_can_be_tried_again_when_memory_ran_out() {
     let mut refused = 0;
     // Luau asks for memory for many small values at once, so other ones must have to ask each time.
     for others in 0..256 {
-        // SAFETY: the allocator does what Luau asks of one, nobody else has the new state, and it gets no limit.
-        let mut vm = unsafe {
-            Vm::open(
-                lua_newstate(Some(allocate), ptr::null_mut()),
-                Rc::new(Limiter::new()),
-            )
-        }
-        .unwrap();
+        let mut vm = vm_with_refusing_allocator().unwrap();
         for other in 0..others {
             let name = CString::new(format!("other{other}")).unwrap();
             vm.offer(&name, || ()).unwrap();
@@ -747,15 +752,9 @@ fn offering_an_integer_can_be_tried_again_when_memory_ran_out() {
 /// Valgrind sees what leaks.
 #[test]
 fn running_out_of_memory_is_an_error_wherever_it_happens() {
-    // SAFETY: the allocator does what Luau asks of one, nobody else has the new state, and it gets no limit.
-    let mut vm = unsafe {
-        Vm::open(
-            lua_newstate(Some(allocate), ptr::null_mut()),
-            Rc::new(Limiter::new()),
-        )
-    }
-    .and_then(Vm::with_native_code)
-    .unwrap();
+    let mut vm = vm_with_refusing_allocator()
+        .and_then(Vm::with_native_code)
+        .unwrap();
     vm.offer(c"refuse_after", |allocations: u32| {
         ALLOCATIONS_LEFT.set(Some(allocations));
     })
@@ -861,6 +860,13 @@ fn time_limit(time: Duration) -> Limits {
     Limits {
         time: Some(time),
         memory: None,
+    }
+}
+
+fn memory_limit(memory: usize) -> Limits {
+    Limits {
+        time: None,
+        memory: Some(memory),
     }
 }
 
@@ -989,10 +995,7 @@ fn any_memory_limit_at_any_time_is_an_error_at_worst() {
     // From less than the VM has from the start to more than the script needs.
     for limit in (0..3 << 20).step_by(20_000) {
         let mut vm = Vm::new().unwrap();
-        vm.limit(Limits {
-            time: None,
-            memory: Some(limit),
-        });
+        vm.limit(memory_limit(limit));
         // The limit is only for scripts.
         vm.offer(c"one", || 1_u64).unwrap();
         match vm.run(c"=test", source) {
@@ -1023,10 +1026,7 @@ fn a_vm_never_holds_more_than_its_limit() {
         .unwrap();
     // Everything is still in use, up to the end. The last pieces are smaller than a sixteenth.
     for piece in [100, 10_000, 500_000] {
-        vm.limit(Limits {
-            time: None,
-            memory: Some(limit),
-        });
+        vm.limit(memory_limit(limit));
         let source = format!(
             "local all = {{}}
             while true do all[#all + 1] = buffer.create({piece}) holds(gcinfo()) end"
@@ -1035,10 +1035,7 @@ fn a_vm_never_holds_more_than_its_limit() {
         let most = MOST_KIB.replace(0.0);
         assert!((14_000.0..=16_384.0).contains(&most), "{most} KiB");
     }
-    vm.limit(Limits {
-        time: None,
-        memory: Some(1 << 10),
-    });
+    vm.limit(memory_limit(1 << 10));
     let error = vm.run(c"=test", b"local one = 1").unwrap_err();
     assert!(error.ends_with("its limit of 1 KiB"), "{error}");
 }
@@ -1068,17 +1065,11 @@ fn a_collection_keeps_to_the_limit_and_stops_nothing() {
         }
         let before = limiter.used();
         assert!(before > TABLE_BYTES);
-        let limit_to = |memory| {
-            limiter.set(Limits {
-                time: None,
-                memory: Some(memory),
-            });
-        };
         // Far from the limit, so nothing is collected yet.
-        limit_to(1 << 30);
+        limiter.set(memory_limit(1 << 30));
         limiter.start_script(main);
         for room in [SMALLER_TABLE_BYTES / 2, SMALLER_TABLE_BYTES * 2] {
-            limit_to(before + room);
+            limiter.set(memory_limit(before + room));
             // Steps as Luau takes them by itself, to the end of the collection that it is in, and
             // then for a whole one.
             for _ in 0..2 {
@@ -1101,17 +1092,13 @@ fn a_collection_keeps_to_the_limit_and_stops_nothing() {
 
 #[test]
 fn a_limit_is_told_as_it_was_set() {
-    let limit = |memory| Limits {
-        time: None,
-        memory: Some(memory),
-    };
     let mut vm = Vm::new().unwrap();
     for (memory, told) in [
         (3 << 20, "3 MiB"),
         (2500 << 10, "2500 KiB"),
         (3_000_001, "3000001 bytes"),
     ] {
-        vm.limit(limit(memory));
+        vm.limit(memory_limit(memory));
         let error = vm
             .run(c"=test", b"local text\ntext = string.rep('x', 1e7)")
             .unwrap_err();
@@ -1122,14 +1109,13 @@ fn a_limit_is_told_as_it_was_set() {
 
 #[test]
 fn discarded_values_are_reclaimed_within_the_limit() {
-    let limits = Limits {
-        time: None,
-        memory: Some(16 << 20),
-    };
-    let sources: [&[u8]; 4] = [
+    let limits = memory_limit(16 << 20);
+    let sources: [&[u8]; 5] = [
         b"local a = buffer.create(9e6) a = nil local b = buffer.create(9e6)",
         b"local a for i = 1, 50 do a = buffer.create(5e6) end",
         b"local a for i = 1, 50 do a = string.rep('x', 5e6) end",
+        // The collection has to wait for the next piece, however long that takes.
+        b"local a for i = 1, 50 do a = buffer.create(5e6) for _ = 1, 1e5 do end end",
         // Luau makes a table with 's' smaller when it collects.
         b"local weak = setmetatable({}, { __mode = 'vs' })
           for i = 1, 300000 do weak[i % 5000 .. ''] = { i } end",

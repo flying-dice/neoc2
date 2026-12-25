@@ -6,7 +6,8 @@ Feature: Keep a script within limits
   There is no limit unless the program sets one. The `neoc` command line sets none.
 
   Time is what a clock on the wall shows, for one run of a script, also while the script waits. Memory is what the VM holds while a
-  script runs, with what scripts have made and Luau's own libraries.
+  script runs, with what scripts have made and Luau's own libraries. What a script no longer uses counts until it is collected, so a limit needs
+  room above what a script keeps. `decisions/2026-12-25-stop-a-script-at-its-limits.md` has figures.
 
   A script that goes over a limit stops for good at its next loop turn, call or return. It gets no time to clean up, while destructors in Rust run.
   Up to that point, a Rust function that is an error handler or a metamethod of the script may still run. A script that ends by itself, but after
@@ -17,7 +18,7 @@ Feature: Keep a script within limits
     many seconds
   - what a Rust function holds in memory of its own
   - compiling the script and its native code, so a program should limit the size of the source
-  - a `.config.luau` beside the script: it has a VM of its own, and up to 2 seconds
+  - a `.config.luau` beside the script: it runs in a VM of its own, for up to 2 seconds whatever the limit is
 
   Scenario: A script that never ends is stopped
     Given a time limit of 100 ms
