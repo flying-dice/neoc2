@@ -37,7 +37,8 @@ installed, and [both hurt](../.journal/2026-12-23-the-old-package-manager.md). [
   [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) rule out the first. Authors should turn them on.
 - Luau looks for a name that a package does not explain in the project. `neoc install` warns about it, but does not prevent it.
 - When packages change, neoc asks again about an older version that somebody names but nobody gets. If that one is gone from GitHub, it fails.
-- If `neoc install` itself is killed, a folder `.neoc-install-…` stays behind, and a project can be changed in part. Running it again repairs that.
+- If `neoc install` itself is killed, a folder `.neoc-install-…` stays behind, and a project can be changed in part. Running it again repairs that. The files of the
+  user are there at every moment.
 - A project with a `.config.luau` must move its settings to a `.luaurc`, because Luau does not take both, and neoc does not change a program.
 - `neoc` and `neoc-install` must be shipped together.
 - A native module that needs a newer C library than the system has fails when a script loads it, not when it is installed.

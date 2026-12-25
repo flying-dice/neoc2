@@ -5,14 +5,13 @@ use std::{
 
 use crate::{
     Error, aliases,
+    changes::Changes,
     downloads::Downloads,
     github::GitHub,
     lock::{self, Lock, Package, Packages},
     manifest::{self, Manifest},
     names::{self, Dependencies},
-    project::{
-        Changes, FROM_PACKAGE, FROM_PROJECT, PACKAGES, Project, aliases_for, folder_of, in_file,
-    },
+    project::{FROM_PACKAGE, FROM_PROJECT, PACKAGES, Project, aliases_for, folder_of, in_file},
     release::{Release, Repository, parse_version},
     select::select,
 };
@@ -41,12 +40,12 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
         add(&mut manifest, wanted, &github)?;
     }
     let mut lock = read_lock(&project)?;
-    let is_locked = lock.dependencies == manifest.dependencies;
-    if is_locked && lock.dependencies.is_empty() {
+    let lock_fits = lock.dependencies == manifest.dependencies;
+    if lock_fits && lock.dependencies.is_empty() {
         return Ok(vec!["nothing to install".to_owned()]);
     }
     let mut downloads = Downloads::new(github);
-    if !is_locked {
+    if !lock_fits {
         if matches!(request, Request::Locked) {
             return Err(format!(
                 "{} does not fit {}. Run `neoc install` and commit both",
@@ -62,8 +61,10 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     let mut prepared = Prepared::new(&temporary.path().join("new"))?;
     let mut report = prepare_packages(&project, &lock.packages, &mut downloads, &mut prepared)?;
     prepared.add_file(&Path::new(PACKAGES).join(".gitignore"), IGNORE_ALL)?;
-    prepared.add_file(Path::new(aliases::FILE), &project_aliases)?;
-    if !is_locked {
+    if let Some(project_aliases) = project_aliases {
+        prepared.add_file(Path::new(aliases::FILE), &project_aliases)?;
+    }
+    if !lock_fits {
         prepared.add_file(Path::new(manifest::FILE), &manifest.text())?;
         prepared.add_file(Path::new(lock::FILE), &lock.text())?;
     }
@@ -243,7 +244,8 @@ fn installed_line(package: &Package) -> String {
     format!("installed {}{kind}", package.release)
 }
 
-fn project_aliases(project: &Project, lock: &Lock) -> Result<String, Error> {
+/// `None` if the project has no such file and needs none. Luau does not take an empty one.
+fn project_aliases(project: &Project, lock: &Lock) -> Result<Option<String>, Error> {
     let other = project.path(aliases::OTHER_FILE);
     if other.exists() {
         return Err(format!(
@@ -252,9 +254,13 @@ fn project_aliases(project: &Project, lock: &Lock) -> Result<String, Error> {
             aliases::FILE
         ));
     }
-    let text = project.read(aliases::FILE)?.unwrap_or_default();
+    let text = project.read(aliases::FILE)?;
+    if text.is_none() && lock.dependencies.is_empty() {
+        return Ok(None);
+    }
     let wanted = aliases_for(&lock.dependencies, &lock.packages, FROM_PROJECT);
-    aliases::replace(&text, FROM_PROJECT, &wanted)
+    aliases::replace(&text.unwrap_or_default(), FROM_PROJECT, &wanted)
+        .map(Some)
         .map_err(|error| in_file(&project.path(aliases::FILE), &error))
 }
 

@@ -25,7 +25,7 @@ fn main() -> ExitCode {
     let arguments = Arguments::get();
     let Some(file) = arguments.of_script.first().map(Path::new) else {
         eprintln!(
-            "usage: neoc [--no-native] FILE [ARGUMENT...]\n       neoc install [--locked | PACKAGE]"
+            "usage: neoc [--no-native] FILE [ARGUMENT...]\n       neoc install [--locked | OWNER/REPOSITORY[@VERSION]]"
         );
         return ExitCode::FAILURE;
     };

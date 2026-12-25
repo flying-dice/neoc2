@@ -158,6 +158,11 @@ fn a_file(world: &mut World, file: String, step: &Step) {
     fs::write(world.project.path().join(file), text(step)).unwrap();
 }
 
+#[given(regex = "^I deleted `(.+)`$")]
+fn i_deleted(world: &mut World, file: String) {
+    fs::remove_file(world.project.path().join(file)).unwrap();
+}
+
 /// So that no folder can have this name.
 #[given(regex = "^a file `(.+)` in the way$")]
 fn a_file_in_the_way(world: &mut World, file: String) {
@@ -315,6 +320,11 @@ fn has_packages(world: &mut World, step: &Step) {
 #[then("my project has no packages")]
 fn has_no_packages(world: &mut World) {
     assert_eq!(packages(world), [""; 0]);
+}
+
+#[then(regex = "^there is no `(.+)`$")]
+fn there_is_no(world: &mut World, file: String) {
+    assert!(!world.project.path().join(file).exists());
 }
 
 #[then("my project is as it was")]

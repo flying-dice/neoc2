@@ -58,7 +58,7 @@ pub fn replace(text: &str, prefix: &str, aliases: &Aliases) -> Result<String, Er
     Ok(text)
 }
 
-/// The names of the aliases in a `.luaurc` that do not start with `prefix`. None if it cannot be read.
+/// The names of the aliases in a `.luaurc` that do not start with `prefix`. Empty if it cannot be read.
 pub fn names_of_others(text: &str, prefix: &str) -> Vec<String> {
     let aliases = parse(text)
         .ok()

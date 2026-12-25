@@ -9,6 +9,7 @@
 
 mod aliases;
 mod archive;
+mod changes;
 mod checksum;
 mod downloads;
 mod github;
