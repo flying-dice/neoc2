@@ -138,11 +138,11 @@ impl Rustc<'_> {
     }
 }
 
-fn check_names(tcx: TyCtxt<'_>, named: &[Option<DefPathHash>]) {
+fn check_names(tcx: TyCtxt<'_>, expected_functions: &[Option<DefPathHash>]) {
     let functions = tcx.hir_crate_items(()).free_items();
     let functions = functions.map(|item| item.owner_id.def_id);
     let functions = functions.filter(|&id| tcx.def_kind(id) == DefKind::Fn);
-    for (id, named) in functions.zip(named) {
+    for (id, expected) in functions.zip(expected_functions) {
         let mut paths = ResolvedPaths {
             tcx,
             types: tcx.typeck(id),
@@ -150,9 +150,9 @@ fn check_names(tcx: TyCtxt<'_>, named: &[Option<DefPathHash>]) {
         };
         paths.visit_body(tcx.hir_body_owned_by(id));
         // rustc has refused a function with errors already.
-        if let Some(named) = named
+        if let Some(expected) = expected
             && paths.types.tainted_by_errors.is_none()
-            && !paths.found.contains(named)
+            && !paths.found.contains(expected)
         {
             let message = "its path leads to another item";
             tcx.dcx().span_err(tcx.def_span(id), message);

@@ -140,7 +140,7 @@ The bindings are a file of Rust source with one `luau_vm::Module` for the crate,
 
 A script can hold a value of any struct, enum or union without type, const or lifetime parameters, such as `Basket` or `Duration`. A function can
 give one, take one for itself as `Basket`, or use it as `&Basket` or `&mut Basket`. `String` is a text in scripts and no such value, so `&String`
-and `&mut String` are not available.
+and `&mut String` are not available. Nor are types without a fixed size, such as `Path`.
 
 - What the type has inside are its methods: `basket:count()` is `shop.Basket.count(basket)`. The bindings of a crate bring them for its own
   types and for those that it passes on with `pub use`. So a `Duration` from a function of `shop` has them after `require("@rust/std")`.
@@ -156,9 +156,13 @@ and `&mut String` are not available.
     only one version. A file has no id for the only version, since the id changes with how the crate was built.
 - A function that takes a value leaves the script nothing of it: to use it again is an error that names this function. If the type is `Copy`, the
   function gets a copy, as in Rust.
-- The Luau types have one for each type of such a value, for a script to name, as in `basket: shop.Basket`. It has the names of the path, as in
-  `time_Duration` for `std::time::Duration`. In the file of another crate it is `std_time_Duration`. What Luau has no letter for becomes `_`, as in `Gr__e` for `Größe`. There is a `_` behind a name without a capital
-  letter, such as `held_number_` for `held::number`, behind one that ends in `Functions`, and behind one that another type has already.
+- The Luau types have one for each type of such a value, for a script to name, as in `basket: shop.Basket`. Its name comes from the path:
+  - the public one in the crate, as in `time_Duration` for `std::time::Duration`, also if another crate defines it: with
+    `pub use std::time::Duration as Age`, it is `shop.Age`
+  - without one, that of the crate that defines it: `std_time_Duration`
+  - what Luau has no letter for becomes `_`, as in `Gr__e` for `Größe`
+  - it gets a `_` behind it without a capital letter, as in `held_number_` for `held::number`, if it ends in `Functions`, and if another type has
+    the name already
 
 What borrows from a value, as `basket:first()` does with a `&Fruit`, is not available yet.
 

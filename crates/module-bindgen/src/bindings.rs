@@ -56,17 +56,16 @@ fn write_module(text: &mut String, indentation: &str, name: &str, entry: &Entry<
 
 /// The field with the type whose values have the functions as methods.
 fn methods_of(entry: &Entry<'_>, indentation: &str) -> String {
-    let none = format!("{indentation}methods_of: ::std::option::Option::None,\n");
+    let none = "methods_of: ::std::option::Option::None,\n";
     let Some((HeldType { path, .. }, systems)) = &entry.held_type else {
-        return none;
+        return format!("{indentation}{none}");
     };
     let object_type = format!("::luau_vm::ObjectType::of::<::{path}>()");
     let some = format!("methods_of: ::std::option::Option::Some({object_type}),\n");
     match condition(systems, &entry.table_on) {
         Some(condition) => {
-            let elsewhere = none.trim_start();
             format!(
-                "{indentation}#[cfg({condition})] {some}{indentation}#[cfg(not({condition}))] {elsewhere}"
+                "{indentation}#[cfg({condition})] {some}{indentation}#[cfg(not({condition}))] {none}"
             )
         }
         None => format!("{indentation}{some}"),

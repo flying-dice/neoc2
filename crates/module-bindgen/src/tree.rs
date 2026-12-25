@@ -14,7 +14,8 @@ const NOTHING_INSIDE: &str = "scripts can use nothing in it";
 /// What scripts find under a name: a function or a table. It can be one on some systems and the other elsewhere.
 #[derive(Default)]
 pub struct Entry<'a> {
-    pub documentation: &'a str,
+    /// Of a function or a table, with the systems where that is there.
+    documentation: Vec<(Systems, &'a str)>,
     /// Systems can have different bindings.
     pub functions: Vec<(Systems, &'a [Binding])>,
     pub members: BTreeMap<&'a str, Entry<'a>>,
@@ -43,18 +44,18 @@ impl Plan {
     ) -> Entry<'a> {
         let mut root = Entry::default();
         for item in &self.items {
-            let mut names = item.names();
             // Of a type without a name, a script cannot even ask for what is inside.
-            if names.next() != Some(&self.crate_name) {
+            let Some(names) = names_inside(&self.crate_name, &item.path) else {
                 continue;
-            }
+            };
             let entry = names.fold(&mut root, |entry, name| {
                 entry.members.entry(name).or_default()
             });
             entry.exists_on.extend(item.systems.iter().cloned());
             match &item.answer {
                 Answer::Offered(offer) => {
-                    entry.documentation = &item.documentation;
+                    let documentation = (item.systems.clone(), &*item.documentation);
+                    entry.documentation.push(documentation);
                     if let Offer::Function(bindings) = offer {
                         entry.functions.push((item.systems.clone(), bindings));
                     }
@@ -99,15 +100,25 @@ impl<'a> Entry<'a> {
         self.offered_on = of_functions.chain(&self.table_on).cloned().collect();
     }
 
+    /// If a function and a table share the name on different systems, that of the last one.
+    pub fn documentation(&self) -> &'a str {
+        self.documentation.last().map_or("", |(_, text)| text)
+    }
+
     /// What scripts find there on these systems. It does not know why something is not available.
     pub fn only_on(&self, on: &Systems) -> Self {
         let only = |systems: &Systems| systems.intersection(on).cloned().collect::<Systems>();
+        let documentation = self.documentation.iter();
+        let documentation = documentation.map(|(systems, text)| (only(systems), *text));
         let functions = self.functions.iter();
         let functions = functions.map(|(systems, bindings)| (only(systems), *bindings));
         let members = self.members.iter();
+        let members = members.filter(|(_, one)| !one.offered_on.is_disjoint(on));
         let held_type = self.held_type.as_ref();
         Self {
-            documentation: self.documentation,
+            documentation: documentation
+                .filter(|(systems, _)| !systems.is_empty())
+                .collect(),
             functions: functions
                 .filter(|(systems, _)| !systems.is_empty())
                 .collect(),

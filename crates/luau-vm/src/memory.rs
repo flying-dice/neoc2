@@ -21,7 +21,8 @@ use crate::tags;
 /// ```
 ///
 /// When the program holds twice as much as after the last collection of a VM, and at least 64 MB more, the next call
-/// there that makes an object, or uses one whose type has something to drop, has Luau collect all garbage first.
+/// there that makes an object, or uses one whose type has something to drop, has Luau collect all garbage first. In a new VM, it
+/// is when the program holds 64 MB.
 ///
 /// The count is that of the whole program, and each VM compares it with a threshold of its own, but collects only its own
 /// garbage. What Luau itself holds does not count, since its collector knows that. But the more it holds, the longer a
@@ -54,7 +55,7 @@ const LEAST_GARBAGE: isize = 64 << 20;
 
 #[inline]
 fn count(change: isize) {
-    let is_kept = CHANGE.try_with(|Uncounted(uncounted)| {
+    let in_thread = CHANGE.try_with(|Uncounted(uncounted)| {
         let change = uncounted.get() + change;
         if change.unsigned_abs() > MOST_UNCOUNTED.unsigned_abs() {
             uncounted.set(0);
@@ -64,7 +65,7 @@ fn count(change: isize) {
         }
     });
     // At its end, a thread can still ask for memory after it added its last changes.
-    if is_kept.is_err() {
+    if in_thread.is_err() {
         HELD.fetch_add(change, Ordering::Relaxed);
     }
 }
@@ -157,7 +158,7 @@ unsafe fn next_threshold(l: *mut lua_State) -> isize {
     held.saturating_add(held.max(in_luau).max(LEAST_GARBAGE))
 }
 
-/// The one of this VM. The first call makes it.
+/// The one of this VM. The first call makes it, with the least there can be: no collection has set another one yet.
 ///
 /// # Safety
 /// `l` must be running a call, with room for a few values.
@@ -170,10 +171,8 @@ unsafe fn threshold(l: *mut lua_State) -> *const Cell<isize> {
                 != LUA_TNIL;
         if !is_there {
             lua_settop(l, -2);
-            let threshold = lua_newuserdatatagged(l, size_of::<Cell<isize>>(), 0);
-            threshold
-                .cast::<Cell<isize>>()
-                .write(Cell::new(next_threshold(l)));
+            let memory = lua_newuserdatatagged(l, size_of::<Cell<isize>>(), 0);
+            memory.cast::<Cell<isize>>().write(Cell::new(LEAST_GARBAGE));
             lua_pushvalue(l, -1);
             lua_rawsetptagged(
                 l,
@@ -182,8 +181,8 @@ unsafe fn threshold(l: *mut lua_State) -> *const Cell<isize> {
                 tags::THRESHOLD_KEY,
             );
         }
-        let threshold = lua_touserdata(l, -1).cast();
+        let memory = lua_touserdata(l, -1);
         lua_settop(l, -2);
-        threshold
+        memory.cast()
     }
 }
