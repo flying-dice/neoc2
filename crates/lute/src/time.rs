@@ -48,8 +48,8 @@ fn whole(number: f64) -> Option<u128> {
 fn fraction(number: f64) -> Option<(u128, u32)> {
     const TOO_LARGE: f64 = (1_u128 << 97) as f64;
     const SIGNIFICAND_BITS: u32 = f64::MANTISSA_DIGITS - 1;
-    // The number is its significand times 2 to the power of its exponent less this.
-    const BIAS: u32 = 1075;
+    // The exponent is stored with this added, and as if there were a point behind the first bit of the significand.
+    const EXPONENT_BIAS: u32 = 1023;
 
     if !(0.0..TOO_LARGE).contains(&number) {
         return None;
@@ -67,7 +67,7 @@ fn fraction(number: f64) -> Option<(u128, u32)> {
     };
     // It is no whole number, so there are fewer of those than halvings.
     let zeros = significand.trailing_zeros();
-    let halvings = BIAS - biased_exponent - zeros;
+    let halvings = EXPONENT_BIAS + SIGNIFICAND_BITS - biased_exponent - zeros;
     Some((u128::from(significand >> zeros), halvings))
 }
 
