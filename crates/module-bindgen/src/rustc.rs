@@ -143,31 +143,33 @@ fn check_names(tcx: TyCtxt<'_>, expected_functions: &[Option<DefPathHash>]) {
     let functions = functions.map(|item| item.owner_id.def_id);
     let functions = functions.filter(|&id| tcx.def_kind(id) == DefKind::Fn);
     for (id, expected) in functions.zip(expected_functions) {
-        let mut paths = ResolvedPaths {
+        // Also for one without an expected function: this is where rustc finds its errors.
+        let types = tcx.typeck(id);
+        let Some(expected) = *expected else { continue };
+        let mut search = PathSearch {
             tcx,
-            types: tcx.typeck(id),
-            found: Vec::new(),
+            types,
+            expected,
+            is_found: false,
         };
-        paths.visit_body(tcx.hir_body_owned_by(id));
+        search.visit_body(tcx.hir_body_owned_by(id));
         // rustc has refused a function with errors already.
-        if let Some(expected) = expected
-            && paths.types.tainted_by_errors.is_none()
-            && !paths.found.contains(expected)
-        {
+        if types.tainted_by_errors.is_none() && !search.is_found {
             let message = "its path leads to another item";
             tcx.dcx().span_err(tcx.def_span(id), message);
         }
     }
 }
 
-/// Finds what the paths in a function lead to, also in its closures.
-struct ResolvedPaths<'tcx> {
+/// Finds out whether a path in a function leads to what is expected, also in its closures.
+struct PathSearch<'tcx> {
     tcx: TyCtxt<'tcx>,
     types: &'tcx TypeckResults<'tcx>,
-    found: Vec<DefPathHash>,
+    expected: DefPathHash,
+    is_found: bool,
 }
 
-impl<'tcx> Visitor<'tcx> for ResolvedPaths<'tcx> {
+impl<'tcx> Visitor<'tcx> for PathSearch<'tcx> {
     type NestedFilter = OnlyBodies;
 
     fn maybe_tcx(&mut self) -> TyCtxt<'tcx> {
@@ -178,7 +180,7 @@ impl<'tcx> Visitor<'tcx> for ResolvedPaths<'tcx> {
         if let ExprKind::Path(path) = &expression.kind
             && let Some(id) = self.types.qpath_res(path, expression.hir_id).opt_def_id()
         {
-            self.found.push(self.tcx.def_path_hash(id));
+            self.is_found |= self.tcx.def_path_hash(id) == self.expected;
         }
         intravisit::walk_expr(self, expression);
     }

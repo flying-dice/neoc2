@@ -70,7 +70,8 @@ every function, so it is for scripts that you trust:
 
     vm.add_require(files, &[bindings::MODULE], luau_vm::Permissions::everything())?;
 
-For scripts that are not to get every function, the package says instead [what each one needs](../decisions/2026-12-25-refuse-what-a-script-was-not-allowed.md).
+For scripts that are not to get every function, the package says instead [what each one
+needs](../decisions/2026-12-25-refuse-what-a-script-was-not-allowed.md).
 
 All three take the name that the package has for the crate. `std`, `core` and `alloc` are always there. If the package calls another crate `core`,
 only that one gets a report under this name, and so with `alloc`. The package must have the Rust version of our `rust-toolchain.toml`. It must not
@@ -135,9 +136,9 @@ The bindings are a file of Rust source with one `luau_vm::Module` for the crate,
 - To read a name that is not available is an error with the reason from the report, as in "transmute is not available: it is unsafe". Other names
   are `nil`, as in any table. What is inside a refused name, or in a type without a name, a script cannot even ask for.
 - If Rust lets the caller choose a type, what the script passes decides: a number, or a text.
-- A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones,
-  and which can refuse some. Of std, `neoc` refuses `process.abort`, `thread.park`, `sync.Barrier.wait` and `sync.Once.wait`, and its
-  `process.exit` writes the output first. The types do not know of that.
+- A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones, and
+  which can refuse some. Of std, `neoc` refuses `process.abort`, `thread.park`, `sync.Barrier.wait`, `sync.Once.wait` and `sync.Once.wait_force`, and
+  its `process.exit` writes the output first. The types do not know of that.
 
 ## Values that scripts hold
 
