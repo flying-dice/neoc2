@@ -7,6 +7,10 @@ include:
       codex-model: gpt-6.3-astra
       codex-effort: high
 
+# Only while !38 is tested, and gone before it merges: the owner lets it go on without Codex.
+barricade:codex:
+  allow_failure: true
+
 .rust:
   image: rust:1.100.0-bookworm # as in .devcontainer/Dockerfile
   rules:
