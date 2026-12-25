@@ -15,7 +15,7 @@ use luau_sys::*;
 use crate::{
     integer::{Integer, Kind},
     memory,
-    object::{self, Content},
+    object::{self, Content, Stored},
 };
 
 /// One call from a script to a Rust function.
@@ -149,6 +149,20 @@ impl<'call> State<'call> {
         unsafe { object::content(self.0, argument) }
     }
 
+    /// Nothing if it is no object.
+    pub(crate) fn stored(&self, argument: c_int) -> Option<&'call Stored> {
+        check_index(argument);
+        // SAFETY: as in `object`.
+        unsafe { object::stored(self.0, argument) }
+    }
+
+    /// Raises an error if it is missing. `nil` is there.
+    pub(crate) fn check_any(&self, argument: c_int) {
+        check_index(argument);
+        // SAFETY: as in `number`.
+        unsafe { luaL_checkany(self.0, argument) }
+    }
+
     #[inline]
     pub(crate) fn collect_if_due(&self) {
         // SAFETY: the call is running, and Luau has room for a few values in each.
@@ -241,6 +255,28 @@ impl<'call> State<'call> {
     #[inline]
     pub(crate) fn return_nothing(self) -> Returned<'call> {
         Returned(0, PhantomData)
+    }
+
+    /// `nil`, for a value that is not there.
+    #[inline]
+    pub(crate) fn return_nil(self) -> Returned<'call> {
+        // SAFETY: as in `return_number`.
+        unsafe { lua_pushnil(self.0) };
+        Returned(1, PhantomData)
+    }
+
+    /// The results of both, one after the other.
+    #[inline]
+    pub(crate) fn return_both(
+        self,
+        one: impl FnOnce(Self) -> Returned<'call>,
+        other: impl FnOnce(Self) -> Returned<'call>,
+    ) -> Returned<'call> {
+        let count = one(Self(self.0, PhantomData)).0;
+        // Both can be pairs themselves, so there is no end to what `one` can leave on the stack.
+        // SAFETY: the call is running.
+        unsafe { luaL_checkstack(self.0, LUA_MINSTACK, c"results".as_ptr()) };
+        Returned(count + other(self).0, PhantomData)
     }
 
     /// Lets `call` borrow from what is held for the time of the call.

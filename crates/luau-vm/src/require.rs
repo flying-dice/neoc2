@@ -22,7 +22,7 @@ use navigator::{ModuleSource, path_of};
 
 use crate::{
     integer::add_types,
-    object::{ObjectType, prepare_methods, set_methods},
+    object::{ObjectType, prepare_methods, publish_methods},
     permissions::{Permissions, push_denied},
     state::{abort_on_panic, bytes_at, raise, set_function},
     vm::{Offer, load_source},
@@ -622,7 +622,7 @@ unsafe fn publish_methods_of(l: *mut lua_State, table: &Table) {
     // SAFETY: as above. Luau has the names already, as keys, so it needs no memory for them.
     unsafe {
         if let Some(of) = table.methods_of {
-            set_methods(l, of);
+            publish_methods(l, of);
         }
         for (name, inside) in &table.inside {
             lua_rawgetfield(l, -1, name.as_ptr());
