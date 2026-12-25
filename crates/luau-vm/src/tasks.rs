@@ -358,6 +358,7 @@ unsafe fn resume_with_finalizers(
     // SAFETY: as above. Each round leaves as much on `l` as there was.
     unsafe {
         let is_script = with_tasks(l, |tasks| tasks.script == coroutine);
+        let place = lua_gettop(l);
         loop {
             let status = lua_resume(coroutine, l, arguments);
             if status == LUA_YIELD || status == LUA_BREAK {
@@ -382,7 +383,7 @@ unsafe fn resume_with_finalizers(
                 if is_script {
                     keep_as_script(l, coroutine);
                 }
-                lua_replace(l, if status == LUA_OK { -2 } else { -3 });
+                lua_replace(l, place);
             }
             if status != LUA_OK {
                 // Only now, because telling of it can run a part of the script. And not later, because the finalizers may never finish.

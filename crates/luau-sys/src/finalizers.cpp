@@ -8,20 +8,28 @@
 #include "lobject.h"
 #include "lstate.h"
 
+// What `luaD_runfinalizers` wants below the results: the coroutine, and what `luaD_preparefinalizestate` pushes, which is the list, the
+// place in it, and how the coroutine has ended.
+constexpr int kBelowResults = 4;
+
 // Moves that of a coroutine that has ended to another one, as the arguments of `run_finalizers`. Returns how many these are, or 0 if there
-// is no room for them. Raises nothing.
+// is no room for them. The first one has nothing left in any case. Raises nothing.
 extern "C" int move_finalizers(lua_State* from, lua_State* to)
 {
     bool has_failed = from->status != LUA_OK;
     int results = has_failed ? 1 : lua_gettop(from);
-    if (!lua_checkstack(to, results + 4))
+    if (!lua_checkstack(to, results + kBelowResults))
+    {
+        lua_settop(from, 0);
+        from->finalizers = nullptr;
         return 0;
+    }
     luaC_threadbarrier(to);
     setthvalue(to, to->top, from);
     to->top++;
     luaD_preparefinalizestate(to, from, has_failed ? FinallyResult::Error : FinallyResult::Finished);
     lua_xmove(from, to, results);
-    return results + 4;
+    return results + kBelowResults;
 }
 
 // Fails only if one of them does, or if there was no room.
