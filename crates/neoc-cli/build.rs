@@ -2,6 +2,7 @@ use std::{
     env,
     ffi::OsStr,
     fs,
+    io::ErrorKind,
     path::{Path, PathBuf},
 };
 
@@ -49,7 +50,13 @@ fn list_library() {
 fn add_files(name: &str, folder: &Path, files: &mut Vec<(String, PathBuf)>) {
     let entries = fs::read_dir(folder).unwrap_or_else(|error| {
         let folder = folder.display();
-        panic!("{folder}: {error}. What is in `vendor` comes with `git submodule update --init`.")
+        let is_missing = error.kind() == ErrorKind::NotFound;
+        let hint = if is_missing {
+            ". What is in `vendor` comes with `git submodule update --init`."
+        } else {
+            ""
+        };
+        panic!("{folder}: {error}{hint}")
     });
     for entry in entries {
         let path = entry.unwrap().path();

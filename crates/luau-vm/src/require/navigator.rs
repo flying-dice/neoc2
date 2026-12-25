@@ -256,7 +256,7 @@ impl Navigator {
                 Component::Normal(name) if is_name_alone(name) => path.push(name),
                 Component::CurDir => {}
                 Component::ParentDir if path.pop() => {}
-                // Such a name, or what is above a root.
+                // A name that would lead to another drive, or what is above a root.
                 _ => return NAVIGATE_NOT_FOUND,
             }
         }
