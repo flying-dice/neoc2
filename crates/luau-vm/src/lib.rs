@@ -36,7 +36,7 @@ pub use item::{Anything, Item, Key};
 pub use limits::Limits;
 pub use memory::CountingAllocator;
 pub use object::{Object, ObjectType};
-pub use permissions::{Permission, Permissions};
+pub use permissions::{Everything, Permissions};
 pub use require::{Files, Module, Refused};
 pub use state::{Returned, State, flush_output};
 pub use tasks::task_functions;

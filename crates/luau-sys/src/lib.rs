@@ -133,6 +133,7 @@ unsafe extern "C-unwind" {
     pub fn lua_pushthread(l: *mut lua_State) -> c_int;
     pub fn lua_pushvalue(l: *mut lua_State, index: c_int);
     pub fn lua_rawcheckstack(l: *mut lua_State, size: c_int);
+    pub fn lua_rawget(l: *mut lua_State, table_index: c_int) -> c_int;
     pub fn lua_rawgetfield(l: *mut lua_State, table_index: c_int, name: *const c_char) -> c_int;
     pub fn lua_rawgeti(l: *mut lua_State, table_index: c_int, key: c_int) -> c_int;
     pub fn lua_rawgetptagged(
@@ -141,6 +142,7 @@ unsafe extern "C-unwind" {
         key: *mut c_void,
         tag: c_int,
     ) -> c_int;
+    pub fn lua_rawset(l: *mut lua_State, table_index: c_int);
     pub fn lua_rawseti(l: *mut lua_State, table_index: c_int, key: c_int);
     pub fn lua_rawsetptagged(l: *mut lua_State, table_index: c_int, key: *mut c_void, tag: c_int);
     pub fn lua_ref(l: *mut lua_State, index: c_int) -> c_int;

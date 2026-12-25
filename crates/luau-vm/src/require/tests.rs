@@ -1,10 +1,11 @@
 //! `require` with files that are only in memory. `neoc-cli` tests it with those on the disk.
 
 use std::{
-    cell::Cell,
-    ffi::{CStr, CString, c_int},
+    cell::{Cell, RefCell},
+    ffi::{CString, c_int},
     io,
     path::{Path, PathBuf},
+    rc::Rc,
     thread,
     time::Duration,
 };
@@ -16,7 +17,7 @@ use luau_sys::{
 
 use super::configuration;
 use crate::{
-    Error, Files, Limits, Module, Object, ObjectType, Offer, Permission, Permissions, Refused, Vm,
+    Error, Everything, Files, Limits, Module, Object, ObjectType, Offer, Permissions, Refused, Vm,
     limits::Limiter,
     tests::{ALLOCATIONS_LEFT, memory_limit, time_limit},
     vm::load_source,
@@ -78,6 +79,10 @@ impl Files for Memory {
         }
     }
 
+    fn module_to_allow(&self, file: &Path) -> Option<String> {
+        (file == "/home/shop/secret.luau").then(|| "secret".to_owned())
+    }
+
     fn outermost_configuration_folder(&self, file: &Path) -> Option<PathBuf> {
         let packages = Path::new("/home/shop/packages");
         let is_package = |folder: &&Path| folder.parent() == Some(packages);
@@ -85,22 +90,25 @@ impl Files for Memory {
     }
 }
 
-fn nothing_allowed() -> Permissions {
-    allowed(&[])
+#[derive(Clone, Default)]
+struct Host {
+    /// Allowed from the start.
+    allows: &'static [&'static str],
+    /// Those that get a yes when it is asked.
+    would_allow: &'static [&'static str],
+    questions: Rc<RefCell<Vec<String>>>,
 }
 
-/// Only the functions of `@rust/disk` need a permission.
-fn allowed(permissions: &[Permission]) -> Permissions {
-    use Permission::{Read, Write};
-    Permissions {
-        allowed: permissions.to_vec(),
-        needed_for: |function| match function {
-            ["@rust/disk", "read"] | ["@rust/disk", "File", "read"] => Some(&[Read]),
-            ["@rust/disk", "files", "copy"] => Some(&[Read, Write]),
-            ["@rust/disk", ..] => None,
-            _ => Some(&[]),
-        },
-        how_to_allow: |missing| format!("Ask for {missing}."),
+impl Permissions for Host {
+    fn is_allowed(&self, module: &str) -> bool {
+        self.allows.contains(&module)
+    }
+
+    fn ask(&self, module: &str, place: &str) -> Result<(), String> {
+        let question = format!("{module} at {place}");
+        self.questions.borrow_mut().push(question);
+        let would_allow = self.would_allow.contains(&module);
+        would_allow.then_some(()).ok_or(format!("no {module}"))
     }
 }
 
@@ -145,7 +153,7 @@ fn a_script_loads_a_file_that_loads_a_rust_module() {
         ),
     ]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[SHOP], nothing_allowed()).unwrap();
+    vm.add_require(files, &[SHOP], Everything).unwrap();
     let source = b"assert(require('@stock/pears') == 8)";
     vm.run(c"@main.luau", source).unwrap();
     vm.run(c"@main.luau", source).unwrap();
@@ -155,7 +163,7 @@ fn a_script_loads_a_file_that_loads_a_rust_module() {
 fn a_limit_holds_in_a_module_and_names_its_line() {
     let files = Memory::new(&[("/home/shop/endless.luau", "end_time()\nwhile true do end")]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.add_require(files, &[], Everything).unwrap();
     vm.register(c"end_time", |state| {
         // SAFETY: the script that calls this has a limit for its time.
         unsafe { state.end_time() };
@@ -184,7 +192,7 @@ fn a_memory_limit_names_the_line_in_the_module() {
         "local all = {}\nwhile true do table.insert(all, buffer.create(1000)) end",
     )]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.add_require(files, &[], Everything).unwrap();
     vm.limit(memory_limit(4 << 20));
     let error = vm.run(c"@main.luau", b"require('./shelf')").unwrap_err();
     assert_eq!(
@@ -197,7 +205,7 @@ fn a_memory_limit_names_the_line_in_the_module() {
 fn what_a_stopped_script_put_in_a_module_is_gone() {
     let files = Memory::new(&[("/home/shop/shelf.luau", "return {}")]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.add_require(files, &[], Everything).unwrap();
     vm.limit(memory_limit(16 << 20));
     for (ending, must_stop) in [
         ("while true do put(100000) end", true),
@@ -220,7 +228,7 @@ fn what_a_stopped_script_put_in_a_module_is_gone() {
 fn a_file_in_the_root_can_be_named_init() {
     let files = Memory::new(&[("/init.luau", "return 3")]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.add_require(files, &[], Everything).unwrap();
     let source = b"assert(require('./init') == 3 and require('@top/init') == 3)";
     vm.run(c"@/main.luau", source).unwrap();
 }
@@ -230,7 +238,7 @@ fn a_file_in_the_root_can_be_named_init() {
 fn a_file_whose_path_has_a_zero_byte_is_an_error() {
     let files = Memory::new(&[("/home/shop/fruit\0/pears.luau", "return 3")]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.add_require(files, &[], Everything).unwrap();
     let source = b"assert(not pcall(require, '@cut'))";
     vm.run(c"@main.luau", source).unwrap();
 }
@@ -250,7 +258,7 @@ fn a_path_of_the_host_with_more_than_names_is_an_error() {
         ]);
     }
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory::new(&files), &[], nothing_allowed())
+    vm.add_require(Memory::new(&files), &[], Everything)
         .unwrap();
     let source = b"assert(not pcall(require, '@above') and not pcall(require, '@drive'))";
     vm.run(c"@/main.luau", source).unwrap();
@@ -271,7 +279,7 @@ fn an_alias_can_end_with_a_separator() {
         ("/stand/.lua", "return 4"),
     ]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.add_require(files, &[], Everything).unwrap();
     let source = b"assert(require('@stand') == 3 and require('@same') == 3)";
     vm.run(c"@main.luau", source).unwrap();
 }
@@ -286,7 +294,7 @@ fn a_script_can_catch_the_error_of_a_file_and_go_on() {
         ("/home/shop/yielding.luau", "coroutine.yield()"),
     ]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.add_require(files, &[], Everything).unwrap();
     let source = b"for name, expected in {
             failing = 'no data', invalid = 'Expected identifier', missing = 'could not resolve',
             unreadable = 'could not read', yielding = 'can not yield',
@@ -302,7 +310,7 @@ fn a_script_can_catch_the_error_of_a_file_and_go_on() {
 #[test]
 fn a_script_cannot_change_a_rust_module() {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory::new(&[]), &[SHOP], nothing_allowed())
+    vm.add_require(Memory::new(&[]), &[SHOP], Everything)
         .unwrap();
     let source = b"local shop = require('@rust/shop')
         assert(not pcall(function() shop.numbers = nil end))
@@ -313,7 +321,7 @@ fn a_script_cannot_change_a_rust_module() {
 #[test]
 fn a_name_that_scripts_cannot_have_says_why() {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory::new(&[]), &[SHOP], nothing_allowed())
+    vm.add_require(Memory::new(&[]), &[SHOP], Everything)
         .unwrap();
     for (name, reason) in [
         ("peek", "it is unsafe"),
@@ -357,7 +365,7 @@ fn a_host_can_change_a_module() {
         },
     };
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory::new(&[]), &[SHOP, CHANGES], nothing_allowed())
+    vm.add_require(Memory::new(&[]), &[SHOP, CHANGES], Everything)
         .unwrap();
     let source = b"local shop = require('@rust/shop')
         local function why(from, name)
@@ -369,6 +377,70 @@ fn a_host_can_change_a_module() {
         assert(why(shop, 'poke') == 'poke is not available: it is unsafe')
         assert(why(shop.numbers, 'double') == 'double is not available: this shop is small')";
     vm.run(c"@main.luau", source).unwrap();
+}
+
+#[test]
+fn the_reason_of_the_last_module_counts_whatever_is_allowed() {
+    const LATER: Module = Module {
+        name: c"@rust/shop",
+        functions: Vec::new,
+        methods_of: None,
+        modules: Vec::new,
+        refused: || {
+            vec![Refused {
+                reason: "the host says so",
+                names: "poke",
+            }]
+        },
+    };
+    for allows in [&["@rust/shop/numbers"][..], &[]] {
+        let host = Host {
+            allows,
+            ..Host::default()
+        };
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(Memory::new(&[]), &[SHOP, LATER], host)
+            .unwrap();
+        let error = vm.run(c"@main.luau", b"print(require('@rust/shop').poke)");
+        let expected = "main.luau:1: poke is not available: the host says so";
+        assert_eq!(error.unwrap_err(), expected);
+    }
+}
+
+#[test]
+fn a_module_comes_before_a_function_with_the_same_name_in_its_layer() {
+    const BOTH: Module = Module {
+        functions: || vec![Offer::new(c"numbers", || 4.0)],
+        ..SHOP
+    };
+    const MORE: Module = Module {
+        modules: || {
+            vec![Module {
+                name: c"numbers",
+                functions: || vec![Offer::new(c"half", |number: f64| number / 2.0)],
+                methods_of: None,
+                modules: Vec::new,
+                refused: Vec::new,
+            }]
+        },
+        ..BOTH
+    };
+    const MODULES: &[Module] = &[BOTH, MORE];
+    let host = Host {
+        allows: &["@rust/shop"],
+        ..Host::default()
+    };
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory::new(&[]), MODULES, Everything)
+        .unwrap();
+    let source = b"local numbers = require('@rust/shop').numbers
+        assert(numbers.half(4) == 2 and numbers.double(4) == 8)";
+    vm.run(c"@main.luau", source).unwrap();
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory::new(&[]), MODULES, host.clone())
+        .unwrap();
+    let error = vm.run(c"@main.luau", b"print(require('@rust/shop').numbers)");
+    assert_eq!(error.unwrap_err(), "main.luau:1: no @rust/shop/numbers");
 }
 
 #[test]
@@ -385,29 +457,68 @@ fn a_later_function_or_module_takes_the_place_of_the_other() {
         (&[FUNCTION, SHOP], "shop.numbers.double(2) == 4"),
     ] {
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Memory::new(&[]), modules, nothing_allowed())
+        vm.add_require(Memory::new(&[]), modules, Everything)
             .unwrap();
         let source = format!("local shop = require('@rust/shop')\nassert({expected})");
         vm.run(c"@main.luau", source.as_bytes()).unwrap();
     }
 }
 
+/// Otherwise the host could not tell it from another one with such a name.
 #[test]
-fn too_many_modules_that_refuse_names_are_an_error() {
-    static MODULES: [Module; 256] = [SHOP; 256];
-    for (modules, works) in [(&MODULES[..255], true), (&MODULES[..], false)] {
+fn a_module_whose_name_is_not_utf_8_is_an_error() {
+    const ODD: Module = Module {
+        name: c"@rust/odd",
+        functions: Vec::new,
+        methods_of: None,
+        modules: || {
+            vec![Module {
+                name: c"\xff",
+                functions: Vec::new,
+                methods_of: None,
+                modules: Vec::new,
+                refused: Vec::new,
+            }]
+        },
+        refused: Vec::new,
+    };
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory::new(&[]), &[ODD], Everything)
+        .unwrap();
+    let error = vm.run(c"@main.luau", b"require('@rust/odd')").unwrap_err();
+    assert!(error.contains("not UTF-8"), "{error}");
+}
+
+#[test]
+fn any_number_of_modules_can_refuse_names() {
+    static MODULES: [Module; 300] = {
+        let mut modules = [SHOP; 300];
+        modules[0].refused = || {
+            vec![Refused {
+                reason: "it is the first",
+                names: "first",
+            }]
+        };
+        modules
+    };
+    for allows in [&["@rust/shop/numbers"][..], &[]] {
+        let host = Host {
+            allows,
+            ..Host::default()
+        };
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Memory::new(&[]), modules, nothing_allowed())
-            .unwrap();
-        let loaded = vm.run(c"@main.luau", b"require('@rust/shop')");
-        assert_eq!(loaded.is_ok(), works);
+        vm.add_require(Memory::new(&[]), &MODULES, host).unwrap();
+        let source = b"local shop = require('@rust/shop')
+            local _, message = pcall(function() return shop.first end)
+            assert(shop.weigh == nil and string.find(message, 'it is the first'), message)";
+        vm.run(c"@main.luau", source).unwrap();
     }
 }
 
 #[test]
 fn only_the_names_that_are_refused_are_errors() {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory::new(&[]), &[SHOP], nothing_allowed())
+    vm.add_require(Memory::new(&[]), &[SHOP], Everything)
         .unwrap();
     let source = b"local shop = require('@rust/shop')
         for _, other in { '', ' ', 'pee', 'peek poke', 'weigh', 1, true, {} } do
@@ -428,7 +539,7 @@ fn only_a_script_from_a_file_can_require() {
     vm.add_require(
         Memory::new(&[("/home/shop/pears.luau", "return 3")]),
         &[],
-        nothing_allowed(),
+        Everything,
     )
     .unwrap();
     vm.run(c"@main.luau", b"require('./pears')").unwrap();
@@ -442,7 +553,7 @@ fn each_script_gets_modules_of_its_own() {
     vm.add_require(
         Memory::new(&[("/home/shop/pears.luau", "return {}")]),
         &[],
-        nothing_allowed(),
+        Everything,
     )
     .unwrap();
     let source = b"local pears = require('./pears')
@@ -457,8 +568,7 @@ fn each_script_gets_modules_of_its_own() {
 #[test]
 fn an_alias_that_no_configuration_has_is_an_error() {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory::new(&[]), &[], nothing_allowed())
-        .unwrap();
+    vm.add_require(Memory::new(&[]), &[], Everything).unwrap();
     let error = vm.run(c"@main.luau", b"require('@fruit')").unwrap_err();
     assert!(error.contains("@fruit is not a valid alias"), "{error}");
 }
@@ -472,7 +582,7 @@ fn a_path_that_is_not_utf_8_is_not_another_one() {
             ("/home/shop/\u{10000}.luau", "return 4"),
         ]),
         &[],
-        nothing_allowed(),
+        Everything,
     )
     .unwrap();
     let source = br"assert(require('./\u{fffd}') == 3)
@@ -527,7 +637,7 @@ fn a_file_is_never_taken_for_a_rust_module() {
         ("pears.luau", "return 3"),
     ]));
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, MODULES, nothing_allowed()).unwrap();
+    vm.add_require(files, MODULES, Everything).unwrap();
     let source = b"assert(type(require('@rust/shop')) == 'table')
         assert(require('./@rust/main') == 'a file')
         assert(require('./pears') == 3)
@@ -543,7 +653,7 @@ fn run_with_configuration(configuration: &str) -> Result<(), Error> {
         ("/home/shop/pears.luau", "return 3"),
     ]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.add_require(files, &[], Everything).unwrap();
     vm.run(c"@main.luau", b"assert(require('@fruit') == 3)")
 }
 
@@ -689,7 +799,7 @@ fn an_alias_to_a_whole_file_is_that_file() {
         ("/shop/plums.luau", "return 7"),
     ]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.add_require(files, &[], Everything).unwrap();
     vm.run(
         c"@main.luau",
         b"assert(require('@pears') == 5)
@@ -704,12 +814,8 @@ fn an_alias_to_a_whole_file_is_that_file() {
 #[test]
 fn a_vm_gets_require_once() {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory::new(&[]), &[], nothing_allowed())
-        .unwrap();
-    assert!(
-        vm.add_require(Memory::new(&[]), &[], nothing_allowed())
-            .is_err()
-    );
+    vm.add_require(Memory::new(&[]), &[], Everything).unwrap();
+    assert!(vm.add_require(Memory::new(&[]), &[], Everything).is_err());
 }
 
 #[test]
@@ -719,7 +825,7 @@ fn a_script_in_the_root_of_a_disk_can_require() {
         ("/pears.luau", "return 3"),
         ("/.luaurc", r#"{ "aliases": { "fruit": "./pears" } }"#),
     ]);
-    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.add_require(files, &[], Everything).unwrap();
     vm.run(
         c"@/main.luau",
         b"assert(require('./pears') == 3 and require('@fruit') == 3)",
@@ -741,7 +847,7 @@ fn a_file_can_have_a_name_of_dots() {
             ("/pears.luau", "return 'of another folder'"),
         ]);
         let mut vm = Vm::new().unwrap();
-        vm.add_require(files, &[], nothing_allowed()).unwrap();
+        vm.add_require(files, &[], Everything).unwrap();
         let name = CString::new(format!("@{script}")).unwrap();
         let source = b"assert(require('./pears') == 'mine' and require('@dots') == 'mine')";
         vm.run(&name, source).unwrap();
@@ -753,7 +859,7 @@ fn a_file_can_have_a_name_of_dots() {
 fn an_init_file_in_the_root_of_a_disk_can_require() {
     let mut vm = Vm::new().unwrap();
     let files = Memory::new(&[("/pears.luau", "return 3"), ("/init.luau", "return 5")]);
-    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.add_require(files, &[], Everything).unwrap();
     vm.run(
         c"@/init.luau",
         b"assert(require('./pears') == 3)
@@ -772,7 +878,7 @@ fn a_relative_alias_can_lead_up_but_not_above_the_root() {
         ("/home/pears.luau", "return 3"),
     ]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.add_require(files, &[], Everything).unwrap();
     let source = b"assert(require('@up/pears') == 3)
         assert(not pcall(require, '@above/home/pears'))";
     vm.run(c"@main.luau", source).unwrap();
@@ -792,7 +898,7 @@ fn a_folder_with_both_kinds_of_configuration_is_an_error() {
         ("/home/shop/pears.luau", "return 3"),
     ]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.add_require(files, &[], Everything).unwrap();
     let error = vm.run(c"@main.luau", b"require('@fruit')").unwrap_err();
     assert!(error.contains("ambiguous configuration file"), "{error}");
 }
@@ -819,7 +925,7 @@ fn a_configuration_further_out_than_the_host_allows_is_not_found() {
         ("/home/shop/packages/plums/plums.luau", "return 5"),
     ]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.add_require(files, &[], Everything).unwrap();
     let source = b"assert(require('@figs') == 3)
         require('./packages/pears/src')";
     let error = vm.run(c"@main.luau", source).unwrap_err();
@@ -832,7 +938,7 @@ fn an_alias_of_the_host_can_be_the_root_of_a_disk() {
     vm.add_require(
         Memory::new(&[("/shop/pears.luau", "return 3")]),
         &[],
-        nothing_allowed(),
+        Everything,
     )
     .unwrap();
     vm.run(c"@main.luau", b"assert(require('@top/shop/pears') == 3)")
@@ -849,7 +955,7 @@ fn an_alias_can_name_one_of_the_host() {
         ),
     ]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.add_require(files, &[], Everything).unwrap();
     // The host has a path for `@gone`, but nothing is there.
     let source = b"assert(require('@home/shop/yellow') == 7)
         assert(require('@gone') == 7)";
@@ -909,7 +1015,7 @@ fn the_file_of_a_folder_can_be_in_upper_and_lower_case() {
         ("/home/shop/apples.luau", "return 5"),
     ];
     let mut vm = Vm::new().unwrap();
-    vm.add_require(AnyCase(Memory::new(&files)), &[], nothing_allowed())
+    vm.add_require(AnyCase(Memory::new(&files)), &[], Everything)
         .unwrap();
     let source = b"assert(require('./fruit') == 8 and require('./Fruit') == 8)
         assert(require('@whole') == 8)
@@ -924,7 +1030,7 @@ fn the_file_of_a_folder_can_be_in_upper_and_lower_case() {
         ("/home/shop/init/pears.luau", "return 3"),
     ];
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory::new(&files), &[], nothing_allowed())
+    vm.add_require(Memory::new(&files), &[], Everything)
         .unwrap();
     vm.run(c"@main.luau", b"assert(require('./INIT') == 3)")
         .unwrap();
@@ -936,7 +1042,7 @@ fn a_script_without_a_suffix_is_not_the_file_of_its_folder() {
     vm.add_require(
         Memory::new(&[("/home/shop/pears.luau", "return 3")]),
         &[],
-        nothing_allowed(),
+        Everything,
     )
     .unwrap();
     vm.run(c"@init", b"assert(require('./pears') == 3)")
@@ -991,7 +1097,7 @@ impl Files for Chain {
 fn deep_source_at_the_end_of_many_files_fits_the_stack() {
     let run = || {
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Chain, &[], nothing_allowed()).unwrap();
+        vm.add_require(Chain, &[], Everything).unwrap();
         vm.run(c"@main.luau", b"require('./0')").unwrap_err()
     };
     let thread = thread::Builder::new().stack_size(Vm::STACK_SIZE);
@@ -1008,7 +1114,7 @@ fn a_configuration_is_no_module_but_its_name_can_be_a_folder() {
         ("/home/.config.luau", "return {}"),
     ]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.add_require(files, &[], Everything).unwrap();
     let source = b"assert(require('./.config/pears') == 3)
         assert(not pcall(require, '@top/home/.config'))";
     vm.run(c"@main.luau", source).unwrap();
@@ -1020,7 +1126,7 @@ fn a_path_with_a_zero_byte_is_an_error() {
     vm.add_require(
         Memory::new(&[("/home/shop/pears.luau", "return 3")]),
         &[],
-        nothing_allowed(),
+        Everything,
     )
     .unwrap();
     let error = vm
@@ -1044,7 +1150,7 @@ fn too_many_aliases_that_name_each_other_are_an_error() {
             ("/shop/pears.luau", "return 3"),
         ]);
         let mut vm = Vm::new().unwrap();
-        vm.add_require(files, &[], nothing_allowed()).unwrap();
+        vm.add_require(files, &[], Everything).unwrap();
         vm
     };
     let source = b"assert(require('@a0/pears') == 3)";
@@ -1072,7 +1178,7 @@ fn an_alias_can_be_the_root_of_a_disk_or_a_folder_with_a_suffix() {
         ("/shop.lua/pears.luau", "return 5"),
     ]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.add_require(files, &[], Everything).unwrap();
     let source = b"assert(require('@root/shop/pears') == 3)
         assert(require('@folder/pears') == 5)";
     vm.run(c"@main.luau", source).unwrap();
@@ -1088,7 +1194,7 @@ fn a_module_brings_the_types_of_its_integers() {
         refused: Vec::new,
     }];
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory::new(&[]), MODULES, nothing_allowed())
+    vm.add_require(Memory::new(&[]), MODULES, Everything)
         .unwrap();
     let source = b"local largest = require('@rust/numbers').largest()
         assert(typeof(largest) == 'u64' and largest - 1 < largest)";
@@ -1131,7 +1237,7 @@ fn the_functions_for_a_type_are_the_methods_of_its_objects() {
     // An object can be there before its methods are.
     vm.offer(c"found", || Object::new(Pear { weight: 1.0 }))
         .unwrap();
-    vm.add_require(Memory::new(&[]), &[PEARS], nothing_allowed())
+    vm.add_require(Memory::new(&[]), &[PEARS], Everything)
         .unwrap();
     let source = b"local early = found()
         assert(typeof(early) == 'Pear')
@@ -1155,111 +1261,15 @@ fn the_functions_for_a_type_are_the_methods_of_its_objects() {
     }
 }
 
-#[test]
-fn a_module_that_cannot_be_loaded_leaves_the_methods_as_they_are() {
-    struct Pear;
-    const fn pear(functions: fn() -> Vec<Offer>) -> Module {
-        Module {
-            name: c"Pear",
-            functions,
-            methods_of: Some(ObjectType::of::<Pear>()),
-            modules: Vec::new,
-            refused: Vec::new,
-        }
-    }
-    const fn pears(name: &'static CStr, modules: fn() -> Vec<Module>) -> Module {
-        Module {
-            name,
-            functions: Vec::new,
-            methods_of: None,
-            modules,
-            refused: Vec::new,
-        }
-    }
-    const GOOD: Module = pears(c"@rust/good", || {
-        vec![pear(|| vec![Offer::new(c"weigh", |_: &Pear| 1.0)])]
-    });
-    // What it refuses is only found to be too much after the modules inside.
-    const BAD: Module = Module {
-        refused: || {
-            vec![Refused {
-                reason: "it is unsafe",
-                names: "peel",
-            }]
-        },
-        ..pears(c"@rust/bad", || {
-            vec![pear(|| vec![Offer::new(c"weigh", |_: &Pear| 2.0)])]
-        })
-    };
-    static MODULES: [Module; 258] = {
-        let mut modules = [BAD; 258];
-        modules[0] = GOOD;
-        modules
-    };
-
-    let mut vm = Vm::new().unwrap();
-    vm.offer(c"found", || Object::new(Pear)).unwrap();
-    vm.add_require(Memory::new(&[]), &MODULES, nothing_allowed())
-        .unwrap();
-    let source = b"require('@rust/good')
-        local _, message = pcall(function() require('@rust/bad') end)
-        assert(string.find(message, 'too many modules'), message)
-        assert(found():weigh() == 1)";
-    vm.run(c"@main.luau", source).unwrap();
-}
-
-#[test]
-fn a_module_that_runs_out_of_memory_leaves_the_methods_as_they_are() {
-    struct Pear;
-    struct Pip;
+/// Runs the source once for each number of other values from `others_before()`, and returns how often it called
+/// `ran_out()`. After `refuse_one()`, Luau gets no memory the next time that it asks, until `refuse_no_more()`.
+/// `pear()` and `pip()` are values without methods.
+fn count_allocation_failures(modules: &'static [Module], host: &Host, source: &[u8]) -> u32 {
     thread_local! {
         static OTHERS: Cell<u32> = const { Cell::new(0) };
-        static REFUSED: Cell<bool> = const { Cell::new(false) };
+        static FAILURES: Cell<u32> = const { Cell::new(0) };
     }
-    const fn module(
-        name: &'static CStr,
-        functions: fn() -> Vec<Offer>,
-        methods_of: ObjectType,
-        modules: fn() -> Vec<Module>,
-    ) -> Module {
-        Module {
-            name,
-            functions,
-            methods_of: Some(methods_of),
-            modules,
-            refused: Vec::new,
-        }
-    }
-    const ONE: Module = module(
-        c"@rust/one",
-        || vec![Offer::new(c"weigh", |_: &Pear| 1.0)],
-        ObjectType::of::<Pear>(),
-        Vec::new,
-    );
-    const OTHER: Module = module(
-        c"@rust/other",
-        || vec![Offer::new(c"weigh", |_: &Pear| 2.0)],
-        ObjectType::of::<Pear>(),
-        || {
-            let functions = || vec![Offer::new(c"count", |_: &Pip| 3.0)];
-            vec![module(c"Pip", functions, ObjectType::of::<Pip>(), Vec::new)]
-        },
-    );
-    let source = b"require('@rust/one')
-        local others = {}
-        for n = 1, others_before() do others[n] = { { n }, function() return n end, { [others] = n } } end
-        refuse_one()
-        local ok = pcall(function() require('@rust/other') end)
-        refuse_no_more()
-        if ok then
-            assert(pear():weigh() == 2 and pip():count() == 3)
-        else
-            was_refused()
-            assert(pear():weigh() == 1)
-            assert(not pcall(function() pip():count() end))
-        end";
-
-    let mut refused = 0;
+    FAILURES.set(0);
     // Luau asks for memory for many small values at once, so other ones must have it ask at each place.
     for others in 0..500 {
         OTHERS.set(others);
@@ -1271,13 +1281,91 @@ fn a_module_that_runs_out_of_memory_leaves_the_methods_as_they_are() {
             .unwrap();
         vm.offer(c"refuse_no_more", || ALLOCATIONS_LEFT.set(None))
             .unwrap();
-        vm.offer(c"was_refused", || REFUSED.set(true)).unwrap();
-        vm.add_require(Memory::new(&[]), &[ONE, OTHER], nothing_allowed())
+        vm.offer(c"ran_out", || FAILURES.set(FAILURES.get() + 1))
+            .unwrap();
+        vm.add_require(Memory::new(&[]), modules, host.clone())
             .unwrap();
         vm.run(c"@main.luau", source).unwrap();
-        refused += u32::from(REFUSED.replace(false));
     }
-    assert!(refused > 5, "{refused}");
+    FAILURES.get()
+}
+
+struct Pear;
+struct Pip;
+
+const ONE_AND_OTHER: &[Module] = &[
+    Module {
+        name: c"@rust/one",
+        functions: || vec![Offer::new(c"weigh", |_: &Pear| 1.0)],
+        methods_of: Some(ObjectType::of::<Pear>()),
+        modules: Vec::new,
+        refused: Vec::new,
+    },
+    Module {
+        name: c"@rust/other",
+        functions: || vec![Offer::new(c"weigh", |_: &Pear| 2.0)],
+        methods_of: Some(ObjectType::of::<Pear>()),
+        modules: || {
+            vec![Module {
+                name: c"Pip",
+                functions: || vec![Offer::new(c"count", |_: &Pip| 3.0)],
+                methods_of: Some(ObjectType::of::<Pip>()),
+                modules: Vec::new,
+                refused: Vec::new,
+            }]
+        },
+        refused: Vec::new,
+    },
+];
+
+#[test]
+fn a_module_that_runs_out_of_memory_leaves_the_methods_as_they_are() {
+    let host = Host {
+        allows: &["@rust/one", "@rust/other", "@rust/other/Pip"],
+        ..Host::default()
+    };
+    let source = b"require('@rust/one')
+        local others = {}
+        for n = 1, others_before() do others[n] = { { n }, function() return n end, { [others] = n } } end
+        refuse_one()
+        local ok = pcall(function() require('@rust/other') end)
+        refuse_no_more()
+        if ok then
+            assert(pear():weigh() == 2 and pip():count() == 3)
+        else
+            ran_out()
+            assert(pear():weigh() == 1)
+            assert(not pcall(function() pip():count() end))
+        end";
+    let failures = count_allocation_failures(ONE_AND_OTHER, &host, source);
+    assert!(failures > 5, "{failures}");
+}
+
+#[test]
+fn a_module_allowed_later_that_runs_out_of_memory_leaves_the_methods_as_they_are() {
+    let host = Host {
+        allows: &["@rust/other"],
+        would_allow: &["@rust/other/Pip"],
+        ..Host::default()
+    };
+    let source = b"local other = require('@rust/other')
+        local value = pip()
+        local others = {}
+        for n = 1, others_before() do others[n] = { { n }, function() return n end, { [others] = n } } end
+        local function read() return other.Pip end
+        local function count() return value:count() end
+        refuse_one()
+        local ok = pcall(read)
+        refuse_no_more()
+        if not ok then
+            ran_out()
+            assert(not pcall(count))
+            read()
+        end
+        assert(count() == 3)";
+    // Only the text for the place and the note that the script has the module need memory here.
+    let failures = count_allocation_failures(ONE_AND_OTHER, &host, source);
+    assert!(failures > 0);
 }
 
 #[test]
@@ -1299,7 +1387,7 @@ fn a_module_that_has_itself_inside_is_an_error() {
         refused: Vec::new,
     }];
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory::new(&[]), MODULES, nothing_allowed())
+    vm.add_require(Memory::new(&[]), MODULES, Everything)
         .unwrap();
     let error = vm.run(c"@main.luau", b"require('@rust/mirror')");
     let error = error.unwrap_err();
@@ -1309,72 +1397,131 @@ fn a_module_that_has_itself_inside_is_an_error() {
     );
 }
 
-const DISK: &[Module] = &[Module {
-    name: c"@rust/disk",
-    functions: || {
-        vec![
-            Offer::new(c"read", || 3.0),
-            Offer::new(c"unknown", || 3.0),
-            Offer::new(c"files.copy", || 3.0),
-            Offer::new(c"\xff", || 3.0),
-        ]
+const DISK_AND_SHOP: &[Module] = &[
+    Module {
+        name: c"@rust/disk",
+        functions: Vec::new,
+        methods_of: None,
+        modules: || {
+            let inside = |name, modules| Module {
+                name,
+                functions: || vec![Offer::new(c"count", || 3.0)],
+                methods_of: None,
+                modules,
+                refused: Vec::new,
+            };
+            let with_links: fn() -> Vec<Module> = || {
+                vec![Module {
+                    name: c"links",
+                    functions: || vec![Offer::new(c"count", || 5.0)],
+                    methods_of: None,
+                    modules: Vec::new,
+                    refused: Vec::new,
+                }]
+            };
+            vec![inside(c"files", with_links), inside(c"disks", Vec::new)]
+        },
+        refused: || {
+            vec![Refused {
+                reason: "it is unsafe",
+                names: "format",
+            }]
+        },
     },
-    methods_of: None,
-    modules: || {
-        vec![Module {
-            name: c"files",
-            functions: || vec![Offer::new(c"copy", || 3.0)],
-            methods_of: None,
-            modules: Vec::new,
-            refused: Vec::new,
-        }]
-    },
-    refused: Vec::new,
-}];
+    SHOP,
+];
 
-/// Runs the source as `main.luau`, next to a module `helper`.
-fn run_with_disk(permissions: &[Permission], source: &str) -> Result<(), Error> {
-    let helper =
-        "local disk = require('@rust/disk')\nreturn { read = function() return (disk.read()) end }";
-    let files = Memory::new(&[("/home/shop/helper.luau", helper)]);
+/// Runs the source as `main.luau`, next to a file `secret` that needs a permission.
+fn run_with_disk(host: &Host, source: &str) -> Result<(), Error> {
+    let files = Memory::new(&[(
+        "/home/shop/secret.luau",
+        "return require('@rust/shop').numbers.double(4)",
+    )]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, DISK, allowed(permissions)).unwrap();
+    vm.add_require(files, DISK_AND_SHOP, host.clone()).unwrap();
     vm.run(c"@main.luau", source.as_bytes())
 }
 
 #[test]
-fn a_function_works_only_with_all_the_permissions_that_it_needs() {
-    use Permission::*;
-    let is_allowed = |permissions: &[Permission], name| {
-        let source = format!("assert(require('@rust/disk').{name}() == 3)");
-        run_with_disk(permissions, &source).is_ok()
+fn a_module_inside_another_is_asked_for_when_a_script_reads_it() {
+    let host = Host {
+        would_allow: &["@rust/disk/files"],
+        ..Host::default()
     };
-    assert!(is_allowed(&[Read], "read"));
-    assert!(!is_allowed(&[], "read"));
-    assert!(!is_allowed(
-        &[Write, Network, Environment, Programs],
-        "read"
-    ));
-    assert!(is_allowed(&[Write, Read], "files.copy"));
-    assert!(!is_allowed(&[Read], "files.copy"));
-    // Nobody said what this one needs.
-    assert!(!is_allowed(
-        &[Read, Write, Network, Environment, Programs],
-        "unknown"
-    ));
-    // Neither for a name that only looks like the way to another function, or that is not UTF-8.
-    for name in ["files.copy", r"\xff"] {
-        let source = format!("assert(require('@rust/disk')['{name}']() == 3)");
-        assert!(run_with_disk(&[Read, Write], &source).is_err());
-        run_with_disk(&[All], &source).unwrap();
-    }
-    for name in ["read", "files.copy", "unknown"] {
-        assert!(is_allowed(&[All], name));
-    }
+    let source = "local disk = require('@rust/disk')
+        for name in disk do error(name) end
+        assert(disk.files.count() == 3 and disk.files.links.count() == 5)
+        assert(disk.files == disk.files and disk == require('@rust/disk'))
+        assert(disk.nothing == nil and disk['files\\0'] == nil and disk[3] == nil)
+        assert(not pcall(function() return disk.format end))";
+    run_with_disk(&host, source).unwrap();
+    assert_eq!(
+        *host.questions.borrow(),
+        ["@rust/disk/files at main.luau:3"]
+    );
 }
 
 #[test]
-fn a_method_needs_the_permissions_of_its_function() {
+fn a_module_that_is_not_allowed_is_an_error_with_the_place() {
+    let host = Host {
+        would_allow: &["@rust/disk/files"],
+        ..Host::default()
+    };
+    let source = "local disk = require('@rust/disk')\nlocal files = disk.files\nprint(disk.disks)";
+    assert_eq!(
+        run_with_disk(&host, source).unwrap_err(),
+        "main.luau:3: no @rust/disk/disks"
+    );
+    let source = "assert(not pcall(function() return require('@rust/disk').disks end))";
+    run_with_disk(&host, source).unwrap();
+}
+
+#[test]
+fn a_module_that_is_allowed_from_the_start_is_there_without_a_question() {
+    let host = Host {
+        allows: &["@rust/disk/files"],
+        ..Host::default()
+    };
+    let source = "local names = {}
+        for name in require('@rust/disk') do table.insert(names, name) end
+        assert(table.concat(names) == 'files')";
+    run_with_disk(&host, source).unwrap();
+    assert!(host.questions.borrow().is_empty());
+}
+
+#[test]
+fn a_function_right_in_a_module_needs_the_permission_for_all_of_it() {
+    const COUNTER: &[Module] = &[Module {
+        name: c"@rust/counter",
+        functions: || vec![Offer::new(c"count", || 3.0)],
+        methods_of: None,
+        modules: Vec::new,
+        refused: Vec::new,
+    }];
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory::new(&[]), COUNTER, Host::default())
+        .unwrap();
+    let error = vm.run(c"@main.luau", b"require('@rust/counter')");
+    assert_eq!(error.unwrap_err(), "main.luau:1: no @rust/counter");
+}
+
+#[test]
+fn a_file_of_the_host_can_need_a_permission() {
+    let mut host = Host {
+        allows: &["@rust/shop/numbers"],
+        ..Host::default()
+    };
+    let source = "print('open')\nassert(require('./secret') == 8)";
+    assert_eq!(
+        run_with_disk(&host, source).unwrap_err(),
+        "main.luau:2: no secret"
+    );
+    host.would_allow = &["secret"];
+    run_with_disk(&host, source).unwrap();
+}
+
+#[test]
+fn a_value_has_its_methods_once_the_script_has_the_module_with_its_type() {
     struct File;
     const FILES: &[Module] = &[Module {
         name: c"@rust/disk",
@@ -1391,56 +1538,28 @@ fn a_method_needs_the_permissions_of_its_function() {
         },
         refused: Vec::new,
     }];
-    let run = |permissions: &[Permission]| {
+    let run = |host: Host, source: &str| {
         let mut vm = Vm::new().unwrap();
         vm.offer(c"file", || Object::new(File)).unwrap();
-        vm.add_require(Memory::new(&[]), FILES, allowed(permissions))
-            .unwrap();
-        vm.run(
-            c"@main.luau",
-            b"require('@rust/disk')\nassert(file():read() == 3)",
-        )
+        vm.add_require(Memory::new(&[]), FILES, host).unwrap();
+        vm.run(c"@main.luau", source.as_bytes()).unwrap();
     };
-    run(&[Permission::Read]).unwrap();
-    assert_eq!(
-        run(&[Permission::Write]).unwrap_err(),
-        "main.luau:2: 'read' needs a permission. Ask for read."
-    );
-}
-
-#[test]
-fn a_refusal_names_the_function_the_missing_permissions_and_the_place() {
-    let source = "local disk = require('@rust/disk')\ndisk.files.copy()";
-    assert_eq!(
-        run_with_disk(&[], source).unwrap_err(),
-        "main.luau:2: 'copy' needs a permission. Ask for read,write."
-    );
-    assert_eq!(
-        run_with_disk(&[Permission::Write], source).unwrap_err(),
-        "main.luau:2: 'copy' needs a permission. Ask for read."
-    );
-}
-
-#[test]
-fn a_refusal_in_a_module_names_the_line_of_the_script_too() {
-    let source = "local helper = require('./helper')\nlocal number = helper.read()";
-    assert_eq!(
-        run_with_disk(&[], source).unwrap_err(),
-        "helper.luau:2: 'read' needs a permission. Ask for read.\n  called from main.luau:2"
-    );
-}
-
-#[test]
-fn a_script_can_catch_a_refusal() {
-    let source = "assert(not pcall(require('@rust/disk').read))";
-    run_with_disk(&[], source).unwrap();
-}
-
-#[test]
-fn a_permission_is_read_by_its_name() {
-    for permission in Permission::EVERY {
-        assert_eq!(permission.name().parse(), Ok(permission));
-    }
-    assert!("Read".parse::<Permission>().is_err());
-    assert!("".parse::<Permission>().is_err());
+    let module: &[&str] = &["@rust/disk/File"];
+    let source = "require('@rust/disk')\nassert(file():read() == 3)";
+    let allowed = Host {
+        allows: module,
+        ..Host::default()
+    };
+    run(allowed, source);
+    let source = "local disk = require('@rust/disk')
+        local function read() return file():read() end
+        assert(not pcall(read))
+        local works = pcall(function() return disk.File end)
+        assert(works == EXPECTED and pcall(read) == EXPECTED)";
+    let would_allow = Host {
+        would_allow: module,
+        ..Host::default()
+    };
+    run(would_allow, &source.replace("EXPECTED", "true"));
+    run(Host::default(), &source.replace("EXPECTED", "false"));
 }

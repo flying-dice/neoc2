@@ -11,7 +11,7 @@ use std::{
 use tokio::time::sleep;
 
 use crate::{
-    Coded, Error, Files, Module, Permissions, Vm,
+    Coded, Error, Everything, Files, Module, Vm,
     limits::Limits,
     task_functions,
     tests::{ALLOCATIONS_LEFT, PanicsWhenDropped},
@@ -125,8 +125,7 @@ fn vm() -> Vm {
 }
 
 fn with_functions(mut vm: Vm) -> Vm {
-    vm.add_require(WaitingFiles, MODULES, Permissions::everything())
-        .unwrap();
+    vm.add_require(WaitingFiles, MODULES, Everything).unwrap();
     vm.offer(c"note", |text: &str| {
         NOTES.with_borrow_mut(|notes| notes.push(text.to_owned()));
     })

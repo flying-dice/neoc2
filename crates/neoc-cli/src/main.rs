@@ -4,11 +4,15 @@ mod install;
 mod lute;
 mod permissions;
 mod program;
+mod question;
+mod sources;
+mod terminal;
 
 use std::{
     env,
     error::Error,
     ffi::CString,
+    fmt::Display,
     fs,
     io::{self, Write},
     path::Path,
@@ -16,9 +20,9 @@ use std::{
     thread,
 };
 
-use luau_vm::{CountingAllocator, Files, Module, Permissions, Vm, task_functions};
+use luau_vm::{CountingAllocator, Files, Module, Vm, task_functions};
 
-use crate::{arguments::Arguments, files::FilesAndLibrary};
+use crate::{arguments::Arguments, files::FilesAndLibrary, permissions::Grants};
 
 /// So that Luau collects large values of Rust in time.
 #[global_allocator]
@@ -40,7 +44,9 @@ const TASK: Module = Module {
     methods_of: None,
 };
 
-const USAGE: &str = "usage: neoc [--no-native] [--allow=PERMISSION,...] FILE [ARGUMENT...]\n       neoc install [ARGUMENT...]";
+const USAGE: &str = "\
+usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT...]
+       neoc install [ARGUMENT...]";
 
 fn main() -> ExitCode {
     // Returning, unlike `process::exit`, writes out what C still holds of the script's output.
@@ -61,6 +67,11 @@ fn run_command_line() -> Outcome<ExitCode> {
     let file = arguments.of_script.first().ok_or(USAGE)?;
     run_with_enough_stack(Path::new(file), arguments)?;
     Ok(ExitCode::SUCCESS)
+}
+
+/// Goes on if nobody can read it.
+fn warn(problem: impl Display) {
+    let _ = writeln!(io::stderr(), "warning: {problem}");
 }
 
 type Outcome<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
@@ -94,24 +105,22 @@ fn has_enough_stack() -> bool {
 }
 
 fn run(file: &Path, arguments: &Arguments) -> Outcome {
+    let permissions = Grants::new(arguments, MODULES)?;
     let source = fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let files = FilesAndLibrary::new();
+    let files = FilesAndLibrary::new(permissions.sources_to_show());
     // Behind a `=`, a script can run but not load files, because nobody knows where to look for them.
     let (sign, name) = match files.path_of_script(file) {
         Some(path) => (b"@", files.name(&path)),
         None => (b"=", file.to_owned()),
     };
+    // `luau_vm` only notes the sources of the modules that this one loads.
+    files.note_source(&name, &source);
     let name = [sign, name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;
     let mut vm = if arguments.wants_native_code {
         Vm::new()?
     } else {
         Vm::without_native_code()?
-    };
-    let permissions = Permissions {
-        allowed: arguments.allowed.clone(),
-        needed_for: permissions::needed_for,
-        how_to_allow: |missing| format!("To allow it, run neoc with --allow={missing}"),
     };
     vm.add_require(files, MODULES, permissions)?;
     vm.run(&name, &source)?;

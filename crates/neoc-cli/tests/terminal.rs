@@ -1,0 +1,291 @@
+//! The questions of neoc, answered at a terminal. The features run it without one.
+#![cfg(unix)]
+
+use std::{
+    ffi::CString,
+    fs::{self, File},
+    io::{Read, Write},
+    os::unix::fs::{OpenOptionsExt, symlink},
+    path::Path,
+    process::Command,
+};
+
+use rustix::{
+    fs::{Mode, OFlags},
+    pty,
+    termios::{Winsize, tcsetwinsize},
+};
+use tempfile::TempDir;
+
+/// Enough rows for all questions, and columns for all lines.
+const SCREEN: (u16, u16) = (50, 1000);
+
+/// Runs `neoc main.luau` in the project `shop`.
+fn run(dir: &Path, answers: &[&str]) -> String {
+    run_on(SCREEN, dir, answers)
+}
+
+/// The same on a screen of any size, in rows and columns.
+fn run_on(size: (u16, u16), dir: &Path, answers: &[&str]) -> String {
+    let mut answers = answers.iter();
+    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
+    neoc.arg("main.luau");
+    let shown = talk(neoc, dir, size, |shown, controller| {
+        if shown.ends_with(b"> ") {
+            let answer = answers.next().expect("there is one question too many");
+            controller.write_all(answer.as_bytes()).unwrap();
+        }
+    });
+    assert_eq!(answers.next(), None, "a question is missing");
+    shown
+}
+
+/// Runs this command for `neoc` in `shop`, and calls `react` with all that the terminal has shown each time that there is
+/// more. What that writes to the terminal is typed. Returns what the terminal showed in the end.
+fn talk(
+    mut neoc: Command,
+    dir: &Path,
+    (rows, columns): (u16, u16),
+    mut react: impl FnMut(&[u8], &mut File),
+) -> String {
+    let (mut controller, path) = open_terminal();
+    let terminal = rustix::fs::open(
+        path,
+        OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .unwrap();
+    let terminal = File::from(terminal);
+    let size = Winsize {
+        ws_row: rows,
+        ws_col: columns,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    tcsetwinsize(&terminal, size).unwrap();
+
+    neoc.current_dir(dir.join("shop"));
+    neoc.env_remove("NEOC_ALLOW");
+    neoc.stdin(terminal.try_clone().unwrap())
+        .stdout(terminal.try_clone().unwrap())
+        .stderr(terminal);
+    let mut child = neoc.spawn().unwrap();
+    // The command holds the terminal open, and the end of the output would never come.
+    drop(neoc);
+
+    let mut shown = Vec::new();
+    let mut part = [0; 1024];
+    // Linux reports the end as an error.
+    while let Ok(size @ 1..) = controller.read(&mut part) {
+        shown.extend(&part[..size]);
+        react(&shown, &mut controller);
+    }
+    child.wait().unwrap();
+    String::from_utf8(shown).unwrap()
+}
+
+/// The end of a new terminal that types and sees what is shown, and the path of the other one.
+fn open_terminal() -> (File, CString) {
+    let controller = pty::openpt(pty::OpenptFlags::RDWR | pty::OpenptFlags::NOCTTY).unwrap();
+    pty::grantpt(&controller).unwrap();
+    pty::unlockpt(&controller).unwrap();
+    let path = pty::ptsname(&controller, Vec::new()).unwrap();
+    (File::from(controller), path)
+}
+
+/// A folder with the project `shop`.
+fn shop(script: &str) -> TempDir {
+    let dir = TempDir::new().unwrap();
+    fs::create_dir(dir.path().join("shop")).unwrap();
+    fs::write(dir.path().join("shop/main.luau"), script).unwrap();
+    dir
+}
+
+#[test]
+fn each_module_is_asked_for_once_per_run() {
+    let script = "require('@lute/process') require('@lute/system')
+        print(#{ require('@lute/process'), require('@lute/system') })";
+    let dir = shop(script);
+    let shown = run(dir.path(), &["o\n", "o\n"]);
+    assert!(
+        shown.contains("at main.luau:1   require('@lute/process')"),
+        "{shown}"
+    );
+    assert!(shown.ends_with("2\r\n"), "{shown}");
+    // The next run knows nothing of that.
+    let shown = run(dir.path(), &["n\n"]);
+    assert!(
+        shown.contains("permission denied for module `@lute/process`"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_no_is_not_asked_about_again() {
+    let dir = shop("for _ = 1, 2 do print(pcall(require, '@lute/process')) end");
+    let shown = run(dir.path(), &["n\n"]);
+    assert_eq!(shown.matches("permission denied").count(), 2, "{shown}");
+}
+
+#[test]
+fn an_answer_typed_before_the_question_does_not_count() {
+    let script = "require('@lute/system')
+        local start = os.clock()
+        while os.clock() - start < 0.3 do end
+        require('@lute/process') print('loaded')";
+    let dir = shop(script);
+    // Another answer, a line without its end, and more than the terminal holds, so that the rest only gets in once neoc
+    // has dropped the first part.
+    for typed_at_once in ["o\no\n", "o\no", &"o\n".repeat(10_000)] {
+        let shown = run(dir.path(), &[typed_at_once, "n\n"]);
+        // Nothing of it is shown behind the question, which could push that off the screen.
+        assert!(
+            shown.contains(
+                "allow [o]nce > n\r\nmain.luau:4: permission denied for module `@lute/process`"
+            ),
+            "{shown}"
+        );
+    }
+}
+
+#[test]
+fn the_question_shows_the_line_of_a_module_behind_a_link() {
+    let dir = shop("require('./pears')");
+    fs::write(dir.path().join("pears.luau"), "return\nrequire('@lute/fs')").unwrap();
+    symlink("../pears.luau", dir.path().join("shop/pears.luau")).unwrap();
+    let shown = run(dir.path(), &["n\n"]);
+    assert!(
+        shown.contains("at pears.luau:2   require('@lute/fs')"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_question_that_does_not_fit_is_a_no() {
+    let dir = shop("require('@lute/fs')");
+    // The last line takes 38 characters, and the cursor one more.
+    let shown = run_on((2, 19), dir.path(), &[]);
+    assert!(shown.contains("the terminal is too small"), "{shown}");
+    assert!(!shown.contains("Allow @lute/fs?"), "{shown}");
+    assert!(shown.contains("permission denied"), "{shown}");
+    let shown = run_on((3, 13), dir.path(), &["o\n"]);
+    assert!(shown.contains("Allow @lute/fs?"), "{shown}");
+    assert!(!shown.contains("permission denied"), "{shown}");
+}
+
+#[test]
+fn nobody_is_asked_if_the_output_could_come_later() {
+    let dir = shop("print('loaded') require('@lute/process')");
+    let neoc = env!("CARGO_BIN_EXE_neoc");
+    for (redirection, asks) in [("| cat", false), ("> log", true), ("> /dev/null", true)] {
+        let mut shell = Command::new("sh");
+        shell.args(["-c", &format!("\"$0\" main.luau {redirection}"), neoc]);
+        let shown = talk(shell, dir.path(), SCREEN, |shown, controller| {
+            if shown.ends_with(b"> ") {
+                controller.write_all(b"n\n").unwrap();
+            }
+        });
+        assert_eq!(shown.contains("A script wants"), asks, "{shown}");
+        assert!(shown.contains("permission denied"), "{shown}");
+    }
+}
+
+#[test]
+fn an_invalid_answer_repeats_the_whole_question() {
+    let dir = shop("require('@lute/process') print('loaded')");
+    let shown = run(dir.path(), &["yes\n", "o\n"]);
+    assert_eq!(
+        shown.matches("A script wants to load").count(),
+        2,
+        "{shown}"
+    );
+    assert!(shown.ends_with("loaded\r\n"), "{shown}");
+}
+
+#[test]
+fn nobody_is_asked_at_another_terminal() {
+    let dir = shop("require('@lute/process')");
+    let (mut other, path) = open_terminal();
+    let mut shell = Command::new("sh");
+    shell.args([
+        "-c",
+        "\"$0\" main.luau 2> \"$1\"",
+        env!("CARGO_BIN_EXE_neoc"),
+    ]);
+    shell.arg(path.to_str().unwrap());
+    // Else what is shown there is gone with the program.
+    let _open = File::options()
+        .write(true)
+        .custom_flags(OFlags::NOCTTY.bits().cast_signed())
+        .open(path.to_str().unwrap())
+        .unwrap();
+    let shown = talk(shell, dir.path(), SCREEN, |_, _| {});
+    assert_eq!(shown, "");
+    let mut part = [0; 1024];
+    let size = other.read(&mut part).unwrap();
+    let shown = String::from_utf8_lossy(&part[..size]);
+    assert!(shown.contains("permission denied"), "{shown}");
+}
+
+#[test]
+fn nobody_is_asked_at_a_terminal_with_unusual_settings() {
+    let dir = shop("require('@lute/fs')");
+    for setting in [
+        "-icanon",
+        "-echo",
+        "-icrnl",
+        "igncr",
+        "inlcr",
+        "-opost",
+        "-onlcr",
+        "ocrnl",
+        "ocrnl onlret",
+    ] {
+        let mut shell = Command::new("sh");
+        let command = format!("stty {setting} && \"$0\" main.luau");
+        shell.args(["-c", &command, env!("CARGO_BIN_EXE_neoc")]);
+        let shown = talk(shell, dir.path(), SCREEN, |_, _| {});
+        assert!(
+            shown.contains("the terminal has unusual settings"),
+            "{setting}: {shown}"
+        );
+        assert!(shown.contains("permission denied"), "{setting}: {shown}");
+        assert!(!shown.contains("[n]o"), "{setting}: {shown}");
+    }
+}
+
+#[test]
+fn what_was_typed_for_another_program_stays() {
+    let dir = shop("require('@lute/fs')");
+    let mut shell = Command::new("sh");
+    // Each `dd` reads one key. After the first, the second one is there too.
+    let command = "stty -icanon && echo ready && dd bs=1 count=1
+        \"$0\" main.luau
+        echo then $(dd bs=1 count=1)";
+    shell.args(["-c", command, env!("CARGO_BIN_EXE_neoc")]);
+    let mut is_typed = false;
+    let shown = talk(shell, dir.path(), SCREEN, |shown, controller| {
+        if !is_typed && shown.ends_with(b"ready\r\n") {
+            controller.write_all(b"xy").unwrap();
+            is_typed = true;
+        }
+    });
+    assert!(shown.contains("permission denied"), "{shown}");
+    assert!(shown.contains("then y"), "{shown}");
+}
+
+/// Not all systems have this setting.
+#[cfg(target_os = "linux")]
+#[test]
+fn nobody_is_asked_in_capital_letters() {
+    let dir = shop("require('@lute/fs')");
+    let mut shell = Command::new("sh");
+    shell.args([
+        "-c",
+        "stty olcuc && \"$0\" main.luau",
+        env!("CARGO_BIN_EXE_neoc"),
+    ]);
+    let shown = talk(shell, dir.path(), SCREEN, |_, _| {});
+    assert!(shown.contains("UNUSUAL SETTINGS"), "{shown}");
+    assert!(!shown.contains("[N]O"), "{shown}");
+}
