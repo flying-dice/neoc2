@@ -280,8 +280,9 @@ impl Schedule {
         })
     }
 
-    /// Lets calls go on, and gives those a turn whose time has come. If nothing has its turn then, this waits for the next event.
-    pub fn wait_for_turns(&mut self) -> io::Result<()> {
+    /// Lets calls go on, and gives those a turn whose time has come. If nothing has its turn then, this waits for the next event, but
+    /// not after `end`.
+    pub fn wait_for_turns(&mut self, end: Option<Instant>) -> io::Result<()> {
         self.start_new_calls()?;
         self.wake_due();
         if !self.turns.is_empty() {
@@ -291,10 +292,8 @@ impl Schedule {
                 calls.runtime.block_on(tokio::task::yield_now());
             }
         } else if !self.entries.is_empty() {
-            let deadline = self
-                .timers
-                .first_key_value()
-                .map(|((time, _), _)| (*time).into());
+            let next_time = self.timers.first_key_value().map(|((time, _), _)| *time);
+            let deadline = next_time.into_iter().chain(end).min().map(Into::into);
             let Calls {
                 runtime, events, ..
             } = self.calls_or_start()?;
@@ -406,7 +405,7 @@ mod tests {
             let time = start + Duration::from_millis(milliseconds);
             schedule.add_at(time, ptr::without_provenance_mut(place), anchor);
         }
-        schedule.wait_for_turns().unwrap();
+        schedule.wait_for_turns(None).unwrap();
         let end = schedule.end_of_round();
         let order: Vec<_> = std::iter::from_fn(|| schedule.next(end))
             .map(|turn| turn.coroutine.addr())

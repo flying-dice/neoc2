@@ -30,6 +30,8 @@ pub struct lua_Callbacks {
     pub userthread: Option<unsafe extern "C-unwind" fn(*mut lua_State, *mut lua_State)>,
 }
 
+pub const LUA_IDSIZE: usize = 256;
+
 /// Where something was called. `lua_getinfo` fills in what it is asked for.
 #[repr(C)]
 pub struct lua_Debug {
@@ -45,9 +47,12 @@ pub struct lua_Debug {
     pub nparams: c_uchar,
     pub isvararg: c_char,
     pub userdata: *mut c_void,
-    pub ssbuf: [c_char; 256],
+    pub ssbuf: [c_char; LUA_IDSIZE],
 }
 
+pub const LUA_GCRESTART: c_int = 1;
+pub const LUA_GCCOLLECT: c_int = 2;
+pub const LUA_GCSTEP: c_int = 6;
 pub const LUA_REGISTRYINDEX: c_int = -10000;
 pub const LUA_GLOBALSINDEX: c_int = -10002;
 /// `lua_upvalueindex(1)`.
@@ -67,7 +72,6 @@ pub const LUA_MULTRET: c_int = -1;
 pub const LUA_COSUS: c_int = 1;
 pub const LUA_COFIN: c_int = 3;
 pub const LUA_COERR: c_int = 4;
-pub const LUA_GCCOLLECT: c_int = 2;
 
 mod require;
 pub use require::*;
@@ -83,12 +87,13 @@ unsafe extern "C-unwind" {
     pub fn lua_createtable(l: *mut lua_State, items: c_int, fields: c_int);
     pub fn lua_error(l: *mut lua_State) -> !;
     pub fn lua_gc(l: *mut lua_State, what: c_int, data: c_int) -> c_int;
+    pub fn lua_getallocf(l: *mut lua_State, data: *mut *mut c_void) -> Option<lua_Alloc>;
     pub fn lua_getfield(l: *mut lua_State, index: c_int, name: *const c_char) -> c_int;
     pub fn lua_getinfo(
         l: *mut lua_State,
         level: c_int,
         what: *const c_char,
-        place: *mut lua_Debug,
+        info: *mut lua_Debug,
     ) -> c_int;
     pub fn lua_getlightuserdataname(l: *mut lua_State, tag: c_int) -> *const c_char;
     pub fn lua_getthreaddata(l: *mut lua_State) -> *mut c_void;
@@ -123,6 +128,7 @@ unsafe extern "C-unwind" {
     pub fn lua_pushstring(l: *mut lua_State, text: *const c_char);
     pub fn lua_pushthread(l: *mut lua_State) -> c_int;
     pub fn lua_pushvalue(l: *mut lua_State, index: c_int);
+    pub fn lua_rawcheckstack(l: *mut lua_State, size: c_int);
     pub fn lua_rawgeti(l: *mut lua_State, table_index: c_int, key: c_int) -> c_int;
     pub fn lua_rawiter(l: *mut lua_State, table_index: c_int, place: c_int) -> c_int;
     pub fn lua_rawset(l: *mut lua_State, table_index: c_int);
@@ -155,7 +161,6 @@ unsafe extern "C-unwind" {
     pub fn luaL_checklstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;
     pub fn luaL_checkstack(l: *mut lua_State, space: c_int, message: *const c_char);
     pub fn luaL_checknumber(l: *mut lua_State, index: c_int) -> f64;
-    pub fn luaL_newstate() -> *mut lua_State;
     pub fn luaL_openlibs(l: *mut lua_State);
     pub fn luaL_sandbox(l: *mut lua_State);
     pub fn luaL_sandboxthread(l: *mut lua_State);
@@ -187,6 +192,7 @@ unsafe extern "C" {
     pub fn flush_stdout();
     /// From there too: writes texts as a line with tabs in between, in one piece, behind what Luau printed.
     pub fn write_line(texts: *const *const c_char, sizes: *const usize, count: usize);
-    /// From C, for what `luau_compile` returns.
+    /// From C, for what `luau_compile` and `realloc` return.
     pub fn free(memory: *mut c_void);
+    pub fn realloc(memory: *mut c_void, size: usize) -> *mut c_void;
 }

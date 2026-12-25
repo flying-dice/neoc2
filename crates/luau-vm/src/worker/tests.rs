@@ -5,6 +5,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     ptr,
+    rc::Rc,
     sync::{
         Arc,
         atomic::{AtomicU32, Ordering},
@@ -15,7 +16,9 @@ use std::{
 use luau_sys::lua_newstate;
 
 use crate::{
-    Error, Files, Module, Permissions, Vm, task_functions,
+    Error, Files, Module, Permissions, Vm,
+    limits::{Limiter, Limits},
+    task_functions,
     tests::{ALLOCATIONS_LEFT, allocate},
     worker_functions,
 };
@@ -51,6 +54,7 @@ const FILES: [(&str, &str); 9] = [
             fail = function(error_) error(error_) end,
             print = function() return print end,
             say = function(...) print(...) end,
+            fill = function() local all = {} while true do pcall(table.insert, all, string.rep('x', 1000) .. #all) end end,
             cancel = function() task.delay(0, coroutine.close, coroutine.running()) coroutine.yield() end,
             finish = function(seconds) task.wait(seconds) return 'done' end,
             hostile = function() setfenv(3, {}) for name in getfenv(0) do error(name) end return 'answered' end,
@@ -315,7 +319,7 @@ fn an_error_that_a_worker_does_not_catch_ends_the_script() {
         task.wait(60)";
     assert_eq!(run(source).1.unwrap_err(), "broken");
     let source = "vm.create('./echo').fail_at_end() task.wait(5)";
-    assert_eq!(run(source).1.unwrap_err(), "echo.luau:12: at the end");
+    assert_eq!(run(source).1.unwrap_err(), "echo.luau:13: at the end");
     // The caller has one of its own to show, which must be the same.
     let source = "
         local worker = vm.create('./echo')
@@ -407,11 +411,55 @@ fn a_vm_without_workers_says_so() {
     );
 }
 
+#[test]
+fn a_script_and_its_workers_have_limits_of_their_own() {
+    fn limited_vm() -> Result<Vm, Error> {
+        let mut vm = worker_vm()?;
+        vm.add_workers(limited_vm);
+        vm.limit(Limits {
+            time: Some(Duration::from_millis(1500)),
+            memory: Some(4 << 20),
+        });
+        Ok(vm)
+    }
+    let start = Instant::now();
+    for (source, expected) in [
+        (
+            "vm.create('./busy').spin()",
+            "the script takes longer than its limit of 1.5s",
+        ),
+        (
+            "vm.create('./loads_forever')",
+            "the script takes longer than its limit of 1.5s",
+        ),
+        (
+            "vm.create('./echo').fill()",
+            "echo.luau:9: the script needs more memory than its limit of 4 MiB",
+        ),
+    ] {
+        let mut vm = with_notes(limited_vm().unwrap());
+        let error = run_in(&mut vm, source).1.unwrap_err();
+        assert!(error.ends_with(expected), "{source}: {error}");
+        vm.limit(Limits::default());
+        vm.add_workers(worker_vm);
+        assert_eq!(
+            run_in(&mut vm, "note(tostring(vm.create('./echo').count()))"),
+            ("1".into(), Ok(()))
+        );
+    }
+    assert!(start.elapsed() < Duration::from_secs(20));
+}
+
 /// Valgrind sees what leaks, and what is used after it was freed.
 #[test]
 fn running_out_of_memory_leaves_the_vm_in_order() {
     // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
-    let vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) };
+    let vm = unsafe {
+        Vm::open(
+            lua_newstate(Some(allocate), ptr::null_mut()),
+            Rc::new(Limiter::new()),
+        )
+    };
     let mut vm = with_notes(vm.unwrap());
     vm.add_require(
         Shop {

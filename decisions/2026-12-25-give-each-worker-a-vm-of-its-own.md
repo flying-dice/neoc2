@@ -24,6 +24,7 @@ another thread, and gives the script its functions.
 - **An error that nothing in a worker catches ends the script**, as in any other task. The script hears of it when it next lets others go on, not in the
   middle of a loop, so that nothing breaks off its code at a random place.
 - **The host makes the VM of a worker**, with the function that makes its own. So a worker may do what its script may do, and no more.
+  [Limits](2026-12-25-stop-a-script-at-its-limits.md) that this function sets hold for each VM by itself: each worker has as much memory as the script.
 
 ## Consequences
 

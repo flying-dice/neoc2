@@ -6,6 +6,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     ptr,
+    rc::Rc,
     time::{Duration, Instant},
 };
 
@@ -13,7 +14,9 @@ use luau_sys::lua_newstate;
 use tokio::time::sleep;
 
 use crate::{
-    Coded, Error, Files, Module, Permissions, Vm, task_functions,
+    Coded, Error, Files, Module, Permissions, Vm,
+    limits::{Limiter, Limits},
+    task_functions,
     tests::{ALLOCATIONS_LEFT, PanicsWhenDropped, allocate},
 };
 
@@ -519,11 +522,81 @@ fn coroutines_that_ended_before_their_turn_take_no_memory() {
     assert_eq!(notes(source), "little");
 }
 
+#[test]
+fn the_limit_of_the_time_ends_what_waits_and_what_runs() {
+    let mut vm = vm();
+    let start = Instant::now();
+    for (source, place) in [
+        ("task.wait(60)", ""),
+        ("never()", ""),
+        ("task.delay(60, note, 'never')", ""),
+        ("task.spawn(never) while true do pcall(task.wait) end", ""),
+        (
+            "task.delay(0, function() while true do pcall(error) end end)",
+            "main.luau:1: ",
+        ),
+        (
+            "while true do task.spawn(function() while true do pcall(error) end end) end",
+            "main.luau:1: ",
+        ),
+        (
+            "coroutine.finally(coroutine.running(), function() note('never') end) while true do end",
+            "main.luau:1: ",
+        ),
+    ] {
+        vm.limit(Limits {
+            time: Some(Duration::from_millis(50)),
+            memory: None,
+        });
+        let (notes, result) = run_in(&mut vm, source);
+        vm.limit(Limits::default());
+        let error = result.unwrap_err();
+        assert!(
+            error.ends_with("the script takes longer than its limit of 50ms"),
+            "{source}: {error}"
+        );
+        assert!(error.starts_with(place), "{source}: {error}");
+        assert_eq!(notes, "", "{source}");
+        assert_eq!(
+            run_in(&mut vm, "task.wait() note(running())"),
+            ("0".into(), Ok(()))
+        );
+    }
+    assert!(start.elapsed() < Duration::from_secs(20));
+}
+
+#[test]
+fn the_limit_of_the_memory_names_the_line_of_the_task() {
+    let mut vm = vm();
+    vm.limit(Limits {
+        time: None,
+        memory: Some(4 << 20),
+    });
+    let source = "
+        task.delay(0, function()
+            local all = {}
+            while true do pcall(table.insert, all, string.rep('x', 1000) .. #all) end
+        end)
+        never()";
+    let error = run_in(&mut vm, source).1.unwrap_err();
+    assert_eq!(
+        error,
+        "main.luau:4: the script needs more memory than its limit of 4 MiB"
+    );
+    let source = "for i = 1, 20000 do task.spawn(function(...) task.wait() end, string.rep('x', 1000) .. i) task.wait() end note('done')";
+    assert_eq!(run_in(&mut vm, source), ("done".into(), Ok(())));
+}
+
 /// Valgrind sees what leaks, and what is used after it was freed.
 #[test]
 fn running_out_of_memory_leaves_the_vm_in_order() {
     // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
-    let vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) };
+    let vm = unsafe {
+        Vm::open(
+            lua_newstate(Some(allocate), ptr::null_mut()),
+            Rc::new(Limiter::new()),
+        )
+    };
     let mut vm = with_functions(vm.unwrap());
     vm.offer(c"refuse_after", |allocations: u32| {
         ALLOCATIONS_LEFT.set(Some(allocations));

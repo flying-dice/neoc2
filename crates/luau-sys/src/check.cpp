@@ -41,8 +41,11 @@ static_assert(offsetof(lua_Debug, nupvals) == offsetof(lua_Debug, linedefined) +
 static_assert(offsetof(lua_Debug, nparams) == offsetof(lua_Debug, linedefined) + 17);
 static_assert(offsetof(lua_Debug, isvararg) == offsetof(lua_Debug, linedefined) + 18);
 CHECK_FIELD(lua_Debug, 7, userdata, void*);
-static_assert(sizeof(lua_Debug) == 8 * sizeof(void*) + 256);
+static_assert(sizeof(lua_Debug) == 8 * sizeof(void*) + LUA_IDSIZE && LUA_IDSIZE == 256);
 
+static_assert(LUA_GCRESTART == 1);
+static_assert(LUA_GCCOLLECT == 2);
+static_assert(LUA_GCSTEP == 6);
 static_assert(LUA_REGISTRYINDEX == -10000);
 static_assert(LUA_GLOBALSINDEX == -10002);
 static_assert(lua_upvalueindex(1) == LUA_GLOBALSINDEX - 1); // FIRST_UPVALUE
@@ -61,7 +64,6 @@ static_assert(LUA_MULTRET == -1);
 static_assert(LUA_COSUS == 1);
 static_assert(LUA_COFIN == 3);
 static_assert(LUA_COERR == 4);
-static_assert(LUA_GCCOLLECT == 2);
 
 CHECK(lua_callbacks, lua_Callbacks* (*)(lua_State*));
 CHECK(lua_callyieldable, int (*)(lua_State*, int, int));
@@ -72,6 +74,7 @@ CHECK(lua_costatus, int (*)(lua_State*, lua_State*));
 CHECK(lua_cpcall, int (*)(lua_State*, lua_CFunction, void*));
 CHECK(lua_createtable, void (*)(lua_State*, int, int));
 CHECK(lua_gc, int (*)(lua_State*, int, int));
+CHECK(lua_getallocf, lua_Alloc (*)(lua_State*, void**));
 CHECK(lua_getfield, int (*)(lua_State*, int, const char*));
 CHECK(lua_getinfo, int (*)(lua_State*, int, const char*, lua_Debug*));
 CHECK(lua_getlightuserdataname, const char* (*)(lua_State*, int));
@@ -97,6 +100,7 @@ CHECK(lua_pushnumber, void (*)(lua_State*, double));
 CHECK(lua_pushstring, void (*)(lua_State*, const char*));
 CHECK(lua_pushthread, int (*)(lua_State*));
 CHECK(lua_pushvalue, void (*)(lua_State*, int));
+CHECK(lua_rawcheckstack, void (*)(lua_State*, int));
 CHECK(lua_rawgeti, int (*)(lua_State*, int, int));
 CHECK(lua_rawiter, int (*)(lua_State*, int, int));
 CHECK(lua_rawset, void (*)(lua_State*, int));
@@ -128,7 +132,6 @@ CHECK(luaL_checkboolean, int (*)(lua_State*, int));
 CHECK(luaL_checklstring, const char* (*)(lua_State*, int, size_t*));
 CHECK(luaL_checkstack, void (*)(lua_State*, int, const char*));
 CHECK(luaL_checknumber, double (*)(lua_State*, int));
-CHECK(luaL_newstate, lua_State* (*)());
 CHECK(luaL_openlibs, void (*)(lua_State*));
 CHECK(luaL_sandbox, void (*)(lua_State*));
 CHECK(luaL_sandboxthread, void (*)(lua_State*));

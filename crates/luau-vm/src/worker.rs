@@ -8,8 +8,7 @@ use std::{
     cell::{Cell, RefCell},
     ffi::{CStr, CString, c_int, c_void},
     future::poll_fn,
-    io, mem,
-    ptr::{self, NonNull},
+    io, mem, ptr,
     rc::Rc,
     sync::{
         Arc, Mutex, MutexGuard, OnceLock, PoisonError,
@@ -31,6 +30,7 @@ use tokio::{
 
 use crate::{
     copied::Copied,
+    limits::interrupt_of,
     schedule::Finish,
     state::{NativeFunction, abort_on_panic, bytes_at, raise, raise_copy, set_function},
     tasks::{
@@ -128,30 +128,24 @@ struct Worker {
 #[derive(Default)]
 struct Stop {
     is_stopped: AtomicBool,
-    /// Nothing before the VM is there and after it has gone.
-    callbacks: Mutex<Option<Callbacks>>,
+    /// Luau's `interrupt`. Nothing before the VM is there and after it has gone.
+    interrupt: Mutex<Option<&'static AtomicPtr<()>>>,
 }
-
-struct Callbacks(NonNull<lua_Callbacks>);
-
-// SAFETY: only `Stop::stop` uses it on another thread, for the one field that Luau lets other threads set.
-unsafe impl Send for Callbacks {}
 
 const STOPPED: &str = "the script that started this worker has ended";
 
 impl Stop {
     fn stop(&self) {
-        let callbacks = self.lock();
+        let interrupt = self.lock();
         self.is_stopped.store(true, Ordering::Relaxed);
-        if let Some(callbacks) = &*callbacks {
-            // SAFETY: the VM is there for as long as the lock is held.
-            unsafe { interrupt(callbacks.0.as_ptr()) };
+        if let Some(interrupt) = *interrupt {
+            interrupt.store(RAISE_STOPPED, Ordering::Relaxed);
         }
     }
 
     /// Nothing panics halfway through a change.
-    fn lock(&self) -> MutexGuard<'_, Option<Callbacks>> {
-        self.callbacks
+    fn lock(&self) -> MutexGuard<'_, Option<&'static AtomicPtr<()>>> {
+        self.interrupt
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
@@ -160,38 +154,36 @@ impl Stop {
         self.is_stopped.load(Ordering::Relaxed)
     }
 
+    /// Lets this stop the scripts of a VM.
+    ///
     /// # Safety
-    /// These must be of an open VM, or null. They must be replaced before it closes.
-    unsafe fn set(&self, new: *mut lua_Callbacks) {
-        let mut callbacks = self.lock();
-        *callbacks = NonNull::new(new).map(Callbacks);
-        if self.is_stopped() && !new.is_null() {
-            // SAFETY: as above.
-            unsafe { interrupt(new) };
+    /// `main` must be the main state of an open VM. Call [`detach`](Self::detach) before that closes.
+    unsafe fn attach(&self, main: *mut lua_State) {
+        // SAFETY: as above, so nothing uses it after the VM.
+        let interrupt = unsafe { interrupt_of(main) };
+        *self.lock() = Some(interrupt);
+        if self.is_stopped() {
+            interrupt.store(RAISE_STOPPED, Ordering::Relaxed);
         }
+    }
+
+    fn detach(&self) {
+        *self.lock() = None;
     }
 }
 
-/// Makes Luau raise an error wherever the script is, and again if it catches that.
-///
-/// # Safety
-/// The callbacks must be of an open VM.
-unsafe fn interrupt(callbacks: *mut lua_Callbacks) {
-    unsafe extern "C-unwind" fn raise_stopped(l: *mut lua_State, garbage_collection: c_int) {
-        // An error must not come in the middle of that.
-        if garbage_collection < 0 {
-            // SAFETY: Luau calls this in a call of the script.
-            unsafe {
-                luaL_checkstack(l, 2, c"error".as_ptr());
-                raise(l, STOPPED)
-            }
+/// [`raise_stopped`], as Luau holds it. A limit of the VM leaves it there, unless its time is up. Then that ends the script.
+const RAISE_STOPPED: *mut () = raise_stopped as *mut ();
+
+/// Once this is set, Luau raises an error wherever the script is, and again if it catches that.
+unsafe extern "C-unwind" fn raise_stopped(l: *mut lua_State, collecting: c_int) {
+    // An error must not come in the middle of a collection.
+    if collecting < 0 {
+        // SAFETY: Luau calls this in a call of the script.
+        unsafe {
+            lua_rawcheckstack(l, 2);
+            raise(l, STOPPED)
         }
-    }
-    // SAFETY: as above. The script reads the field at the same time, so this writes it in one piece. An `Option` of a function is as
-    // large as a pointer.
-    unsafe {
-        let field = (&raw mut (*callbacks).interrupt).cast::<*mut ()>();
-        AtomicPtr::from_ptr(field).store(raise_stopped as *mut (), Ordering::Relaxed);
     }
 }
 
@@ -283,11 +275,13 @@ unsafe fn start_worker(l: *mut lua_State, path: Vec<u8>) -> Result<(Caller, Name
             caller,
             names,
         } = spawn_worker(new_vm, origin, failures)?;
-        let outer_stop = with_tasks(l, |tasks| {
+        let (stop, limiter) = with_tasks(l, |tasks| {
             tasks.workers.add(worker);
-            tasks.workers.stop.clone()
+            (tasks.workers.stop.clone(), tasks.limiter.clone())
         });
-        let names = wait_until_ready(&names, outer_stop.as_deref())?;
+        let names = wait_until_ready(&names, || {
+            limiter.is_too_late() || stop.as_ref().is_some_and(|stop| stop.is_stopped())
+        })?;
         Ok((caller, names))
     }
 }
@@ -356,10 +350,10 @@ fn spawn_worker(
     })
 }
 
-/// Holds up the script, unless that is a worker itself and gets stopped.
+/// Holds up the script, unless that must end.
 fn wait_until_ready(
     names: &mpsc::Receiver<Result<Names, Failure>>,
-    stop: Option<&Stop>,
+    must_end: impl Fn() -> bool,
 ) -> Result<Names, Failure> {
     loop {
         // Luau cannot interrupt this, so it looks for itself now and then.
@@ -368,8 +362,8 @@ fn wait_until_ready(
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 return Err("the worker ended before it was ready".into());
             }
-            Err(mpsc::RecvTimeoutError::Timeout) if stop.is_some_and(Stop::is_stopped) => {
-                return Err(STOPPED.into());
+            Err(mpsc::RecvTimeoutError::Timeout) if must_end() => {
+                return Err("the script must end".into());
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
@@ -525,9 +519,9 @@ fn serve(
         .schedule
         .watch(stopped)
         .map_err(|error| cannot_wait(&error));
-    // SAFETY: the VM is open, and stays so until this is replaced below. The functions are sound in any script of a worker.
+    // SAFETY: the VM is open, and stays so until this is detached below. The functions are sound in any script of a worker.
     let result = watched.and_then(|()| unsafe {
-        stop.set(vm.callbacks());
+        stop.attach(vm.main());
         let result = vm.run_with(&origin.script, include_bytes!("worker.luau"), |l| {
             lua_setuserdatadtor(l, PENDING_CALL_TAG, Some(drop_pending_call));
             lua_pushlstring(l, origin.path.as_ptr().cast(), origin.path.len());
@@ -536,7 +530,7 @@ fn serve(
                 set_function(l, LUA_GLOBALSINDEX, name, NativeFunction { call, resume });
             }
         });
-        stop.set(ptr::null_mut());
+        stop.detach();
         result
     });
     let Err(error) = result else {

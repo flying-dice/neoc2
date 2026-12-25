@@ -3,17 +3,24 @@
 use std::{
     alloc::{Layout, alloc, dealloc, realloc},
     cell::Cell,
-    ffi::{CString, c_void},
+    ffi::{CString, c_int, c_void},
     fmt, io,
     panic::panic_any,
     ptr,
+    rc::Rc,
     sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::Duration,
 };
 
-use luau_sys::lua_newstate;
+use luau_sys::{
+    LUA_GCSTEP, lua_close, lua_createtable, lua_gc, lua_newstate, lua_pushboolean, lua_pushstring,
+    lua_rawseti, lua_setfield, lua_setmetatable,
+};
 
 use crate::{
-    Coded, Either, ErrorCode, Vm,
+    Coded, Either, ErrorCode, Limits, Vm,
+    limits::Limiter,
     state::{Returned, State},
     typed::Value,
 };
@@ -707,13 +714,24 @@ impl ErrorCode for Missing {
     }
 }
 
+/// A VM that takes its memory through [`allocate`].
+fn vm_with_refusing_allocator() -> Result<Vm, crate::Error> {
+    // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state. No test
+    // gives the VM a limit.
+    unsafe {
+        Vm::open(
+            lua_newstate(Some(allocate), ptr::null_mut()),
+            Rc::new(Limiter::new()),
+        )
+    }
+}
+
 #[test]
 fn offering_an_integer_can_be_tried_again_when_memory_ran_out() {
     let mut refused = 0;
     // Luau asks for memory for many small values at once, so other ones must have to ask each time.
     for others in 0..256 {
-        // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
-        let mut vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) }.unwrap();
+        let mut vm = vm_with_refusing_allocator().unwrap();
         for other in 0..others {
             let name = CString::new(format!("other{other}")).unwrap();
             vm.offer(&name, || ()).unwrap();
@@ -734,8 +752,7 @@ fn offering_an_integer_can_be_tried_again_when_memory_ran_out() {
 /// Valgrind sees what leaks.
 #[test]
 fn running_out_of_memory_is_an_error_wherever_it_happens() {
-    // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
-    let mut vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) }
+    let mut vm = vm_with_refusing_allocator()
         .and_then(Vm::with_native_code)
         .unwrap();
     vm.offer(c"refuse_after", |allocations: u32| {
@@ -837,6 +854,281 @@ fn what_is_no_name_is_no_code() {
 fn an_error_keeps_its_message() {
     let error = Coded::new(&io::Error::other("no pears"), "error");
     assert_eq!((error.code(), &*error.to_string()), ("error", "no pears"));
+}
+
+fn time_limit(time: Duration) -> Limits {
+    Limits {
+        time: Some(time),
+        memory: None,
+    }
+}
+
+fn memory_limit(memory: usize) -> Limits {
+    Limits {
+        time: None,
+        memory: Some(memory),
+    }
+}
+
+/// Stops scripts at many places. Valgrind sees what breaks.
+#[test]
+fn a_script_can_be_stopped_anywhere() {
+    let source = br#"
+        local text = string.rep("a", 30)
+        local function deeper(n)
+            local all = {}
+            for i = 1, 5 do all[i] = { i } end
+            if n > 0 then pcall(deeper, n - 1) end
+            table.sort(all, function(a, b) return a[1] > b[1] end)
+            string.gsub(text, "a", function() return "b" end)
+            for _, item in all do text = string.sub(text .. item[1], -30) end
+        end
+        while true do
+            pcall(deeper, 5)
+            local inner = coroutine.wrap(function() deeper(2) coroutine.yield() deeper(2) end)
+            inner()
+            pcall(inner)
+        end
+    "#;
+    for vm in [Vm::new(), Vm::without_native_code()] {
+        let mut vm = vm.unwrap();
+        for step in 0..60 {
+            let time = Duration::from_micros(step * 37);
+            vm.limit(time_limit(time));
+            let error = vm.run(c"=test", source).unwrap_err();
+            let reason = format!(": the script takes longer than its limit of {time:?}");
+            assert!(
+                error.starts_with("test:") && error.ends_with(&reason),
+                "{error}"
+            );
+        }
+        vm.limit(Limits::default());
+        vm.run(c"=test", b"for _ = 1, 1000 do pcall(error) end")
+            .unwrap();
+    }
+}
+
+#[test]
+fn a_deadline_never_stops_the_next_script() {
+    let runs = || {
+        let mut vm = Vm::new().unwrap();
+        for step in 0..300 {
+            // About as long as the script takes, so that both often end together.
+            vm.limit(time_limit(Duration::from_micros(step)));
+            let _ = vm.run(c"=test", b"for _ = 1, 10000 do end");
+            vm.limit(Limits::default());
+            vm.run(c"=test", b"for _ = 1, 1000 do end").unwrap();
+        }
+    };
+    thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(runs);
+        }
+    });
+}
+
+#[test]
+fn a_script_without_time_does_nothing() {
+    thread_local! {
+        static CALLS: Cell<u32> = const { Cell::new(0) };
+    }
+
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"act", || CALLS.set(CALLS.get() + 1)).unwrap();
+    vm.limit(time_limit(Duration::ZERO));
+    for _ in 0..100 {
+        let error = vm.run(c"=test", b"act()").unwrap_err();
+        assert!(error.ends_with("its limit of 0ns"), "{error}");
+    }
+    assert_eq!(CALLS.get(), 0);
+}
+
+/// Without this, a host could not rely on the time of what succeeds.
+#[test]
+fn a_script_that_ends_too_late_has_not_succeeded() {
+    let limiter = Limiter::new();
+    // SAFETY: the limiter stays here until the state is closed.
+    unsafe {
+        let main = limiter.new_state();
+        assert!(!main.is_null());
+        limiter.attach(main);
+        limiter.set(time_limit(Duration::from_millis(1)));
+        let error = limiter.within(|| {
+            thread::sleep(Duration::from_millis(5));
+            limiter.end_script();
+            Ok(())
+        });
+        assert_eq!(
+            error.unwrap_err(),
+            "the script takes longer than its limit of 1ms"
+        );
+        limiter.detach();
+        lua_close(main);
+    }
+}
+
+#[test]
+fn a_script_stops_when_the_rust_function_it_waits_for_returns() {
+    let mut vm = Vm::new().unwrap();
+    // Long enough for the watchdog to get its turn under Valgrind, which runs one thread at a time.
+    vm.offer(c"wait", || thread::sleep(Duration::from_millis(500)))
+        .unwrap();
+    vm.limit(time_limit(Duration::from_millis(5)));
+    let error = vm.run(c"=test", b"\npcall(wait)\nlocal done").unwrap_err();
+    let place = error.strip_suffix(": the script takes longer than its limit of 5ms");
+    assert!(
+        place.is_some_and(|place| place.starts_with("test:")),
+        "{error}"
+    );
+}
+
+#[test]
+fn any_memory_limit_at_any_time_is_an_error_at_worst() {
+    let source = br#"
+        local all = {}
+        for i = 1, 300 do
+            pcall(function() all[i] = string.rep("x", i * 10) end)
+            coroutine.wrap(function() all[-i] = { i } end)()
+        end
+    "#;
+    let (mut stopped, mut finished) = (0, 0);
+    // From less than the VM has from the start to more than the script needs.
+    for limit in (0..3 << 20).step_by(20_000) {
+        let mut vm = Vm::new().unwrap();
+        vm.limit(memory_limit(limit));
+        // The limit is only for scripts.
+        vm.offer(c"one", || 1_u64).unwrap();
+        match vm.run(c"=test", source) {
+            Ok(()) => finished += 1,
+            Err(error) => {
+                assert!(
+                    error.contains("needs more memory than its limit of"),
+                    "{error}"
+                );
+                stopped += 1;
+            }
+        }
+        vm.limit(Limits::default());
+        vm.run(c"=test", b"assert(one():tonumber() == 1)").unwrap();
+    }
+    assert!(stopped > 10 && finished > 10, "{stopped} {finished}");
+}
+
+#[test]
+fn a_vm_never_holds_more_than_its_limit() {
+    thread_local! {
+        static MOST_KIB: Cell<f64> = const { Cell::new(0.0) };
+    }
+
+    let limit = 16 << 20;
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"holds", |kib: f64| MOST_KIB.set(kib.max(MOST_KIB.get())))
+        .unwrap();
+    // Everything is still in use, up to the end. The last pieces are smaller than a sixteenth.
+    for piece in [100, 10_000, 500_000] {
+        vm.limit(memory_limit(limit));
+        let source = format!(
+            "local all = {{}}
+            while true do all[#all + 1] = buffer.create({piece}) holds(gcinfo()) end"
+        );
+        vm.run(c"=test", source.as_bytes()).unwrap_err();
+        let most = MOST_KIB.replace(0.0);
+        assert!((14_000.0..=16_384.0).contains(&most), "{most} KiB");
+    }
+    vm.limit(memory_limit(1 << 10));
+    let error = vm.run(c"=test", b"local one = 1").unwrap_err();
+    assert!(error.ends_with("its limit of 1 KiB"), "{error}");
+}
+
+/// Luau moves a weak table to a smaller place in a collection, and asks for that place first.
+#[test]
+fn a_collection_keeps_to_the_limit_and_stops_nothing() {
+    const ENTRIES: usize = 1 << 16;
+    const BYTES_PER_ENTRY: usize = 32;
+    const TABLE_BYTES: usize = ENTRIES * BYTES_PER_ENTRY;
+    const SMALLER_TABLE_BYTES: usize = TABLE_BYTES / 2;
+
+    let limiter = Limiter::new();
+    // SAFETY: the limiter stays here until the state is closed. `main` has room for three values.
+    unsafe {
+        let main = limiter.new_state();
+        assert!(!main.is_null());
+        limiter.attach(main);
+        lua_createtable(main, 0, ENTRIES as c_int);
+        lua_createtable(main, 0, 1);
+        lua_pushstring(main, c"vs".as_ptr());
+        lua_setfield(main, -2, c"__mode".as_ptr());
+        lua_setmetatable(main, -2);
+        for key in 1..=20_000 {
+            lua_pushboolean(main, 1);
+            lua_rawseti(main, -2, -key);
+        }
+        let before = limiter.used();
+        assert!(before > TABLE_BYTES);
+        // Far from the limit, so nothing is collected yet.
+        limiter.set(memory_limit(1 << 30));
+        limiter.start_script(main);
+        for room in [SMALLER_TABLE_BYTES / 2, SMALLER_TABLE_BYTES * 2] {
+            limiter.set(memory_limit(before + room));
+            // Steps as Luau takes them by itself, to the end of the collection that it is in, and
+            // then for a whole one.
+            for _ in 0..2 {
+                while lua_gc(main, LUA_GCSTEP, 1) == 0 {}
+            }
+            assert!(!limiter.was_stopped());
+            let fits = room > SMALLER_TABLE_BYTES;
+            assert_eq!(limiter.used() < TABLE_BYTES, fits);
+            if !fits {
+                limiter.collect(main);
+                assert!(!limiter.was_stopped());
+                assert!(limiter.used() > TABLE_BYTES);
+            }
+        }
+        limiter.end_script();
+        limiter.detach();
+        lua_close(main);
+    }
+}
+
+#[test]
+fn a_limit_is_told_as_it_was_set() {
+    let mut vm = Vm::new().unwrap();
+    for (memory, told) in [
+        (3 << 20, "3 MiB"),
+        (2500 << 10, "2500 KiB"),
+        (3_000_001, "3000001 bytes"),
+    ] {
+        vm.limit(memory_limit(memory));
+        let error = vm
+            .run(c"=test", b"local text\ntext = string.rep('x', 1e7)")
+            .unwrap_err();
+        let expected = format!("test:2: the script needs more memory than its limit of {told}");
+        assert_eq!(error, expected);
+    }
+}
+
+#[test]
+fn discarded_values_are_reclaimed_within_the_limit() {
+    let limits = memory_limit(16 << 20);
+    let sources: [&[u8]; 5] = [
+        b"local a = buffer.create(9e6) a = nil local b = buffer.create(9e6)",
+        b"local a for i = 1, 50 do a = buffer.create(5e6) end",
+        b"local a for i = 1, 50 do a = string.rep('x', 5e6) end",
+        // The collection has to wait for the next piece, however long that takes.
+        b"local a for i = 1, 50 do a = buffer.create(5e6) for _ = 1, 1e5 do end end",
+        // Luau makes a table with 's' smaller when it collects.
+        b"local weak = setmetatable({}, { __mode = 'vs' })
+          for i = 1, 300000 do weak[i % 5000 .. ''] = { i } end",
+    ];
+    for vm in [Vm::new(), Vm::without_native_code()] {
+        let mut vm = vm.unwrap();
+        // What was there before the limit does not count either.
+        vm.run(c"=test", b"local a = buffer.create(4e7)").unwrap();
+        vm.limit(limits);
+        for source in sources {
+            vm.run(c"=test", source).unwrap();
+        }
+    }
 }
 
 #[test]
