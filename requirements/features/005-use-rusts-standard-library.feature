@@ -42,11 +42,14 @@ Feature: Use Rust's standard library
     Given a file `main.luau` containing:
       """
       local std = require("@rust/std")
-      print(std.fs.read_to_string("missing.txt"))
+      local _, problem = pcall(std.fs.read_to_string, "missing.txt")
+      print("it says", problem.code)
+      std.fs.read_to_string("missing.txt")
       """
     When I run `neoc --allow=read main.luau`
-    Then it exits with status 1
-    And stderr contains "main.luau:2: No such file or directory"
+    Then it prints a line containing "not_found"
+    And it exits with status 1
+    And stderr contains "main.luau:4: "
 
   @next
   Scenario: A map changed by its own loop is an error, not a crash

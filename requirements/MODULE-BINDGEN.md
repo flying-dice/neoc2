@@ -128,7 +128,8 @@ The bindings are a file of Rust source with one `luau_vm::Module` for the crate,
   are `nil`, as in any table. What is inside a refused name, or in a type without a name, a script cannot even ask for.
 - If Rust lets the caller choose a type, what the script passes decides: a number, or a text.
 - A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones,
-  and which can refuse some. `neoc` does so with what ends the program or waits for ever. The types do not know of that.
+  and which can refuse some. Of std, `neoc` refuses `process.abort` and `thread.park`, and its `process.exit` writes the output
+  first. The types do not know of that.
 
 ## Rust's standard library and Lute
 

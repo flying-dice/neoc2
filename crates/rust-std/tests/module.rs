@@ -12,7 +12,7 @@ use luau_vm::{Files, Vm};
 const REPORT: &str = include_str!("../generated/report.md");
 const TYPES: &str = include_str!("../generated/std.luau");
 
-/// Reads `found` and `refused`, which the test puts in front, and fails at the first difference.
+/// Reads `offered` and `refused`, which the test puts in front, and fails at the first difference.
 const COMPARE: &str = r#"
 local std = require("@rust/std")
 
@@ -77,7 +77,10 @@ fn items() -> impl Iterator<Item = (&'static str, &'static str)> {
         let (line, is_here) = match line.rsplit_once(" (only on ") {
             Some((line, systems)) => (
                 line,
-                systems.trim_end_matches(')').split(" and ").any(is_here),
+                systems
+                    .trim_end_matches(')')
+                    .split(" and ")
+                    .any(is_this_system),
             ),
             None => (line, true),
         };
@@ -86,7 +89,7 @@ fn items() -> impl Iterator<Item = (&'static str, &'static str)> {
     })
 }
 
-fn is_here(system: &str) -> bool {
+fn is_this_system(system: &str) -> bool {
     match system.split_once(" with ") {
         Some((os, arch)) => os == OS && arch == ARCH,
         None => system == OS || system == ARCH,
