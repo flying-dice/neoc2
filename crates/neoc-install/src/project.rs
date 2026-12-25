@@ -82,11 +82,11 @@ impl Project {
     }
 
     /// Waits until no other `neoc install` changes this project, and keeps others from it until the result is dropped.
-    pub fn lock(&self) -> Result<File, Error> {
+    pub fn wait_for_exclusive_access(&self) -> Result<File, Error> {
         let folder = self.path(PACKAGES);
         fs::create_dir_all(&folder).map_err(|error| in_file(&folder, &error))?;
         let path = folder.join(LOCK);
-        let lock = || {
+        let wait = || {
             let file = File::create(&path)?;
             match file.lock() {
                 // Some network drives have no locks. Cargo goes on without one there too.
@@ -94,7 +94,7 @@ impl Project {
                 _ => Ok(file),
             }
         };
-        lock().map_err(|error| in_file(&path, &error))
+        wait().map_err(|error| in_file(&path, &error))
     }
 
     /// A new folder in the project, from which files and folders can be moved to their places if the project is on one disk. It
@@ -158,7 +158,7 @@ fn record_of(package: &Package) -> String {
 pub fn aliases_for(dependencies: &Dependencies, packages: &Packages, to_packages: &str) -> Aliases {
     let alias = |(name, wanted): (&String, &Release)| {
         // The lock file has a package for everything that anyone names.
-        let release = &packages[&wanted.line()].release;
+        let release = &packages[&wanted.release_line()].release;
         let path = format!(
             "{to_packages}{}/{}",
             path_of(release),
@@ -194,10 +194,10 @@ mod tests {
     fn only_one_at_a_time_can_change_a_project() {
         let folder = TempDir::new().unwrap();
         let project = Project::in_folder(folder.path().to_owned());
-        let lock = project.lock().unwrap();
+        let access = project.wait_for_exclusive_access().unwrap();
         let other = File::create(project.path(PACKAGES).join(LOCK)).unwrap();
         assert!(matches!(other.try_lock(), Err(TryLockError::WouldBlock)));
-        drop(lock);
+        drop(access);
         other.try_lock().unwrap();
     }
 }

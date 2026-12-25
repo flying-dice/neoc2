@@ -4,7 +4,7 @@ use crate::{
     Error,
     lock::{Package, Packages},
     names::Dependencies,
-    release::{Line, Release},
+    release::{Release, ReleaseLine},
 };
 
 /// Chooses the packages of a project: from each line the newest version that anyone names, and never a newer one. So a new
@@ -16,7 +16,7 @@ pub fn select(
     mut get: impl FnMut(&Release) -> Result<Package, Error>,
 ) -> Result<Packages, Error> {
     let mut known: BTreeMap<Release, Package> = BTreeMap::new();
-    let mut newest: BTreeMap<Line, Release> = BTreeMap::new();
+    let mut newest: BTreeMap<ReleaseLine, Release> = BTreeMap::new();
     let mut open: Vec<Release> = wanted.values().cloned().collect();
     while let Some(release) = open.pop() {
         if known.contains_key(&release) {
@@ -25,7 +25,7 @@ pub fn select(
         let package = get(&release)?;
         open.extend(package.dependencies.values().cloned());
         let chosen = newest
-            .entry(release.line())
+            .entry(release.release_line())
             .or_insert_with(|| release.clone());
         if chosen.version < release.version {
             *chosen = release.clone();
@@ -35,13 +35,13 @@ pub fn select(
 
     // Only what the chosen versions need: an older version may have needed more.
     let mut selected = Packages::new();
-    let mut open: Vec<Line> = wanted.values().map(Release::line).collect();
+    let mut open: Vec<ReleaseLine> = wanted.values().map(Release::release_line).collect();
     while let Some(line) = open.pop() {
         if selected.contains_key(&line) {
             continue;
         }
         let package = known[&newest[&line]].clone();
-        open.extend(package.dependencies.values().map(Release::line));
+        open.extend(package.dependencies.values().map(Release::release_line));
         selected.insert(line, package);
     }
     Ok(selected)

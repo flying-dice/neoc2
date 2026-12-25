@@ -71,7 +71,7 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
         prepared.add_file(Path::new(lock::FILE), &lock.text())?;
     }
     // Others change the project only before this, which the next line notices, or after all of the changes here.
-    let _lock = project.lock()?;
+    let _exclusive_access = project.wait_for_exclusive_access()?;
     if read_files() != before {
         return Err("the project was changed in the meantime. Run `neoc install` again".to_owned());
     }
@@ -156,7 +156,7 @@ fn name_for(repository: &Repository, dependencies: &Dependencies) -> Result<Stri
 /// Chooses the packages again. Versions that were locked keep their checksums, so nobody can change one unnoticed.
 fn update(old: &Lock, manifest: &Manifest, downloads: &mut Downloads) -> Result<Lock, Error> {
     let packages = select(&manifest.dependencies, |release| {
-        match old.packages.get(&release.line()) {
+        match old.packages.get(&release.release_line()) {
             Some(package) if package.release == *release => Ok(package.clone()),
             _ => downloads.describe(release),
         }
