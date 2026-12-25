@@ -1,10 +1,16 @@
+mod processors;
+
 use std::{
     env,
     path::{self, Path},
     thread,
 };
 
+use sysinfo::System;
+
 use crate::error::{Error, utf8_path};
+
+pub use processors::{Processor, processor, processor_count};
 
 /// The system's name for itself: what `uname` gives on Linux and macOS, `Windows_NT` on Windows, and
 /// Rust's name for any other.
@@ -38,6 +44,31 @@ pub fn thread_count() -> u32 {
 /// `/` or `C:\`. [`Error::NotUtf8`] if its path is not UTF-8.
 pub fn temporary_directory() -> Result<String, Error> {
     utf8_path(&env::temp_dir()).map(without_trailing_separators)
+}
+
+/// The name of this computer in its network.
+pub fn host_name() -> Result<String, Error> {
+    System::host_name().map_err(unknown("its name"))
+}
+
+/// How many seconds ago the system has started.
+pub fn uptime() -> Result<f64, Error> {
+    let seconds = System::uptime().map_err(unknown("when it has started"))?;
+    Ok(seconds as f64)
+}
+
+/// The bytes of memory that this computer has, and those that programs can still get.
+pub fn memory() -> Result<(f64, f64), Error> {
+    let mut system = System::new().map_err(unknown("how much memory it has"))?;
+    system.refresh_memory();
+    Ok((
+        system.total_memory() as f64,
+        system.available_memory() as f64,
+    ))
+}
+
+fn unknown(what: &'static str) -> impl FnOnce(sysinfo::Error) -> Error {
+    move |error| Error::Unknown { what, error }
 }
 
 fn without_trailing_separators(mut folder: String) -> String {

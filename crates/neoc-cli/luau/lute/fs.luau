@@ -1,10 +1,19 @@
 --!strict
--- `@lute/fs`. Lute's `stat` and `watch` are not built yet.
+-- `@lute/fs`. Lute's `watch` is not built yet.
 local fs = require("@rust/lute").fs
+local time = require("@lute/time")
 
 export type FileHandle = { fd: number, err: number }
 export type HandleMode = "r" | "w" | "x" | "a" | "r+" | "w+" | "x+" | "a+"
 export type FileType = "file" | "dir" | "link" | "fifo" | "socket" | "char" | "block" | "unknown"
+export type FileMetadata = {
+	type: FileType,
+	permissions: { readonly: boolean },
+	size: number,
+	created: time.Duration,
+	accessed: time.Duration,
+	modified: time.Duration,
+}
 export type DirectoryEntry = { name: string, type: FileType }
 
 -- The functions are apart, so that a script can be allowed to read and not to write.
@@ -15,6 +24,12 @@ local function open(path: string, mode: string): number
 		return fs.open_to_read_and_write(path, string.sub(mode, 1, -2))
 	end
 	return fs.open_to_write(path, mode)
+end
+
+-- Durations since 1970. An `i64` counts exactly, and becomes a number where that is exact too.
+local function duration(nanoseconds: any): time.Duration
+	local per_second = 1_000_000_000
+	return time.duration.create((nanoseconds // per_second):tonumber(), (nanoseconds % per_second):tonumber())
 end
 
 return table.freeze({
@@ -29,6 +44,18 @@ return table.freeze({
 	end,
 	close = function(handle: FileHandle)
 		fs.close(handle.fd)
+	end,
+	stat = function(path: string): FileMetadata
+		local kind, size, is_readonly, created, accessed, modified = fs.metadata(path)
+		return {
+			type = kind,
+			permissions = { readonly = is_readonly },
+			size = size,
+			-- As in Lute, 0 on a system that does not say it.
+			created = if created == nil then time.duration.seconds(0) else duration(created),
+			accessed = duration(accessed),
+			modified = duration(modified),
+		}
 	end,
 	remove = fs.remove,
 	type = fs.file_type,

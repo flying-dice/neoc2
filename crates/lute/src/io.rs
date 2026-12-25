@@ -1,0 +1,24 @@
+use std::io::{self, Read, Write};
+
+use crate::error::Error;
+
+/// Writes the texts to stdout, one right after the other, and all of them before it returns.
+pub fn write(texts: Vec<&[u8]>) -> Result<(), Error> {
+    let mut output = io::stdout().lock();
+    output
+        .write_all(&texts.concat())
+        .and_then(|()| output.flush())
+        .map_err(Error::Output)
+}
+
+/// What stdin has next: a line from a terminal, and from a pipe or a file as much as there is, up to 64 KiB. It
+/// waits until there is something. [`Error::EndOfInput`] if nothing will come any more.
+pub fn read() -> Result<Vec<u8>, Error> {
+    let mut input = vec![0; 1 << 16];
+    let size = io::stdin().read(&mut input).map_err(Error::Input)?;
+    if size == 0 {
+        return Err(Error::EndOfInput);
+    }
+    input.truncate(size);
+    Ok(input)
+}

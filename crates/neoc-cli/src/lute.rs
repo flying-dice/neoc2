@@ -8,6 +8,36 @@ pub const MODULE: Module = Module {
     functions: || vec![],
     modules: &[
         Module {
+            name: c"environment",
+            functions: || {
+                vec![
+                    Offer::new(c"all", ::lute::environment::all),
+                    Offer::new(c"get", |a0: &[u8]| {
+                        ::std::result::Result::map_err(::lute::environment::get(a0), |mut error| {
+                            ::luau_vm::Coded::of_kind(
+                                ::std::string::ToString::to_string(&error),
+                                &error.kind(),
+                                "error",
+                            )
+                        })
+                    }),
+                    Offer::new(c"set", |a0: &[u8], a1: Option<&[u8]>| {
+                        ::std::result::Result::map_err(
+                            ::lute::environment::set(a0, a1),
+                            |mut error| {
+                                ::luau_vm::Coded::of_kind(
+                                    ::std::string::ToString::to_string(&error),
+                                    &error.kind(),
+                                    "error",
+                                )
+                            },
+                        )
+                    }),
+                ]
+            },
+            modules: &[],
+        },
+        Module {
             name: c"fs",
             functions: || {
                 vec![
@@ -79,6 +109,15 @@ pub const MODULE: Module = Module {
                                 )
                             },
                         )
+                    }),
+                    Offer::new(c"metadata", |a0: &[u8]| {
+                        ::std::result::Result::map_err(::lute::fs::metadata(a0), |mut error| {
+                            ::luau_vm::Coded::of_kind(
+                                ::std::string::ToString::to_string(&error),
+                                &error.kind(),
+                                "error",
+                            )
+                        })
                     }),
                     Offer::new(c"open_to_read", |a0: &[u8]| {
                         ::std::result::Result::map_err(::lute::fs::open_to_read(a0), |mut error| {
@@ -166,6 +205,32 @@ pub const MODULE: Module = Module {
             modules: &[],
         },
         Module {
+            name: c"io",
+            functions: || {
+                vec![
+                    Offer::new(c"read", || {
+                        ::std::result::Result::map_err(::lute::io::read(), |mut error| {
+                            ::luau_vm::Coded::of_kind(
+                                ::std::string::ToString::to_string(&error),
+                                &error.kind(),
+                                "error",
+                            )
+                        })
+                    }),
+                    Offer::new(c"write", |a0: Vec<&[u8]>| {
+                        ::std::result::Result::map_err(::lute::io::write(a0), |mut error| {
+                            ::luau_vm::Coded::of_kind(
+                                ::std::string::ToString::to_string(&error),
+                                &error.kind(),
+                                "error",
+                            )
+                        })
+                    }),
+                ]
+            },
+            modules: &[],
+        },
+        Module {
             name: c"process",
             functions: || {
                 vec![
@@ -205,6 +270,40 @@ pub const MODULE: Module = Module {
                             },
                         )
                     }),
+                    Offer::new(
+                        c"run",
+                        |a0: &[u8], a1: Vec<&[u8]>, a2: Option<&[u8]>, a3: Vec<&[u8]>, a4: &str| {
+                            ::std::result::Result::map_err(
+                                ::lute::process::run(a0, a1, a2, a3, a4),
+                                |mut error| {
+                                    ::luau_vm::Coded::of_kind(
+                                        ::std::string::ToString::to_string(&error),
+                                        &error.kind(),
+                                        "error",
+                                    )
+                                },
+                            )
+                        },
+                    ),
+                    Offer::new(
+                        c"run_in_shell",
+                        |a0: &[u8],
+                         a1: Option<&[u8]>,
+                         a2: Option<&[u8]>,
+                         a3: Vec<&[u8]>,
+                         a4: &str| {
+                            ::std::result::Result::map_err(
+                                ::lute::process::run_in_shell(a0, a1, a2, a3, a4),
+                                |mut error| {
+                                    ::luau_vm::Coded::of_kind(
+                                        ::std::string::ToString::to_string(&error),
+                                        &error.kind(),
+                                        "error",
+                                    )
+                                },
+                            )
+                        },
+                    ),
                 ]
             },
             modules: &[],
@@ -214,7 +313,49 @@ pub const MODULE: Module = Module {
             functions: || {
                 vec![
                     Offer::new(c"architecture", ::lute::system::architecture),
+                    Offer::new(c"host_name", || {
+                        ::std::result::Result::map_err(::lute::system::host_name(), |mut error| {
+                            ::luau_vm::Coded::of_kind(
+                                ::std::string::ToString::to_string(&error),
+                                &error.kind(),
+                                "error",
+                            )
+                        })
+                    }),
+                    Offer::new(c"memory", || {
+                        ::std::result::Result::map_err(::lute::system::memory(), |mut error| {
+                            ::luau_vm::Coded::of_kind(
+                                ::std::string::ToString::to_string(&error),
+                                &error.kind(),
+                                "error",
+                            )
+                        })
+                    }),
                     Offer::new(c"operating_system", ::lute::system::operating_system),
+                    Offer::new(c"processor", |a0: usize| {
+                        ::std::result::Result::map_err(
+                            ::lute::system::processor(a0),
+                            |mut error| {
+                                ::luau_vm::Coded::of_kind(
+                                    ::std::string::ToString::to_string(&error),
+                                    &error.kind(),
+                                    "error",
+                                )
+                            },
+                        )
+                    }),
+                    Offer::new(c"processor_count", || {
+                        ::std::result::Result::map_err(
+                            ::lute::system::processor_count(),
+                            |mut error| {
+                                ::luau_vm::Coded::of_kind(
+                                    ::std::string::ToString::to_string(&error),
+                                    &error.kind(),
+                                    "error",
+                                )
+                            },
+                        )
+                    }),
                     Offer::new(c"temporary_directory", || {
                         ::std::result::Result::map_err(
                             ::lute::system::temporary_directory(),
@@ -228,8 +369,22 @@ pub const MODULE: Module = Module {
                         )
                     }),
                     Offer::new(c"thread_count", ::lute::system::thread_count),
+                    Offer::new(c"uptime", || {
+                        ::std::result::Result::map_err(::lute::system::uptime(), |mut error| {
+                            ::luau_vm::Coded::of_kind(
+                                ::std::string::ToString::to_string(&error),
+                                &error.kind(),
+                                "error",
+                            )
+                        })
+                    }),
                 ]
             },
+            modules: &[],
+        },
+        Module {
+            name: c"time",
+            functions: || vec![Offer::new(c"now", ::lute::time::now)],
             modules: &[],
         },
     ],

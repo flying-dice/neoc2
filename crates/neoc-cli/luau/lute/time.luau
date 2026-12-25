@@ -1,0 +1,192 @@
+--!strict
+-- `@lute/time`. A duration or an instant is a frozen table with whole seconds, and the nanoseconds on top of them.
+local time = require("@rust/lute").time
+
+local NANOSECONDS_PER_SECOND = 1_000_000_000
+
+type Span = { read seconds: number, read nanoseconds: number }
+
+local duration_methods = {}
+local duration_metatable = { __index = duration_methods }
+export type Duration = setmetatable<Span, typeof(duration_metatable)>
+
+-- The nanoseconds are whole, and can be a second or more, or less than 0. No duration is less than 0.
+local function from_parts(seconds: number, nanoseconds: number): Duration
+	seconds += nanoseconds // NANOSECONDS_PER_SECOND
+	nanoseconds %= NANOSECONDS_PER_SECOND
+	if seconds < 0 then
+		seconds, nanoseconds = 0, 0
+	end
+	return table.freeze(setmetatable({ seconds = seconds, nanoseconds = nanoseconds }, duration_metatable)) :: any
+end
+
+-- For a constructor that a script calls: the error is at its line.
+local function check(is_right: boolean, message: string)
+	if not is_right then
+		error(message, 3)
+	end
+end
+
+local function from_seconds(seconds: number): Duration
+	return from_parts(seconds // 1, seconds % 1 * NANOSECONDS_PER_SECOND // 1)
+end
+
+-- Makes durations from a number of this unit, which is at least a second long.
+local function from_unit(length: number): (count: number) -> Duration
+	return function(count)
+		check(count >= 0, "duration cannot be negative")
+		check(count * length < 2 ^ 63, "duration is too large")
+		return from_seconds(count * length)
+	end
+end
+
+local function from_part_of_second(parts_per_second: number): (number) -> Duration
+	local length = NANOSECONDS_PER_SECOND / parts_per_second
+	return function(count)
+		check(count >= 0, "duration cannot be negative")
+		check(count / parts_per_second < 2 ^ 63, "duration is too large")
+		return from_parts(count // parts_per_second, count % parts_per_second * length // 1)
+	end
+end
+
+local duration = table.freeze({
+	create = function(seconds: number, subsecnanos: number): Duration
+		check(seconds >= 0 and subsecnanos >= 0, "duration components cannot be negative")
+		return from_parts(seconds // 1, subsecnanos // 1)
+	end,
+	nanoseconds = from_part_of_second(1_000_000_000),
+	microseconds = from_part_of_second(1_000_000),
+	milliseconds = from_part_of_second(1_000),
+	seconds = from_unit(1),
+	minutes = from_unit(60),
+	hours = from_unit(60 * 60),
+	days = from_unit(24 * 60 * 60),
+	weeks = from_unit(7 * 24 * 60 * 60),
+})
+
+local function in_seconds(span: Span): number
+	return span.seconds + span.nanoseconds / NANOSECONDS_PER_SECOND
+end
+
+local function in_nanoseconds(span: Span): number
+	return span.seconds * NANOSECONDS_PER_SECOND + span.nanoseconds
+end
+
+function duration_methods.toNanoseconds(self: Duration): number
+	return in_nanoseconds(self)
+end
+
+function duration_methods.toMicroseconds(self: Duration): number
+	return self.seconds * 1_000_000 + self.nanoseconds // 1_000
+end
+
+function duration_methods.toMilliseconds(self: Duration): number
+	return self.seconds * 1_000 + self.nanoseconds // 1_000_000
+end
+
+function duration_methods.toSeconds(self: Duration): number
+	return in_seconds(self)
+end
+
+function duration_methods.toMinutes(self: Duration): number
+	return in_seconds(self) / 60
+end
+
+function duration_methods.toHours(self: Duration): number
+	return in_seconds(self) / (60 * 60)
+end
+
+-- Lute has only whole days and weeks.
+function duration_methods.toDays(self: Duration): number
+	return in_seconds(self) // (24 * 60 * 60)
+end
+
+function duration_methods.toWeeks(self: Duration): number
+	return in_seconds(self) // (7 * 24 * 60 * 60)
+end
+
+function duration_methods.subsecnanos(self: Duration): number
+	return self.nanoseconds
+end
+
+function duration_methods.subsecmicros(self: Duration): number
+	return self.nanoseconds // 1_000
+end
+
+function duration_methods.subsecmillis(self: Duration): number
+	return self.nanoseconds // 1_000_000
+end
+
+local function difference(left: Span, right: Span): Duration
+	return from_parts(left.seconds - right.seconds, left.nanoseconds - right.nanoseconds)
+end
+
+local function are_equal(left: Span, right: Span): boolean
+	return left.seconds == right.seconds and left.nanoseconds == right.nanoseconds
+end
+
+local function is_less(left: Span, right: Span): boolean
+	return left.seconds < right.seconds or (left.seconds == right.seconds and left.nanoseconds < right.nanoseconds)
+end
+
+local function is_less_or_equal(left: Span, right: Span): boolean
+	return not is_less(right, left)
+end
+
+local instant_methods = {}
+local instant_metatable = {
+	__index = instant_methods,
+	__sub = difference,
+	__eq = are_equal,
+	__lt = is_less,
+	__le = is_less_or_equal,
+}
+export type Instant = setmetatable<Span, typeof(instant_metatable)>
+
+local function now(): Instant
+	local nanoseconds = time.now()
+	local span = {
+		seconds = nanoseconds // NANOSECONDS_PER_SECOND,
+		nanoseconds = nanoseconds % NANOSECONDS_PER_SECOND,
+	}
+	return table.freeze(setmetatable(span, instant_metatable)) :: any
+end
+
+local function since(instant: Instant): number
+	return in_seconds(difference(now(), instant))
+end
+
+function instant_methods.elapsed(self: Instant): number
+	return since(self)
+end
+
+local operators = {
+	__add = function(left: Span, right: Span): Duration
+		return from_parts(left.seconds + right.seconds, left.nanoseconds + right.nanoseconds)
+	end,
+	__sub = difference,
+	__mul = function(left: Span, factor: number): Duration
+		return from_parts(0, in_nanoseconds(left) * factor // 1)
+	end,
+	__div = function(left: Span, divisor: number): Duration
+		return from_parts(0, in_nanoseconds(left) / divisor // 1)
+	end,
+	__eq = are_equal,
+	__lt = is_less,
+	__le = is_less_or_equal,
+	__tostring = function(self: Span): string
+		return string.format("%d.%09d", self.seconds, self.nanoseconds)
+	end,
+}
+for name, operator in operators :: { [string]: any } do
+	(duration_metatable :: any)[name] = operator
+end
+for _, shared in { duration_methods, duration_metatable, instant_methods, instant_metatable } :: { any } do
+	table.freeze(shared)
+end
+
+return table.freeze({
+	now = now,
+	since = since,
+	duration = duration,
+})

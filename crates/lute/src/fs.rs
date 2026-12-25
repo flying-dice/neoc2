@@ -3,13 +3,13 @@
 mod handles;
 
 use std::{
-    ffi::OsStr,
     fs::{self, FileType, OpenOptions},
     io::{self, Read, Write},
     path::Path,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use crate::error::Error;
+use crate::{error::Error, os_text};
 
 /// Opens a file that is there and gives its handle, for the functions below.
 pub fn open_to_read(path: &[u8]) -> Result<usize, Error> {
@@ -97,6 +97,36 @@ pub fn file_type(path: &[u8]) -> Result<String, Error> {
     let path = path_of(path)?;
     let found = fs::metadata(path).map_err(failed("Error getting type of file", path))?;
     Ok(name_of(found.file_type()).to_owned())
+}
+
+/// What the system knows of the file or folder that a path leads to: what [`file_type`] says, its size in bytes,
+/// whether nobody may write to it, and when it was made, last read and last written to, in nanoseconds since 1970.
+/// Not every system says when it was made.
+pub fn metadata(path: &[u8]) -> Result<Metadata, Error> {
+    let path = path_of(path)?;
+    let found = fs::metadata(path).and_then(|found| {
+        Ok((
+            name_of(found.file_type()).to_owned(),
+            // Exact up to 9 petabytes.
+            found.len() as f64,
+            found.permissions().readonly(),
+            found.created().ok().map(nanoseconds_since_1970),
+            nanoseconds_since_1970(found.accessed()?),
+            nanoseconds_since_1970(found.modified()?),
+        ))
+    });
+    found.map_err(failed("Error getting metadata of file", path))
+}
+
+pub type Metadata = (String, f64, bool, Option<i64>, i64, i64);
+
+/// As far as an `i64` reaches, which is the year 2262.
+fn nanoseconds_since_1970(time: SystemTime) -> i64 {
+    let limited = |distance: Duration| i64::try_from(distance.as_nanos()).unwrap_or(i64::MAX);
+    match time.duration_since(UNIX_EPOCH) {
+        Ok(since) => limited(since),
+        Err(before) => -limited(before.duration()),
+    }
 }
 
 /// Makes a folder in one that is there.
@@ -198,17 +228,8 @@ fn failed(action: &'static str, path: &Path) -> impl FnOnce(io::Error) -> Error 
     }
 }
 
-#[cfg(unix)]
 fn path_of(bytes: &[u8]) -> Result<&Path, Error> {
-    let path: &OsStr = std::os::unix::ffi::OsStrExt::from_bytes(bytes);
-    Ok(Path::new(path))
-}
-
-#[cfg(not(unix))]
-fn path_of(bytes: &[u8]) -> Result<&Path, Error> {
-    let path = std::str::from_utf8(bytes);
-    let path = path.map_err(|_| Error::NotUtf8(String::from_utf8_lossy(bytes).as_ref().into()))?;
-    Ok(Path::new(OsStr::new(path)))
+    os_text::from_bytes(bytes).map(Path::new)
 }
 
 fn name_of(kind: FileType) -> &'static str {

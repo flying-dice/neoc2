@@ -31,18 +31,20 @@ Feature: Run my Lute project
       | batteries/glob.test.luau |
       | std/json.test.luau       |
 
-    @next
     Examples: the rest of `@lute/process` and `@lute/system`, and `@lute/io`
       | file                  |
       | std/io.test.luau      |
       | std/process.test.luau |
       | std/test.test.luau    |
 
+    Examples: `@lute/time`
+      | file               |
+      | std/time.test.luau |
+
     @next
-    Examples: `@lute/time` and `@lute/crypto`
+    Examples: `@lute/crypto`
       | file                  |
       | lute/crypto.test.luau |
-      | std/time.test.luau    |
 
     @next
     Examples: `@lute/luau`. Three cases of the first need Luau's type checker
@@ -90,6 +92,91 @@ Feature: Run my Lute project
       """
     When I run `neoc main.luau`
     Then stdout is "false	not_found	true"
+
+  Scenario: A script can ask about a file
+    Given a file `main.luau` containing:
+      """
+      local fs = require("@lute/fs")
+      fs.close(fs.open("prices", "w"))
+      local prices = fs.stat("prices")
+      print(prices.type, prices.size, prices.permissions.readonly)
+      local year = 365 * 24 * 60 * 60
+      print(prices.modified:toSeconds() > 50 * year)
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      file	0	false
+      true
+      """
+
+  Scenario: What a script starts, prints and writes comes out in this order
+    Given a file `main.luau` containing:
+      """
+      local process = require("@lute/process")
+      print("pears")
+      require("@lute/io").write("and ", "plums\n")
+      process.system("echo cherries", { stdio = "inherit" })
+      print("closed")
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      pears
+      and plums
+      cherries
+      closed
+      """
+
+  Scenario: The programs that a script starts see the environment that it has set
+    Given a file `main.luau` containing:
+      """
+      local process = require("@lute/process")
+      process.env.PEARS = "3"
+      process.env.PLUMS = "4"
+      print(process.env.PEARS, process.env.CHERRIES)
+      print(process.run({ process.execPath(), "child.luau" }, { env = { PLUMS = "5" } }).stdout)
+      process.env.PEARS = nil
+      print(process.env.PEARS)
+      """
+    And a file `child.luau` containing:
+      """
+      local env = require("@lute/process").env
+      local found = {}
+      for name, value in env do found[name] = value end
+      print(env.PEARS, found.PEARS, env.PLUMS)
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      3	nil
+      3	3	5
+
+      nil
+      """
+
+  Scenario: A program that does not start is an error with a code
+    Given a file `main.luau` containing:
+      """
+      local ok, problem = pcall(require("@lute/process").run, { "no such program" })
+      print(ok, problem.code)
+      """
+    When I run `neoc main.luau`
+    Then stdout is "false	not_found"
+
+  Scenario: A script knows the computer that it runs on
+    Given a file `main.luau` containing:
+      """
+      local system = require("@lute/system")
+      print(system.hostName() ~= "", system.uptime() > 0)
+      print(system.freeMemory() > 0, system.freeMemory() < system.totalMemory())
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      true	true
+      true	true
+      """
 
   Scenario: Lute's library is there without installing anything
     Given a file `main.luau` containing:
@@ -192,16 +279,14 @@ Feature: Run my Lute project
   Scenario: What is not built yet is not there
     Given a file `main.luau` containing:
       """
-      print(require("@lute/process").run)
       print(require("@lute/fs").watch)
       print(pcall(require, "@lute/net") == false)
-      print(type(require("@std/process").run))
-      print(pcall(require("@std/process").run, { "ls" }) == false)
+      print(type(require("@std/fs").watch))
+      print(pcall(require("@std/fs").watch, ".") == false)
       """
     When I run `neoc main.luau`
     Then stdout is:
       """
-      nil
       nil
       true
       function

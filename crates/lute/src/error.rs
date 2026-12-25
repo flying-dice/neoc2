@@ -8,9 +8,12 @@ use std::{
 pub enum Error {
     Closed,
     CurrentDirectory(io::Error),
+    EndOfInput,
     ExecutablePath(io::Error),
+    Input(io::Error),
     NoHomeDirectory,
     NotUtf8(PathBuf),
+    Output(io::Error),
     /// What failed, at which path, and why.
     Path {
         action: &'static str,
@@ -18,7 +21,18 @@ pub enum Error {
         error: io::Error,
     },
     Reading(io::Error),
+    Spawning(io::Error),
+    /// What the system does not say about itself, and why.
+    Unknown {
+        what: &'static str,
+        error: sysinfo::Error,
+    },
+    /// No processor of this number, or a system that says nothing about them.
+    UnknownProcessor,
     UnknownMode(String),
+    UnknownOutput(String),
+    VariableName(String),
+    VariableValue(String),
     Writing(io::Error),
 }
 
@@ -29,11 +43,20 @@ impl Error {
             Self::CurrentDirectory(error)
             | Self::ExecutablePath(error)
             | Self::Path { error, .. }
+            | Self::Input(error)
+            | Self::Output(error)
             | Self::Reading(error)
+            | Self::Spawning(error)
             | Self::Writing(error) => error.kind(),
+            Self::EndOfInput => io::ErrorKind::UnexpectedEof,
             Self::NoHomeDirectory => io::ErrorKind::NotFound,
             Self::NotUtf8(_) => io::ErrorKind::InvalidFilename,
-            Self::Closed | Self::UnknownMode(_) => io::ErrorKind::InvalidInput,
+            Self::Closed
+            | Self::UnknownMode(_)
+            | Self::UnknownOutput(_)
+            | Self::VariableName(_)
+            | Self::VariableValue(_) => io::ErrorKind::InvalidInput,
+            Self::Unknown { .. } | Self::UnknownProcessor => io::ErrorKind::Unsupported,
         }
     }
 }
@@ -45,16 +68,29 @@ impl fmt::Display for Error {
             Self::CurrentDirectory(error) => {
                 write!(f, "failed to get current working directory: {error}")
             }
+            Self::EndOfInput => f.write_str("end of file"),
             Self::ExecutablePath(error) => write!(f, "failed to get executable path: {error}"),
+            Self::Input(error) => write!(f, "Error reading input: {error}"),
             Self::NoHomeDirectory => f.write_str("failed to get home directory"),
             Self::NotUtf8(path) => write!(f, "not UTF-8: {}", path.display()),
+            Self::Output(error) => write!(f, "Error writing output: {error}"),
             Self::Path {
                 action,
                 path,
                 error,
             } => write!(f, "{action} {}: {error}", path.display()),
             Self::Reading(error) => write!(f, "Error reading file: {error}"),
+            Self::Spawning(error) => write!(f, "Failed to spawn process: {error}"),
+            Self::Unknown { what, error } => write!(f, "the system does not say {what}: {error}"),
+            Self::UnknownProcessor => f.write_str("the system says nothing about this processor"),
             Self::UnknownMode(mode) => write!(f, "Error decoding mode: {mode}"),
+            Self::UnknownOutput(kind) => write!(f, "Invalid stdio kind: {kind}"),
+            Self::VariableName(name) => {
+                write!(f, "not a name of an environment variable: {name:?}")
+            }
+            Self::VariableValue(name) => {
+                write!(f, "the environment variable {name} cannot hold a zero byte")
+            }
             Self::Writing(error) => write!(f, "Error writing file: {error}"),
         }
     }

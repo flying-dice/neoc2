@@ -1,0 +1,43 @@
+use std::io::ErrorKind;
+
+use super::*;
+
+#[test]
+fn only_the_end_of_a_line_loses_its_carriage_return() {
+    let unix = with_unix_lines(b"a\r\nb\rc\n\r\r\n\r".to_vec());
+    assert_eq!(unix, b"a\nb\rc\n\r\n\r");
+}
+
+#[test]
+fn an_unknown_output_starts_nothing() {
+    let refused = run(b"no such program", vec![], None, vec![], "pears").unwrap_err();
+    assert_eq!(refused.kind(), ErrorKind::InvalidInput);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_says_how_it_ended() {
+    let ended = |command: &[u8]| {
+        run_in_shell(
+            command,
+            Some(b"/bin/sh"),
+            Some(b"/"),
+            vec![b"PEARS", b"3"],
+            "default",
+        )
+        .unwrap()
+    };
+    let (status, signal, stdout, stderr) = ended(b"pwd; echo $PEARS >&2; exit 41");
+    assert_eq!((status, signal), (Some(41), None));
+    assert_eq!((&*stdout, &*stderr), (&b"/\n"[..], &b"3\n"[..]));
+    let (status, signal, ..) = ended(b"kill -9 $$");
+    assert_eq!((status, signal), (None, Some(9)));
+}
+
+/// Otherwise a program that reads would wait for ever.
+#[cfg(unix)]
+#[test]
+fn a_program_whose_output_is_taken_finds_nothing_to_read() {
+    let (status, _, stdout, _) = run(b"cat", vec![], None, vec![], "default").unwrap();
+    assert_eq!((status, &*stdout), (Some(0), &b""[..]));
+}

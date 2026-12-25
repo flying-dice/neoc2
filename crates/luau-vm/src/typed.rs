@@ -34,7 +34,7 @@ pub trait ErrorCode: Display {
             bits, a `Vec` of `&str` or `&[u8]`, and an `Option` of one of these",
     note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its \
             arguments, whole numbers of up to 64 bits, a `Vec` of `String` or `Vec<u8>`, an \
-            `Option` of one of these but `()`, a tuple of two to four of them, or a `Result` of one \
+            `Option` of one of these but `()`, a tuple of two to eight of them, or a `Result` of one \
             of all these and an error with a `luau_vm::ErrorCode`",
     note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
 )]
@@ -321,7 +321,7 @@ impl<T: Single> Value for Option<T> {
     }
 }
 
-/// Several results, as Luau's own functions give them. A call has room for four with ease.
+/// Several results, as Luau's own functions give them. A call has room for eight with ease.
 macro_rules! several {
     ($First:ident $first:ident, $($Next:ident $next:ident),+) => {
         impl<$First: Single, $($Next: Single),+> Value for ($First, $($Next),+) {
@@ -347,6 +347,10 @@ macro_rules! several {
 several!(A a, B b);
 several!(A a, B b, C c);
 several!(A a, B b, C c, D d);
+several!(A a, B b, C c, D d, E e);
+several!(A a, B b, C c, D d, E e, G g);
+several!(A a, B b, C c, D d, E e, G g, H h);
+several!(A a, B b, C c, D d, E e, G g, H h, I i);
 
 #[cold]
 fn refuse_number(state: &State<'_>, argument: c_int, min: i128, max: i128) -> ! {

@@ -17,6 +17,8 @@ pub const MODULE: Module = Module {
                 flush_output();
                 process::exit(status)
             }),
+            // What scripts print waits in C's own buffer, and what Rust or another program writes does not.
+            Offer::new(c"flush_output", flush_output),
         ]
     },
     modules: &[],
