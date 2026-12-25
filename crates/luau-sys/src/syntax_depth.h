@@ -1,4 +1,4 @@
-// How deep a tree may be, for `syntax.cpp`.
+// How deep a tree may be, for `syntax.cpp`, and for Luau's compiler in `compile.cpp`.
 #pragma once
 
 #include "Luau/Ast.h"

@@ -46,8 +46,10 @@ const MOST_UPVALUES: c_int = u8::MAX as c_int;
 /// A panic in any of these functions ends the process. `read` can return an error instead.
 pub trait Files {
     /// The path of a script from its name, or of an alias in a configuration, which is absolute or starts
-    /// with `~` for the home folder. Without one, that script cannot load files. As in Lute, `resolve_module` of
-    /// [`luau_functions`](crate::luau_functions) gives scripts such whole paths, and they can pass one here as a name.
+    /// with `~` for the home folder. Without one, that script cannot load files.
+    ///
+    /// A script can choose any text as `name`, through `resolve_module` of [`luau_functions`](crate::luau_functions).
+    /// As in Lute, that function also gives scripts whole paths.
     fn locate(&self, name: &Path) -> Option<PathBuf>;
 
     /// The name of a file, which errors show. [`Self::locate`] must find the file by it.

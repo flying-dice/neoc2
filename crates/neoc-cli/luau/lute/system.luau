@@ -28,7 +28,7 @@ return table.freeze({
 		local _, free = system.memory()
 		return free / BYTES_PER_MEBIBYTE
 	end,
-	-- An error on any system but Linux, where nothing safe says this.
+	-- Only on Linux. On any other system it is an error, because there Rust needs unsafe code for this.
 	cpus = function(): { CpuInfo }
 		local cpus = {}
 		local texts = system.processors()

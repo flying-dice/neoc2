@@ -14,7 +14,9 @@
 #include "script_values.h"
 #include "syntax_depth.h"
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <string_view>
@@ -59,20 +61,78 @@ static void pushCompileResultMetatable(lua_State* L)
     );
 }
 
-inline int check_int_field(lua_State* L, int obj_idx, const char* field_name, int default_value)
+static int checkIntField(lua_State* L, int index, const char* name, int defaultValue)
 {
-    bool is_nil = lua_getfield(L, obj_idx, field_name) == LUA_TNIL;
+    bool isNil = lua_getfield(L, index, name) == LUA_TNIL;
 
-    int is_num;
-    int value = lua_tointegerx(L, -1, &is_num);
+    int isNumber;
+    int value = lua_tointegerx(L, -1, &isNumber);
     lua_pop(L, 1);
 
-    if (is_nil)
-        return default_value;
-    if (!is_num)
-        luaL_errorL(L, "Expected number for field \"%s\"", field_name);
+    if (isNil)
+        return defaultValue;
+    if (!isNumber)
+        luaL_errorL(L, "Expected number for field \"%s\"", name);
 
     return value;
+}
+
+// With level 2, Luau copies functions into those that call them, which can make thousands of bytes from each one of a source.
+constexpr int kMostOptimization = 1;
+
+// Luau joins constant texts up to this length when it compiles, so a few bytes of a source can make that many.
+constexpr size_t kLongestJoinedText = 4096;
+
+// The text itself, and its copy in the bytecode, which grows to twice its size.
+constexpr size_t kCopiesOfText = 3;
+
+// Takes out what asks for level 2, and counts what can join texts.
+struct PrepareCompile : Luau::AstVisitor
+{
+    size_t joins = 0;
+
+    bool visit(Luau::AstExprFunction* node) override
+    {
+        Luau::AstArray<Luau::AstAttr*>& attributes = node->attributes;
+        Luau::AstAttr** end = std::remove_if(
+            attributes.data,
+            attributes.data + attributes.size,
+            [](const Luau::AstAttr* attribute)
+            {
+                return attribute->type == Luau::AstAttr::Type::Native;
+            }
+        );
+        attributes.size = size_t(end - attributes.data);
+        return true;
+    }
+
+    bool visit(Luau::AstExprBinary* node) override
+    {
+        joins += node->op == Luau::AstExprBinary::Concat;
+        return true;
+    }
+
+    bool visit(Luau::AstExprInterpString* node) override
+    {
+        joins++;
+        return true;
+    }
+};
+
+// Keeps what the compiler can make of a source in proportion to it. Leaves a value on the stack, as `setMemoryAside` does.
+static void limitOutput(lua_State* L, Luau::ParseResult& result)
+{
+    for (Luau::HotComment& comment : result.hotcomments)
+    {
+        constexpr std::string_view kOptimize = "optimize ";
+        bool isOptimize = comment.content.compare(0, kOptimize.size(), kOptimize) == 0;
+        if (comment.content == "native" || (isOptimize && atoi(comment.content.c_str() + kOptimize.size()) > kMostOptimization))
+            comment.content = "optimize " + std::to_string(kMostOptimization);
+    }
+
+    PrepareCompile prepare;
+    result.root->visit(&prepare);
+    setMemoryAside(L, prepare.joins, kLongestJoinedText * kCopiesOfText);
 }
 
 // As `Luau::compile`, with a look at the tree before the compiler gets it.
@@ -89,6 +149,7 @@ static std::string compile(lua_State* L, const std::string& source, const Luau::
     if (!result.errors.empty())
         return errorAt(result.errors.front().getLocation(), result.errors.front().what());
     checkDepth(L, result.root);
+    limitOutput(L, result);
 
     try
     {
@@ -102,15 +163,20 @@ static std::string compile(lua_State* L, const std::string& source, const Luau::
     }
 }
 
-int compile_luau(lua_State* L)
+} // namespace
+
+extern "C"
+{
+
+int lute_compile(lua_State* L)
 {
     Luau::CompileOptions opts{};
 
     if (lua_type(L, 2) == LUA_TTABLE)
     {
-        opts.optimizationLevel = check_int_field(L, 2, "optimizationlevel", 1);
-        opts.debugLevel = check_int_field(L, 2, "debuglevel", 1);
-        opts.coverageLevel = check_int_field(L, 2, "coveragelevel", 1);
+        opts.optimizationLevel = std::min(checkIntField(L, 2, "optimizationlevel", 1), kMostOptimization);
+        opts.debugLevel = checkIntField(L, 2, "debuglevel", 1);
+        opts.coverageLevel = checkIntField(L, 2, "coveragelevel", 1);
     }
 
     // Only copied now, because a metamethod of the options can call this again.
@@ -125,7 +191,7 @@ int compile_luau(lua_State* L)
     return 1;
 }
 
-int load_luau(lua_State* L)
+int lute_load(lua_State* L)
 {
     std::string_view bytecode = checkCompileResult(L, 1);
     size_t size = 0;
@@ -144,21 +210,6 @@ int load_luau(lua_State* L)
         lua_error(L);
 
     return 1;
-}
-
-} // namespace
-
-extern "C"
-{
-
-int lute_compile(lua_State* L)
-{
-    return compile_luau(L);
-}
-
-int lute_load(lua_State* L)
-{
-    return load_luau(L);
 }
 
 }

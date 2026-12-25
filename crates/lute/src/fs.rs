@@ -9,7 +9,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use crate::{error::Error, os_text};
+use crate::{MAX_TEXT_SIZE, error::Error, os_text};
 
 /// Opens a file that is there and gives its handle, for the functions below.
 pub fn open_to_read(path: &[u8]) -> Result<usize, Error> {
@@ -57,10 +57,6 @@ fn open(path: &[u8], options: &OpenOptions) -> Result<usize, Error> {
             .map_err(failed("Error opening file", path))
     })
 }
-
-/// What a text in a script can have at most, `MAXSSIZE` in Luau. This crate knows nothing of Luau, so this has to be
-/// changed by hand if that ever is. Until then the smaller of the two counts, as Luau refuses a longer text itself.
-const MAX_TEXT_SIZE: usize = 1 << 30;
 
 /// What is in the file from where the last call has stopped to its end. An error if that is more than a script can have
 /// in a text, as it is for a device that never ends.

@@ -1,9 +1,9 @@
 //! What a script can do with Luau itself: parse, compile and load a source, find the file behind a `require`, and find out
 //! the type of what a module returns.
 //!
-//! The functions are those that Lute 1.0.0 has in `@lute/luau`, with the same arguments and results. These
-//! are errors only here: a zero byte in a text, a place in a span that is no whole number, syntax that is nested too deeply, a comment
-//! without an end behind an expression, what Lute 1.0.0 has no shape for, and the path of a module with too many folders.
+//! The functions are those that Lute 1.0.0 has in `@lute/luau`, with the same arguments and results. Some
+//! sources are errors only here. The top of `syntax.cpp` in the crate `luau-sys` has all differences.
+//! So is the path of a module with too many folders.
 
 use std::ffi::c_int;
 
@@ -62,7 +62,7 @@ mod tests {
         refused: Vec::new,
     };
 
-    /// `/shop/main.luau` and `/shop/pears.luau`. The second is no source that Luau could load.
+    /// `/shop/main.luau`, `/shop/pears.luau` and `/shop/key`. The second is no source that Luau could load.
     struct Shop;
 
     impl Files for Shop {
@@ -73,7 +73,7 @@ mod tests {
             file.into()
         }
         fn real_path(&self, file: &Path) -> Option<PathBuf> {
-            let is_there = ["/shop/main.luau", "/shop/pears.luau"]
+            let is_there = ["/shop/main.luau", "/shop/pears.luau", "/shop/key"]
                 .map(Path::new)
                 .contains(&file);
             is_there.then(|| file.into())
@@ -280,6 +280,15 @@ mod tests {
             local ok, message = pcall(luau.type_of_module, string.rep('/folder', 5000) .. '/main.luau')
             assert(not ok and string.find(message, 'too many folders'), message)";
         vm.run(c"@/shop/main.luau", source).unwrap();
+    /// Scripts can ask for any path, so they must not learn which files are there.
+    #[test]
+    fn a_file_that_is_no_module_resolves_as_a_missing_one() {
+        run("local function answer(name)
+                local is_there, answer = pcall(luau.resolve_module, '@self', `@/shop/{name}`)
+                assert(not is_there)
+                return (string.gsub(answer, name, 'name'))
+            end
+            assert(answer('key') == answer('box'))");
     }
 
     #[test]
@@ -395,6 +404,35 @@ mod tests {
                 local _, message = pcall(run, if run == luau.parse_expression then source else 'return ' .. source)
                 assert(string.find(message, 'nested too deeply', 1, true), message)
             end");
+    }
+
+    /// Luau's compiler is not in the memory of the VM, so what it makes must stay in proportion to the source.
+    #[test]
+    fn a_short_source_does_not_compile_to_much_more() {
+        run("local parts = { 'local function f0(x) print(x) end' }
+            for level = 1, 5 do
+                table.insert(parts, `local function f{level}(x) {string.rep(`f{level - 1}(x) `, 6)} end`)
+            end
+            local source = table.concat(parts, '\\n') .. '\\n' .. string.rep('f5(1) ', 10)
+            local native = string.gsub(source, 'local function f5', '@native local function f5')
+            for _, source in { source, '--!optimize 2\\n' .. source, '--!native\\n' .. source, native } do
+                for _, options in { {}, { optimizationlevel = 2 } } do
+                    assert(#luau.compile(source, options).bytecode < 4 * #source)
+                end
+            end");
+    }
+
+    /// Luau joins constant texts when it compiles.
+    #[test]
+    fn joined_texts_count_for_the_memory_of_the_vm() {
+        run("local lines = { `local text = '{string.rep('a', 4000)}'` }
+            for line = 1, 1000 do
+                table.insert(lines, `print(text .. '{line}')`)
+            end
+            local source = table.concat(lines, '\\n')
+            local before = gcinfo()
+            local compiled = luau.compile(source)
+            assert(gcinfo() - before > 2 * #compiled.bytecode // 1024)");
     }
 
     #[test]

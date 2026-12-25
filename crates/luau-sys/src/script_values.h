@@ -13,8 +13,8 @@
 namespace
 {
 
-// Nothing that we have found needs more: `{a'',a'',` takes 120.
-constexpr size_t kTreePerByte = 128;
+// Nothing that we have found needs more: `{a'',a'',` takes 120 bytes of tree for each byte of source.
+constexpr size_t kTreeBytesPerSourceByte = 128;
 
 // Leaves a value on the stack, which must stay there as long as anything made of the source is in use.
 static std::string checkSource(lua_State* L, int index)
@@ -24,7 +24,7 @@ static std::string checkSource(lua_State* L, int index)
     // Luau's parser takes one for the end, so what is behind it would get lost.
     if (memchr(source, 0, size))
         luaL_argerror(L, index, "a source cannot have a zero byte");
-    setMemoryAside(L, size, kTreePerByte);
+    setMemoryAside(L, size, kTreeBytesPerSourceByte);
     return std::string(source, size);
 }
 

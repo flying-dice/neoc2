@@ -26,14 +26,24 @@ export type Duration = setmetatable<Span, {
 	read __eq: (Duration, Duration) -> boolean,
 	read __lt: (Duration, Duration) -> boolean,
 	read __le: (Duration, Duration) -> boolean,
+	read __tostring: (Duration) -> string,
 }>
+
+-- How often `unit` is in `count` as a whole, and what is left. `//` and `%` are off by one for some large numbers.
+local function split(count: number, unit: number): (number, number)
+	local rest = math.fmod(count, unit)
+	if rest < 0 then
+		rest += unit
+	end
+	return math.round((count - rest) / unit), rest
+end
 
 -- For a function that a script calls: errors are at its line. The nanoseconds are whole, and can be a second or more, or
 -- less than 0. A result below 0 becomes 0, as in Lute. From 2^53 seconds on, 285 million years, a number does not hold
 -- every second any more, so that is an error, and so is a division by 0.
 local function from_parts(seconds: number, nanoseconds: number): Duration
-	seconds += nanoseconds // NANOSECONDS_PER_SECOND
-	nanoseconds %= NANOSECONDS_PER_SECOND
+	local more_seconds, rest = split(nanoseconds, NANOSECONDS_PER_SECOND)
+	seconds, nanoseconds = seconds + more_seconds, rest
 	if not (seconds > -math.huge and seconds < 2 ^ 53) then
 		error("duration is too large", 3)
 	end
@@ -63,7 +73,8 @@ local function constructor_for_part_of_second(parts_per_second: number): (number
 	local nanoseconds_per_part = NANOSECONDS_PER_SECOND / parts_per_second
 	return function(count)
 		check(count >= 0, "duration cannot be negative")
-		return from_parts(count // parts_per_second, count % parts_per_second * nanoseconds_per_part // 1)
+		local seconds, rest = split(count, parts_per_second)
+		return from_parts(seconds, rest * nanoseconds_per_part // 1)
 	end
 end
 
