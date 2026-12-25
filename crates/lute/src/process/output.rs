@@ -2,7 +2,7 @@
 
 use std::io;
 
-pub(super) use system::Outputs;
+pub(super) use system::{Outputs, on_right_thread};
 
 const SIZE_OF_PART: usize = 64 << 10;
 
@@ -63,6 +63,11 @@ mod system {
         }
     }
 
+    /// Any thread can wait here.
+    pub(crate) fn on_right_thread<T>(run: impl FnOnce() -> T) -> io::Result<T> {
+        Ok(run())
+    }
+
     /// The place of one that has something to read or was closed.
     fn wait_for_one<T>(sources: &[(PipeReader, T)]) -> io::Result<usize> {
         let mut asked: Vec<_> = sources
@@ -82,10 +87,11 @@ mod system {
     }
 }
 
-/// The pipes of the standard library cannot stop to wait there. Those of `tokio` can, but they need a name.
+/// Nothing safe ends a read that waits on a pipe of the standard library there. With `tokio` that works, but its pipes need
+/// a name.
 #[cfg(windows)]
 mod system {
-    use std::{fs::OpenOptions, io, process::Command};
+    use std::{fs::OpenOptions, io, panic::resume_unwind, process::Command, thread};
 
     use tokio::{
         io::AsyncReadExt,
@@ -124,6 +130,14 @@ mod system {
             let both = async { tokio::try_join!(stdout, stderr) };
             runtime.block_on(both).map(<[_; 2]>::from)
         }
+    }
+
+    /// A thread that works for a `tokio` of the caller must not wait for [`Outputs`], so that is what another one does.
+    pub(crate) fn on_right_thread<T: Send>(run: impl FnOnce() -> T + Send) -> io::Result<T> {
+        thread::scope(|scope| {
+            let thread = thread::Builder::new().spawn_scoped(scope, run)?;
+            thread.join().or_else(|panic| resume_unwind(panic))
+        })
     }
 
     /// A new pipe: the end to read from, and the one for the program.
@@ -173,5 +187,9 @@ mod system {
         pub(crate) fn read(self, _: usize) -> io::Result<[Vec<u8>; 2]> {
             Err(io::ErrorKind::Unsupported.into())
         }
+    }
+
+    pub(crate) fn on_right_thread<T>(run: impl FnOnce() -> T) -> io::Result<T> {
+        Ok(run())
     }
 }

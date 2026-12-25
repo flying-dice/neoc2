@@ -4,7 +4,7 @@ use std::{
     process::{Command, ExitStatus, Stdio},
 };
 
-use output::Outputs;
+use output::{Outputs, on_right_thread};
 
 use crate::{
     MAX_TEXT_SIZE, environment,
@@ -69,11 +69,11 @@ pub fn run_in_shell(
     finish(command, directory, &extra_variables, stdio)
 }
 
+/// More than any system gives a program: Linux up to 6 MiB, macOS 1 MiB and Windows 64 KiB.
+const MAX_SIZE_OF_COMMAND: usize = 8 << 20;
+
 /// Before the texts are copied, because a script can pass one long text many times.
 fn refuse_too_long(texts: &[&[&[u8]]]) -> Result<(), Error> {
-    /// More than any system gives a program: Linux up to 6 MiB, macOS 1 MiB and Windows 64 KiB.
-    const MAX_SIZE: usize = 8 << 20;
-
     let mut sizes = texts
         .iter()
         .copied()
@@ -81,7 +81,8 @@ fn refuse_too_long(texts: &[&[&[u8]]]) -> Result<(), Error> {
         // As the system keeps them: with a zero at the end, and with a pointer to each.
         .map(|text| text.len() + 1 + size_of::<usize>());
     let size = sizes.try_fold(0_usize, |size, more| {
-        size.checked_add(more).filter(|&size| size <= MAX_SIZE)
+        size.checked_add(more)
+            .filter(|&size| size <= MAX_SIZE_OF_COMMAND)
     });
     size.map(|_| ()).ok_or(Error::TooLongCommand)
 }
@@ -126,7 +127,10 @@ fn finish(
     }
     environment::give_to(&mut command, extra_variables)?;
     let kind_of_stdio = match stdio {
-        "default" => return finish_with_output(command),
+        "default" => {
+            let finished = on_right_thread(|| finish_with_output(command));
+            return finished.map_err(Error::Spawning)?;
+        }
         "inherit" => Stdio::inherit,
         "none" => Stdio::null,
         _ => return Err(Error::UnknownStdio(stdio.to_owned())),
