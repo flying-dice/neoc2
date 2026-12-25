@@ -196,6 +196,8 @@ fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
 ///
 /// The source must be a regular file. The target can be another thing that takes bytes, such as a pipe. A file that is
 /// copied onto itself stays whole, whatever names it has.
+///
+/// Only for Unix and Windows. Elsewhere this is always an error.
 pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
     let (source, target) = (path_of(source)?, path_of(target)?);
     copy_file(source, target).map_err(failed_between("Error creating copy of", source, target))
@@ -354,5 +356,5 @@ fn special_type_label(_: FileType) -> &'static str {
     "unknown"
 }
 
-#[cfg(test)]
+#[cfg(all(test, any(unix, windows)))]
 mod tests;
