@@ -62,7 +62,6 @@ static_assert(LUA_COFIN == 3);
 static_assert(LUA_COERR == 4);
 
 CHECK(lua_callbacks, lua_Callbacks* (*)(lua_State*));
-CHECK(lua_callyieldable, int (*)(lua_State*, int, int));
 CHECK(lua_checkstack, int (*)(lua_State*, int));
 CHECK(lua_close, void (*)(lua_State*));
 CHECK(lua_concat, void (*)(lua_State*, int));
@@ -87,7 +86,6 @@ CHECK(lua_newthread, lua_State* (*)(lua_State*));
 CHECK(lua_newuserdatatagged, void* (*)(lua_State*, size_t, int));
 CHECK(lua_objlen, int (*)(lua_State*, int));
 CHECK(lua_pcall, int (*)(lua_State*, int, int, int));
-CHECK(lua_pcallyieldable, int (*)(lua_State*, int, int, int));
 CHECK(lua_pushboolean, void (*)(lua_State*, int));
 CHECK(lua_pushcclosurek, void (*)(lua_State*, lua_CFunction, const char*, int, lua_Continuation));
 CHECK(lua_pushlightuserdatatagged, void (*)(lua_State*, void*, int));
