@@ -34,10 +34,11 @@ pub trait ErrorCode: Display {
     note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, whole numbers of up to 64 \
             bits, a `Vec` of `&str` or `&[u8]`, of a type of your own `&T`, `&mut T` or \
             `luau_vm::Object<T>`, and an `Option` of one of these",
-    note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its \
-            arguments, whole numbers of up to 64 bits, a `Vec` of `String` or `Vec<u8>`, an `Object`, an \
-            `Option` of one of these but `()`, a tuple of two to eight of these but `()`, or a `Result` of \
-            one of all these and an error with a `luau_vm::ErrorCode`",
+    note = "a single value it can return is `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its \
+            arguments, a whole number of up to 64 bits, a `Vec` of `String` or `Vec<u8>`, an `Object`, or an \
+            `Option` of one of these",
+    note = "it can return a single value, `()`, a tuple of two to eight single values, or a `Result` of one of \
+            these and an error with a `luau_vm::ErrorCode`",
     note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
 )]
 pub trait Function<'call, A: Arguments, R> {

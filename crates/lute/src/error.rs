@@ -8,8 +8,10 @@ use crate::crypto::{PASSWORD_MEMORY_KIB, PASSWORD_ROUNDS};
 /// Why a function of this crate failed: the system refused it, or a script passed what it cannot use.
 #[derive(Debug)]
 pub enum Error {
-    CannotOpen,
-    CannotSeal,
+    /// For [`crypto::open`](crate::crypto::open).
+    CannotOpenBox,
+    /// For [`crypto::seal`](crate::crypto::seal).
+    CannotSealBox,
     Closed,
     CurrentDirectory(io::Error),
     EndOfInput,
@@ -17,6 +19,7 @@ pub enum Error {
     ExpensivePasswordHash,
     HandlesExhausted,
     NoHomeDirectory,
+    NotEnoughMemory,
     NotUtf8(PathBuf),
     PasswordHash(argon2::password_hash::Error),
     /// What failed, at which path, and why.
@@ -56,8 +59,11 @@ pub enum Error {
     VariableWithoutValue(String),
     Waiting(io::Error),
     Writing(io::Error),
-    /// What has another length than this number of bytes.
-    WrongLength(&'static str, usize),
+    /// What has another length than so many bytes.
+    WrongLength {
+        what: &'static str,
+        expected: usize,
+    },
 }
 
 impl Error {
@@ -75,14 +81,15 @@ impl Error {
             | Self::Spawning(error)
             | Self::Waiting(error)
             | Self::Writing(error) => error.kind(),
-            Self::CannotOpen => io::ErrorKind::InvalidData,
-            Self::CannotSeal
+            Self::CannotOpenBox => io::ErrorKind::InvalidData,
+            Self::CannotSealBox
             | Self::ExpensivePasswordHash
             | Self::PasswordHash(_)
             | Self::Random(_) => io::ErrorKind::Other,
             Self::EndOfInput => io::ErrorKind::UnexpectedEof,
             Self::HandlesExhausted | Self::VariablesTooLarge => io::ErrorKind::QuotaExceeded,
             Self::NoHomeDirectory => io::ErrorKind::NotFound,
+            Self::NotEnoughMemory => io::ErrorKind::OutOfMemory,
             Self::NotUtf8(_) => io::ErrorKind::InvalidFilename,
             Self::SystemInformation { .. } => io::ErrorKind::Unsupported,
             Self::TooLongCommand => io::ErrorKind::ArgumentListTooLong,
@@ -93,7 +100,7 @@ impl Error {
             | Self::VariableName(_)
             | Self::VariableValue(_)
             | Self::VariableWithoutValue(_)
-            | Self::WrongLength(..) => io::ErrorKind::InvalidInput,
+            | Self::WrongLength { .. } => io::ErrorKind::InvalidInput,
         }
     }
 }
@@ -101,8 +108,8 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Self::CannotOpen => f.write_str("failed to verify the message"),
-            Self::CannotSeal => f.write_str("the message is too long"),
+            Self::CannotOpenBox => f.write_str("failed to verify the message"),
+            Self::CannotSealBox => f.write_str("the message is too long"),
             Self::Closed => f.write_str("File handle is closed"),
             Self::CurrentDirectory(error) => {
                 write!(f, "failed to get current working directory: {error}")
@@ -118,6 +125,7 @@ impl fmt::Display for Error {
                 "This thread has no number left for another file, even after closing some",
             ),
             Self::NoHomeDirectory => f.write_str("failed to get home directory"),
+            Self::NotEnoughMemory => f.write_str("not enough memory"),
             Self::NotUtf8(path) => write!(f, "not UTF-8: {}", path.display()),
             Self::PasswordHash(error) => write!(f, "failed to hash the password: {error}"),
             Self::Path {
@@ -167,7 +175,9 @@ impl fmt::Display for Error {
             }
             Self::Waiting(error) => write!(f, "Failed to wait for the process: {error}"),
             Self::Writing(error) => write!(f, "Error writing file: {error}"),
-            Self::WrongLength(what, expected) => write!(f, "{what} should be {expected} bytes"),
+            Self::WrongLength { what, expected } => {
+                write!(f, "{what} should be {expected} bytes")
+            }
         }
     }
 }

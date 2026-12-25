@@ -60,7 +60,7 @@ local function from_parts(seconds: number, nanoseconds: number): Duration
 end
 
 -- For a constructor that a script calls: the error is at its line.
-local function check(is_right: boolean, message: string)
+local function check_argument(is_right: boolean, message: string)
 	if not is_right then
 		error(message, 3)
 	end
@@ -69,16 +69,16 @@ end
 -- Makes durations from a number of this unit, which is at least a second long.
 local function constructor_for_unit(seconds_per_unit: number): (count: number) -> Duration
 	return function(count)
-		check(count >= 0, "duration cannot be negative")
+		check_argument(count >= 0, "duration cannot be negative")
 		local seconds = count * seconds_per_unit
 		return from_parts(seconds // 1, seconds % 1 * NANOSECONDS_PER_SECOND // 1)
 	end
 end
 
-local function constructor_for_part_of_second(parts_per_second: number): (number) -> Duration
+local function constructor_for_part_of_second(parts_per_second: number): (count: number) -> Duration
 	local nanoseconds_per_part = NANOSECONDS_PER_SECOND / parts_per_second
 	return function(count)
-		check(count >= 0, "duration cannot be negative")
+		check_argument(count >= 0, "duration cannot be negative")
 		local seconds, rest = split(count, parts_per_second)
 		return from_parts(seconds, rest * nanoseconds_per_part // 1)
 	end
@@ -86,7 +86,7 @@ end
 
 local duration = table.freeze({
 	create = function(seconds: number, subsecnanos: number): Duration
-		check(seconds >= 0 and subsecnanos >= 0, "duration components cannot be negative")
+		check_argument(seconds >= 0 and subsecnanos >= 0, "duration components cannot be negative")
 		return from_parts(seconds // 1, subsecnanos // 1)
 	end,
 	nanoseconds = constructor_for_part_of_second(NANOSECONDS_PER_SECOND),
