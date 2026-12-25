@@ -287,7 +287,7 @@ fn each_line_is(world: &mut World, expected: String) {
     let stdout = world.stdout();
     assert!(!stdout.is_empty(), "{world:?}");
     for line in stdout.lines() {
-        assert_eq!(line, expected);
+        assert_eq!(line, expected, "{world:?}");
     }
 }
 

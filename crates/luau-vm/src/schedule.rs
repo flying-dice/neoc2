@@ -2,12 +2,11 @@
 //! calls Luau. A finished call of an async Rust function reaches it only through a channel.
 
 use std::{
-    any::Any,
     collections::{BTreeMap, HashMap},
     ffi::c_int,
     io, mem,
     panic::{AssertUnwindSafe, catch_unwind},
-    pin::{Pin, pin},
+    pin::Pin,
     time::Instant,
 };
 
@@ -24,6 +23,11 @@ use crate::{
     vm::Error,
 };
 
+/// Gives the script what an async Rust function returned, or raises its error.
+pub(crate) type Finish = Box<dyn for<'call> FnOnce(State<'call>) -> Returned<'call>>;
+/// A call of an async Rust function.
+pub(crate) type Call = Pin<Box<dyn Future<Output = Finish>>>;
+
 /// Only tells coroutines apart here. An [`Anchor`] keeps it valid.
 pub(crate) type Coroutine = *mut lua_State;
 
@@ -36,12 +40,6 @@ pub(crate) struct Anchor {
     /// How many arguments there are. Luau does not count what is `nil` at the end of a table.
     pub arguments: c_int,
 }
-
-/// Gives the script what an async Rust function returned, or raises its error.
-pub(crate) type Finish = Box<dyn for<'call> FnOnce(State<'call>) -> Returned<'call>>;
-/// A call of an async Rust function.
-pub(crate) type Call = Pin<Box<dyn Future<Output = Finish>>>;
-pub(crate) type Panic = Box<dyn Any + Send>;
 
 struct Entry {
     /// No two entries have the same, so what belongs to one that is gone is never taken for another's.
@@ -80,8 +78,8 @@ pub(crate) struct Schedule {
     timers: BTreeMap<(Instant, u64), Coroutine>,
     /// The first error of what is [watched](Self::watch).
     watch_failure: Option<Error>,
-    /// How many coroutines there must be for [`Self::sweep`] to look at them.
-    next_sweep: usize,
+    /// For [`Self::sweep`].
+    new_since_sweep: usize,
     /// The calls that have not started.
     new_calls: BTreeMap<u64, (Coroutine, Call)>,
     /// Made when a script first needs it, and gone at its end.
@@ -217,13 +215,15 @@ impl Schedule {
         Some(entry.anchor)
     }
 
-    /// Takes out the coroutines that have ended before their turn, because something else resumed them. Looks only when there are twice
-    /// as many as were left the last time, so that the cost for each one stays the same.
+    /// Takes out the coroutines that have ended before their turn, because something else resumed them. Call it for each one that is
+    /// added. It looks only when a third of them are new, so that the cost for each one stays the same.
     pub fn sweep(&mut self, has_ended: impl Fn(Coroutine) -> bool) -> Vec<Anchor> {
         const FEWEST: usize = 64;
-        if self.entries.len() < self.next_sweep.max(FEWEST) {
+        self.new_since_sweep += 1;
+        if self.new_since_sweep < FEWEST.max(self.entries.len() / 3) {
             return Vec::new();
         }
+        self.new_since_sweep = 0;
         // One that waits for a call cannot have ended. Going through `entries` would take as long as for the most that it ever held.
         let ended: Vec<_> = self
             .turns
@@ -232,12 +232,10 @@ impl Schedule {
             .copied()
             .filter(|coroutine| has_ended(*coroutine))
             .collect();
-        let anchors = ended
+        ended
             .into_iter()
             .filter_map(|coroutine| self.remove(coroutine))
-            .collect();
-        self.next_sweep = 2 * self.entries.len();
-        anchors
+            .collect()
     }
 
     /// The coroutine that the script waits for next, if that is one with a time.
@@ -382,19 +380,6 @@ impl Schedule {
         }
         ended.entries.into_values().map(|entry| entry.anchor)
     }
-}
-
-/// Runs a future to its end, or to its panic.
-pub(crate) async fn catch_panic<T>(future: impl Future<Output = T>) -> Result<T, Panic> {
-    let mut future = pin!(future);
-    std::future::poll_fn(|context| {
-        // Unwind safe: after a panic, the future is only dropped.
-        match catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(context))) {
-            Ok(poll) => poll.map(Ok),
-            Err(panic) => std::task::Poll::Ready(Err(panic)),
-        }
-    })
-    .await
 }
 
 #[cfg(test)]

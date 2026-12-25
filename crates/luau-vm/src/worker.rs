@@ -12,7 +12,7 @@ use std::{
     ptr::{self, NonNull},
     rc::Rc,
     sync::{
-        Arc, Mutex, OnceLock, PoisonError,
+        Arc, Mutex, MutexGuard, OnceLock, PoisonError,
         atomic::{AtomicBool, AtomicPtr, Ordering},
         mpsc,
     },
@@ -58,32 +58,6 @@ pub fn worker_functions() -> Vec<Offer> {
             },
         )
     }]
-}
-
-/// Luau's `print`, but each line is written in one piece, because workers print too.
-pub(crate) const PRINT: (&CStr, NativeFunction) = (
-    c"print",
-    NativeFunction {
-        call: print,
-        resume: None,
-    },
-);
-
-unsafe extern "C-unwind" fn print(l: *mut lua_State) -> c_int {
-    // SAFETY: called by Luau, which gives each call room for a few values. The texts stay on the stack until they are written.
-    unsafe {
-        let count = lua_gettop(l);
-        for index in 1..=count {
-            luaL_tolstring(l, index, ptr::null_mut());
-            lua_replace(l, index);
-        }
-        let (texts, sizes): (Vec<_>, Vec<_>) = (1..=count)
-            .map(|index| bytes_at(l, index))
-            .map(|text| (text.as_ptr().cast(), text.len()))
-            .unzip();
-        write_line(texts.as_ptr(), sizes.as_ptr(), texts.len());
-    }
-    0
 }
 
 struct Request {
@@ -157,15 +131,19 @@ const STOPPED: &str = "the script that started this worker has ended";
 
 impl Stop {
     fn stop(&self) {
-        let callbacks = self
-            .callbacks
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let callbacks = self.lock();
         self.is_stopped.store(true, Ordering::Relaxed);
         if let Some(callbacks) = &*callbacks {
             // SAFETY: the VM is there for as long as the lock is held.
             unsafe { interrupt(callbacks.0.as_ptr()) };
         }
+    }
+
+    /// Nothing panics halfway through a change.
+    fn lock(&self) -> MutexGuard<'_, Option<Callbacks>> {
+        self.callbacks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     fn is_stopped(&self) -> bool {
@@ -175,10 +153,7 @@ impl Stop {
     /// # Safety
     /// These must be of an open VM, or null. They must be replaced before it closes.
     unsafe fn set(&self, new: *mut lua_Callbacks) {
-        let mut callbacks = self
-            .callbacks
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut callbacks = self.lock();
         *callbacks = NonNull::new(new).map(Callbacks);
         if self.is_stopped() && !new.is_null() {
             // SAFETY: as above.
@@ -287,11 +262,11 @@ unsafe fn start_worker(l: *mut lua_State, path: Vec<u8>) -> Result<(Caller, Name
         if depth > MAX_DEPTH {
             return Err("too many workers that start another one while they load".into());
         }
-        let (failed, has_failed) = oneshot::channel();
+        let (failed, failure) = oneshot::channel();
         with_tasks(l, |tasks| {
             tasks
                 .schedule
-                .watch(async move { has_failed.await.map_or(Ok(()), Err) })
+                .watch(async move { failure.await.map_or(Ok(()), Err) })
         })
         .map_err(|error| cannot_wait(&error))?;
         let origin = Origin {
@@ -302,13 +277,13 @@ unsafe fn start_worker(l: *mut lua_State, path: Vec<u8>) -> Result<(Caller, Name
         let Started {
             worker,
             caller,
-            is_ready,
+            names,
         } = spawn_worker(new_vm, origin, failed)?;
         let outer_stop = with_tasks(l, |tasks| {
             tasks.workers.add(worker);
             tasks.workers.stop.clone()
         });
-        let names = wait_until_ready(&is_ready, outer_stop.as_deref())?;
+        let names = wait_until_ready(&names, outer_stop.as_deref())?;
         Ok((caller, names))
     }
 }
@@ -316,7 +291,7 @@ unsafe fn start_worker(l: *mut lua_State, path: Vec<u8>) -> Result<(Caller, Name
 struct Started {
     worker: Worker,
     caller: Caller,
-    is_ready: mpsc::Receiver<Result<Names, Failure>>,
+    names: mpsc::Receiver<Result<Names, Failure>>,
 }
 
 fn spawn_worker(
@@ -327,8 +302,8 @@ fn spawn_worker(
     let end = Arc::new(OnceLock::new());
     let stop = Arc::new(Stop::default());
     let (requests, received) = unbounded_channel();
-    let (alive, is_alive) = oneshot::channel();
-    let (ready, is_ready) = mpsc::channel();
+    let (alive, starter) = oneshot::channel();
+    let (ready, names) = mpsc::channel();
     let serve_and_report = {
         let stop = stop.clone();
         let end = end.clone();
@@ -336,9 +311,10 @@ fn spawn_worker(
             let serving = Serving {
                 requests: RefCell::new(received),
                 ready: Cell::new(Some(ready)),
+                has_failed_to_start: Cell::new(false),
                 end,
             };
-            if let Err(error) = serve(&new_vm, &origin, serving, is_alive, &stop)
+            if let Err(error) = serve(&new_vm, &origin, serving, starter, &stop)
                 && !stop.is_stopped()
             {
                 // Who started this may have ended already.
@@ -358,18 +334,18 @@ fn spawn_worker(
             end: end.clone(),
         },
         caller: Caller { requests, end },
-        is_ready,
+        names,
     })
 }
 
 /// Holds up the script, unless that is a worker itself and gets stopped.
 fn wait_until_ready(
-    is_ready: &mpsc::Receiver<Result<Names, Failure>>,
+    names: &mpsc::Receiver<Result<Names, Failure>>,
     stop: Option<&Stop>,
 ) -> Result<Names, Failure> {
     loop {
         // Luau cannot interrupt this, so it looks for itself now and then.
-        match is_ready.recv_timeout(Duration::from_millis(20)) {
+        match names.recv_timeout(Duration::from_millis(20)) {
             Ok(result) => return result,
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 return Err("the worker ended before it was ready".into());
@@ -395,6 +371,7 @@ pub(crate) struct Serving {
     requests: RefCell<UnboundedReceiver<Request>>,
     /// For the names of the functions, once.
     ready: Cell<Option<Ready>>,
+    has_failed_to_start: Cell<bool>,
     end: Arc<OnceLock<Error>>,
 }
 
@@ -403,16 +380,22 @@ type Names = Vec<Box<[u8]>>;
 type Ready = mpsc::Sender<Result<Names, Failure>>;
 
 impl Serving {
-    fn ready(&self, result: Result<Names, Failure>) {
-        if let Some(ready) = self.ready.take() {
-            // It fails if the script was stopped while it waited for this.
-            let _ = ready.send(result);
-        }
+    /// Returns whether this was the first time, so that whoever starts the worker hears of it.
+    fn ready(&self, result: Result<Names, Failure>) -> bool {
+        let ready = self.ready.take();
+        // It fails if the script was stopped while it waited for this.
+        ready.is_some_and(|ready| ready.send(result).is_ok())
     }
 
-    /// Tells the callers why the worker ends. The first reason counts.
+    /// Tells why the worker ends: whoever starts it, for whom it is an error of `create`, or else its callers. The first reason
+    /// counts.
     pub fn fail(&self, error: &Error) {
-        let _ = self.end.set(error.clone());
+        if self.ready(Err(error.clone().into())) {
+            self.has_failed_to_start.set(true);
+        }
+        if !self.has_failed_to_start.get() {
+            let _ = self.end.set(error.clone());
+        }
     }
 
     /// Nothing when nobody can call any more.
@@ -470,14 +453,9 @@ fn serve(
     new_vm: &NewVm,
     origin: &Origin,
     serving: Serving,
-    is_alive: oneshot::Receiver<()>,
+    starter: oneshot::Receiver<()>,
     stop: &Arc<Stop>,
 ) -> Result<(), Error> {
-    let new_vm = || {
-        let mut vm = new_vm()?;
-        vm.print_whole_lines()?;
-        Ok::<_, Error>(vm)
-    };
     let mut vm = match new_vm() {
         Ok(vm) => vm,
         Err(error) => {
@@ -492,7 +470,7 @@ fn serve(
     tasks.workers.stop = Some(stop.clone());
     let stopped = async {
         // Nothing is ever sent, so this is the end of the script that started this.
-        let _ = is_alive.await;
+        let _ = starter.await;
         Err(STOPPED.into())
     };
     let watched = tasks
@@ -513,11 +491,14 @@ fn serve(
         stop.set(ptr::null_mut());
         result
     });
-    if let Err(error) = &result {
-        serving.ready(Err(error.clone().into()));
-        serving.fail(error);
+    let Err(error) = result else {
+        return Ok(());
+    };
+    serving.fail(&error);
+    if serving.has_failed_to_start.get() {
+        return Ok(());
     }
-    result
+    Err(error)
 }
 
 /// What `worker.luau` uses. Nothing else sees them, because it takes them out of its globals before it loads a module.

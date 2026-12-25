@@ -33,7 +33,8 @@ Lute expect its `task`. [We compared](../.journal/2026-12-25-consult-waiting.md)
 - The futures need not be safe to share between threads. A Rust function that blocks holds up the script, unless it uses
   `tokio::task::spawn_blocking`, and nothing can stop such work once it runs.
 - Cancelling a coroutine drops the future that it waits for.
-- When a script fails, the coroutine that failed still runs what it left for its end, until that waits. All others just stop, and what they left for their end does not run.
+- When a script fails, the coroutine that failed still runs what it left for its end, until that waits. One that started it with `task.spawn` goes on until
+  it waits or ends too: an error must not come up in the middle of code that did nothing wrong. All others just stop, and what they left for their end does not run.
   Go, Deno, Bun and Node.js do the same. We first closed the others one by one, but what they run then can start, resume and wait for more, without an end.
 - `coroutine.resume` leaves a coroutine the turn it had from `defer` or `delay`, until it ends or waits itself. `task.spawn` and `task.resume` take that turn.
 - A host that is async itself runs scripts on another thread, such as with `spawn_blocking`. Otherwise a script fails when an `async` function that it called is to start, or when all

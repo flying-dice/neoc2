@@ -551,6 +551,29 @@ pub fn flush_output() {
     unsafe { flush_stdout() };
 }
 
+/// Luau's `print`, but it writes each line in one piece, because the scripts of several threads can print.
+pub(crate) const PRINT: NativeFunction = NativeFunction {
+    call: print,
+    resume: None,
+};
+
+unsafe extern "C-unwind" fn print(l: *mut lua_State) -> c_int {
+    // SAFETY: called by Luau, which gives each call room for a few values. The texts stay on the stack until they are written.
+    unsafe {
+        let count = lua_gettop(l);
+        for index in 1..=count {
+            luaL_tolstring(l, index, ptr::null_mut());
+            lua_replace(l, index);
+        }
+        let (texts, sizes): (Vec<_>, Vec<_>) = (1..=count)
+            .map(|index| bytes_at(l, index))
+            .map(|text| (text.as_ptr().cast(), text.len()))
+            .unzip();
+        write_line(texts.as_ptr(), sizes.as_ptr(), texts.len());
+    }
+    0
+}
+
 /// Ends the process, and gives what scripts have printed 5 seconds to get out.
 #[cold]
 fn flush_and_abort() -> ! {

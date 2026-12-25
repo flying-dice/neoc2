@@ -5,16 +5,18 @@
 //! ready there. Reading arguments, returning and raising, which can all raise, happen outside.
 
 use std::{
+    any::Any,
     ffi::c_int,
     fmt::Display,
     mem,
     panic::{AssertUnwindSafe, catch_unwind},
+    pin::pin,
     str,
 };
 
 use crate::{
     integer::{Kind, whole},
-    schedule::{Call, Finish, Panic, catch_panic},
+    schedule::{Call, Finish},
     state::{Returned, State},
 };
 
@@ -326,6 +328,21 @@ fn deliver<'call, V: Value>(
 #[cold]
 fn raise_panic(state: &State<'_>, message: &str) -> ! {
     state.raise(&format!("{}: {message}", state.function_name()))
+}
+
+type Panic = Box<dyn Any + Send>;
+
+/// Runs a future to its end, or to its panic.
+async fn catch_panic<T>(future: impl Future<Output = T>) -> Result<T, Panic> {
+    let mut future = pin!(future);
+    std::future::poll_fn(|context| {
+        // Unwind safe: after a panic, the future is only dropped.
+        match catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(context))) {
+            Ok(poll) => poll.map(Ok),
+            Err(panic) => std::task::Poll::Ready(Err(panic)),
+        }
+    })
+    .await
 }
 
 /// What a function said when it panicked.

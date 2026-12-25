@@ -32,7 +32,7 @@ another thread, and gives the script its functions.
 - `vm.create` holds up the script until the module is loaded, as `require` does, so that modules can use it too.
 - To stop a worker that never waits, another thread sets Luau's `interrupt`, which Luau allows. It raises an error wherever the worker is, and
   again if the script catches that. A Rust function that blocks cannot be stopped, so the script only ends after it.
-- `print` writes each line in one piece where there can be workers, because Luau's own writes each value separately, and lines of two threads would mix.
+- `print` writes each line in one piece, because Luau's own writes each value separately, and lines of two threads would mix.
 - A call takes and returns up to 7,000 values, because that is what fits on Luau's stack. A table takes more.
 - A cancelled call goes on in the worker, and its answer is dropped.
 - A call whose coroutine nobody can resume any more fails, once Luau has collected that in the worker.

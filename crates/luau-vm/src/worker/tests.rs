@@ -5,7 +5,10 @@ use std::{
     io,
     path::{Path, PathBuf},
     ptr,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -47,6 +50,7 @@ const FILES: [(&str, &str); 8] = [
             larger = function(number) return number + 1 end,
             fail = function(error_) error(error_) end,
             print = function() return print end,
+            say = function(...) print(...) end,
             cancel = function() task.delay(0, coroutine.close, coroutine.running()) coroutine.yield() end,
             finish = function(seconds) task.wait(seconds) return 'done' end,
             hostile = function() setfenv(3, {}) for name in getfenv(0) do error(name) end return 'answered' end,
@@ -120,7 +124,7 @@ fn worker_vm_with(counted: Arc<()>) -> Result<Vm, Error> {
     // Without native code, which takes long to make under valgrind.
     let mut vm = Vm::without_native_code()?;
     vm.add_require(Shop { _counted: counted }, MODULES)?;
-    vm.add_workers(worker_vm)?;
+    vm.add_workers(worker_vm);
     Ok(vm)
 }
 
@@ -304,7 +308,7 @@ fn an_error_that_a_worker_does_not_catch_ends_the_script() {
         task.wait(60)";
     assert_eq!(run(source).1.unwrap_err(), "broken");
     let source = "vm.create('./echo').fail_at_end() task.wait(5)";
-    assert_eq!(run(source).1.unwrap_err(), "echo.luau:11: at the end");
+    assert_eq!(run(source).1.unwrap_err(), "echo.luau:12: at the end");
     // The caller has one of its own to show, which must be the same.
     let source = "
         local worker = vm.create('./echo')
@@ -317,8 +321,7 @@ fn an_error_that_a_worker_does_not_catch_ends_the_script() {
 fn a_worker_that_nobody_can_call_ends() {
     let mut vm = with_notes(worker_vm().unwrap());
     let counted = WORKERS.with(Arc::clone);
-    vm.add_workers(move || worker_vm_with(counted.clone()))
-        .unwrap();
+    vm.add_workers(move || worker_vm_with(counted.clone()));
     // The one here and the one in the function above are not of workers.
     vm.offer(c"workers", || {
         WORKERS.with(|counted| Arc::strong_count(counted) as u32 - 2)
@@ -335,6 +338,24 @@ fn a_worker_that_nobody_can_call_ends() {
         end
         note(tostring(workers()))";
     assert_eq!(run_in(&mut vm, source), ("0".into(), Ok(())));
+}
+
+/// Such as one that hides what scripts print.
+#[test]
+fn a_worker_keeps_the_print_of_its_host() {
+    static PRINTED: AtomicU32 = AtomicU32::new(0);
+
+    fn silent_vm() -> Result<Vm, Error> {
+        let mut vm = worker_vm()?;
+        vm.offer(c"print", |_: &str| {
+            PRINTED.fetch_add(1, Ordering::Relaxed);
+        })?;
+        vm.add_workers(silent_vm);
+        Ok(vm)
+    }
+    let source = b"require('@neoc/vm').create('./echo').say('pears')";
+    silent_vm().unwrap().run(c"@main.luau", source).unwrap();
+    assert_eq!(PRINTED.load(Ordering::Relaxed), 1);
 }
 
 #[test]
@@ -379,7 +400,7 @@ fn running_out_of_memory_leaves_the_vm_in_order() {
         MODULES,
     )
     .unwrap();
-    vm.add_workers(worker_vm).unwrap();
+    vm.add_workers(worker_vm);
     vm.offer(c"refuse_after", |allocations: u32| {
         ALLOCATIONS_LEFT.set(Some(allocations));
     })
