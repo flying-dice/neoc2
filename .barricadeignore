@@ -1,0 +1,7 @@
+# Generated files that are too large for a review. Add only files that a test makes again and compares: nobody sees a change by hand in them.
+
+# `cargo test --package module-bindgen --test committed` compares these.
+/crates/rust-std/generated/
+
+# `cargo test --package module-bindgen --test reports` compares this one.
+/crates/module-bindgen/tests/sample/expected-std.md
