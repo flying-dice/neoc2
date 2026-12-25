@@ -24,3 +24,16 @@ None of the three applies to what a script can do, to `unsafe` code, or to the m
 comment, a document or a `TODO: clean-code` marker explains it.
 
 @.claude/skills/clean-code/SKILL.md
+
+
+## >5 Review Rounds
+When repeated blocking reviews fail to converge, stop recommending isolated patches.
+Review the entire affected design and the history of defects and attempted fixes.
+Identify the common root causes and the invariants the design fails to enforce.
+Consider whether the implementation choices are wrong, not merely whether individual fixes are incomplete.
+Compare established implementations and industry design patterns using primary evidence.
+Consider retaining the design, structurally refactoring it, or replacing it; explain the tradeoffs
+Do not have bias or preference for retaining the existing design it's likely wrong or to complex to maintain, hence the large number of review rounds.
+
+Recommend the best coherent design that eliminates the recurring class of defects.
+Do proper research into the problem and required patterns to solve it, learn from other projects implementing the same patters, bring that experience to this project.
