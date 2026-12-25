@@ -122,9 +122,27 @@ Feature: See what scripts get of a crate
             pub fn put(&mut self, fruit: &str) { self.0.push(fruit.to_owned()) }
             pub fn count(&self) -> usize { self.0.len() }
             pub fn sell(self) -> u32 { 5 }
-            pub fn first(&self) -> &Basket { self }
         }
         pub fn sleep(_: &std::time::Duration) {}
+        """
+      When I ask for the report of `shop`
+      Then the report lists only:
+        """
+        - crate `shop`: a table
+        - struct `shop::Basket`: a table
+        - method `shop::Basket::count`: offered as `(&Basket) -> usize`
+        - associated function `shop::Basket::new`: offered as `() -> Basket`
+        - method `shop::Basket::put`: offered as `(&mut Basket, &str) -> ()`
+        - method `shop::Basket::sell`: offered as `(Basket) -> u32`
+        - function `shop::sleep`: offered as `(&Duration) -> ()`
+        """
+
+    Scenario: A borrowed value, or one of a type with parameters, is not available
+      Given a Rust crate `shop` containing:
+        """
+        pub struct Fruit;
+        pub struct Basket(Fruit);
+        impl Basket { pub fn first(&self) -> &Fruit { &self.0 } }
         pub struct Label<T>(T);
         pub fn label() -> Label<u32> { Label(3) }
         pub struct View<'a>(&'a str);
@@ -135,15 +153,11 @@ Feature: See what scripts get of a crate
         """
         - crate `shop`: a table
         - struct `shop::Basket`: a table
-        - method `shop::Basket::count`: offered as `(&Basket) -> usize`
-        - method `shop::Basket::first`: not available: it gives `&Basket`
-        - associated function `shop::Basket::new`: offered as `() -> Basket`
-        - method `shop::Basket::put`: offered as `(&mut Basket, &str) -> ()`
-        - method `shop::Basket::sell`: offered as `(Basket) -> u32`
+        - method `shop::Basket::first`: not available: it gives `&Fruit`
+        - struct `shop::Fruit`: a table
         - struct `shop::Label`: a table
         - struct `shop::View`: a table
         - function `shop::label`: not available: it gives `Label<u32>`
-        - function `shop::sleep`: offered as `(&Duration) -> ()`
         - function `shop::view`: not available: it takes `&View<'_>`
         """
 

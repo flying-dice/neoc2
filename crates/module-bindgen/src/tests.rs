@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::plan::{
     Answer, Binding, CodeSource, Definition, HeldType, Item, LUAU_KEYWORDS, LuauType, Offer,
@@ -156,6 +156,7 @@ fn plans_of_two_crates_cannot_be_merged() {
 fn plan_with_types(os: &str, functions: &[(&str, &str, &str)]) -> Plan {
     let paths: Vec<_> = functions.iter().map(|(path, _, _)| *path).collect();
     let mut plan = plan(os, &[], &paths);
+    let systems = plan.systems.clone();
     for (item, (_, path, definition)) in plan.items.iter_mut().zip(functions) {
         let Answer::Offered(Offer::Function(bindings)) = &mut item.answer else {
             unreachable!()
@@ -164,11 +165,14 @@ fn plan_with_types(os: &str, functions: &[(&str, &str, &str)]) -> Plan {
             rust: "_".to_owned(),
             luau: LuauType::Held(HeldType {
                 path: (*path).to_owned(),
-                definitions: BTreeSet::from([Definition {
-                    crate_name: "dep".to_owned(),
-                    crate_id: None,
-                    path: (*definition).to_owned(),
-                }]),
+                definitions: BTreeMap::from([(
+                    Definition {
+                        crate_name: "dep".to_owned(),
+                        crate_id: None,
+                        path: (*definition).to_owned(),
+                    },
+                    systems.clone(),
+                )]),
             }),
         };
     }
@@ -193,9 +197,44 @@ fn types_that_differ_on_each_system_do_so_on_all() {
     };
     let plan = Plan::merge([on("linux", "::A", "::B"), on("windows", "::B", "::A")]).unwrap();
     let types = plan.luau_types();
-    let brands = types.lines().filter_map(|line| line.split_once("@type"));
-    let brands: BTreeSet<_> = brands.map(|(_, brand)| brand).collect();
-    assert_eq!(brands.len(), 2, "{types}");
+    let expected = [
+        "dep::A on linux or dep::B on windows",
+        "dep::A on windows or dep::B on linux",
+    ];
+    assert_eq!(brands(&types), BTreeSet::from(expected), "{types}");
+}
+
+fn brands(types: &str) -> BTreeSet<&str> {
+    let after = types.split(r#"["@type"]: ""#).skip(1);
+    after
+        .map(|after| after.split_once('"').unwrap().0)
+        .collect()
+}
+
+#[test]
+fn a_type_is_the_same_one_whatever_name_a_crate_has_for_it() {
+    let merged = |path: &str| {
+        let on = |os, definition| plan_with_types(os, &[("shop::open", path, definition)]);
+        Plan::merge([on("linux", "::unix::A"), on("windows", "::windows::B")]).unwrap()
+    };
+    let [one, other] = ["dep::Handle", "shop::Handle"].map(|path| merged(path).luau_types());
+    assert_eq!(brands(&one), brands(&other));
+}
+
+/// As from two versions of `dep`, none of which `shop` passes on.
+#[test]
+fn two_types_with_one_path_stay_two() {
+    let functions = [
+        ("shop::old", "dep::Token", "::Token"),
+        ("shop::new", "dep::Token", "::Token2"),
+    ];
+    let on = |os| plan_with_types(os, &functions);
+    let types = Plan::merge([on("linux"), on("windows")])
+        .unwrap()
+        .luau_types();
+    let expected = BTreeSet::from(["dep::Token", "dep::Token2"]);
+    assert_eq!(brands(&types), expected, "{types}");
+    assert_eq!(types.matches("export type dep_Token").count(), 2, "{types}");
 }
 
 #[test]

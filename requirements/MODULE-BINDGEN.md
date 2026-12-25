@@ -136,11 +136,13 @@ and `&mut String` are not available.
 - What the type has inside are its methods: `basket:count()` is `shop.Basket.count(basket)`. The bindings of a crate bring them for its own
   types and for those that it passes on with `pub use`. So a `Duration` from a function of `shop` has them after `require("@rust/std")`.
 - To the checker too, a type is the same one in the files of all crates, whatever name each of them has for it. Only if a crate uses two versions of
-  another one, their types get an id that the files of others do not have. Only the file of its own crate
-  has its methods. So there are two mistakes that the checker does not find, and that are errors when the script runs:
-  - a method that does not exist, on a value from a function of another crate, as in `local age = shop.age()` and then `age:refuel()`
+  another one, their types get an id that the files of others do not have. And a type that each system defines somewhere else is only the same one in
+  the files of two crates if both have it on the same systems.
+- There are two mistakes that the checker does not find, and that are errors when the script runs:
+  - a method that does not exist, on a value from a function of another crate, as in `local age = shop.age()` and then `age:refuel()`. Only the file
+    of the type's own crate has its methods.
   - with Luau's new solver, a variable of the wrong type between two crates, as in `local opened = shop.opened()`, which gives an `Instant`, and
-    then `std.thread.sleep(opened)`, which takes a `Duration`
+    then `std.thread.sleep(opened)`, which takes a `Duration`. This solver finds no difference between a type with methods and one that may have any.
 - A function that takes a value leaves the script nothing of it: to use it again is an error that names this function. If the type is `Copy`, the
   function gets a copy, as in Rust.
 - The Luau types have one for each type of such a value, for a script to name, as in `basket: shop.Basket`. It has the names of the path, as in

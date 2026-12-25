@@ -7,6 +7,7 @@ use std::{
     fmt::{self, Display, Formatter},
 };
 
+use crate::systems::restriction;
 pub use crate::systems::{System, Systems};
 
 /// The answers for one crate.
@@ -98,8 +99,8 @@ pub enum LuauType {
 pub struct HeldType {
     /// Where Rust source finds it, such as `std::time::Duration`.
     pub path: String,
-    /// Systems can have different ones.
-    pub definitions: BTreeSet<Definition>,
+    /// Systems can have different ones. Here, each has the systems where a function has the type.
+    pub definitions: BTreeMap<Definition, Systems>,
 }
 
 /// Where a type is defined, which is the same whatever crate offers it.
@@ -114,13 +115,15 @@ pub struct Definition {
 }
 
 impl HeldType {
-    /// No two types have the same.
+    /// No two types have the same. A type has the same one in the plans of all crates that have it on the same systems.
     pub(crate) fn identity(&self) -> String {
-        let definitions: Vec<_> = self.definitions.iter().map(Definition::to_string).collect();
-        match &definitions[..] {
-            [definition] => definition.clone(),
-            several => format!("{}: {}", self.path, several.join(" or ")),
-        }
+        let all: Systems = self.definitions.values().flatten().cloned().collect();
+        let definitions = self.definitions.iter();
+        let definitions = definitions.map(|(definition, systems)| {
+            let on = restriction(systems, &all).map(|on| format!(" {on}"));
+            format!("{definition}{}", on.unwrap_or_default())
+        });
+        definitions.collect::<Vec<_>>().join(" or ")
     }
 }
 
@@ -236,14 +239,32 @@ impl Plan {
 }
 
 /// Each system can define a type somewhere else, as in a module of its own. To scripts, what has one path is one type.
+/// But if one plan already has several types under a path, such as those of two versions of a crate, nothing says which
+/// of them belong together.
 fn unify_held_types(plans: &mut [Plan]) {
-    let mut definitions: BTreeMap<String, BTreeSet<Definition>> = BTreeMap::new();
+    let mut ambiguous = BTreeSet::new();
+    for plan in &*plans {
+        let mut paths = BTreeSet::new();
+        let held_types = plan.held_types().into_keys();
+        let repeated = held_types.filter(|of| !paths.insert(&of.path));
+        ambiguous.extend(repeated.map(|of| of.path.clone()));
+    }
+    let key = |of: &HeldType| {
+        let definitions = ambiguous
+            .contains(&of.path)
+            .then(|| of.definitions.keys().cloned().collect::<Vec<_>>());
+        (of.path.clone(), definitions)
+    };
+    let mut unified: BTreeMap<_, BTreeMap<Definition, Systems>> = BTreeMap::new();
     for of in plans.iter().flat_map(|plan| plan.held_types().into_keys()) {
-        let of_path = definitions.entry(of.path.clone()).or_default();
-        of_path.extend(of.definitions.iter().cloned());
+        let definitions = unified.entry(key(of)).or_default();
+        for (definition, systems) in &of.definitions {
+            let already = definitions.entry(definition.clone()).or_default();
+            already.extend(systems.iter().cloned());
+        }
     }
     for of in plans.iter_mut().flat_map(Plan::held_types_mut) {
-        of.definitions.clone_from(&definitions[&of.path]);
+        of.definitions.clone_from(&unified[&key(of)]);
     }
 }
 
