@@ -132,6 +132,18 @@ fn a_closed_handle_never_leads_to_another_file() {
 }
 
 #[test]
+fn a_file_copied_onto_itself_stays_whole() {
+    let folder = TempDir::new().unwrap();
+    let path = within(&folder, "file");
+    put(&path, b"content");
+    copy(&path, &path).unwrap();
+    let second_name = within(&folder, "second name");
+    link(&path, &second_name).unwrap();
+    copy(&path, &second_name).unwrap();
+    assert_eq!(contents(&path), b"content");
+}
+
+#[test]
 fn a_file_with_more_than_a_text_can_have_is_an_error() {
     let folder = TempDir::new().unwrap();
     let path = within(&folder, "file");
@@ -141,6 +153,182 @@ fn a_file_with_more_than_a_text_can_have_is_an_error() {
         assert_eq!(kind_of_error(read_all_within(file, size)), expected);
         close(file).unwrap();
     }
+}
+
+#[cfg(unix)]
+fn make_pipe(path: &Path) {
+    let made = std::process::Command::new("mkfifo").arg(path).status();
+    assert!(made.unwrap().success());
+}
+
+/// Nobody writes to it, so opening it would wait for ever.
+#[cfg(unix)]
+#[test]
+fn a_pipe_is_not_copied() {
+    let folder = TempDir::new().unwrap();
+    let pipe = within(&folder, "pipe");
+    make_pipe(path_of(&pipe).unwrap());
+    let refused = kind_of_error(copy(&pipe, &within(&folder, "copy")));
+    assert_eq!(refused, Some(ErrorKind::InvalidInput));
+}
+
+#[test]
+fn a_copy_replaces_all_of_a_longer_file() {
+    let folder = TempDir::new().unwrap();
+    let (short, long) = (within(&folder, "short"), within(&folder, "long"));
+    put(&short, b"short");
+    put(&long, b"longer than that");
+    copy(&short, &long).unwrap();
+    assert_eq!(contents(&long), b"short");
+}
+
+#[test]
+fn a_folder_is_not_copied_not_even_onto_itself() {
+    let folder = TempDir::new().unwrap();
+    let path = within(&folder, "");
+    assert!(copy(&path, &path).is_err());
+    assert!(copy(&path, &within(&folder, "copy")).is_err());
+    assert!(!exists(&within(&folder, "copy")).unwrap());
+}
+
+#[cfg(unix)]
+fn mode_of(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o7777
+}
+
+#[cfg(unix)]
+fn put_with_mode(path: &Path, content: &str, mode: u32) {
+    std::fs::write(path, content).unwrap();
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(mode);
+    std::fs::set_permissions(path, mode).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copy_does_not_run_as_its_owner() {
+    let folder = TempDir::new().unwrap();
+    put_with_mode(&folder.path().join("source"), "#!/bin/sh", 0o6755);
+    copy(&within(&folder, "source"), &within(&folder, "new")).unwrap();
+    assert_eq!(mode_of(&folder.path().join("new")), 0o755);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_new_copy_gets_the_permissions_of_the_source() {
+    let folder = TempDir::new().unwrap();
+    let source = folder.path().join("source");
+    put_with_mode(&source, "#!/bin/sh", 0o751);
+    copy(&within(&folder, "source"), &within(&folder, "new")).unwrap();
+    assert_eq!(mode_of(&folder.path().join("new")), 0o751);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copy_makes_the_file_that_a_link_waits_for() {
+    let folder = TempDir::new().unwrap();
+    std::fs::write(folder.path().join("source"), "new").unwrap();
+    std::fs::create_dir(folder.path().join("releases")).unwrap();
+    let links = [("current", "releases/latest"), ("releases/latest", "app")];
+    for (link, target) in links {
+        std::os::unix::fs::symlink(target, folder.path().join(link)).unwrap();
+    }
+    copy(&within(&folder, "source"), &within(&folder, "current")).unwrap();
+    for (link, target) in links {
+        let target_now = std::fs::read_link(folder.path().join(link)).unwrap();
+        assert_eq!(target_now, Path::new(target));
+    }
+    assert_eq!(contents(&within(&folder, "releases/app")), b"new");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copy_over_a_file_has_the_permissions_of_the_source() {
+    let folder = TempDir::new().unwrap();
+    let (source, old) = (folder.path().join("source"), folder.path().join("old"));
+    put_with_mode(&source, "new", 0o600);
+    put_with_mode(&old, "mine", 0o644);
+    std::os::unix::fs::symlink("old", folder.path().join("link")).unwrap();
+    copy(&within(&folder, "source"), &within(&folder, "link")).unwrap();
+    assert_eq!(
+        std::fs::read_link(folder.path().join("link")).unwrap(),
+        Path::new("old")
+    );
+    assert_eq!(
+        (contents(&within(&folder, "old")), mode_of(&old)),
+        (b"new".to_vec(), 0o600)
+    );
+}
+
+/// It cannot be opened to write to it, but whoever is allowed everything can do that anyway.
+#[test]
+fn a_file_that_is_read_only_can_be_copied_onto_itself() {
+    let folder = TempDir::new().unwrap();
+    let path = folder.path().join("file");
+    std::fs::write(&path, "content").unwrap();
+    let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&path, permissions.clone()).unwrap();
+    let name = within(&folder, "file");
+    copy(&name, &name).unwrap();
+    assert_eq!(std::fs::metadata(&path).unwrap().permissions(), permissions);
+    assert_eq!(contents(&name), b"content");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_new_copy_of_a_file_that_is_read_only_is_too() {
+    let folder = TempDir::new().unwrap();
+    let source = folder.path().join("source");
+    std::fs::write(&source, "content").unwrap();
+    let mut permissions = std::fs::metadata(&source).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&source, permissions).unwrap();
+    copy(&within(&folder, "source"), &within(&folder, "new")).unwrap();
+    let copied = std::fs::metadata(folder.path().join("new")).unwrap();
+    assert!(copied.permissions().readonly());
+}
+
+#[test]
+fn an_error_names_both_paths() {
+    let folder = TempDir::new().unwrap();
+    let (source, target) = (within(&folder, "source"), within(&folder, "target"));
+    let message = copy(&source, &target).unwrap_err().to_string();
+    let paths = ["source", "target"].map(|name| folder.path().join(name).display().to_string());
+    assert!(message.starts_with(&format!(
+        "Error creating copy of {} at {}: ",
+        paths[0], paths[1]
+    )));
+}
+
+#[test]
+fn a_thread_does_not_get_at_the_files_of_another() {
+    let folder = TempDir::new().unwrap();
+    let file = open_to_write(&within(&folder, "file"), "w").unwrap();
+    let there = std::thread::spawn(move || kind_of_error(write(file, b"")));
+    assert_eq!(there.join().unwrap(), Some(ErrorKind::InvalidInput));
+    close(file).unwrap();
+}
+
+/// Nothing may open the pipe to read from it too, because that waits for whoever writes to it.
+#[cfg(unix)]
+#[test]
+fn a_file_is_copied_to_a_pipe_that_someone_reads() {
+    let folder = TempDir::new().unwrap();
+    let (source, pipe) = (folder.path().join("file"), folder.path().join("pipe"));
+    std::fs::write(&source, "content").unwrap();
+    make_pipe(&pipe);
+    let reader = std::thread::spawn({
+        let pipe = pipe.clone();
+        move || std::fs::read(pipe).unwrap()
+    });
+    copy(
+        source.as_os_str().as_encoded_bytes(),
+        pipe.as_os_str().as_encoded_bytes(),
+    )
+    .unwrap();
+    assert_eq!(reader.join().unwrap(), b"content");
 }
 
 #[test]
@@ -186,22 +374,4 @@ fn links_and_names_that_are_not_utf_8_work() {
     assert_eq!(listed, [&b"link"[..], b"link", b"odd\xff", b"file"]);
     remove(&odd).unwrap();
     assert!(!exists(&link).unwrap());
-}
-
-#[test]
-fn an_error_names_both_paths() {
-    let folder = TempDir::new().unwrap();
-    let (source, target) = (within(&folder, "source"), within(&folder, "target"));
-    let message = link(&source, &target).unwrap_err().to_string();
-    let paths = ["source", "target"].map(|name| folder.path().join(name).display().to_string());
-    assert!(message.contains(&paths[0]) && message.contains(&paths[1]));
-}
-
-#[test]
-fn a_thread_does_not_get_at_the_files_of_another() {
-    let folder = TempDir::new().unwrap();
-    let file = open_to_write(&within(&folder, "file"), "w").unwrap();
-    let there = std::thread::spawn(move || kind_of_error(write(file, b"")));
-    assert_eq!(there.join().unwrap(), Some(ErrorKind::InvalidInput));
-    close(file).unwrap();
 }

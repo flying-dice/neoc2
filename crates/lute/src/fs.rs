@@ -189,6 +189,79 @@ fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
     }
 }
 
+/// Copies the content of a file and its permissions, as Lute does: into the target if that is there. So whoever has that
+/// open sees the new content, and it keeps its owner, its group and its other names. As with [`std::fs::copy`], the rules
+/// beyond the permissions of Unix, such as access control lists, stay those of the target or its folder. Unlike in Lute,
+/// the copy does not get the bits to run as its owner or its group, or the sticky one.
+///
+/// The source must be a regular file. The target can be another thing that takes bytes, such as a pipe. A file that is
+/// copied onto itself stays whole, whatever names it has.
+pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
+    let (source, target) = (path_of(source)?, path_of(target)?);
+    copy_file(source, target).map_err(failed_between("Error creating copy of", source, target))
+}
+
+/// Everything is asked of the open files, so it does not matter if the paths lead to others in between.
+#[cfg(unix)]
+fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+
+    // Opening a pipe waits for whoever writes to it, but not with this. It means nothing for a regular file.
+    let mut source = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(source)?;
+    let about_source = source.metadata()?;
+    if !about_source.is_file() {
+        return Err(not_regular());
+    }
+    // A program that runs as its owner would run as the owner of the copy, which may be another one.
+    let mode = about_source.permissions().mode() & 0o777;
+    let file_identity = |about: &fs::Metadata| (about.dev(), about.ino());
+    let is_source = |about: &fs::Metadata| file_identity(about) == file_identity(&about_source);
+    let opened = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(mode)
+        .open(target);
+    let mut target = match opened {
+        // It may be read-only.
+        Err(_) if fs::metadata(target).is_ok_and(|about| is_source(&about)) => return Ok(()),
+        opened => opened?,
+    };
+    let about_target = target.metadata()?;
+    if is_source(&about_target) {
+        return Ok(());
+    }
+    if !about_target.is_file() {
+        return io::copy(&mut source, &mut target).map(drop);
+    }
+    // Until all is copied, only who may open both files can open the target.
+    let mode_of_both = about_target.permissions().mode() & mode;
+    target.set_permissions(fs::Permissions::from_mode(mode_of_both))?;
+    target.set_len(0)?;
+    io::copy(&mut source, &mut target)?;
+    target.set_permissions(fs::Permissions::from_mode(mode))
+}
+
+#[cfg(not(unix))]
+fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
+    if !fs::metadata(source)?.is_file() {
+        return Err(not_regular());
+    }
+    // An error if there is no target yet.
+    if same_file::is_same_file(source, target).unwrap_or(false) {
+        return Ok(());
+    }
+    fs::copy(source, target).map(drop)
+}
+
+fn not_regular() -> io::Error {
+    let problem = "the source is not a regular file";
+    io::Error::new(io::ErrorKind::InvalidInput, problem)
+}
+
 fn failed(action: &'static str, path: &Path) -> impl FnOnce(io::Error) -> Error {
     move |error| Error::Path {
         action,
