@@ -8,7 +8,7 @@ use output::{Outputs, run_outside_tokio};
 
 use crate::{
     MAX_TEXT_SIZE, environment,
-    error::{Error, utf8_path},
+    error::{Error, shown, utf8_path},
     os_text,
 };
 
@@ -140,7 +140,7 @@ fn finish(
         "default" => run_outside_tokio(|| finish_with_output(command)).map_err(Error::Spawning)?,
         "inherit" => finish_without_output(command, Stdio::inherit),
         "none" => finish_without_output(command, Stdio::null),
-        _ => Err(Error::UnknownStdio(stdio.to_owned())),
+        _ => Err(Error::UnknownStdio(shown(stdio.as_bytes()))),
     }
 }
 
