@@ -4,8 +4,7 @@ use std::{
     alloc::{Layout, alloc, dealloc, realloc},
     cell::Cell,
     ffi::{CString, c_void},
-    fmt,
-    num::ParseFloatError,
+    fmt, io,
     panic::panic_any,
     ptr,
     sync::atomic::{AtomicBool, Ordering},
@@ -14,7 +13,7 @@ use std::{
 use luau_sys::lua_newstate;
 
 use crate::{
-    ErrorCode, Vm,
+    Coded, ErrorCode, Vm,
     state::{Returned, State},
     typed::Value,
 };
@@ -176,25 +175,16 @@ fn arguments_keep_their_order() {
 
 #[test]
 fn functions_that_others_wrote_need_nothing_added() {
-    struct Coded(ParseFloatError);
-    impl fmt::Display for Coded {
-        fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-            self.0.fmt(f)
-        }
-    }
-    impl ErrorCode for Coded {
-        fn code(&self) -> &str {
-            "parse_float_error"
-        }
-    }
-
     let mut vm = Vm::new().unwrap();
     vm.offer(c"sqrt", f64::sqrt).unwrap();
     // Borrows from its argument.
     vm.offer(c"trim", str::trim).unwrap();
     // Their errors can have no code, because the trait is not theirs. So they are wrapped.
-    vm.offer(c"parse", |text: &str| text.parse::<f64>().map_err(Coded))
-        .unwrap();
+    vm.offer(c"parse", |text: &str| {
+        let number = text.parse::<f64>();
+        number.map_err(|error| Coded::new(&error, "parse_float_error"))
+    })
+    .unwrap();
     let source = br#"
         assert(sqrt(9) == 3)
         assert(trim("  ab ") == "ab" and trim(" ") == "" and trim(12) == "12")
@@ -750,4 +740,70 @@ fn running_out_of_memory_is_an_error_wherever_it_happens() {
         end
     "#;
     vm.run(c"=test", source).unwrap();
+}
+
+#[test]
+fn a_code_is_the_name_of_the_kind() {
+    #[derive(Debug)]
+    enum Kind {
+        BadPear,
+        _Unnamed,
+        E2BIG,
+        WithNumber(#[expect(dead_code)] u32),
+        WithField {
+            #[expect(dead_code)]
+            field: u32,
+        },
+    }
+
+    let kinds: [&dyn fmt::Debug; 6] = [
+        &Kind::BadPear,
+        &Kind::_Unnamed,
+        &Kind::E2BIG,
+        &"BadPear",
+        &Kind::WithNumber(3),
+        &Kind::WithField { field: 3 },
+    ];
+    let codes = kinds.map(|kind| {
+        Coded::of_kind(String::new(), kind, "other")
+            .code()
+            .to_owned()
+    });
+    let expected = [
+        "bad_pear",
+        "unnamed",
+        "e2big",
+        "bad_pear",
+        "with_number",
+        "with_field",
+    ];
+    assert_eq!(codes, expected);
+}
+
+#[test]
+fn what_is_no_name_is_no_code() {
+    let kinds: [&dyn fmt::Debug; 9] = [
+        &404,
+        &"_404",
+        &"__",
+        &"not today",
+        &"",
+        &None::<u32>,
+        &Some("Pear"),
+        &true,
+        &["Pear"],
+    ];
+    for kind in kinds {
+        assert_eq!(
+            Coded::of_kind(String::new(), kind, "other").code(),
+            "other",
+            "{kind:?}"
+        );
+    }
+}
+
+#[test]
+fn an_error_keeps_its_message() {
+    let error = Coded::new(&io::Error::other("no pears"), "error");
+    assert_eq!((error.code(), &*error.to_string()), ("error", "no pears"));
 }

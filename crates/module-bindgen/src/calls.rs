@@ -1,0 +1,520 @@
+//! The calls that a script can make, as rustc's trait solver sees them with the traits of `luau-vm`.
+
+use heck::ToSnakeCase;
+use rustc_hir::{
+    Mutability,
+    def_id::{CRATE_DEF_ID, CrateNum, DefId},
+};
+use rustc_infer::infer::{BoundRegionConversionTime::FnCall, InferCtxt};
+use rustc_middle::ty::{
+    self, FnSig, GenericArg, GenericArgsRef, Ty, TyCtxt, TypeVisitableExt,
+    fast_reject::{TreatParams, simplify_type},
+    print::with_no_trimmed_paths,
+};
+use rustc_span::{DUMMY_SP, Symbol, sym};
+use rustc_trait_selection::{
+    infer::InferCtxtExt,
+    traits::{FulfillmentError, Obligation, ObligationCause, ObligationCtxt, TraitErrors},
+};
+
+use crate::{
+    names::Through,
+    rustc::{short, solve},
+    source::{Alternatives, Fitting, Returns},
+};
+
+/// The traits that decide about a call: Rust's own `Error`, and three of `luau-vm`.
+pub struct Calls<'tcx> {
+    tcx: TyCtxt<'tcx>,
+    argument: DefId,
+    value: DefId,
+    function: DefId,
+    error: DefId,
+}
+
+/// How far rustc and `luau-vm` agreed to a call before one of them refused it, in this order.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Stage {
+    Arguments,
+    Result,
+    Error,
+    Whole,
+}
+
+enum Stop<'tcx> {
+    /// The types do not fit this bound of the function.
+    Unfit(String),
+    Refused(Stage, String),
+    /// The caller has to choose one of these types, if no other argument decides it.
+    Open(Vec<Ty<'tcx>>),
+    /// No argument has decided it.
+    StillOpen,
+}
+
+/// What an attempt does about an argument whose type rustc does not know yet.
+#[derive(Clone, Copy, PartialEq)]
+enum Choice<'tcx> {
+    Type(Ty<'tcx>),
+    LeftToOthers,
+}
+
+impl<'tcx> Calls<'tcx> {
+    pub fn new(tcx: TyCtxt<'tcx>, luau_vm: CrateNum) -> Result<Self, String> {
+        let find = |name: &str| {
+            let mut traits = tcx.traits(luau_vm).iter().copied();
+            let found = traits.find(|&id| tcx.item_name(id).as_str() == name);
+            found.ok_or_else(|| format!("the crate `luau_vm` has no trait `{name}`"))
+        };
+        let error = tcx.get_diagnostic_item(Symbol::intern("Error"));
+        Ok(Self {
+            tcx,
+            argument: find("Argument")?,
+            value: find("Value")?,
+            function: find("Function")?,
+            error: error.ok_or("this Rust has no trait `Error`")?,
+        })
+    }
+
+    /// The bindings for each choice of types that fits, or why there is none.
+    pub fn of(&self, id: DefId, path: &str, through: Through) -> Result<Vec<Alternatives>, String> {
+        if let Some(reason) = self.reason_against(id) {
+            return Err(reason);
+        }
+        let mut found: Vec<Alternatives> = Vec::new();
+        let mut reasons = Reasons::default();
+        let mut pending = vec![Vec::new()];
+        while let Some(chosen) = pending.pop() {
+            let bindings = solve(self.tcx, |infcx| {
+                Call::new(self, infcx, id, path).bindings(through, &chosen)
+            });
+            let gives_up = || {
+                let reason = "rustc gives up on its bounds".to_owned();
+                Err(Stop::Refused(Stage::Arguments, reason))
+            };
+            match bindings.unwrap_or_else(gives_up) {
+                Ok(bindings) => {
+                    // One choice can leave to rustc what another one tries.
+                    let mut others = found.iter().map(|other| &other.best.source);
+                    if !others.any(|other| *other == bindings.best.source) {
+                        found.push(bindings);
+                    }
+                }
+                Err(Stop::Open(types)) => {
+                    // Even a later argument can decide the type, so each is also left to the others. That
+                    // is cheap enough: `luau-vm` passes at most eight, so 9,841 attempts in half a second.
+                    let choices = types.into_iter().map(Choice::Type);
+                    let choices = choices.chain([Choice::LeftToOthers]);
+                    let with = |choice| [&chosen[..], &[choice]].concat();
+                    pending.extend(choices.rev().map(with));
+                }
+                Err(Stop::StillOpen) => {}
+                // The attempts that choose every type give the reasons.
+                Err(Stop::Unfit(_)) if chosen.contains(&Choice::LeftToOthers) => {}
+                Err(Stop::Unfit(bound)) => reasons.add_unfit(bound),
+                Err(Stop::Refused(stage, reason)) => reasons.add_refused(stage, reason),
+            }
+        }
+        if found.is_empty() {
+            Err(reasons.best())
+        } else {
+            Ok(found)
+        }
+    }
+
+    /// Why nobody can call it, whatever the types are. `luau-vm` limits the number of arguments, and so
+    /// the number of choices too.
+    fn reason_against(&self, id: DefId) -> Option<String> {
+        let tcx = self.tcx;
+        let signature = self.written(id);
+        let attributes = tcx.codegen_fn_attrs(id);
+        if tcx.trait_of_assoc(id).is_some() {
+            return Some("it belongs to a trait".to_owned());
+        }
+        if signature.safety().is_unsafe() && !attributes.safe_target_features {
+            return Some("it is unsafe".to_owned());
+        }
+        if !tcx.is_target_feature_call_safe(&attributes.target_features, &[]) {
+            return Some(
+                "only code with the same `#[target_feature]` can call it safely".to_owned(),
+            );
+        }
+        if signature.c_variadic() {
+            return Some("it takes any number of arguments, as in C".to_owned());
+        }
+        if !self.supports_arity(signature.inputs().len()) {
+            return Some("it takes more arguments than `luau-vm` passes".to_owned());
+        }
+        None
+    }
+
+    /// The signature as the crate has it, with type parameters and aliases.
+    fn written(&self, id: DefId) -> FnSig<'tcx> {
+        let signature = self.tcx.fn_sig(id).instantiate_identity();
+        signature.skip_norm_wip().skip_binder()
+    }
+
+    /// Whether `luau-vm` calls functions with so many arguments.
+    fn supports_arity(&self, arity: usize) -> bool {
+        let tcx = self.tcx;
+        let numbers = vec![tcx.types.f64; arity];
+        let signature = tcx.mk_fn_sig_safe_rust_abi(numbers.iter().copied(), tcx.types.unit);
+        let function = Ty::new_fn_ptr(tcx, ty::Binder::dummy(signature));
+        let arguments: [GenericArg<'tcx>; 4] = [
+            function.into(),
+            tcx.lifetimes.re_static.into(),
+            Ty::new_tup(tcx, &numbers).into(),
+            tcx.types.unit.into(),
+        ];
+        let implements = solve(tcx, |infcx| {
+            infcx.type_implements_trait(self.function, arguments, ty::ParamEnv::empty())
+        });
+        implements.is_some_and(|answer| answer.must_apply_modulo_regions())
+    }
+}
+
+/// All types fit, and still nobody can make the call.
+fn refused<'tcx, T>(reason: String) -> Result<T, Stop<'tcx>> {
+    Err(Stop::Refused(Stage::Whole, reason))
+}
+
+fn result_in_source(value: Ty<'_>) -> Returns {
+    match value.kind() {
+        ty::Never => Returns::Never,
+        ty::Ref(..) => Returns::Text,
+        // The short name can be one that only the crate has for it.
+        ty::Adt(..) => Returns::Other(format!("::{}", with_no_trimmed_paths!(value.to_string()))),
+        _ => Returns::Other(value.to_string()),
+    }
+}
+
+/// Why no choice of types has fitted so far.
+#[derive(Default)]
+struct Reasons {
+    /// The bounds that do not hold, each for another choice.
+    unfit: Vec<String>,
+    furthest: Option<(Stage, String)>,
+}
+
+impl Reasons {
+    fn add_unfit(&mut self, bound: String) {
+        if !self.unfit.contains(&bound) {
+            self.unfit.push(bound);
+        }
+    }
+
+    /// Of several choices, the one that comes furthest says most.
+    fn add_refused(&mut self, stage: Stage, reason: String) {
+        let furthest = self.furthest.as_ref();
+        if furthest.is_none_or(|(before, _)| *before < stage) {
+            self.furthest = Some((stage, reason));
+        }
+    }
+
+    fn best(self) -> String {
+        if let Some((_, reason)) = self.furthest {
+            return reason;
+        }
+        let bounds: Vec<_> = self
+            .unfit
+            .iter()
+            .map(|bound| format!("`{bound}`"))
+            .collect();
+        match &bounds[..] {
+            [bound] => format!("{bound} does not hold"),
+            bounds => format!("none of these holds: {}", bounds.join(", ")),
+        }
+    }
+}
+
+/// One attempt to call a function, with types that are chosen for it.
+struct Call<'a, 'tcx> {
+    calls: &'a Calls<'tcx>,
+    tcx: TyCtxt<'tcx>,
+    infcx: &'a InferCtxt<'tcx>,
+    ocx: ObligationCtxt<'a, 'tcx, FulfillmentError<'tcx>>,
+    cause: ObligationCause<'tcx>,
+    env: ty::ParamEnv<'tcx>,
+    /// How long the texts live that a script passes: for the call, and rustc knows no more about it.
+    during: ty::Region<'tcx>,
+    id: DefId,
+    path: &'a str,
+}
+
+impl<'a, 'tcx> Call<'a, 'tcx> {
+    fn new(calls: &'a Calls<'tcx>, infcx: &'a InferCtxt<'tcx>, id: DefId, path: &'a str) -> Self {
+        let universe = infcx.create_next_universe();
+        let during = ty::PlaceholderRegion::new_anon(universe, ty::BoundVar::ZERO);
+        Self {
+            calls,
+            tcx: calls.tcx,
+            infcx,
+            ocx: ObligationCtxt::new_with_diagnostics(infcx),
+            cause: ObligationCause::dummy(),
+            env: ty::ParamEnv::empty(),
+            during: ty::Region::new_placeholder(calls.tcx, during),
+            id,
+            path,
+        }
+    }
+
+    fn bindings(
+        self,
+        through: Through,
+        chosen: &[Choice<'tcx>],
+    ) -> Result<Alternatives, Stop<'tcx>> {
+        let arguments = self.infcx.fresh_args_for_item(DUMMY_SP, self.id);
+        if let Through::Alias(alias) = through {
+            self.take_types_of(alias, arguments);
+        }
+        let signature = self.signature(arguments, chosen)?;
+        let written = self.calls.written(self.id);
+        let (value, error) = self.value_and_error(signature.output());
+        let (written_value, written_error) = self.value_and_error(written.output());
+        let parameters = self.parameters(signature, written)?;
+        if value.is_ty_var() || error.is_some_and(|error| error.has_non_region_infer()) {
+            self.check_inferred(arguments)?;
+        }
+        let fitting = Fitting {
+            path: self.path,
+            parameters,
+            result_for_people: self.result(value, written_value)?,
+            result_in_source: result_in_source(value),
+            code: error
+                .map(|error| self.code(error, written_error))
+                .transpose()?,
+            is_generic: self
+                .tcx
+                .generics_of(self.id)
+                .requires_monomorphization(self.tcx),
+        };
+        let is_in_a_block = self.tcx.is_foreign_item(self.id);
+        self.check_whole(arguments)?;
+        if is_in_a_block {
+            let reason = "a compiled crate does not say whether its `extern` block is hidden";
+            return refused(reason.to_owned());
+        }
+        Ok(fitting.bindings())
+    }
+
+    /// With the chosen types, if they fit the bounds.
+    fn signature(
+        &self,
+        arguments: GenericArgsRef<'tcx>,
+        chosen: &[Choice<'tcx>],
+    ) -> Result<FnSig<'tcx>, Stop<'tcx>> {
+        let signature = self
+            .tcx
+            .fn_sig(self.id)
+            .instantiate(self.tcx, arguments)
+            .skip_norm_wip();
+        let signature = self
+            .infcx
+            .instantiate_binder_with_fresh_vars(DUMMY_SP, FnCall, signature);
+        // Before the types of the signature: rustc reports a problem once, and a bound says more about it.
+        self.register_bounds(arguments);
+        let signature =
+            self.ocx
+                .normalize(&self.cause, self.env, ty::Unnormalized::new_wip(signature));
+        self.choose(signature, chosen)?;
+        Ok(self.infcx.deeply_resolve_ignoring_regions(signature))
+    }
+
+    /// The type that the function is in, or that it makes as a variant, is the one of the alias.
+    fn take_types_of(&self, alias: DefId, arguments: GenericArgsRef<'tcx>) {
+        let of_alias = self.infcx.fresh_args_for_item(DUMMY_SP, alias);
+        let types = [(self.tcx.parent(self.id), arguments), (alias, of_alias)];
+        let [own, alias] = types.map(|(id, arguments)| {
+            let of = self.tcx.type_of(id).instantiate(self.tcx, arguments);
+            self.ocx.normalize(&self.cause, self.env, of)
+        });
+        // `names` only lists what is there for the alias, so they are equal.
+        let _ = self.ocx.eq(&self.cause, self.env, own, alias);
+    }
+
+    /// Where Rust lets the caller choose the type of an argument, a script has numbers and texts. So
+    /// we decide to try `f64` and `&str`.
+    ///
+    /// Each attempt makes the choices of the one before it again, and ends at the next argument without one.
+    fn choose(&self, signature: FnSig<'tcx>, chosen: &[Choice<'tcx>]) -> Result<(), Stop<'tcx>> {
+        let mut chosen = chosen.iter();
+        for &input in signature.inputs() {
+            // Each choice can tell rustc other types, and what it knows is not ours to choose.
+            self.check_no_errors(self.ocx.try_evaluate_obligations())?;
+            let Some((open, choices)) = self.open_type(input) else {
+                continue;
+            };
+            match chosen.next() {
+                None => return Err(Stop::Open(choices)),
+                Some(Choice::LeftToOthers) => {}
+                Some(&Choice::Type(of)) => {
+                    let _ = self.ocx.eq(&self.cause, self.env, open, of);
+                }
+            }
+        }
+        self.check_no_errors(self.ocx.try_evaluate_obligations())?;
+        let mut inputs = signature.inputs().iter();
+        if inputs.any(|&input| self.open_type(input).is_some()) {
+            return Err(Stop::StillOpen);
+        }
+        Ok(())
+    }
+
+    /// The type of an argument that rustc does not know yet, and what a script has for it.
+    fn open_type(&self, input: Ty<'tcx>) -> Option<(Ty<'tcx>, Vec<Ty<'tcx>>)> {
+        let types = &self.tcx.types;
+        let input = self.infcx.shallow_resolve(input);
+        if input.is_ty_var() {
+            let text = Ty::new_imm_ref(self.tcx, self.during, types.str_);
+            return Some((input, vec![types.f64, text]));
+        }
+        let ty::Ref(_, to, Mutability::Not) = *input.kind() else {
+            return None;
+        };
+        let to = self.infcx.shallow_resolve(to);
+        to.is_ty_var().then(|| (to, vec![types.str_]))
+    }
+
+    /// rustc reports a problem once. So what follows from a bound, such as `F::Output: ToString`, comes after
+    /// it, wherever the function has it.
+    fn register_bounds(&self, arguments: GenericArgsRef<'tcx>) {
+        let bounds = self.tcx.clauses_of(self.id);
+        let bounds = bounds.instantiate(self.tcx, arguments).into_iter();
+        let mut bounds: Vec<_> = bounds.map(|(clause, _)| clause).collect();
+        bounds.sort_by_key(|clause| clause.skip_norm_wip().has_aliases());
+        for clause in bounds {
+            let clause = self.ocx.normalize(&self.cause, self.env, clause);
+            let cause = self.cause.clone();
+            self.ocx
+                .register_obligation(Obligation::new(self.tcx, cause, self.env, clause));
+        }
+    }
+
+    fn check_no_errors(
+        &self,
+        errors: TraitErrors<FulfillmentError<'tcx>>,
+    ) -> Result<(), Stop<'tcx>> {
+        // That a type lacks a trait says more than that it also lacks something of the trait.
+        let is_not_a_trait_bound = |error: &FulfillmentError<'tcx>| {
+            error.root_obligation.predicate.as_trait_clause().is_none()
+        };
+        match errors.into_iter().min_by_key(is_not_a_trait_bound) {
+            Some(error) => {
+                let bound = error.root_obligation.predicate;
+                let bound = self.infcx.deeply_resolve_ignoring_regions(bound);
+                let bound = self.tcx.erase_and_anonymize_regions(bound);
+                Err(Stop::Unfit(short(self.tcx, bound)))
+            }
+            None => Ok(()),
+        }
+    }
+
+    fn parameters(
+        &self,
+        signature: FnSig<'tcx>,
+        written: FnSig<'tcx>,
+    ) -> Result<Vec<String>, Stop<'tcx>> {
+        let inputs = signature.inputs().iter().zip(written.inputs());
+        inputs
+            .map(|(&input, &written)| {
+                // rustc checks later whether the function is content with a text that lives so long.
+                let passed = ty::fold_regions(self.tcx, input, |_, _| self.during);
+                if self.implements(self.calls.argument, input)
+                    && self.ocx.sub(&self.cause, self.env, passed, input).is_ok()
+                {
+                    return Ok(self.full(input, written));
+                }
+                let reason = format!("it takes `{}`", self.short(input, written));
+                Err(Stop::Refused(Stage::Arguments, reason))
+            })
+            .collect()
+    }
+
+    fn value_and_error(&self, output: Ty<'tcx>) -> (Ty<'tcx>, Option<Ty<'tcx>>) {
+        match *output.kind() {
+            ty::Adt(result, of) if self.tcx.is_diagnostic_item(sym::Result, result.did()) => {
+                (of.type_at(0), Some(of.type_at(1)))
+            }
+            _ => (output, None),
+        }
+    }
+
+    fn result(&self, value: Ty<'tcx>, written: Ty<'tcx>) -> Result<String, Stop<'tcx>> {
+        // For a script, a function that never returns is one that returns nothing.
+        if value.is_never() {
+            return Ok("()".to_owned());
+        }
+        if self.implements(self.calls.value, value) {
+            return Ok(self.full(value, written));
+        }
+        let reason = format!("it gives `{}`", self.short(value, written));
+        Err(Stop::Refused(Stage::Result, reason))
+    }
+
+    /// The name of the error's type as a code. For every crate it is the same rule, so it makes no difference if
+    /// one knows `luau-vm` and implements its `ErrorCode`.
+    fn code(&self, error: Ty<'tcx>, written: Option<Ty<'tcx>>) -> Result<String, Stop<'tcx>> {
+        if !self.implements(self.calls.error, error) {
+            let shown = self.short(error, written.unwrap_or(error));
+            let reason = format!("it fails with `{shown}`, which is no `Error`");
+            return Err(Stop::Refused(Stage::Error, reason));
+        }
+        let simplified = simplify_type(self.tcx, error.peel_refs(), TreatParams::AsRigid);
+        let definition = simplified.and_then(|simplified| simplified.def());
+        let code = definition.map(|id| self.tcx.item_name(id).as_str().to_snake_case());
+        // Nothing is left of `__`.
+        let code = code.filter(|code| code.starts_with(char::is_alphabetic));
+        Ok(code.unwrap_or("error".to_owned()))
+    }
+
+    fn check_whole(self, arguments: GenericArgsRef<'tcx>) -> Result<(), Stop<'tcx>> {
+        let errors = self.ocx.evaluate_obligations_error_on_ambiguity();
+        self.check_inferred(arguments)?;
+        self.check_no_errors(errors)?;
+        if !self
+            .ocx
+            .resolve_regions(CRATE_DEF_ID, self.env, [])
+            .is_empty()
+        {
+            return refused("a call does not meet its conditions for lifetimes".to_owned());
+        }
+        Ok(())
+    }
+
+    /// A binding has no place for types that rustc cannot find out from the arguments.
+    fn check_inferred(&self, arguments: GenericArgsRef<'tcx>) -> Result<(), Stop<'tcx>> {
+        let arguments = self.infcx.deeply_resolve_ignoring_regions(arguments);
+        let mut arguments = arguments.iter();
+        let Some(place) = arguments.position(|argument| argument.has_non_region_infer()) else {
+            return Ok(());
+        };
+        let parameter = self.tcx.generics_of(self.id).param_at(place, self.tcx);
+        let kind = self.tcx.def_descr(parameter.def_id);
+        refused(format!(
+            "nothing in a call tells rustc its {kind} `{}`",
+            parameter.name
+        ))
+    }
+
+    fn implements(&self, trait_id: DefId, candidate: Ty<'tcx>) -> bool {
+        self.infcx
+            .type_implements_trait(trait_id, [candidate], self.env)
+            .must_apply_modulo_regions()
+    }
+
+    /// A type as a signature has it.
+    fn full(&self, inferred: Ty<'tcx>, written: Ty<'tcx>) -> String {
+        self.inferred_or_written(inferred, written).to_string()
+    }
+
+    /// A type as a reason has it.
+    fn short(&self, inferred: Ty<'tcx>, written: Ty<'tcx>) -> String {
+        short(self.tcx, self.inferred_or_written(inferred, written))
+    }
+
+    /// The type as the crate has it, where rustc cannot infer all of it.
+    fn inferred_or_written(&self, inferred: Ty<'tcx>, written: Ty<'tcx>) -> Ty<'tcx> {
+        let is_inferred = !inferred.has_non_region_infer();
+        let of = if is_inferred { inferred } else { written };
+        self.tcx.erase_and_anonymize_regions(of)
+    }
+}

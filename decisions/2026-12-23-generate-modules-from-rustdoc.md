@@ -4,7 +4,7 @@ Date: 2026-12-23
 
 ## Status
 
-Accepted
+Superseded by [Ask rustc what a crate offers](2026-12-24-ask-rustc-what-a-crate-offers.md)
 
 ## Context
 

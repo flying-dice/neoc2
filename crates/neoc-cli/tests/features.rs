@@ -228,14 +228,15 @@ fn main() {
     let run = World::cucumber()
         .max_concurrent_scenarios(1) // Nothing else may run while one is timed.
         .fail_on_skipped_with(|_, _, _| true)
-        .filter_run(FEATURES, move |feature, _, scenario| {
-            let left_out = feature
-                .tags
-                .iter()
-                .chain(&scenario.tags)
-                .any(|tag| tag == "next" || (tag == "native" && !native));
-            LEFT_OUT.fetch_add(left_out.into(), Ordering::Relaxed);
-            !left_out
+        .filter_run(FEATURES, move |feature, rule, scenario| {
+            let rule = rule.iter().flat_map(|rule| &rule.tags);
+            let tags = rule.chain(&feature.tags).chain(&scenario.tags);
+            let has_tag = |tag| tags.clone().any(|other| other == tag);
+            // `crates/module-bindgen/tests/features.rs` runs the scenarios with `@module-bindgen`.
+            let is_of_neoc = !has_tag("module-bindgen");
+            let is_left_out = has_tag("next") || (has_tag("native") && !native);
+            LEFT_OUT.fetch_add((is_of_neoc && is_left_out).into(), Ordering::Relaxed);
+            is_of_neoc && !is_left_out
         });
     let result = futures::executor::block_on(run);
 

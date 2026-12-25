@@ -1,0 +1,694 @@
+//! What a script gets for a signature.
+#![feature(never_type)]
+
+macro_rules! implement_error {
+    ($Type:ty) => {
+        impl std::fmt::Display for $Type {
+            fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                Ok(())
+            }
+        }
+        impl std::error::Error for $Type {}
+    };
+}
+
+pub mod offered {
+    /// Names that Rust or Luau only takes with something around them.
+    pub mod names {
+        pub fn end() {}
+        pub fn grüße() {}
+        pub fn r#loop() {}
+        pub mod r#type {
+            pub fn plain() {}
+        }
+    }
+
+    pub fn numbers(whole: u8, exact: u64, position: usize, any: f64) -> i64 {
+        i64::from(whole) + exact as i64 + position as i64 + any as i64
+    }
+
+    pub fn borrows<'a>(text: &'a str, _: &str) -> &'a str {
+        text
+    }
+
+    pub fn text_for_ever() -> &'static str {
+        ""
+    }
+
+    pub fn text_through_an_alias(text: Lent<'_>) -> String {
+        text.to_owned()
+    }
+
+    pub type Lent<'a> = &'a str;
+
+    pub fn nothing() {}
+
+    pub fn ends() -> ! {
+        panic!()
+    }
+
+    pub extern "C" fn like_c(number: i32) -> i32 {
+        number
+    }
+
+    /// Offered for its function.
+    pub struct WithFunction;
+
+    impl WithFunction {
+        pub fn count() -> u32 {
+            0
+        }
+
+        pub fn method(&self) {}
+    }
+
+    pub enum EnumWithFunction {}
+
+    impl EnumWithFunction {
+        pub fn count() -> u32 {
+            0
+        }
+    }
+
+    pub union UnionWithFunction {
+        pub whole: u32,
+    }
+
+    impl UnionWithFunction {
+        pub fn count() -> u32 {
+            0
+        }
+    }
+
+    /// A value has the field, and the type has the function.
+    pub struct WithField {
+        pub count: u32,
+    }
+
+    impl WithField {
+        pub fn count() -> u32 {
+            0
+        }
+    }
+
+    /// Only one type has the function, so Rust knows which one is meant.
+    pub struct Fixed<T>(T);
+
+    impl Fixed<u8> {
+        pub fn count() -> u32 {
+            0
+        }
+    }
+}
+
+/// What a script gets when a function fails.
+pub mod errors {
+    pub type Outcome<T = u32, E = HTTPParseError> = Result<T, E>;
+
+    pub fn name_of_the_type(_: &str) -> Result<u32, HTTPParseError> {
+        Err(HTTPParseError)
+    }
+
+    pub fn name_with_a_line() -> Result<(), HTTP_Error> {
+        Err(HTTP_Error)
+    }
+
+    pub fn only_fails() -> Result<!, HTTPParseError> {
+        Err(HTTPParseError)
+    }
+
+    pub fn default_of_an_alias() -> Outcome {
+        Ok(0)
+    }
+
+    pub fn borrowed() -> Result<(), &'static HTTPParseError> {
+        Err(&HTTPParseError)
+    }
+
+    pub fn kind_of_another_crate() -> std::io::Result<()> {
+        Ok(())
+    }
+
+    /// The type has no name to make a code of.
+    pub fn some_error() -> Result<(), impl std::error::Error> {
+        Err(HTTPParseError)
+    }
+
+    pub fn kind_as_text() -> Result<(), KindAsText> {
+        Err(KindAsText)
+    }
+
+    pub fn kind_that_changes_it() -> Result<(), KindThatChanges> {
+        Err(KindThatChanges)
+    }
+
+    pub fn name_without_a_letter() -> Result<(), __> {
+        Err(__)
+    }
+
+    pub fn never() -> Result<u32, !> {
+        Ok(0)
+    }
+
+    /// Only the call of a script shows that this prints a sentence, and that the next three print no
+    /// name either.
+    pub fn kind_with_words_of_its_own() -> Result<(), KindWithWords> {
+        Err(KindWithWords)
+    }
+
+    pub fn kind_as_number() -> Result<(), KindAsNumber> {
+        Err(KindAsNumber)
+    }
+
+    pub fn kind_as_object() -> Result<(), KindAsObject> {
+        Err(KindAsObject)
+    }
+
+    pub fn kind_that_can_be_missing() -> Result<(), KindOrNone> {
+        Err(KindOrNone)
+    }
+
+    /// Here and below, the code comes from the name of the type. Mostly since a binding cannot call `kind()`.
+    pub fn kind_of_a_trait() -> Result<(), KindOfTrait> {
+        Err(KindOfTrait)
+    }
+
+    pub fn kind_that_is_private() -> Result<(), KindOfItsOwn> {
+        Err(KindOfItsOwn)
+    }
+
+    pub fn kind_that_needs_more() -> Result<(), KindOfMore> {
+        Err(KindOfMore)
+    }
+
+    pub fn kind_of_a_box() -> Result<(), KindOfABox> {
+        Err(KindOfABox)
+    }
+
+    pub fn kind_for_another_type() -> Result<(), KindForOne<u16>> {
+        Err(KindForOne(0))
+    }
+
+    /// It can call this one, but what it returns has no `Debug`.
+    pub fn kind_that_nothing_prints() -> Result<(), KindWithoutDebug> {
+        Err(KindWithoutDebug)
+    }
+
+    #[derive(Debug)]
+    pub struct HTTPParseError;
+    implement_error!(HTTPParseError);
+
+    #[derive(Debug)]
+    pub struct __;
+    implement_error!(__);
+
+    #[derive(Debug)]
+    pub struct HTTP_Error;
+    implement_error!(HTTP_Error);
+
+    #[derive(Debug)]
+    pub struct KindAsText;
+    implement_error!(KindAsText);
+
+    impl KindAsText {
+        pub fn kind(&self) -> &'static str {
+            "Broken"
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindThatChanges;
+    implement_error!(KindThatChanges);
+
+    impl KindThatChanges {
+        pub fn kind(&mut self) -> String {
+            String::new()
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindAsNumber;
+    implement_error!(KindAsNumber);
+
+    impl KindAsNumber {
+        pub fn kind(&self) -> u32 {
+            0
+        }
+    }
+
+    pub enum Words {
+        Broken,
+    }
+
+    impl std::fmt::Debug for Words {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("something is broken")
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindWithWords;
+    implement_error!(KindWithWords);
+
+    impl KindWithWords {
+        pub fn kind(&self) -> Words {
+            Words::Broken
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindAsObject;
+    implement_error!(KindAsObject);
+
+    impl KindAsObject {
+        pub fn kind(&self) -> Vec<u32> {
+            vec![4, 2]
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindOfTrait;
+    implement_error!(KindOfTrait);
+
+    pub trait HasKind {
+        fn kind(&self) -> &'static str;
+    }
+
+    impl HasKind for KindOfTrait {
+        fn kind(&self) -> &'static str {
+            "Broken"
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindOrNone;
+    implement_error!(KindOrNone);
+
+    impl KindOrNone {
+        pub fn kind(&self) -> Option<&'static str> {
+            None
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindOfItsOwn;
+    implement_error!(KindOfItsOwn);
+
+    impl KindOfItsOwn {
+        #[expect(dead_code)]
+        fn kind(&self) -> &'static str {
+            "Broken"
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindOfMore;
+    implement_error!(KindOfMore);
+
+    impl KindOfMore {
+        pub fn kind(&self, _: u32) -> &'static str {
+            "Broken"
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindOfABox;
+    implement_error!(KindOfABox);
+
+    impl KindOfABox {
+        pub fn kind(self: Box<Self>) -> &'static str {
+            "Broken"
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct KindForOne<T>(pub T);
+    implement_error!(KindForOne<u8>);
+    implement_error!(KindForOne<u16>);
+
+    impl KindForOne<u8> {
+        pub fn kind(&self) -> &'static str {
+            "Broken"
+        }
+    }
+
+    pub struct Unprintable;
+
+    #[derive(Debug)]
+    pub struct KindWithoutDebug;
+    implement_error!(KindWithoutDebug);
+
+    impl KindWithoutDebug {
+        pub fn kind(&self) -> Unprintable {
+            Unprintable
+        }
+    }
+}
+
+/// Rust lets the caller choose a type. A script has numbers and texts.
+pub mod chosen {
+    use std::{collections::BTreeMap, ops::Mul};
+
+    pub fn both(_: impl ToString) {}
+
+    pub fn one_of_each(_: impl Into<f64>, _: impl AsRef<str>) {}
+
+    pub fn number<T: Into<f64>>(value: T) -> f64 {
+        value.into()
+    }
+
+    pub fn text<P: AsRef<str>>(_: P) {}
+
+    /// Only `str` fits behind the reference.
+    pub fn text_behind_a_reference<T: AsRef<str> + ?Sized>(text: &T) -> usize {
+        text.as_ref().len()
+    }
+
+    /// `str` does not fit here.
+    pub fn behind_a_reference<T: AsRef<str>>(_: &T) {}
+
+    /// The same type each time, and it comes back.
+    pub fn twice<T: PartialOrd>(a: T, b: T) -> T {
+        if a < b { a } else { b }
+    }
+
+    pub fn two<T, U>(_: T, _: U) -> Result<T, super::errors::HTTPParseError> {
+        Err(super::errors::HTTPParseError)
+    }
+
+    pub struct Holder<T>(T);
+
+    impl<T: Copy> Holder<T> {
+        pub fn look_at(_: T) {}
+    }
+
+    /// The type of the result does not hold either, but the reason names the bound.
+    pub fn none<I: IntoIterator>(of: I) -> I::IntoIter {
+        of.into_iter()
+    }
+
+    pub trait Maker {
+        type Made;
+    }
+    impl<T, F: Fn() -> T> Maker for F {
+        type Made = T;
+    }
+
+    /// The reason is that `F` is no `Maker`, wherever the function says it.
+    pub fn maker_first<F>(_: F)
+    where
+        F: Maker,
+        <F as Maker>::Made: ToString,
+    {
+    }
+    pub fn maker_last<F>(_: F)
+    where
+        <F as Maker>::Made: ToString,
+        F: Maker,
+    {
+    }
+
+    pub fn callback(_: impl Fn(u32) -> u32) {}
+
+    pub fn callback_for_any_text<F>(_: F)
+    where
+        F: for<'x> Fn(&'x str) -> &'x str,
+    {
+    }
+
+    pub fn as_an_error<T>(value: T) -> Result<(), T> {
+        Err(value)
+    }
+
+    pub fn in_an_option<T>(value: T) -> Option<(T, [T; 0])> {
+        Some((value, []))
+    }
+
+    /// Both choices fit. It is the other argument that neither call can have.
+    pub fn and_a_text_for_ever<T>(_: T, _: &'static str) {}
+
+    /// What the call passes does not say what `U` is.
+    pub fn times<T: Mul<U, Output = T>, U>(_: T) {}
+
+    /// Rust infers `T` from the argument, as in `inferred(1.0)`.
+    pub fn inferred<T>(_: <Holder<T> as Contains>::Item) -> f64 {
+        0.0
+    }
+    /// Every type is its own `Out`, but Rust does not infer `T` from that: `not_inferred(1.0)` is an error.
+    pub fn not_inferred<T>(_: <T as Same>::Out) -> f64 {
+        0.0
+    }
+    pub trait Contains {
+        type Item;
+    }
+    impl<T> Contains for Holder<T> {
+        type Item = T;
+    }
+    pub trait Same {
+        type Out;
+    }
+    impl<T> Same for T {
+        type Out = T;
+    }
+
+    /// The last argument tells Rust the type of the first one, also where it is one that we would try.
+    pub fn known_later<T: Counted>(_: T::Count, _: T) {}
+    pub trait Counted {
+        type Count;
+    }
+    impl Counted for f64 {
+        type Count = f64;
+    }
+    impl Counted for &str {
+        type Count = u32;
+    }
+
+    /// Here the last argument tells it as the inside of an `Option`.
+    pub fn known_later_inside_an_option<U, T: Contains<Item = Option<U>>>(_: U, _: T) {}
+    impl Contains for f64 {
+        type Item = Option<u8>;
+    }
+    impl Contains for &str {
+        type Item = Option<u16>;
+    }
+
+    pub fn names_a_type<T: Default>() -> usize {
+        size_of::<T>()
+    }
+
+    pub struct OfSize<const N: usize>;
+
+    impl<const N: usize> OfSize<N> {
+        pub fn size() -> usize {
+            N
+        }
+    }
+
+    /// The type in the reason is long, but not so long that rustc shortens it.
+    pub fn never_holds()
+    where
+        for<'x> Nested<Nested<Nested<&'x str>>>: Copy,
+    {
+    }
+
+    type Nested<T> = BTreeMap<String, BTreeMap<String, BTreeMap<String, T>>>;
+
+    /// Two types have a function of this name, but `Two::count` can only be one in Luau. The alias gives one
+    /// of them a path of its own.
+    pub struct Two<T>(T);
+    pub type TwoOfBytes = Two<u8>;
+
+    impl Two<u8> {
+        pub fn count() -> u32 {
+            0
+        }
+    }
+    impl Two<u16> {
+        pub fn count() -> u32 {
+            0
+        }
+    }
+}
+
+/// What a script passes lives for the call.
+pub mod kept {
+    use std::fmt::Display;
+
+    pub trait Rare {}
+    impl Rare for &'static str {}
+
+    pub fn text(_: &'static str) {}
+
+    /// A number has no lifetime.
+    pub fn value(_: impl Display + 'static) {}
+
+    pub struct Borrows<'a>(&'a str);
+
+    impl<'a> Borrows<'a>
+    where
+        &'a u8: Rare,
+    {
+        pub fn needs_a_rare_number() {}
+    }
+    impl<'a> Borrows<'a>
+    where
+        for<'x> &'x str: Rare,
+    {
+        pub fn needs_every_text() {}
+    }
+}
+
+/// These need unsafe code, a special processor, or a value that nobody has.
+pub mod never {
+    /// # Safety
+    /// None.
+    pub unsafe fn unsafe_function() {}
+
+    /// Not every processor has these features. rustc knows both on x86_64 and on aarch64, and neoc is only
+    /// built for these two.
+    #[target_feature(enable = "aes")]
+    #[target_feature(enable = "sm4")]
+    pub fn special_processor() {}
+
+    /// Every processor has these, but rustc does not take that into account.
+    #[cfg_attr(target_arch = "x86_64", target_feature(enable = "sse2"))]
+    #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
+    pub fn every_processor() {}
+
+    pub fn pointer(_: *const u8) {}
+
+    pub fn no_value(_: !) {}
+
+    pub static mut CHANGES: u32 = 0;
+
+    unsafe extern "C" {
+        pub static UNKNOWN: u32;
+        pub safe fn any_number_of_arguments(_: i32, ...);
+    }
+}
+
+/// `luau-vm` has no way yet to pass these.
+pub mod not_yet {
+    use std::path::{Path, PathBuf};
+
+    pub fn any_value<T>(_: Vec<T>) {}
+
+    pub fn any_value_as_result<T: std::str::FromStr>(text: &str) -> Option<T> {
+        text.parse().ok()
+    }
+
+    /// Unlike for `&T`, a text does not fit.
+    pub fn any_value_to_change<T>(_: &mut T) {}
+
+    pub fn associated<I: Iterator>(_: Vec<I::Item>, _: &I) {}
+
+    pub fn associated_error<T: std::str::FromStr>(_: &str) -> Result<(), T::Err>
+    where
+        T::Err: std::error::Error,
+    {
+        Ok(())
+    }
+
+    pub fn trait_object(_: &dyn ToString) {}
+
+    pub fn implementor() -> impl Copy {}
+
+    pub fn callback_object(_: &mut dyn FnMut(u32)) {}
+
+    pub fn callback_pointer(_: fn()) {}
+
+    pub fn changes_a_number(_: &mut u32) {}
+
+    pub fn changes_a_text(_: &mut str) {}
+
+    pub fn borrows_a_text_twice(_: &&str) {}
+
+    pub fn borrows_an_owned_text(_: &String) {}
+
+    pub fn slice(_: &[u32]) {}
+
+    pub fn array(_: [u8; 4]) {}
+
+    pub fn tuple() -> (u32, u32) {
+        (0, 0)
+    }
+
+    pub fn optional(_: Option<u32>) {}
+
+    pub fn nested(_: Result<u32, u32>) {}
+
+    pub fn boolean() -> bool {
+        true
+    }
+
+    pub fn character(_: char) {}
+
+    pub fn owned(_: String) {}
+
+    pub fn paths(_: &Path) -> PathBuf {
+        PathBuf::new()
+    }
+
+    pub fn small(_: f32) {}
+
+    pub fn wide(_: u128) {}
+
+    pub fn nothing_as_error() -> Result<u32, ()> {
+        Ok(0)
+    }
+
+    pub fn object_as_error() -> Result<(), Object> {
+        Ok(())
+    }
+
+    pub fn any_error() -> Result<(), Box<dyn std::error::Error>> {
+        Ok(())
+    }
+
+    struct Hidden;
+
+    /// No path leads to the type.
+    pub fn private_type(_: Hidden) {}
+
+    pub async fn later() {}
+
+    #[rustfmt::skip]
+    pub fn many(_: u8, _: u8, _: u8, _: u8, _: u8, _: u8, _: u8, _: u8, _: u8) {}
+
+    pub const CONSTANT: u32 = 0;
+    pub static STATIC: u32 = 0;
+    pub type Alias = u32;
+
+    /// A Luau table has one place for both.
+    pub mod shared {}
+    pub fn shared() {}
+
+    pub trait Trait {
+        const CONSTANT: u32;
+        type Type;
+        fn method(&self);
+    }
+
+    pub struct Object {
+        pub field: u32,
+        #[expect(dead_code)]
+        private: u32,
+    }
+
+    impl Object {
+        /// Nobody can compute it, and nobody has to.
+        pub const FOR_16_BITS: () = assert!(size_of::<usize>() == 2);
+
+        pub fn consumed(self) {}
+    }
+
+    pub enum Choice {
+        Unit,
+        Holds(u32),
+        Names { field: u32 },
+    }
+
+    pub union Overlap {
+        pub whole: u32,
+    }
+}

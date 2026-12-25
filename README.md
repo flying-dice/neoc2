@@ -17,9 +17,11 @@ Where Luau can, neoc compiles a script to native code before it runs. `neoc --no
 but a busy one takes longer.
 
 `cargo test` runs the unit tests, then the spec against release builds, and prints the times the spec limits.
+`cargo test --workspace` also tests the bindgen.
 
 To work on neoc, use the [dev container](.devcontainer/), which has all of this in it. Cargo builds into `/home/dev/target` there, not into `target`.
 
 To give scripts functions of your own, use the `luau-vm` library as in [this example](crates/luau-vm/examples/program.rs).
 
 `crates/luau-vm` runs scripts, `crates/neoc-cli` is the `neoc` program on it, and `crates/luau-sys` builds and binds Luau.
+`crates/module-bindgen` is a build tool that [decides what scripts get of a Rust crate](requirements/MODULE-BINDGEN.md).

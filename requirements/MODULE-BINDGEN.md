@@ -7,14 +7,33 @@ It is a build tool: neither `neoc` nor `luau-vm` depends on it.
 
 ## One process for every crate
 
-A crate goes in. Rustdoc describes it, the bindgen makes one plan from that, and everything that comes out is printed from the plan:
+A compiled crate goes in. The bindgen makes one plan from it, and everything that comes out is printed from the plan:
 
 - **the bindings**: Rust source that connects each function to `luau-vm`, without `unsafe`
 - **the Luau types**: what the checker and editors know about the module, with the crate's own documentation
-- **the report**: every public item of the crate, either offered, or refused with the reason
+- **the report**: every public item of the crate, either offered, or not and why
+
+"Offered" means that a function has a binding, and that a module or a type can be a table around some. The program that runs the scripts decides
+whether they get them, as with a function that ends the process.
 
 Rust's standard library is the first crate. What is offered may not depend on that, on the name of a crate, or on who wrote it: a developer who wants
 to offer functions of their own puts them into a crate, and it goes the same way.
+
+Everything that can be offered is offered, so that scripts can work with all of a crate from the start. A module with a small, chosen surface is a
+crate of its own, such as `lute`.
+
+## How it works
+
+It links rustc's own libraries, as Clippy and Miri do. So names, types and documentation all come from rustc:
+
+1. **Names:** rustc has already resolved which public names lead to which item.
+2. **Calls:** rustc knows whether the traits of `luau-vm` take and give the types of a function. Where Rust lets the caller choose a type, the bindgen
+   tries `f64` and `&str`, since a script has numbers and texts.
+3. **Build:** rustc builds the bindings together, each as `vm.offer(c"..", BINDING)`, down to machine code. Only what it accepts is offered. If two
+   cannot be in one program, the first one is.
+
+A binding is the function itself, or a closure around the call where `luau-vm` needs one, such as for an error, which gets [a
+code](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md).
 
 ## What a script can count on
 
@@ -26,7 +45,67 @@ to offer functions of their own puts them into a crate, and it goes the same way
 
 ## Now
 
-The design. It follows these decisions: [how it decides](../decisions/2026-12-23-generate-modules-from-rustdoc.md), [objects and what they
+The plan and [the report](features/011-see-what-scripts-get-of-a-crate.feature). In a checkout of this repository, this installs it:
+
+    cargo install --debug --locked --path crates/module-bindgen
+
+Without `--debug` it does not link on Windows, where rustc's libraries do not work with the `lto` of our release builds.
+
+In the folder of a package that uses `luau-vm` and a crate `shop`, this prints the report of `shop`:
+
+    module-bindgen shop
+
+It takes the name that the package has for the crate. `std`, `core` and `alloc` are always there. If the package calls another crate `core`, only that
+one gets a report under this name, and so with `alloc`. The package must have the Rust version of our `rust-toolchain.toml`. It must not rename
+`luau-vm`, and must not call another crate `std`, because the bindings use both names. The report is about the system on which you run it.
+
+These are two programs. `module-bindgen` has cargo build the package, which also runs its build script and macros, and
+[asks cargo](../decisions/2026-12-24-ask-cargo-for-its-build-plan.md) which crates the package uses, where they are, and which rustc it takes. Then it
+starts `module-bindgen-driver`, which links rustc, and tells it where rustc's libraries are. The driver also works without cargo: what follows the
+name of the crate is for rustc, which must find the crate, `luau_vm`, and those that they use. Started by hand, it gets rustc's libraries from rustup:
+
+    rustup run VERSION module-bindgen-driver shop --extern=shop=SHOP_RLIB --extern=luau_vm=LUAU_VM_RLIB -Ldependency=FOLDER
+
+The version is the one of our `rust-toolchain.toml`. Here, both crates are `.rlib` files. `-Ldependency` is there once for each folder with crates
+that they use.
+
+A line of the report says one of these:
+
+- **a table**: a module or a type, with what is inside. If nothing there is for scripts, the bindings will leave it out.
+- **offered as** a signature: a script can call the function. There is one signature for each choice of types that fits. If the function can fail,
+  its error must implement `Error`. A script gets a code, and what the error displays as the message. The code comes from [the same
+  rule](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md) for every crate, so to implement `luau-vm`'s `ErrorCode` changes nothing.
+- **not available**, and one reason. There can be more. Some of them are for the author of the crate:
+  - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.
+  - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.
+  - "a call does not meet its conditions for lifetimes": as with an argument `&'static str`. A script's text only lives for the call.
+    A function can return one.
+  - "a compiled crate does not say whether its `extern crate` is hidden": a `pub use` does say it. So what `alloc` offers is there with
+    `pub extern crate alloc as inner;` and `pub use inner as alloc;`. For a crate that the package uses, `pub use other_crate;` is enough
+    from edition 2018 on.
+  - "a compiled crate does not say whether its `extern` block is hidden": a function around the one in the block can be offered.
+
+An item has one line, under its best path: first one that is in stable Rust and does not come from an `extern crate`, then the one with the fewest
+names, then the first in the alphabet. A function gets the best of its paths that no table in the report has. If tables have them all, it is listed
+under its best path and is not available. A module is one table, so what is inside gets no more paths from other names of the module. Different items
+can have the same path. Then each has a line. `S::convert` can only be one function in Luau, so if `S<u8>` and `S<u16>` each have one, neither is
+available there, but an alias such as `type Byte = S<u8>` gives one of them a path of its own.
+
+Only what is inside a type can have more lines: one under each alias of the type that is a table. An alias is a table if its type comes from the
+same crate, and either only aliases lead to that type, as they always do to `dyn Shape`, or the alias chooses a type parameter, as
+`type Byte = Wrapper<u8>` does.
+
+Names stay as they are in Rust. One that Luau does not take after a dot, such as `end`, is written `module["end"]`, and the report says so.
+
+These have no line:
+
+- what is `#[doc(hidden)]`, also where a `pub use` gives it another name. It has a line if the attribute is on an `extern crate` or on a whole
+  `extern` block, because a compiled crate does not say so. A `pub use` of such a crate counts as shown
+- a name that two `*` bring for different items of one namespace: types and modules, values such as functions, or macros. Rust does not take it
+- what an `impl` of a trait gives to a type: it comes with objects
+- what is inside any other alias, such as `type Old = New`, or a crate's own `type Result<T> = std::result::Result<T, Error>`
+
+The design follows these decisions: [who decides](../decisions/2026-12-24-ask-rustc-what-a-crate-offers.md), [objects and what they
 lend](../decisions/2026-12-23-let-use-of-an-object-end-its-loans.md), [containers
 and keys](../decisions/2026-12-23-compile-containers-for-one-type-of-value.md), [64-bit
 integers](../decisions/2026-12-23-give-64-bit-integers-types-of-their-own.md), [error
@@ -38,7 +117,7 @@ their types](../decisions/2026-12-23-install-modules-as-packages.md).
 
 [Rust's standard library](features/005-use-rusts-standard-library.feature), in this order:
 
-1. `std.fs.read_to_string`: text in, text or an error out. Brings the plan, and all that is printed from it.
+1. `std.fs.read_to_string`: text in, text or an error out. Brings the bindings, which are printed from the plan.
 2. What a script cannot use says so.
 3. The types: Luau's checker finds a mistake before the script runs.
 4. Objects, first those without type parameters, such as `Duration`, then `BTreeMap`.
@@ -46,6 +125,7 @@ their types](../decisions/2026-12-23-install-modules-as-packages.md).
 ## Later
 
 - Other crates, a developer's own included, which scripts get as [packages](features/009-install-packages.feature)
+- Examples in Luau that take the place of a crate's Rust examples
 - Functions that take a function, such as `BTreeMap::retain`
 - Containers that hold tables, functions and objects
 - 128-bit integers
