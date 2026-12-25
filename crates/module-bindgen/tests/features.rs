@@ -509,7 +509,8 @@ fn the_types_have_the_lines(world: &mut World, step: &Step) {
     let types = world.printed();
     let first = expected.lines().next().unwrap();
     let is_there = types.lines().enumerate().any(|(place, line)| {
-        let Some(indentation) = line.strip_suffix(first) else {
+        let before = line.strip_suffix(first);
+        let Some(indentation) = before.filter(|before| before.trim().is_empty()) else {
             return false;
         };
         let mut lines = types.lines().skip(place);
