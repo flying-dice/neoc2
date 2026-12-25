@@ -93,8 +93,7 @@ unsafe extern "C-unwind" fn read_configurations(l: *mut lua_State) -> c_int {
 /// `l` is the VM of a configuration in Luau, right before it runs. Returns the most milliseconds that it can run.
 unsafe extern "C-unwind" fn prepare_configuration(l: *mut lua_State) -> c_int {
     // SAFETY: as above. The script that has asked for a type runs in a protected call.
-    abort_on_panic(|| unsafe { configuration::prepare(l) });
-    configuration::TIMEOUT
+    abort_on_panic(|| unsafe { configuration::limit_and_prepare(l) })
 }
 
 /// Asks the navigator about the path that is the first argument.

@@ -37,7 +37,6 @@ pub enum Error {
     Paths {
         action: &'static str,
         path: PathBuf,
-        relation: &'static str,
         other: PathBuf,
         error: io::Error,
     },
@@ -155,12 +154,11 @@ impl fmt::Display for Error {
             Self::Paths {
                 action,
                 path,
-                relation,
                 other,
                 error,
             } => write!(
                 f,
-                "{action} {} {relation} {}: {error}",
+                "{action} {} at {}: {error}",
                 path.display(),
                 other.display()
             ),
