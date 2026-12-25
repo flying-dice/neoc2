@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[dependencies]
+same-file = "1"
+
 [dev-dependencies]
 module-bindgen = { path = "../module-bindgen" }
 tempfile = "3"

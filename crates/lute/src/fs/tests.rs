@@ -139,6 +139,18 @@ fn a_folder_lists_names_and_types_in_order() {
     assert_eq!(listed, [&b"A"[..], b"file", b"b", b"dir", b"c", b"file"]);
 }
 
+/// On Windows, whoever runs it must be allowed to make links.
+#[test]
+fn a_link_to_a_folder_goes_as_a_file_does() {
+    let folder = TempDir::new().unwrap();
+    let (target, link) = (within(&folder, "target"), within(&folder, "link"));
+    create_directory(&target).unwrap();
+    symlink(b"target", &link).unwrap();
+    remove(&link).unwrap();
+    assert!(!exists(&link).unwrap());
+    assert!(exists(&target).unwrap());
+}
+
 #[cfg(unix)]
 #[test]
 fn links_and_names_that_are_not_utf_8_work() {

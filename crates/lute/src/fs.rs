@@ -22,7 +22,7 @@ pub fn open_to_read(path: &[u8]) -> Result<usize, Error> {
 /// - `w` empties the file, `x` makes a new one, and `a` writes to its end.
 /// - `w` and `a` make the file if there is none.
 pub fn open_to_write(path: &[u8], mode: &str) -> Result<usize, Error> {
-    open(path, &to_write(mode)?)
+    open(path, &options_for_mode(mode)?)
 }
 
 /// As [`open_to_write`], but to read the file too. With the mode `r`, it must be there, and keeps what is in it.
@@ -33,12 +33,12 @@ pub fn open_to_read_and_write(path: &[u8], mode: &str) -> Result<usize, Error> {
             options.write(true);
             options
         }
-        _ => to_write(mode)?,
+        _ => options_for_mode(mode)?,
     };
     open(path, options.read(true))
 }
 
-fn to_write(mode: &str) -> Result<OpenOptions, Error> {
+fn options_for_mode(mode: &str) -> Result<OpenOptions, Error> {
     let mut options = OpenOptions::new();
     match mode {
         "w" => options.write(true).create(true).truncate(true),
@@ -81,7 +81,24 @@ pub fn close(handle: usize) -> Result<(), Error> {
 /// Removes a file or a link, but no folder.
 pub fn remove(path: &[u8]) -> Result<(), Error> {
     let path = path_of(path)?;
-    fs::remove_file(path).map_err(failed("Error removing file", path))
+    remove_file_or_link(path).map_err(failed("Error removing file", path))
+}
+
+#[cfg(not(windows))]
+fn remove_file_or_link(path: &Path) -> io::Result<()> {
+    fs::remove_file(path)
+}
+
+/// Windows removes a link to a folder as it removes a folder.
+#[cfg(windows)]
+fn remove_file_or_link(path: &Path) -> io::Result<()> {
+    use std::os::windows::fs::FileTypeExt;
+
+    if fs::symlink_metadata(path)?.file_type().is_symlink_dir() {
+        fs::remove_dir(path)
+    } else {
+        fs::remove_file(path)
+    }
 }
 
 /// Whether there is something. A link counts as what it leads to. It is an error if the system cannot say, such
@@ -96,7 +113,7 @@ pub fn exists(path: &[u8]) -> Result<bool, Error> {
 pub fn file_type(path: &[u8]) -> Result<String, Error> {
     let path = path_of(path)?;
     let found = fs::metadata(path).map_err(failed("Error getting type of file", path))?;
-    Ok(name_of(found.file_type()).to_owned())
+    Ok(type_label(found.file_type()).to_owned())
 }
 
 /// Makes a folder in one that is there.
@@ -112,7 +129,7 @@ pub fn remove_directory(path: &[u8]) -> Result<(), Error> {
 }
 
 /// What is in the folder, in the order of the names: each name, and behind it what [`file_type`] says, but `link`
-/// for a link.
+/// for a link. It is one flat list, because `luau-vm` gives scripts no list of pairs.
 pub fn list_directory(path: &[u8]) -> Result<Vec<Vec<u8>>, Error> {
     let path = path_of(path)?;
     let entries = fs::read_dir(path).and_then(|entries| {
@@ -127,7 +144,7 @@ pub fn list_directory(path: &[u8]) -> Result<Vec<Vec<u8>>, Error> {
     entries.sort_by(|(one, _), (other, _)| one.cmp(other));
     let both = entries.into_iter().flat_map(|(name, kind)| {
         let name = name.as_encoded_bytes().to_vec();
-        [name, name_of(kind).into()]
+        [name, type_label(kind).into()]
     });
     Ok(both.collect())
 }
@@ -163,30 +180,13 @@ fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
 /// Copies what is in the file, and who may use it. Replaces a file that is there.
 pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
     let (source, target) = (path_of(source)?, path_of(target)?);
-    // Opening the target would empty the source.
-    if are_one_file(source, target) {
+    // Opening the target would empty the source. If one of them is not there, copying says so.
+    if same_file::is_same_file(source, target).unwrap_or(false) {
         return Ok(());
     }
     fs::copy(source, target)
         .map(|_| ())
         .map_err(failed("Error copying file", source))
-}
-
-#[cfg(unix)]
-fn are_one_file(one: &Path, other: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-
-    let identity = |path| {
-        let found = fs::metadata(path).ok()?;
-        Some((found.dev(), found.ino()))
-    };
-    identity(one).is_some_and(|one| identity(other) == Some(one))
-}
-
-#[cfg(not(unix))]
-fn are_one_file(one: &Path, other: &Path) -> bool {
-    let real_path = |path| fs::canonicalize(path).ok();
-    real_path(one).is_some_and(|one| real_path(other) == Some(one))
 }
 
 fn failed(action: &'static str, path: &Path) -> impl FnOnce(io::Error) -> Error {
@@ -211,7 +211,7 @@ fn path_of(bytes: &[u8]) -> Result<&Path, Error> {
     Ok(Path::new(OsStr::new(path)))
 }
 
-fn name_of(kind: FileType) -> &'static str {
+fn type_label(kind: FileType) -> &'static str {
     if kind.is_file() {
         "file"
     } else if kind.is_dir() {
@@ -219,12 +219,12 @@ fn name_of(kind: FileType) -> &'static str {
     } else if kind.is_symlink() {
         "link"
     } else {
-        name_of_special(kind)
+        special_type_label(kind)
     }
 }
 
 #[cfg(unix)]
-fn name_of_special(kind: FileType) -> &'static str {
+fn special_type_label(kind: FileType) -> &'static str {
     use std::os::unix::fs::FileTypeExt;
 
     if kind.is_fifo() {
@@ -241,7 +241,7 @@ fn name_of_special(kind: FileType) -> &'static str {
 }
 
 #[cfg(not(unix))]
-fn name_of_special(_: FileType) -> &'static str {
+fn special_type_label(_: FileType) -> &'static str {
     "unknown"
 }
 
