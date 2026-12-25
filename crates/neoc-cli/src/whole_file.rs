@@ -19,13 +19,13 @@ const LARGEST: usize = 1_000_000;
 pub fn read(path: &Path) -> io::Result<String> {
     let mut options = File::options();
     options.read(true);
-    set_flags(&mut options, false);
+    guard_open(&mut options, false);
     let file = options.open(path)?;
     check_is_file(&file)?;
     match wait_for_lock(|| file.try_lock_shared()) {
-        // Some disks on a network cannot do it. Nothing changes a file there, see `change`.
-        Err(error) if error.kind() == io::ErrorKind::Unsupported => {}
-        other => other?,
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Err(error),
+        // Some disks on a network have no locks. A project there must still run, and `change` writes nothing without one.
+        _ => {}
     }
     let text = text_of(&file)?;
     Ok(if text.is_empty() { "{}".into() } else { text })
@@ -81,7 +81,7 @@ fn open_to_change(path: &Path, mode_of_new: u32) -> io::Result<File> {
     }
     let mut options = File::options();
     options.read(true).write(true).create(true).truncate(false);
-    set_flags(&mut options, true);
+    guard_open(&mut options, true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, mode_of_new);
     #[cfg(not(unix))]
@@ -89,22 +89,33 @@ fn open_to_change(path: &Path, mode_of_new: u32) -> io::Result<File> {
     options.open(path)
 }
 
-/// Waits up to a second for another `neoc`.
+/// Waits up to a second for another `neoc`. Only the error after that is [`io::ErrorKind::WouldBlock`]. Any other one means
+/// that the system cannot lock the file. It gets a few tries, because it can also have too many locks for a moment.
 fn wait_for_lock(try_lock: impl Fn() -> Result<(), TryLockError>) -> io::Result<()> {
+    const MOST_FAILURES: usize = 10;
+
+    let mut failures = 0;
     for _ in 0..100 {
         match try_lock() {
-            Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(10)),
-            Err(TryLockError::Error(error)) => return Err(error),
             Ok(()) => return Ok(()),
+            Err(TryLockError::WouldBlock) => {}
+            Err(TryLockError::Error(error)) => {
+                failures += 1;
+                if failures == MOST_FAILURES || error.kind() == io::ErrorKind::Unsupported {
+                    return Err(error);
+                }
+            }
         }
+        thread::sleep(Duration::from_millis(10));
     }
-    Err(io::Error::other("another program holds it"))
+    let problem = "another program holds it";
+    Err(io::Error::new(io::ErrorKind::WouldBlock, problem))
 }
 
-/// To open a pipe can take for ever, until somebody opens its other end. `refuses_links` is for one that somebody makes
-/// between the look at the path and this.
+/// Has `open` return at once, where a pipe would wait until somebody opens its other end, and fail for a link if it
+/// `refuses_links`. That is for one that somebody makes between the look at the path and this.
 #[cfg(unix)]
-fn set_flags(options: &mut OpenOptions, refuses_links: bool) {
+fn guard_open(options: &mut OpenOptions, refuses_links: bool) {
     use std::os::unix::fs::OpenOptionsExt;
 
     use rustix::fs::OFlags;
@@ -116,7 +127,7 @@ fn set_flags(options: &mut OpenOptions, refuses_links: bool) {
 
 /// Windows has no files that make others wait. A link that it opens itself is no file, so [`check_is_file`] refuses it.
 #[cfg(windows)]
-fn set_flags(options: &mut OpenOptions, refuses_links: bool) {
+fn guard_open(options: &mut OpenOptions, refuses_links: bool) {
     use std::os::windows::fs::OpenOptionsExt;
 
     const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
@@ -194,6 +205,26 @@ mod tests {
         assert!(change(&path, 0o600, |_| Ok("c".into())).is_err());
         drop(file);
         assert_eq!(read(&path).unwrap(), "ab");
+    }
+
+    #[test]
+    fn only_a_lock_that_the_system_cannot_give_is_no_reason_to_wait() {
+        let tries = std::cell::Cell::new(0);
+        let fail_with = |kind: io::ErrorKind, most: usize| {
+            tries.set(0);
+            wait_for_lock(|| {
+                tries.set(tries.get() + 1);
+                let is_over = tries.get() > most;
+                is_over
+                    .then_some(())
+                    .ok_or_else(|| TryLockError::Error(kind.into()))
+            })
+        };
+        assert!(fail_with(io::ErrorKind::Unsupported, 1).is_err());
+        assert_eq!(tries.get(), 1);
+        assert!(fail_with(io::ErrorKind::Other, 3).is_ok());
+        let error = fail_with(io::ErrorKind::Other, usize::MAX).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Other);
     }
 
     #[test]

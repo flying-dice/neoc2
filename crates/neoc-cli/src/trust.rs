@@ -101,22 +101,27 @@ fn private_store(store: &Path) -> io::Result<PathBuf> {
         }
         Ok(())
     };
+    let check_around = |path: &Path| check(path, true);
+    let check_private = |path: &Path| check(path, false);
     // From the root on, because what is checked later cannot change once those around it are fine.
     let around: Vec<_> = store.ancestors().skip(1).collect();
-    around.iter().rev().try_for_each(|path| check(path, true))?;
+    around
+        .iter()
+        .rev()
+        .try_for_each(|path| check_around(path))?;
     let folder = store.parent().unwrap_or(store);
     let real_folder = fs::canonicalize(folder)?;
-    let mut around = real_folder.ancestors().skip(1);
-    around.try_for_each(|path| check(path, true))?;
+    let mut real_around = real_folder.ancestors().skip(1);
+    real_around.try_for_each(check_around)?;
     // Here others could add the file, if there is none yet.
-    check(&real_folder, false)?;
+    check_private(&real_folder)?;
     let real_store = real_folder.join(store.file_name().unwrap_or_default());
     for path in [folder, &real_store] {
         if fs::symlink_metadata(path).is_ok_and(|found| found.is_symlink()) {
             return Err(io::Error::other(format!("{} is a link", path.display())));
         }
     }
-    match check(&real_store, false) {
+    match check_private(&real_store) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         _ => Ok(real_store),
     }

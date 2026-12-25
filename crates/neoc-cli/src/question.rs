@@ -78,11 +78,12 @@ impl Question<'_> {
         let Some(size) = size() else {
             return 1;
         };
-        let fits = |count: &usize| {
+        // One row stays free, for the line that `RESET` starts.
+        let fits_below = |count: &usize| {
             let names = &names[..*count];
             Question::ProjectFile { path, names, store }.rows(size.columns) < size.rows
         };
-        (2..=names.len()).take_while(fits).last().unwrap_or(1)
+        (2..=names.len()).take_while(fits_below).last().unwrap_or(1)
     }
 
     fn rows(&self, columns: usize) -> usize {
@@ -107,7 +108,7 @@ impl Question<'_> {
         }
     }
 
-    /// `None` for an answer that is none.
+    /// `None` if what was typed is not one of the answers.
     fn show_and_read(&self) -> io::Result<Option<Answer>> {
         let text = self.text();
         let terminal = Terminal::silenced()?;
@@ -218,7 +219,7 @@ fn visible_characters(text: &str) -> impl Iterator<Item = char> {
     })
 }
 
-/// `None` for what is no answer. The end of the input is a no, also right behind an answer without a line ending.
+/// `None` if the line is not one of the answers. The end of the input is a no, also right behind an answer without a line ending.
 fn read_answer(input: &mut impl BufRead) -> io::Result<Option<Answer>> {
     let mut answer = String::new();
     input.read_line(&mut answer)?;
