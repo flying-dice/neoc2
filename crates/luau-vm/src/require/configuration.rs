@@ -14,7 +14,7 @@ pub(super) const TIMEOUT: c_int = 2000;
 ///
 /// # Safety
 /// `l` must be that VM, before it runs, and there must be a protected call around it, also in another VM.
-pub(crate) unsafe fn prepare(l: *mut lua_State) {
+pub(super) unsafe fn prepare(l: *mut lua_State) {
     // SAFETY: as above. The VM is new, so it has room.
     unsafe {
         let has_configuration = lua_gettop(l) == 1 && lua_type(l, 1) == LUA_TFUNCTION;

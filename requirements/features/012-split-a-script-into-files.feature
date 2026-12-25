@@ -61,7 +61,7 @@ Feature: Split a script into files
       | .luaurc      | { "aliases": { "shared": "shared" } }                   |
       | .config.luau | return { luau = { aliases = { shared = "./shared" } } } |
 
-  Scenario: A file runs once, however often it is loaded
+  Scenario: A file that has loaded does not run again
     Given a file `main.luau` containing:
       """
       print(require("./pears") == require("./fruit/../pears"))

@@ -29,7 +29,7 @@ pub(crate) struct Navigator {
     place: Place,
     found: Found,
     /// How many aliases the running `require` has followed.
-    aliases: usize,
+    followed_aliases: usize,
     /// What is in the configuration that `read_configuration` found, until the library has it. `None` if it
     /// cannot be read.
     pub(super) configuration: Option<Vec<u8>>,
@@ -76,7 +76,7 @@ impl Navigator {
             path: PathBuf::new(),
             place: Place::Files,
             found: Found::Nothing,
-            aliases: 0,
+            followed_aliases: 0,
             configuration: None,
         }
     }
@@ -89,7 +89,7 @@ impl Navigator {
         // result yet, so that is an error.
         let module = self.module_path(&file).unwrap_or(file);
         self.arrive(module, Place::Files, Found::Nothing);
-        self.aliases = 0;
+        self.followed_aliases = 0;
         NAVIGATE_SUCCESS
     }
 
@@ -193,8 +193,8 @@ impl Navigator {
 
     /// Counts one more alias for the running `require`, and says whether that many are allowed.
     pub(super) fn try_count_alias(&mut self) -> bool {
-        self.aliases += 1;
-        self.aliases <= MAX_ALIASES
+        self.followed_aliases += 1;
+        self.followed_aliases <= MAX_ALIASES
     }
 
     /// Goes to what the program itself has behind this alias, if anything.

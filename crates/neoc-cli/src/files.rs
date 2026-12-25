@@ -1,5 +1,4 @@
 use std::{
-    convert::Infallible,
     env, fs, io,
     path::{self, Component, Path, PathBuf},
 };
@@ -22,24 +21,40 @@ impl FilesAndLibrary {
         }
     }
 
-    /// Where the system finds this script, which must exist.
+    /// Where the system finds this script, which must exist. `None` if it does not say, such as when the current
+    /// directory was deleted.
     ///
-    /// Links stay in the path, as in Lute, so that a script finds the files next to the link. Only a `..`
-    /// after a link leads out of the folder behind it.
-    pub fn path_of_script(&self, file: &Path) -> io::Result<PathBuf> {
+    /// Links stay in the path, as in Lute, so that a script finds the files next to the link. Only a `..` can lead
+    /// out of the folder behind a link, to where the path without it does not lead.
+    pub fn path_of_script(&self, file: &Path) -> Option<PathBuf> {
         // On Windows this leaves no `..`, because that system does not look at links first.
-        let Ok(absolute) = path::absolute(file) else {
-            // The system does not say, such as when the current directory was deleted. The script can run, but not
-            // find its files.
-            return Ok(file.to_owned());
+        let absolute = path::absolute(file).ok()?;
+        let path = without_parents(&absolute);
+        if path == absolute {
+            return Some(path);
+        }
+        let folder = absolute.parent()?;
+        if self.are_one_folder(path.parent()?, folder) {
+            return Some(path);
+        }
+        let real_folder = self.ask(folder, fs::canonicalize).ok()?;
+        Some(real_folder.join(absolute.file_name()?))
+    }
+
+    #[cfg(unix)]
+    fn are_one_folder(&self, one: &Path, other: &Path) -> bool {
+        use std::os::unix::fs::MetadataExt;
+
+        let identity = |folder| {
+            let found = self.ask(folder, fs::metadata).ok()?;
+            Some((found.dev(), found.ino()))
         };
-        without_parents(&absolute, |folder| {
-            if self.ask(&folder, fs::symlink_metadata)?.is_symlink() {
-                self.ask(&folder, fs::canonicalize)
-            } else {
-                Ok(folder)
-            }
-        })
+        identity(one).is_some_and(|one| identity(other) == Some(one))
+    }
+
+    #[cfg(not(unix))]
+    fn are_one_folder(&self, one: &Path, other: &Path) -> bool {
+        one == other
     }
 
     /// Asks the system about this path. If it cannot say, asks again by the way from the current directory. It
@@ -47,14 +62,15 @@ impl FilesAndLibrary {
     /// a folder.
     fn ask<T>(&self, path: &Path, question: impl Fn(PathBuf) -> io::Result<T>) -> io::Result<T> {
         question(path.to_owned()).or_else(|error| {
+            // The other way leads to nothing either.
             if error.kind() == io::ErrorKind::NotFound {
                 return Err(error);
             }
-            question(self.way_to(path)).map_err(|_| error)
+            question(self.relative_path(path))
         })
     }
 
-    fn way_to(&self, path: &Path) -> PathBuf {
+    fn relative_path(&self, path: &Path) -> PathBuf {
         let both = self.current_directory.components().zip(path.components());
         let shared = both.take_while(|(ours, its)| ours == its).count();
         if shared == 0 {
@@ -82,12 +98,11 @@ impl Files for FilesAndLibrary {
             Ok(rest) if matches!(rest.components().next(), Some(Component::Prefix(_))) => {
                 return None;
             }
-            Ok(rest) => env::home_dir()?.join(rest),
+            Ok(rest) => home_folder()?.join(rest),
             Err(_) => name.to_owned(),
         };
         // Unlike the system, Luau and Lute do not look where a link leads before a `..`.
-        let path = self.current_directory.join(name);
-        let Ok(path) = without_parents(&path, Ok::<_, Infallible>);
+        let path = without_parents(&self.current_directory.join(name));
         path.is_absolute().then_some(path)
     }
 
@@ -115,12 +130,12 @@ impl Files for FilesAndLibrary {
             library_file(path).map(|(file, _)| file.into())
         } else {
             // The system knows every way to write a path: links, upper and lower case, and drives.
-            // It does not say the full path if that is too long. The one asked for tells the file from others then.
-            let real_path = || self.ask(path, fs::canonicalize);
             let is_file = self
                 .ask(path, fs::metadata)
                 .is_ok_and(|found| found.is_file());
-            is_file.then(|| real_path().unwrap_or_else(|_| path.to_owned()))
+            // It does not say the full path if that is too long. The one asked for tells the file from others then.
+            let real_path = is_file.then(|| self.ask(path, fs::canonicalize))?;
+            Some(real_path.unwrap_or_else(|_| path.to_owned()))
         }
     }
 
@@ -153,22 +168,23 @@ impl Files for FilesAndLibrary {
     }
 }
 
-/// The path without any `..`. Each one leads out of what `target` gives for the folder before it. Above a root it
-/// stays in it, as for the system and in Lute, so `/../shop` is `/shop`.
-fn without_parents<E>(
-    path: &Path,
-    target: impl Fn(PathBuf) -> Result<PathBuf, E>,
-) -> Result<PathBuf, E> {
+/// `None` also for an empty or relative `HOME`, which would lead into the current directory.
+fn home_folder() -> Option<PathBuf> {
+    env::home_dir().filter(|home| home.is_absolute())
+}
+
+/// The path without any `..`, which leads out of the folder before it, also if that is a link. Above a root it stays
+/// in it, as for the system and in Lute, so `/../shop` is `/shop`.
+fn without_parents(path: &Path) -> PathBuf {
     let mut result = PathBuf::new();
     for part in path.components() {
         if part == Component::ParentDir {
-            result = target(result)?;
             result.pop();
         } else {
             result.push(part);
         }
     }
-    Ok(result)
+    result
 }
 
 fn has_library_prefix(path: &Path) -> bool {

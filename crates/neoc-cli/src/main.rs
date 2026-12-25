@@ -56,11 +56,14 @@ fn has_enough_stack() -> bool {
 }
 
 fn run(file: &Path, wants_native_code: bool) -> Outcome {
-    let explain = |error| format!("{}: {error}", file.display());
-    let source = fs::read(file).map_err(explain)?;
+    let source = fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let files = FilesAndLibrary::new();
-    let name = files.name(&files.path_of_script(file).map_err(explain)?);
-    let name = [b"@", name.as_os_str().as_encoded_bytes()].concat();
+    // Behind a `=`, a script can run but not load files, because nobody knows where to look for them.
+    let (sign, name) = match files.path_of_script(file) {
+        Some(path) => (b"@", files.name(&path)),
+        None => (b"=", file.to_owned()),
+    };
+    let name = [sign, name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;
     let mut vm = if wants_native_code {
         Vm::new()?

@@ -53,7 +53,7 @@ pub trait Files {
 
     /// The path behind an alias, which is in lower case and without its `@`: a folder, or a module without its
     /// suffix, such as `/shop/pears` for `/shop/pears.luau`. It comes before what a configuration says, `.luaurc`
-    /// or `.config.luau`.
+    /// or `.config.luau`, unless nothing is there.
     ///
     /// `from` is where the alias is used. For a script or module that is its path without the suffix, or the
     /// folder that an `init.luau` is the module of, if that has a name. For an alias in a configuration it is

@@ -49,6 +49,11 @@ fn a_script_behind_a_link_loads_the_files_next_to_it() {
         assert!(stderr.starts_with("real/main.luau:1: sold out"), "{stderr}");
     }
     assert_eq!(run(dir, &full).0, "mine\n");
+    // Where no link before a `..` changes where the path leads, all links stay in it.
+    symlink(dir.join("real"), dir.join("shop")).unwrap();
+    symlink("sub", dir.join("real/inner")).unwrap();
+    let (_, stderr) = run(dir, Path::new("shop/inner/../main.luau"));
+    assert!(stderr.starts_with("shop/main.luau:1: sold out"), "{stderr}");
     assert_eq!(
         run(&dir.join("real/sub"), Path::new("../main.luau")).0,
         "mine\n"
@@ -116,6 +121,29 @@ fn an_alias_can_be_in_the_home_folder_or_name_a_whole_file() {
     let variables = [("HOME", home), ("USERPROFILE", home)];
     let (stdout, stderr) = run_with(project, Path::new("main.luau"), &variables);
     assert_eq!(stdout.trim_end(), "3\t3", "{stderr}");
+}
+
+/// Rust gives such a `HOME` as it is.
+#[cfg(unix)]
+#[test]
+fn an_empty_or_relative_home_folder_is_not_the_current_directory() {
+    let dir = TempDir::new().unwrap();
+    let dir = dir.path();
+    fs::create_dir(dir.join("shared")).unwrap();
+    fs::write(dir.join("shared/pears.luau"), "return 3").unwrap();
+    let aliases = r#"{ "aliases": { "home": "~/shared" } }"#;
+    fs::write(dir.join(".luaurc"), aliases).unwrap();
+    fs::write(
+        dir.join("main.luau"),
+        "print((pcall(require, '@home/pears')))",
+    )
+    .unwrap();
+
+    for home in ["", "."] {
+        let variables = [("HOME", Path::new(home))];
+        let (stdout, stderr) = run_with(dir, Path::new("main.luau"), &variables);
+        assert_eq!(stdout, "false\n", "{home}: {stderr}");
+    }
 }
 
 /// As for the system and in Lute.
@@ -239,8 +267,8 @@ fn a_script_in_a_folder_with_a_very_long_path_loads_its_files() {
         echo 'return 4' > real/plums.luau
         echo 'print(require("./fruit/pears"), require("@fruit/pears"))' > main.luau
         echo 'print(require("../fruit/pears"), require("@fruit/pears"))' > shop/main.luau
-        echo 'print(require("./plums"))' > real/main.luau
-        "$0" main.luau
+        echo 'print("open") require("./plums")' > real/main.luau
+        "$0" shop/../main.luau
         ! "$0" link/../main.luau
         cd shop
         "$0" main.luau"#;
@@ -248,10 +276,10 @@ fn a_script_in_a_folder_with_a_very_long_path_loads_its_files() {
     shell.args(["-c", script, env!("CARGO_BIN_EXE_neoc")]);
     let output = shell.current_dir(&dir).output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.stdout, b"3\t3\n3\t3\n", "{stderr}");
+    assert_eq!(output.stdout, b"3\t3\nopen\n3\t3\n", "{stderr}");
     // It could find no files of its own, because the system does not say where the link leads.
     assert!(
-        stderr.starts_with("link/../main.luau: File name too long"),
+        stderr.contains("require is not supported in this context"),
         "{stderr}"
     );
 }
