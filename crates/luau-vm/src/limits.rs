@@ -17,7 +17,8 @@ use crate::{vm::Error, watchdog::Alarm};
 /// What a script may use. `None` is no limit.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Limits {
-    /// How long one [`run`](crate::Vm::run) may take, also while the script waits.
+    /// How long one [`run`](crate::Vm::run) may take, also while the script waits. To compile it
+    /// counts too, but nothing stops the compiler: the script then fails as it starts.
     pub time: Option<Duration>,
     /// How many bytes the VM may hold while a script runs, its own libraries included: about 0.35 MB.
     /// What Rust functions hold themselves, compiling and native code do not count.

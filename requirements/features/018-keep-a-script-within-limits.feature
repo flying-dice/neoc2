@@ -9,7 +9,8 @@ Feature: Keep a script within limits
   script runs, with what scripts have made and Luau's own libraries. What a script no longer uses counts until it is collected, so a limit needs
   room above what a script keeps. `decisions/2026-12-25-stop-a-script-at-its-limits.md` has figures.
 
-  A script that goes over a limit stops for good at its next loop turn, call or return. It gets no time to clean up, while destructors in Rust run.
+  A script that goes over a limit stops for good at its next loop turn, call or return, counted for the time from when the operating system has
+  woken the thread that watches it. It gets no time to clean up, while destructors in Rust run.
   Up to that point, a Rust function that is an error handler or a metamethod of the script may still run. A script that ends by itself, but after
   its time, has failed too.
 
