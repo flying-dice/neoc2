@@ -2,7 +2,7 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 90 | 102 |
+| all | 93 | 101 |
 | associated constant | 0 | 2 |
 | associated function | 7 | 5 |
 | associated type | 0 | 5 |
@@ -10,7 +10,7 @@
 | crate | 1 | 0 |
 | enum | 3 | 0 |
 | field | 0 | 7 |
-| function | 43 | 51 |
+| function | 46 | 50 |
 | method | 0 | 14 |
 | module | 9 | 0 |
 | static | 0 | 3 |
@@ -161,7 +161,6 @@
 - function `signatures::not_yet::array`: not available: it takes `[u8; 4]`
 - function `signatures::not_yet::associated`: not available: `str: Sized` does not hold
 - function `signatures::not_yet::associated_error`: not available: nothing in a call tells rustc its type parameter `T`
-- function `signatures::not_yet::boolean`: not available: it gives `bool`
 - function `signatures::not_yet::borrows_a_text_twice`: not available: it takes `&&str`
 - function `signatures::not_yet::borrows_an_owned_text`: not available: it takes `&String`
 - function `signatures::not_yet::callback_object`: not available: it takes `&mut dyn FnMut(u32)`
@@ -202,6 +201,7 @@
 - associated function `signatures::offered::WithFunction::count`: offered as `() -> u32`
 - method `signatures::offered::WithFunction::method`: not available: it takes `&WithFunction`
 - function `signatures::offered::borrows`: offered as `(&str, &str) -> &str`
+- function `signatures::offered::bytes`: offered as `(&[u8]) -> Vec<u8>`
 - function `signatures::offered::ends`: offered as `() -> ()`
 - function `signatures::offered::like_c`: offered as `(i32) -> i32`
 - module `signatures::offered::names`: a table
@@ -212,5 +212,7 @@
 - function `signatures::offered::names::type::plain`: offered as `() -> ()`
 - function `signatures::offered::nothing`: offered as `() -> ()`
 - function `signatures::offered::numbers`: offered as `(u8, u64, usize, f64) -> i64`
+- function `signatures::offered::several_texts`: offered as `() -> Vec<String>`
 - function `signatures::offered::text_for_ever`: offered as `() -> &str`
 - function `signatures::offered::text_through_an_alias`: offered as `(&str) -> String`
+- function `signatures::offered::yes_or_no`: offered as `(bool) -> bool`
