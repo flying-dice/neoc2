@@ -1,7 +1,7 @@
 //! What belongs to the program that runs a script. It is here and not in the crate `lute`, because only `neoc`
 //! knows which arguments are for the script, and because `exit` needs `luau_vm` to write the output out first.
 
-use std::{io, process};
+use std::{ffi::CStr, io, process};
 
 use luau_vm::{Coded, Module, Offer, Refused, flush_output};
 
@@ -26,59 +26,52 @@ const NOTHING_WAKES_IT: &str = "nothing could wake the script again";
 /// What `neoc` changes in `@rust/std`. It must come behind the module itself, since of two modules with one
 /// name, the later one replaces and refuses functions of the earlier one.
 pub const CHANGES_IN_STD: Module = Module {
-    name: c"@rust/std",
-    functions: Vec::new,
-    methods_of: None,
     modules: || {
         vec![
             Module {
-                name: c"process",
                 functions: || vec![Offer::new(c"exit", exit)],
-                methods_of: None,
-                modules: Vec::new,
-                refused: || {
-                    vec![Refused {
-                        reason: "it would lose what the script has printed",
-                        names: "abort",
-                    }]
-                },
+                refused: || refuse("abort", "it would lose what the script has printed"),
+                ..nothing_in(c"process")
             },
             Module {
-                name: c"sync",
-                functions: Vec::new,
-                methods_of: None,
-                modules: || {
-                    vec![Module {
-                        name: c"Barrier",
-                        functions: Vec::new,
-                        methods_of: None,
-                        modules: Vec::new,
-                        refused: || {
-                            vec![Refused {
-                                reason: NOTHING_WAKES_IT,
-                                names: "wait",
-                            }]
-                        },
-                    }]
-                },
-                refused: Vec::new,
+                modules: changes_in_sync,
+                ..nothing_in(c"sync")
             },
             Module {
-                name: c"thread",
-                functions: Vec::new,
-                methods_of: None,
-                modules: Vec::new,
-                refused: || {
-                    vec![Refused {
-                        reason: NOTHING_WAKES_IT,
-                        names: "park",
-                    }]
-                },
+                refused: || refuse("park", NOTHING_WAKES_IT),
+                ..nothing_in(c"thread")
             },
         ]
     },
-    refused: Vec::new,
+    ..nothing_in(c"@rust/std")
 };
+
+fn changes_in_sync() -> Vec<Module> {
+    vec![
+        Module {
+            refused: || refuse("wait", NOTHING_WAKES_IT),
+            ..nothing_in(c"Barrier")
+        },
+        Module {
+            refused: || refuse("wait wait_force", NOTHING_WAKES_IT),
+            ..nothing_in(c"Once")
+        },
+    ]
+}
+
+const fn nothing_in(name: &'static CStr) -> Module {
+    Module {
+        name,
+        functions: Vec::new,
+        methods_of: None,
+        modules: Vec::new,
+        refused: Vec::new,
+    }
+}
+
+fn refuse(names: &'static str, reason: &'static str) -> Vec<Refused> {
+    vec![Refused { reason, names }]
+}
 
 fn exit(status: i32) {
     flush_output();

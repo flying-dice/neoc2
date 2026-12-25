@@ -304,14 +304,16 @@ fn two_types_with_one_path_stay_two() {
     assert_eq!(types.matches("export type dep_Token").count(), 2, "{types}");
 }
 
+/// The second type has the path of the first one, but is another one.
+const PUBLIC_AND_HIDDEN_TOKEN: [(&str, &str, &str); 2] = [
+    ("shop::Token::copy", "shop::Token", "::Token"),
+    ("shop::old", "shop::Token", "::Token"),
+];
+
 /// As from an older version of `shop`, which something that it uses still has.
 #[test]
 fn a_hidden_type_does_not_get_the_methods_of_what_has_its_path() {
-    let functions = [
-        ("shop::Token::copy", "shop::Token", "::Token"),
-        ("shop::old", "shop::Token", "::Token"),
-    ];
-    let mut plan = plan_with_types("linux", &functions);
+    let mut plan = plan_with_types("linux", &PUBLIC_AND_HIDDEN_TOKEN);
     define_in_versions(&mut plan, [0xa1, 0xb2]);
     hide_second_type(&mut plan);
     let types = plan.luau_types();
@@ -325,12 +327,8 @@ fn a_hidden_type_does_not_get_the_methods_of_what_has_its_path() {
 /// As before, from each system with its own ids.
 #[test]
 fn a_public_type_is_one_on_all_systems_beside_a_hidden_one_with_its_path() {
-    let functions = [
-        ("shop::Token::copy", "shop::Token", "::Token"),
-        ("shop::old", "shop::Token", "::Token"),
-    ];
     let on = |os, ids| {
-        let mut plan = plan_with_types(os, &functions);
+        let mut plan = plan_with_types(os, &PUBLIC_AND_HIDDEN_TOKEN);
         define_in_versions(&mut plan, ids);
         hide_second_type(&mut plan);
         plan
