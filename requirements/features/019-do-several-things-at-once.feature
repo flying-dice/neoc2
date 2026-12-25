@@ -139,7 +139,7 @@ Feature: Do several things at once
       Then it prints a line containing "fresh plums"
       And it prints a line containing "true"
 
-    Scenario: Its error is an ordinary error
+    Scenario: A script can catch its error and read the code and message
       Given a file `main.luau` containing:
         """
         local ok, error = pcall(fetch, "figs", 1)

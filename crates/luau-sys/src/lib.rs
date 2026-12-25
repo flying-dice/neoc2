@@ -104,6 +104,13 @@ unsafe extern "C-unwind" {
     pub fn lua_lightuserdatatag(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_newstate(allocate: Option<lua_Alloc>, data: *mut c_void) -> *mut lua_State;
     pub fn lua_newthread(l: *mut lua_State) -> *mut lua_State;
+    pub fn lua_rawequal(l: *mut lua_State, index: c_int, other: c_int) -> c_int;
+    pub fn lua_pcallyieldable(
+        l: *mut lua_State,
+        arguments: c_int,
+        results: c_int,
+        handler: c_int,
+    ) -> c_int;
     pub fn lua_pcall(l: *mut lua_State, arguments: c_int, results: c_int, handler: c_int) -> c_int;
     pub fn lua_pushboolean(l: *mut lua_State, boolean: c_int);
     pub fn lua_pushcclosurek(
