@@ -40,8 +40,8 @@ installed, and [both hurt](../.journal/2026-12-23-the-old-package-manager.md). [
 - If `neoc install` itself is killed, a folder `.neoc-install-…` stays behind, and a project can be changed in part. Running it again repairs that. The files of the
   user are there at every moment, and a package is there completely or not at all.
 - All of the project must be on one disk, also `neoc_packages` and what a linked `.luaurc` leads to. neoc moves files into place, and fails otherwise.
-- Two runs in one project at once are not kept apart. Neither takes away what the other has installed, but `neoc.toml` and `neoc.lock` can end up from
-  different ones. The next run repairs that, or says it with `--locked`.
+- Two runs in one project at once change it one after the other, by a lock on `neoc_packages/.lock`, a file that stays. The second one stops if the first has changed
+  `neoc.toml`, `neoc.lock` or `.luaurc`, and must be run again. A network drive without locks does not keep them apart.
 - Every alias of a project that leads into `neoc_packages` belongs to neoc, which removes it if no package has that name.
 - A project with a `.config.luau` must move its settings to a `.luaurc`, because Luau does not take both, and neoc does not change a program.
 - `neoc` and `neoc-install` must be shipped together.

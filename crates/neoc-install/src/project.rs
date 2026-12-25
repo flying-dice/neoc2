@@ -1,5 +1,7 @@
 use std::{
-    env, fs,
+    env,
+    ffi::OsString,
+    fs::{self, File},
     io::{self, ErrorKind},
     path::{Path, PathBuf},
 };
@@ -18,6 +20,9 @@ pub const FROM_PROJECT: &str = "./neoc_packages/";
 pub const FROM_PACKAGE: &str = "../../../";
 /// In the folder for a package, says which files are there.
 const RECORD: &str = ".installed";
+/// In [`PACKAGES`]. Whoever has locked it can change the project. It is never removed, because another program could be
+/// waiting for it.
+const LOCK: &str = ".lock";
 
 /// A folder with a `neoc.toml`, or the one to get it.
 pub struct Project {
@@ -75,6 +80,22 @@ impl Project {
         owners.flat_map(subfolders).collect()
     }
 
+    /// Waits until no other `neoc install` changes this project, and keeps others from it until the result is dropped.
+    pub fn lock(&self) -> Result<File, Error> {
+        let folder = self.path(PACKAGES);
+        fs::create_dir_all(&folder).map_err(|error| in_file(&folder, &error))?;
+        let path = folder.join(LOCK);
+        let lock = || {
+            let file = File::create(&path)?;
+            match file.lock() {
+                // Some network drives have no locks. Cargo goes on without one there too.
+                Err(error) if error.kind() != ErrorKind::Unsupported => Err(error),
+                _ => Ok(file),
+            }
+        };
+        lock().map_err(|error| in_file(&path, &error))
+    }
+
     /// A new folder in the project, from which files and folders can be moved to their places if the project is on one disk. It
     /// goes away with the result.
     pub fn temporary_folder(&self) -> Result<TempDir, Error> {
@@ -83,6 +104,14 @@ impl Project {
             .tempdir_in(&self.folder);
         folder.map_err(|error| in_file(&self.folder, &error))
     }
+}
+
+/// Equal for paths to one file, also where `/` and `\` or upper and lower case make no difference.
+pub fn parts_of(path: &Path) -> Vec<OsString> {
+    let parts = path.components();
+    parts
+        .map(|part| part.as_os_str().to_ascii_lowercase())
+        .collect()
 }
 
 pub fn in_file(path: &Path, reason: &dyn std::fmt::Display) -> Error {
@@ -141,10 +170,33 @@ pub fn aliases_for(dependencies: &Dependencies, packages: &Packages, to_packages
 
 #[cfg(test)]
 mod tests {
+    use std::fs::TryLockError;
+
     use super::*;
 
     #[test]
     fn aliases_lead_to_the_folder_of_all_packages() {
         assert_eq!(FROM_PROJECT, format!("./{PACKAGES}/"));
+    }
+
+    #[test]
+    fn a_path_written_in_another_way_has_the_same_parts() {
+        let joined: PathBuf = ["a", "Pears@v1.0.0-RC.1"].iter().collect();
+        assert_eq!(
+            parts_of(Path::new("a/pears@v1.0.0-rc.1")),
+            parts_of(&joined)
+        );
+        assert_ne!(parts_of(Path::new("a/pears@v1.0.0")), parts_of(&joined));
+    }
+
+    #[test]
+    fn only_one_at_a_time_can_change_a_project() {
+        let folder = TempDir::new().unwrap();
+        let project = Project::in_folder(folder.path().to_owned());
+        let lock = project.lock().unwrap();
+        let other = File::create(project.path(PACKAGES).join(LOCK)).unwrap();
+        assert!(matches!(other.try_lock(), Err(TryLockError::WouldBlock)));
+        drop(lock);
+        other.try_lock().unwrap();
     }
 }

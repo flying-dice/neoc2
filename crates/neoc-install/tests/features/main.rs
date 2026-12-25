@@ -7,7 +7,7 @@ use std::{
     env::consts::{DLL_SUFFIX, EXE_SUFFIX},
     fs, mem,
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
 };
 
 use cucumber::{World as _, gherkin::Step, given, then, when, writer::Stats as _};
@@ -31,6 +31,8 @@ struct World {
     /// All files of the project before the last run, with their contents.
     before: BTreeMap<PathBuf, Vec<u8>>,
     output: Option<Output>,
+    /// Of programs that ran at the same time, with their arguments.
+    at_once: Vec<(String, Output)>,
 }
 
 impl World {
@@ -42,18 +44,23 @@ impl World {
             github,
             before: BTreeMap::new(),
             output: None,
+            at_once: Vec::new(),
         }
     }
 
     fn run(&mut self, arguments: &str) {
         self.before = files_in(self.project.path());
+        self.output = Some(self.command(arguments).output().unwrap());
+    }
+
+    fn command(&self, arguments: &str) -> Command {
         let neoc = Path::new(TARGET).join(format!("debug/neoc{EXE_SUFFIX}"));
-        let output = Command::new(neoc)
+        let mut command = Command::new(neoc);
+        command
             .args(arguments.split_whitespace())
             .current_dir(self.project.path())
-            .env("NEOC_GITHUB_URL", &self.url)
-            .output();
-        self.output = Some(output.unwrap());
+            .env("NEOC_GITHUB_URL", &self.url);
+        command
     }
 
     fn output(&self) -> &Output {
@@ -182,7 +189,31 @@ fn i_ran(world: &mut World, arguments: String) {
     assert!(world.output().status.success(), "{world:?}");
 }
 
-#[when(regex = "^I run `neoc (.+)`$")]
+#[when(regex = "^I run `neoc ([^`]+)` and `neoc ([^`]+)` at the same time$")]
+fn i_run_both(world: &mut World, one: String, other: String) {
+    let start = |arguments: String| {
+        let mut command = world.command(&arguments);
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        (arguments, command.spawn().unwrap())
+    };
+    let started = [one, other].map(start);
+    world.at_once = started
+        .map(|(arguments, program)| (arguments, program.wait_with_output().unwrap()))
+        .into();
+}
+
+#[when(regex = "^I run the one again that says \"(.+)\"$")]
+fn i_run_the_one_again(world: &mut World, reason: String) {
+    for (arguments, output) in mem::take(&mut world.at_once) {
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(stderr.contains(&reason), "{stderr}");
+            i_ran(world, arguments);
+        }
+    }
+}
+
+#[when(regex = "^I run `neoc ([^`]+)`$")]
 fn i_run(world: &mut World, arguments: String) {
     world.run(&arguments);
 }

@@ -11,7 +11,9 @@ use crate::{
     lock::{self, Lock, Package, Packages},
     manifest::{self, Manifest},
     names::{self, Dependencies},
-    project::{FROM_PACKAGE, FROM_PROJECT, PACKAGES, Project, aliases_for, folder_of, in_file},
+    project::{
+        FROM_PACKAGE, FROM_PROJECT, PACKAGES, Project, aliases_for, folder_of, in_file, parts_of,
+    },
     release::{Release, Repository, parse_version},
     select::select,
 };
@@ -68,6 +70,8 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     if !lock_fits {
         prepared.add_file(Path::new(lock::FILE), &lock.text())?;
     }
+    // Others change the project only before this, which the next line notices, or after all of the changes here.
+    let _lock = project.lock()?;
     if read_files() != before {
         return Err("the project was changed in the meantime. Run `neoc install` again".to_owned());
     }
@@ -290,13 +294,10 @@ fn package_aliases(package: &Package, packages: &Packages) -> Result<String, Err
 fn remove_unneeded(project: &Project, packages: &Packages, changes: &mut Changes) -> Vec<String> {
     let needed: Vec<_> = packages
         .values()
-        .map(|package| project.path("").join(folder_of(&package.release)))
+        .map(|package| parts_of(&project.path("").join(folder_of(&package.release))))
         .collect();
     // To some systems, `v1.0.0-RC.1` and `v1.0.0-rc.1` are one folder.
-    let is_needed = |folder: &PathBuf| {
-        let mut needed = needed.iter();
-        needed.any(|needed| needed.as_os_str().eq_ignore_ascii_case(folder))
-    };
+    let is_needed = |folder: &PathBuf| needed.contains(&parts_of(folder));
     let unneeded = project
         .installed()
         .into_iter()
