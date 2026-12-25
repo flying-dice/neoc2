@@ -22,8 +22,8 @@ use crate::tags;
 /// ```
 ///
 /// Luau's own collector runs by itself, but only counts what Luau allocated. This adds collections of all garbage, for when
-/// the program holds twice as much as after the last one of a VM, and at least 64 MB more. They happen before a call that
-/// makes an object, that uses one whose type has something to drop, or that takes any object as
+/// the program holds twice as much as after the last one of a VM, and at least 64 MB more. They happen in a call from a
+/// script: before it gets a new object, or before the function gets one whose type has something to drop, or any as
 /// [`Anything`](crate::Anything). In a new VM, the first one is due when the program holds 64 MB. If the program gives
 /// back memory by itself, less than before is enough for the next one.
 ///
