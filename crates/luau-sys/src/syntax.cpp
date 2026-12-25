@@ -308,7 +308,7 @@ struct AstSerialize final : TokenSerialize
         }
     }
 
-    // `serializeNode` gets the place of a node, and leaves its table on the stack.
+    // `serializeNode` gets the index of a node, and leaves its table on the stack.
     template<typename F>
     void serializeSeparated(size_t size, Luau::AstArray<Luau::Position> separators, const char* separatorText, F serializeNode)
     {

@@ -79,7 +79,8 @@ void NativeMemory::shrink(size_t size)
 }
 
 // These take the place of those of C++. Nothing changes where no `NativeMemory` lives. The first and the last would do, because
-// the others in C++ call them. But those that Valgrind puts there do not.
+// the others of the C++ library call them. But Valgrind has its own for that library, also with the option in `.gitlab-ci.yml`, and
+// would see memory from one that is given back to the other.
 
 void* operator new(size_t size)
 {

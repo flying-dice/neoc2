@@ -13,7 +13,7 @@ namespace
 // itself for each level, so one that is too deep would overflow the stack.
 struct DepthLimiter : Luau::AstVisitor
 {
-    // Three times as deep as Luau lets one kind of syntax be.
+    // Three times as deep as Luau lets one kind of syntax be: its `LuauRecursionLimit` is 1000.
     static constexpr int kLimit = 3000;
 
     int depth = 0;

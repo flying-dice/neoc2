@@ -238,7 +238,10 @@ struct TokenSerialize : Luau::AstVisitor
         std::string_view trivia = source.substr(startOffset, endOffset - startOffset);
         for (size_t i = trivia.find_first_not_of(kBetweenTokens); i != std::string_view::npos; i = trivia.find_first_not_of(kBetweenTokens, i + 1))
             if (offsetsAllowedInTrivia.count(startOffset + i) == 0)
+            {
+                advancePosition(trivia.substr(0, i));
                 refuse(currentPosition);
+            }
 
         // Tokenize whitespace into smaller parts. Whitespace is separated by `\n` characters
         while (!trivia.empty())
