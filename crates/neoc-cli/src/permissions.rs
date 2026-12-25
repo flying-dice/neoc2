@@ -55,7 +55,8 @@ fn needed_in_std(function: &[&str]) -> Option<&'static [Permission]> {
             "thread",
             "panicking" | "park_timeout_ms" | "sleep_ms" | "yield_now",
         ] => Some(&[]),
-        // They tell about the program, or end it.
+        // They tell about the program, or end it. A panic is an error for the script, since luau-vm does not build with
+        // `panic=abort`.
         ["panic", "panic_any"] | ["process", "exit" | "id"] => Some(&[]),
 
         ["env", "var"] => Some(&[Environment]),

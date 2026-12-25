@@ -50,6 +50,7 @@ Feature: Use Rust's standard library
     Then it prints a line containing "not_found"
     And it exits with status 1
     And stderr contains "main.luau:4: "
+    And stderr contains "os error 2"
 
   @next
   Scenario: A map changed by its own loop is an error, not a crash
