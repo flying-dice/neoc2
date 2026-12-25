@@ -74,7 +74,7 @@ pub fn read(handle: usize) -> Result<Vec<u8>, Error> {
     Ok(contents)
 }
 
-/// Writes all of it where the last call has stopped, or at the end of a file that was opened with the mode `a`.
+/// Writes all of it where the last call has stopped, or at the end of a file that was opened with the mode `a` or `a+`.
 pub fn write(handle: usize, contents: &[u8]) -> Result<(), Error> {
     let file = handles::get(handle)?;
     (&*file).write_all(contents).map_err(Error::Writing)
@@ -200,11 +200,14 @@ fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
     }
     let mut options = OpenOptions::new();
-    let mut target = options
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(target)?;
+    options.write(true).create(true).truncate(false);
+    // From the start, or others could open a new file before it has the permissions of the source.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        options.mode(found.permissions().mode());
+    }
+    let mut target = options.open(target)?;
     if Handle::from_file(source.try_clone()?)? == Handle::from_file(target.try_clone()?)? {
         return Ok(());
     }
@@ -245,24 +248,24 @@ fn path_of(bytes: &[u8]) -> Result<&Path, Error> {
     Ok(Path::new(path))
 }
 
-/// As [`path_of`] reads it. A name that it would not read is an error.
-#[cfg(unix)]
-fn bytes_of(name: OsString) -> Result<Vec<u8>, Error> {
-    Ok(std::os::unix::ffi::OsStringExt::into_vec(name))
-}
-
-#[cfg(not(unix))]
-fn bytes_of(name: OsString) -> Result<Vec<u8>, Error> {
-    let name = name.into_string();
-    name.map(String::into_bytes)
-        .map_err(|name| Error::NotUtf8(name.into()))
-}
-
 #[cfg(not(unix))]
 fn path_of(bytes: &[u8]) -> Result<&Path, Error> {
     let path = std::str::from_utf8(bytes);
     let path = path.map_err(|_| Error::NotUtf8(String::from_utf8_lossy(bytes).as_ref().into()))?;
     Ok(Path::new(OsStr::new(path)))
+}
+
+#[cfg(unix)]
+fn bytes_of(name: OsString) -> Result<Vec<u8>, Error> {
+    Ok(std::os::unix::ffi::OsStringExt::into_vec(name))
+}
+
+/// A name that is no UTF-8 is an error, because [`path_of`] does not take it either.
+#[cfg(not(unix))]
+fn bytes_of(name: OsString) -> Result<Vec<u8>, Error> {
+    let name = name.into_string();
+    name.map(String::into_bytes)
+        .map_err(|name| Error::NotUtf8(name.into()))
 }
 
 fn type_label(kind: FileType) -> &'static str {
