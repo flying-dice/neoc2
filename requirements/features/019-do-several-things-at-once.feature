@@ -7,7 +7,7 @@ Feature: Do several things at once
   nothing interrupts it, so no other task changes a value until it waits, or starts or resumes one itself.
 
   A wait suspends the coroutine that waits, as in Lute. If a script makes a coroutine of its own and resumes that itself, it gets control back
-  as soon as the coroutine waits.
+  as soon as the coroutine waits. Nothing but the end of its wait lets that go on.
 
   Scenario: Others go on while one waits
     Given a file `main.luau` containing:
@@ -75,6 +75,21 @@ Feature: Do several things at once
     Then it exits with status 1
     And stdout is empty
     And stderr contains "main.luau:3: no pears"
+
+  Scenario: Nothing else can resume a coroutine while it waits
+    Given a file `main.luau` containing:
+      """
+      local task = require("@std/task")
+      local waiting = task.spawn(function()
+        print(task.wait(0.05) >= 0.05)
+      end)
+      print(select(2, coroutine.resume(waiting)))
+      task.spawn(waiting)
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stdout is "cannot resume waiting coroutine"
+    And stderr contains "main.luau:6: cannot resume thread with status waiting"
 
   Scenario: What is cancelled does not hold up the end
     Given a file `main.luau` containing:

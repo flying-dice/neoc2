@@ -268,12 +268,21 @@ fn an_error_ends_its_task_and_the_others_go_on() {
     // The error of the script ends all, and is the one to show.
     let source = "task.spawn(error, 'first') task.delay(0.01, note, 'never') error('ends', 0)";
     assert_eq!(failure(source), ("!first".into(), "ends".into()));
-    // Whoever has resumed it does not go on.
-    let source = "
-        task.defer(function(script) pcall(task.resume, script) note('never') end, coroutine.running())
-        coroutine.yield()
-        error('ends', 0)";
-    assert_eq!(failure(source), (String::new(), "ends".into()));
+    // Whoever has resumed it goes on until it waits, however it did so.
+    for resume in [
+        "task.resume(script)",
+        "coroutine.wrap(task.resume)(script)",
+        "table.sort({ 2, 1 }, function() pcall(task.resume, script) return false end)",
+    ] {
+        let source = format!(
+            "local script = coroutine.running()
+            task.defer(function() {resume} note('goes on') task.wait() note('never') end)
+            task.defer(note, 'never')
+            coroutine.yield()
+            error('ends', 0)"
+        );
+        assert_eq!(failure(&source), ("goes on".into(), "ends".into()));
+    }
     let source = "
         local function clean() task.spawn(note, 'cleans') task.spawn(error, 'badly', 0) note('up') end
         coroutine.finally(coroutine.running(), clean)
@@ -325,15 +334,17 @@ fn what_a_coroutine_leaves_for_its_end_runs() {
             coroutine.finally(coroutine.running(), function() error(2, 0) end)
             error(1, 0)
         end)
-        task.spawn(function()
-            coroutine.finally(coroutine.running(), function() end)
-            error(0 / 0, 0)
-        end)
+        for _, odd in { 0 / 0, vector.create(0 / 0, 0, 0) } do
+            task.spawn(function()
+                coroutine.finally(coroutine.running(), function() end)
+                error(odd, 0)
+            end)
+        end
         note('open')";
     assert_eq!(
         failure(source),
         (
-            "!no !main.luau:8: 5 !worse !1 !2 !nan open cleaned up".into(),
+            "!no !main.luau:8: 5 !worse !1 !2 !nan !nan, 0, 0 open cleaned up".into(),
             A_TASK_FAILED.into()
         )
     );
@@ -364,25 +375,74 @@ fn a_script_that_waits_for_nothing_is_an_error() {
 }
 
 #[test]
-fn something_else_can_resume_a_coroutine_that_waits() {
-    for resume in ["task.spawn", "task.resume", "coroutine.resume"] {
+fn nothing_else_can_resume_a_coroutine_that_waits() {
+    for wait in [
+        "note(tostring(task.wait(0.02) >= 0.02))",
+        "note(echo(20, 'true'))",
+        "task.deferSelf() note('true')",
+    ] {
         let source = format!(
-            "local waits = task.spawn(function() note(if task.wait(60) < 60 then 'early' else 'late') task.wait() note('end') end)
-            {resume}(waits, 'x')
-            local calls = task.spawn(function() note(select(2, pcall(never))) task.wait() note('end') end)
-            {resume}(calls, 'x')"
+            "local function why(...) note((string.gsub(select(-1, pcall(...)), '^main.luau:%d+: ', ''))) end
+            local waits = task.spawn(function() {wait} note(coroutine.yield()) end)
+            why(task.spawn, waits, 'x')
+            why(task.resume, waits, 'x')
+            why(task.defer, waits, 'x')
+            why(task.delay, 0, waits, 'x')
+            why(coroutine.resume, waits, 'x')
+            assert(coroutine.status(waits) == 'suspended')
+            while not coroutine.resume(waits, 'yielded') do task.wait() end
+            local wrapped = coroutine.wrap(function() {wait} end)
+            wrapped()
+            why(wrapped)"
         );
         assert_eq!(
             notes(&source),
-            "early something else resumed this coroutine while it waited for 'never' end end"
+            "cannot resume thread with status waiting \
+             cannot resume thread with status waiting \
+             this coroutine is already waiting or deferred \
+             this coroutine is already waiting or deferred \
+             cannot resume waiting coroutine \
+             true yielded \
+             cannot resume waiting coroutine true"
         );
     }
-    // Neither has its turn a second time.
+    // Once closed, it waits for nothing.
+    let source = "
+        local waits = task.spawn(task.wait, 60)
+        coroutine.close(waits)
+        note(select(2, coroutine.resume(waits)))";
+    assert_eq!(notes(source), "cannot resume dead coroutine");
+    // One from `defer` or `delay` does not wait yet, and has its turn only once if `spawn` takes it.
     let source = "
         for _, start in { task.defer, function(f) return task.delay(0.01, f) end } do
             task.spawn(start(function() note('once') coroutine.yield() note('twice') end))
         end";
     assert_eq!(notes(source), "once once");
+}
+
+#[test]
+fn resuming_a_coroutine_is_otherwise_as_in_luau() {
+    let source = "
+        local function numbers(...) for n = 1, select('#', ...) do coroutine.yield(n, ...) end error('end') end
+        local steps = coroutine.create(numbers)
+        note(table.concat({ select(2, coroutine.resume(steps, 'a', 'b')) }, '-'))
+        coroutine.resume(steps)
+        note(select(2, coroutine.resume(steps)))
+        note(select(2, coroutine.resume(steps)))
+        local wrapped = coroutine.wrap(numbers)
+        note(table.concat({ wrapped('c') }, '-'))
+        note(select(2, pcall(function() wrapped() end)))
+        note(select(2, pcall(function() coroutine.resume(5) end)))
+        note(select(2, pcall(function() coroutine.wrap(5) end)))
+        local cleans = coroutine.create(function() error('no', 0) end)
+        coroutine.finally(cleans, function() task.wait() note('cleaned') end)
+        note(tostring(coroutine.resume(cleans)))";
+    assert_eq!(
+        notes(source),
+        "1-a-b main.luau:2: end cannot resume dead coroutine 1-c main.luau:10: main.luau:2: end \
+         main.luau:11: invalid argument #1 to 'resume' (thread expected, got number) \
+         main.luau:12: invalid argument #1 to 'wrap' (function expected, got number) cleaned false"
+    );
 }
 
 #[test]
@@ -537,11 +597,11 @@ fn a_coroutine_that_something_else_resumed_can_go_on_and_wait() {
         local function work() note('ran') task.wait() note('end') end
         assert(coroutine.resume(task.delay(60, work)))
         assert(coroutine.resume(task.defer(work)))
-        local asks = task.spawn(function() task.deferSelf() coroutine.yield() note('never') end)
+        local asks = task.defer(function() coroutine.yield() note('asks') end)
         coroutine.resume(asks)
         -- This one has ended, so its time holds up nothing.
         coroutine.resume(task.delay(60, note, 'x'), 'ended')";
-    assert_eq!(notes(source), "ran ran ended end end");
+    assert_eq!(notes(source), "ran ran ended asks end end");
     assert!(start.elapsed() < Duration::from_secs(10));
 }
 
