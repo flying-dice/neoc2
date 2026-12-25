@@ -38,6 +38,7 @@ pub const LUA_OK: c_int = 0;
 pub const LUA_TNIL: c_int = 0;
 pub const LUA_TBOOLEAN: c_int = 1;
 pub const LUA_TNUMBER: c_int = 3;
+pub const LUA_TVECTOR: c_int = 4;
 pub const LUA_TSTRING: c_int = 5;
 pub const LUA_TFUNCTION: c_int = 7;
 pub const LUA_TTHREAD: c_int = 9;
@@ -115,6 +116,8 @@ unsafe extern "C-unwind" {
     pub fn lua_tolstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;
     pub fn lua_tothread(l: *mut lua_State, index: c_int) -> *mut lua_State;
     pub fn lua_touserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
+    /// Three numbers, or null for anything but a vector.
+    pub fn lua_tovector(l: *mut lua_State, index: c_int) -> *const f32;
     pub fn lua_type(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_unref(l: *mut lua_State, reference: c_int) -> c_int;
     pub fn lua_xmove(from: *mut lua_State, to: *mut lua_State, values: c_int);
