@@ -5,8 +5,8 @@ Feature: Install packages
   So that I can use code made by others, without Rust, a compiler or settings to edit
 
   A package is a public repository on GitHub, and a version of it a tag such as `v1.2.0`. What a project uses is in its
-  `neoc.toml`, and exactly what it gets in `neoc.lock`. Both belong in version control. The packages are in
-  `neoc_packages`, which does not.
+  `loom.config.luau`, the file that Lute and the old neoc have for this, and exactly what it gets in `neoc.lock`. Both
+  belong in version control. The packages are in `neoc_packages`, which does not.
 
   Rule: One command adds a package
 
@@ -19,12 +19,8 @@ Feature: Install packages
         | init.luau | return { count = 4 } |
       When I run `neoc install example/pears`
       Then stdout is "installed example/pears@v1.3.0"
-      And `neoc.toml` is:
-        """
-        [dependencies]
-        pears = "example/pears@v1.3.0"
-        """
-      And `@pears` is a file with "return { count = 4 }"
+      And `loom.config.luau` contains "pears = { rev = "v1.3.0", source = "https://github.com/example/pears", sourceKind = "github" }"
+      And `@pears` has the entry "return { count = 4 }"
 
     Scenario: It works at once
       Given a file `main.luau` containing:
@@ -39,7 +35,7 @@ Feature: Install packages
       Given `example/pears` has released `v1.3.0` with the files:
         | init.luau | return { count = 4 } |
       When I run `neoc install <package>`
-      Then `@pears` is a file with "return { count = 3 }"
+      Then `@pears` has the entry "return { count = 3 }"
 
       Examples:
         | package              |
@@ -52,7 +48,7 @@ Feature: Install packages
       And `example/pears` has released `v2.0.0` with the files:
         | init.luau | return { count = 5 } |
       When I run `neoc install example/pears`
-      Then `@pears` is a file with "return { count = 5 }"
+      Then `@pears` has the entry "return { count = 5 }"
       And my project has the packages:
         | example/pears@v2.0.0 |
 
@@ -60,7 +56,7 @@ Feature: Install packages
       Given `example/figs` has released `v1.0.0-RC.1`, `v1.0.0-rc.1` and `v1.0.0`
       And I ran `neoc install example/figs@v1.0.0-RC.1`
       When I run `neoc install example/figs@v1.0.0-rc.1`
-      Then `@figs` is a file with "return "v1.0.0-rc.1""
+      Then `@figs` has the entry "return "v1.0.0-rc.1""
       And my project has the packages:
         | example/figs@v1.0.0-rc.1 |
 
@@ -73,55 +69,80 @@ Feature: Install packages
           "aliases": { "shop": "./shop" }
         }
         """
-      And a file `neoc.toml` containing:
+      And a file `loom.config.luau` containing:
         """
-        # What we use
-        [dependencies]
+        -- What we use
+        return { package = { name = "shop", version = "1.0.0", dependencies = {} } }
         """
       When I run `neoc install example/pears`
       Then `.luaurc` contains "// For all of us"
       And `.luaurc` contains ""shop": "./shop""
-      And `neoc.toml` contains "# What we use"
+      And `loom.config.luau` contains "-- What we use"
+
+    Scenario: My settings are in a `.config.luau`
+      Given a file `.config.luau` containing:
+        """
+        -- For all of us
+        return { luau = { languagemode = "strict" } }
+        """
+      And a file `main.luau` containing:
+        """
+        print(require("@pears").count)
+        """
+      When I run `neoc install example/pears`
+      And I run `neoc main.luau`
+      Then stdout is "3"
+      And `.config.luau` contains "-- For all of us"
+      And there is no `.luaurc`
+
+    Scenario: A package has the name that it gives itself
+      Given `flipbook-labs/flipbook-batteries` has released `v0.9.0` with the files:
+        | init.luau        | return 7                                                             |
+        | loom.config.luau | return { package = { name = "FlipbookBatteries", version = "0.9.0" } } |
+      When I run `neoc install flipbook-labs/flipbook-batteries`
+      Then `@FlipbookBatteries` has the entry "return 7"
+
+    Scenario: A package that starts in its folder `src`
+      Given `example/figs` has released `v1.0.0` with the files:
+        | src/init.luau | return require("@self/size") |
+        | src/size.luau | return 7                     |
+      And a file `main.luau` containing:
+        """
+        print(require("@figs"))
+        """
+      When I run `neoc install example/figs`
+      And I run `neoc main.luau`
+      Then stdout is "7"
 
     Scenario: I choose the name
-      Given a file `neoc.toml` containing:
-        """
-        [dependencies]
-        fruit = "example/pears@v1.2.0"
-        """
+      Given my project uses `example/pears@v1.2.0` as `fruit`
       When I run `neoc install`
-      Then `@fruit` is a file with "return { count = 3 }"
+      Then `@fruit` has the entry "return { count = 3 }"
 
     Scenario: To remove a package, I delete its line
       Given I ran `neoc install example/pears`
-      And a file `neoc.toml` containing:
-        """
-        """
+      And I deleted the line with "pears" in `loom.config.luau`
       When I run `neoc install`
       Then my project has no packages
       And `.luaurc` does not contain "pears"
 
     Scenario: A line that I deleted by mistake comes back with the package
       Given I ran `neoc install example/pears`
-      And a file `neoc.toml` containing:
-        """
-        """
+      And I deleted the line with "pears" in `loom.config.luau`
       When I run `neoc install example/pears`
-      Then `neoc.toml` contains "example/pears@v1.2.0"
+      Then `loom.config.luau` contains "example/pears"
 
     Scenario: Without packages, no `.luaurc` is made
       Given I ran `neoc install example/pears`
       And I deleted `.luaurc`
-      And a file `neoc.toml` containing:
-        """
-        """
+      And I deleted the line with "pears" in `loom.config.luau`
       When I run `neoc install`
       Then my project has no packages
       And there is no `.luaurc`
 
     Scenario: The names of packages that are gone go away too
       Given I ran `neoc install example/pears`
-      And I deleted `neoc.toml`
+      And I deleted `loom.config.luau`
       And I deleted `neoc.lock`
       And I deleted `neoc_packages`
       When I run `neoc install`
@@ -138,7 +159,7 @@ Feature: Install packages
       Given `example/pears` has released `v1.3.0` with the files:
         | init.luau | return { count = 4 } |
       When somebody else checks out my project and runs `neoc install`
-      Then `@pears` is a file with "return { count = 3 }"
+      Then `@pears` has the entry "return { count = 3 }"
 
     Scenario: A release that was changed later is refused
       Given `example/pears` has replaced `v1.2.0` by the files:
@@ -153,7 +174,7 @@ Feature: Install packages
         | init.luau | return { count = 9 } |
       And somebody else has locked my project again
       When I run `neoc install`
-      Then `@pears` is a file with "return { count = 9 }"
+      Then `@pears` has the entry "return { count = 9 }"
 
     Scenario: What is installed needs no network
       Given GitHub cannot be reached
@@ -161,14 +182,10 @@ Feature: Install packages
       Then stdout is "everything is installed"
 
     Scenario: A build server never changes what we agreed on
-      Given a file `neoc.toml` containing:
-        """
-        [dependencies]
-        pears = "example/pears@v1.3.0"
-        """
+      Given my project uses `example/pears@v1.3.0` as `pears`
       When I run `neoc install --locked`
       Then it exits with status 1
-      And stderr contains "neoc.lock does not fit neoc.toml"
+      And stderr contains "neoc.lock does not fit loom.config.luau"
       And my project is as it was
 
   Rule: Packages can use packages
@@ -176,9 +193,8 @@ Feature: Install packages
     Scenario: A package finds what it uses, and I do not see it
       Given `example/plums` has released `v1.0.0` with the files:
         | init.luau | return 5 |
-      And `example/pears` has released `v1.2.0` with the files:
-        | init.luau | return require("@plums")                                |
-        | neoc.toml | dependencies.plums = "example/plums@v1.0.0" |
+      And `example/pears` has released `v1.2.0`, which uses `example/plums@v1.0.0`, with the files:
+        | init.luau | return require("@plums") |
       And a file `main.luau` containing:
         """
         print(require("@pears"))
@@ -191,14 +207,9 @@ Feature: Install packages
 
     Scenario: Compatible versions become one, the newest that anyone names
       Given `example/plums` has released `v1.0.0`, `v1.1.0` and `v1.2.0`
-      And `example/pears` has released `v1.0.0` with the files:
-        | neoc.toml | dependencies.plums = "example/plums@v1.1.0" |
-      And a file `neoc.toml` containing:
-        """
-        [dependencies]
-        pears = "example/pears@v1.0.0"
-        plums = "example/plums@v1.0.0"
-        """
+      And `example/pears` has released `v1.0.0`, which uses `example/plums@v1.1.0`
+      And my project uses `example/pears@v1.0.0` as `pears`
+      And my project uses `example/plums@v1.0.0` as `plums`
       When I run `neoc install`
       Then my project has the packages:
         | example/pears@v1.0.0 |
@@ -209,30 +220,27 @@ Feature: Install packages
         | init.luau | return "old" |
       And `example/plums` has released `v2.0.0` with the files:
         | init.luau | return "new" |
-      And `example/pears` has released `v1.0.0` with the files:
-        | neoc.toml | dependencies.plums = "example/plums@v1.0.0" |
+      And `example/pears` has released `v1.0.0`, which uses `example/plums@v1.0.0`
       And I ran `neoc install example/pears`
       When I run `neoc install example/plums`
-      Then `@plums` is a file with "return "new""
-      And in `example/pears@v1.0.0`, `@plums` is a file with "return "old""
+      Then `@plums` has the entry "return "new""
+      And in `example/pears@v1.0.0`, `@plums` has the entry "return "old""
 
     Scenario: One name can stand for different packages
       Given `example/plums` has released `v1.0.0` with the files:
         | init.luau | return "example" |
       And `other/plums` has released `v1.0.0` with the files:
         | init.luau | return "other" |
-      And `example/pears` has released `v1.0.0` with the files:
-        | neoc.toml | dependencies.plums = "other/plums@v1.0.0" |
+      And `example/pears` has released `v1.0.0`, which uses `other/plums@v1.0.0`
       And I ran `neoc install example/pears`
       When I run `neoc install example/plums`
-      Then `@plums` is a file with "return "example""
-      And in `example/pears@v1.0.0`, `@plums` is a file with "return "other""
+      Then `@plums` has the entry "return "example""
+      And in `example/pears@v1.0.0`, `@plums` has the entry "return "other""
 
     Scenario: What the author of a package has installed does not get in the way
       Given `example/plums` has released `v1.0.0` with the files:
         | init.luau | return 5 |
-      And `example/pears` has released `v1.0.0` with the files:
-        | neoc.toml | dependencies.plums = "example/plums@v1.0.0"                                     |
+      And `example/pears` has released `v1.0.0`, which uses `example/plums@v1.0.0`, with the files:
         | .luaurc   | { "aliases": { "plums": "./neoc_packages/github.com/example/plums@v1.0.0/plums", "src": "./src" } } |
         | src/.luaurc | { "aliases": { "plums": "./neoc_packages/plums" } } |
       When I run `neoc install example/pears`
@@ -240,15 +248,26 @@ Feature: Install packages
       And `neoc_packages/github.com/example/pears@v1.0.0/pears/src/.luaurc` does not contain "plums"
       And the `.luaurc` of `example/pears@v1.0.0` contains ""src": "./src""
 
+    Scenario: A package that uses a package for Lute
+      The other package has no `init.luau`, and `@lute` stays what neoc has itself.
+
+      Given `luau-lang/lute` has released `v1.0.0` with only the file `batteries/base64.luau`
+      And `example/pears` has released `v1.0.0`, which uses `luau-lang/lute@v1.0.0`
+      When I run `neoc install example/pears`
+      Then my project has the packages:
+        | example/pears@v1.0.0  |
+        | luau-lang/lute@v1.0.0 |
+      And in `example/pears@v1.0.0` there is no `@lute`
+
   Rule: Native modules are installed for my system
 
     The Luau types of the native module are the file `native.luau`. The module comes with the release, once for each system.
 
     Background:
       Given `example/pears` has released `v1.2.0` with the files:
-        | init.luau   | return require("@self/native")               |
-        | native.luau | return (nil :: any) :: { count: () -> number } |
-        | neoc.toml   | native.systems = ["<my system>", "z80-sharp-mz700"] |
+        | init.luau        | return require("@self/native")                                                                             |
+        | native.luau      | return (nil :: any) :: { count: () -> number }                                                             |
+        | loom.config.luau | return { package = { name = "pears" }, native = { systems = { "<my system>", "z80-sharp-mz700" } } } |
 
     Scenario: I get the native module for my system, and for no other
       Given the release `v1.2.0` of `example/pears` has native modules for all its systems
@@ -295,8 +314,8 @@ Feature: Install packages
 
     Scenario: No module for my system
       Given `example/pears` has released `v1.2.1` with the files:
-        | native.luau | return nil                          |
-        | neoc.toml   | native.systems = ["z80-sharp-mz700"] |
+        | native.luau      | return nil                                                                            |
+        | loom.config.luau | return { package = { name = "pears" }, native = { systems = { "z80-sharp-mz700" } } } |
       And the release `v1.2.1` of `example/pears` has native modules for all its systems
       When I run `neoc install example/pears`
       Then it exits with status 1
@@ -326,21 +345,34 @@ Feature: Install packages
       And my project is as it was
 
       Examples:
-        | package              | file      | content                                     | error                                        |
-        | example/apples       | init.luau | return 1                                    | no public repository `example/apples`        |
-        | example/pears@v3.0.0 | init.luau | return 1                                    | no public `example/pears@v3.0.0`             |
-        | example/pears        | neoc.toml | dependencies.figs = "example/figs@v1.0.0"   | no public `example/figs@v1.0.0`              |
-        | example/pears        | neoc.toml | dependencies = 1                            | example/pears@v1.0.0/neoc.toml: `dependencies` is not a table |
-        | example/pears        | ../x.luau | return 1                                    | not every system can have                    |
-        | example/pears        | a/native.dll | MZ                                       | has a native module among its files          |
-        | example/pears        | aux.luau  | return 1                                    | not every system can have                    |
-        | pears                | init.luau | return 1                                    | `pears` is not a repository on GitHub        |
+        | package              | file             | content                                         | error                                                                     |
+        | example/apples       | init.luau        | return 1                                        | no public repository `example/apples`                                     |
+        | example/pears@v3.0.0 | init.luau        | return 1                                        | no public `example/pears@v3.0.0`                                          |
+        | example/pears        | loom.config.luau | return { package = 1 }                          | example/pears@v1.0.0/loom.config.luau: `package` is not a table           |
+        | example/pears        | loom.config.luau | return require("evil")                          | example/pears@v1.0.0/loom.config.luau: line 1: neoc does not run this file |
+        | example/pears        | ../x.luau        | return 1                                        | not every system can have                                                 |
+        | example/pears        | a/native.dll     | MZ                                              | has a native module among its files                                       |
+        | example/pears        | aux.luau         | return 1                                        | not every system can have                                                 |
+        | pears                | init.luau        | return 1                                        | `pears` is not a repository on GitHub                                     |
+
+    Scenario: A package that needs one that is not there
+      Given `example/pears` has released `v1.0.0`, which uses `example/figs@v1.0.0`
+      When I run `neoc install example/pears`
+      Then it exits with status 1
+      And stderr contains "no public `example/figs@v1.0.0`"
+      And my project is as it was
+
+    Scenario: A repository that is not a package
+      Given `example/pears` has released `v1.0.0` with only the file `README.md`
+      When I run `neoc install example/pears`
+      Then it exits with status 1
+      And stderr contains "`example/pears@v1.0.0` is not a package: it has no file of Luau"
+      And my project is as it was
 
     Scenario: A folder cannot be made
       Given `other/figs` has released `v1.0.0` with the files:
         | init.luau | return 1 |
-      And `example/pears` has released `v1.0.0` with the files:
-        | neoc.toml | dependencies.figs = "other/figs@v1.0.0" |
+      And `example/pears` has released `v1.0.0`, which uses `other/figs@v1.0.0`
       And a file `neoc_packages/github.com/other` in the way
       When I run `neoc install example/pears`
       Then it exits with status 1
@@ -358,16 +390,18 @@ Feature: Install packages
       And stderr contains "already has an alias `pears` for something else"
       And my project is as it was
 
-    Scenario: Settings in a `.config.luau`
+    Scenario: Settings that neoc cannot change without running them
       Given `example/pears` has released `v1.0.0` with the files:
         | init.luau | return 1 |
+      And I deleted `.luaurc`
       And a file `.config.luau` containing:
         """
-        return {}
+        local aliases = {}
+        return { luau = { aliases = aliases } }
         """
       When I run `neoc install example/pears`
       Then it exits with status 1
-      And stderr contains ".config.luau"
+      And stderr contains ".config.luau: line 1: neoc does not run this file"
       And my project is as it was
 
   Rule: Two installs at once do not mix
@@ -380,8 +414,8 @@ Feature: Install packages
       Then my project has the packages:
         | example/pears@v1.2.0 |
         | example/plums@v1.2.0 |
-      And `neoc.toml` contains "example/pears@v1.2.0"
-      And `neoc.toml` contains "example/plums@v1.2.0"
+      And `loom.config.luau` contains "example/pears"
+      And `loom.config.luau` contains "example/plums"
 
   Rule: The types of `@rust/std` fit neoc
 

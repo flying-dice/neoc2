@@ -20,6 +20,7 @@ const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/
 /// `target`, where cargo puts its `tmp`.
 const TARGET: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/..");
 const MY_SYSTEM: &str = env!("SYSTEM");
+const MANIFEST: &str = "loom.config.luau";
 const OTHER_SYSTEM: &str = "z80-sharp-mz700";
 
 #[derive(Debug, cucumber::World)]
@@ -39,8 +40,14 @@ struct World {
 impl World {
     fn new() -> Self {
         let github = GitHub::start();
+        let project = TempDir::new().unwrap();
+        let path = project.path().canonicalize().unwrap();
+        let around = path
+            .ancestors()
+            .find(|folder| folder.join(MANIFEST).exists());
+        assert_eq!(around, None, "neoc would change this project instead");
         Self {
-            project: TempDir::new().unwrap(),
+            project,
             url: github.url.clone(),
             github,
             before: BTreeMap::new(),
@@ -124,7 +131,75 @@ fn text(step: &Step) -> &str {
 #[given(regex = "^`(.+)` has (?:released|replaced) `(v[0-9.]+)` (?:with|by) the files:$")]
 fn has_released(world: &mut World, repository: String, tag: String, step: &Step) {
     let file = |row: &Vec<String>| (row[0].clone(), row[1].replace("<my system>", MY_SYSTEM));
-    let files: Vec<_> = rows(step).iter().map(file).collect();
+    let files = rows(step).iter().map(file).collect();
+    release(world, &repository, &tag, files);
+}
+
+/// Nearly every package has an `init.luau`, and a scenario says only what matters to it.
+fn release(world: &mut World, repository: &str, tag: &str, mut files: Vec<(String, String)>) {
+    if files.iter().all(|(path, _)| !path.ends_with("init.luau")) {
+        files.push(("init.luau".to_owned(), "return nil".to_owned()));
+    }
+    world.github.release(repository, tag, &files);
+}
+
+/// The entry in a manifest for `example/pears@v1.2.0`.
+fn dependency(name: &str, release: &str) -> String {
+    let (repository, tag) = release.split_once('@').unwrap();
+    format!(
+        "{name} = {{ rev = \"{tag}\", source = \"https://github.com/{repository}\", sourceKind = \"github\" }}"
+    )
+}
+
+/// The package calls the other one by the name of its repository.
+#[given(regex = "^`([^`]+)` has released `([^`]+)`, which uses `([^`]+)`(?:, with the files:)?$")]
+fn has_released_with_dependency(
+    world: &mut World,
+    repository: String,
+    tag: String,
+    used: String,
+    step: &Step,
+) {
+    let name = |repository: &str| repository.rsplit('/').next().unwrap().to_owned();
+    let manifest = format!(
+        "return {{ package = {{ name = \"{}\", version = \"1.0.0\", dependencies = {{ {} }} }} }}",
+        name(&repository),
+        dependency(&name(used.split('@').next().unwrap()), &used)
+    );
+    let mut files = vec![(MANIFEST.to_owned(), manifest)];
+    let table = step.table.iter().flat_map(|table| &table.rows);
+    files.extend(table.map(|row| (row[0].clone(), row[1].clone())));
+    release(world, &repository, &tag, files);
+}
+
+/// Changes the version if the project uses that already.
+#[given(regex = "^my project uses `(.+)` as `(.+)`$")]
+fn my_project_uses(world: &mut World, used: String, name: String) {
+    let path = world.project.path().join(MANIFEST);
+    let old = fs::read_to_string(&path).unwrap_or_default();
+    let is_entry =
+        |line: &&str| line.contains("sourceKind") && !line.contains(&format!("{name} ="));
+    let mut entries: Vec<_> = old.lines().filter(is_entry).map(str::to_owned).collect();
+    entries.push(format!("{},", dependency(&name, &used)));
+    let entries = entries.join("\n");
+    let text = format!(
+        "return {{ package = {{ name = \"shop\", version = \"1.0.0\", dependencies = {{\n{entries}\n}} }} }}\n"
+    );
+    fs::write(path, text).unwrap();
+}
+
+#[given(regex = "^I deleted the line with \"(.+)\" in `(.+)`$")]
+fn i_deleted_the_line(world: &mut World, part: String, file: String) {
+    let content = world.read(&file);
+    let mut lines: Vec<_> = content.split_inclusive('\n').collect();
+    lines.retain(|line| !line.contains(&part));
+    assert!(lines.len() < content.lines().count(), "{content}");
+    fs::write(world.project.path().join(file), lines.concat()).unwrap();
+}
+
+#[given(regex = "^`(.+)` has released `(.+)` with only the file `(.+)`$")]
+fn has_released_only(world: &mut World, repository: String, tag: String, file: String) {
+    let files = [(file, String::new())];
     world.github.release(&repository, &tag, &files);
 }
 
@@ -201,7 +276,7 @@ fn a_file_in_the_way(world: &mut World, file: String) {
 fn somebody_else_has_locked(world: &mut World) {
     let mine = mem::replace(&mut world.project, TempDir::new().unwrap());
     let theirs = world.project.path().to_owned();
-    fs::copy(mine.path().join("neoc.toml"), theirs.join("neoc.toml")).unwrap();
+    fs::copy(mine.path().join(MANIFEST), theirs.join(MANIFEST)).unwrap();
     i_ran(world, "install".to_owned());
     fs::copy(theirs.join("neoc.lock"), mine.path().join("neoc.lock")).unwrap();
     world.project = mine;
@@ -251,7 +326,7 @@ fn i_run(world: &mut World, arguments: String) {
 #[when("somebody else checks out my project and runs `neoc install`")]
 fn somebody_else_runs(world: &mut World) {
     let other = TempDir::new().unwrap();
-    for file in ["neoc.toml", "neoc.lock", ".luaurc"] {
+    for file in [MANIFEST, "neoc.lock", ".luaurc"] {
         fs::copy(world.project.path().join(file), other.path().join(file)).unwrap();
     }
     world.project = other;
@@ -318,18 +393,24 @@ fn settings_do_not_contain(world: &mut World, package: String, unexpected: Strin
     file_does_not_contain(world, settings_of(&package), unexpected);
 }
 
-#[then(regex = "^`@([^`]+)` is a file with \"(.+)\"$")]
+#[then(regex = "^`@([^`]+)` has the entry \"(.+)\"$")]
 fn alias_is(world: &mut World, alias: String, content: String) {
     assert!(world.output().status.success(), "{world:?}");
     let file = world.follow("", &alias).join("init.luau");
     assert_eq!(fs::read_to_string(file).unwrap(), content);
 }
 
-#[then(regex = "^in `(.+)`, `@(.+)` is a file with \"(.+)\"$")]
+#[then(regex = "^in `(.+)`, `@(.+)` has the entry \"(.+)\"$")]
 fn alias_in_package_is(world: &mut World, package: String, alias: String, content: String) {
     assert!(world.output().status.success(), "{world:?}");
     let file = world.follow(&folder_of(&package), &alias);
     assert_eq!(fs::read_to_string(file.join("init.luau")).unwrap(), content);
+}
+
+#[then(regex = "^in `(.+)` there is no `@(.+)`$")]
+fn alias_in_package_is_missing(world: &mut World, package: String, alias: String) {
+    let settings = world.read(&format!("{}/.luaurc", folder_of(&package)));
+    assert!(!settings.contains(&format!("\"{alias}\"")), "{settings}");
 }
 
 #[then(regex = "^`@(.+)` has the native module for my system next to it, and no other$")]

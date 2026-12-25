@@ -21,28 +21,28 @@ impl FromStr for Repository {
     type Err = Error;
 
     fn from_str(text: &str) -> Result<Self, Error> {
-        match text.split_once('/') {
-            Some((owner, name)) if names::is_valid(owner) && names::is_valid(name) => {
-                // neoc has files of its own next to the folder.
-                if name.starts_with('.') {
-                    return Err(format!(
-                        "`{text}` cannot be a package, because its name starts with a dot"
-                    ));
-                }
-                if !names::is_portable(owner) || !names::is_portable(name) {
-                    return Err(format!(
-                        "`{text}` cannot be a package, because not every system can have a folder with its name"
-                    ));
-                }
-                Ok(Self {
-                    owner: owner.to_ascii_lowercase(),
-                    name: name.to_ascii_lowercase(),
-                })
-            }
-            _ => Err(format!(
+        let parts = text.split_once('/');
+        let parts = parts.filter(|(owner, name)| names::is_valid(owner) && names::is_valid(name));
+        let Some((owner, name)) = parts else {
+            return Err(format!(
                 "`{text}` is not a repository on GitHub, such as `example/pears`"
-            )),
+            ));
+        };
+        // neoc has files of its own next to the folder.
+        if name.starts_with('.') {
+            return Err(format!(
+                "`{text}` cannot be a package, because its name starts with a dot"
+            ));
         }
+        if !names::is_portable(owner) || !names::is_portable(name) {
+            return Err(format!(
+                "`{text}` cannot be a package, because not every system can have a folder with its name"
+            ));
+        }
+        Ok(Self {
+            owner: owner.to_ascii_lowercase(),
+            name: name.to_ascii_lowercase(),
+        })
     }
 }
 

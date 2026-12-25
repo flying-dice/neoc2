@@ -5,7 +5,7 @@ Feature: Use a native module
 
   A native module is a file `native.luau` with the Luau types of its functions, and next to it the library for the system: `native.so` on Linux, `native.dylib` on a Mac, `native.dll` on Windows. `neoc install` puts them there. A Rust developer makes the library with the crate `neoc-module`.
 
-  The library and `neoc` are built apart. What both rely on follows the decision "Let native modules hand over only data", so a new version of `neoc`, Rust or Luau does not break a library.
+  The library and `neoc` are built apart. What both rely on follows the decision "Let native modules only describe themselves", so a new version of `neoc`, Rust or Luau does not break a library.
 
   A native module can do whatever a program can, so a script needs the permission `all` to load one. A mistake in its unsafe code can end `neoc`.
 

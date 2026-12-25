@@ -1,4 +1,4 @@
-# Let native modules hand over only data
+# Let native modules only describe themselves
 
 Date: 2026-12-25
 
@@ -15,6 +15,9 @@ used them directly would need a build for each `neoc`.
 [The consultants](../.journal/2026-12-25-consult-packages.md)
 want four things written down before anyone builds a module: which version it needs, which thread calls it, how long a text lives, and what is
 kept for each VM.
+
+[The old neoc](../.journal/2026-12-25-compare-packages-with-the-old-neoc.md) built modules against its own mlua, so each fitted one version of `neoc`. They
+could hand over objects with methods, such as an open database, and streams that wait. Modules here should get to do the same.
 
 Two ways are common. Python and Node.js let a module call the program, through a large set of C functions that can never change. Deno and Bun
 call functions of a C library, and the script says what they take, where a mistake ends the process.
@@ -39,7 +42,8 @@ call functions of a C library, and the script says what they take, where a mista
 - A new version of `neoc`, Rust or Luau needs no new build of a module.
 - A call takes about 150 instructions more than one of `neoc`'s own functions, and loading a library about 80,000, once.
 - `neoc` is about 25 KB larger, and a script without a native module starts with 0.1% more instructions.
-- Functions with values of their own, such as an open file, callbacks, and functions that wait are not possible yet. Each is a new kind, or a new symbol.
+- Only plain data goes from one to the other yet. Objects with methods, as the old neoc's modules have, come next, as a new kind. Functions that wait need
+  the event loop, and callbacks a new symbol.
 - A module cannot keep something for one VM. What it keeps is there for all of them, and it must be ready for several threads.
 - Nobody checks what a module says about itself. A wrong pointer ends `neoc`, and one that was allowed can do whatever the user can.
 - `neoc-module` is not published. Until then, authors outside of this group cannot use it.

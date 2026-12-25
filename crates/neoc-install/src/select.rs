@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use crate::{
     Error,
@@ -15,40 +15,37 @@ pub fn select(
     wanted: &Dependencies,
     mut get: impl FnMut(&Release) -> Result<Package, Error>,
 ) -> Result<Packages, Error> {
-    let mut known: BTreeMap<Release, Package> = BTreeMap::new();
-    let mut newest: BTreeMap<ReleaseLine, Release> = BTreeMap::new();
+    let mut asked = BTreeSet::new();
+    let mut newest = Packages::new();
     let mut open: Vec<Release> = wanted.values().cloned().collect();
     while let Some(release) = open.pop() {
-        if known.contains_key(&release) {
+        if !asked.insert(release.clone()) {
             continue;
         }
         let package = get(&release)?;
         open.extend(package.dependencies.values().cloned());
-        let chosen = newest
-            .entry(release.release_line())
-            .or_insert_with(|| release.clone());
-        if chosen.version < release.version {
-            *chosen = release.clone();
+        let known = newest.get(&release.release_line());
+        if known.is_none_or(|known| known.release.version < release.version) {
+            newest.insert(release.release_line(), package);
         }
-        known.insert(release, package);
     }
 
     // Only what the chosen versions need: an older version may have needed more.
     let mut selected = Packages::new();
     let mut open: Vec<ReleaseLine> = wanted.values().map(Release::release_line).collect();
     while let Some(line) = open.pop() {
-        if selected.contains_key(&line) {
-            continue;
+        if let Some(package) = newest.remove(&line) {
+            open.extend(package.dependencies.values().map(Release::release_line));
+            selected.insert(line, package);
         }
-        let package = known[&newest[&line]].clone();
-        open.extend(package.dependencies.values().map(Release::release_line));
-        selected.insert(line, package);
     }
     Ok(selected)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
 
     /// Selects from releases written as `a/pears@v1.0.0: a/plums@v1.0.0 a/figs@v1.0.0`.
@@ -67,6 +64,7 @@ mod tests {
                 let package = Package {
                     release: release.clone(),
                     checksum: String::new(),
+                    starts_in_src: false,
                     dependencies: named(&mut dependencies.split_whitespace()),
                     native: BTreeMap::new(),
                 };

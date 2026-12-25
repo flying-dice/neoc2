@@ -23,12 +23,24 @@ pub struct Changes {
 }
 
 enum Undo {
-    Remove(PathBuf),
+    RemoveFile {
+        path: PathBuf,
+        /// What neoc has written there. Somebody can have replaced it since.
+        content: Vec<u8>,
+    },
+    /// Of a package, so all in it is of neoc.
+    RemoveFolder(PathBuf),
     /// Stays if something is in it, such as what somebody else has put there.
     RemoveEmptyFolder(PathBuf),
     MoveBack {
         from: PathBuf,
         to: PathBuf,
+    },
+    /// As [`Self::RemoveFile`], for a file in the place of another one.
+    MoveFileBack {
+        from: PathBuf,
+        to: PathBuf,
+        content: Vec<u8>,
     },
 }
 
@@ -63,17 +75,21 @@ impl Changes {
         self.make_parents(place)?;
         // The files of the user are here at every moment, also if this program is killed.
         let is_file = |path: &Path| path.symlink_metadata().is_ok_and(|found| found.is_file());
-        if is_file(place) && is_file(new) {
-            if has_content(place, &fs::read(new)?)? {
+        let content = is_file(new).then(|| fs::read(new)).transpose()?;
+        if let Some(content) = &content
+            && is_file(place)
+        {
+            if has_content(place, content)? {
                 return Ok(());
             }
             let kept = self.next_backup();
-            fs::copy(place, &kept)?;
+            back_up(place, &kept)?;
             fs::set_permissions(new, fs::metadata(place)?.permissions())?;
             fs::rename(new, place)?;
-            self.undo.push(Undo::MoveBack {
+            self.undo.push(Undo::MoveFileBack {
                 from: kept,
                 to: place.to_owned(),
+                content: content.clone(),
             });
             return Ok(());
         }
@@ -81,7 +97,11 @@ impl Changes {
             self.take_away(place)?;
         }
         fs::rename(new, place)?;
-        self.undo.push(Undo::Remove(place.to_owned()));
+        let path = place.to_owned();
+        self.undo.push(match content {
+            Some(content) => Undo::RemoveFile { path, content },
+            None => Undo::RemoveFolder(path),
+        });
         Ok(())
     }
 
@@ -125,17 +145,56 @@ impl Changes {
     }
 }
 
+/// Keeps a file as another name for it, so that it comes back with its other names. Not every disk can do that. A copy is as
+/// good only if the file has no other name.
+fn back_up(file: &Path, kept: &Path) -> io::Result<()> {
+    fs::hard_link(file, kept).or_else(|error| {
+        if has_other_names(file)? {
+            return Err(error);
+        }
+        fs::copy(file, kept).map(drop)
+    })
+}
+
+#[cfg(unix)]
+fn has_other_names(file: &Path) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+
+    Ok(fs::metadata(file)?.nlink() > 1)
+}
+
+/// Rust cannot ask there yet. A disk without hard links has no such files.
+#[cfg(not(unix))]
+fn has_other_names(_file: &Path) -> io::Result<bool> {
+    Ok(false)
+}
+
+/// `Err` if the file is not the one that neoc has put there.
+fn check_unchanged(file: &Path, content: &[u8]) -> io::Result<()> {
+    if has_content(file, content)? {
+        return Ok(());
+    }
+    Err(io::Error::other("somebody else has changed it since"))
+}
+
 impl Drop for Changes {
     fn drop(&mut self) {
         for undo in self.undo.drain(..).rev() {
             let (path, result) = match &undo {
-                Undo::Remove(path) if path.is_dir() => (path, fs::remove_dir_all(path)),
-                Undo::Remove(path) => (path, fs::remove_file(path)),
+                Undo::RemoveFile { path, content } => {
+                    let unchanged = check_unchanged(path, content);
+                    (path, unchanged.and_then(|()| fs::remove_file(path)))
+                }
+                Undo::RemoveFolder(path) => (path, fs::remove_dir_all(path)),
                 Undo::RemoveEmptyFolder(path) => match fs::remove_dir(path) {
                     Err(error) if error.kind() == ErrorKind::DirectoryNotEmpty => (path, Ok(())),
                     result => (path, result),
                 },
                 Undo::MoveBack { from, to } => (to, fs::rename(from, to)),
+                Undo::MoveFileBack { from, to, content } => {
+                    let unchanged = check_unchanged(to, content);
+                    (to, unchanged.and_then(|()| fs::rename(from, to)))
+                }
             };
             if let Err(error) = result {
                 // Not `eprintln`, which panics if nobody can read this. The rest must be taken back too.
@@ -227,7 +286,7 @@ mod tests {
             symlink(path("mine"), path("project").join(name)).unwrap();
         }
         let project = Project::in_folder(path("project"));
-        assert_eq!(project.installed(), [""; 0].map(PathBuf::from));
+        assert_eq!(project.installed(), Ok(Vec::new()));
         let temporary = project.temporary_folder().unwrap();
         let mut changes = Changes::new(&project, temporary).unwrap();
         let mut put = |new: &str, place: &str| changes.put(&path(new), Path::new(place));
@@ -258,5 +317,26 @@ mod tests {
         drop(changes);
         assert!(!path("project/sub/ours").exists());
         assert!(path("project/sub/theirs").exists());
+    }
+
+    #[test]
+    fn what_somebody_else_has_written_since_stays() {
+        let folder = TempDir::new().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        fs::create_dir(path("project")).unwrap();
+        for file in ["one", "two", "project/one"] {
+            fs::write(path(file), file).unwrap();
+        }
+        let project = Project::in_folder(path("project"));
+        let temporary = project.temporary_folder().unwrap();
+        let mut changes = Changes::new(&project, temporary).unwrap();
+        for file in ["one", "two"] {
+            changes.put(&path(file), Path::new(file)).unwrap();
+            fs::write(path("project").join(file), "theirs").unwrap();
+        }
+        drop(changes);
+        for file in ["project/one", "project/two"] {
+            assert_eq!(fs::read(path(file)).unwrap(), b"theirs");
+        }
     }
 }
