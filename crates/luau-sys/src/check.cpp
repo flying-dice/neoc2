@@ -123,6 +123,7 @@ CHECK(lua_unref, int (*)(lua_State*, int));
 CHECK(lua_xmove, void (*)(lua_State*, lua_State*, int));
 CHECK(lua_yield, int (*)(lua_State*, int));
 
+CHECK(luaL_checkany, void (*)(lua_State*, int));
 CHECK(luaL_checkboolean, int (*)(lua_State*, int));
 CHECK(luaL_checklstring, const char* (*)(lua_State*, int, size_t*));
 CHECK(luaL_checkstack, void (*)(lua_State*, int, const char*));

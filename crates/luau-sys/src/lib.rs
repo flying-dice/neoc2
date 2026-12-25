@@ -164,6 +164,7 @@ unsafe extern "C-unwind" {
     pub fn lua_xmove(from: *mut lua_State, to: *mut lua_State, values: c_int);
     pub fn lua_yield(l: *mut lua_State, results: c_int) -> c_int;
 
+    pub fn luaL_checkany(l: *mut lua_State, index: c_int);
     pub fn luaL_checkboolean(l: *mut lua_State, index: c_int) -> c_int;
     pub fn luaL_checklstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;
     pub fn luaL_checkstack(l: *mut lua_State, space: c_int, message: *const c_char);

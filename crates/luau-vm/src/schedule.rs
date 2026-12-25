@@ -7,7 +7,6 @@ use std::{
     ffi::c_int,
     future::poll_fn,
     io, mem,
-    panic::{AssertUnwindSafe, catch_unwind},
     pin::Pin,
     rc::Rc,
     task::Poll,
@@ -24,7 +23,7 @@ use tokio::{
 
 use crate::{
     state::{Returned, State},
-    typed::drop_panic,
+    typed::drop_quietly,
 };
 
 /// Gives the script what an async Rust function returned, or raises its error.
@@ -104,10 +103,7 @@ impl StartedCall {
         self.task.abort();
         // What the call holds may need the runtime to be dropped.
         let _entered = calls.map(|calls| calls.runtime.enter());
-        let call = self.call.take();
-        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(call))) {
-            drop_panic(panic);
-        }
+        drop_quietly(self.call.take());
     }
 }
 

@@ -143,13 +143,24 @@ impl Vm {
     /// # Ok::<(), luau_vm::Error>(())
     /// ```
     ///
-    /// The function takes up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, whole numbers of up to 64 bits, and
-    /// for a type `T` of your own `&T`, `&mut T` and `Object<T>`. It returns nothing, `f64`, `bool`, `String`,
-    /// `Vec<u8>`, a `&str` or `&[u8]` from its arguments, such a whole number, a `Vec` of `String` or `Vec<u8>`,
-    /// an `Object<T>`, or a `Result` of one of these with an error that implements
-    /// [`ErrorCode`](crate::ErrorCode). [`Object`](crate::Object) says how scripts hold a `T`. A script that
-    /// passes something else gets an error, as it does for an `Err`, and for a panic. When Rust
-    /// itself runs out of memory, the process ends.
+    /// The function takes up to 8 arguments, of these types:
+    ///
+    /// - `f64`, `bool`, `&str`, `&[u8]`, and whole numbers of up to 64 bits
+    /// - `&T`, `&mut T` and `Object<T>` for a type `T` of your own: [`Object`](crate::Object) says how scripts hold one
+    /// - [`Item`](crate::Item) for a type that the script chooses, [`Key`](crate::Key) for an `Item` that the function
+    ///   compares, and [`Anything`](crate::Anything) for a value that it only takes
+    ///
+    /// A script that passes something else gets an error.
+    ///
+    /// The function returns one of these:
+    ///
+    /// - nothing, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its arguments, a whole number, a `Vec` of
+    ///   `String` or `Vec<u8>`, an `Object<T>`, or an `Item`
+    /// - a pair of any of these, also of pairs, whose results follow each other: `((1.0, 2.0), 3.0)` gives three
+    /// - an `Option` of any of these: all results of what is inside, or one `nil` for `None`, also in place of a pair
+    /// - a `Result` of any of these and an error that implements [`ErrorCode`](crate::ErrorCode)
+    ///
+    /// The script gets an error for an `Err`, and for a panic. When Rust itself runs out of memory, the process ends.
     ///
     /// A closure must name the types of its arguments, and cannot return a `&str`: only a `fn` can.
     ///
