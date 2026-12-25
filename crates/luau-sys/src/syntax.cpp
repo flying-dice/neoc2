@@ -32,6 +32,7 @@
 #include "lua.h"
 #include "lualib.h"
 
+#include "lute.h"
 #include "native_memory.h"
 #include "script_values.h"
 #include "syntax_depth.h"
@@ -1574,7 +1575,7 @@ struct AstSerialize final : TokenSerialize
                         lua_rawcheckstack(L, 2);
                         lua_createtable(L, 0, preambleSize + 2);
 
-                        withLocation(locationWithoutQuotes(item.stringPosition, item.stringInfo->sourceString.data));
+                        withLocation(locationOfToken(item.stringPosition, item.stringInfo->sourceString.data));
 
                         lua_pushstring(L, "type");
                         lua_setfield(L, -2, "kind");

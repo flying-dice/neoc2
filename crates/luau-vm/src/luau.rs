@@ -3,11 +3,41 @@
 //! The functions are those that Lute 1.0.0 has in `@lute/luau`, with the same arguments and results. Some
 //! sources are errors only here. The top of `syntax.cpp` in the crate `luau-sys` has the differences.
 
-use std::ffi::c_int;
+use std::{cell::Cell, ffi::c_int};
 
 use luau_sys::*;
 
-use crate::{memory::MEMORY_FOR_TOOLS, require::resolve_module, vm::Offer};
+use crate::{limits, require::resolve_module, vm::Offer};
+
+thread_local! {
+    /// How much more Luau's parser and compiler may take for the scripts of this thread, so that a source cannot fill the
+    /// memory of the computer. It is enough for an ordinary source of 16 MB.
+    static LEFT_FOR_TOOLS: Cell<usize> = const { Cell::new(1 << 30) };
+}
+
+/// Counts what they take, also for the [limit](crate::Limits::memory) of the script. With too little left, a script gets
+/// the error "not enough memory".
+const MEMORY_FOR_TOOLS: lute_NativeMemory = {
+    unsafe extern "C" fn take(l: *mut lua_State, size: usize) -> bool {
+        let Some(left) = LEFT_FOR_TOOLS.get().checked_sub(size) else {
+            return false;
+        };
+        // SAFETY: only a tool that a script has called asks for it.
+        let allowed = unsafe { limits::take(l, size) };
+        if allowed {
+            LEFT_FOR_TOOLS.set(left);
+        }
+        allowed
+    }
+
+    unsafe extern "C" fn give_back(l: *mut lua_State, size: usize) {
+        // SAFETY: as above, and it is what `take` has counted.
+        unsafe { limits::give_back(l, size) };
+        LEFT_FOR_TOOLS.set(LEFT_FOR_TOOLS.get() + size);
+    }
+
+    lute_NativeMemory { take, give_back }
+};
 
 /// `parse`, `parse_expression`, `create_span`, `compile`, `load` and `resolve_module`, for a
 /// [`Module`](crate::Module).
@@ -43,7 +73,7 @@ unsafe extern "C-unwind" fn compile(l: *mut lua_State) -> c_int {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Files, Module, Permissions, Vm, memory::LEFT_FOR_TOOLS, tests::memory_limit};
+    use crate::{Files, Module, Permissions, Vm, tests::memory_limit};
     use std::{
         io,
         path::{Path, PathBuf},
@@ -269,7 +299,7 @@ mod tests {
             end",
         )
         .unwrap();
-        // Not one block is counted twice or forgotten.
+        // Whether it was done or refused, all is given back.
         assert_eq!(LEFT_FOR_TOOLS.get(), LIMIT);
     }
 

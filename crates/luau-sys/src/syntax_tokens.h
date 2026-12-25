@@ -390,9 +390,9 @@ struct TokenSerialize : Luau::AstVisitor
         serializeUncheckedToken(position, text);
     }
 
-    // Of a text in quotes, where the position is the one of the quote. As in Lute 1.0.0, it ends as if the quotes and the ends of
+    // For a text in quotes, the position is the one of the quote. As in Lute 1.0.0, it ends as if the quotes and the ends of
     // lines in it were not there. A script gets the same numbers from both.
-    static Luau::Location locationWithoutQuotes(Luau::Position position, const char* text)
+    static Luau::Location locationOfToken(Luau::Position position, const char* text)
     {
         return {position, {position.line, position.column + static_cast<uint32_t>(strlen(text))}};
     }
@@ -418,7 +418,7 @@ struct TokenSerialize : Luau::AstVisitor
         LUAU_ASSERT(lua_istable(L, -2));
         lua_setfield(L, -2, "leadingTrivia");
 
-        withLocation(locationWithoutQuotes(position, text));
+        withLocation(locationOfToken(position, text));
 
         lua_pushstring(L, text);
         lua_setfield(L, -2, "text");

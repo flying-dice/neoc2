@@ -242,12 +242,12 @@ impl Limiter {
             .is_some_and(|deadline| deadline <= Instant::now())
     }
 
-    /// Whether the VM may grow to `used`. If not, its script is to stop.
+    /// Whether the VM may grow to `used`. If not, this has its script stop, and otherwise Luau collect if that is due.
     ///
     /// # Safety
     /// There may only be a limit while a main state is [attached](Self::attach), and a script for it only while that
     /// script is alive.
-    unsafe fn allow(&self, used: usize) -> bool {
+    unsafe fn prepare_growth(&self, used: usize) -> bool {
         if used <= self.collect_above.get() {
             return true;
         }
@@ -365,7 +365,7 @@ pub(crate) unsafe fn take(l: *mut lua_State, size: usize) -> bool {
     unsafe {
         let limiter = limiter_of(l);
         let used = limiter.used.get().saturating_add(size);
-        let allowed = limiter.allow(used);
+        let allowed = limiter.prepare_growth(used);
         if allowed {
             limiter.used.set(used);
         }
@@ -399,7 +399,7 @@ unsafe extern "C-unwind" fn allocate(
         // More than an address can count is over any limit, and `realloc` refuses it.
         let used = (limiter.used.get() - old_size).saturating_add(new_size);
         // Luau counts on it that memory can always be made smaller.
-        if new_size > old_size && !limiter.allow(used) {
+        if new_size > old_size && !limiter.prepare_growth(used) {
             return ptr::null_mut();
         }
         if new_size == 0 {

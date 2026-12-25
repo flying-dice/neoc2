@@ -8,15 +8,20 @@
 #include <cstring>
 #include <string_view>
 
-// In the memory of the VM, which has it for as long as the argument is there.
-inline std::string_view checkSource(lua_State* L, int index)
+// A text without a zero byte, which Luau would take for its end, so that what is behind it would get lost. `refusal` is the
+// error for one that has it. The text is in the memory of the VM, for as long as the argument is there.
+inline std::string_view checkText(lua_State* L, int index, const char* refusal)
 {
     size_t size = 0;
-    const char* source = luaL_checklstring(L, index, &size);
-    // Luau's parser takes one for the end, so what is behind it would get lost.
-    if (memchr(source, 0, size))
-        luaL_argerror(L, index, "a source cannot have a zero byte");
-    return {source, size};
+    const char* text = luaL_checklstring(L, index, &size);
+    if (memchr(text, 0, size))
+        luaL_argerror(L, index, refusal);
+    return {text, size};
+}
+
+inline std::string_view checkSource(lua_State* L, int index)
+{
+    return checkText(L, index, "a source cannot have a zero byte");
 }
 
 // Leaves the metatable of a type, which `fill` completes the first time. Only then does the registry get it: a script can

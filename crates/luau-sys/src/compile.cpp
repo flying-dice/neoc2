@@ -11,6 +11,7 @@
 #include "lua.h"
 #include "lualib.h"
 
+#include "lute.h"
 #include "native_memory.h"
 #include "script_values.h"
 #include "syntax_depth.h"
@@ -152,10 +153,7 @@ int lute_compile(lua_State* L, lute_NativeMemory memory)
 int lute_load(lua_State* L)
 {
     std::string_view bytecode = checkCompileResult(L, 1);
-    size_t size = 0;
-    const char* chunkname = luaL_checklstring(L, 2, &size);
-    if (memchr(chunkname, 0, size))
-        luaL_argerror(L, 2, "a name cannot have a zero byte");
+    const char* chunkname = checkText(L, 2, "a name cannot have a zero byte").data();
     int envIndex = lua_isnoneornil(L, 3) ? 0 : 3;
     if (envIndex)
         luaL_checktype(L, envIndex, LUA_TTABLE);

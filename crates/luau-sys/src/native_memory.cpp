@@ -18,16 +18,16 @@ size_t Blocks::size() const
     return capacity * sizeof(Entry);
 }
 
-size_t Blocks::sizeWithOneMore() const
+size_t Blocks::sizeToGrow() const
 {
-    return capacityWithOneMore() * sizeof(Entry);
+    return (count + 1) * 2 <= capacity ? 0 : capacityToGrow() * sizeof(Entry);
 }
 
-size_t Blocks::capacityWithOneMore() const
+size_t Blocks::capacityToGrow() const
 {
     constexpr size_t kFirst = 64;
 
-    return (count + 1) * 2 <= capacity ? capacity : std::max(kFirst, capacity * 2);
+    return std::max(kFirst, capacity * 2);
 }
 
 size_t Blocks::placeFor(void* block) const
@@ -37,8 +37,9 @@ size_t Blocks::placeFor(void* block) const
     return size_t(mixed >> 32) & (capacity - 1);
 }
 
-bool Blocks::resize(size_t newCapacity)
+bool Blocks::grow()
 {
+    size_t newCapacity = capacityToGrow();
     auto larger = static_cast<Entry*>(calloc(newCapacity, sizeof(Entry)));
     if (!larger)
         return false;
@@ -52,17 +53,13 @@ bool Blocks::resize(size_t newCapacity)
     return true;
 }
 
-bool Blocks::add(void* block, size_t size)
+void Blocks::add(void* block, size_t size)
 {
-    size_t wanted = capacityWithOneMore();
-    if (wanted != capacity && !resize(wanted))
-        return false;
     size_t place = placeFor(block);
     while (entries[place].block)
         place = (place + 1) & (capacity - 1);
     entries[place] = {block, size};
     count++;
-    return true;
 }
 
 std::optional<size_t> Blocks::remove(void* block)
@@ -123,28 +120,43 @@ void NativeMemory::giveBack(size_t size)
     host.give_back(L, size);
 }
 
-bool NativeMemory::add(void* block, size_t size)
+bool NativeMemory::makeRoomForBlock()
 {
-    // Another thread can have freed what was at this address before.
-    remove(block);
-    size_t sizeOfTable = blocks.size();
-    size_t more = blocks.sizeWithOneMore() - sizeOfTable;
-    if (more > 0 && !take(more))
-        return false;
+    size_t size = blocks.sizeToGrow();
+    if (size == 0)
+        return true;
+    // Both tables are there for a moment.
+    size_t sizeBefore = blocks.size();
     if (!take(size))
-    {
-        giveBack(more);
         return false;
-    }
-    if (!blocks.add(block, size))
-    {
-        giveBack(more + size);
-        return false;
-    }
-    return true;
+    bool hasGrown = blocks.grow();
+    giveBack(hasGrown ? sizeBefore : size);
+    return hasGrown;
 }
 
-void NativeMemory::remove(void* block)
+void* NativeMemory::allocate(size_t size)
+{
+    // What `malloc` needs for itself, about.
+    constexpr size_t kOverhead = 16;
+
+    if (size > SIZE_MAX - kOverhead || !makeRoomForBlock())
+        return nullptr;
+    size_t counted = size + kOverhead;
+    if (!take(counted))
+        return nullptr;
+    void* block = malloc(size);
+    if (!block)
+    {
+        giveBack(counted);
+        return nullptr;
+    }
+    // Another thread can have freed what was at this address before.
+    removeFromActiveScopes(block);
+    blocks.add(block, counted);
+    return block;
+}
+
+void NativeMemory::removeFromActiveScopes(void* block)
 {
     for (NativeMemory* memory = current; memory; memory = memory->outer)
     {
@@ -167,17 +179,10 @@ void NativeMemory::remove(void* block)
 
 void* operator new(size_t size)
 {
-    // What `malloc` needs for itself, about.
-    constexpr size_t kOverhead = 16;
-
-    void* block = malloc(std::max(size, size_t(1)));
+    size = std::max(size, size_t(1));
+    void* block = NativeMemory::current ? NativeMemory::current->allocate(size) : malloc(size);
     if (!block)
         throw std::bad_alloc();
-    if (NativeMemory::current && !NativeMemory::current->add(block, size + kOverhead))
-    {
-        free(block);
-        throw std::bad_alloc();
-    }
     return block;
 }
 
@@ -201,6 +206,6 @@ void operator delete(void* block, size_t) noexcept
 void operator delete(void* block) noexcept
 {
     if (block)
-        NativeMemory::remove(block);
+        NativeMemory::removeFromActiveScopes(block);
     free(block);
 }

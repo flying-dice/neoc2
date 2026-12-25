@@ -12,6 +12,7 @@
 
 #include "Luau/Require.h"
 
+#include "lute.h"
 #include "native_memory.h"
 
 #define CHECK(function, ...) static_assert(std::is_same_v<decltype(&function), __VA_ARGS__>, #function " has changed")
@@ -130,6 +131,11 @@ CHECK(luau_codegen_create, void (*)(lua_State*));
 CHECK(luau_codegen_supported, int (*)());
 CHECK(luau_compile, char* (*)(const char*, size_t, lua_CompileOptions*, size_t*));
 CHECK(luau_load, int (*)(lua_State*, const char*, const char*, size_t, int));
+CHECK(lute_compile, int (*)(lua_State*, lute_NativeMemory));
+CHECK(lute_create_span, int (*)(lua_State*));
+CHECK(lute_load, int (*)(lua_State*));
+CHECK(lute_parse, int (*)(lua_State*, lute_NativeMemory));
+CHECK(lute_parse_expression, int (*)(lua_State*, lute_NativeMemory));
 
 // These return void, which Rust calls `!`: `[[noreturn]]` is not part of the type everywhere.
 static_assert(std::is_void_v<decltype(lua_error(nullptr))>);
