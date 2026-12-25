@@ -2,11 +2,20 @@ use std::{env, error::Error, ffi::CString, fs, path::Path, process::ExitCode};
 
 use luau_vm::Vm;
 
+mod install;
+
 fn main() -> ExitCode {
     let mut arguments = env::args_os().skip(1).peekable();
+    // A script with this name runs as `./install`.
+    if arguments.next_if(|first| first == "install").is_some() {
+        return install::run(arguments).unwrap_or_else(|error| {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        });
+    }
     let native = arguments.next_if(|first| first == "--no-native").is_none();
     let Some(file) = arguments.next() else {
-        eprintln!("usage: neoc [--no-native] FILE");
+        eprintln!("usage: neoc [--no-native] FILE\n       neoc install [PACKAGE]");
         return ExitCode::FAILURE;
     };
     if let Err(error) = run(Path::new(&file), native) {

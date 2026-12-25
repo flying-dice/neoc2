@@ -1,0 +1,230 @@
+use std::{collections::BTreeMap, path::Path};
+
+use toml_edit::{ArrayOfTables, DocumentMut, InlineTable, Item, Table, value};
+
+use crate::{
+    Error, checksum,
+    manifest::parse_dependencies,
+    names::Dependencies,
+    release::{Line, Release},
+};
+
+pub const FILE: &str = "neoc.lock";
+const VERSION: i64 = 1;
+const HEADER: &str =
+    "# Written by `neoc install`. Keep it in version control, and do not change it.\n";
+
+/// Every package of a project, so that everyone gets the same ones.
+#[derive(Default)]
+pub struct Lock {
+    /// What `neoc.toml` named when this was written.
+    pub dependencies: Dependencies,
+    pub packages: Packages,
+}
+
+/// The chosen packages, one for each line.
+pub type Packages = BTreeMap<Line, Package>;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Package {
+    pub release: Release,
+    /// Of its files, by [`Files::checksum`](crate::archive::Files::checksum).
+    pub checksum: String,
+    /// As its own `neoc.toml` names them. The installed ones can be newer.
+    pub dependencies: Dependencies,
+    /// The checksum of its native module for each system that has one.
+    pub native: BTreeMap<String, String>,
+}
+
+impl Lock {
+    pub fn parse(text: &str, origin: &Path) -> Result<Self, Error> {
+        let in_origin = |error: Error| {
+            let repair = "Take it from version control again, or delete it and run `neoc install`";
+            format!("{}: {error}. {repair}", origin.display())
+        };
+        let document: DocumentMut = text
+            .parse()
+            .map_err(|error| in_origin(format!("{error}")))?;
+        Self::read(&document).map_err(in_origin)
+    }
+
+    fn read(document: &DocumentMut) -> Result<Self, Error> {
+        match document.get("version").and_then(Item::as_integer) {
+            Some(VERSION) => {}
+            Some(version) => {
+                return Err(format!(
+                    "version {version} is for another neoc, this one knows {VERSION}"
+                ));
+            }
+            None => return Err("it has no `version`".to_owned()),
+        }
+        let mut packages = Packages::new();
+        if let Some(tables) = document.get("package") {
+            for table in tables
+                .as_array_of_tables()
+                .ok_or("`package` is not a list")?
+            {
+                let package = Package::read(table)?;
+                if let Some(other) = packages.insert(package.release.line(), package) {
+                    return Err(format!("`{}` is there twice", other.release));
+                }
+            }
+        }
+        let lock = Self {
+            dependencies: parse_dependencies(document.get("dependencies"))?,
+            packages,
+        };
+        lock.check_complete()?;
+        Ok(lock)
+    }
+
+    /// A merge of two branches can leave a file that lacks something.
+    fn check_complete(&self) -> Result<(), Error> {
+        let of_packages = self
+            .packages
+            .values()
+            .flat_map(|package| package.dependencies.values());
+        for wanted in self.dependencies.values().chain(of_packages) {
+            let found = self.packages.get(&wanted.line());
+            if found.is_none_or(|found| found.release.version < wanted.version) {
+                return Err(format!("it lacks `{wanted}`"));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn text(&self) -> String {
+        let mut document = DocumentMut::new();
+        document.decor_mut().set_prefix(HEADER);
+        document["version"] = value(VERSION);
+        document["dependencies"] = Item::Table(self.dependencies.iter().map(written).collect());
+        let packages: ArrayOfTables = self.packages.values().map(Package::table).collect();
+        if !packages.is_empty() {
+            document["package"] = Item::ArrayOfTables(packages);
+        }
+        document.to_string()
+    }
+}
+
+fn written((name, release): (&String, &Release)) -> (String, toml_edit::Value) {
+    (name.clone(), release.to_string().into())
+}
+
+impl Package {
+    fn read(table: &Table) -> Result<Self, Error> {
+        let text = |key| {
+            let item = table.get(key).and_then(Item::as_str);
+            item.ok_or_else(|| format!("a package has no `{key}`"))
+        };
+        let release: Release = text("release")?.parse()?;
+        let check = |checksum: &str| match checksum::is_valid(checksum) {
+            true => Ok(checksum.to_owned()),
+            false => Err(format!("a checksum of `{release}` is not one")),
+        };
+        let checksum = check(text("checksum")?)?;
+        let mut native = BTreeMap::new();
+        if let Some(systems) = table.get("native") {
+            for (system, checksum) in systems
+                .as_table_like()
+                .ok_or("`native` is not a table")?
+                .iter()
+            {
+                native.insert(
+                    system.to_owned(),
+                    check(checksum.as_str().unwrap_or_default())?,
+                );
+            }
+        }
+        Ok(Self {
+            dependencies: parse_dependencies(table.get("dependencies"))?,
+            release,
+            checksum,
+            native,
+        })
+    }
+
+    fn table(&self) -> Table {
+        let mut table = Table::new();
+        table["release"] = value(self.release.to_string());
+        table["checksum"] = value(&self.checksum);
+        if !self.dependencies.is_empty() {
+            let dependencies: InlineTable = self.dependencies.iter().map(written).collect();
+            table["dependencies"] = value(dependencies);
+        }
+        if !self.native.is_empty() {
+            table["native"] = Item::Table(self.native.iter().collect());
+        }
+        table
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn package(release: &str, dependencies: &[(&str, &str)]) -> Package {
+        Package {
+            release: release.parse().unwrap(),
+            checksum: checksum::of(release.as_bytes()),
+            dependencies: named(dependencies),
+            native: BTreeMap::from([(
+                "x86_64-unknown-linux-gnu".to_owned(),
+                checksum::of(b"library"),
+            )]),
+        }
+    }
+
+    fn named(dependencies: &[(&str, &str)]) -> Dependencies {
+        let parse = |(name, release): &(&str, &str)| ((*name).to_owned(), release.parse().unwrap());
+        dependencies.iter().map(parse).collect()
+    }
+
+    fn lock(dependencies: &[(&str, &str)], packages: &[Package]) -> Lock {
+        Lock {
+            dependencies: named(dependencies),
+            packages: packages
+                .iter()
+                .map(|package| (package.release.line(), package.clone()))
+                .collect(),
+        }
+    }
+
+    fn parse(text: &str) -> Result<Lock, Error> {
+        Lock::parse(text, Path::new(FILE))
+    }
+
+    #[test]
+    fn it_reads_what_it_writes() {
+        let packages = [
+            package("a/pears@v1.2.0", &[("plums", "a/plums@v1.0.0")]),
+            package("a/plums@v1.3.0", &[]),
+            package("a/plums@v2.0.0", &[]),
+        ];
+        let written = lock(
+            &[("pears", "a/pears@v1.0.0"), ("plums", "a/plums@v2.0.0")],
+            &packages,
+        );
+        let read = parse(&written.text()).unwrap();
+        assert_eq!(read.dependencies, written.dependencies);
+        assert_eq!(read.packages, written.packages);
+        assert_eq!(read.text(), written.text());
+    }
+
+    #[test]
+    fn it_refuses_what_is_not_whole() {
+        let error = |text: &str| parse(text).err().unwrap();
+        assert!(error("").contains("no `version`"));
+        assert!(error("version = 2").contains("another neoc"));
+        assert!(
+            error(&lock(&[("pears", "a/pears@v1.0.0")], &[]).text())
+                .contains("lacks `a/pears@v1.0.0`")
+        );
+        let text = lock(&[], &[package("a/pears@v1.2.0", &[])]).text();
+        assert!(error(&text.replace(&checksum::of(b"library"), "")).contains("checksum"));
+        let lines: Vec<_> = text
+            .lines()
+            .filter(|line| !line.starts_with("checksum"))
+            .collect();
+        assert!(error(&lines.join("\n")).contains("no `checksum`"));
+    }
+}

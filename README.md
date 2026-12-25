@@ -16,6 +16,8 @@ target/release/neoc main.luau
 Where Luau can, neoc compiles a script to native code before it runs. `neoc --no-native main.luau` leaves that out: a large script then starts sooner,
 but a busy one takes longer.
 
+`target/release/neoc install example/pears` adds a package from GitHub to a project.
+
 `cargo test` runs the unit tests, then the spec against release builds, and prints the times the spec limits.
 `cargo test --workspace` also tests the bindgen.
 
@@ -24,4 +26,5 @@ To work on neoc, use the [dev container](.devcontainer/), which has all of this 
 To give scripts functions of your own, use the `luau-vm` library as in [this example](crates/luau-vm/examples/program.rs).
 
 `crates/luau-vm` runs scripts, `crates/neoc-cli` is the `neoc` program on it, and `crates/luau-sys` builds and binds Luau.
+`crates/neoc-install` is the program behind `neoc install`.
 `crates/module-bindgen` is a build tool that [decides what scripts get of a Rust crate](requirements/MODULE-BINDGEN.md).

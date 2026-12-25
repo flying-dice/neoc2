@@ -1,0 +1,109 @@
+use std::{env, sync::Once, time::Duration};
+
+use rustls::crypto::aws_lc_rs;
+use semver::Version;
+use ureq::{
+    Agent, Body, ResponseExt,
+    http::Response,
+    tls::{RootCerts, TlsConfig},
+};
+
+use crate::{
+    Error,
+    release::{Release, Repository, parse_version},
+};
+
+/// Where packages come from instead of `https://github.com`, such as a mirror inside a company.
+const MIRROR: &str = "NEOC_GITHUB_URL";
+/// In bytes, for one download.
+const LARGEST: u64 = 1 << 28;
+
+/// The public pages of GitHub. Unlike its API, they need no account and have no low limit for each hour.
+pub struct GitHub {
+    agent: Agent,
+    url: String,
+}
+
+impl GitHub {
+    pub fn new() -> Self {
+        static CHOOSE_CRYPTOGRAPHY: Once = Once::new();
+        CHOOSE_CRYPTOGRAPHY.call_once(|| {
+            // Fails if the program has chosen another one already, which serves as well.
+            let _ = aws_lc_rs::default_provider().install_default();
+        });
+        let tls = TlsConfig::builder()
+            .root_certs(RootCerts::PlatformVerifier)
+            .build();
+        let config = Agent::config_builder()
+            .tls_config(tls)
+            .http_status_as_error(false)
+            .user_agent("neoc")
+            .timeout_connect(Some(Duration::from_secs(30)))
+            .timeout_recv_response(Some(Duration::from_secs(60)))
+            .timeout_global(Some(Duration::from_secs(600)));
+        let url = env::var(MIRROR).unwrap_or_else(|_| "https://github.com".to_owned());
+        Self {
+            agent: config.build().into(),
+            url: url.trim_end_matches('/').to_owned(),
+        }
+    }
+
+    /// The release that its author has marked as the latest. An author who takes a bad one back marks another.
+    pub fn latest(&self, repository: &Repository) -> Result<Version, Error> {
+        let path = format!("{repository}/releases/latest");
+        let response = self.get(&path)?.ok_or_else(|| {
+            format!("GitHub has no public repository `{repository}` with a release")
+        })?;
+        // GitHub leads to `releases/tag/v1.2.0`, or without a release to `releases`.
+        let (_, tag) = response
+            .get_uri()
+            .path()
+            .rsplit_once("/releases/tag/")
+            .ok_or_else(|| format!("`{repository}` has no release"))?;
+        parse_version(tag).map_err(|error| format!("the latest release of `{repository}`: {error}"))
+    }
+
+    /// The files of a version, as `.tar.gz`.
+    pub fn archive(&self, release: &Release) -> Result<Vec<u8>, Error> {
+        self.download(&format!(
+            "{}/archive/refs/tags/{}.tar.gz",
+            release.repository,
+            release.tag()
+        ))?
+        .ok_or_else(|| format!("GitHub has no public `{release}`"))
+    }
+
+    /// A file that was added to the release.
+    pub fn asset(&self, release: &Release, name: &str) -> Result<Vec<u8>, Error> {
+        self.download(&format!(
+            "{}/releases/download/{}/{name}",
+            release.repository,
+            release.tag()
+        ))?
+        .ok_or_else(|| format!("the release `{release}` has no file `{name}`"))
+    }
+
+    fn download(&self, path: &str) -> Result<Option<Vec<u8>>, Error> {
+        let Some(response) = self.get(path)? else {
+            return Ok(None);
+        };
+        let mut body = response.into_body();
+        let content = body.with_config().limit(LARGEST).read_to_vec();
+        content.map(Some).map_err(|error| self.failed(path, &error))
+    }
+
+    /// `None` if nothing is there.
+    fn get(&self, path: &str) -> Result<Option<Response<Body>>, Error> {
+        let response = self.agent.get(format!("{}/{path}", self.url)).call();
+        let response = response.map_err(|error| self.failed(path, &error))?;
+        match response.status().as_u16() {
+            200 => Ok(Some(response)),
+            404 => Ok(None),
+            status => Err(self.failed(path, &format!("status {status}"))),
+        }
+    }
+
+    fn failed(&self, path: &str, reason: &dyn std::fmt::Display) -> Error {
+        format!("cannot get {}/{path}: {reason}", self.url)
+    }
+}

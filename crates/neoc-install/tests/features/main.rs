@@ -1,0 +1,338 @@
+//! Runs the feature about packages against the real programs and a GitHub of its own.
+
+mod github;
+
+use std::{
+    collections::BTreeMap,
+    env::consts::{DLL_SUFFIX, EXE_SUFFIX},
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
+
+use cucumber::{World as _, gherkin::Step, given, then, when, writer::Stats as _};
+use tempfile::TempDir;
+
+use github::GitHub;
+
+const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/features");
+/// `target`, where cargo puts its `tmp`.
+const TARGET: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/..");
+const MY_SYSTEM: &str = env!("SYSTEM");
+const OTHER_SYSTEM: &str = "z80-sharp-mz700";
+
+#[derive(Debug, cucumber::World)]
+#[world(init = Self::new)]
+struct World {
+    project: TempDir,
+    github: GitHub,
+    /// Where `neoc` looks for GitHub.
+    url: String,
+    /// All files of the project before the last run, with their contents.
+    before: BTreeMap<PathBuf, Vec<u8>>,
+    output: Option<Output>,
+}
+
+impl World {
+    fn new() -> Self {
+        let github = GitHub::start();
+        Self {
+            project: TempDir::new().unwrap(),
+            url: github.url.clone(),
+            github,
+            before: BTreeMap::new(),
+            output: None,
+        }
+    }
+
+    fn run(&mut self, arguments: &str) {
+        self.before = files_in(self.project.path());
+        let neoc = Path::new(TARGET).join(format!("debug/neoc{EXE_SUFFIX}"));
+        let output = Command::new(neoc)
+            .args(arguments.split_whitespace())
+            .current_dir(self.project.path())
+            .env("NEOC_GITHUB_URL", &self.url)
+            .output();
+        self.output = Some(output.unwrap());
+    }
+
+    fn output(&self) -> &Output {
+        self.output.as_ref().expect("nothing was run")
+    }
+
+    fn stdout(&self) -> String {
+        String::from_utf8(self.output().stdout.clone()).unwrap()
+    }
+
+    fn read(&self, file: &str) -> String {
+        fs::read_to_string(self.project.path().join(file)).unwrap()
+    }
+
+    /// The folder that an alias leads to, by the `.luaurc` in this folder of the project.
+    fn follow(&self, folder: &str, alias: &str) -> PathBuf {
+        let folder = self.project.path().join(folder);
+        let text = fs::read_to_string(folder.join(".luaurc")).unwrap();
+        let (_, rest) = text.split_once(&format!("\"{alias}\": \"")).expect(&text);
+        let (path, _) = rest.split_once('"').unwrap();
+        folder.join(path)
+    }
+}
+
+fn files_in(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut files = BTreeMap::new();
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            files.extend(files_in(&path));
+            // So that a new folder without a file counts too.
+            files.insert(path, Vec::new());
+        } else {
+            let content = fs::read(&path).unwrap();
+            files.insert(path, content);
+        }
+    }
+    files
+}
+
+fn folder_of(package: &str) -> String {
+    format!("neoc_packages/github.com/{package}")
+}
+
+fn rows(step: &Step) -> &[Vec<String>] {
+    &step.table.as_ref().expect("the step has no table").rows
+}
+
+fn text(step: &Step) -> &str {
+    let text = step.docstring().expect("the step has no text");
+    text.trim_start_matches("\r\n").trim_start_matches('\n')
+}
+
+#[given(regex = "^`(.+)` has (?:released|replaced) `(v[0-9.]+)` (?:with|by) the files:$")]
+fn has_released(world: &mut World, repository: String, tag: String, step: &Step) {
+    let file = |row: &Vec<String>| (row[0].clone(), row[1].replace("<my system>", MY_SYSTEM));
+    let files: Vec<_> = rows(step).iter().map(file).collect();
+    world.github.release(&repository, &tag, &files);
+}
+
+#[given(regex = "^`(.+)` has released `(.+)`, `(.+)` and `([^`]+)`$")]
+fn has_released_several(world: &mut World, repository: String, a: String, b: String, c: String) {
+    for tag in [a, b, c] {
+        let files = [("init.luau".to_owned(), format!("return \"{tag}\""))];
+        world.github.release(&repository, &tag, &files);
+    }
+}
+
+fn native_modules() -> Vec<String> {
+    let mine = format!("native-{MY_SYSTEM}{DLL_SUFFIX}");
+    vec![mine, format!("native-{OTHER_SYSTEM}.so")]
+}
+
+#[given(regex = "^the release `(.+)` of `(.+)` has native modules for all its systems$")]
+fn has_native_modules(world: &mut World, tag: String, repository: String) {
+    let modules = native_modules();
+    world
+        .github
+        .add_assets(&repository, &tag, &modules, str::to_owned);
+}
+
+#[given(
+    regex = "^the release `(.+)` of `(.+)` has native modules that do not match their checksums$"
+)]
+fn has_other_native_modules(world: &mut World, tag: String, repository: String) {
+    let modules = native_modules();
+    let listed = |_: &str| "something else".to_owned();
+    world.github.add_assets(&repository, &tag, &modules, listed);
+}
+
+#[given(regex = "^a file `(.+)` containing:$")]
+fn a_file(world: &mut World, file: String, step: &Step) {
+    fs::write(world.project.path().join(file), text(step)).unwrap();
+}
+
+/// No other program can put a file there.
+#[given(regex = "^a folder `(.+)` in the way$")]
+fn a_folder_in_the_way(world: &mut World, folder: String) {
+    let folder = world.project.path().join(folder);
+    let _ = fs::remove_file(&folder);
+    fs::create_dir(folder).unwrap();
+}
+
+#[given("GitHub cannot be reached")]
+fn github_is_gone(world: &mut World) {
+    // Nothing listens there.
+    world.url = "http://127.0.0.1:1".to_owned();
+}
+
+#[given(regex = "^I ran `neoc (install.*)`$")]
+fn i_ran(world: &mut World, arguments: String) {
+    world.run(&arguments);
+    assert!(world.output().status.success(), "{world:?}");
+}
+
+#[when(regex = "^I run `neoc (install.*)`$")]
+fn i_run(world: &mut World, arguments: String) {
+    world.run(&arguments);
+}
+
+#[when("somebody else checks out my project and runs `neoc install`")]
+fn somebody_else_runs(world: &mut World) {
+    let other = TempDir::new().unwrap();
+    for file in ["neoc.toml", "neoc.lock", ".luaurc"] {
+        fs::copy(world.project.path().join(file), other.path().join(file)).unwrap();
+    }
+    world.project = other;
+    world.run("install");
+}
+
+#[then(regex = "^it exits with status ([0-9]+)$")]
+fn exits_with(world: &mut World, status: i32) {
+    assert_eq!(world.output().status.code(), Some(status), "{world:?}");
+}
+
+#[then(regex = "^stdout is \"(.+)\"$")]
+fn stdout_is(world: &mut World, expected: String) {
+    assert_eq!(world.stdout().trim_end(), expected, "{world:?}");
+}
+
+#[then(regex = "^it prints a line containing \"(.+)\"$")]
+fn prints_a_line_containing(world: &mut World, expected: String) {
+    let stdout = world.stdout();
+    assert!(
+        stdout.lines().any(|line| line.contains(&expected)),
+        "{world:?}"
+    );
+}
+
+#[then(regex = "^stderr contains \"(.+)\"$")]
+fn stderr_contains(world: &mut World, expected: String) {
+    let stderr = String::from_utf8_lossy(&world.output().stderr);
+    let expected = expected.replace("<my system>", MY_SYSTEM);
+    assert!(stderr.contains(&expected), "{stderr}");
+}
+
+#[then(regex = "^`([^`]+)` is:$")]
+fn file_is(world: &mut World, file: String, step: &Step) {
+    assert_eq!(world.read(&file).trim_end(), text(step).trim_end());
+}
+
+#[then(regex = "^`([^`]+)` contains \"(.+)\"$")]
+fn file_contains(world: &mut World, file: String, expected: String) {
+    let content = world.read(&file);
+    assert!(content.contains(&expected), "{content}");
+}
+
+#[then(regex = "^`([^`]+)` does not contain \"(.+)\"$")]
+fn file_does_not_contain(world: &mut World, file: String, unexpected: String) {
+    let content = world.read(&file);
+    assert!(!content.contains(&unexpected), "{content}");
+}
+
+/// The one of the package's author, next to its other files.
+fn settings_of(package: &str) -> String {
+    let (repository, _) = package.split_once('@').unwrap();
+    let (_, name) = repository.split_once('/').unwrap();
+    format!("{}/{name}/.luaurc", folder_of(package))
+}
+
+#[then(regex = "^the `.luaurc` of `(.+)` contains \"(.+)\"$")]
+fn settings_contain(world: &mut World, package: String, expected: String) {
+    file_contains(world, settings_of(&package), expected);
+}
+
+#[then(regex = "^the `.luaurc` of `(.+)` does not contain \"(.+)\"$")]
+fn settings_do_not_contain(world: &mut World, package: String, unexpected: String) {
+    file_does_not_contain(world, settings_of(&package), unexpected);
+}
+
+#[then(regex = "^`@([^`]+)` is a file with \"(.+)\"$")]
+fn alias_is(world: &mut World, alias: String, content: String) {
+    assert!(world.output().status.success(), "{world:?}");
+    let file = world.follow("", &alias).join("init.luau");
+    assert_eq!(fs::read_to_string(file).unwrap(), content);
+}
+
+#[then(regex = "^in `(.+)`, `@(.+)` is a file with \"(.+)\"$")]
+fn alias_in_package_is(world: &mut World, package: String, alias: String, content: String) {
+    assert!(world.output().status.success(), "{world:?}");
+    let file = world.follow(&folder_of(&package), &alias);
+    assert_eq!(fs::read_to_string(file.join("init.luau")).unwrap(), content);
+}
+
+#[then(regex = "^`@(.+)` has the native module for my system next to it, and no other$")]
+fn has_native_module(world: &mut World, alias: String) {
+    let files = files_in(&world.follow("", &alias));
+    let native: Vec<_> = files
+        .iter()
+        .filter(|(path, _)| {
+            path.extension()
+                .is_some_and(|suffix| DLL_SUFFIX[1..] == *suffix)
+        })
+        .collect();
+    let [(path, content)] = native.as_slice() else {
+        panic!("{native:?}");
+    };
+    assert_eq!(path.file_stem().unwrap(), "native");
+    assert_eq!(**content, native_modules()[0].as_bytes());
+}
+
+/// All packages in the project, whether something leads to them or not.
+fn packages(world: &World) -> Vec<String> {
+    let folder = world.project.path().join(folder_of(""));
+    let mut packages = Vec::new();
+    for owner in fs::read_dir(&folder).into_iter().flatten().flatten() {
+        for package in fs::read_dir(owner.path()).unwrap() {
+            let path = package.unwrap().path();
+            let path = path.strip_prefix(&folder).unwrap().to_str().unwrap();
+            packages.push(path.replace('\\', "/"));
+        }
+    }
+    packages.sort();
+    packages
+}
+
+#[then("my project has the packages:")]
+fn has_packages(world: &mut World, step: &Step) {
+    assert_eq!(packages(world), rows(step).concat(), "{world:?}");
+}
+
+#[then("my project has no packages")]
+fn has_no_packages(world: &mut World) {
+    assert_eq!(packages(world), [""; 0]);
+}
+
+#[then("my project is as it was")]
+fn is_as_it_was(world: &mut World) {
+    assert_eq!(files_in(world.project.path()), world.before);
+}
+
+fn build_programs() {
+    let status = Command::new(env!("CARGO"))
+        .args([
+            "build",
+            "--package",
+            "neoc-cli",
+            "--package",
+            "neoc-install",
+        ])
+        .args(["--bins", "--target-dir", TARGET])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .status()
+        .unwrap();
+    assert!(status.success(), "the programs did not build");
+}
+
+fn main() {
+    build_programs();
+    let run = World::cucumber()
+        .fail_on_skipped()
+        // `crates/neoc-cli/tests/features.rs` runs the other scenarios.
+        .filter_run(FEATURES, |feature, rule, scenario| {
+            let rule = rule.iter().flat_map(|rule| &rule.tags);
+            let tags = rule.chain(&feature.tags).chain(&scenario.tags);
+            let has_tag = |tag| tags.clone().any(|other| other == tag);
+            has_tag("neoc-install") && !has_tag("next")
+        });
+    let result = futures::executor::block_on(run);
+    assert!(!result.execution_has_failed(), "the spec is not met");
+    assert!(result.passed_steps() > 0, "no scenario ran");
+}

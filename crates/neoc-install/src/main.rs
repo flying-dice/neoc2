@@ -1,0 +1,65 @@
+//! `neoc install`: puts the packages into a project that its `neoc.toml` names.
+//!
+//! A package is a repository on GitHub, and a version of it a tag, such as `v1.2.0`. What is installed stands in
+//! `neoc.lock`, with checksums. Scripts find a package by an alias in `.luaurc`, so that Luau's `require`, its checker
+//! and editors need to know nothing about packages.
+//!
+//! `neoc` starts this program, and does not have it built in: every script would start later, by the time that it takes to
+//! load the code for downloads.
+
+mod aliases;
+mod archive;
+mod checksum;
+mod downloads;
+mod github;
+mod install;
+mod lock;
+mod manifest;
+mod names;
+mod project;
+mod release;
+mod select;
+mod system;
+mod undeclared;
+
+use std::{env, process::ExitCode};
+
+use install::{Request, install};
+
+/// What went wrong, for the person who ran the command.
+type Error = String;
+
+fn main() -> ExitCode {
+    let Some(request) = parse_arguments() else {
+        eprintln!("usage: neoc install [--locked | OWNER/REPOSITORY[@VERSION]]");
+        return ExitCode::FAILURE;
+    };
+    match install(&request) {
+        Ok(report) => {
+            for line in report {
+                println!("{line}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn parse_arguments() -> Option<Request> {
+    let mut arguments = env::args_os().skip(1);
+    let request = match arguments.next() {
+        None => Request::All,
+        Some(argument) if argument == "--locked" => Request::Locked,
+        Some(argument) => {
+            let package = argument.into_string().ok()?;
+            if package.starts_with('-') {
+                return None;
+            }
+            Request::Package(package)
+        }
+    };
+    arguments.next().is_none().then_some(request)
+}

@@ -1,0 +1,153 @@
+use std::{collections::BTreeMap, fs, path::Path};
+
+use crate::{
+    Error,
+    aliases::{self, Aliases},
+    archive::Files,
+    checksum,
+    github::GitHub,
+    lock::Package,
+    manifest::{self, Manifest},
+    project::{FROM_PROJECT, files_in, in_file, library_in},
+    release::Release,
+    system, undeclared,
+};
+
+/// The file in a release with the checksums of its native modules, as `sha256sum` prints them.
+const CHECKSUMS: &str = "SHA256SUMS";
+
+/// Gets releases, and keeps the files of those that it had to look into.
+pub struct Downloads {
+    github: GitHub,
+    files: BTreeMap<Release, Files>,
+}
+
+impl Downloads {
+    pub fn new(github: GitHub) -> Self {
+        Self {
+            github,
+            files: BTreeMap::new(),
+        }
+    }
+
+    /// Finds out about a release that nobody has locked yet.
+    pub fn describe(&mut self, release: &Release) -> Result<Package, Error> {
+        let files = self.files(release)?;
+        let origin = Path::new(&release.to_string()).join(manifest::FILE);
+        let manifest = Manifest::parse(files.text(manifest::FILE).unwrap_or_default(), &origin)?;
+        let checksum = files.checksum();
+        let has_types = files.text(system::TYPES).is_some();
+        let native = if manifest.systems.is_empty() {
+            BTreeMap::new()
+        } else {
+            if !has_types {
+                return Err(format!(
+                    "`{release}` has native modules, but no `{}` with their types",
+                    system::TYPES
+                ));
+            }
+            self.native_checksums(release, &manifest.systems)?
+        };
+        Ok(Package {
+            release: release.clone(),
+            checksum,
+            dependencies: manifest.dependencies,
+            native,
+        })
+    }
+
+    fn files(&mut self, release: &Release) -> Result<&Files, Error> {
+        if !self.files.contains_key(release) {
+            let files = Files::unpack(&self.github.archive(release)?);
+            self.files.insert(
+                release.clone(),
+                files.map_err(|error| format!("`{release}`: {error}"))?,
+            );
+        }
+        Ok(&self.files[release])
+    }
+
+    /// For every system, so that the lock file is good for all of them.
+    fn native_checksums(
+        &self,
+        release: &Release,
+        systems: &[String],
+    ) -> Result<BTreeMap<String, String>, Error> {
+        let list = self.github.asset(release, CHECKSUMS)?;
+        let list = String::from_utf8_lossy(&list);
+        let of_system = |system: &String| {
+            let asset = system::asset(system);
+            let checksum = checksum::find(&list, &asset);
+            let checksum =
+                checksum.ok_or_else(|| format!("{CHECKSUMS} of `{release}` has no `{asset}`"))?;
+            Ok((system.clone(), checksum.to_owned()))
+        };
+        systems.iter().map(of_system).collect()
+    }
+
+    /// Writes a package into this folder, with the native module for this system. Returns the names that it does not
+    /// explain, if there are any.
+    pub fn write(&mut self, package: &Package, folder: &Path) -> Result<Option<String>, Error> {
+        let release = &package.release;
+        let library = self.library(package)?;
+        let files = self.files(release)?;
+        check(&files.checksum(), &package.checksum, &release.to_string())?;
+        let undeclared: Vec<_> = undeclared::find(files, package)
+            .iter()
+            .map(|name| format!("`@{name}`"))
+            .collect();
+
+        let in_folder = |error| in_file(folder, &error);
+        let place = files_in(folder, release);
+        files.write(&place).map_err(in_folder)?;
+        hide_aliases_of_author(files, &place).map_err(|error| format!("`{release}`: {error}"))?;
+        if let Some(library) = library {
+            fs::write(library_in(folder, release), library).map_err(in_folder)?;
+        }
+        Ok((!undeclared.is_empty()).then(|| undeclared.join(", ")))
+    }
+
+    fn library(&self, package: &Package) -> Result<Option<Vec<u8>>, Error> {
+        let release = &package.release;
+        if package.native.is_empty() {
+            return Ok(None);
+        }
+        let Some(checksum) = package.native.get(system::THIS) else {
+            let systems: Vec<_> = package.native.keys().map(String::as_str).collect();
+            return Err(format!(
+                "`{release}` has no native module for {}, only for {}",
+                system::THIS,
+                systems.join(", ")
+            ));
+        };
+        let asset = system::asset(system::THIS);
+        let library = self.github.asset(release, &asset)?;
+        check(
+            &checksum::of(&library),
+            checksum,
+            &format!("{asset} of {release}"),
+        )?;
+        Ok(Some(library))
+    }
+}
+
+/// The author of a package installs what it uses in the same way. Those aliases lead to folders that are not here, and
+/// would hide the ones that neoc writes for the package.
+fn hide_aliases_of_author(files: &Files, folder: &Path) -> Result<(), Error> {
+    let Some(text) = files.text(aliases::FILE) else {
+        return Ok(());
+    };
+    let text = aliases::replace(text, FROM_PROJECT, &Aliases::new())
+        .map_err(|error| format!("{}: {error}", aliases::FILE))?;
+    let file = folder.join(aliases::FILE);
+    fs::write(&file, text).map_err(|error| in_file(&file, &error))
+}
+
+fn check(found: &str, expected: &str, name: &str) -> Result<(), Error> {
+    if found == expected {
+        return Ok(());
+    }
+    Err(format!(
+        "{name} is not what it should be: its checksum is {found}, not {expected}. Somebody changed the release after it was published, or the download is broken"
+    ))
+}

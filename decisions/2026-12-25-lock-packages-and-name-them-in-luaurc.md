@@ -1,0 +1,42 @@
+# Lock packages, and name them in .luaurc
+
+Date: 2026-12-25
+
+## Status
+
+Proposed
+
+## Context
+
+[Modules are installed as packages](2026-12-23-install-modules-as-packages.md). That left open how everyone gets the same files, how packages find each
+other, which commands there are, and how a package is published. The old neoc had one set of names for a whole project and no list of what was
+installed, and [both hurt](../.journal/2026-12-23-the-old-package-manager.md). [The consultants](../.journal/2026-12-25-consult-packages.md) were asked.
+
+## Decision
+
+- **Two files, both TOML.** `neoc.toml` names what a project uses, as in `pears = "example/pears@v1.2.0"`. `neoc.lock` has every package with
+  a checksum of its files, and one for its native module on each system. Lute's `pkg.luau` is a program, and still changes its form.
+- **No version ranges.** `v1.2.0` means this version or a newer compatible one, and neoc takes the newest that anyone in the project names, as Go
+  does. Compatible means the same first number that is not 0. Versions that are not compatible are there side by side.
+- **One command, `neoc install`.** Without a package it installs what `neoc.toml` names, with `--locked` without ever changing `neoc.lock`. With one, it adds that
+  package or changes its version. Whoever deletes a line in `neoc.toml` and runs it again removes a package.
+- **Every package has its own names.** neoc writes them as aliases into a `.luaurc` around the package, and those of the project into the project's. So Luau,
+  its checker, editors and Lute find packages without knowing about neoc.
+- **Packages are in the project**, in `neoc_packages`, which is not in version control.
+- **A version is a tag on GitHub** in a public repository. Its files are all files of that tag. To publish, push a tag and make a release of it.
+- **A native module is a file of the release** for each system, `native-SYSTEM.so`, `.dylib` or `.dll`, by Rust's name for the system. `SHA256SUMS` has their
+  checksums, `native.systems` in the package's `neoc.toml` the systems, and `native.luau` the types. It is installed next to those.
+- **Checksums, no signatures.** The first install trusts GitHub and the package's author. From then on the lock file refuses anything else.
+- **`neoc install` is a program of its own**, `neoc-install`, next to `neoc`, so that scripts start without the code for downloads.
+
+## Consequences
+
+- A fix in a package reaches a project only when somebody names the new version.
+- Two versions of a native module can be in one process. Its author must not count on being there once.
+- A tag can be moved and a repository deleted. The lock file notices the first, and nothing helps against the second but a copy. GitHub's
+  [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) rule out the first. Authors should turn them on.
+- Luau looks for a name that a package does not explain in the project. `neoc install` warns about it, but does not prevent it.
+- A project with a `.config.luau` must move its settings to a `.luaurc`, because Luau does not take both, and neoc does not change a program.
+- `neoc` and `neoc-install` must be shipped together.
+- A native module that needs a newer C library than the system has fails when a script loads it, not when it is installed.
+- Open: other hosts than GitHub, private repositories, and the interface between `neoc` and a native module, without which none can be loaded yet.

@@ -1,0 +1,157 @@
+use std::{fmt, str::FromStr};
+
+use semver::Version;
+
+use crate::Error;
+
+/// A repository on GitHub, in lower case, because GitHub does not tell upper from lower.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Repository {
+    owner: String,
+    name: String,
+}
+
+impl Repository {
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+impl FromStr for Repository {
+    type Err = Error;
+
+    fn from_str(text: &str) -> Result<Self, Error> {
+        // Both become names of folders.
+        let is_name = |name: &str| {
+            let is_allowed = |byte: u8| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte);
+            name.bytes().all(is_allowed) && !name.trim_matches('.').is_empty()
+        };
+        match text.split_once('/') {
+            Some((owner, name)) if is_name(owner) && is_name(name) => Ok(Self {
+                owner: owner.to_ascii_lowercase(),
+                name: name.to_ascii_lowercase(),
+            }),
+            _ => Err(format!(
+                "`{text}` is not a repository on GitHub, such as `example/pears`"
+            )),
+        }
+    }
+}
+
+impl fmt::Display for Repository {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}/{}", self.owner, self.name)
+    }
+}
+
+/// One version of a package, such as `example/pears@v1.2.0`.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Release {
+    pub repository: Repository,
+    pub version: Version,
+}
+
+impl Release {
+    pub fn tag(&self) -> String {
+        format!("v{}", self.version)
+    }
+
+    pub fn line(&self) -> Line {
+        let Version {
+            major,
+            minor,
+            patch,
+            ..
+        } = self.version;
+        let compatible = match (major, minor) {
+            (0, 0) => (0, 0, patch),
+            (0, _) => (0, minor, 0),
+            _ => (major, 0, 0),
+        };
+        Line {
+            repository: self.repository.clone(),
+            compatible,
+        }
+    }
+}
+
+/// The versions of a package that can stand in for each other, by the rule that Cargo and npm have too: those with the same
+/// first number that is not 0.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Line {
+    repository: Repository,
+    compatible: (u64, u64, u64),
+}
+
+impl FromStr for Release {
+    type Err = Error;
+
+    fn from_str(text: &str) -> Result<Self, Error> {
+        let Some((repository, version)) = text.split_once('@') else {
+            return Err(format!("`{text}` has no version, such as `{text}@v1.2.0`"));
+        };
+        Ok(Self {
+            repository: repository.parse()?,
+            version: parse_version(version)?,
+        })
+    }
+}
+
+impl fmt::Display for Release {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}@{}", self.repository, self.tag())
+    }
+}
+
+/// Reads a version as in a tag. The `v` can be left out.
+pub fn parse_version(text: &str) -> Result<Version, Error> {
+    let version = Version::parse(text.strip_prefix('v').unwrap_or(text))
+        .map_err(|error| format!("`{text}` is not a version such as `v1.2.0`: {error}"))?;
+    if !version.build.is_empty() {
+        return Err(format!(
+            "`{text}` has a `+`, which says nothing about which version is newer"
+        ));
+    }
+    Ok(version)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_release_is_written_as_github_names_it() {
+        let release: Release = "Example/Pears@1.2.0".parse().unwrap();
+        assert_eq!(release.to_string(), "example/pears@v1.2.0");
+    }
+
+    #[test]
+    fn a_name_cannot_lead_to_another_folder() {
+        for name in [
+            "pears",
+            "../pears",
+            "example/..",
+            "example/pears/x",
+            "example/",
+            "a\\b/c",
+            "https://x/y",
+        ] {
+            assert!(name.parse::<Repository>().is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn versions_are_compatible_up_to_the_first_number_that_is_not_0() {
+        let line = |version: &str| {
+            format!("example/pears@{version}")
+                .parse::<Release>()
+                .unwrap()
+                .line()
+        };
+        assert_eq!(line("1.2.0"), line("1.9.3"));
+        assert_ne!(line("1.2.0"), line("2.0.0"));
+        assert_eq!(line("0.2.1"), line("0.2.9"));
+        assert_ne!(line("0.2.1"), line("0.3.0"));
+        assert_ne!(line("0.0.1"), line("0.0.2"));
+    }
+}
