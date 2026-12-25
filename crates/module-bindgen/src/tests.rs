@@ -218,7 +218,7 @@ fn what_a_call_gives_can_differ_between_systems() {
         types.contains("price: ((number) -> string) & ((string) -> string),"),
         "{types}"
     );
-    // Without the text, Windows would miss the last one too.
+    // Windows always needs the last one.
     let types = types_of([
         on(
             "linux",
@@ -236,9 +236,7 @@ fn what_a_call_gives_can_differ_between_systems() {
         ),
     ]);
     assert!(
-        types.contains(
-            "price: ((number, string) -> string) & ((number, string?, boolean) -> string),"
-        ),
+        types.contains("price: (number, string?, boolean) -> string,"),
         "{types}"
     );
     let several = LuauType::Several(vec![LuauType::Text, optional(LuauType::Text)]);
