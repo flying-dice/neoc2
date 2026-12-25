@@ -314,27 +314,27 @@ unsafe fn resume_within_limits(l: *mut lua_State, coroutine: Coroutine, argument
 /// Resumes a coroutine until it waits or ends, and then runs what it left for its end.
 ///
 /// # Safety
-/// `l` must be running a protected call with room for a few values, and the coroutine on top of its stack. That must be suspended and have as many
-/// arguments on its own.
-unsafe fn resume_with_finalizers(
-    l: *mut lua_State,
-    mut coroutine: Coroutine,
-    mut arguments: c_int,
-) {
+/// As for [`resume_within_limits`]. The coroutine must also be suspended, and on top of the stack of `l`, which must have room for a few values.
+unsafe fn resume_with_finalizers(l: *mut lua_State, coroutine: Coroutine, arguments: c_int) {
+    // SAFETY: as above.
+    unsafe {
+        let status = resume_within_limits(l, coroutine, arguments);
+        settle(l, coroutine, status);
+    }
+}
+
+/// Does what is due when a coroutine stops running. If it has ended, that is to run what it left for its end, and to tell of its error.
+///
+/// # Safety
+/// The status must be what [`resume_within_limits`] has just returned for this coroutine, and what it left on its stack must still be there. The
+/// coroutine must also be on top of the stack of `l`, which must have room for a few values.
+unsafe fn settle(l: *mut lua_State, mut coroutine: Coroutine, mut status: c_int) {
     // SAFETY: as above. Each round leaves as much on `l` as there was.
     unsafe {
         let is_script = is_script(l, coroutine);
         // An error, while there is one, is above it.
         let coroutine_index = lua_gettop(l);
-        loop {
-            let status = resume_within_limits(l, coroutine, arguments);
-            if status == LUA_YIELD || status == LUA_BREAK {
-                if status == LUA_YIELD {
-                    // Nobody wants what it yields. What a function left there while it waits is below that.
-                    lua_settop(coroutine, 0);
-                }
-                return;
-            }
+        while status != LUA_YIELD && status != LUA_BREAK {
             // Not so if it could not be resumed at all, such as with too many inside each other.
             let has_ended = status == LUA_OK || lua_costatus(l, coroutine) == LUA_COERR;
             let has_finalizers = has_ended && lua_hasfinalizers(coroutine) != 0;
@@ -345,6 +345,7 @@ unsafe fn resume_with_finalizers(
                     lua_xmove(l, coroutine, 1);
                 }
             }
+            let mut arguments = 0;
             if has_finalizers {
                 (coroutine, arguments) = make_finalizer(l, coroutine);
                 if is_script {
@@ -364,7 +365,42 @@ unsafe fn resume_with_finalizers(
                 }
                 return;
             }
+            status = resume_within_limits(l, coroutine, arguments);
         }
+        if status == LUA_YIELD {
+            // Nobody wants what it yields. What a function left there while it waits is below that.
+            lua_settop(coroutine, 0);
+        }
+    }
+}
+
+/// `coroutine.resume` for the script itself, so that this ends as it does when the loop resumes it. The only difference is that a copy of what it
+/// yields or returns, or of its error, goes to who called this. That does not wait for what the script has left for its end.
+///
+/// # Safety
+/// `l` must be running a call, with the coroutine as its first value and the arguments behind it. That must be the script, and suspended.
+unsafe fn resume_script(l: *mut lua_State, script: Coroutine) -> c_int {
+    // SAFETY: as above.
+    unsafe {
+        let arguments = lua_gettop(l) - 1;
+        move_arguments(l, script, arguments);
+        let status = resume_within_limits(l, script, arguments);
+        let has_failed = status != LUA_OK && status != LUA_YIELD && status != LUA_BREAK;
+        let count = if has_failed { 1 } else { lua_gettop(script) };
+        let has_room = lua_checkstack(l, count + LUA_MINSTACK) != 0;
+        if has_room {
+            lua_pushboolean(l, c_int::from(!has_failed));
+            for index in 1..=count {
+                lua_xpush(script, l, if has_failed { -1 } else { index });
+            }
+        }
+        lua_pushvalue(l, 1);
+        settle(l, script, status);
+        lua_settop(l, -2);
+        if !has_room {
+            raise(l, "too many results to resume");
+        }
+        1 + count
     }
 }
 

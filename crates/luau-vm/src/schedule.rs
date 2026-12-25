@@ -117,7 +117,7 @@ pub(crate) struct Turn {
 #[derive(Default)]
 pub(crate) struct Schedule {
     entries: HashMap<Coroutine, Entry>,
-    /// These order the turns and timers, and tell entries apart.
+    /// The last number that `next_sequence` gave. These numbers order turns and timers, and tell entries apart.
     last_sequence: u64,
     /// The first runs first.
     turns: BTreeMap<u64, Coroutine>,
@@ -155,14 +155,14 @@ impl Schedule {
 
     /// Resumes it after those that already have their turn. It must not be scheduled yet.
     pub fn add(&mut self, coroutine: Coroutine, anchor: Anchor) {
-        let number = self.next_sequence();
-        self.turns.insert(number, coroutine);
+        let sequence = self.next_sequence();
+        self.turns.insert(sequence, coroutine);
         self.insert(
-            number,
+            sequence,
             coroutine,
             anchor,
             ResumeWhen::InTurn {
-                turn: number,
+                turn: sequence,
                 finish: None,
             },
         );
@@ -170,16 +170,16 @@ impl Schedule {
 
     /// Resumes it at this time, or as soon after as it can. It must not be scheduled yet.
     pub fn add_at(&mut self, time: Instant, coroutine: Coroutine, anchor: Anchor) {
-        let number = self.next_sequence();
-        self.insert(number, coroutine, anchor, ResumeWhen::At(time));
-        self.timers.insert((time, number), coroutine);
+        let sequence = self.next_sequence();
+        self.insert(sequence, coroutine, anchor, ResumeWhen::At(time));
+        self.timers.insert((time, sequence), coroutine);
     }
 
     /// Resumes it once the call has finished. The call starts in the next [`Self::wait_for_turns`]. The coroutine must not be scheduled yet.
     pub fn add_after(&mut self, call: Call, coroutine: Coroutine, anchor: Anchor) {
-        let number = self.next_sequence();
-        self.new_calls.insert(number, (coroutine, call));
-        self.insert(number, coroutine, anchor, ResumeWhen::AfterCall(None));
+        let sequence = self.next_sequence();
+        self.new_calls.insert(sequence, (coroutine, call));
+        self.insert(sequence, coroutine, anchor, ResumeWhen::AfterCall(None));
     }
 
     fn start_new_calls(&mut self) -> io::Result<()> {

@@ -864,26 +864,86 @@ fn an_error_ends_the_script_also_if_a_task_resumed_it() {
     );
 }
 
+/// What it leaves for its end can wait, fail, or never finish.
 #[test]
-fn an_error_ends_the_script_also_if_its_end_waits_in_a_task() {
-    for (last_line, at_end) in [("error('over')", ""), ("return", "error('over')")] {
+fn a_script_that_a_task_resumes_ends_as_always() {
+    for (at_end, last_line, expected) in [
+        ("", "return 1, 2", ("true 2", "")),
+        ("", "error('over')", ("false main.luau:7: over", "over")),
+        (
+            "task.wait(0.001) note('waited')",
+            "return 1, 2",
+            ("true 2 waited", ""),
+        ),
+        (
+            "task.wait(0.001) note('waited')",
+            "error('over')",
+            ("false main.luau:7: over", "over"),
+        ),
+        (
+            "task.wait(0.001) error('over')",
+            "return 1, 2",
+            ("true 2", "over"),
+        ),
+        (
+            "coroutine.yield()",
+            "error('over')",
+            ("false main.luau:7: over", "over"),
+        ),
+        (
+            "coroutine.yield()",
+            "return 1, 2",
+            ("true 2", "never happens"),
+        ),
+    ] {
         let source = format!(
             "task.defer(function(script)
-                note(tostring(select(2, coroutine.resume(script))))
-                note(tostring(select(2, coroutine.resume(script))))
-                never()
+                local is_ok, first, second = coroutine.resume(script)
+                note(`{{is_ok}} {{second or first}}`)
             end, coroutine.running())
-            coroutine.finally(coroutine.running(), function() task.wait(0.001) note('waited') {at_end} end)
+            coroutine.finally(coroutine.running(), function() {at_end} end)
             coroutine.yield()
             {last_line}"
         );
-        let (notes, error) = failure(&source);
-        assert!(error.ends_with(": over"), "{error}");
-        assert_eq!(
-            notes,
-            format!("waited {error} cannot resume dead coroutine")
-        );
+        let (notes, result) = run_in(&mut vm(), &source);
+        let error = result.err().unwrap_or_default();
+        assert_eq!(notes, expected.0, "{at_end} {last_line}");
+        assert!(error.ends_with(expected.1), "{at_end} {last_line}: {error}");
+        assert_eq!(error.is_empty(), expected.1.is_empty(), "{error}");
     }
+}
+
+#[test]
+fn a_task_can_resume_the_script_and_get_what_it_yields() {
+    let source = "
+        local script = coroutine.running()
+        note(select(2, coroutine.resume(script)))
+        task.spawn(function() note(select(2, coroutine.resume(script))) end)
+        task.defer(function()
+            note(tostring(select(3, coroutine.resume(script, 'given'))))
+            note(coroutine.status(script))
+            task.spawn(script)
+        end)
+        note(coroutine.yield())
+        coroutine.yield('one', 'two')
+        note('end')";
+    assert_eq!(
+        notes(source),
+        "cannot resume running coroutine cannot resume normal coroutine given two suspended end"
+    );
+}
+
+#[test]
+fn a_script_with_too_many_results_for_who_resumes_it_has_ended() {
+    let source = "
+        local many = table.create(7990, 1)
+        task.defer(function(script)
+            note(select(2, pcall(coroutine.resume, script)))
+            note(coroutine.status(script))
+        end, coroutine.running())
+        coroutine.yield()
+        return table.unpack(many)";
+    assert_eq!(notes(source), "too many results to resume dead");
 }
 
 #[test]

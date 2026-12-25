@@ -152,7 +152,6 @@ unsafe extern "C-unwind" {
     pub fn lua_setreadonly(l: *mut lua_State, index: c_int, enabled: c_int);
     pub fn lua_setthreaddata(l: *mut lua_State, data: *mut c_void);
     pub fn lua_settop(l: *mut lua_State, index: c_int);
-    pub fn lua_toboolean(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_setuserdatadtor(l: *mut lua_State, tag: c_int, destructor: Option<lua_Destructor>);
     pub fn lua_tocfunction(l: *mut lua_State, index: c_int) -> Option<lua_CFunction>;
     pub fn lua_tolightuserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
@@ -163,6 +162,7 @@ unsafe extern "C-unwind" {
     pub fn lua_type(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_unref(l: *mut lua_State, reference: c_int) -> c_int;
     pub fn lua_xmove(from: *mut lua_State, to: *mut lua_State, values: c_int);
+    pub fn lua_xpush(from: *mut lua_State, to: *mut lua_State, index: c_int);
     pub fn lua_yield(l: *mut lua_State, results: c_int) -> c_int;
 
     pub fn luaL_checkany(l: *mut lua_State, index: c_int);
