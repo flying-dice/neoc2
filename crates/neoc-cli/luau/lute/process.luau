@@ -24,18 +24,22 @@ for place = 1, program.argument_count() do
 	args[place] = program.argument(place - 1)
 end
 
+local function refuse_type(place: number, caller: string, value: unknown): never
+	error(`invalid argument #{place} to '{caller}' (string expected, got {typeof(value)})`, 0)
+end
+
 -- A text from inside a table, for which Lute's errors have the place -1. A number counts as its text.
-local function text(value: unknown, caller: string): string
+local function check_text(value: unknown, caller: string): string
 	if type(value) == "number" then
 		return tostring(value)
 	elseif type(value) ~= "string" then
-		error(`invalid argument #-1 to '{caller}' (string expected, got {typeof(value)})`, 0)
+		refuse_type(-1, caller, value)
 	end
 	return value
 end
 
-local function optional_text(value: unknown, caller: string): string?
-	return if value == nil then nil else text(value, caller)
+local function check_optional_text(value: unknown, caller: string): string?
+	return if value == nil then nil else check_text(value, caller)
 end
 
 type NormalizedOptions = { cwd: string?, stdio: string, extra_variables: { string } }
@@ -45,8 +49,8 @@ local function read_environment(env: unknown, caller: string): { string }
 	local names_and_values = {}
 	if type(env) == "table" then
 		for name, value in env :: { [unknown]: unknown } do
-			table.insert(names_and_values, text(name, caller))
-			table.insert(names_and_values, text(value, caller))
+			table.insert(names_and_values, check_text(name, caller))
+			table.insert(names_and_values, check_text(value, caller))
 		end
 	elseif env ~= nil then
 		error("process option 'env' must be a table", 0)
@@ -60,8 +64,8 @@ local function read_options(options: unknown, caller: string): NormalizedOptions
 		error("process options must be a table", 0)
 	end
 	local given = (options or {}) :: { [string]: unknown }
-	local cwd = optional_text(given.cwd, caller)
-	local stdio = optional_text(given.stdio, caller)
+	local cwd = check_optional_text(given.cwd, caller)
+	local stdio = check_optional_text(given.stdio, caller)
 	return { cwd = cwd, stdio = stdio or "default", extra_variables = read_environment(given.env, caller) }
 end
 
@@ -109,10 +113,10 @@ return table.freeze({
 		if #command == 0 then
 			error("process.run requires a non-empty table of arguments", 0)
 		end
-		local name = text(command[1], "run")
+		local name = check_text(command[1], "run")
 		local arguments = {}
 		for place = 2, #command do
-			table.insert(arguments, text(command[place], "run"))
+			table.insert(arguments, check_text(command[place], "run"))
 		end
 		if name == "" then
 			error("process.run requires a non-empty command as the first argument", 0)
@@ -124,12 +128,12 @@ return table.freeze({
 	end,
 	system = function(command: string, options: ProcessSystemOptions?): ProcessResult
 		if type(command) ~= "string" then
-			error(`invalid argument #1 to 'system' (string expected, got {typeof(command)})`, 0)
+			refuse_type(1, "system", command)
 		elseif command == "" then
 			error("process.system requires a non-empty string as the command", 0)
 		end
 		local settings = read_options(options, "system")
-		local shell = if options then optional_text(options.system, "system") else nil
+		local shell = if options then check_optional_text(options.system, "system") else nil
 		program.flush_output()
 		return result(process.run_in_shell(command, shell, settings.cwd, settings.extra_variables, settings.stdio))
 	end,

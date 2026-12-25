@@ -155,6 +155,15 @@ Feature: Run my Lute project
       closed
       """
 
+  Scenario: A script can only write texts
+    Given a file `main.luau` containing:
+      """
+      require("@lute/io").write("pears", nil)
+      """
+    When I run `neoc main.luau`
+    Then it fails with "main.luau:1: invalid argument #2 to 'write' (string expected, got nil)"
+    And stdout is empty
+
   Scenario: A duration that is too large, or no number, is an error at the line of the script
     Given a file `main.luau` containing:
       """
@@ -185,6 +194,7 @@ Feature: Run my Lute project
       print(tostring(duration.create(4, 2) / 3))
       print(tostring(duration.seconds(3) / 2.5), tostring(duration.milliseconds(800) * 1.5))
       print(duration.create(18143999, 999999999):toDays())
+      print(tostring(duration.nanoseconds(2 ^ 33 * 1e9 + 999999488)))
       """
     When I run `neoc main.luau`
     Then stdout is:
@@ -194,6 +204,7 @@ Feature: Run my Lute project
       1.333333334
       1.200000000	1.200000000
       209
+      8589934592.999999488
       """
 
   Scenario: The programs that a script starts see the environment that it has set
@@ -212,7 +223,7 @@ Feature: Run my Lute project
       """
       local env = require("@lute/process").env
       local found = {}
-      for name, value in env do found[name] = value end
+      for name, value in env do found[string.upper(name)] = value end -- Windows may keep `pears`
       print(env.PEARS, found.PEARS, env.PLUMS)
       """
     When I run `neoc --allow=environment,programs main.luau`

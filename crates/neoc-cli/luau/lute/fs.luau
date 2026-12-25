@@ -3,7 +3,7 @@
 local fs = require("@rust/lute").fs
 local time = require("@lute/time")
 
-export type FileHandle = { fd: number, err: number }
+export type FileHandle = { read fd: number, read err: number }
 export type HandleMode = "r" | "w" | "x" | "a" | "r+" | "w+" | "x+" | "a+"
 export type FileType = "file" | "dir" | "link" | "fifo" | "socket" | "char" | "block" | "unknown"
 export type FileMetadata = {
@@ -17,7 +17,7 @@ export type FileMetadata = {
 export type DirectoryEntry = { name: string, type: FileType }
 
 -- The functions are apart, so that a script can be allowed to read and not to write.
-local function open(path: string, mode: string): number
+local function open_descriptor(path: string, mode: string): number
 	if mode == "r" then
 		return fs.open_to_read(path)
 	elseif string.sub(mode, -1) == "+" then
@@ -34,7 +34,7 @@ end
 
 return table.freeze({
 	open = function(path: string, mode: HandleMode?): FileHandle
-		return table.freeze({ fd = open(path, mode or "r"), err = 0 })
+		return table.freeze({ fd = open_descriptor(path, mode or "r"), err = 0 })
 	end,
 	read = function(handle: FileHandle): string
 		return fs.read(handle.fd)

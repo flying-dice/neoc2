@@ -15,9 +15,9 @@ use crate::error::Error;
 const KEY_SIZE: usize = XSalsa20Poly1305::KEY_SIZE;
 const NONCE_SIZE: usize = XSalsa20Poly1305::NONCE_SIZE;
 /// What a password hash costs. `crypto_pwhash_MEMLIMIT_SENSITIVE`, in KiB.
-const PASSWORD_MEMORY: u32 = 1 << 20;
+pub(crate) const PASSWORD_MEMORY_KIB: u32 = 1 << 20;
 /// `crypto_pwhash_OPSLIMIT_SENSITIVE`.
-const PASSWORD_ROUNDS: u32 = 4;
+pub(crate) const PASSWORD_ROUNDS: u32 = 4;
 
 /// The hash of a message, by the function `md5`, `sha1`, `sha256`, `sha512` or `blake2b256`.
 pub fn digest(function: &str, message: &[u8]) -> Result<Vec<u8>, Error> {
@@ -59,14 +59,14 @@ pub fn open(sealed: &[u8], nonce: &[u8], key: &[u8]) -> Result<Vec<u8>, Error> {
 /// What to keep of a password, so that [`is_password`] knows it again: a text for all of libsodium's functions, with
 /// zeros up to 128 bytes. It takes seconds and 1 GiB of memory, to make guessing expensive.
 pub fn hash_password(password: &[u8]) -> Result<Vec<u8>, Error> {
-    hash_with(password, PASSWORD_MEMORY, PASSWORD_ROUNDS)
+    hash_with(password, PASSWORD_MEMORY_KIB, PASSWORD_ROUNDS)
 }
 
-fn hash_with(password: &[u8], memory: u32, rounds: u32) -> Result<Vec<u8>, Error> {
+fn hash_with(password: &[u8], memory_kib: u32, rounds: u32) -> Result<Vec<u8>, Error> {
     /// `crypto_pwhash_STRBYTES`.
     const SIZE: usize = 128;
 
-    let parameters = Params::new(memory, rounds, 1, None);
+    let parameters = Params::new(memory_kib, rounds, 1, None);
     let parameters = parameters.map_err(|error| Error::PasswordHash(error.into()))?;
     let hasher = Argon2::new(Algorithm::Argon2id, Version::V0x13, parameters);
     let hash = hasher
@@ -92,9 +92,9 @@ pub fn is_password(hash: &[u8], password: &[u8]) -> Result<bool, Error> {
     let Ok(costs) = Params::try_from(&hash) else {
         return Ok(false);
     };
-    let work = |memory: u32, rounds: u32| u64::from(memory) * u64::from(rounds);
-    if costs.m_cost() > PASSWORD_MEMORY
-        || work(costs.m_cost(), costs.t_cost()) > work(PASSWORD_MEMORY, PASSWORD_ROUNDS)
+    let work = |memory_kib: u32, rounds: u32| u64::from(memory_kib) * u64::from(rounds);
+    if costs.m_cost() > PASSWORD_MEMORY_KIB
+        || work(costs.m_cost(), costs.t_cost()) > work(PASSWORD_MEMORY_KIB, PASSWORD_ROUNDS)
     {
         return Err(Error::ExpensivePasswordHash);
     }
