@@ -71,3 +71,6 @@ How often people say yes without reading. Nobody had a number. Some advisories a
 
 **Corrected after the debate:** the question told the experts that `neoc install` builds native modules, and several warned that build scripts would run
 before any permission. neoc does not build them: it downloads libraries that are already built, and runs nothing of a package.
+
+**Decided after the debate:** the owner left out for now what keeps an answer for later runs, and with it the list of a project (question 5), because it
+took more code than the rest. neoc asks once per run. The outcome above is where to start when it comes back.

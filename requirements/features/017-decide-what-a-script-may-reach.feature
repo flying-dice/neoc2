@@ -141,49 +141,9 @@ Feature: Decide what a script may reach
       When I run `neoc --allow @rust/std main.luau`
       Then stdout is "true"
 
-  Rule: Permissions can be kept for a project, or come from the environment
+  Rule: Permissions can come from the environment
 
-    A project lists in `neoc.json` what its scripts load. That is a request, because somebody else can have written it. At a terminal, neoc shows
-    the list, as many modules at a time as fit on the screen, and asks: `no`, `once` for this run, or `always`. It keeps that last answer in your own configuration, and
-    asks again only for what is added to the list. Without a terminal, such as in CI, use `NEOC_ALLOW` or `--allow`.
-
-    Your answers are in `neoc/trust.json`, in the folder `$XDG_CONFIG_HOME` if that is a full path, else in `~/.config`. To take one back, delete it
-    there. None of them counts if others than you and the administrator can change the file or a folder on the way to it, or if the file or its folder
-    `neoc` is a link. On Windows neoc cannot check this yet, so it keeps no answers there: `always` is missing, and the list of a project does not count.
-
-    Scenario: What a project lists does not count until I accept it
-      Given a file `neoc.json` containing:
-        """
-        { "allow": ["@lute/process"] }
-        """
-      When I run `neoc main.luau`
-      Then it exits with status 1
-      And stderr contains "main.luau:2: permission denied for module `@lute/process`"
-      And stderr contains "neoc.json asks for it"
-
-    @unix
-    Scenario: What I accepted counts, also in the folders of the project
-      Given a file `neoc.json` containing:
-        """
-        { "name": "shop", "allow": ["@lute/process"] }
-        """
-      And I accepted `@lute/process` from `neoc.json`
-      And a file `scripts/main.luau` containing:
-        """
-        print(#require("@lute/process").args)
-        """
-      When I run `neoc main.luau` in the folder `scripts`
-      Then stdout is "1"
-
-    Scenario: What is added to the list later does not count
-      Given a file `neoc.json` containing:
-        """
-        { "allow": ["@lute/process", "@lute/system"] }
-        """
-      And I accepted `@lute/system` from `neoc.json`
-      When I run `neoc main.luau`
-      Then it exits with status 1
-      And stderr contains "neoc.json asks for it"
+    `NEOC_ALLOW` takes the same names as `--allow`, such as for CI, where nobody can answer.
 
     Scenario: The environment allows modules in addition to the flags
       Given a file `main.luau` containing:
@@ -195,21 +155,10 @@ Feature: Decide what a script may reach
       When I run `neoc --allow @lute/process main.luau`
       Then stdout is "found"
 
-    Scenario: A `neoc.json` with a mistake is an error before anything runs
-      Given a file `neoc.json` containing:
-        """
-        { "allow": "@lute/process" }
-        """
-      When I run `neoc main.luau`
-      Then it exits with status 1
-      And stdout is empty
-      And stderr contains "neoc.json"
-      And stderr contains "must be a list"
-
   Rule: At a terminal, neoc asks
 
-    When a script loads a module that is not allowed yet, neoc asks for it once per run: `no`, `once` or `always`. This includes modules of a list that you
-    said no to. Here `always` also writes the module into `neoc.json`.
+    When a script loads a module that is not allowed yet, neoc asks for it once per run: `no`, or `once` for all of this run. It keeps no answers yet, and
+    does not read what a project lists under `allow` in its `neoc.json`.
 
     Without a terminal nobody could answer, so neoc refuses at once. It also does that where the question could be hidden: if the terminal is too small
     for it, if stdin and stderr are different terminals, or if what a script prints goes through a pipe.

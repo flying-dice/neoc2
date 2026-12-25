@@ -4,12 +4,9 @@ mod install;
 mod lute;
 mod permissions;
 mod program;
-mod project_file;
 mod question;
 mod sources;
 mod terminal;
-mod trust;
-mod whole_file;
 
 use std::{
     env,

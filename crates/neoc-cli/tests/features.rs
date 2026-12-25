@@ -6,7 +6,7 @@ use std::{
     env,
     ffi::OsStr,
     fs,
-    path::{Path, PathBuf},
+    path::Path,
     process::{Command, Output},
     sync::atomic::{AtomicUsize, Ordering},
     time::{Duration, Instant},
@@ -36,11 +36,8 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let dir = TempDir::new().unwrap();
-        // So that none around the folder for temporary files counts.
-        fs::write(dir.path().join("neoc.json"), "{}").unwrap();
         Self {
-            dir,
+            dir: TempDir::new().unwrap(),
             functions: "low-level",
             variables: Vec::new(),
             limits: Vec::new(),
@@ -53,11 +50,6 @@ impl World {
         let path = self.dir.path().join(file);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
-    }
-
-    /// The folder for what belongs to the person who runs neoc.
-    fn configuration(&self) -> PathBuf {
-        self.dir.path().join("configuration")
     }
 
     fn run(&mut self, program: &str, arguments: &[impl AsRef<OsStr>]) {
@@ -76,10 +68,7 @@ impl World {
 
     /// What the one who runs the tests has allowed does not count.
     fn isolate_command(&mut self) {
-        let configuration = self.configuration();
-        self.command
-            .env_remove("NEOC_ALLOW")
-            .env("XDG_CONFIG_HOME", configuration);
+        self.command.env_remove("NEOC_ALLOW");
     }
 
     fn run_scripts(&mut self, files: &[&str]) {
@@ -112,26 +101,6 @@ fn normalized_output(text: &str) -> String {
 #[given(regex = "^a file `(.+)` containing:$")]
 fn a_file(world: &mut World, file: String, step: &Step) {
     world.write(&file, text_of(step));
-}
-
-#[given(regex = "^I accepted `(.+)` from `(.+)`$")]
-fn i_accepted(world: &mut World, module: String, file: String) {
-    let file = world.dir.path().join(file).canonicalize().unwrap();
-    let accepted = serde_json::json!({ file.to_str().unwrap(): [module] });
-    world.write("configuration/neoc/trust.json", &accepted.to_string());
-    #[cfg(unix)]
-    for (path, mode) in [
-        ("..", 0o700),
-        (".", 0o700),
-        ("neoc", 0o700),
-        ("neoc/trust.json", 0o600),
-    ] {
-        use std::os::unix::fs::PermissionsExt;
-
-        // Whatever the one who runs the tests has set, others cannot change it.
-        let mode = fs::Permissions::from_mode(mode);
-        fs::set_permissions(world.configuration().join(path), mode).unwrap();
-    }
 }
 
 #[given(regex = "^the environment variable `(.+)` is \"(.*)\"$")]
@@ -285,11 +254,7 @@ fn run_lutes_tests(world: &mut World, file: String) {
     let runner = include_str!("lute-test.luau").replace("FILE", module);
     world.write("lute-test.luau", &runner);
     let runner = world.dir.path().join("lute-test.luau");
-    // One of them reads a file by its path from there. No `neoc.json` around the repository counts here.
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(lute.join("tests"), world.dir.path().join("tests")).unwrap();
-    let folder = if cfg!(unix) { world.dir.path() } else { &lute }.to_path_buf();
-    world.run_in(&folder, "neoc", &["-A", runner.to_str().unwrap()]);
+    world.run_in(&lute, "neoc", &["-A", runner.to_str().unwrap()]);
 }
 
 #[when("I run the script")]
@@ -403,16 +368,14 @@ fn main() {
             let has_tag = |tag| tags.clone().any(|other| other == tag);
             // The features of these have tests in their own crates.
             let is_of_neoc = !has_tag("module-bindgen") && !has_tag("neoc-install");
-            let is_left_out = has_tag("next")
-                || (has_tag("native") && !native)
-                || (has_tag("unix") && !cfg!(unix));
+            let is_left_out = has_tag("next") || (has_tag("native") && !native);
             LEFT_OUT.fetch_add((is_of_neoc && is_left_out).into(), Ordering::Relaxed);
             is_of_neoc && !is_left_out
         });
     let result = futures::executor::block_on(run);
 
     println!(
-        "{} scenarios left out: @next, @native where Luau makes no native code, and @unix elsewhere",
+        "{} scenarios left out: @next, and @native where Luau makes no native code",
         LEFT_OUT.load(Ordering::Relaxed)
     );
     assert!(!result.execution_has_failed(), "the spec is not met");

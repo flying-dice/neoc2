@@ -28,7 +28,6 @@ walk(require("@rust/std"), "std")
 fn a_function_without_a_permission_is_on_the_list() {
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("main.luau"), SCRIPT).unwrap();
-    fs::write(dir.path().join("neoc.json"), "{}").unwrap();
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
     neoc.arg("main.luau").current_dir(&dir);
     let output = neoc.env_remove("NEOC_ALLOW").output().unwrap();

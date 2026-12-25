@@ -1,11 +1,8 @@
-//! The questions at the terminal: whether a script may load a module, or what a project lists. The script could have
+//! The question at the terminal: whether a script may load a module. The script could have
 //! written anything to the same terminal before. So the question looks the same however the script left the terminal, and
 //! what was typed before it is no answer.
 
-use std::{
-    io::{self, BufRead, BufReader, Write},
-    path::Path,
-};
+use std::io::{self, BufRead, BufReader, Write};
 
 use luau_vm::flush_output;
 
@@ -38,78 +35,38 @@ const RESET: &str = concat!(
 /// Asks for the answer, behind the question.
 const MARK: &str = "> ";
 
-const NO_ANSWER: &str = "Please answer with one of the letters in brackets.\n";
-
 /// How many characters are shown of the line of a script, and of a path. A long one could push the rest off the screen.
 const LONGEST_LINE: usize = 80;
 const LONGEST_PATH: usize = 160;
 
-#[derive(Debug, PartialEq)]
-pub enum Answer {
-    No,
-    /// For the rest of this run, however often a script loads the module.
-    Once,
-    /// The same, and it is written to a file for later runs.
-    Always,
-}
-
 enum Reply {
-    Answer(Answer),
+    Answer(bool),
     /// With the note for the next try.
     AskAgain(&'static str),
 }
 
-pub enum Question<'a> {
-    /// Whether a script may load this one.
-    Module {
-        name: &'a str,
-        /// Where the script asks for it, such as `main.luau:3`. Can be empty.
-        place: &'a str,
-        /// What the script has there, if that is known.
-        line: Option<&'a str>,
-        /// The project's file, to which the answer "always" adds the module. `None` if there is no place to accept it.
-        project_file: Option<&'a Path>,
-    },
-    /// Whether what a project's file lists counts.
-    ProjectFile {
-        path: &'a Path,
-        names: &'a [String],
-        /// Where the answer "always" is kept.
-        store: &'a Path,
-    },
+/// Whether a script may load a module, for the rest of this run and however often it does.
+pub struct Question<'a> {
+    pub name: &'a str,
+    /// Where the script asks for it, such as `main.luau:3`. Can be empty.
+    pub place: &'a str,
+    /// What the script has there, if that is known.
+    pub line: Option<&'a str>,
 }
 
 impl Question<'_> {
-    /// How many of the names in the project's file can be in one question, so that all of it is on the screen: at least
-    /// one, and only that if the terminal does not say its size.
-    pub fn most_names(path: &Path, names: &[String], store: &Path) -> usize {
-        let Some(size) = size() else {
-            return 1;
-        };
-        // One row stays free, for the line that `RESET` starts.
-        let fits_below = |count: &usize| {
-            let names = &names[..*count];
-            Question::ProjectFile { path, names, store }.rows(size.columns) < size.rows
-        };
-        (2..=names.len()).take_while(fits_below).last().unwrap_or(1)
-    }
-
-    fn rows(&self, columns: usize) -> usize {
-        rows(&self.text(), columns)
-    }
-
     /// Asks at the terminal of stdin and stderr. It is a no if that fails.
-    pub fn ask(&self) -> Answer {
+    pub fn ask(&self) -> bool {
         flush_output();
         let mut note = "";
         loop {
             match self.show_and_read(note) {
-                Ok(Reply::Answer(answer)) => return answer,
+                Ok(Reply::Answer(is_yes)) => return is_yes,
                 // The whole question comes again, because each try moves it up on the screen.
                 Ok(Reply::AskAgain(why)) => note = why,
                 Err(error) => {
                     warn(format_args!("neoc could not ask: {error}"));
-                    return Answer::No;
+                    return false;
                 }
             }
         }
@@ -117,110 +74,63 @@ impl Question<'_> {
 
     /// The note is a line in front of the question.
     fn show_and_read(&self, note: &str) -> io::Result<Reply> {
-        let text = note.to_owned() + &self.text();
         let mut output = output()?;
         let terminal = Terminal::silenced()?;
         // What was typed until the question is there is dropped, and only then comes the mark that asks for an answer.
         terminal.drop_input()?;
-        write!(output, "{RESET}{text}")?;
+        // A script can have set the terminal so that a new line does not start on the left.
+        let text = format!("{RESET}{note}{}", self.text()).replace('\n', "\r\n");
+        output.write_all(text.as_bytes())?;
         wait_until_shown()?;
         terminal.drop_input()?;
         // Only now, because somebody could have made the window smaller.
-        if !self.fits(&text) {
+        if !self.fits() {
             return Err(io::Error::other("the terminal is too small"));
         }
         let input = terminal.into_input()?;
         write!(output, "{MARK}")?;
-        let answer = read_answer(&mut BufReader::new(input))?;
-        Ok(match answer {
-            Some(Answer::No) => Reply::Answer(Answer::No),
-            Some(Answer::Always) if self.written_by_always().is_none() => {
-                Reply::AskAgain(NO_ANSWER)
-            }
+        Ok(match read_answer(&mut BufReader::new(input))? {
             // Somebody can also change the size while neoc waits.
-            Some(_) if !self.fits(&text) => {
+            Some(true) if !self.fits() => {
                 Reply::AskAgain("The window has changed, so this asks again.\n")
             }
-            Some(answer) => Reply::Answer(answer),
-            None => Reply::AskAgain(NO_ANSWER),
+            Some(is_yes) => Reply::Answer(is_yes),
+            None => Reply::AskAgain("Please answer with one of the letters in brackets.\n"),
         })
     }
 
-    /// The file that the answer "always" goes to, if there is that answer.
-    fn written_by_always(&self) -> Option<&Path> {
-        match *self {
-            Self::Module { project_file, .. } => project_file,
-            Self::ProjectFile { store, .. } => Some(store),
-        }
-    }
-
-    /// Whether all names are on the screen. If there is only one, the last line has it, and a terminal that does not say
-    /// its size is large enough for that.
-    fn fits(&self, text: &str) -> bool {
-        let size = size();
-        match self {
-            Self::ProjectFile { names, .. } if names.len() > 1 => {
-                size.is_some_and(|size| rows(text, size.columns) <= size.rows)
-            }
-            _ => size.is_none_or(|size| {
-                rows(text.lines().last().unwrap_or_default(), size.columns) <= size.rows
-            }),
-        }
+    /// Whether the last line, which has the name, is on the screen. A terminal that does not say its size is large enough.
+    fn fits(&self) -> bool {
+        let length = self.last_line().len() + MARK.len();
+        size().is_none_or(|size| length <= size.rows * size.columns)
     }
 
     /// All but [`RESET`] in front of it and [`MARK`] behind it.
     fn text(&self) -> String {
-        let (mut text, what) = match *self {
-            Self::Module {
-                name, place, line, ..
-            } => {
-                let name = visible(name);
-                let mut text = format!("A script wants to load {name}\n");
-                if !place.is_empty() {
-                    text += &format!("  at {}", visible_path(Path::new(place)));
-                    if let Some(line) = line {
-                        text += "   ";
-                        let mut line = visible_characters(line.trim());
-                        text.extend(line.by_ref().take(LONGEST_LINE));
-                        if line.next().is_some() {
-                            text += "...";
-                        }
-                    }
-                    text.push('\n');
+        let mut text = format!("A script wants to load {}\n", visible(self.name));
+        if !self.place.is_empty() {
+            text += &format!("  at {}", visible_end(self.place));
+            if let Some(line) = self.line {
+                text += "   ";
+                let mut line = visible_characters(line.trim());
+                text.extend(line.by_ref().take(LONGEST_LINE));
+                if line.next().is_some() {
+                    text += "...";
                 }
-                (text, name)
             }
-            Self::ProjectFile { path, names, .. } => {
-                let mut text = format!("{} asks for:\n", visible_path(path));
-                for name in names {
-                    text += &format!("  {}\n", visible(name));
-                }
-                let what = match names {
-                    [name] => visible(name),
-                    _ => format!("these {}", names.len()),
-                };
-                (text, what + " for all that runs")
-            }
-        };
-        let mut answers = "[n]o / allow [o]nce".to_owned();
-        if let Some(file) = self.written_by_always() {
-            text += &format!("(allow always writes {})\n", visible_path(file));
-            answers += " / allow [a]lways";
+            text.push('\n');
         }
-        format!("{text}Allow {what}? {answers} ")
+        text + &self.last_line()
+    }
+
+    fn last_line(&self) -> String {
+        format!("Allow {}? [n]o / allow [o]nce ", visible(self.name))
     }
 }
 
-/// How many rows the text takes on the screen, with the mark behind it.
-fn rows(text: &str, columns: usize) -> usize {
-    let text = text.to_owned() + MARK;
-    let rows = text.lines().map(|line| line.len().div_ceil(columns).max(1));
-    rows.sum()
-}
-
 /// Without the start of a long path. The end says more.
-fn visible_path(path: &Path) -> String {
-    let path = visible(&path.to_string_lossy());
+fn visible_end(path: &str) -> String {
+    let path = visible(path);
     match path.len().checked_sub(LONGEST_PATH) {
         Some(left_out @ 1..) => format!("...{}", &path[left_out..]),
         _ => path,
@@ -245,17 +155,16 @@ fn visible_characters(text: &str) -> impl Iterator<Item = char> {
     })
 }
 
-/// `None` if the line is not one of the answers. The end of the input is a no, also right behind an answer without a line ending.
-fn read_answer(input: &mut impl BufRead) -> io::Result<Option<Answer>> {
+/// Whether it is a yes, or `None` if the line is not one of the answers. The end of the input is a no, also right behind an answer without a line ending.
+fn read_answer(input: &mut impl BufRead) -> io::Result<Option<bool>> {
     let mut answer = String::new();
     input.read_line(&mut answer)?;
     if !answer.ends_with('\n') {
-        return Ok(Some(Answer::No));
+        return Ok(Some(false));
     }
     Ok(match answer.trim().to_ascii_lowercase().as_str() {
-        "" | "n" | "no" => Some(Answer::No),
-        "o" | "once" => Some(Answer::Once),
-        "a" | "always" => Some(Answer::Always),
+        "" | "n" | "no" => Some(false),
+        "o" | "once" => Some(true),
         _ => None,
     })
 }
@@ -267,69 +176,40 @@ mod tests {
     #[test]
     fn only_a_clear_answer_allows() {
         let answer_to = |mut input: &[u8]| read_answer(&mut input).unwrap();
-        for no in ["", "\n", "n\n", "NO\n", "a", "yes"] {
-            assert_eq!(answer_to(no.as_bytes()), Some(Answer::No), "{no:?}");
+        for no in ["", "\n", "n\n", "NO\n", "o", "yes"] {
+            assert_eq!(answer_to(no.as_bytes()), Some(false), "{no:?}");
         }
-        assert_eq!(answer_to(b"Once\n"), Some(Answer::Once));
-        assert_eq!(answer_to(b"always\n"), Some(Answer::Always));
+        assert_eq!(answer_to(b"Once\n"), Some(true));
         assert_eq!(answer_to(b"yes\no\n"), None);
     }
 
     #[test]
-    fn always_is_only_offered_if_it_can_be_kept() {
-        let text_with = |project_file| {
-            let question = Question::Module {
-                name: "pears",
-                place: "",
-                line: None,
-                project_file,
-            };
-            question.text()
+    fn a_long_place_and_line_are_shortened() {
+        let question = Question {
+            name: "@lute/fs",
+            place: &format!("{}/pears.luau:2", "/p".repeat(500)),
+            line: Some(&"p".repeat(500)),
         };
-        assert!(text_with(Some(Path::new("neoc.json"))).contains("[a]lways"));
-        assert!(!text_with(None).contains("always"));
-    }
-
-    #[test]
-    fn long_names_and_paths_take_more_rows_but_not_without_end() {
-        let long_path = format!("{}/pears/neoc.json", "/\u{e9}".repeat(500));
-        let question = |names| Question::ProjectFile {
-            path: Path::new(&long_path),
-            names,
-            store: Path::new(&long_path),
-        };
-        let names = vec!["p".repeat(100); 8];
-        let text = question(&names).text();
-        assert!(text.contains("/pears/neoc.json asks for:"), "{text}");
-        assert!(text.contains("Allow these 8 "), "{text}");
-        // Three for each path, two for each name, and one for the answers.
-        assert_eq!(question(&names).rows(80), 23, "{text}");
-        let text = question(&names[..1]).text();
-        assert!(text.lines().last().unwrap().starts_with("Allow ppp"));
+        let text = question.text();
+        assert!(text.contains("/pears.luau:2   ppp"), "{text}");
+        assert!(text.len() < 400, "{text}");
     }
 
     #[test]
     fn nobody_can_change_how_a_question_looks() {
         let odd = "a\u{1b}[2J\rb\u{61c}é";
-        let questions = [
-            Question::Module {
-                name: odd,
-                place: odd,
-                line: Some(odd),
-                project_file: Some(Path::new(odd)),
-            },
-            Question::ProjectFile {
-                path: Path::new(odd),
-                names: &[odd.to_owned()],
-                store: Path::new(odd),
-            },
-        ];
-        for question in questions {
-            let text = question.text();
-            let is_plain =
-                |letter: char| letter == '\n' || letter == ' ' || letter.is_ascii_graphic();
-            assert!(text.chars().all(is_plain), "{text}");
-            assert!(text.contains("a\\u{1b}[2J\\u{d}b\\u{61c}\\u{e9}"), "{text}");
-        }
+        let question = Question {
+            name: odd,
+            place: odd,
+            line: Some(odd),
+        };
+        let text = question.text();
+        let is_plain = |letter: char| letter == '\n' || letter == ' ' || letter.is_ascii_graphic();
+        assert!(text.chars().all(is_plain), "{text}");
+        assert_eq!(
+            text.matches("a\\u{1b}[2J\\u{d}b\\u{61c}\\u{e9}").count(),
+            4,
+            "{text}"
+        );
     }
 }
