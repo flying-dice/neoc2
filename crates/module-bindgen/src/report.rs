@@ -3,16 +3,21 @@
 
 use std::{collections::BTreeMap, fmt};
 
-use crate::plan::{Answer, Binding, CodeSource, Item, Offer, Plan};
+use crate::{
+    plan::{Answer, Binding, CodeSource, Item, Offer, Plan},
+    systems::restriction,
+};
 
 impl fmt::Display for Plan {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "# What scripts get of `{}`\n", self.crate_name)?;
         self.write_totals(f)?;
         writeln!(f, "\n## Every public item\n")?;
-        self.items
-            .iter()
-            .try_for_each(|item| writeln!(f, "- {item}"))
+        self.items.iter().try_for_each(|item| {
+            let suffix = restriction(&item.systems, &self.systems)
+                .map_or(String::new(), |on| format!(" (only {on})"));
+            writeln!(f, "- {item}{suffix}")
+        })
     }
 }
 

@@ -5,7 +5,7 @@
 use std::{
     borrow::Cow,
     ffi::{CStr, c_char, c_int, c_void},
-    io,
+    io, mem,
     path::{Path, PathBuf},
     ptr,
 };
@@ -25,6 +25,9 @@ use crate::{
     state::{abort_on_panic, bytes_at, raise, set_function},
     vm::{Offer, load_source},
 };
+
+/// Luau counts the upvalues of a function in one byte, and does not check it. Its API has no name for this limit.
+const MOST_UPVALUES: c_int = u8::MAX as c_int;
 
 /// Where [`Vm::add_require`](crate::Vm::add_require) finds the files that scripts `require`.
 ///
@@ -82,7 +85,8 @@ pub trait Files {
 /// const NUMBERS: Module = Module {
 ///     name: c"@rust/numbers",
 ///     functions: || vec![Offer::new(c"double", |number: f64| number * 2.0)],
-///     modules: &[],
+///     modules: Vec::new,
+///     refused: Vec::new,
 /// };
 ///
 /// let mut vm = luau_vm::Vm::new()?;
@@ -100,8 +104,26 @@ pub struct Module {
     /// for it. Each [`Vm::run`](crate::Vm::run) loads its modules again, and so calls it again. A
     /// panic in it ends the process.
     pub functions: fn() -> Vec<Offer>,
-    /// The modules inside this one.
-    pub modules: &'static [Module],
+    /// Makes the modules inside this one, when `functions` makes its functions.
+    pub modules: fn() -> Vec<Module>,
+    /// What a script finds here in Rust, but cannot have. To read such a name is an error with the reason. A
+    /// loop over the module leaves it out.
+    ///
+    /// It is a function, like the others here, so that a program starts no slower with a large module: the
+    /// system has to correct each address in its data first. It must give the same each time, because it is called
+    /// again for a name that is not there.
+    pub refused: RefusedNames,
+}
+
+/// Luau keeps one as an address, so what reads that must have the same type as what wrote it.
+type RefusedNames = fn() -> Vec<Refused>;
+
+/// Names that scripts cannot have, all for one reason.
+pub struct Refused {
+    /// As in "`transmute` is not available: it is unsafe".
+    pub reason: &'static str,
+    /// With one space between two of them. A crate can have thousands, so they are one text.
+    pub names: &'static str,
 }
 
 /// Pushes a `require` that looks for files with the navigator.
@@ -376,7 +398,7 @@ unsafe extern "C-unwind" fn load(
     unsafe {
         // The library found this module just before, and has gone nowhere since.
         match with_navigator(context, |navigator| navigator.source()) {
-            Ok(ModuleSource::Rust(module)) => push_module(l, module),
+            Ok(ModuleSource::Rust(layers)) => push_module(l, &layers),
             Ok(ModuleSource::File(source)) => {
                 abort_on_panic(|| run_file(l, CStr::from_ptr(chunk_name), source));
             }
@@ -427,24 +449,147 @@ unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: Vec<u8>) {
     }
 }
 
+/// The reason if the name is one of those that scripts cannot have.
+fn refusal(refused: &[Refused], name: &[u8]) -> Option<&'static str> {
+    let has_name = |refused: &&Refused| {
+        let mut names = refused.names.split(' ');
+        names.any(|one| one.as_bytes() == name)
+    };
+    refused.iter().find(has_name).map(|refused| refused.reason)
+}
+
+/// A table for a script: what several modules with the same name have, of which each changes those before it.
+#[derive(Default)]
+struct Table {
+    functions: Vec<Offer>,
+    inside: Vec<(&'static CStr, Table)>,
+    refused: Vec<RefusedNames>,
+}
+
+/// How many modules can be inside each other. That of the crate is the first.
+const DEEPEST_MODULE: usize = 100;
+
+impl Table {
+    /// Fails at a module that is too deep, as one that has itself inside would always be.
+    fn add(&mut self, module: &Module, depth: usize) -> Result<(), &'static str> {
+        if depth > DEEPEST_MODULE {
+            return Err("too many modules inside each other");
+        }
+        let refused = (module.refused)();
+        let is_not_refused = |name: &CStr| refusal(&refused, name.to_bytes()).is_none();
+        let (functions, modules) = ((module.functions)(), (module.modules)());
+        let is_module = |name: &CStr| modules.iter().any(|module| module.name == name);
+        let is_function = |name: &CStr| functions.iter().any(|offer| offer.name == name);
+        self.functions
+            .retain(|offer| is_not_refused(offer.name) && !is_module(offer.name));
+        self.inside
+            .retain(|(name, _)| is_not_refused(name) && !is_function(name));
+        self.functions.extend(functions);
+        for module in modules {
+            let mut inside = self.inside.iter_mut();
+            if let Some((_, table)) = inside.find(|(name, _)| *name == module.name) {
+                table.add(&module, depth + 1)?;
+            } else {
+                let mut table = Self::default();
+                table.add(&module, depth + 1)?;
+                self.inside.push((module.name, table));
+            }
+        }
+        if !refused.is_empty() {
+            self.refused.push(module.refused);
+        }
+        Ok(())
+    }
+}
+
+/// Pushes modules with the same name as one.
+///
 /// # Safety
 /// `l` must be running a protected call.
-unsafe fn push_module(l: *mut lua_State, module: &Module) {
-    let functions = abort_on_panic(module.functions);
+unsafe fn push_module(l: *mut lua_State, layers: &[&'static Module]) {
+    let mut table = Table::default();
+    let added = abort_on_panic(|| layers.iter().try_for_each(|module| table.add(module, 1)));
+    // SAFETY: as above. Raising drops the table.
+    unsafe {
+        match added {
+            Ok(()) => push_table(l, table),
+            Err(problem) => raise(l, problem),
+        }
+    }
+}
+
+/// # Safety
+/// `l` must be running a protected call.
+unsafe fn push_table(l: *mut lua_State, table: Table) {
     // SAFETY: as above. Luau copies the names. Each level leaves its table on the stack.
     unsafe {
         luaL_checkstack(l, LUA_MINSTACK, c"modules inside modules".as_ptr());
-        if functions.iter().any(|offer| offer.needs_integer_types) {
+        if table
+            .functions
+            .iter()
+            .any(|offer| offer.needs_integer_types)
+        {
             add_types(l);
         }
-        lua_createtable(l, 0, functions.len().try_into().unwrap_or(0));
-        for offer in functions {
+        lua_createtable(l, 0, table.functions.len().try_into().unwrap_or(0));
+        for offer in table.functions {
             set_function(l, -2, offer.name, offer.function);
         }
-        for inner in module.modules {
-            push_module(l, inner);
-            lua_setfield(l, -2, inner.name.as_ptr());
+        for (name, inside) in table.inside {
+            push_table(l, inside);
+            lua_setfield(l, -2, name.as_ptr());
+        }
+        if !table.refused.is_empty() {
+            push_metatable_of_refused(l, &table.refused);
+            lua_setmetatable(l, -2);
         }
         lua_setreadonly(l, -1, 1);
     }
+}
+
+/// Luau only asks this metatable for what the module does not have, so the rest costs nothing.
+///
+/// # Safety
+/// `l` must be running a protected call.
+unsafe fn push_metatable_of_refused(l: *mut lua_State, layers: &[RefusedNames]) {
+    // SAFETY: as above. `raise_if_refused` gets the upvalues that it needs, and it is read-only for scripts.
+    unsafe {
+        let count = c_int::try_from(layers.len()).unwrap_or(c_int::MAX);
+        if count > MOST_UPVALUES {
+            raise(l, "too many modules with the same name refuse something");
+        }
+        luaL_checkstack(l, LUA_MINSTACK + count, c"names that are refused".as_ptr());
+        lua_createtable(l, 0, 1);
+        for &refused in layers.iter().rev() {
+            lua_pushlightuserdatatagged(l, refused as *mut c_void, 0);
+        }
+        lua_pushcclosurek(l, Some(raise_if_refused), c"__index".as_ptr(), count, None);
+        lua_setfield(l, -2, c"__index".as_ptr());
+        lua_setreadonly(l, -1, 1);
+    }
+}
+
+/// Raises the reason if a script cannot have the name at index 2. Otherwise it is `nil`, as in any table.
+///
+/// # Safety
+/// Only for Luau, as a function from [`push_metatable_of_refused`]. A script can call it with any arguments.
+unsafe extern "C-unwind" fn raise_if_refused(l: *mut lua_State) -> c_int {
+    abort_on_panic(|| {
+        // SAFETY: the call is running, with room for a few values. All upvalues are functions from
+        // `push_metatable_of_refused`, and after the last one, Luau gives null, which is `None`.
+        unsafe {
+            if lua_type(l, 2) == LUA_TSTRING {
+                let name = bytes_at(l, 2);
+                let upvalues = (0..).map(|place| lua_touserdata(l, FIRST_UPVALUE - place));
+                let mut layers = upvalues.map_while(|refused| {
+                    mem::transmute::<*mut c_void, Option<RefusedNames>>(refused)
+                });
+                if let Some(reason) = layers.find_map(|refused| refusal(&refused(), name)) {
+                    let name = String::from_utf8_lossy(name);
+                    raise(l, &format!("{name} is not available: {reason}"));
+                }
+            }
+        }
+        0
+    })
 }
