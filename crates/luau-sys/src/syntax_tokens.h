@@ -312,7 +312,7 @@ struct TokenSerialize : Luau::AstVisitor
     }
 
     // How many of the trivia belong to the previous token, as its trailing trivia. The rest is leading trivia for the next token
-    // The trailing trivia consists of all trivia up to and including the first '\n' character seen
+    // The trailing trivia consists of all trivia up to and including the first whitespace with a '\n'. One in a comment does not count
     static size_t countTrailing(const std::vector<Trivia>& trivia)
     {
         for (size_t i = 0; i < trivia.size(); i++)

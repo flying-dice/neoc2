@@ -14,6 +14,7 @@ namespace
 struct DepthLimiter : Luau::AstVisitor
 {
     // Three times as deep as Luau lets one kind of syntax be: its `LuauRecursionLimit` is 1000.
+    // A thread that runs scripts has the stack for it, see `Vm::STACK_SIZE` in the crate `luau-vm`.
     static constexpr int kLimit = 3000;
 
     int depth = 0;

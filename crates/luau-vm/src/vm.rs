@@ -222,7 +222,8 @@ impl Vm {
             self.change_globals(|l| {
                 add_resolve(l, navigator);
                 push_require(l, navigator);
-                // Last, because scripts would see it after an error.
+                // Last, because scripts would see it after an error. Without it they get no module, and so none of the
+                // functions that use what `add_resolve` has added.
                 lua_setfield(l, LUA_GLOBALSINDEX, c"require".as_ptr());
             })
         }

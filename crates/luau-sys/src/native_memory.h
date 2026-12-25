@@ -29,6 +29,8 @@ private:
         size_t size;
     };
 
+    bool reserve(size_t size);
+
     lua_Alloc allocate;
     void* allocator;
     NativeMemory* outer;

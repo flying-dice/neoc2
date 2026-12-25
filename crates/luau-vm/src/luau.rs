@@ -1,7 +1,7 @@
 //! What a script can do with Luau itself: parse, compile and load a source, and find the file behind a `require`.
 //!
 //! The functions are those that Lute 1.0.0 has in `@lute/luau`, with the same arguments and results. Some
-//! sources are errors only here. The top of `syntax.cpp` in the crate `luau-sys` has all differences.
+//! sources are errors only here. The top of `syntax.cpp` in the crate `luau-sys` has the differences.
 
 use std::ffi::c_int;
 
@@ -267,13 +267,16 @@ mod tests {
             end",
         )
         .unwrap();
+        // Less than what is reserved at once is enough for a small one.
+        LIMIT.set(USED.get() + 500_000);
+        let small = b"local luau = require('@test/luau') luau.compile('return 1')";
+        vm.run(c"@/shop/main.luau", small).unwrap();
         drop(vm);
         assert_eq!(USED.get(), 0);
     }
 
-    const LIMIT: usize = 8 << 20;
-
     thread_local! {
+        static LIMIT: Cell<usize> = const { Cell::new(8 << 20) };
         static USED: Cell<usize> = const { Cell::new(0) };
     }
 
@@ -284,7 +287,7 @@ mod tests {
         new_size: usize,
     ) -> *mut c_void {
         let used = USED.get() - old_size + new_size;
-        if new_size > old_size && used > LIMIT {
+        if new_size > old_size && used > LIMIT.get() {
             return ptr::null_mut();
         }
         USED.set(used);
