@@ -86,6 +86,10 @@ fn a_link_stays_in_the_path_of_a_script() {
     fs::create_dir_all(dir.join("fruit/sub")).unwrap();
     symlink(dir.join("far/shop"), dir.join("shop")).unwrap();
     symlink("sub", dir.join("far/shop/inner")).unwrap();
+    fs::create_dir_all(dir.join("far/shop/sub/deep")).unwrap();
+    symlink("sub/deep", dir.join("far/shop/deep")).unwrap();
+    let main = "print(require('../../pears'))";
+    fs::write(dir.join("far/shop/sub/main.luau"), main).unwrap();
     symlink(dir.join("fruit/sub"), dir.join("link")).unwrap();
     symlink(dir.join("far/shop"), dir.join("fruit/market")).unwrap();
     fs::write(dir.join("far/shop/main.luau"), "print(require('../pears'))").unwrap();
@@ -98,6 +102,7 @@ fn a_link_stays_in_the_path_of_a_script() {
         ("fruit/../shop/main.luau", "near"),
         ("shop/sub/../main.luau", "near"),
         ("shop/inner/../main.luau", "near"),
+        ("shop/deep/../main.luau", "near"),
         ("link/../market/main.luau", "fruit"),
     ] {
         let (stdout, stderr) = run(dir, Path::new(script));

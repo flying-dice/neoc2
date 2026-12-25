@@ -34,16 +34,25 @@ impl FilesAndLibrary {
                 result.push(part);
                 continue;
             }
-            let without_link = result.parent().unwrap_or(&result);
-            let real_folder = result.join(part);
-            result = if self.are_one_folder(without_link, &real_folder) {
-                without_link.to_owned()
+            let parent_by_name = result.parent().unwrap_or(&result);
+            let parent_by_system = result.join(part);
+            result = if self.are_one_folder(parent_by_name, &parent_by_system) {
+                parent_by_name.to_owned()
             } else {
-                self.with_relative_fallback(&real_folder, fs::canonicalize)
-                    .ok()?
+                self.keep_links(&result, &parent_by_system)?
             };
         }
         Some(result)
+    }
+
+    /// The real path of this folder, but with the links of the longest part of `path` that leads to it or around it.
+    fn keep_links(&self, path: &Path, folder: &Path) -> Option<PathBuf> {
+        let real_path = |path| self.with_relative_fallback(path, fs::canonicalize).ok();
+        let real_folder = real_path(folder)?;
+        path.ancestors().find_map(|around| {
+            let rest = real_folder.strip_prefix(real_path(around)?).ok()?;
+            Some(around.join(rest))
+        })
     }
 
     #[cfg(unix)]

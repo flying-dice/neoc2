@@ -29,9 +29,11 @@ use crate::{
 /// Where [`Vm::add_require`](crate::Vm::add_require) finds the files that scripts `require`.
 ///
 /// The paths that lead from one module to another come from [`Self::locate`] or [`Self::alias`], or are made
-/// from one of those by adding names and taking them away. So nothing is found by a path from there that has a
-/// `..`. Such a path is empty where nothing is left to
+/// from one of those by adding names and taking them away. Such a path is empty where nothing is left to
 /// take away. Only [`Self::read`] gets another kind, the one from [`Self::real_path`].
+///
+/// A path that these two return must have no `..`, and on Windows no name like `D:pears` in the middle. Nothing is
+/// found by one that has.
 ///
 /// A panic in any of these functions ends the process. `read` can return an error instead.
 pub trait Files {
