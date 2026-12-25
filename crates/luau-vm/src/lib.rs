@@ -21,8 +21,10 @@ mod object;
 mod permissions;
 mod place;
 mod require;
+mod schedule;
 mod state;
 mod tags;
+mod tasks;
 #[cfg(test)]
 mod tests;
 mod typed;
@@ -37,5 +39,6 @@ pub use object::{Object, ObjectType};
 pub use permissions::{Permission, Permissions};
 pub use require::{Files, Module, Refused};
 pub use state::{Returned, State, flush_output};
+pub use tasks::task_functions;
 pub use typed::{Either, ErrorCode};
 pub use vm::{Error, Offer, Vm};

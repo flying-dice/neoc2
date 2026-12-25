@@ -11,6 +11,11 @@ pub fn needed_for(function: &[&str]) -> Option<&'static [Permission]> {
     match function {
         // They only tell about the program, and end it.
         ["@neoc/program", "argument" | "argument_count" | "exit"] => Some(&[]),
+        // They only wait, and run functions that the script has.
+        [
+            "@neoc/task",
+            "spawn" | "defer" | "resume" | "deferSelf" | "delay" | "wait",
+        ] => Some(&[]),
         // Only a function that needs one of the permissions below opens a file, and `close` takes no path.
         ["@rust/lute", "fs", "close"] => Some(&[]),
         [

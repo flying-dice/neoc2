@@ -16,7 +16,7 @@ use std::{
     thread,
 };
 
-use luau_vm::{CountingAllocator, Files, Module, Permissions, Vm};
+use luau_vm::{CountingAllocator, Files, Module, Permissions, Vm, task_functions};
 
 use crate::{arguments::Arguments, files::FilesAndLibrary};
 
@@ -27,9 +27,18 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 const MODULES: &[Module] = &[
     lute::MODULE,
     program::MODULE,
+    TASK,
     rust_std::MODULE,
     program::CHANGES_IN_STD,
 ];
+
+const TASK: Module = Module {
+    name: c"@neoc/task",
+    functions: task_functions,
+    modules: Vec::new,
+    refused: Vec::new,
+    methods_of: None,
+};
 
 const USAGE: &str = "usage: neoc [--no-native] [--allow=PERMISSION,...] FILE [ARGUMENT...]\n       neoc install [ARGUMENT...]";
 
