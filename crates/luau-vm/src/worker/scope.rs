@@ -198,7 +198,7 @@ impl Scope {
         while !must_end() {
             let time_left = last.saturating_duration_since(Instant::now());
             let is_last = time_left <= LOOK_AGAIN;
-            if self.have_ended(time_left.min(LOOK_AGAIN), |id| ids.contains(&id)) {
+            if self.wait_until_ended(time_left.min(LOOK_AGAIN), |id| ids.contains(&id)) {
                 return;
             }
             if is_last {
@@ -219,15 +219,15 @@ impl Scope {
         self.wait_while(time, |registry| !registry.workers.is_empty())
     }
 
-    /// As [`Self::wait_for`], for all.
+    /// Waits this long for all that are not left behind, and then leaves the rest behind.
     fn wait_at_end(&self, time: Duration) {
-        if !self.have_ended(time, |_| true) {
+        if !self.wait_until_ended(time, |_| true) {
             self.leave_behind(|_| true);
         }
     }
 
-    /// Waits for this, except for those that are left behind.
-    fn have_ended(&self, time: Duration, is_meant: impl Fn(WorkerId) -> bool) -> bool {
+    /// Waits this long for those that are meant and not left behind. Returns whether all of them have ended.
+    fn wait_until_ended(&self, time: Duration, is_meant: impl Fn(WorkerId) -> bool) -> bool {
         self.wait_while(time, |registry| {
             let mut workers = registry.workers.iter();
             workers.any(|(id, worker)| is_meant(*id) && !worker.is_left_behind)

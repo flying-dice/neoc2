@@ -221,6 +221,23 @@ fn a_question_without_an_answer_does_not_hold_up_the_end() {
 }
 
 #[test]
+fn an_answer_without_enter_is_a_no() {
+    let dir = shop("print(pcall(require, '@lute/fs'))");
+    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
+    neoc.arg("main.luau");
+    let shown = talk(neoc, dir.path(), SCREEN, |shown, controller| {
+        if shown.ends_with(b"> ") {
+            // Ctrl+D sends it.
+            controller.write_all(b"o\x04").unwrap();
+            thread::sleep(Duration::from_millis(300));
+            // If neoc still reads, the test must end too.
+            controller.write_all(b"\n").unwrap();
+        }
+    });
+    assert!(shown.contains("false"), "{shown}");
+}
+
+#[test]
 fn a_question_that_was_given_up_takes_no_answer_of_the_next() {
     let dir = shop(
         "local vm = require('@lute/vm')

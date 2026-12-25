@@ -1,8 +1,7 @@
 //! What a question needs of the terminal, which is a different system on Windows.
 
 use std::{
-    fs::File,
-    io::{self, BufRead, BufReader, IsTerminal},
+    io::{self, IsTerminal},
     time::{Duration, Instant},
 };
 
@@ -39,12 +38,6 @@ fn drop_until_quiet(
     Err(io::Error::other("the terminal does not stop sending"))
 }
 
-fn read_line(input: &File) -> io::Result<String> {
-    let mut line = String::new();
-    BufReader::new(input).read_line(&mut line)?;
-    Ok(line)
-}
-
 /// Another program can have set the terminal for itself. neoc does not change that, and does not ask then.
 fn unusable_settings() -> io::Error {
     io::Error::other("the terminal has unusual settings")
@@ -67,7 +60,7 @@ impl Size {
 mod system {
     use std::{
         fs::File,
-        io,
+        io::{self, Read},
         os::{fd::AsFd, unix::fs::FileTypeExt},
     };
 
@@ -142,15 +135,25 @@ mod system {
             )?)
         }
 
-        /// What was typed until Enter or the end of the input. `None` if `must_end` says yes before that.
+        /// What was typed until Enter, or until people sent it without that. `None` if `must_end` says yes before that.
         pub fn read_line(&self, must_end: &dyn Fn() -> bool) -> io::Result<Option<String>> {
-            // A read that has begun would take the answer to the next question if this one is given up. So it only begins once there is a line.
+            // More than a terminal gives at once.
+            let mut line = [0; 8192];
+            // A read that has begun would take the answer to the next question if this one is given up. So it only begins once there is something.
             loop {
                 let mut state = [PollFd::new(&self.input, PollFlags::IN)];
                 match poll(&mut state, Some(&LOOK_AGAIN.try_into().unwrap())) {
                     Ok(0) | Err(Errno::INTR) if must_end() => return Ok(None),
                     Ok(0) | Err(Errno::INTR) => {}
-                    Ok(_) => return super::read_line(&self.input).map(Some),
+                    // Only once, because a second read could wait: people can also send what they have typed without Enter.
+                    Ok(_) => match (&self.input).read(&mut line) {
+                        Ok(size) => {
+                            let line = String::from_utf8_lossy(&line[..size]);
+                            return Ok(Some(line.into_owned()));
+                        }
+                        Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                        Err(error) => return Err(error),
+                    },
                     Err(error) => return Err(error.into()),
                 }
             }
@@ -225,7 +228,7 @@ mod system {
 mod system {
     use std::{
         fs::File,
-        io,
+        io::{self, BufRead, BufReader},
         os::windows::io::{AsHandle, AsRawHandle},
         sync::{
             atomic::{AtomicBool, Ordering},
@@ -306,7 +309,7 @@ mod system {
             }
             let (sender, line) = mpsc::channel();
             let reader = thread::Builder::new().spawn(move || {
-                let line = super::read_line(&input);
+                let line = read_line(&input);
                 IS_READING.store(false, Ordering::Relaxed);
                 // It fails if nobody waits for this any more.
                 let _ = sender.send(line);
@@ -326,6 +329,12 @@ mod system {
                 }
             }
         }
+    }
+
+    fn read_line(input: &File) -> io::Result<String> {
+        let mut line = String::new();
+        BufReader::new(input).read_line(&mut line)?;
+        Ok(line)
     }
 
     fn mode(console: &File) -> io::Result<u32> {

@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
     },
     thread,
     time::{Duration, Instant},
@@ -139,7 +139,7 @@ const FILES: [(&str, &str); 23] = [
     ("fails_and_starts", "task.spawn(error, 'early') return {}"),
     (
         "starts_blocked_and_is_refused",
-        "task.spawn(vm.create('./gate').wait) while not has_begun() do end return 1",
+        "task.spawn(vm.create('./gate').wait) while count_blocked() < 2 do end return 1",
     ),
     ("starts_at_gate", "is_gate_open() return {}"),
     ("nothing", "return 1"),
@@ -679,14 +679,14 @@ const ONE_WORKER: WorkerLimits = WorkerLimits {
 
 /// What a function of Rust waits for, which can take for ever.
 struct Gate {
-    is_reached: AtomicBool,
+    blocked: AtomicUsize,
     is_open: AtomicBool,
 }
 
 /// One for each test that needs one, because a function for scripts cannot hold anything.
 static BLOCKING_GATES: [Gate; 4] = [const {
     Gate {
-        is_reached: AtomicBool::new(false),
+        blocked: AtomicUsize::new(0),
         is_open: AtomicBool::new(false),
     }
 }; 4];
@@ -695,31 +695,32 @@ fn blocking_vm<const INDEX: usize>() -> Result<Vm, Error> {
     let mut vm = worker_vm()?;
     vm.offer(c"is_gate_open", || {
         BLOCKING_GATES[INDEX]
-            .is_reached
-            .store(true, Ordering::Relaxed);
+            .blocked
+            .fetch_add(1, Ordering::Relaxed);
         while !BLOCKING_GATES[INDEX].is_open.load(Ordering::Relaxed) {
             thread::sleep(Duration::from_millis(1));
         }
         true
     })?;
-    vm.offer(c"has_begun", has_begun::<INDEX>)?;
+    vm.offer(c"count_blocked", count_blocked::<INDEX>)?;
     vm.add_workers(WorkerLimits::default(), blocking_vm::<INDEX>);
     Ok(vm)
 }
 
-fn has_begun<const INDEX: usize>() -> bool {
-    BLOCKING_GATES[INDEX].is_reached.load(Ordering::Relaxed)
+/// How many workers have been at this gate, or are there.
+fn count_blocked<const INDEX: usize>() -> usize {
+    BLOCKING_GATES[INDEX].blocked.load(Ordering::Relaxed)
 }
 
 /// Its script has ended without its only worker, which is there until the gate opens.
 fn vm_with_blocked_worker<const INDEX: usize>() -> Vm {
     let mut vm = with_notes(worker_vm().unwrap());
     vm.add_workers(ONE_WORKER, blocking_vm::<INDEX>);
-    vm.offer(c"has_begun", has_begun::<INDEX>).unwrap();
+    vm.offer(c"count_blocked", count_blocked::<INDEX>).unwrap();
     let source = "
         local blocks = task.spawn(vm.create('./gate').wait)
         for _ = 1, 10000 do
-            if has_begun() then break end
+            if count_blocked() == 1 then break end
             task.wait(0.001)
         end
         coroutine.close(blocks)";

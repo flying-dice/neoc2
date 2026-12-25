@@ -130,8 +130,6 @@ fn an_alias_can_be_in_the_home_folder_or_name_a_whole_file() {
     assert_eq!(stdout.trim_end(), "3\t3", "{stderr}");
 }
 
-/// Rust gives such a `HOME` as it is.
-#[cfg(unix)]
 #[test]
 fn a_worker_is_found_after_the_script_has_changed_the_folder() {
     let dir = TempDir::new().unwrap();
@@ -146,12 +144,12 @@ fn a_worker_is_found_after_the_script_has_changed_the_folder() {
     let worker = |whose| format!("return {{ whose = function() return '{whose}' end }}");
     fs::write(dir.join("worker.luau"), worker("mine")).unwrap();
     fs::write(dir.join("sub/worker.luau"), worker("of another folder")).unwrap();
-    assert_eq!(
-        run(dir, Path::new("main.luau")),
-        ("mine\n".into(), String::new())
-    );
+    let (stdout, stderr) = run(dir, Path::new("main.luau"));
+    assert_eq!((stdout.trim_end(), &*stderr), ("mine", ""));
 }
 
+/// Rust gives such a `HOME` as it is.
+#[cfg(unix)]
 #[test]
 fn an_empty_or_relative_home_folder_is_not_the_current_directory() {
     let dir = TempDir::new().unwrap();
