@@ -7,12 +7,16 @@ use std::{
 #[derive(Debug)]
 pub enum Error {
     Closed,
+    CannotOpen,
+    CannotSeal,
     CurrentDirectory(io::Error),
     EndOfInput,
     ExecutablePath(io::Error),
     Input(io::Error),
     NoHomeDirectory,
     NotUtf8(PathBuf),
+    PasswordHash(argon2::password_hash::Error),
+    Random(getrandom::Error),
     Output(io::Error),
     /// What failed, at which path, and why.
     Path {
@@ -29,8 +33,11 @@ pub enum Error {
     },
     /// No processor of this number, or a system that says nothing about them.
     UnknownProcessor,
+    UnknownHash(String),
     UnknownMode(String),
     UnknownOutput(String),
+    /// What has another length than this number of bytes.
+    WrongLength(&'static str, usize),
     VariableName(String),
     VariableValue(String),
     Writing(io::Error),
@@ -51,7 +58,11 @@ impl Error {
             Self::EndOfInput => io::ErrorKind::UnexpectedEof,
             Self::NoHomeDirectory => io::ErrorKind::NotFound,
             Self::NotUtf8(_) => io::ErrorKind::InvalidFilename,
+            Self::CannotOpen => io::ErrorKind::InvalidData,
+            Self::CannotSeal | Self::PasswordHash(_) | Self::Random(_) => io::ErrorKind::Other,
             Self::Closed
+            | Self::UnknownHash(_)
+            | Self::WrongLength(..)
             | Self::UnknownMode(_)
             | Self::UnknownOutput(_)
             | Self::VariableName(_)
@@ -64,6 +75,8 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
+            Self::CannotOpen => f.write_str("failed to verify the message"),
+            Self::CannotSeal => f.write_str("the message is too long"),
             Self::Closed => f.write_str("File handle is closed"),
             Self::CurrentDirectory(error) => {
                 write!(f, "failed to get current working directory: {error}")
@@ -83,6 +96,10 @@ impl fmt::Display for Error {
             Self::Spawning(error) => write!(f, "Failed to spawn process: {error}"),
             Self::Unknown { what, error } => write!(f, "the system does not say {what}: {error}"),
             Self::UnknownProcessor => f.write_str("the system says nothing about this processor"),
+            Self::PasswordHash(error) => write!(f, "failed to hash the password: {error}"),
+            Self::Random(error) => write!(f, "the system has no random bytes: {error}"),
+            Self::UnknownHash(name) => write!(f, "unknown hash function: {name}"),
+            Self::WrongLength(what, expected) => write!(f, "{what} should be {expected} bytes"),
             Self::UnknownMode(mode) => write!(f, "Error decoding mode: {mode}"),
             Self::UnknownOutput(kind) => write!(f, "Invalid stdio kind: {kind}"),
             Self::VariableName(name) => {

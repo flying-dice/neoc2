@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod crypto;
 pub mod environment;
 mod error;
 pub mod fs;

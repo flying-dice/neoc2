@@ -41,7 +41,6 @@ Feature: Run my Lute project
       | file               |
       | std/time.test.luau |
 
-    @next
     Examples: `@lute/crypto`
       | file                  |
       | lute/crypto.test.luau |
@@ -163,6 +162,21 @@ Feature: Run my Lute project
       """
     When I run `neoc main.luau`
     Then stdout is "false	not_found"
+
+  Scenario Outline: A script can hash a text or a buffer
+    Given a file `main.luau` containing:
+      """
+      local crypto = require("@lute/crypto")
+      local digest = crypto.digest(crypto.hash.md5, <message>)
+      print(buffer.len(digest), string.format("%08x", bit32.byteswap(buffer.readu32(digest, 0))))
+      """
+    When I run `neoc main.luau`
+    Then stdout is "16	209b673e"
+
+    Examples:
+      | message                    |
+      | "pears"                    |
+      | buffer.fromstring("pears") |
 
   Scenario: A script knows the computer that it runs on
     Given a file `main.luau` containing:
