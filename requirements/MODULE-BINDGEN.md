@@ -89,11 +89,13 @@ A line of the report says one of these:
 - **offered as** a signature: a script can call the function. There is one signature for each choice of types that fits. If the function can fail,
   its error must implement `Error`. A script gets a code, and what the error displays as the message. The code comes from [the same
   rule](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md) for every crate, so to implement `luau-vm`'s `ErrorCode` changes nothing.
+  An `async fn` is offered with what it gives in the end: the script waits for that, and its other tasks go on meanwhile.
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
   - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.
   - "a call does not meet its conditions for lifetimes": as with an argument `&'static str`. A script's text only lives for the call.
     A function can return one.
+  - "it is async, and its caller chooses types": a function around it that has chosen them can be offered.
   - "a compiled crate does not say whether its `extern crate` is hidden": a `pub use` does say it. So what `alloc` offers is there with
     `pub extern crate alloc as inner;` and `pub use inner as alloc;`. For a crate that the package uses, `pub use other_crate;` is enough
     from edition 2018 on.

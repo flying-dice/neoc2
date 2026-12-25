@@ -9,12 +9,20 @@ pub enum Error {
     CannotOpen,
     CannotSeal,
     Closed,
+    /// There is no such server or socket, or its last event is over.
+    Disconnected,
     CurrentDirectory(io::Error),
     EndOfInput,
     ExecutablePath(io::Error),
     ExpensivePasswordHash,
     Input(io::Error),
     NoHandleLeft,
+    /// No server can start at this port.
+    Listening(u16, io::Error),
+    Network {
+        action: &'static str,
+        error: io::Error,
+    },
     NoHomeDirectory,
     NotUtf8(PathBuf),
     Output(io::Error),
@@ -45,14 +53,21 @@ pub enum Error {
     ProgramOutput(io::Error),
     /// The variables that a script has changed would take too much memory.
     TooManyVariables,
+    TextNotUtf8,
     /// A program would get more in its arguments and variables than any system allows.
     TooLongCommand,
     UnknownHash(String),
     UnknownMode(String),
+    /// It is no status of an answer in HTTP.
+    UnknownStatus,
     UnknownStdio(String),
     VariableName(String),
     VariableValue(String),
     VariableWithoutValue(String),
+    Watching {
+        path: PathBuf,
+        error: notify::Error,
+    },
     Writing(io::Error),
     /// What has another length than this number of bytes.
     WrongLength(&'static str, usize),
@@ -65,6 +80,8 @@ impl Error {
             Self::CurrentDirectory(error)
             | Self::ExecutablePath(error)
             | Self::Input(error)
+            | Self::Listening(_, error)
+            | Self::Network { error, .. }
             | Self::Output(error)
             | Self::Path { error, .. }
             | Self::Paths { error, .. }
@@ -72,7 +89,13 @@ impl Error {
             | Self::ProgramOutput(error)
             | Self::Spawning(error)
             | Self::Writing(error) => error.kind(),
-            Self::CannotOpen => io::ErrorKind::InvalidData,
+            Self::CannotOpen | Self::TextNotUtf8 => io::ErrorKind::InvalidData,
+            Self::Disconnected => io::ErrorKind::NotConnected,
+            Self::Watching { error, .. } => match &error.kind {
+                notify::ErrorKind::Io(error) => error.kind(),
+                notify::ErrorKind::PathNotFound => io::ErrorKind::NotFound,
+                _ => io::ErrorKind::Other,
+            },
             Self::CannotSeal
             | Self::ExpensivePasswordHash
             | Self::PasswordHash(_)
@@ -86,6 +109,7 @@ impl Error {
             Self::Closed
             | Self::UnknownHash(_)
             | Self::UnknownMode(_)
+            | Self::UnknownStatus
             | Self::UnknownStdio(_)
             | Self::VariableName(_)
             | Self::VariableValue(_)
@@ -104,13 +128,19 @@ impl fmt::Display for Error {
             Self::CurrentDirectory(error) => {
                 write!(f, "failed to get current working directory: {error}")
             }
+            Self::Disconnected => f.write_str("Invalid or closed server or websocket"),
             Self::EndOfInput => f.write_str("end of file"),
             Self::ExecutablePath(error) => write!(f, "failed to get executable path: {error}"),
             Self::ExpensivePasswordHash => f.write_str(
                 "the password hash needs more than 1 GiB of memory, or more work than 4 rounds with that much",
             ),
             Self::Input(error) => write!(f, "Error reading input: {error}"),
-            Self::NoHandleLeft => f.write_str("This thread has opened too many files"),
+            Self::NoHandleLeft => f.write_str("This program has opened too many files and connections"),
+            Self::Listening(port, error) => write!(
+                f,
+                "failed to listen on port {port}, is it already in use? consider the reuseport option: {error}"
+            ),
+            Self::Network { action, error } => write!(f, "{action}: {error}"),
             Self::NoHomeDirectory => f.write_str("failed to get home directory"),
             Self::NotUtf8(path) => write!(f, "not UTF-8: {}", path.display()),
             Self::Output(error) => write!(f, "Error writing output: {error}"),
@@ -139,6 +169,7 @@ impl fmt::Display for Error {
                 write!(f, "the system does not say {what}: {error}")
             }
             Self::ProgramOutput(error) => write!(f, "Failed to read what the process wrote: {error}"),
+            Self::TextNotUtf8 => f.write_str("a text for a websocket must be UTF-8"),
             Self::TooManyVariables => {
                 f.write_str("the changed environment variables are too long together")
             }
@@ -147,6 +178,7 @@ impl fmt::Display for Error {
             }
             Self::UnknownHash(name) => write!(f, "unknown hash function: {name}"),
             Self::UnknownMode(mode) => write!(f, "Error decoding mode: {mode}"),
+            Self::UnknownStatus => f.write_str("the status of an answer is a number from 200 to 999"),
             Self::UnknownStdio(kind) => write!(f, "Invalid stdio kind: {kind}"),
             Self::VariableName(name) => {
                 write!(f, "not a name of an environment variable: {name:?}")
@@ -156,6 +188,9 @@ impl fmt::Display for Error {
             }
             Self::VariableWithoutValue(name) => {
                 write!(f, "the environment variable {name} has no value")
+            }
+            Self::Watching { path, error } => {
+                write!(f, "Error watching {}: {error}", path.display())
             }
             Self::Writing(error) => write!(f, "Error writing file: {error}"),
             Self::WrongLength(what, expected) => write!(f, "{what} should be {expected} bytes"),

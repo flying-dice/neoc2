@@ -42,6 +42,7 @@ static LIBRARIES: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
         concat!(env!("CARGO_TARGET_TMPDIR"), "/systems"),
     ]);
     build.args(CRATES.map(|name| format!("--package={name}")));
+    let encryption = encryption_library();
     for system in systems() {
         build.args(["--target", system]);
         // This takes the place of the build script of `luau-sys`, which needs a C++ compiler for the system.
@@ -49,6 +50,18 @@ static LIBRARIES: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
         build.args([
             "--config",
             &format!("target.{system}.luau.rustc-link-lib=[]"),
+        ]);
+        // The same for the C of `aws-lc-sys`, whose build script says which declarations fit, and where its headers are.
+        build.args([
+            "--config",
+            &format!(
+                "target.{system}.{encryption}.rustc-cfg=['{}']",
+                system.replace('-', "_")
+            ),
+        ]);
+        build.args([
+            "--config",
+            &format!("target.{system}.{encryption}.include=''"),
         ]);
     }
     let build = build.current_dir(REPOSITORY).stderr(Stdio::inherit());
@@ -62,6 +75,14 @@ static LIBRARIES: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
     });
     files.map(|file| file.as_str().unwrap().into()).collect()
 });
+
+/// What `aws-lc-sys` calls its C library, which has the version in its name.
+fn encryption_library() -> String {
+    let lock_file = include_str!("../../../Cargo.lock");
+    let (_, package) = lock_file.split_once("name = \"aws-lc-sys\"").unwrap();
+    let version = package.split('"').nth(1).unwrap();
+    format!("aws_lc_{}", version.replace('.', "_"))
+}
 
 /// Those that the toolchain has a std for.
 fn systems() -> impl Iterator<Item = &'static str> {

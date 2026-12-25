@@ -55,6 +55,18 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"write", |a0: usize, a1: &[u8]| ::std::result::Result::map_err(::lute::fs::write(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
             ],
             modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"watch",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new_async(c"next_change", async |a0: usize| ::std::result::Result::map_err(::lute::fs::watch::next_change(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"start", |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::watch::start(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"stop", ::lute::fs::watch::stop),
+                    ],
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
             ],
             refused: || ::std::vec![
                 ::luau_vm::Refused { reason: "scripts only get functions", names: "Metadata" },
@@ -67,6 +79,54 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"write", |a0: Vec<&[u8]>| ::std::result::Result::map_err(::lute::io::write(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
             ],
             modules: || ::std::vec![
+            ],
+            refused: || ::std::vec![
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"net",
+            functions: || ::std::vec![
+            ],
+            modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"client",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new_async(c"connect", async |a0: &str, a1: Vec<&[u8]>| ::std::result::Result::map_err(::lute::net::client::connect(a0, a1).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new_async(c"next_event", async |a0: usize| ::std::result::Result::map_err(::lute::net::client::next_event(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new_async(c"request", async |a0: &str, a1: &str, a2: Vec<&[u8]>, a3: &[u8]| ::std::result::Result::map_err(::lute::net::client::request(a0, a1, a2, a3).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                    ],
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "scripts only get functions", names: "Response" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"server",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"close", ::lute::net::server::close),
+                        ::luau_vm::Offer::new_async(c"next_event", async |a0: usize| ::std::result::Result::map_err(::lute::net::server::next_event(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"respond", |a0: usize, a1: u16, a2: Vec<&[u8]>, a3: &[u8]| ::std::result::Result::map_err(::lute::net::server::respond(a0, a1, a2, a3), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"serve", |a0: &str, a1: u16, a2: bool, a3: bool, a4: Vec<&[u8]>, a5: Option<&[u8]>| ::std::result::Result::map_err(::lute::net::server::serve(a0, a1, a2, a3, a4, a5), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"upgrade", ::lute::net::server::upgrade),
+                    ],
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"socket",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"close", ::lute::net::socket::close),
+                        ::luau_vm::Offer::new(c"send", |a0: usize, a1: &[u8], a2: bool| ::std::result::Result::map_err(::lute::net::socket::send(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                    ],
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "scripts only get functions", names: "Event" },
+                    ],
+                },
             ],
             refused: || ::std::vec![
             ],

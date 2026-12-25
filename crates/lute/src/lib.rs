@@ -9,10 +9,16 @@ pub mod crypto;
 pub mod environment;
 mod error;
 pub mod fs;
+mod handles;
 pub mod io;
+pub mod net;
 mod os_text;
 pub mod process;
 pub mod system;
 pub mod time;
 
 pub use error::Error;
+
+/// What a text in a script can have at most, `MAXSSIZE` in Luau. This crate knows nothing of Luau, so this has to be
+/// changed by hand if that ever is. Until then the smaller of the two counts, as Luau refuses a longer text itself.
+const MAX_TEXT_SIZE: usize = 1 << 30;

@@ -1,6 +1,7 @@
 --!strict
--- `@lute/fs`. Lute's `watch` is not built yet.
+-- `@lute/fs`.
 local fs = require("@rust/lute").fs
+local task = require("@neoc/task")
 local time = require("@lute/time")
 
 export type FileHandle = { fd: number, err: number }
@@ -15,6 +16,8 @@ export type FileMetadata = {
 	modified: time.Duration,
 }
 export type DirectoryEntry = { name: string, type: FileType }
+export type WatchHandle = { close: (self: WatchHandle) -> () }
+export type WatchEvent = { change: boolean, rename: boolean }
 
 -- The functions are apart, so that a script can be allowed to read and not to write.
 local function open(path: string, mode: string): number
@@ -62,6 +65,23 @@ return table.freeze({
 	mkdir = fs.create_directory,
 	link = fs.link,
 	symlink = fs.symlink,
+	watch = function(path: string, callback: (filename: string, event: WatchEvent) -> ()): WatchHandle
+		local watch = fs.watch.start(path)
+		task.defer(function()
+			while true do
+				local kind, name = fs.watch.next_change(watch)
+				if kind == "end" then
+					break
+				end
+				task.spawn(callback, name, { change = kind == "change", rename = kind == "rename" })
+			end
+		end)
+		return table.freeze({
+			close = function(_: WatchHandle)
+				fs.watch.stop(watch)
+			end,
+		})
+	end,
 	exists = fs.exists,
 	copy = fs.copy,
 	listdir = function(path: string): { DirectoryEntry }

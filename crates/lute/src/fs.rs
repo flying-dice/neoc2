@@ -1,15 +1,26 @@
 //! Files and folders. A path is bytes, as in scripts: on Unix any, elsewhere UTF-8.
 
-mod handles;
+pub mod watch;
 
 use std::{
-    fs::{self, FileType, OpenOptions},
+    cell::RefCell,
+    fs::{self, File, FileType, OpenOptions},
     io::{self, Read, Write},
     path::Path,
+    rc::Rc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use crate::{error::Error, os_text};
+use crate::{
+    MAX_TEXT_SIZE,
+    error::Error,
+    handles::{Handles, new_handle},
+    os_text,
+};
+
+thread_local! {
+    static OPEN_FILES: RefCell<Handles<Rc<File>>> = const { RefCell::new(Handles::new()) };
+}
 
 /// Opens a file that is there and gives its handle, for the functions below.
 pub fn open_to_read(path: &[u8]) -> Result<usize, Error> {
@@ -51,16 +62,19 @@ fn write_options_for_mode(mode: &str) -> Option<OpenOptions> {
 
 fn open(path: &[u8], options: &OpenOptions) -> Result<usize, Error> {
     let path = path_of(path)?;
-    handles::open_and_keep(|| {
-        options
-            .open(path)
-            .map_err(failed("Error opening file", path))
-    })
+    let handle = new_handle()?;
+    let file = options
+        .open(path)
+        .map_err(failed("Error opening file", path))?;
+    OPEN_FILES.with_borrow_mut(|files| files.keep(handle, Rc::new(file)));
+    Ok(handle)
 }
 
-/// What a text in a script can have at most, `MAXSSIZE` in Luau. This crate knows nothing of Luau, so this has to be
-/// changed by hand if that ever is. Until then the smaller of the two counts, as Luau refuses a longer text itself.
-const MAX_TEXT_SIZE: usize = 1 << 30;
+/// It stays open while somebody uses it, also if a script closes it.
+fn open_file(handle: usize) -> Result<Rc<File>, Error> {
+    let file = OPEN_FILES.with_borrow(|files| files.get(handle).cloned());
+    file.ok_or(Error::Closed)
+}
 
 /// What is in the file from where the last call has stopped to its end. An error if that is more than a script can have
 /// in a text, as it is for a device that never ends.
@@ -70,7 +84,7 @@ pub fn read(handle: usize) -> Result<Vec<u8>, Error> {
 
 fn read_all_within(handle: usize, size: usize) -> Result<Vec<u8>, Error> {
     let mut contents = Vec::new();
-    let file = handles::get(handle)?;
+    let file = open_file(handle)?;
     let mut up_to_one_too_many = (&*file).take(size as u64 + 1);
     let read = up_to_one_too_many.read_to_end(&mut contents);
     if read.map_err(Error::Reading)? > size {
@@ -81,7 +95,7 @@ fn read_all_within(handle: usize, size: usize) -> Result<Vec<u8>, Error> {
 
 /// Writes all of it where the last call has stopped, or at the end of a file that was opened with the mode `a` or `a+`.
 pub fn write(handle: usize, contents: &[u8]) -> Result<(), Error> {
-    let mut file = &*handles::get(handle)?;
+    let mut file = &*open_file(handle)?;
     // `write_all` does not ask the system about nothing, and so would accept a file that is only open to read.
     if contents.is_empty() {
         return file.write(contents).map(|_| ()).map_err(Error::Writing);
@@ -91,7 +105,8 @@ pub fn write(handle: usize, contents: &[u8]) -> Result<(), Error> {
 
 /// Nothing can use the handle afterwards.
 pub fn close(handle: usize) -> Result<(), Error> {
-    handles::remove(handle)
+    let file = OPEN_FILES.with_borrow_mut(|files| files.remove(handle));
+    file.map(drop).ok_or(Error::Closed)
 }
 
 /// Removes a file or a link, but no folder. On Windows, a link to a folder counts as one, so that
@@ -280,7 +295,7 @@ fn failed_between(
     }
 }
 
-fn path_of(bytes: &[u8]) -> Result<&Path, Error> {
+pub(crate) fn path_of(bytes: &[u8]) -> Result<&Path, Error> {
     os_text::from_bytes(bytes).map(Path::new)
 }
 

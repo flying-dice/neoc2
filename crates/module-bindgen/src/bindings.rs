@@ -34,7 +34,13 @@ fn write_module(text: &mut String, indentation: &str, name: &str, entry: &Entry<
     for (name, function) in entry.offered() {
         for (systems, bindings) in &function.functions {
             let (start, binding) = (line_start(systems), nest_in_either(bindings));
-            *text += &format!("{start}::luau_vm::Offer::new(c{name:?}, {binding}),\n");
+            // Only a function with one binding is async.
+            let new = if bindings.iter().any(|binding| binding.is_async) {
+                "new_async"
+            } else {
+                "new"
+            };
+            *text += &format!("{start}::luau_vm::Offer::{new}(c{name:?}, {binding}),\n");
         }
     }
     *text += &format!("{deeper}],\n{deeper}modules: || ::std::vec![\n");

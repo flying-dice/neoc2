@@ -18,6 +18,14 @@ Feature: Offer a crate to scripts
           pub fn end(text: &str) -> Result<f64, std::num::ParseFloatError> { text.parse() }
       }
       pub mod staff { pub struct Clerk; }
+      pub async fn deliver(text: &str) -> Result<f64, std::num::ParseFloatError> {
+          let mut is_there = false;
+          std::future::poll_fn(|context| {
+              context.waker().wake_by_ref();
+              if std::mem::replace(&mut is_there, true) { std::task::Poll::Ready(()) } else { std::task::Poll::Pending }
+          }).await;
+          text.parse()
+      }
       """
     And a package that uses `shop` and `luau-vm`
     And the package has the bindings of `shop`, and offers them to scripts
@@ -42,6 +50,23 @@ Feature: Offer a crate to scripts
       print(shop.sales["end"]("pears"))
       """
     Then it fails with "main.luau:2: invalid float literal"
+
+  Scenario: While an async function waits, the script goes on elsewhere
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      coroutine.wrap(function()
+        print("delivered", shop.deliver("2.5"))
+        print(pcall(shop.deliver, "pears"))
+      end)()
+      print("open", shop.is_open())
+      """
+    Then it prints:
+      """
+      open	true
+      delivered	2.5
+      false	invalid float literal
+      """
 
   Scenario: If Rust lets the caller choose a type, the script does so with what it passes
     When the package runs a script `main.luau` containing:
@@ -80,5 +105,5 @@ Feature: Offer a crate to scripts
       """
     Then it prints:
       """
-      is_open label sales	nil
+      deliver is_open label sales	nil
       """

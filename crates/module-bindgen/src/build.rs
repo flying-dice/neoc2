@@ -16,7 +16,11 @@ pub fn build(
         rustc,
         preamble: format!("{crates}\n"),
     };
-    if let Some(error) = builder.errors(&["|| {}"])?.into_iter().next() {
+    if let Some(error) = builder
+        .errors(&["vm.offer(c\"\", || {})".to_owned()])?
+        .into_iter()
+        .next()
+    {
         // None of the calls can be the reason.
         return Err(error.message.into());
     }
@@ -44,7 +48,7 @@ struct BindingError {
 impl Builder<'_> {
     /// Tries the bindings until rustc accepts all that are left, in one build with those that it has accepted
     /// before. What it refuses can hide other errors.
-    fn settle(&self, accepted: &[&str], calls: &mut [Attempt]) -> Result<(), Box<dyn Error>> {
+    fn settle(&self, accepted: &[String], calls: &mut [Attempt]) -> Result<(), Box<dyn Error>> {
         loop {
             let all = 0..calls.len();
             let left: Vec<_> = all.filter(|&index| calls[index].is_ok()).collect();
@@ -83,7 +87,7 @@ impl Builder<'_> {
     /// The later one is refused, because the second half is built with what is accepted of the first one.
     fn settle_by_halves(
         &self,
-        accepted: &[&str],
+        accepted: &[String],
         calls: &mut [Attempt],
     ) -> Result<(), Box<dyn Error>> {
         let (one, other) = calls.split_at_mut(calls.len() / 2);
@@ -91,11 +95,9 @@ impl Builder<'_> {
         self.settle(&[accepted, &sources(one)].concat(), other)
     }
 
-    fn errors(&self, bindings: &[&str]) -> Result<Vec<BindingError>, Box<dyn Error>> {
-        let offers = bindings.iter().enumerate().map(|(place, binding)| {
-            format!(
-                "pub fn offer_{place}(vm: &mut luau_vm::Vm) {{ let _ = vm.offer(c\"\", {binding}); }}\n"
-            )
+    fn errors(&self, offers: &[String]) -> Result<Vec<BindingError>, Box<dyn Error>> {
+        let offers = offers.iter().enumerate().map(|(place, offer)| {
+            format!("pub fn offer_{place}(vm: &mut luau_vm::Vm) {{ let _ = {offer}; }}\n")
         });
         let source = self.preamble.clone() + &offers.collect::<String>();
         // After the preamble, each binding has one line.
@@ -109,10 +111,18 @@ impl Builder<'_> {
     }
 }
 
-/// The bindings to try next, without the calls that have none left.
-fn sources(calls: &[Attempt]) -> Vec<&str> {
+/// How a program offers the bindings to try next, without the calls that have none left.
+fn sources(calls: &[Attempt]) -> Vec<String> {
     let left = calls.iter().flatten();
-    left.map(|call| &*call.best.source).collect()
+    left.map(|Alternatives { best, .. }| {
+        let offer = if best.is_async {
+            "offer_async"
+        } else {
+            "offer"
+        };
+        format!("vm.{offer}(c\"\", {})", best.source)
+    })
+    .collect()
 }
 
 /// Goes on to the alternative, or keeps what rustc says if there is none.
