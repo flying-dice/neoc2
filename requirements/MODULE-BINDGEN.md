@@ -67,7 +67,9 @@ And this prints its bindings, for a file `bindings.rs` of the package:
 
 The package passes them to `luau-vm`, and then `require("@rust/shop")` works in its scripts:
 
-    vm.add_require(files, &[bindings::MODULE])?;
+    vm.add_require(files, &[bindings::MODULE], luau_vm::Permissions::everything())?;
+
+For scripts that are not to get every function, the package says instead [what each one needs](../decisions/2026-12-25-refuse-what-a-script-was-not-allowed.md).
 
 All three take the name that the package has for the crate. `std`, `core` and `alloc` are always there. If the package calls another crate `core`,
 only that one gets a report under this name, and so with `alloc`. The package must have the Rust version of our `rust-toolchain.toml`. It must not

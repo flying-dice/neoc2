@@ -73,7 +73,7 @@ Feature: Run my Lute project
       fs.removeDirectory("shop", { recursive = true })
       print(fs.exists("shop"))
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow=read,write main.luau`
     Then stdout is:
       """
       true
@@ -88,8 +88,24 @@ Feature: Run my Lute project
       local ok, problem = pcall(require("@lute/fs").open, "no such file")
       print(ok, problem.code, string.find(problem.message, "Error opening file no such file", 1, true) == 1)
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow=read main.luau`
     Then stdout is "false	not_found	true"
+
+  Scenario Outline: Lute's functions for files need a permission
+    Given a file `main.luau` containing:
+      """
+      require("@lute/fs").<call>
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stderr contains "--allow=<permission>"
+
+    Examples:
+      | call               | permission |
+      | open("prices")     | read       |
+      | exists("prices")   | read       |
+      | open("prices","w") | write      |
+      | remove("prices")   | write      |
 
   Scenario: Lute's library is there without installing anything
     Given a file `main.luau` containing:
