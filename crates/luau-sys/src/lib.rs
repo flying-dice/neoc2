@@ -66,7 +66,9 @@ pub const LUA_TTHREAD: c_int = 9;
 pub const LUA_YIELD: c_int = 1;
 pub const LUA_BREAK: c_int = 6;
 pub const LUA_MULTRET: c_int = -1;
+pub const LUA_CORUN: c_int = 0;
 pub const LUA_COSUS: c_int = 1;
+pub const LUA_CONOR: c_int = 2;
 pub const LUA_COFIN: c_int = 3;
 pub const LUA_COERR: c_int = 4;
 
@@ -134,6 +136,7 @@ unsafe extern "C-unwind" {
     pub fn lua_settop(l: *mut lua_State, index: c_int);
     pub fn lua_tolightuserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
     pub fn lua_tolstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;
+    pub fn lua_topointer(l: *mut lua_State, index: c_int) -> *const c_void;
     pub fn lua_tothread(l: *mut lua_State, index: c_int) -> *mut lua_State;
     pub fn lua_touserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
     pub fn lua_type(l: *mut lua_State, index: c_int) -> c_int;
