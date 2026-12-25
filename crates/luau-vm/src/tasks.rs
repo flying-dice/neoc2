@@ -7,18 +7,21 @@
 use std::{
     ffi::c_int,
     ptr,
+    rc::Rc,
     time::{Duration, Instant},
 };
 
 use luau_sys::*;
 
 use crate::{
+    limits::Limiter,
     schedule::{Anchor, Call, Coroutine, Finish, Schedule, Turn},
     state::{NativeFunction, abort_on_panic, finish_call, raise, text_at},
     vm::{Error, Offer, protect},
 };
 
 pub(crate) struct Tasks {
+    pub limiter: Rc<Limiter>,
     schedule: Schedule,
     /// What the coroutine that is about to go on was waiting for.
     finish: Option<Finish>,
@@ -29,8 +32,9 @@ pub(crate) struct Tasks {
 }
 
 impl Tasks {
-    pub fn new() -> Self {
+    pub fn new(limiter: Rc<Limiter>) -> Self {
         Self {
+            limiter,
             schedule: Schedule::default(),
             finish: None,
             failure: None,
@@ -152,8 +156,16 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
             if with_tasks(main, |tasks| tasks.schedule.is_empty()) {
                 return Ok(());
             }
-            with_tasks(main, |tasks| tasks.schedule.wait_for_turns())
-                .map_err(|error| cannot_wait(&error))?;
+            let is_too_late = with_tasks(main, |tasks| {
+                let end = tasks.limiter.deadline();
+                tasks.schedule.wait_for_turns(end)?;
+                // What has its turn is stopped in it, so that the error names its line.
+                Ok(tasks.limiter.is_too_late() && tasks.schedule.end_of_round().is_none())
+            })
+            .map_err(|error| cannot_wait(&error))?;
+            if is_too_late {
+                return Err("the time was up while the script waited".into());
+            }
             let end = with_tasks(main, |tasks| tasks.schedule.end_of_round());
             while let Some(turn) = with_tasks(main, |tasks| tasks.schedule.next(end)) {
                 let mut turn = Some(turn);
@@ -245,7 +257,10 @@ unsafe fn resume_with_finalizers(
     // SAFETY: as above, and as there is no more than one value on `l` for each round, it has room.
     unsafe {
         loop {
+            let limiter = with_tasks(l, |tasks| tasks.limiter.clone());
+            let before = limiter.enter(coroutine);
             let status = lua_resume(coroutine, l, arguments);
+            limiter.leave(before);
             if status == LUA_YIELD || status == LUA_BREAK {
                 if status == LUA_YIELD {
                     // Nobody wants what it yields. What a function left there while it waits is below that.

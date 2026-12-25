@@ -14,6 +14,7 @@ compile_error!(
 
 mod coded;
 mod integer;
+mod limits;
 mod permissions;
 mod require;
 mod schedule;
@@ -23,8 +24,10 @@ mod tasks;
 mod tests;
 mod typed;
 mod vm;
+mod watchdog;
 
 pub use coded::Coded;
+pub use limits::Limits;
 pub use permissions::{Permission, Permissions};
 pub use require::{Files, Module, Refused};
 pub use state::{Returned, State, flush_output};

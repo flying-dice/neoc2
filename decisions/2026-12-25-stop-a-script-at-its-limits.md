@@ -1,0 +1,67 @@
+# Stop a script at its limits
+
+Date: 2026-12-25
+
+## Status
+
+Proposed
+
+## Context
+
+Nothing stops a script that never ends, or that takes all memory. A program that runs scripts of others needs that, NeoCloud first of all.
+
+[Six consultants](../.journal/2026-12-25-consult-limits.md) told us how others do it. V8, which Node.js and Deno use, and JavaScriptCore in Bun stop
+a busy script from another thread, with an error that it cannot catch. Go collects garbage harder the nearer a program is to its memory limit.
+
+Luau has a callback, `interrupt`, that another thread may set. It looks for it in loops, calls and returns anyway, in native code too. An error
+from there is safe in native code: Luau stores where the script is before it calls, "in case interrupt errors". Anything else that changes the VM is
+not: the optimiser relies on it that "interrupt handlers must never change state". Luau also calls it before and after each step of a collection.
+There the VM may change, but an error is not possible.
+
+## Decision
+
+- **The program that runs the scripts sets limits**, with `Vm::limit`. There are none by default. `neoc` has no flags for them: it runs your own
+  scripts, and the operating system can limit a program.
+- **Time** is elapsed time, for one run with all its tasks. Time on the processor would let a script wait for ever. A script that ends by itself, but too late, has
+  failed too, so a host can rely on the time of what succeeds.
+- **Memory** is what Luau's allocator holds for one VM, never more than the limit while a script runs. The program itself is
+  not limited.
+- **One thread for the whole process** watches the time. It sets `interrupt` when a deadline has passed, and never after the run has ended.
+  So a script can go on for as long as the operating system takes to wake that thread. To ask the clock at every loop turn, call and return instead
+  made a loop 16 times slower.
+- **Garbage hardly counts.** When half of what was free is used up, we have Luau call `interrupt` at its next step of a collection, and collect
+  everything there. We also collect before a script, if more than a sixteenth of the limit is in use. That much must be used between two
+  collections, so that a script near its limit does not only collect.
+- **Over a limit, the script ends.** Each turn of a loop, call and return raises again, so catching it does not help. The script gets no time to
+  clean up, and no warning before. The error names the limit, its value and the line. If no line runs, because the script has already ended or
+  not begun yet, there is none to name.
+- **The VM goes on.** After a script was stopped, we forget its modules and collect all garbage, so what it held is
+  released. Then the next script can run.
+
+## Consequences
+
+- A script without limits runs the same instructions as before. Starting a VM takes 0.35% more, because we count its memory.
+- A limited script is as fast in loops, with one exception. When a collection is due, `interrupt` stays set until the script makes something, and
+  a loop that makes nothing took 2.4 times as long meanwhile.
+- Limiting the time adds about 10 µs to a run, on a cloud machine. With a memory limit, collecting costs more
+  the fuller the VM is: a script that kept three quarters of its limit in small tables, and replaced them all the time, took three to five times as long.
+- Of a limit of 64 MiB, a script that keeps replacing small tables can use about 48 MiB, and with texts of 1 KB about 55. Beyond that, garbage can
+  stop it. So can a single piece that is larger than half of what is free.
+- In native code, a script stops as safely as in the interpreter: a test stops one at many places, and Valgrind finds nothing wrong. To *pause* a
+  script there is another matter, which we have not tested. It belongs to
+  [#5](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/5).
+- If memory runs out in a coroutine or a module, the line can be the one that resumed or required it.
+- Until its next loop turn, call or return, a stopped script may still reach a Rust function as an error handler or metamethod.
+- The time to compile counts, but nothing stops the compiler: a script that takes too long to compile fails as it starts. The same goes for a
+  Rust function until it returns, and for a `.config.luau`, which has up to 2 seconds of its own.
+- The memory limit does not count what Rust holds in memory of its own, what it takes to compile, native code, and the VM of a `.config.luau`.
+- One of Luau's own functions runs to its end too. To find a text of 0.5 MB in one of 1 MB took 5 seconds, since `string.find` without patterns
+  compares again at each place and never looks at `interrupt`. To close that gap needs a change in Luau, or a `string.find` of our own.
+- Against hostile scripts, a program needs a process around them.
+
+## Left open
+
+- How much a script may print has no limit.
+- Files, connections and tasks have none either: scripts cannot open any yet. Each can get one with the module that opens it.
+- A limit for an app with several VMs, and what an app gets by default: with NeoCloud.
+- A way for a Rust function to see the deadline, or to count its own memory: when one needs it.

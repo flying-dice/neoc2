@@ -5,6 +5,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     ptr, thread,
+    time::Duration,
 };
 
 use luau_sys::{
@@ -14,7 +15,7 @@ use luau_sys::{
 
 use super::configuration;
 use crate::{
-    Error, Files, Module, Offer, Permission, Permissions, Refused, Vm,
+    Error, Files, Limits, Module, Offer, Permission, Permissions, Refused, Vm,
     tests::{ALLOCATIONS_LEFT, allocate},
     vm::load_source,
 };
@@ -138,6 +139,60 @@ fn a_script_loads_a_file_that_loads_a_rust_module() {
     let source = b"assert(require('@stock/pears') == 8)";
     vm.run(c"@main.luau", source).unwrap();
     vm.run(c"@main.luau", source).unwrap();
+}
+
+#[test]
+fn a_limit_holds_in_a_module_and_names_its_line() {
+    let files = Memory::new(&[("/home/shop/endless.luau", "end_time()\nwhile true do end")]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.register(c"end_time", |state| {
+        // SAFETY: the script that calls this has a limit for its time.
+        unsafe { state.end_time() };
+        state.return_nothing()
+    })
+    .unwrap();
+    vm.limit(Limits {
+        time: Some(Duration::from_secs(3600)),
+        memory: None,
+    });
+    let error = vm
+        .run(
+            c"@main.luau",
+            b"while true do pcall(require, './endless') end",
+        )
+        .unwrap_err();
+    assert_eq!(
+        error,
+        "endless.luau:2: the script takes longer than its limit of 3600s"
+    );
+    vm.limit(Limits::default());
+    vm.run(c"@main.luau", b"").unwrap();
+}
+
+#[test]
+fn what_a_stopped_script_put_in_a_module_is_gone() {
+    let files = Memory::new(&[("/home/shop/shelf.luau", "return {}")]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.limit(Limits {
+        time: None,
+        memory: Some(16 << 20),
+    });
+    for ending in [
+        "while true do put(100000) end",
+        "for _ = 1, 140 do put(100000) end",
+    ] {
+        let source = format!(
+            "local shelf = require('./shelf')
+            local function put(size) table.insert(shelf, buffer.create(size)) end
+            {ending}"
+        );
+        let ended = vm.run(c"@main.luau", source.as_bytes());
+        assert_eq!(ended.is_err(), ending.starts_with("while"), "{ended:?}");
+        vm.run(c"@main.luau", b"local large = buffer.create(12e6)")
+            .unwrap();
+    }
 }
 
 /// The root has no name, so `init.luau` in it is a file like any other.
