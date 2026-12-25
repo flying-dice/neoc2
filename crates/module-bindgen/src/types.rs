@@ -42,13 +42,13 @@ impl Plan {
     ) {
         let name = &printer.names[of];
         let functions = root.find(&self.crate_name, &of.path);
-        let functions = functions.filter(|_| !of.is_hidden);
-        // Elsewhere, a module can have the path, whose functions are no methods.
-        let functions = functions.map(|entry| entry.only_on(held_on));
+        // Elsewhere, something else can have the path, such as a module, whose functions are no methods.
+        let public_on = of.public_on(held_on);
+        let functions = functions.map(|entry| entry.only_on(&public_on));
         let functions = functions.filter(Entry::is_table);
         if let Some(functions) = &functions {
             *text += &format!("type {} = ", printer.table_name(of));
-            functions.write_table(text, "", held_on, printer);
+            functions.write_table(text, "", &public_on, printer);
             text.push('\n');
         }
         let index = self.index_field(of, functions.is_some(), printer);
@@ -85,7 +85,12 @@ impl Plan {
             "std" => &["std", "core", "alloc"][..],
             other => &[other],
         };
-        let is_there = |definition: &Definition| crates.contains(&&*definition.crate_name);
+        let is_there = |definition: &Definition| {
+            // Another version of the crate has the same name, but no module here has the methods of its types.
+            let is_this_version = |id| self.crate_ids.contains(&id);
+            crates.contains(&&*definition.crate_name)
+                && definition.crate_id.is_none_or(is_this_version)
+        };
         // A type can come from this crate on one system, and from another crate on the next. This crate has the same path for
         // both, so its module has the methods on both.
         of.definitions.keys().any(is_there)

@@ -47,11 +47,11 @@ pub struct Calls<'tcx> {
 /// Functions of Rust itself that abort the program: a type by whose name rustc knows the crate, and the path in that crate.
 /// Another function that calls one of them is still offered, because its signature does not say so. `std::process::exit` is
 /// none: it ends the program as a script may want it.
-const ABORTING: &[(&str, &str)] = &[
+const ABORTING: &[(Symbol, &str)] = &[
     // `alloc`
-    ("Vec", "::alloc::handle_alloc_error"),
+    (sym::Vec, "::alloc::handle_alloc_error"),
     // `std`
-    ("HashMap", "::process::abort"),
+    (sym::HashMap, "::process::abort"),
 ];
 
 /// How far rustc and `luau-vm` agreed to a call before one of them refused it, in this order.
@@ -189,22 +189,22 @@ impl<'tcx> Calls<'tcx> {
         let path = self.tcx.def_path(id).to_string_no_crate_verbose();
         ABORTING
             .iter()
-            .any(|(of_crate, aborting)| path == *aborting && self.is_in_crate_with(of_crate, id))
+            .any(|(of_crate, aborting)| path == *aborting && self.is_in_crate_with(*of_crate, id))
     }
 
     /// Whether it is in the crate that defines the type that rustc knows by this name.
-    fn is_in_crate_with(&self, known_type: &str, id: DefId) -> bool {
-        let known = self.tcx.get_diagnostic_item(Symbol::intern(known_type));
+    fn is_in_crate_with(&self, known_type: Symbol, id: DefId) -> bool {
+        let known = self.tcx.get_diagnostic_item(known_type);
         known.is_some_and(|known| known.krate == id.krate)
     }
 
-    /// Whether it gets memory for as many as a script says and cannot fail, of a type that also has a `try_reserve` with the
-    /// error that Rust has for that. Then a script loses nothing without it.
+    /// Whether it gets memory for as many as a script says and cannot fail, of a type of Rust itself that also has a `try_reserve`.
+    /// Then a script loses nothing without it. What the functions of other crates do, their names do not say.
     fn has_fallible_alternative(&self, id: DefId) -> bool {
         let tcx = self.tcx;
         let name = tcx.item_name(id);
         if !["with_capacity", "reserve", "reserve_exact"].contains(&name.as_str())
-            || self.error_of(id).is_some()
+            || !self.is_in_crate_with(sym::Vec, id) && !self.is_in_crate_with(sym::HashMap, id)
         {
             return false;
         }
@@ -220,21 +220,7 @@ impl<'tcx> Calls<'tcx> {
             tcx.item_name(other) == Symbol::intern("try_reserve")
                 && tcx.def_kind(other) == DefKind::AssocFn
                 && tcx.visibility(other).is_public()
-                && self.gives_try_reserve_error(other)
         })
-    }
-
-    fn gives_try_reserve_error(&self, id: DefId) -> bool {
-        let error = self.error_of(id).and_then(Ty::ty_adt_def);
-        error.is_some_and(|error| {
-            self.is_in_crate_with("Vec", error.did())
-                && self.tcx.item_name(error.did()) == Symbol::intern("TryReserveError")
-        })
-    }
-
-    /// What a function fails with, if it gives a `Result`.
-    fn error_of(&self, id: DefId) -> Option<Ty<'tcx>> {
-        self.value_and_error(self.written(id).output()).1
     }
 
     /// The parts of a `Result`, or the whole for another type.
@@ -583,13 +569,15 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     fn held_type(&self, of: Ty<'tcx>) -> Option<HeldType> {
         let id = self.held_definition(of)?;
         let path = self.calls.paths_of_types.get(&id).cloned();
+        let on = Systems::from([self.calls.system.clone()]);
         Some(HeldType {
-            is_hidden: path.is_none(),
+            hidden_on: if path.is_none() {
+                on.clone()
+            } else {
+                Systems::new()
+            },
             path: path.unwrap_or_else(|| with_no_trimmed_paths!(self.tcx.def_path_str(id))),
-            definitions: BTreeMap::from([(
-                self.definition(id),
-                Systems::from([self.calls.system.clone()]),
-            )]),
+            definitions: BTreeMap::from([(self.definition(id), on)]),
         })
     }
 
