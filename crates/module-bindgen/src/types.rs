@@ -196,6 +196,7 @@ impl<'a> SignaturePrinter<'a> {
         )
     }
 
+    /// `bindings` is not empty, as in `merged_signature`.
     fn merged_result(&self, bindings: &[&Binding]) -> String {
         let results = bindings.iter().map(|one| match &one.result.luau {
             LuauType::Several(all) => &all[..],
