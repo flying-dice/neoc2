@@ -5,7 +5,7 @@ Runs Luau scripts that call Rust functions, with Luau built in and as little as 
 - [What it does now, next and later](requirements/NEOC-CLI.md), and the [spec](requirements/features/) that its tests run
 - [What we decided, and why](decisions/), and [what we learned](.journal/)
 
-Needs [rustup](https://rustup.rs) and a C++17 compiler. Luau is a submodule:
+Needs [rustup](https://rustup.rs) and a C++17 compiler. Luau and Lute are submodules:
 
 ```sh
 git clone --recurse-submodules https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2.git
@@ -17,11 +17,12 @@ Where Luau can, neoc compiles a script to native code before it runs. `neoc --no
 but a busy one takes longer.
 
 `cargo test` runs the unit tests, then the spec against release builds, and prints the times the spec limits.
-`cargo test --workspace` also tests the bindgen.
+`cargo test --workspace` also tests the bindgen, and `crates/lute` with its bindings.
 
 To work on neoc, use the [dev container](.devcontainer/), which has all of this in it. Cargo builds into `/home/dev/target` there, not into `target`.
 
 To give scripts functions of your own, use the `luau-vm` library as in [this example](crates/luau-vm/examples/program.rs).
 
 `crates/luau-vm` runs scripts, `crates/neoc-cli` is the `neoc` program on it, and `crates/luau-sys` builds and binds Luau.
+`crates/lute` has what the library of [Lute](https://github.com/luau-lang/lute) needs from the system.
 `crates/module-bindgen` is a build tool that [decides what scripts get of a Rust crate](requirements/MODULE-BINDGEN.md).
