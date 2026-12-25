@@ -38,10 +38,10 @@ static_assert(sizeof(lua_Debug) == offsetof(lua_Debug, ssbuf) + 256 && LUA_IDSIZ
 static_assert(offsetof(lua_Debug, ssbuf) == offsetof(lua_Debug, userdata) + sizeof(void*));
 
 static_assert(LUA_GCRESTART == 1);
-static_assert(LUA_REGISTRYINDEX == -10000);
 static_assert(LUA_GCCOLLECT == 2);
 static_assert(LUA_GCCOUNT == 3);
 static_assert(LUA_GCSTEP == 6);
+static_assert(LUA_REGISTRYINDEX == -10000);
 static_assert(LUA_GLOBALSINDEX == -10002);
 static_assert(lua_upvalueindex(1) == LUA_GLOBALSINDEX - 1); // FIRST_UPVALUE
 static_assert(LUA_MINSTACK == 20);

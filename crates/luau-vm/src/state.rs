@@ -17,7 +17,7 @@ use crate::{
     memory,
     object::{self, Content},
     schedule::{Call, Finish},
-    tasks::{KeptText, finish_wait_for_call, keep_text, wait_for_call},
+    tasks::{finish_wait_for_call, wait_for_call},
 };
 
 /// One call from a script to a Rust function.
@@ -86,20 +86,6 @@ impl<'call> State<'call> {
             let text = luaL_checklstring(self.0, argument, &mut size);
             slice::from_raw_parts(text.cast(), size)
         }
-    }
-
-    /// Keeps a text for longer than the call.
-    ///
-    /// # Safety
-    /// The text must have been read from this argument.
-    pub(crate) unsafe fn keep_text<T: ?Sized>(
-        &self,
-        text: &'call T,
-        argument: c_int,
-    ) -> KeptText<T> {
-        check_index(argument);
-        // SAFETY: the call is running, and the text is as above.
-        unsafe { keep_text(self.0, NonNull::from(text), argument) }
     }
 
     /// Nothing if it is something else. Unlike `number`, it does not take a text for a number.

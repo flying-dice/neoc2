@@ -2,10 +2,15 @@
 //! calls Luau. A finished call of an async Rust function reaches it only through a channel.
 
 use std::{
+    cell::RefCell,
     collections::{BTreeMap, HashMap},
     ffi::c_int,
+    future::poll_fn,
     io, mem,
+    panic::{AssertUnwindSafe, catch_unwind},
     pin::Pin,
+    rc::Rc,
+    task::Poll,
     time::Instant,
 };
 
@@ -17,7 +22,10 @@ use tokio::{
     time::timeout_at,
 };
 
-use crate::state::{Returned, State};
+use crate::{
+    state::{Returned, State},
+    typed::drop_panic,
+};
 
 /// Gives the script what an async Rust function returned, or raises its error.
 pub(crate) type Finish = Box<dyn for<'call> FnOnce(State<'call>) -> Returned<'call>>;
@@ -54,7 +62,51 @@ enum ResumeWhen {
     },
     At(Instant),
     /// Nothing if the call has not started.
-    AfterCall(Option<AbortHandle>),
+    AfterCall(Option<StartedCall>),
+}
+
+/// The runtime would only drop a call that is aborted when the script waits. So the schedule has a part in it, and drops it at once.
+/// The call can borrow what is on the stack of its coroutine.
+struct StartedCall {
+    call: Rc<RefCell<Option<Call>>>,
+    task: AbortHandle,
+}
+
+impl StartedCall {
+    fn start(call: Call, coroutine: Coroutine, entry_id: u64, calls: &Calls) -> Self {
+        let call = Rc::new(RefCell::new(Some(call)));
+        let sender = calls.sender.clone();
+        let running = call.clone();
+        let task = calls.runtime.spawn_local(async move {
+            let finish = poll_fn(|context| match &mut *running.borrow_mut() {
+                Some(call) => call.as_mut().poll(context),
+                // Only until the runtime looks whether this was aborted.
+                None => Poll::Pending,
+            })
+            .await;
+            running.take();
+            // It fails only when the script is over.
+            let _ = sender.send(Finished {
+                coroutine,
+                entry_id,
+                finish,
+            });
+        });
+        Self {
+            call,
+            task: task.abort_handle(),
+        }
+    }
+
+    fn cancel(self, runtime: &LocalRuntime) {
+        self.task.abort();
+        // What the call holds may need it to be dropped.
+        let _entered = runtime.enter();
+        let call = self.call.take();
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(call))) {
+            drop_panic(panic);
+        }
+    }
 }
 
 pub(crate) struct Turn {
@@ -133,19 +185,9 @@ impl Schedule {
 
     fn start_new_calls(&mut self) -> io::Result<()> {
         while let Some((entry_id, (coroutine, call))) = self.new_calls.pop_first() {
-            let calls = self.calls_or_start()?;
-            let sender = calls.sender.clone();
-            let task = calls.runtime.spawn_local(async move {
-                let finish = call.await;
-                // It fails only when the script is over.
-                let _ = sender.send(Finished {
-                    coroutine,
-                    entry_id,
-                    finish,
-                });
-            });
+            let started = StartedCall::start(call, coroutine, entry_id, self.calls_or_start()?);
             if let Some(entry) = self.entries.get_mut(&coroutine) {
-                entry.resume_when = ResumeWhen::AfterCall(Some(task.abort_handle()));
+                entry.resume_when = ResumeWhen::AfterCall(Some(started));
             }
         }
         Ok(())
@@ -172,8 +214,7 @@ impl Schedule {
         debug_assert!(before.is_none(), "a coroutine is scheduled twice");
     }
 
-    /// Takes a coroutine out. If it waits for a call, that is dropped: at once if it has not started, and else the next time that the
-    /// script waits.
+    /// Takes a coroutine out. If it waits for a call, that is dropped at once.
     pub fn remove(&mut self, coroutine: Coroutine) -> Option<Anchor> {
         let entry = self.entries.remove(&coroutine)?;
         match entry.resume_when {
@@ -186,7 +227,11 @@ impl Schedule {
             ResumeWhen::AfterCall(None) => {
                 self.new_calls.remove(&entry.entry_id);
             }
-            ResumeWhen::AfterCall(Some(call)) => call.abort(),
+            ResumeWhen::AfterCall(Some(call)) => {
+                if let Some(calls) = &self.calls {
+                    call.cancel(&calls.runtime);
+                }
+            }
         }
         Some(entry.anchor)
     }
@@ -325,8 +370,8 @@ impl Schedule {
     /// Makes the runtime when it is first needed. That fails on a thread of tokio.
     fn calls_or_start(&mut self) -> io::Result<&mut Calls> {
         if self.calls.is_none() {
-            // Tokio would panic if this thread is already running something of another runtime. It only tells whether one is around, which is also
-            // so in `spawn_blocking`.
+            // Tokio would panic if this thread is already running something of another runtime. `Handle::try_current` only tells whether one is
+            // around, so this also refuses the threads of `spawn_blocking`.
             if Handle::try_current().is_ok() {
                 return Err(io::Error::other(
                     "the program runs this script inside async code; give it a thread of its own",
@@ -347,12 +392,17 @@ impl Schedule {
 
     /// Drops everything, and gives what kept the coroutines alive. Work that a call has given to another thread goes on there, because
     /// nothing can stop it.
-    pub fn end(&mut self) -> impl Iterator<Item = Anchor> + use<> {
+    pub fn end(&mut self) -> Vec<Anchor> {
+        let coroutines: Vec<_> = self.entries.keys().copied().collect();
+        let anchors: Vec<_> = coroutines
+            .into_iter()
+            .filter_map(|coroutine| self.remove(coroutine))
+            .collect();
         let ended = mem::take(self);
         if let Some(calls) = ended.calls {
             calls.runtime.shutdown_background();
         }
-        ended.entries.into_values().map(|entry| entry.anchor)
+        anchors
     }
 }
 

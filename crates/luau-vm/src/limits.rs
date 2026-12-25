@@ -225,7 +225,7 @@ impl Limiter {
     /// # Safety
     /// `memory_limited_coroutine` must be alive.
     unsafe fn stop_for_memory(&self, limit: usize) {
-        let script = self.memory_limited_coroutine.get();
+        let coroutine = self.memory_limited_coroutine.get();
         let limit = size_text(limit);
         let reason = format!("the script needs more memory than its limit of {limit}");
         if !self.was_stopped() {
@@ -233,8 +233,8 @@ impl Limiter {
         }
         // SAFETY: as above.
         unsafe {
-            self.record_stop(script, reason);
-            start_interrupting(script);
+            self.record_stop(coroutine, reason);
+            start_interrupting(coroutine);
         }
     }
 

@@ -50,10 +50,10 @@ pub struct lua_Debug {
 }
 
 pub const LUA_GCRESTART: c_int = 1;
-pub const LUA_REGISTRYINDEX: c_int = -10000;
 pub const LUA_GCCOLLECT: c_int = 2;
 pub const LUA_GCCOUNT: c_int = 3;
 pub const LUA_GCSTEP: c_int = 6;
+pub const LUA_REGISTRYINDEX: c_int = -10000;
 pub const LUA_GLOBALSINDEX: c_int = -10002;
 /// `lua_upvalueindex(1)`.
 pub const FIRST_UPVALUE: c_int = LUA_GLOBALSINDEX - 1;
@@ -80,6 +80,9 @@ pub use require::*;
 unsafe extern "C-unwind" {
     /// From `finalizers.cpp`: gives a new coroutine, `to`, a function with its arguments that runs what one that has ended left for its end. It
     /// fails only if a part of that does, or if the results of `from` are too many. Returns how many arguments there are. Nothing is left on `from`.
+    ///
+    /// # Safety
+    /// `l` must be running a call, with room for two values. `from` must have ended, and `to` be new. Both must be of the same VM as `l`.
     pub fn move_finalizers(l: *mut lua_State, from: *mut lua_State, to: *mut lua_State) -> c_int;
 
     pub fn lua_callbacks(l: *mut lua_State) -> *mut lua_Callbacks;
