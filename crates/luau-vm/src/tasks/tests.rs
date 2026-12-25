@@ -949,26 +949,30 @@ fn a_script_with_too_many_results_for_who_resumes_it_has_ended() {
 #[test]
 fn what_shows_an_error_can_leave_something_for_its_end() {
     let source = "
-        local function show(text, at_end)
-            return setmetatable({}, { __tostring = function()
-                coroutine.finally(coroutine.running(), at_end)
-                return text
-            end })
-        end
-        local has_waited = false
-        task.spawn(error, show('first', function(how) note(how) task.wait() note('waited') has_waited = true end))
-        note('goes on')
-        while not has_waited do task.wait() end
+        task.spawn(error, setmetatable({}, { __tostring = function()
+            coroutine.finally(coroutine.running(), function(how) note(how) task.wait() note('waited') end)
+            return 'shown'
+        end }))
+        note('goes on')";
+    let (notes, _) = failure(source);
+    assert_eq!(notes, "!shown goes on finished waited");
+}
+
+#[test]
+fn errors_that_leave_errors_when_they_are_shown_do_not_fill_the_stack() {
+    let source = "
         local left = 1000
         local again
-        again = show('again', function() left -= 1 if left > 0 then error(again) end end)
-        task.spawn(error, again)
-        while left > 0 do task.wait() end";
+        again = setmetatable({}, { __tostring = function()
+            coroutine.finally(coroutine.running(), function()
+                left -= 1
+                if left > 0 then error(again) end
+            end)
+            return 'again'
+        end })
+        task.spawn(error, again)";
     let (notes, _) = failure(source);
-    assert!(
-        notes.starts_with("!first goes on finished waited !again !again"),
-        "{notes}"
-    );
+    assert_eq!(notes.split(' ').count(), 1000);
 }
 
 #[test]
@@ -1003,6 +1007,9 @@ fn what_ends_before_its_turn_lets_go_of_its_arguments() {
                 error('failed')
             end)
             assert(not pcall(wrapped, string.rep(tostring(i), 200000)))
+            task.spawn(function(text)
+                task.delay(60, coroutine.running(), text)
+            end, string.rep(tostring(i), 200000))
         end
         note('done')";
     assert_eq!(run_in(&mut vm, source), ("done".into(), Ok(())));

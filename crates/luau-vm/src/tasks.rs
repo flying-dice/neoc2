@@ -244,32 +244,36 @@ unsafe fn run_turn(main: *mut lua_State, turn: Turn) -> Result<(), Error> {
     unsafe {
         protect_turn(main, turn)?;
         if let Some(error) = with_tasks(main, |tasks| tasks.script_error.take()) {
-            let mut shown = (String::new(), None);
-            let result = protect(main, |l| {
-                lua_rawgeti(l, LUA_REGISTRYINDEX, error);
-                shown = text_of_error(l);
-            });
-            lua_unref(main, error);
-            let (text, finalizer) = shown;
-            // As for the script itself: until it waits. Nothing else gets another turn, not even what an error of this leaves in the same way.
-            if let Some(coroutine) = finalizer
-                && let Some(anchor) = with_tasks(main, |tasks| tasks.schedule.remove(coroutine))
-            {
-                let turn = Turn {
-                    coroutine,
-                    anchor,
-                    finish: None,
-                };
-                // The error of the script is the one to tell of.
-                let _ = protect_turn(main, turn);
-            }
-            return result.and(Err(text));
+            return Err(end_with_error(main, error));
         }
         // Such as while the text of an error was made. The limiter tells the reason.
         if with_tasks(main, |tasks| tasks.limiter.was_stopped()) {
             return Err("the script was stopped".into());
         }
         Ok(())
+    }
+}
+
+/// Returns how the error with this reference shows itself, or why it cannot, and releases it. The script did not catch it.
+///
+/// # Safety
+/// As for [`run`].
+unsafe fn end_with_error(main: *mut lua_State, error: c_int) -> Error {
+    // SAFETY: as for `run`.
+    unsafe {
+        let mut shown = (String::new(), None);
+        let result = protect(main, |l| {
+            lua_rawgeti(l, LUA_REGISTRYINDEX, error);
+            shown = text_of_error(l);
+        });
+        lua_unref(main, error);
+        let (text, finalizer) = shown;
+        if let Some(turn) = finalizer {
+            // As for the script itself: until it waits. Nothing else gets another turn, not even what an error of this leaves in the same way.
+            // The error of the script is the one to tell of.
+            let _ = protect_turn(main, turn);
+        }
+        result.err().unwrap_or(text)
     }
 }
 
@@ -362,6 +366,10 @@ unsafe fn settle(l: *mut lua_State, mut coroutine: Coroutine, mut status: c_int)
         while status != LUA_YIELD && status != LUA_BREAK {
             // Not so if it could not be resumed at all, such as with too many inside each other.
             let has_ended = status == LUA_OK || lua_costatus(l, coroutine) == LUA_COERR;
+            if has_ended {
+                // Else a turn that it still has would keep its arguments in memory until then.
+                unschedule(l, coroutine);
+            }
             let has_finalizers = has_ended && lua_hasfinalizers(coroutine) != 0;
             if status != LUA_OK {
                 lua_xmove(coroutine, l, 1);
@@ -485,18 +493,25 @@ unsafe fn record_failure(l: *mut lua_State, is_script: bool) {
                 tasks.has_failed_task = true;
                 tasks.report.clone()
             });
-            let (text, _) = text_of_error(l);
+            let (text, finalizer) = text_of_error(l);
+            if let Some(Turn {
+                coroutine, anchor, ..
+            }) = finalizer
+            {
+                // If it ran at once, an error of it that leaves something again when it is shown, and so on, would fill the stack of the thread.
+                with_tasks(l, |tasks| tasks.schedule.add(coroutine, anchor));
+            }
             abort_on_panic(|| report(&text));
         }
     }
 }
 
-/// How the error on top of the stack shows itself. A script can have a part in that, which then runs with globals of its own. What that part leaves
-/// for its end is scheduled as a task of its own, which is returned too.
+/// How the error on top of the stack shows itself. A script can have a part in that, which then runs with globals of its own. Also returns the
+/// turn that runs what that part has left for its end.
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for a few values.
-unsafe fn text_of_error(l: *mut lua_State) -> (String, Option<Coroutine>) {
+unsafe fn text_of_error(l: *mut lua_State) -> (String, Option<Turn>) {
     unsafe extern "C-unwind" fn show(l: *mut lua_State) -> c_int {
         // SAFETY: called by Luau, with the error.
         unsafe { luaL_tolstring(l, 1, ptr::null_mut()) };
@@ -519,19 +534,18 @@ unsafe fn text_of_error(l: *mut lua_State) -> (String, Option<Coroutine>) {
         // It has ended, whatever the script has planned for it.
         unschedule(l, formatter);
         let finalizer =
-            (lua_hasfinalizers(formatter) != 0).then(|| schedule_finalizers(l, formatter));
+            (lua_hasfinalizers(formatter) != 0).then(|| prepare_finalizers(l, formatter));
         lua_settop(formatter, 0);
         lua_settop(l, -2);
         (text, finalizer)
     }
 }
 
-/// Runs what a coroutine that has ended left for its end in a task of its own, and returns that. If it ran at once, an error of it that leaves something again when it
-/// is shown, and so on, would fill the stack of the thread.
+/// Returns the turn of a new coroutine that runs what this one has left for its end.
 ///
 /// # Safety
-/// As for [`make_finalizer`], but with room for a few values.
-unsafe fn schedule_finalizers(l: *mut lua_State, coroutine: Coroutine) -> Coroutine {
+/// As for [`make_finalizer`], but with room for a few values. The turn must be taken or added to the schedule.
+unsafe fn prepare_finalizers(l: *mut lua_State, coroutine: Coroutine) -> Turn {
     // SAFETY: as above.
     unsafe {
         let (finalizer, arguments) = make_finalizer(l, coroutine);
@@ -540,9 +554,12 @@ unsafe fn schedule_finalizers(l: *mut lua_State, coroutine: Coroutine) -> Corout
         luaL_checkstack(l, arguments, c"arguments".as_ptr());
         lua_xmove(finalizer, l, arguments);
         let anchor = anchor_with_arguments(l, index);
-        with_tasks(l, |tasks| tasks.schedule.add(finalizer, anchor));
         lua_settop(l, -2);
-        finalizer
+        Turn {
+            coroutine: finalizer,
+            anchor,
+            finish: None,
+        }
     }
 }
 

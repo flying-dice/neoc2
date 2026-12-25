@@ -451,12 +451,14 @@ unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: Vec<u8>) {
             let refuse = |problem: &str| -> ! {
                 let name = chunk_name.to_string_lossy();
                 let name = name.strip_prefix('@').unwrap_or(&name);
-                // It may have scheduled itself. With results on its stack, it would still count as suspended.
-                unschedule(l, state);
+                // With results on its stack, it would still count as suspended.
                 lua_settop(state, 0);
                 raise(l, &format!("{name}: {problem}"))
             };
-            match lua_resume(state, l, 0) {
+            let status = lua_resume(state, l, 0);
+            // It may have scheduled itself, and nothing goes on with it, however it ended.
+            unschedule(l, state);
+            match status {
                 LUA_OK if lua_gettop(state) == 1 => {
                     lua_xmove(state, l, 1);
                     lua_remove(l, -2);
