@@ -12,6 +12,7 @@
 // - Syntax that is nested too deeply is an error, see `syntax_depth.h`.
 // - A `|` behind several `?` is behind the last of them, where it is in the source.
 // - What is behind an expression belongs to its last token. Lute leaves it out, because only a whole source has an end.
+//   A comment there that has no end is an error.
 // - A script that replaces a global after `load` also replaces it for what was loaded. See `load_luau`.
 //
 // Everything else is as in Lute, so that the two can be compared, and so that a script gets the same tree from both. That
@@ -31,6 +32,7 @@
 #include "lua.h"
 #include "lualib.h"
 
+#include "memory_aside.h"
 #include "syntax_depth.h"
 #include "syntax_tokens.h"
 
@@ -86,26 +88,8 @@ struct SourceResult
     Luau::ParseResult parseResult;
 };
 
-// The tree of a source and what else Luau makes of it are not in the memory of the VM. So the VM sets as much aside, and a
-// limit on its memory counts for them too. Nothing uses this memory, so most systems only give its addresses.
-static void setMemoryAside(lua_State* L, size_t sourceSize)
-{
-    // Nothing that we have found needs more: `{a'',a'',` takes 120.
-    constexpr size_t kPerByte = 128;
-    // Luau has no larger values.
-    constexpr size_t kLargest = size_t(1) << 30;
-
-    lua_rawcheckstack(L, 2);
-    lua_createtable(L, 0, 0);
-    int count = 0;
-    for (size_t left = sourceSize; left > 0;)
-    {
-        size_t part = std::min(left, kLargest / kPerByte);
-        lua_newuserdata(L, part * kPerByte);
-        lua_rawseti(L, -2, ++count);
-        left -= part;
-    }
-}
+// Nothing that we have found needs more: `{a'',a'',` takes 120.
+constexpr size_t kTreePerByte = 128;
 
 // Leaves a value on the stack, which must stay there as long as anything made of the source is in use.
 static std::string checkSource(lua_State* L, int index)
@@ -115,7 +99,7 @@ static std::string checkSource(lua_State* L, int index)
     // Luau's parser takes one for the end, so what is behind it would get lost.
     if (memchr(source, 0, size))
         luaL_argerror(L, index, "a source cannot have a zero byte");
-    setMemoryAside(L, size);
+    setMemoryAside(L, size, kTreePerByte);
     return std::string(source, size);
 }
 

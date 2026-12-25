@@ -1,10 +1,9 @@
 //! What a script can do with Luau itself: parse, compile and load a source, find the file behind a `require`, and find out
 //! the type of what a module returns.
 //!
-//! The functions are those that Lute 1.0.0 has in `@lute/luau`, with the same arguments and results. Only a
-//! zero byte in a text, a place in a span that is no whole number, syntax that is nested too deeply, and the path of a module with too many
-//! folders are errors here. A tree has
-//! one shape for each kind of syntax, and what Lute 1.0.0 has no shape for is an error.
+//! The functions are those that Lute 1.0.0 has in `@lute/luau`, with the same arguments and results. These
+//! are errors only here: a zero byte in a text, a place in a span that is no whole number, syntax that is nested too deeply, a comment
+//! without an end behind an expression, what Lute 1.0.0 has no shape for, and the path of a module with too many folders.
 
 use std::ffi::c_int;
 
@@ -195,6 +194,24 @@ mod tests {
         assert_eq!(tag_of_first_result(around, "shop/../pears.luau"), "number");
     }
 
+    /// The checker does not use the memory of the VM, so the VM sets as much aside.
+    #[test]
+    fn a_vm_counts_what_the_checker_takes_for_a_module() {
+        const SPACES: &str = match str::from_utf8(&[b' '; 4096]) {
+            Ok(spaces) => spaces,
+            Err(_) => unreachable!(),
+        };
+        let mut vm = Vm::new().unwrap();
+        let files = Listed(&[("/shop/pears.luau", Some(SPACES))]);
+        vm.add_require(files, &[LUAU], Permissions::everything())
+            .unwrap();
+        let source = b"local luau = require('@test/luau')
+            local before = gcinfo()
+            luau.type_of_module('/shop/pears.luau')
+            assert(gcinfo() - before > 1000)";
+        vm.run(c"@/shop/main.luau", source).unwrap();
+    }
+
     /// What it takes would otherwise come on top of what the calling VM can take.
     #[test]
     fn a_configuration_that_takes_too_much_is_left_out() {
@@ -322,7 +339,8 @@ mod tests {
             assert(types[2].separator == nil)
             assert(types[3].separator.location.beginColumn == string.find(text, '|', 1, true))
             local trivia = luau.parse_expression('1 -- pears\\n -- plums').token.trailingTrivia
-            assert(#trivia == 5 and trivia[5].text == '-- plums')");
+            assert(#trivia == 5 and trivia[5].text == '-- plums')
+            assert(not pcall(luau.parse_expression, '1 --[[ pears'))");
     }
 
     /// Whatever Lute has no shape for must not get lost.

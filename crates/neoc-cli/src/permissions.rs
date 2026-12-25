@@ -51,12 +51,13 @@ pub fn needed_for(function: &[&str]) -> Option<&'static [Permission]> {
             "close" | "next_event" | "respond" | "serve" | "upgrade",
         ]
         | ["@rust/lute", "net", "socket", "close" | "send"] => Some(&[Permission::Network]),
+        // Unlike `require`, it takes the path of any file, and tells whether that is there.
+        ["@neoc/luau", "type_of_module"] => Some(&[Permission::Read]),
         // Compiling only calculates, and what is loaded gets no more than the script that loads it. As with `require`,
-        // finding a module tells whether it is there, and the type of one tells nothing about a file that is no Luau.
+        // finding a module tells whether it is there.
         [
             "@neoc/luau",
-            "compile" | "create_span" | "load" | "parse" | "parse_expression" | "resolve_module"
-            | "type_of_module",
+            "compile" | "create_span" | "load" | "parse" | "parse_expression" | "resolve_module",
         ]
         | [
             "@neoc/task",
