@@ -21,7 +21,7 @@ anything finer.
 - **`-A` allows everything.** `NEOC_ALLOW` takes the same names as `--allow`, also for each `neoc` that a script starts. The nearest `neoc.json`
   in the current folder or above it has them in `allow`. All of these add up.
 - **At a terminal, neoc asks**: no, once, or always, which goes into `neoc.json`. Elsewhere, or with `--no-prompt`, it refuses.
-- **Lute's `@std` needs no permission**, but what it loads of `@lute` does. Neither do Luau files.
+- **Lute's `@std` and your own Luau files need no permission**, but what they load of `@lute` does.
 - **A native module is allowed by its name**, which has no `@`.
 
 **What the first neoc has no answer for**
@@ -37,9 +37,11 @@ anything finer.
 
 - There is no list of functions to keep right. What a crate or Lute adds is behind the name of its module from the start.
 - This is consent, not a sandbox. `@lute/fs` cannot be allowed for reading only, and whoever can write files can change one that runs later.
-- Lute's `@std/path` needs `@lute/process`, which will be able to start any program. So to join two paths takes a permission that is as good as `-A`.
+- Lute's `@std/path` needs `@lute/system` and `@lute/process`, and with that one a script will be able to start any program. So to join two paths takes
+  a permission that is as good as `-A`.
 - A `neoc.json` that comes with somebody else's project allows what it says. Look at it before you run neoc there.
 - Modules that only calculate need a permission too, such as `@rust/std/collections`.
-- An answer at the terminal can be tricked out of people, as [Deno](https://github.com/advisories/GHSA-mc52-jpm2-cqh6) has seen. neoc shows
-  characters that a terminal obeys as codes, but a script can still print something misleading before the question.
+- An answer at the terminal can be tricked out of people, as [Deno](https://github.com/advisories/GHSA-mc52-jpm2-cqh6) has seen. neoc
+  resets how text looks, ignores what was typed before the question, and shows characters that a terminal obeys as codes. But a script can still print
+  something misleading before it.
 - A package that brings its own `neoc.json` is still to come. As in the first neoc, its `allow` will be a request that a person confirms.

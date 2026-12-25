@@ -69,6 +69,7 @@ pub trait Files {
 
     /// The module that a script must be [allowed](crate::Permissions) before it gets this file, which comes as the path
     /// from [`Self::real_path`]. For Luau files of the host itself.
+    /// Without one, which is the default, every script gets the file.
     fn module_to_allow(&self, _file: &Path) -> Option<String> {
         None
     }
@@ -123,7 +124,8 @@ pub struct Module {
 }
 
 impl Module {
-    /// All names by which [`Permissions`] can allow it, or what is inside it.
+    /// The names for [`Permissions`]: its own, and that of each module inside it. Its own allows nothing by itself if
+    /// it has no functions, but the host can take it for all that is inside.
     pub fn names_to_allow(&self) -> Vec<String> {
         let inside = (self.modules)().into_iter();
         let mut names = vec![self.name.to_string_lossy().into_owned()];
@@ -415,11 +417,11 @@ unsafe extern "C-unwind" fn load(
     unsafe {
         // The library found this module just before, and has gone nowhere since.
         let ask = |navigator: &mut Navigator| {
-            let needed = navigator.needed_for_file();
+            let needed = navigator.module_to_allow();
             needed.map(|module| (module, navigator.permissions()))
         };
         if let Some((module, permissions)) = with_navigator(context, ask) {
-            get_permission(l, &*permissions, &module);
+            allow_or_raise(l, &*permissions, &module);
         }
         match with_navigator(context, |navigator| navigator.source()) {
             Ok(ModuleSource::Rust(layers)) => push_module(l, context, &layers),
@@ -544,7 +546,7 @@ unsafe fn table_of(l: *mut lua_State, layers: &[&'static Module]) -> Table {
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for two values.
-unsafe fn get_permission(l: *mut lua_State, permissions: &dyn Permissions, module: &str) {
+unsafe fn allow_or_raise(l: *mut lua_State, permissions: &dyn Permissions, module: &str) {
     if abort_on_panic(|| permissions.is_allowed(module)) {
         return;
     }
@@ -578,7 +580,7 @@ unsafe fn push_module(l: *mut lua_State, context: *mut c_void, layers: &[&'stati
         let permissions = with_navigator(context, |navigator| navigator.permissions());
         let mut table = table_of(l, layers);
         if !table.functions.is_empty() {
-            get_permission(l, &*permissions, &name.to_string_lossy());
+            allow_or_raise(l, &*permissions, &name.to_string_lossy());
         }
         let count = table.inside.len();
         abort_on_panic(|| {
@@ -627,6 +629,12 @@ unsafe fn push_table(l: *mut lua_State, table: Table, to_ask: Option<(*mut c_voi
     }
 }
 
+/// The upvalues of `find_or_ask`, in the order in which `push_metatable_that_asks` pushes them.
+const CONTEXT: c_int = FIRST_UPVALUE;
+const MODULE_NAME: c_int = FIRST_UPVALUE - 1;
+/// A table of what was allowed since the module was loaded, which no script can reach.
+const ALLOWED_SINCE: c_int = FIRST_UPVALUE - 2;
+
 /// For a module that has some inside it which are not allowed yet.
 ///
 /// # Safety
@@ -649,34 +657,33 @@ unsafe fn push_metatable_that_asks(l: *mut lua_State, context: *mut c_void, modu
 /// # Safety
 /// Only for Luau, as the function from [`push_metatable_that_asks`]. A script can call it with any arguments.
 unsafe extern "C-unwind" fn find_or_ask(l: *mut lua_State) -> c_int {
-    // SAFETY: the call is running, with room for a few values. The upvalues are the context, the name of the module, and
-    // a table of what was allowed since it was loaded, which no script can reach.
+    // SAFETY: the call is running, with room for a few values. The upvalues are those of
+    // `push_metatable_that_asks`.
     unsafe {
         if lua_type(l, 2) != LUA_TSTRING {
             return 0;
         }
-        let allowed = FIRST_UPVALUE - 2;
         lua_pushvalue(l, 2);
-        if lua_rawget(l, allowed) != LUA_TNIL {
+        if lua_rawget(l, ALLOWED_SINCE) != LUA_TNIL {
             return 1;
         }
-        let context = lua_touserdata(l, FIRST_UPVALUE);
-        let module = CStr::from_ptr(lua_tolstring(l, FIRST_UPVALUE - 1, ptr::null_mut()));
+        let context = lua_touserdata(l, CONTEXT);
+        let module = CStr::from_ptr(lua_tolstring(l, MODULE_NAME, ptr::null_mut()));
         let (layers, permissions) = with_navigator(context, |navigator| {
             (navigator.modules_named(module), navigator.permissions())
         });
-        let table = table_of(l, &layers);
-        let name = bytes_at(l, 2);
-        let mut inside = table.inside.into_iter();
-        let Some((name, table)) = inside.find(|(inside, _)| inside.to_bytes() == name) else {
-            raise_refusal(l, &table.refused, name);
+        let outer = table_of(l, &layers);
+        let requested = bytes_at(l, 2);
+        let mut inside = outer.inside.into_iter();
+        let Some((name, table)) = inside.find(|(name, _)| name.to_bytes() == requested) else {
+            raise_refusal(l, &outer.refused, requested);
             return 0;
         };
-        get_permission(l, &*permissions, &name_to_allow(module, name));
+        allow_or_raise(l, &*permissions, &name_to_allow(module, name));
         push_table(l, table, None);
         lua_pushvalue(l, 2);
         lua_pushvalue(l, -2);
-        lua_rawset(l, allowed);
+        lua_rawset(l, ALLOWED_SINCE);
         1
     }
 }

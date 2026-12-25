@@ -13,7 +13,8 @@ Where Luau can make it, scripts run as [native code](features/010-run-scripts-as
 
 Scripts can be [split into files](features/012-split-a-script-into-files.feature). The first parts of [Lute's library](features/013-run-my-lute-project.feature) work, measured by Lute's own tests.
 
-A script needs a [permission](features/017-decide-what-a-script-may-reach.feature) for each module that is not Luau, as in `--allow @lute/process`.
+A script needs a [permission](features/017-decide-what-a-script-may-reach.feature) for each module of `@lute`, as in
+`--allow @lute/process`.
 
 ## Next
 

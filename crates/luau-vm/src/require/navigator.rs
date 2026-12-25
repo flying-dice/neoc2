@@ -350,7 +350,7 @@ impl Navigator {
     }
 
     /// The module that scripts must be allowed before they get the file that was found.
-    pub(super) fn needed_for_file(&self) -> Option<String> {
+    pub(super) fn module_to_allow(&self) -> Option<String> {
         match &self.found {
             Found::File(file) => self.files.module_to_allow(&file.real_path),
             _ => None,

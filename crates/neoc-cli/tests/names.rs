@@ -5,7 +5,7 @@ use std::{fs, path::Path, process::Command};
 
 use tempfile::TempDir;
 
-/// Runs `neoc` in the folder. Returns what it prints, and its error.
+/// Runs `neoc` in the folder, with every module allowed. Returns what it prints, and its error.
 fn run(folder: &Path, script: &Path) -> (String, String) {
     run_with(folder, script, &[])
 }

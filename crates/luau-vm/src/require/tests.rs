@@ -79,10 +79,11 @@ impl Files for Memory {
     }
 }
 
-/// Says yes to these modules when it is asked, and keeps every question.
 #[derive(Clone, Default)]
 struct Host {
+    /// Allowed from the start.
     allows: &'static [&'static str],
+    /// Those that get a yes when it is asked.
     would_allow: &'static [&'static str],
     questions: Rc<RefCell<Vec<String>>>,
 }

@@ -45,18 +45,18 @@ impl Arguments {
         };
         let mut arguments = arguments.peekable();
         while let Some(flag) = next_flag(&mut arguments) {
-            match (flag.as_str(), flag.strip_prefix("--allow=")) {
-                ("--no-native", _) => result.wants_native_code = false,
-                ("-A" | "--allow-all", _) => result.allows_everything = true,
-                ("--no-prompt", _) => result.can_ask = false,
-                ("--allow", _) => {
-                    let is_name = |next: &OsString| !is_flag(next);
-                    let names = arguments.next_if(is_name);
-                    let names = names.ok_or("--allow: no module is named")?;
-                    result.allow(&names.to_string_lossy())?;
+            match flag.as_str() {
+                "--no-native" => result.wants_native_code = false,
+                "-A" | "--allow-all" => result.allows_everything = true,
+                "--no-prompt" => result.can_ask = false,
+                "--allow" => {
+                    let names = arguments.next_if(|next| !is_flag(next));
+                    result.allow(&names.unwrap_or_default().to_string_lossy())?;
                 }
-                (_, Some(names)) => result.allow(names)?,
-                _ => return Err(format!("there is no option `{flag}`")),
+                other => match other.strip_prefix("--allow=") {
+                    Some(names) => result.allow(names)?,
+                    None => return Err(format!("there is no option `{flag}`")),
+                },
             }
         }
         result.of_script = arguments.collect();

@@ -3,14 +3,14 @@ Feature: Decide what a script may reach
   I want to say which modules it may load
   So that running it is not the same as trusting it with everything
 
-  A script can calculate, print, and load any Luau file that you can read, from which it also learns whether a file is there. A module that
-  comes with neoc in Rust, or natively in a package, needs your permission. That is for all that the module can do:
+  A script can calculate, print, and load any Luau file that you can read, from which it also learns whether a file is there. Each
+  module of `@lute` and `@rust`, and each native one of a package, needs your permission. That is for all that the module can do:
 
-  | module          | what a script can do with it                                                     |
-  | `@lute/fs`      | read, change and delete every file that you can                                  |
-  | `@lute/process` | see the arguments and some folders, end the program, and later start any other   |
-  | `@lute/system`  | see which system and processor it runs on                                        |
-  | `@rust/std`     | all that is in Rust's standard library                                           |
+  | module          | what a script can do with it                                                                    |
+  | `@lute/fs`      | read, change and delete every file that you can                                                 |
+  | `@lute/process` | see the arguments and some folders, and end the program. Not built yet: start any other program |
+  | `@lute/system`  | see which system and processor it runs on                                                       |
+  | `@rust/std`     | all that is in Rust's standard library                                                          |
 
   Lute's `@std` needs none itself, but for what it loads of `@lute`.
 

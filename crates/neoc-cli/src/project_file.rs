@@ -18,7 +18,7 @@ pub const NAME: &str = "neoc.json";
 
 pub struct ProjectFile {
     path: PathBuf,
-    allow: Vec<String>,
+    allowed: Vec<String>,
 }
 
 impl ProjectFile {
@@ -32,15 +32,15 @@ impl ProjectFile {
             // Also not one that the system does not let us look at.
             if path.is_file() {
                 let text = fs::read_to_string(&path).map_err(|error| at(&path, error))?;
-                let allow = Members::parse(&text).and_then(|members| members.allow());
-                let allow = allow.map_err(|problem| at(&path, problem))?;
-                return Ok(Self { path, allow });
+                let allowed = Members::parse(&text).and_then(|members| members.allow());
+                let allowed = allowed.map_err(|problem| at(&path, problem))?;
+                return Ok(Self { path, allowed });
             }
             path = Path::new("..").join(path);
         }
         Ok(Self {
             path: NAME.into(),
-            allow: Vec::new(),
+            allowed: Vec::new(),
         })
     }
 
@@ -48,8 +48,8 @@ impl ProjectFile {
         &self.path
     }
 
-    pub fn allow(&self) -> &[String] {
-        &self.allow
+    pub fn allowed(&self) -> &[String] {
+        &self.allowed
     }
 
     /// Reads the file again first, so that what somebody else has changed since stays.

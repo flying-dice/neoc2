@@ -2,17 +2,19 @@
 //! of the project, or as an answer at the terminal.
 
 use std::{
+    borrow::Cow,
     cell::RefCell,
-    env, fs,
-    io::{self, BufRead, IsTerminal, Write},
+    env,
+    io::{self, IsTerminal, Write},
 };
 
-use luau_vm::{Module, Permissions, flush_output};
+use luau_vm::{Module, Permissions};
 
 use crate::{
     arguments::{Arguments, names_in},
     files::modules_of_lute,
     project_file::{self, ProjectFile},
+    question::{Answer, Question},
 };
 
 /// The same names as for `--allow`. A program that a script starts gets it too, unlike the flag.
@@ -35,7 +37,7 @@ impl Grants {
         let places = [
             ("--allow", &arguments.allowed[..]),
             (VARIABLE, &variable),
-            (project_file::NAME, file.allow()),
+            (project_file::NAME, file.allowed()),
         ];
         for (place, names) in places {
             for name in names {
@@ -93,6 +95,11 @@ fn behind_lute(module: &str) -> Option<String> {
     }
 }
 
+/// The name by which people allow this module.
+fn name_to_allow(module: &str) -> Cow<'_, str> {
+    behind_lute(module).map_or(module.into(), Cow::Owned)
+}
+
 /// `@rust/std` brings `@rust/std/fs`, but not the other way around.
 fn covers(allowed: &str, module: &str) -> bool {
     let rest = module.strip_prefix(allowed);
@@ -101,8 +108,7 @@ fn covers(allowed: &str, module: &str) -> bool {
 
 impl Permissions for Grants {
     fn is_allowed(&self, module: &str) -> bool {
-        let behind = behind_lute(module);
-        let module = behind.as_deref().unwrap_or(module);
+        let module = &*name_to_allow(module);
         let is_named = || {
             let allowed = self.allowed.borrow();
             allowed.iter().any(|name| covers(name, module))
@@ -111,15 +117,15 @@ impl Permissions for Grants {
     }
 
     fn ask(&self, module: &str, place: &str) -> Result<(), String> {
-        let behind = behind_lute(module);
-        let module = behind.as_deref().unwrap_or(module);
+        let module = &*name_to_allow(module);
         let was_refused = self.refused.borrow().iter().any(|name| name == module);
         if self.can_ask && !was_refused {
-            // What the script has printed comes first.
-            flush_output();
-            let file = self.file.path().to_string_lossy();
-            let question = question(module, place, &file);
-            let answer = read_answer(&question, &mut io::stdin().lock(), &mut io::stderr());
+            let question = Question {
+                module,
+                place,
+                file: self.file.path(),
+            };
+            let answer = question.ask();
             if answer != Answer::No {
                 self.allowed.borrow_mut().push(module.to_owned());
                 if answer == Answer::Always {
@@ -137,99 +143,9 @@ impl Permissions for Grants {
     }
 }
 
-#[derive(Debug, PartialEq)]
-enum Answer {
-    No,
-    Once,
-    Always,
-}
-
-/// How many characters the question shows of the line of a script.
-const LONGEST_LINE: usize = 80;
-
-fn question(module: &str, place: &str, file: &str) -> String {
-    let mut question = format!("\u{26a0} neoc wants to load {module}\n");
-    if !place.is_empty() {
-        question += &format!("  at {}", visible(place));
-        if let Some(line) = line_at(place) {
-            // Not all of a long one, which could push the rest of the question away.
-            let line: String = line.trim().chars().take(LONGEST_LINE).collect();
-            question += &format!("   {}", visible(&line));
-        }
-        question.push('\n');
-    }
-    let file = visible(file);
-    question
-        + &format!("Allow {module}? [n]o / allow [o]nce / allow [a]lways (writes {file}) \u{203a} ")
-}
-
-/// The line of the script, if the place is one in a file on the disk.
-fn line_at(place: &str) -> Option<String> {
-    let (file, line) = place.rsplit_once(':')?;
-    // A file of the library. A project can have a folder with such a name, but `FilesAndLibrary` names it `./@std`.
-    if file.starts_with('@') {
-        return None;
-    }
-    let source = fs::read_to_string(file).ok()?;
-    let index = line.parse::<usize>().ok()?.checked_sub(1)?;
-    source.lines().nth(index).map(str::to_owned)
-}
-
-/// A script could write what a terminal obeys or does not show, and so make the question look like another one. So
-/// only letters, digits and what is in ASCII stay as they are.
-fn visible(text: &str) -> String {
-    let show = |letter: char| {
-        if letter == ' ' || letter.is_ascii_graphic() || letter.is_alphanumeric() {
-            letter.to_string()
-        } else {
-            letter.escape_unicode().to_string()
-        }
-    };
-    text.chars().map(show).collect()
-}
-
-/// Asks again for what is no answer. The end of the input is a no.
-fn read_answer(question: &str, input: &mut impl BufRead, output: &mut impl Write) -> Answer {
-    let mut question = question;
-    loop {
-        let _ = output.write_all(question.as_bytes());
-        let _ = output.flush();
-        let mut answer = String::new();
-        if !input.read_line(&mut answer).is_ok_and(|size| size > 0) {
-            return Answer::No;
-        }
-        match answer.trim().to_ascii_lowercase().as_str() {
-            "" | "n" | "no" => return Answer::No,
-            "o" | "once" => return Answer::Once,
-            "a" | "always" => return Answer::Always,
-            _ => question = "Please answer n, o or a \u{203a} ",
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn answer_to(input: &str) -> Answer {
-        read_answer("Allow?", &mut input.as_bytes(), &mut Vec::new())
-    }
-
-    #[test]
-    fn only_a_clear_answer_allows() {
-        for no in ["", "\n", "n\n", "NO\n", "yes\n", "y\n\n"] {
-            assert_eq!(answer_to(no), Answer::No, "{no:?}");
-        }
-        assert_eq!(answer_to("o\n"), Answer::Once);
-        assert_eq!(answer_to("yes\nOnce\n"), Answer::Once);
-        assert_eq!(answer_to("always\n"), Answer::Always);
-    }
-
-    #[test]
-    fn a_script_cannot_change_how_the_question_looks() {
-        let shown = visible("a\u{1b}[2J\rb\u{61c}é");
-        assert_eq!(shown, "a\\u{1b}[2J\\u{d}b\\u{61c}é");
-    }
 
     #[test]
     fn a_name_covers_only_what_is_inside_it() {
