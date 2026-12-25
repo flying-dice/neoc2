@@ -1,6 +1,6 @@
 //! Rust values that scripts hold, as userdata.
 //!
-//! A userdata with the tag [`OBJECT`] has a [`Stored`] in it. Only this file makes such userdata, and all `unsafe`
+//! A userdata with the tag [`tags::OBJECT`] has a [`Stored`] in it. Only this file makes such userdata, and all `unsafe`
 //! code for them is here. A `RefCell` says whether somebody uses the value already.
 
 use std::{
@@ -10,7 +10,7 @@ use std::{
     hash::{Hash, Hasher},
     mem::{self, ManuallyDrop},
     panic::{AssertUnwindSafe, catch_unwind},
-    ptr,
+    ptr, thread,
 };
 
 use luau_sys::*;
@@ -18,15 +18,9 @@ use luau_sys::*;
 use crate::{
     memory::collect_if_due,
     state::{Returned, State},
+    tags,
     typed::{Argument, Value, drop_panic},
 };
-
-/// The tag of the userdata. Scripts cannot make any with a tag.
-const OBJECT: c_int = 1;
-/// The tag of the keys in Luau's registry under which the metatables are. Not one of `integer::Kind`.
-const TYPE_KEY: c_int = 3;
-/// Under which the registry has the metatables that scripts find methods in. Not one of the tags in `memory`.
-const METHODS_KEY: c_int = 5;
 
 /// A Rust value that a script holds. A function returns one to give it away, and takes one to have it for
 /// itself, after which the script's is gone. To only use what a script holds, a function takes a `&T` or `&mut T`.
@@ -37,7 +31,7 @@ const METHODS_KEY: c_int = 5;
 /// struct Basket(Vec<String>);
 ///
 /// let mut vm = Vm::new()?;
-/// vm.offer(c"basket", || Object(Basket(Vec::new())))?;
+/// vm.offer(c"basket", || Object::new(Basket(Vec::new())))?;
 /// vm.offer(c"put", |basket: &mut Basket, fruit: &str| basket.0.push(fruit.to_owned()))?;
 /// vm.offer(c"count", |basket: &Basket| basket.0.len())?;
 /// vm.run(c"=example", br#"local mine = basket() put(mine, "pear") assert(count(mine) == 1)"#)?;
@@ -51,19 +45,46 @@ const METHODS_KEY: c_int = 5;
 /// A function that takes a value for itself has it alone: when it drops it, what the value owns is freed, such as
 /// the buffer of a `Vec`. The place of the `T` itself stays until the collector comes, so box what is large there.
 ///
-/// Values should not panic when dropped. As everywhere in Rust, the process ends if two of them do so in the same
-/// function.
+/// If several values panic when a function drops them, the script gets the first panic as its error. That is no longer
+/// so for one that was taken [out of the object](Object::into_inner): there Rust ends the process, as it does anywhere.
 ///
-/// It must own all that it has, because a script can keep it for as long as the VM is there:
+/// The `T` must own all that it has, because a script can keep it for as long as the VM is there:
 ///
 /// ```compile_fail
 /// # let mut vm = luau_vm::Vm::new().unwrap();
 /// fn iterate(text: &str) -> luau_vm::Object<std::str::Chars<'_>> {
-///     luau_vm::Object(text.chars())
+///     luau_vm::Object::new(text.chars())
 /// }
 /// vm.offer(c"iterate", iterate);
 /// ```
-pub struct Object<T>(pub T);
+pub struct Object<T>(Option<T>);
+
+impl<T> Object<T> {
+    pub const fn new(value: T) -> Self {
+        Self(Some(value))
+    }
+
+    pub fn into_inner(mut self) -> T {
+        self.0.take().expect("only this takes it")
+    }
+}
+
+/// While one panic unwinds, Rust ends the process if another one leaves a destructor. A script could cause that with two
+/// values that a function drops.
+impl<T> Drop for Object<T> {
+    fn drop(&mut self) {
+        if mem::needs_drop::<T>() && thread::panicking() {
+            drop_quietly(self.0.take());
+        }
+    }
+}
+
+/// What a panic of the value says is on stderr.
+fn drop_quietly<T>(value: T) {
+    if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(value))) {
+        drop_panic(panic);
+    }
+}
 
 /// What is in the userdata.
 struct Stored {
@@ -78,10 +99,7 @@ struct Stored {
 impl Drop for Stored {
     fn drop(&mut self) {
         // SAFETY: nobody uses the value after this.
-        let value = unsafe { ManuallyDrop::take(&mut self.value) };
-        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(value))) {
-            drop_panic(panic);
-        }
+        drop_quietly(unsafe { ManuallyDrop::take(&mut self.value) });
     }
 }
 
@@ -155,7 +173,7 @@ pub(crate) unsafe fn prepare(l: *mut lua_State) {
     }
 
     // SAFETY: as above.
-    unsafe { lua_setuserdatadtor(l, OBJECT, Some(drop_object)) };
+    unsafe { lua_setuserdatadtor(l, tags::OBJECT, Some(drop_object)) };
 }
 
 /// # Safety
@@ -170,7 +188,7 @@ pub(crate) unsafe fn push<T: 'static>(l: *mut lua_State, value: T) {
     // SAFETY: as above. Luau aligns the memory for any type of C. If there is none, this raises, and drops the
     // value. Nothing can raise between getting the memory and filling it.
     unsafe {
-        lua_newuserdatatagged(l, size_of::<Stored>(), OBJECT)
+        lua_newuserdatatagged(l, size_of::<Stored>(), tags::OBJECT)
             .cast::<Stored>()
             .write(value);
         push_metatable(l, ObjectType::of::<T>());
@@ -186,7 +204,7 @@ unsafe fn push_metatable(l: *mut lua_State, of: ObjectType) {
     let key = of.key();
     // SAFETY: as above. Only this file uses keys with this tag, and only for tables.
     unsafe {
-        if lua_rawgetptagged(l, LUA_REGISTRYINDEX, key, TYPE_KEY) != LUA_TNIL {
+        if lua_rawgetptagged(l, LUA_REGISTRYINDEX, key, tags::TYPE_KEY) != LUA_TNIL {
             return;
         }
         lua_settop(l, -2);
@@ -196,30 +214,42 @@ unsafe fn push_metatable(l: *mut lua_State, of: ObjectType) {
         lua_setfield(l, -2, c"__type".as_ptr());
         lua_setreadonly(l, -1, 1);
         lua_pushvalue(l, -1);
-        lua_rawsetptagged(l, LUA_REGISTRYINDEX, key, TYPE_KEY);
+        lua_rawsetptagged(l, LUA_REGISTRYINDEX, key, tags::TYPE_KEY);
     }
 }
 
 /// Lets scripts write `value:name()` for the functions of the table on top of the stack, until [`forget_methods`].
+/// Raises no error.
 ///
 /// # Safety
-/// `l` must be running a protected call, with room for a few values and a table on top.
+/// `l` must be running a protected call, with room for a few values and a table on top. [`prepare_methods`] must have
+/// been called for the type, and not `forget_methods` since then.
 pub(crate) unsafe fn set_methods(l: *mut lua_State, of: ObjectType) {
-    // SAFETY: as above.
+    // SAFETY: as above. The metatable is there and has room for both of its fields, whose names Luau keeps, so
+    // nothing here needs memory.
     unsafe {
         push_metatable(l, of);
-        if lua_rawgetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), METHODS_KEY) == LUA_TNIL {
+        lua_pushvalue(l, -2);
+        set_index(l);
+        lua_settop(l, -2);
+    }
+}
+
+/// Does all of [`set_methods`] that can run out of memory.
+///
+/// # Safety
+/// `l` must be running a protected call, with room for a few values.
+pub(crate) unsafe fn prepare_methods(l: *mut lua_State, of: ObjectType) {
+    // SAFETY: as above.
+    unsafe {
+        if lua_rawgetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), tags::METHODS_KEY) == LUA_TNIL {
             lua_settop(l, -2);
             lua_createtable(l, 0, 0);
             lua_pushvalue(l, -1);
-            lua_rawsetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), METHODS_KEY);
+            lua_rawsetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), tags::METHODS_KEY);
         }
-        lua_pushvalue(l, -2);
+        push_metatable(l, of);
         lua_rawseti(l, -2, lua_objlen(l, -2) + 1);
-        lua_settop(l, -2);
-
-        lua_pushvalue(l, -2);
-        set_index(l);
         lua_settop(l, -2);
     }
 }
@@ -229,9 +259,9 @@ pub(crate) unsafe fn set_methods(l: *mut lua_State, of: ObjectType) {
 /// # Safety
 /// `l` must be running a protected call, with room for a few values.
 pub(crate) unsafe fn forget_methods(l: *mut lua_State) {
-    // SAFETY: as above. Only `set_methods` uses the key, for a list of metatables.
+    // SAFETY: as above. Only `prepare_methods` uses the key, for a list of metatables.
     unsafe {
-        if lua_rawgetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), METHODS_KEY) != LUA_TNIL {
+        if lua_rawgetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), tags::METHODS_KEY) != LUA_TNIL {
             for place in 1..=lua_objlen(l, -1) {
                 lua_rawgeti(l, -1, place);
                 lua_pushnil(l);
@@ -239,7 +269,7 @@ pub(crate) unsafe fn forget_methods(l: *mut lua_State) {
                 lua_settop(l, -2);
             }
             lua_pushnil(l);
-            lua_rawsetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), METHODS_KEY);
+            lua_rawsetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), tags::METHODS_KEY);
         }
         lua_settop(l, -2);
     }
@@ -248,7 +278,8 @@ pub(crate) unsafe fn forget_methods(l: *mut lua_State) {
 /// Takes a value off the stack, and gives it to the metatable of a type below it.
 ///
 /// # Safety
-/// `l` must be running a protected call, with room for a value.
+/// `l` must be running a protected call, with room for a value. On its stack must be a metatable from
+/// [`push_metatable`], and the value on top of it.
 unsafe fn set_index(l: *mut lua_State) {
     // SAFETY: as above.
     unsafe {
@@ -271,7 +302,7 @@ pub(crate) unsafe fn content<'a, T: 'static>(
     // SAFETY: as above. Only `push` makes userdata with this tag. Luau never moves it, and keeps it as long as it
     // is on the stack.
     let stored = unsafe {
-        lua_touserdatatagged(l, argument, OBJECT)
+        lua_touserdatatagged(l, argument, tags::OBJECT)
             .cast::<Stored>()
             .as_ref()
     }?;
@@ -406,7 +437,7 @@ impl<T: 'static> Argument for Object<T> {
     fn lend((content, function): &mut Self::Held<'_>) -> Self {
         let taken = Content::TakenBy(mem::take(function));
         match mem::replace(&mut **content, taken) {
-            Content::Here(value) => Self(value),
+            Content::Here(value) => Self::new(value),
             Content::TakenBy(_) => unreachable!("`borrow_exclusively` refuses it"),
         }
     }
@@ -417,6 +448,6 @@ impl<T: 'static> Value for Object<T> {
 
     #[inline]
     fn give(value: Self, state: State<'_>) -> Returned<'_> {
-        state.return_object(value.0)
+        state.return_object(value.into_inner())
     }
 }
