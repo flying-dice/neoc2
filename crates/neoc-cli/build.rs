@@ -5,7 +5,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Where the modules behind each of Lute's aliases are. `src/files.rs` says who can use which.
+/// Where the modules behind each of Lute's aliases are. `src/files.rs` offers them all, but `@batteries` only to
+/// the library.
 const LIBRARY_FOLDERS: [(&str, &str); 3] = [
     ("@batteries", "../../vendor/lute/batteries"),
     ("@lute", "luau/lute"),

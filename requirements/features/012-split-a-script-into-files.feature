@@ -3,8 +3,9 @@ Feature: Split a script into files
   I want to load my other Luau files with `require`
   So that I can split a script up, and use a part of it in more than one place
 
-  The rules are Luau's own: a path starts with `./`, `../` or `@`, and has no extension. An alias, which starts with `@`, is in a `.luaurc` or a
-  `.config.luau`. Some need neither: `@self` is the folder of an `init.luau`, and neoc has its own, such as `@std`.
+  The rules are Luau's own: what a script gives to `require` starts with `./`, `../` or `@`, and has no extension. An alias, which starts with
+  `@`, is in a `.luaurc` or a `.config.luau`. The path that it stands for can also be `shared/libs`, `~/shared`, or a whole one with an extension.
+  Some aliases need no such file: `@self` is the folder of an `init.luau`, and neoc has its own, such as `@std`.
 
   Scenario: Another file
     Given a file `main.luau` containing:

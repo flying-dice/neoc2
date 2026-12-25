@@ -158,7 +158,7 @@ fn a_folder_can_have_the_name_of_the_home_folder() {
 
 /// On Windows and most Macs all of these names are one file.
 #[test]
-fn names_in_another_case_are_one_module_if_they_are_one_file() {
+fn names_in_another_case_are_one_module_if_the_system_gives_them_one_path() {
     let dir = TempDir::new().unwrap();
     let dir = dir.path();
     fs::create_dir(dir.join("fruit")).unwrap();

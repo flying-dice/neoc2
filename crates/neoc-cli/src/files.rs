@@ -146,12 +146,10 @@ impl Files for FilesAndLibrary {
     }
 
     fn alias(&self, name: &str, from: &Path) -> Option<PathBuf> {
-        match name {
-            "lute" | "std" => Some(format!("@{name}").into()),
-            // As in Lute, a script needs its own copy of the batteries.
-            "batteries" if has_library_prefix(from) => Some("@batteries".into()),
-            _ => None,
-        }
+        let folder = PathBuf::from(format!("@{name}"));
+        // As in Lute, a script needs its own copy of the batteries.
+        let is_offered = name != "batteries" || has_library_prefix(from);
+        (is_offered && self.is_directory(&folder)).then_some(folder)
     }
 }
 
