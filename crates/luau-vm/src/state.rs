@@ -121,10 +121,40 @@ impl<'call> State<'call> {
     /// Nothing if it is something else. Unlike `number`, it does not take a text for a number.
     #[inline]
     pub(crate) fn number_only(&self, argument: c_int) -> Option<f64> {
+        self.is_number(argument).then(|| self.number(argument))
+    }
+
+    #[inline]
+    pub(crate) fn argument_count(&self) -> c_int {
+        // SAFETY: the call is running, and has nothing but its arguments on the stack yet.
+        unsafe { lua_gettop(self.0) }
+    }
+
+    #[inline]
+    pub(crate) fn is_number(&self, argument: c_int) -> bool {
+        self.luau_type(argument) == LUA_TNUMBER
+    }
+
+    #[inline]
+    pub(crate) fn is_boolean(&self, argument: c_int) -> bool {
+        self.luau_type(argument) == LUA_TBOOLEAN
+    }
+
+    #[inline]
+    pub(crate) fn is_text(&self, argument: c_int) -> bool {
+        self.luau_type(argument) == LUA_TSTRING
+    }
+
+    #[inline]
+    pub(crate) fn is_table(&self, argument: c_int) -> bool {
+        self.luau_type(argument) == LUA_TTABLE
+    }
+
+    #[inline]
+    fn luau_type(&self, argument: c_int) -> c_int {
         check_index(argument);
         // SAFETY: as in `number`.
-        let is_number = unsafe { lua_type(self.0, argument) } == LUA_TNUMBER;
-        is_number.then(|| self.number(argument))
+        unsafe { lua_type(self.0, argument) }
     }
 
     /// Nothing if it is something else.
@@ -232,7 +262,8 @@ impl<'call> State<'call> {
         Returned(1, PhantomData)
     }
 
-    /// The results of both, in this order. A call has room for a few, so nobody may chain many.
+    /// The results of both, in this order. Those that are chained this way, and what the last one needs meanwhile, must
+    /// fit into the `LUA_MINSTACK` places of a call. `several!` chains at most eight.
     #[inline]
     pub(crate) fn return_both(
         self,

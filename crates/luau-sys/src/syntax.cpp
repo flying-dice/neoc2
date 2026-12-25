@@ -15,6 +15,7 @@
 
 #include "Luau/Ast.h"
 #include "Luau/Common.h"
+#include "Luau/BytecodeBuilder.h"
 #include "Luau/Compiler.h"
 #include "Luau/Cst.h"
 #include "Luau/Location.h"
@@ -25,6 +26,7 @@
 #include "lua.h"
 #include "lualib.h"
 
+#include "syntax_depth.h"
 #include "syntax_tokens.h"
 
 #include <cstddef>
@@ -2023,8 +2025,8 @@ struct AstSerialize final : TokenSerialize
             return node->visit(this);
 
         const auto cstNode = lookupCstNode<Luau::CstTypePackExplicit>(pack);
-        leftOut.insert(offsetOf(cstNode->openParenthesesPosition));
-        leftOut.insert(offsetOf(cstNode->closeParenthesesPosition));
+        offsetsAllowedInTrivia.insert(offsetOf(cstNode->openParenthesesPosition));
+        offsetsAllowedInTrivia.insert(offsetOf(cstNode->closeParenthesesPosition));
         serializeTypePack(pack, /* hasParentheses= */ false);
     }
 
@@ -2437,6 +2439,7 @@ int luau_parse(lua_State* L)
     SourceResult result = parse(source);
 
     raiseErrors(L, result.parseResult.errors);
+    checkDepth(L, result.parseResult.root);
 
     lua_rawcheckstack(L, 6);
 
@@ -2475,6 +2478,7 @@ int luau_parseexpr(lua_State* L)
     ExprResult result = parseExpr(source);
 
     raiseErrors(L, result.parseResult.errors);
+    checkDepth(L, result.parseResult.root);
 
     AstSerialize serializer{L, source, std::move(result.parseResult.cstNodeMap), std::move(result.parseResult.commentLocations)};
     result.parseResult.root->visit(&serializer);
@@ -2533,6 +2537,33 @@ inline int check_int_field(lua_State* L, int obj_idx, const char* field_name, in
     return value;
 }
 
+// As `Luau::compile`, with a look at the tree before the compiler gets it.
+static std::string compile(lua_State* L, const std::string& source, const Luau::CompileOptions& options)
+{
+    auto errorAt = [](const Luau::Location& location, const char* message)
+    {
+        return Luau::BytecodeBuilder::getError(":" + std::to_string(location.begin.line + 1) + ": " + message);
+    };
+
+    Luau::Allocator allocator;
+    Luau::AstNameTable names(allocator);
+    Luau::ParseResult result = Luau::Parser::parse(source.data(), source.size(), names, allocator);
+    if (!result.errors.empty())
+        return errorAt(result.errors.front().getLocation(), result.errors.front().what());
+    checkDepth(L, result.root);
+
+    try
+    {
+        Luau::BytecodeBuilder bytecode;
+        Luau::compileOrThrow(bytecode, result, names, options);
+        return bytecode.getBytecode();
+    }
+    catch (const Luau::CompileError& error)
+    {
+        return errorAt(error.getLocation(), error.what());
+    }
+}
+
 int compile_luau(lua_State* L)
 {
     std::string source = checkSource(L, 1);
@@ -2546,7 +2577,7 @@ int compile_luau(lua_State* L)
         opts.coverageLevel = check_int_field(L, 2, "coveragelevel", 1);
     }
 
-    std::string bytecode = Luau::compile(source, opts);
+    std::string bytecode = compile(L, source, opts);
 
     memcpy(lua_newuserdata(L, bytecode.size()), bytecode.data(), bytecode.size());
 

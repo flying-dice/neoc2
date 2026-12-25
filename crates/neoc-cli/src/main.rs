@@ -15,7 +15,8 @@ const MODULES: &[Module] = &[lute::MODULE, program::MODULE, LUAU];
 const LUAU: Module = Module {
     name: c"@neoc/luau",
     functions: luau_functions,
-    modules: &[],
+    modules: Vec::new,
+    refused: Vec::new,
 };
 
 fn main() -> ExitCode {

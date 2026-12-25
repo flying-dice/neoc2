@@ -47,7 +47,8 @@ mod tests {
     const LUAU: Module = Module {
         name: c"@test/luau",
         functions: luau_functions,
-        modules: &[],
+        modules: Vec::new,
+        refused: Vec::new,
     };
 
     /// `/shop/main.luau` and `/shop/pears.luau`. The second is no source that Luau could load.
@@ -152,6 +153,32 @@ mod tests {
                     local is_parsed, result = pcall(luau.parse_expression, source)
                     assert(is_parsed or string.find(result, 'recursion', 1, true), result)
                 end
+            end");
+    }
+
+    /// A chain in each of many groups is deeper than one of either alone, for which Luau has a limit.
+    #[test]
+    fn what_is_deeper_than_the_stack_is_an_error() {
+        run("local function nested(open, close, count, links)
+                return open:rep(count) .. '1' .. (('+a'):rep(links) .. close):rep(count)
+            end
+            local parts = {
+                { '(', ')' }, { '{', '}' }, { 'a(', ')' }, { 'a[', ']' }, { '-(', ')' },
+                { 'if a then ', ' else 1' }, { 'function() return ', ' end' },
+            }
+            for _, part in parts do
+                for _, count in { 4, 200 } do
+                    local source = nested(part[1], part[2], count, 2800 // count)
+                    for _, run in { luau.parse, luau.compile } do
+                        local is_done, result = pcall(run, 'return ' .. source)
+                        assert(is_done or string.find(result, 'nested too deeply', 1, true), result)
+                    end
+                end
+            end
+            local source = nested('(', ')', 400, 500)
+            for _, run in { luau.parse_expression, luau.parse, luau.compile } do
+                local _, message = pcall(run, if run == luau.parse_expression then source else 'return ' .. source)
+                assert(string.find(message, 'nested too deeply', 1, true), message)
             end");
     }
 

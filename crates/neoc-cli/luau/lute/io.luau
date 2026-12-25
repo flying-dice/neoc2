@@ -5,7 +5,7 @@ local program = require("@neoc/program")
 
 return table.freeze({
 	write = function(...: string)
-		-- What the script has printed before comes before.
+		-- `print` has a buffer of its own, which goes first to keep the order.
 		program.flush_output()
 		io.write({ ... })
 	end,

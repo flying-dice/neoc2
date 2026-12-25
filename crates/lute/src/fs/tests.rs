@@ -160,6 +160,17 @@ fn a_file_that_nobody_may_write_can_be_copied_onto_itself() {
 }
 
 #[test]
+fn a_file_that_is_open_to_read_does_not_even_take_nothing() {
+    let folder = TempDir::new().unwrap();
+    let path = within(&folder, "file");
+    put(&path, b"content");
+    let file = open_to_read(&path).unwrap();
+    assert!(write(file, b"").is_err());
+    assert!(write(file, b"more").is_err());
+    close(file).unwrap();
+}
+
+#[test]
 fn a_file_with_more_than_a_text_can_have_is_an_error() {
     let folder = TempDir::new().unwrap();
     let path = within(&folder, "file");
@@ -243,16 +254,21 @@ fn a_new_copy_gets_the_permissions_of_the_source() {
 fn a_copy_does_not_show_others_what_the_source_hides() {
     for (source_mode, old_mode, expected) in [
         (0o600, 0o644, 0o600),
-        (0o440, 0o666, 0o640),
+        (0o400, 0o666, 0o400),
         (0o755, 0o600, 0o600),
     ] {
         let folder = TempDir::new().unwrap();
         let old = folder.path().join("old");
         put_with_mode(&folder.path().join("source"), "new", source_mode);
         put_with_mode(&old, "mine", old_mode);
+        let mut open_before = File::open(&old).unwrap();
         copy(&within(&folder, "source"), &within(&folder, "old")).unwrap();
         assert_eq!(std::fs::read(&old).unwrap(), b"new");
         assert_eq!(mode_of(&old), expected);
+        let mut seen = String::new();
+        open_before.read_to_string(&mut seen).unwrap();
+        let shows_more = old_mode != expected;
+        assert_eq!(seen, if shows_more { "mine" } else { "new" });
     }
 }
 
@@ -356,17 +372,31 @@ fn links_and_names_that_are_not_utf_8_work() {
     assert!(!exists(&link).unwrap());
 }
 
+/// Windows counts in steps of 100 nanoseconds.
 #[test]
 fn a_time_goes_as_far_as_its_number() {
+    const STEP: i64 = 100;
+
     let limit = Duration::from_nanos(i64::MIN.unsigned_abs());
-    let nanosecond = Duration::from_nanos(1);
+    let step = Duration::from_nanos(STEP.unsigned_abs());
     for (time, expected) in [
-        (UNIX_EPOCH - limit, i64::MIN),
-        (UNIX_EPOCH - limit - nanosecond, i64::MIN),
-        (UNIX_EPOCH - nanosecond, -1),
-        (UNIX_EPOCH + (limit - nanosecond), i64::MAX),
-        (UNIX_EPOCH + limit, i64::MAX),
+        (UNIX_EPOCH - limit - step, i64::MIN),
+        (UNIX_EPOCH - step, -STEP),
+        (UNIX_EPOCH + step, STEP),
+        (UNIX_EPOCH + limit + step, i64::MAX),
     ] {
         assert_eq!(nanoseconds_since_1970(time), expected);
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_time_reaches_both_limits_of_its_number() {
+    let limit = Duration::from_nanos(i64::MIN.unsigned_abs());
+    let nanosecond = Duration::from_nanos(1);
+    assert_eq!(nanoseconds_since_1970(UNIX_EPOCH - limit), i64::MIN);
+    assert_eq!(
+        nanoseconds_since_1970(UNIX_EPOCH + (limit - nanosecond)),
+        i64::MAX
+    );
 }
