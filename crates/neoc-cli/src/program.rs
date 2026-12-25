@@ -18,19 +18,23 @@ pub const MODULE: Module = Module {
             Offer::new(c"flush_output", flush_output),
         ]
     },
+    methods_of: None,
     modules: Vec::new,
     refused: Vec::new,
 };
 
-/// What `neoc` changes in `@rust/std`.
+/// What `neoc` changes in `@rust/std`. It must come behind the module itself, since the later of two functions with one name is
+/// the one that scripts get.
 pub const CHANGES_IN_STD: Module = Module {
     name: c"@rust/std",
     functions: Vec::new,
+    methods_of: None,
     modules: || {
         vec![
             Module {
                 name: c"process",
                 functions: || vec![Offer::new(c"exit", exit)],
+                methods_of: None,
                 modules: Vec::new,
                 refused: || {
                     vec![Refused {
@@ -42,6 +46,7 @@ pub const CHANGES_IN_STD: Module = Module {
             Module {
                 name: c"thread",
                 functions: Vec::new,
+                methods_of: None,
                 modules: Vec::new,
                 refused: || {
                     vec![Refused {

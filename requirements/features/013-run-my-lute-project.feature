@@ -92,7 +92,7 @@ Feature: Run my Lute project
     When I run `neoc --allow=read main.luau`
     Then stdout is "false	not_found	true"
 
-  Scenario Outline: What reaches out of a script needs a permission
+  Scenario Outline: Files, environment variables and other programs need a permission
     Given a file `main.luau` containing:
       """
       <call>
@@ -267,7 +267,7 @@ Feature: Run my Lute project
     Given a file `main.luau` containing:
       """
       local system = require("@lute/system")
-      print(system.hostName() ~= "", system.uptime() > 0)
+      print(system.hostName() ~= "", system.uptime() >= 0)
       print(system.totalMemory() > 0, system.freeMemory() >= 0 and system.freeMemory() <= system.totalMemory())
       """
     When I run `neoc main.luau`

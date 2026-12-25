@@ -98,16 +98,16 @@ fn halved(nanoseconds: u128, numerator: u128, halvings: u32) -> Option<u128> {
 /// Nothing if the divisor is 0 or the result needs more than 128 bits.
 fn divided(nanoseconds: u128, divisor: u128, halvings: u32) -> Option<u128> {
     let mut quotient = nanoseconds.checked_div(divisor)?;
-    let mut rest = nanoseconds % divisor;
+    let mut remainder = nanoseconds % divisor;
     for _ in 0..halvings {
-        rest *= 2;
-        let is_more = rest >= divisor;
-        quotient = quotient.checked_mul(2)? + u128::from(is_more);
-        if is_more {
-            rest -= divisor;
+        remainder *= 2;
+        let next_bit_is_one = remainder >= divisor;
+        quotient = quotient.checked_mul(2)? + u128::from(next_bit_is_one);
+        if next_bit_is_one {
+            remainder -= divisor;
         }
     }
-    let is_rounded_up = halvings > 0 && rest * 2 >= divisor;
+    let is_rounded_up = halvings > 0 && remainder * 2 >= divisor;
     quotient.checked_add(is_rounded_up.into())
 }
 

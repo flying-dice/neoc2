@@ -6,12 +6,14 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
     name: c"@rust/std",
     functions: || ::std::vec![
     ],
+    methods_of: ::std::option::Option::None,
     modules: || ::std::vec![
         ::luau_vm::Module {
             name: c"any",
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"type_name_of_val", |a0: &str| ::std::borrow::ToOwned::to_owned(::std::any::type_name_of_val(a0))),
             ],
+            methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
             ],
             refused: || ::std::vec![
@@ -25,6 +27,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             name: c"arch",
             functions: || ::std::vec![
             ],
+            methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
                 ::luau_vm::Module {
                     name: c"x86_64",
@@ -34,6 +37,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"_bswap64", ::std::arch::x86_64::_bswap64),
                         ::luau_vm::Offer::new(c"_mm_pause", ::std::arch::x86_64::_mm_pause),
                     ],
+                    methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
@@ -71,6 +75,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"max", |a0: &str, a1: &str| ::std::borrow::ToOwned::to_owned(::std::cmp::max(a0, a1))),
                 ::luau_vm::Offer::new(c"min", |a0: &str, a1: &str| ::std::borrow::ToOwned::to_owned(::std::cmp::min(a0, a1))),
             ],
+            methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
             ],
             refused: || ::std::vec![
@@ -88,6 +93,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"identity", ::luau_vm::Either(|a0: f64| -> f64 { ::std::convert::identity(a0) }, |a0: &str| ::std::borrow::ToOwned::to_owned(::std::convert::identity(a0)))),
             ],
+            methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
             ],
             refused: || ::std::vec![
@@ -103,6 +109,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"set_current_dir", |a0: &str| ::std::result::Result::map_err(::std::env::set_current_dir(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"var", |a0: &str| ::std::result::Result::map_err(::std::env::var(a0), |error| ::luau_vm::Coded::new(&error, "var_error"))),
             ],
+            methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
             ],
             refused: || ::std::vec![
@@ -136,6 +143,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"soft_link", |a0: &str, a1: &str| ::std::result::Result::map_err(::std::fs::soft_link(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"write", |a0: &str, a1: &str| ::std::result::Result::map_err(::std::fs::write(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
             ],
+            methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
             ],
             refused: || ::std::vec![
@@ -157,6 +165,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"select_unpredictable", ::luau_vm::Either(|a0: bool, a1: f64, a2: f64| -> f64 { ::std::hint::select_unpredictable(a0, a1, a2) }, |a0: bool, a1: &str, a2: &str| ::std::borrow::ToOwned::to_owned(::std::hint::select_unpredictable(a0, a1, a2)))),
                 ::luau_vm::Offer::new(c"spin_loop", ::std::hint::spin_loop),
             ],
+            methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
             ],
             refused: || ::std::vec![
@@ -175,6 +184,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"min_align_of_val", |a0: &str| -> usize { ::std::mem::min_align_of_val(a0) }),
                 ::luau_vm::Offer::new(c"size_of_val", |a0: &str| -> usize { ::std::mem::size_of_val(a0) }),
             ],
+            methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
             ],
             refused: || ::std::vec![
@@ -200,6 +210,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             name: c"option",
             functions: || ::std::vec![
             ],
+            methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
                 ::luau_vm::Module {
                     name: c"Option",
@@ -207,6 +218,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"Some", |a0: f64| -> ::std::option::Option<f64> { ::std::option::Option::Some(a0) }),
                         ::luau_vm::Offer::new(c"unwrap_or", ::luau_vm::Either(|a0: Option<f64>, a1: f64| -> f64 { ::std::option::Option::unwrap_or(a0, a1) }, |a0: Option<&str>, a1: &str| ::std::borrow::ToOwned::to_owned(::std::option::Option::unwrap_or(a0, a1)))),
                     ],
+                    methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
@@ -243,11 +255,13 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             name: c"os",
             functions: || ::std::vec![
             ],
+            methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
                 #[cfg(any(target_os = "linux", target_os = "macos"))] ::luau_vm::Module {
                     name: c"unix",
                     functions: || ::std::vec![
                     ],
+                    methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
                         ::luau_vm::Module {
                             name: c"fs",
@@ -257,6 +271,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                                 ::luau_vm::Offer::new(c"lchown", |a0: &str, a1: Option<u32>, a2: Option<u32>| ::std::result::Result::map_err(::std::os::unix::fs::lchown(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                                 ::luau_vm::Offer::new(c"symlink", |a0: &str, a1: &str| ::std::result::Result::map_err(::std::os::unix::fs::symlink(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                             ],
+                            methods_of: ::std::option::Option::None,
                             modules: || ::std::vec![
                             ],
                             refused: || ::std::vec![
@@ -271,6 +286,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                             functions: || ::std::vec![
                                 ::luau_vm::Offer::new(c"parent_id", ::std::os::unix::process::parent_id),
                             ],
+                            methods_of: ::std::option::Option::None,
                             modules: || ::std::vec![
                             ],
                             refused: || ::std::vec![
@@ -285,6 +301,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     name: c"windows",
                     functions: || ::std::vec![
                     ],
+                    methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
                         ::luau_vm::Module {
                             name: c"fs",
@@ -292,6 +309,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                                 ::luau_vm::Offer::new(c"symlink_dir", |a0: &str, a1: &str| ::std::result::Result::map_err(::std::os::windows::fs::symlink_dir(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                                 ::luau_vm::Offer::new(c"symlink_file", |a0: &str, a1: &str| ::std::result::Result::map_err(::std::os::windows::fs::symlink_file(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                             ],
+                            methods_of: ::std::option::Option::None,
                             modules: || ::std::vec![
                             ],
                             refused: || ::std::vec![
@@ -322,6 +340,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"panic_any", |a0: f64| -> () { ::std::panic::panic_any(a0) }),
             ],
+            methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
             ],
             refused: || ::std::vec![
@@ -341,12 +360,14 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             name: c"primitive",
             functions: || ::std::vec![
             ],
+            methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
                 ::luau_vm::Module {
                     name: c"bool",
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"then_some", |a0: bool, a1: f64| -> ::std::option::Option<f64> { ::std::primitive::bool::then_some(a0, a1) }),
                     ],
+                    methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
@@ -422,6 +443,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"to_radians", ::std::primitive::f64::to_radians),
                         ::luau_vm::Offer::new(c"trunc", ::std::primitive::f64::trunc),
                     ],
+                    methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
@@ -554,6 +576,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"wrapping_sub", ::std::primitive::i16::wrapping_sub),
                         ::luau_vm::Offer::new(c"wrapping_sub_unsigned", ::std::primitive::i16::wrapping_sub_unsigned),
                     ],
+                    methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
@@ -685,6 +708,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"wrapping_sub", ::std::primitive::i32::wrapping_sub),
                         ::luau_vm::Offer::new(c"wrapping_sub_unsigned", ::std::primitive::i32::wrapping_sub_unsigned),
                     ],
+                    methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
@@ -816,6 +840,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"wrapping_sub", ::std::primitive::i64::wrapping_sub),
                         ::luau_vm::Offer::new(c"wrapping_sub_unsigned", ::std::primitive::i64::wrapping_sub_unsigned),
                     ],
+                    methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
@@ -947,6 +972,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"wrapping_sub", ::std::primitive::i8::wrapping_sub),
                         ::luau_vm::Offer::new(c"wrapping_sub_unsigned", ::std::primitive::i8::wrapping_sub_unsigned),
                     ],
+                    methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
@@ -1078,6 +1104,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"wrapping_sub", ::std::primitive::isize::wrapping_sub),
                         ::luau_vm::Offer::new(c"wrapping_sub_unsigned", ::std::primitive::isize::wrapping_sub_unsigned),
                     ],
+                    methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
@@ -1137,6 +1164,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"trim_start_matches", |a0: &str, a1: &str| ::std::borrow::ToOwned::to_owned(::std::primitive::str::trim_start_matches(a0, a1))),
                         ::luau_vm::Offer::new(c"trim_suffix", |a0: &str, a1: &str| ::std::borrow::ToOwned::to_owned(::std::primitive::str::trim_suffix(a0, a1))),
                     ],
+                    methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
@@ -1303,6 +1331,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"wrapping_sub", ::std::primitive::u16::wrapping_sub),
                         ::luau_vm::Offer::new(c"wrapping_sub_signed", ::std::primitive::u16::wrapping_sub_signed),
                     ],
+                    methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
@@ -1439,6 +1468,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"wrapping_sub", ::std::primitive::u32::wrapping_sub),
                         ::luau_vm::Offer::new(c"wrapping_sub_signed", ::std::primitive::u32::wrapping_sub_signed),
                     ],
+                    methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
@@ -1574,6 +1604,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"wrapping_sub", ::std::primitive::u64::wrapping_sub),
                         ::luau_vm::Offer::new(c"wrapping_sub_signed", ::std::primitive::u64::wrapping_sub_signed),
                     ],
+                    methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
@@ -1709,6 +1740,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"wrapping_sub", ::std::primitive::u8::wrapping_sub),
                         ::luau_vm::Offer::new(c"wrapping_sub_signed", ::std::primitive::u8::wrapping_sub_signed),
                     ],
+                    methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
@@ -1849,6 +1881,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"wrapping_sub", ::std::primitive::usize::wrapping_sub),
                         ::luau_vm::Offer::new(c"wrapping_sub_signed", ::std::primitive::usize::wrapping_sub_signed),
                     ],
+                    methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
@@ -1883,6 +1916,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"exit", |a0: i32| -> () { ::std::process::exit(a0) }),
                 ::luau_vm::Offer::new(c"id", ::std::process::id),
             ],
+            methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
             ],
             refused: || ::std::vec![
@@ -1898,6 +1932,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"from_utf8", |a0: &[u8]| ::std::result::Result::map_err(::std::result::Result::map(::std::str::from_utf8(a0), ::std::borrow::ToOwned::to_owned), |error| ::luau_vm::Coded::new(&error, "utf8_error"))),
             ],
+            methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
             ],
             refused: || ::std::vec![
@@ -1913,6 +1948,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             name: c"string",
             functions: || ::std::vec![
             ],
+            methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
                 ::luau_vm::Module {
                     name: c"String",
@@ -1924,6 +1960,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"new", ::std::string::String::new),
                         ::luau_vm::Offer::new(c"with_capacity", ::std::string::String::with_capacity),
                     ],
+                    methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
@@ -1953,12 +1990,14 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             name: c"sync",
             functions: || ::std::vec![
             ],
+            methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
                 ::luau_vm::Module {
                     name: c"atomic",
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"spin_loop_hint", ::std::sync::atomic::spin_loop_hint),
                     ],
+                    methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
@@ -1993,6 +2032,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"sleep_ms", ::std::thread::sleep_ms),
                 ::luau_vm::Offer::new(c"yield_now", ::std::thread::yield_now),
             ],
+            methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
             ],
             refused: || ::std::vec![

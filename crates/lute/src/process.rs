@@ -47,7 +47,12 @@ pub fn run(
     extra_variables: Vec<&[u8]>,
     stdio: &str,
 ) -> Result<Finished, Error> {
-    refuse_too_long(&[&[program], &*arguments, &extra_variables])?;
+    refuse_too_long(&[
+        &[program],
+        &*arguments,
+        directory.as_slice(),
+        &extra_variables,
+    ])?;
     let mut command = Command::new(os_text::from_bytes(program)?);
     for argument in arguments {
         command.arg(os_text::from_bytes(argument)?);
@@ -63,7 +68,12 @@ pub fn run_in_shell(
     extra_variables: Vec<&[u8]>,
     stdio: &str,
 ) -> Result<Finished, Error> {
-    refuse_too_long(&[&[command], &extra_variables])?;
+    refuse_too_long(&[
+        shell.as_slice(),
+        &[command],
+        directory.as_slice(),
+        &extra_variables,
+    ])?;
     let shell = shell.map(os_text::from_bytes).transpose()?;
     let command = with_shell(os_text::from_bytes(command)?, shell);
     finish(command, directory, &extra_variables, stdio)
@@ -126,15 +136,18 @@ fn finish(
         command.current_dir(os_text::from_bytes(directory)?);
     }
     environment::give_to(&mut command, extra_variables)?;
-    let kind_of_stdio = match stdio {
-        "default" => {
-            let finished = run_outside_tokio(|| finish_with_output(command));
-            return finished.map_err(Error::Spawning)?;
-        }
-        "inherit" => Stdio::inherit,
-        "none" => Stdio::null,
-        _ => return Err(Error::UnknownStdio(stdio.to_owned())),
-    };
+    match stdio {
+        "default" => run_outside_tokio(|| finish_with_output(command)).map_err(Error::Spawning)?,
+        "inherit" => finish_without_output(command, Stdio::inherit),
+        "none" => finish_without_output(command, Stdio::null),
+        _ => Err(Error::UnknownStdio(stdio.to_owned())),
+    }
+}
+
+fn finish_without_output(
+    mut command: Command,
+    kind_of_stdio: fn() -> Stdio,
+) -> Result<Finished, Error> {
     command
         .stdin(kind_of_stdio())
         .stdout(kind_of_stdio())
@@ -151,7 +164,7 @@ fn finish_with_output(mut command: Command) -> Result<Finished, Error> {
     let mut program = command.spawn().map_err(Error::Spawning)?;
     // It would keep the pipes open.
     drop(command);
-    let output = outputs.read(MAX_TEXT_SIZE);
+    let output = outputs.read(MAX_TEXT_SIZE, &mut program);
     if output.is_err() {
         // If it has ended already, that is just as good.
         let _ = program.kill();
