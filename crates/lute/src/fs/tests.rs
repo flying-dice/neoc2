@@ -277,18 +277,23 @@ fn a_copy_does_not_show_others_what_the_source_hides() {
 fn who_can_read_a_file_follows_from_owner_group_and_mode() {
     let readers = |owner, group, mode| Readers { owner, group, mode };
     let source = readers(1, 1, 0o640);
-    for (target, are_more) in [
+    for (target, include_more) in [
         (readers(1, 1, 0o640), false),
         (readers(1, 1, 0o622), false),
         (readers(1, 1, 0o644), true),
         (readers(1, 2, 0o640), true),
         (readers(2, 1, 0o640), true),
-        (readers(2, 1, 0o240), false),
+        (readers(2, 1, 0o240), true),
     ] {
-        assert_eq!(target.are_more_than(&source), are_more, "{:o}", target.mode);
+        assert_eq!(
+            target.include_more_than(&source),
+            include_more,
+            "{:o}",
+            target.mode
+        );
     }
     // What anyone can read stays with whoever has the target.
-    assert!(!readers(2, 2, 0o664).are_more_than(&readers(1, 1, 0o644)));
+    assert!(!readers(2, 2, 0o664).include_more_than(&readers(1, 1, 0o644)));
 }
 
 #[cfg(windows)]

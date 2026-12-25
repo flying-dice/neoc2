@@ -240,15 +240,20 @@ fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// On Unix, a new file has the permissions of the source from the start, or others could open it before it has them.
-fn copy_target_options(_about_source: &fs::Metadata) -> OpenOptions {
+/// A new file has the permissions of the source from the start, or others could open it before it has them.
+#[cfg(unix)]
+fn copy_target_options(about_source: &fs::Metadata) -> OpenOptions {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+
+    let mut options = OpenOptions::new();
+    options.write(true).mode(about_source.mode() & 0o777);
+    options
+}
+
+#[cfg(not(unix))]
+fn copy_target_options(_: &fs::Metadata) -> OpenOptions {
     let mut options = OpenOptions::new();
     options.write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-        options.mode(_about_source.mode() & 0o777);
-    }
     options
 }
 
@@ -280,7 +285,7 @@ fn shows_more(target: &fs::Metadata, source: &fs::Metadata) -> bool {
         group: about.gid(),
         mode: about.mode(),
     };
-    readers(target).are_more_than(&readers(source))
+    readers(target).include_more_than(&readers(source))
 }
 
 /// Nothing in Rust's std says who can read a file here.
@@ -298,21 +303,17 @@ struct Readers {
 
 #[cfg(unix)]
 impl Readers {
-    fn are_more_than(&self, others: &Readers) -> bool {
-        let anyone = others.mode & 0o004;
-        // An owner can always allow themselves to read a file.
-        let owner = if self.owner == others.owner {
-            0o400
-        } else {
-            anyone << 6
-        };
+    fn include_more_than(&self, of_source: &Readers) -> bool {
+        let anyone = of_source.mode & 0o004;
+        // An owner can always allow themselves to read a file, so what the mode says about them does not matter.
+        let is_new_owner = self.owner != of_source.owner && anyone == 0;
         // Who is in one group need not be in another.
-        let group = if self.group == others.group {
-            others.mode & 0o040
+        let group = if self.group == of_source.group {
+            of_source.mode & 0o040
         } else {
             anyone << 3
         };
-        self.mode & 0o444 & !(owner | group | anyone) != 0
+        is_new_owner || self.mode & 0o044 & !(group | anyone) != 0
     }
 }
 
