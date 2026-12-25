@@ -17,7 +17,7 @@ use luau_sys::{
 use super::configuration;
 use crate::{
     Error, Files, Limits, Module, Object, ObjectType, Offer, Permission, Permissions, Refused, Vm,
-    tests::{ALLOCATIONS_LEFT, allocate, memory_limit, time_limit},
+    tests::{ALLOCATIONS_LEFT, allocate, memory_limit, time_limit, vm_with_refusing_allocator},
     vm::load_source,
 };
 
@@ -1226,14 +1226,7 @@ fn a_module_that_runs_out_of_memory_leaves_the_methods_as_they_are() {
     // Luau asks for memory for many small values at once, so other ones must have it ask at each place.
     for others in 0..500 {
         OTHERS.set(others);
-        // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
-        let mut vm = unsafe {
-            Vm::open(
-                lua_newstate(Some(allocate), ptr::null_mut()),
-                std::rc::Rc::new(crate::limits::Limiter::new()),
-            )
-        }
-        .unwrap();
+        let mut vm = vm_with_refusing_allocator().unwrap();
         vm.offer(c"pear", || Object::new(Pear)).unwrap();
         vm.offer(c"pip", || Object::new(Pip)).unwrap();
         vm.offer(c"others_before", || OTHERS.get()).unwrap();

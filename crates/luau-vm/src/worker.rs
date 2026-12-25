@@ -25,6 +25,7 @@ use tokio::{
 
 use crate::{
     copied::Copied,
+    limits::collect,
     schedule::Finish,
     state::{NativeFunction, abort_on_panic, bytes_at, raise, set_function, text_at},
     tags,
@@ -578,7 +579,7 @@ unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
                     }
                     Next::Collect => {
                         // SAFETY: as above, and no reference into the VM is held here.
-                        lua_gc(state.0, LUA_GCCOLLECT, 0);
+                        collect(state.0);
                         state.return_boolean(false)
                     }
                     Next::End => state.return_nothing(),

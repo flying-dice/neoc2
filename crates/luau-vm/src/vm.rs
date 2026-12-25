@@ -70,8 +70,8 @@ impl Vm {
 
     /// # Safety
     /// `l` must be null or a new main state, which this VM then owns. It must come from
-    /// [`Limiter::new_state`] of this `limiter`, or the VM must never get a limit: only a limit has
-    /// Luau call us back to look for the limiter.
+    /// [`Limiter::new_state`] of this `limiter`, or have an allocator without data, and then the VM must
+    /// never get a limit.
     pub(crate) unsafe fn open(l: *mut lua_State, limiter: Rc<Limiter>) -> Result<Self, Error> {
         if l.is_null() {
             return Err("not enough memory".into());
@@ -134,8 +134,8 @@ impl Vm {
     /// takes to wake that.
     ///
     /// The limits are no wall around hostile scripts. A Rust function runs to its end before the
-    /// script stops, and so does one of Luau's own, which can take many seconds. Feature 018 lists what the
-    /// limits leave out.
+    /// script stops, and so does one of Luau's own, which can take many seconds. What the
+    /// limits leave out is in `requirements/features/018-keep-a-script-within-limits.feature`.
     pub fn limit(&mut self, limits: Limits) {
         // SAFETY: the VM is open, and `open` attached its main state.
         unsafe { self.limiter.set(limits) };

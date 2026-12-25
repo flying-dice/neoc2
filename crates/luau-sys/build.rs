@@ -71,17 +71,15 @@ fn headers_with_atomic_interrupt(headers: &Path) -> PathBuf {
     let own = "atomic_interrupt.h";
     let copies = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("include");
     fs::create_dir_all(&copies).unwrap();
-    for entry in fs::read_dir(headers).unwrap() {
-        let file = entry.unwrap().path();
-        let mut text = fs::read_to_string(&file).unwrap();
-        if file.ends_with("lua.h") {
-            let field = "void (*interrupt)(lua_State* L, int gc);";
-            assert_eq!(text.matches(field).count(), 1, "`interrupt` has changed");
-            text = text.replace(field, "AtomicInterrupt interrupt;");
-            text.insert_str(0, &format!("#include \"{own}\"\n"));
-        }
-        fs::write(copies.join(file.file_name().unwrap()), text).unwrap();
+    // These include `lua.h` from beside them, or are included from there.
+    for unchanged in ["luaconf.h", "lualib.h"] {
+        fs::copy(headers.join(unchanged), copies.join(unchanged)).unwrap();
     }
+    let field = "void (*interrupt)(lua_State* L, int gc);";
+    let lua = fs::read_to_string(headers.join("lua.h")).unwrap();
+    assert_eq!(lua.matches(field).count(), 1, "`interrupt` has changed");
+    let lua = lua.replace(field, "AtomicInterrupt interrupt;");
+    fs::write(copies.join("lua.h"), format!("#include \"{own}\"\n{lua}")).unwrap();
     fs::copy(Path::new("src").join(own), copies.join(own)).unwrap();
     copies
 }
