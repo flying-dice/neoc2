@@ -160,6 +160,23 @@ impl Hash for Item {
     }
 }
 
+impl Item {
+    /// Takes the same types as `fits` below, which makes no copy of a text.
+    fn read(state: &State<'_>, argument: c_int) -> Self {
+        Self(if let Some(number) = state.number_only(argument) {
+            Scalar::Number(number)
+        } else if state.is_text(argument) {
+            Scalar::Text(state.text(argument).into())
+        } else if state.is_boolean(argument) {
+            Scalar::Boolean(state.boolean(argument))
+        } else if let Some(integer) = state.integer(argument) {
+            Scalar::Integer(integer)
+        } else {
+            state.refuse_type(argument, c"boolean, number, string, u64 or i64")
+        })
+    }
+}
+
 impl Argument for Item {
     type During<'call> = Self;
     /// Nothing after it was lent.
@@ -173,17 +190,7 @@ impl Argument for Item {
     }
 
     fn hold(state: &State<'_>, argument: c_int) -> Option<Self> {
-        Some(Self(if let Some(number) = state.number_only(argument) {
-            Scalar::Number(number)
-        } else if state.is_text(argument) {
-            Scalar::Text(state.text(argument).into())
-        } else if state.is_boolean(argument) {
-            Scalar::Boolean(state.boolean(argument))
-        } else if let Some(integer) = state.integer(argument) {
-            Scalar::Integer(integer)
-        } else {
-            state.refuse_type(argument, c"boolean, number, string, u64 or i64")
-        }))
+        Some(Self::read(state, argument))
     }
 
     fn lend(held: &mut Option<Self>) -> Self {
@@ -200,11 +207,11 @@ impl Argument for Key {
     }
 
     fn hold(state: &State<'_>, argument: c_int) -> Option<Item> {
-        let item = Item::hold(state, argument);
-        if item.as_ref().is_some_and(Item::is_nan) {
+        let item = Item::read(state, argument);
+        if item.is_nan() {
             state.refuse(argument, "NaN cannot be compared")
         }
-        item
+        Some(item)
     }
 
     fn lend(held: &mut Option<Item>) -> Self {

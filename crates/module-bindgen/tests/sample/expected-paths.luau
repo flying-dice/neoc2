@@ -41,15 +41,15 @@ export type i64 = typeof(setmetatable({} :: {
     __tostring: (i64) -> string,
 }))
 
-export type hidden_by_constructors_Shape = typeof(setmetatable({} :: { ["@type"]: "paths::hidden_by_constructors::Shape" }, {} :: {  }))
+export type hidden_by_constructors_Shape = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "paths::hidden_by_constructors::Shape" }))
 
-export type hides_variants_Shape = typeof(setmetatable({} :: { ["@type"]: "paths::hides_variants::Shape" }, {} :: {  }))
+export type hides_variants_Shape = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "paths::hides_variants::Shape" }))
 
 type stability_CursorFunctions = {
     count: () -> number,
     method: (self: stability_Cursor) -> (),
 }
-export type stability_Cursor = typeof(setmetatable({} :: { ["@type"]: "base::stability::Cursor" }, {} :: { __index: any }))
+export type stability_Cursor = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "base::stability::Cursor", __index: any }))
 
 --- Which items a script finds, and under which paths.
 return (nil :: any) :: {
@@ -103,7 +103,7 @@ return (nil :: any) :: {
     --- The variants keep their names as such, and have lines too.
     hides_variants: {
         Circle: () -> number,
-        --- With the types of the variant, so rustc would take it for that one.
+        --- Has the types of the variant, so only what the path leads to shows that a binding would call the wrong one.
         Cube: (number) -> hides_variants_Shape,
         Square: () -> number,
     },

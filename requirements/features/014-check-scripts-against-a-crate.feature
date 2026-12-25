@@ -251,10 +251,13 @@ Feature: Check scripts against a crate
       Then it reports line 4, and no other
 
       Examples:
-        | mistake                           |
-        | shop.wait(std.time.Instant.now()) |
-        | std.thread.sleep(shop.opened())   |
-        | std.thread.sleep(shop.Till.new()) |
+        | mistake                              |
+        | shop.wait(std.time.Instant.now())    |
+        | std.thread.sleep(shop.opened())      |
+        | std.thread.sleep(shop.Till.new())    |
+        | print(std, shop.Till.new()["@type"]) |
+
+  Rule: Types of two versions of a crate are different types
 
     Scenario: The types of two versions of a crate are two types
       Given a Rust crate `prices`, which `inventory` calls `old`, containing:

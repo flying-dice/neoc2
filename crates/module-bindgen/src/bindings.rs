@@ -38,21 +38,7 @@ fn write_module(text: &mut String, indentation: &str, name: &str, entry: &Entry<
         }
     }
     *text += &format!("{deeper}],\n");
-    let without_methods = "methods_of: ::std::option::Option::None,\n";
-    if let Some((HeldType { path, .. }, systems)) = &entry.held_type {
-        let object_type = format!("::luau_vm::ObjectType::of::<::{path}>()");
-        let with_methods = format!("methods_of: ::std::option::Option::Some({object_type}),\n");
-        *text += &match condition(systems, &entry.table_on) {
-            Some(condition) => {
-                format!(
-                    "{deeper}#[cfg({condition})] {with_methods}{deeper}#[cfg(not({condition}))] {without_methods}"
-                )
-            }
-            None => format!("{deeper}{with_methods}"),
-        };
-    } else {
-        *text += &format!("{deeper}{without_methods}");
-    }
+    *text += &methods_of(entry, &deeper);
     *text += &format!("{deeper}modules: || ::std::vec![\n");
     for (name, table) in entry.offered().filter(|(_, entry)| entry.is_table()) {
         *text += &line_start(&table.table_on);
@@ -66,6 +52,25 @@ fn write_module(text: &mut String, indentation: &str, name: &str, entry: &Entry<
             &format!("{start}::luau_vm::Refused {{ reason: {reason:?}, names: {names:?} }},\n");
     }
     *text += &format!("{deeper}],\n{indentation}}}");
+}
+
+/// The field with the type whose values have the functions as methods.
+fn methods_of(entry: &Entry<'_>, indentation: &str) -> String {
+    let none = format!("{indentation}methods_of: ::std::option::Option::None,\n");
+    let Some((HeldType { path, .. }, systems)) = &entry.held_type else {
+        return none;
+    };
+    let object_type = format!("::luau_vm::ObjectType::of::<::{path}>()");
+    let some = format!("methods_of: ::std::option::Option::Some({object_type}),\n");
+    match condition(systems, &entry.table_on) {
+        Some(condition) => {
+            let elsewhere = none.trim_start();
+            format!(
+                "{indentation}#[cfg({condition})] {some}{indentation}#[cfg(not({condition}))] {elsewhere}"
+            )
+        }
+        None => format!("{indentation}{some}"),
+    }
 }
 
 /// If Rust lets the caller choose a type, the arguments decide which binding a script gets.

@@ -14,7 +14,7 @@ use crate::{
 /// The start of every file: the types that `luau-vm` adds to Luau's own.
 const START: &str = include_str!("types.luau");
 /// Behind the name of a type for the table with its functions.
-const FUNCTIONS: &str = "Functions";
+const FUNCTIONS_SUFFIX: &str = "Functions";
 
 impl Plan {
     /// A file for the checker only: a script that runs gets the module itself under the same name.
@@ -46,22 +46,22 @@ impl Plan {
         let functions = functions.map(|entry| entry.only_on(held_on));
         let functions = functions.filter(Entry::is_table);
         if let Some(functions) = &functions {
-            *text += &format!("type {name}{FUNCTIONS} = ");
+            *text += &format!("type {name}{FUNCTIONS_SUFFIX} = ");
             functions.write_table(text, "", held_on, printer);
             text.push('\n');
         }
         let index = match functions {
             // The module of the other crate gives it more methods, which this file does not know. With `any`, Luau
             // also takes the type for the one in the file of that crate.
-            _ if !self.brings_methods_of(of) => "__index: any".to_owned(),
-            Some(_) => format!("__index: {name}{FUNCTIONS}"),
+            _ if !self.brings_methods_of(of) => ", __index: any".to_owned(),
+            Some(_) => format!(", __index: {name}{FUNCTIONS_SUFFIX}"),
             None => String::new(),
         };
-        // What makes this type another one than all that have the same functions.
+        // What makes this type another one than all that have the same functions. A script cannot read it there.
         let brand = format!("[\"@type\"]: \"{}\"", of.identity());
         // Luau has a type with a metatable only as that of a value. Its checker prints the short name of it.
         *text += &format!(
-            "export type {name} = typeof(setmetatable({{}} :: {{ {brand} }}, {{}} :: {{ {index} }}))\n\n"
+            "export type {name} = typeof(setmetatable({{}} :: {{}}, {{}} :: {{ {brand}{index} }}))\n\n"
         );
     }
 
@@ -200,7 +200,7 @@ fn luau_type_name(path: &str, crate_name: &str) -> String {
     let mut name = in_path.join("_").replace(|one| !is_in_luau(one), "_");
     // Luau's own types and keywords have no capital letter, and neither have `u64` and `i64`.
     let can_clash_with_luau = !name.contains(|one: char| one.is_ascii_uppercase());
-    if can_clash_with_luau || name.ends_with(FUNCTIONS) {
+    if can_clash_with_luau || name.ends_with(FUNCTIONS_SUFFIX) {
         name.push('_');
     }
     name
@@ -262,7 +262,7 @@ impl Entry<'_> {
             }
             match &self.held_type {
                 Some((of, _)) if self.is_always_of_held_type() => {
-                    *text += &format!("{}{FUNCTIONS}", printer.names[of]);
+                    *text += &format!("{}{FUNCTIONS_SUFFIX}", printer.names[of]);
                 }
                 _ => self.write_table(text, indentation, &self.table_on, printer),
             }

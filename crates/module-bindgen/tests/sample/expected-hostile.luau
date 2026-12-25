@@ -44,21 +44,21 @@ export type i64 = typeof(setmetatable({} :: {
 type hidden_by_a_variant_AnswerFunctions = {
     Ready: (number) -> hidden_by_a_variant_Answer,
 }
-export type hidden_by_a_variant_Answer = typeof(setmetatable({} :: { ["@type"]: "hostile::hidden_by_a_variant::Answer" }, {} :: { __index: hidden_by_a_variant_AnswerFunctions }))
+export type hidden_by_a_variant_Answer = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "hostile::hidden_by_a_variant::Answer", __index: hidden_by_a_variant_AnswerFunctions }))
 
-export type reasons_String = typeof(setmetatable({} :: { ["@type"]: "hostile::reasons::String" }, {} :: {  }))
+export type reasons_String = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "hostile::reasons::String" }))
 
 type results_SaysAnotherThingFunctions = {
     kind: (self: results_SaysAnotherThing) -> string,
     to_string: (self: results_SaysAnotherThing) -> number,
 }
-export type results_SaysAnotherThing = typeof(setmetatable({} :: { ["@type"]: "hostile::results::SaysAnotherThing" }, {} :: { __index: results_SaysAnotherThingFunctions }))
+export type results_SaysAnotherThing = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "hostile::results::SaysAnotherThing", __index: results_SaysAnotherThingFunctions }))
 
 type same_path_ShapeFunctions = {
     Circle: (number) -> same_path_Shape,
     Square: () -> number,
 }
-export type same_path_Shape = typeof(setmetatable({} :: { ["@type"]: "hostile::same_path::Shape" }, {} :: { __index: same_path_ShapeFunctions }))
+export type same_path_Shape = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "hostile::same_path::Shape", __index: same_path_ShapeFunctions }))
 
 --- What broke earlier versions of the bindgen, or could: one item for each case.
 return (nil :: any) :: {

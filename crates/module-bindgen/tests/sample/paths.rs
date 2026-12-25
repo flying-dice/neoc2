@@ -234,7 +234,7 @@ pub mod hides_variants {
         Square(f64),
         Cube(f64),
     }
-    /// With the types of the variant, so rustc would take it for that one.
+    /// Has the types of the variant, so only what the path leads to shows that a binding would call the wrong one.
     #[expect(non_snake_case)]
     pub fn Cube(_: f64) -> Shape {
         Shape::Circle

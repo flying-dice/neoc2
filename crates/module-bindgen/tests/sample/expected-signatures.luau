@@ -44,36 +44,36 @@ export type i64 = typeof(setmetatable({} :: {
 type errors_KindAsNumberFunctions = {
     kind: (self: errors_KindAsNumber) -> number,
 }
-export type errors_KindAsNumber = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::KindAsNumber" }, {} :: { __index: errors_KindAsNumberFunctions }))
+export type errors_KindAsNumber = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::errors::KindAsNumber", __index: errors_KindAsNumberFunctions }))
 
 type errors_KindAsTextFunctions = {
     kind: (self: errors_KindAsText) -> string,
 }
-export type errors_KindAsText = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::KindAsText" }, {} :: { __index: errors_KindAsTextFunctions }))
+export type errors_KindAsText = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::errors::KindAsText", __index: errors_KindAsTextFunctions }))
 
 type errors_KindOfMoreFunctions = {
     kind: (self: errors_KindOfMore, number) -> string,
 }
-export type errors_KindOfMore = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::KindOfMore" }, {} :: { __index: errors_KindOfMoreFunctions }))
+export type errors_KindOfMore = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::errors::KindOfMore", __index: errors_KindOfMoreFunctions }))
 
 type errors_KindThatChangesFunctions = {
     kind: (self: errors_KindThatChanges) -> string,
 }
-export type errors_KindThatChanges = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::KindThatChanges" }, {} :: { __index: errors_KindThatChangesFunctions }))
+export type errors_KindThatChanges = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::errors::KindThatChanges", __index: errors_KindThatChangesFunctions }))
 
 type errors_KindWithWordsFunctions = {
     kind: (self: errors_KindWithWords) -> errors_Words,
 }
-export type errors_KindWithWords = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::KindWithWords" }, {} :: { __index: errors_KindWithWordsFunctions }))
+export type errors_KindWithWords = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::errors::KindWithWords", __index: errors_KindWithWordsFunctions }))
 
 type errors_KindWithoutDebugFunctions = {
     kind: (self: errors_KindWithoutDebug) -> errors_Unprintable,
 }
-export type errors_KindWithoutDebug = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::KindWithoutDebug" }, {} :: { __index: errors_KindWithoutDebugFunctions }))
+export type errors_KindWithoutDebug = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::errors::KindWithoutDebug", __index: errors_KindWithoutDebugFunctions }))
 
-export type errors_Unprintable = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::Unprintable" }, {} :: {  }))
+export type errors_Unprintable = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::errors::Unprintable" }))
 
-export type errors_Words = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::Words" }, {} :: {  }))
+export type errors_Words = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::errors::Words" }))
 
 type held_BasketFunctions = {
     change: (self: held_Basket, number) -> (),
@@ -82,46 +82,46 @@ type held_BasketFunctions = {
     --- If it fails, the `code` of the error is `http_parse_error`.
     sell: (self: held_Basket) -> held_Coin,
 }
-export type held_Basket = typeof(setmetatable({} :: { ["@type"]: "signatures::held::Basket" }, {} :: { __index: held_BasketFunctions }))
+export type held_Basket = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::Basket", __index: held_BasketFunctions }))
 
 type held_ChoiceFunctions = {
     Holds: (number) -> held_Choice,
 }
-export type held_Choice = typeof(setmetatable({} :: { ["@type"]: "signatures::held::Choice" }, {} :: { __index: held_ChoiceFunctions }))
+export type held_Choice = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::Choice", __index: held_ChoiceFunctions }))
 
 type held_CoinFunctions = {
     worth: (self: held_Coin) -> number,
 }
-export type held_Coin = typeof(setmetatable({} :: { ["@type"]: "signatures::held::Coin" }, {} :: { __index: held_CoinFunctions }))
+export type held_Coin = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::Coin", __index: held_CoinFunctions }))
 
 type held_HidingFunctions = {
     Give: (number) -> held_Hiding,
     Make: (number) -> held_Hiding,
     Names: (number) -> held_Hiding,
 }
-export type held_Hiding = typeof(setmetatable({} :: { ["@type"]: "signatures::held::Hiding" }, {} :: { __index: held_HidingFunctions }))
+export type held_Hiding = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::Hiding", __index: held_HidingFunctions }))
 
-export type held_OfOneThread = typeof(setmetatable({} :: { ["@type"]: "signatures::held::OfOneThread" }, {} :: {  }))
+export type held_OfOneThread = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::OfOneThread" }))
 
-export type held_WithoutFunctions_ = typeof(setmetatable({} :: { ["@type"]: "signatures::held::WithoutFunctions" }, {} :: {  }))
+export type held_WithoutFunctions_ = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::WithoutFunctions" }))
 
-export type held_end_Of = typeof(setmetatable({} :: { ["@type"]: "signatures::held::end::Of" }, {} :: {  }))
+export type held_end_Of = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::end::Of" }))
 
-export type held_end_Of_ = typeof(setmetatable({} :: { ["@type"]: "signatures::held::end_Of" }, {} :: {  }))
+export type held_end_Of_ = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::end_Of" }))
 
-export type held_number_ = typeof(setmetatable({} :: { ["@type"]: "signatures::held::number" }, {} :: {  }))
+export type held_number_ = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::number" }))
 
-export type held_private_Unnamed = typeof(setmetatable({} :: { ["@type"]: "signatures::held::private::Unnamed" }, {} :: {  }))
+export type held_private_Unnamed = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::private::Unnamed" }))
 
-export type held_secret_Unseen = typeof(setmetatable({} :: { ["@type"]: "signatures::held::secret::Unseen" }, {} :: {  }))
+export type held_secret_Unseen = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::secret::Unseen" }))
 
 type offered_WithFunctionFunctions = {
     count: () -> number,
     method: (self: offered_WithFunction) -> (),
 }
-export type offered_WithFunction = typeof(setmetatable({} :: { ["@type"]: "signatures::offered::WithFunction" }, {} :: { __index: offered_WithFunctionFunctions }))
+export type offered_WithFunction = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::offered::WithFunction", __index: offered_WithFunctionFunctions }))
 
-export type std_time_Duration = typeof(setmetatable({} :: { ["@type"]: "core::time::Duration" }, {} :: { __index: any }))
+export type std_time_Duration = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::time::Duration", __index: any }))
 
 --- What a script gets for a signature.
 return (nil :: any) :: {

@@ -11,23 +11,51 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Module {
             name: c"Error",
             functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"CurrentDirectory", |a0: ::luau_vm::Object<::std::io::Error>| ::luau_vm::Object::new(::lute::Error::CurrentDirectory(a0.into_inner()))),
-                ::luau_vm::Offer::new(c"ExecutablePath", |a0: ::luau_vm::Object<::std::io::Error>| ::luau_vm::Object::new(::lute::Error::ExecutablePath(a0.into_inner()))),
-                ::luau_vm::Offer::new(c"NotUtf8", |a0: ::luau_vm::Object<::std::path::PathBuf>| ::luau_vm::Object::new(::lute::Error::NotUtf8(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"CurrentDirectory", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::CurrentDirectory(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"ExecutablePath", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::ExecutablePath(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"NotUtf8", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::NotUtf8(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"Reading", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::Reading(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"Writing", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::Writing(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"kind", |a0: &::lute::Error| ::luau_vm::Object::new(::lute::Error::kind(a0))),
             ],
             methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::lute::Error>()),
             modules: || ::std::vec![
             ],
             refused: || ::std::vec![
-                ::luau_vm::Refused { reason: "scripts only get functions", names: "NoHomeDirectory" },
+                ::luau_vm::Refused { reason: "it takes `String`", names: "UnknownMode" },
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "Closed HandlesExhausted NoHomeDirectory Path Paths" },
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"fs",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"close", |a0: usize| ::std::result::Result::map_err(::lute::fs::close(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"create_directory", |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::create_directory(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"exists", |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::exists(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"file_type", |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::file_type(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"link", |a0: &[u8], a1: &[u8]| ::std::result::Result::map_err(::lute::fs::link(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"list_directory", |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::list_directory(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"open_to_read", |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::open_to_read(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"open_to_read_and_write", |a0: &[u8], a1: &str| ::std::result::Result::map_err(::lute::fs::open_to_read_and_write(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"open_to_write", |a0: &[u8], a1: &str| ::std::result::Result::map_err(::lute::fs::open_to_write(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"read", |a0: usize| ::std::result::Result::map_err(::lute::fs::read(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"remove", |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::remove(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"remove_directory", |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::remove_directory(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"symlink", |a0: &[u8], a1: &[u8]| ::std::result::Result::map_err(::lute::fs::symlink(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"write", |a0: usize, a1: &[u8]| ::std::result::Result::map_err(::lute::fs::write(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+            ],
+            refused: || ::std::vec![
             ],
         },
         ::luau_vm::Module {
             name: c"process",
             functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"current_directory", || ::std::result::Result::map_err(::lute::process::current_directory(), |error| ::luau_vm::Coded::new(&error, "error"))),
-                ::luau_vm::Offer::new(c"executable_path", || ::std::result::Result::map_err(::lute::process::executable_path(), |error| ::luau_vm::Coded::new(&error, "error"))),
-                ::luau_vm::Offer::new(c"home_directory", || ::std::result::Result::map_err(::lute::process::home_directory(), |error| ::luau_vm::Coded::new(&error, "error"))),
+                ::luau_vm::Offer::new(c"current_directory", || ::std::result::Result::map_err(::lute::process::current_directory(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"executable_path", || ::std::result::Result::map_err(::lute::process::executable_path(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"home_directory", || ::std::result::Result::map_err(::lute::process::home_directory(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
@@ -40,7 +68,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"architecture", ::lute::system::architecture),
                 ::luau_vm::Offer::new(c"operating_system", ::lute::system::operating_system),
-                ::luau_vm::Offer::new(c"temporary_directory", || ::std::result::Result::map_err(::lute::system::temporary_directory(), |error| ::luau_vm::Coded::new(&error, "error"))),
+                ::luau_vm::Offer::new(c"temporary_directory", || ::std::result::Result::map_err(::lute::system::temporary_directory(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"thread_count", ::lute::system::thread_count),
             ],
             methods_of: ::std::option::Option::None,
