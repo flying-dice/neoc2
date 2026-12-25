@@ -229,7 +229,7 @@ impl Vm {
                 name,
                 async_c_function(move |state: &State<'_>| {
                     // SAFETY: the C function gives this to `wait_for_call`.
-                    unsafe { function.prepare(state) }
+                    function.prepare(state)
                 }),
             )
         }

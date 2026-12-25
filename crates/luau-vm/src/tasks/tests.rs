@@ -688,32 +688,29 @@ fn a_text_stays_as_long_as_its_call() {
     assert_eq!(notes(source), "true true");
 }
 
-/// The loop has no chance to tidy up, and only the last call can have left something when `text` runs.
+/// The loop has no chance to tidy up, because the script does not wait after the call.
 fn check_texts_are_let_go(call: &str) {
     async fn two(_: &str, _: f64) {}
     let mut vm = vm();
     vm.offer_async(c"two", two).unwrap();
-    vm.limit(Limits {
-        memory: Some(8 << 20),
-        ..Limits::default()
-    });
     let source = format!(
-        "local function text(n) return string.rep(tostring(n), 1000000) end
+        "local function text() return string.rep('x', 10000000) end
         {call}
-        assert(#text(123) == 3000000)
-        note('done')"
+        -- Enough for Luau to collect garbage a few times.
+        for i = 1, 40000 do local _ = string.rep('x', 1000) .. i end
+        note(if gcinfo() < 9000 then 'little' else `{{gcinfo()}} KB`)"
     );
-    assert_eq!(run_in(&mut vm, &source), ("done".into(), Ok(())));
+    assert_eq!(run_in(&mut vm, &source), ("little".into(), Ok(())));
 }
 
 #[test]
 fn a_call_that_is_closed_lets_go_of_its_texts() {
-    check_texts_are_let_go("coroutine.close(task.spawn(echo, 1000, text(123456)))");
+    check_texts_are_let_go("coroutine.close(task.spawn(echo, 1000, text()))");
 }
 
 #[test]
 fn a_call_with_a_wrong_argument_lets_go_of_its_texts() {
-    check_texts_are_let_go("assert(not pcall(two, text(123456), 'no number'))");
+    check_texts_are_let_go("assert(not pcall(two, text(), 'no number'))");
 }
 
 /// The future of a call can still use its texts when it is dropped.

@@ -232,6 +232,12 @@ pub mod hides_variants {
     pub enum Shape {
         Circle,
         Square(f64),
+        Cube(f64),
+    }
+    /// Has the types of the variant, so only what the path leads to shows that a binding would call the wrong one.
+    #[expect(non_snake_case)]
+    pub fn Cube(_: f64) -> Shape {
+        Shape::Circle
     }
     #[expect(non_snake_case)]
     pub fn Circle() -> u32 {
