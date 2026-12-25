@@ -20,11 +20,12 @@ use crate::tags;
 /// static ALLOCATOR: luau_vm::CountingAllocator = luau_vm::CountingAllocator;
 /// ```
 ///
-/// When the program holds twice as much as after the last collection of a VM, and at least 64 MB more, the next new
-/// object there has Luau collect all garbage first. What Luau itself holds does not count, since its collector knows
-/// that. But it is the time that a collection takes, so a VM that holds more than this waits for as much.
+/// Luau has a collector that runs by itself, but only for what scripts make. The count adds collections of all garbage,
+/// for when the program holds twice as much as after the last one of a VM, and at least 64 MB more. They happen before
+/// a call that makes an object, or that uses one whose type has something to drop.
 ///
-/// A VM only collects its own garbage, and only when it makes or uses an object.
+/// What Luau itself holds does not count, since its collector knows that. But it is the time that a collection takes, so
+/// a VM that holds more than this waits for as much. A VM only collects its own garbage.
 pub struct CountingAllocator;
 
 /// How many bytes the program asked for, less those that it gave back.
@@ -52,7 +53,7 @@ const LEAST_GARBAGE: isize = 64 << 20;
 
 #[inline]
 fn count(change: isize) {
-    let is_kept = CHANGE.try_with(|Uncounted(uncounted)| {
+    let access = CHANGE.try_with(|Uncounted(uncounted)| {
         let change = uncounted.get() + change;
         if change.unsigned_abs() > MOST_UNCOUNTED.unsigned_abs() {
             uncounted.set(0);
@@ -62,7 +63,7 @@ fn count(change: isize) {
         }
     });
     // At its end, a thread can still ask for memory after it added its last changes.
-    if is_kept.is_err() {
+    if access.is_err() {
         HELD.fetch_add(change, Ordering::Relaxed);
     }
 }
@@ -163,9 +164,12 @@ unsafe fn threshold(l: *mut lua_State) -> *const Cell<isize> {
     // SAFETY: as above. Only this function uses the key, and only for userdata with room for the threshold, which
     // needs no destructor.
     unsafe {
-        let is_there =
-            lua_rawgetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), tags::THRESHOLD_KEY)
-                != LUA_TNIL;
+        let is_there = lua_rawgetptagged(
+            l,
+            LUA_REGISTRYINDEX,
+            ptr::null_mut(),
+            tags::light::THRESHOLD_KEY,
+        ) != LUA_TNIL;
         if !is_there {
             lua_settop(l, -2);
             let threshold = lua_newuserdatatagged(l, size_of::<Cell<isize>>(), 0);
@@ -177,7 +181,7 @@ unsafe fn threshold(l: *mut lua_State) -> *const Cell<isize> {
                 l,
                 LUA_REGISTRYINDEX,
                 ptr::null_mut::<c_void>(),
-                tags::THRESHOLD_KEY,
+                tags::light::THRESHOLD_KEY,
             );
         }
         let threshold = lua_touserdata(l, -1).cast();

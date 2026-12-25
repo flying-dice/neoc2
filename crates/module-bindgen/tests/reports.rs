@@ -112,29 +112,28 @@ fn signature_in_luau(binding: &Binding) -> String {
     let report = binding.to_string();
     let signature = report.split(", or ").next().unwrap();
     let (parameters, result) = signature[1..].split_once(") -> ").unwrap();
-    let in_luau = |rust: &str, luau: &LuauType, is_parameter| match (rust, is_parameter) {
-        // The report has the short name.
-        _ if let LuauType::Held(HeldType { path, .. }) = luau => {
-            assert!(
-                path.ends_with(
-                    rust.trim_start_matches(['&', ' '])
-                        .trim_start_matches("mut ")
-                )
-            );
-            path.trim_start_matches("std::").replace("::", "_")
+    let in_luau = |rust: &str, luau: &LuauType, is_parameter| {
+        if let LuauType::Held(HeldType { path, .. }) = luau {
+            // The report has the short name.
+            let name = rust.trim_start_matches(['&', ' ']);
+            assert!(path.ends_with(name.trim_start_matches("mut ")));
+            return path.trim_start_matches("std::").replace("::", "_");
         }
-        ("()", false) => "()".to_owned(),
-        ("bool", _) => "boolean".to_owned(),
-        ("&str" | "&[u8]" | "String" | "Vec<u8>", _) => "string".to_owned(),
-        ("Vec<String>" | "Vec<Vec<u8>>", false) => "{string}".to_owned(),
-        ("u64", true) => "number | u64".to_owned(),
-        ("i64", true) => "number | i64".to_owned(),
-        ("u64", false) => "u64".to_owned(),
-        ("i64", false) => "i64".to_owned(),
-        ("f64" | "u8" | "u16" | "u32" | "i8" | "i16" | "i32" | "usize" | "isize", _) => {
-            "number".to_owned()
-        }
-        _ => panic!("std has no such type for scripts yet: {rust}"),
+        let of = match (rust, is_parameter) {
+            ("()", false) => "()",
+            ("bool", _) => "boolean",
+            ("&str" | "&[u8]" | "String" | "Vec<u8>", _) => "string",
+            ("Vec<String>" | "Vec<Vec<u8>>", false) => "{string}",
+            ("u64", true) => "number | u64",
+            ("i64", true) => "number | i64",
+            ("u64", false) => "u64",
+            ("i64", false) => "i64",
+            ("f64" | "u8" | "u16" | "u32" | "i8" | "i16" | "i32" | "usize" | "isize", _) => {
+                "number"
+            }
+            _ => panic!("std has no such type for scripts yet: {rust}"),
+        };
+        of.to_owned()
     };
     let parameters = parameters.split(", ").filter(|of| !of.is_empty());
     let parameters = parameters.zip(&binding.parameters);
@@ -163,11 +162,10 @@ fn functions_in(types: &str, crate_name: &str) -> Vec<(String, Vec<String>)> {
     let mut path = vec![crate_name.to_owned()];
     for line in lines {
         let line = line.trim();
-        let of = line
-            .split_once(": ")
-            .map(|(_, of)| of.trim_end_matches(','));
-        if let Some(inside) = of.and_then(|of| tables.get(of)) {
-            enter(line.split_once(": ").unwrap().0, &mut path);
+        if let Some((name, of)) = line.split_once(": ")
+            && let Some(inside) = tables.get(of.trim_end_matches(','))
+        {
+            enter(name, &mut path);
             for line in inside {
                 add_line(line.trim(), &mut path, &mut functions);
             }

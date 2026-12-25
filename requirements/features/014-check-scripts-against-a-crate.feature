@@ -256,6 +256,33 @@ Feature: Check scripts against a crate
         | std.thread.sleep(shop.opened())   |
         | std.thread.sleep(shop.Till.new()) |
 
+    Scenario: The types of two versions of a crate are two types
+      Given a Rust crate `prices`, which `inventory` calls `old`, containing:
+        """
+        pub struct Price(());
+        impl Price { pub fn new() -> Self { Self(()) } }
+        """
+      And a Rust crate `prices`, which `inventory` calls `new`, containing:
+        """
+        pub struct Price(());
+        impl Price { pub fn new() -> Self { Self(()) } }
+        """
+      And a Rust crate `inventory` containing:
+        """
+        pub use old::Price as Old;
+        pub use new::Price as New;
+        pub fn add(_: New) {}
+        """
+      And the Luau types of `inventory` are in my project
+      And a file `main.luau` containing:
+        """
+        --!strict
+        local inventory = require("@rust/inventory")
+        inventory.add(inventory.Old.new())
+        """
+      When I check `main.luau` with Luau's type checker
+      Then it reports line 3, and no other
+
   Rule: Rust's standard library goes the same way
 
     Background:

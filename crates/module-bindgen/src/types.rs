@@ -3,7 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    plan::{Binding, CodeSource, HeldType, LuauType, Parameter, Plan, is_luau_name, names_in},
+    plan::{
+        Binding, CodeSource, Definition, HeldType, LuauType, Parameter, Plan, Type, is_luau_name,
+        names_in,
+    },
     systems::{Systems, restriction},
     tree::{Entry, INDENTATION},
 };
@@ -51,10 +54,7 @@ impl Plan {
             None => String::new(),
         };
         // What makes this type another one than all that have the same functions.
-        let brand = format!(
-            "[\"@type\"]: \"{}{}\"",
-            of.defining_crate, of.definition_path
-        );
+        let brand = format!("[\"@type\"]: \"{}\"", of.identity());
         // Luau has a type with a metatable only as that of a value. Its checker prints the short name of it.
         *text += &format!(
             "export type {name} = typeof(setmetatable({{}} :: {{ {brand} }}, {{}} :: {{ {index} }}))\n\n"
@@ -67,7 +67,8 @@ impl Plan {
             "std" => &["std", "core", "alloc"][..],
             other => &[other],
         };
-        crates.contains(&&*of.defining_crate)
+        let is_there = |definition: &Definition| crates.contains(&&*definition.crate_name);
+        of.definitions.iter().any(is_there)
     }
 }
 
@@ -82,7 +83,7 @@ impl<'a> SignaturePrinter<'a> {
     fn new(plan: &'a Plan) -> Self {
         let mut names = BTreeMap::new();
         let mut taken = BTreeSet::new();
-        for of in plan.held_types() {
+        for of in plan.held_types().into_keys() {
             let mut in_path: Vec<_> = names_in(&of.path).collect();
             if in_path[0] == plan.crate_name {
                 in_path.remove(0);
@@ -90,8 +91,8 @@ impl<'a> SignaturePrinter<'a> {
             let is_in_luau = |character: char| character.is_ascii_alphanumeric();
             let mut name = in_path.join("_").replace(|one| !is_in_luau(one), "_");
             // Luau's own types and keywords have no capital letter, and neither have `u64` and `i64`.
-            let is_own = !name.contains(|one: char| one.is_ascii_uppercase());
-            if is_own || name.ends_with(FUNCTIONS) {
+            let can_clash_with_luau = !name.contains(|one: char| one.is_ascii_uppercase());
+            if can_clash_with_luau || name.ends_with(FUNCTIONS) {
                 name.push('_');
             }
             while !taken.insert(name.clone()) {
@@ -241,8 +242,8 @@ impl Entry<'_> {
             if !signatures.is_empty() {
                 *text += " & ";
             }
-            match self.held_type {
-                Some(of) => *text += &format!("{}{FUNCTIONS}", printer.names[of]),
+            match &self.held_type {
+                Some((of, _)) => *text += &format!("{}{FUNCTIONS}", printer.names[of]),
                 None => self.write_table(text, indentation, printer),
             }
         }
@@ -330,12 +331,8 @@ impl Entry<'_> {
 
 /// For Luau, whatever the errors are and how the parameters are called.
 fn has_same_types(one: &Binding, other: &Binding) -> bool {
-    types_of(one).eq(types_of(other))
-}
-
-fn types_of(binding: &Binding) -> impl Iterator<Item = &LuauType> {
-    let all = binding.parameters.iter().map(|parameter| &parameter.of);
-    all.chain([&binding.result]).map(|of| &of.luau)
+    let luau = |of: &Type| of.luau.clone();
+    one.types().map(luau).eq(other.types().map(luau))
 }
 
 /// Luau ends a comment at a carriage return or a zero too, and what follows would be source.

@@ -1,6 +1,8 @@
+use std::collections::BTreeSet;
+
 use crate::plan::{
-    Answer, Binding, CodeSource, HeldType, Item, LUAU_KEYWORDS, LuauType, Offer, Parameter, Plan,
-    System, Systems, Type,
+    Answer, Binding, CodeSource, Definition, HeldType, Item, LUAU_KEYWORDS, LuauType, Offer,
+    Parameter, Plan, System, Systems, Type,
 };
 
 /// Of the crate `shop` on a system, with these modules and functions.
@@ -150,28 +152,66 @@ fn plans_of_two_crates_cannot_be_merged() {
     );
 }
 
-#[test]
-fn a_type_can_be_defined_elsewhere_on_each_system() {
-    let on = |os: &str| {
-        let mut plan = plan(os, &[], &["shop::open"]);
-        let Answer::Offered(Offer::Function(bindings)) = &mut plan.items[0].answer else {
+/// A plan with functions that each give a value of a type, which has a path and is defined at another one.
+fn plan_with_types(os: &str, functions: &[(&str, &str, &str)]) -> Plan {
+    let paths: Vec<_> = functions.iter().map(|(path, _, _)| *path).collect();
+    let mut plan = plan(os, &[], &paths);
+    for (item, (_, path, definition)) in plan.items.iter_mut().zip(functions) {
+        let Answer::Offered(Offer::Function(bindings)) = &mut item.answer else {
             unreachable!()
         };
         bindings[0].result = Type {
-            rust: "Handle".to_owned(),
+            rust: "_".to_owned(),
             luau: LuauType::Held(HeldType {
-                path: "shop::Handle".to_owned(),
-                defining_crate: "shop".to_owned(),
-                definition_path: format!("::{os}::Handle"),
+                path: (*path).to_owned(),
+                definitions: BTreeSet::from([Definition {
+                    crate_name: "dep".to_owned(),
+                    crate_id: None,
+                    path: (*definition).to_owned(),
+                }]),
             }),
         };
-        plan
-    };
-    let plan = Plan::merge([on("linux"), on("windows")]).unwrap();
+    }
+    plan
+}
+
+#[test]
+fn a_type_can_be_defined_elsewhere_on_each_system() {
+    let on = |os, definition| plan_with_types(os, &[("shop::open", "shop::Handle", definition)]);
+    let plan = Plan::merge([on("linux", "::unix::A"), on("windows", "::windows::B")]).unwrap();
     assert_eq!(plan.items.len(), 1);
     let types = plan.luau_types();
     assert!(types.contains("open: () -> Handle,"), "{types}");
     assert_eq!(types.matches("export type Handle").count(), 1, "{types}");
+}
+
+#[test]
+fn types_that_differ_on_each_system_do_so_on_all() {
+    let on = |os, x, y| {
+        let functions = [("shop::x", "shop::X", x), ("shop::y", "shop::Y", y)];
+        plan_with_types(os, &functions)
+    };
+    let plan = Plan::merge([on("linux", "::A", "::B"), on("windows", "::B", "::A")]).unwrap();
+    let types = plan.luau_types();
+    let brands = types.lines().filter_map(|line| line.split_once("@type"));
+    let brands: BTreeSet<_> = brands.map(|(_, brand)| brand).collect();
+    assert_eq!(brands.len(), 2, "{types}");
+}
+
+#[test]
+fn a_name_can_be_a_type_on_one_system_and_a_module_on_another() {
+    let on_linux = plan_with_types(
+        "linux",
+        &[("shop::Handle::open", "shop::Handle", "::Handle")],
+    );
+    let on_windows = plan("windows", &["shop::Handle"], &["shop::Handle::open"]);
+    let bindings = Plan::merge([on_linux, on_windows]).unwrap().bindings();
+    for line in [
+        r#"#[cfg(target_os = "linux")] methods_of: ::std::option::Option::Some("#,
+        r#"#[cfg(not(target_os = "linux"))] methods_of: ::std::option::Option::None,"#,
+    ] {
+        assert!(bindings.contains(line), "{bindings}");
+    }
 }
 
 /// As with C's `long`. A script that is right on one system only is not right.

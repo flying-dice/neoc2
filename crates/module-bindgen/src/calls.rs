@@ -1,6 +1,9 @@
 //! The calls that a script can make, as rustc's trait solver sees them with the traits of `luau-vm`.
 
-use std::{collections::HashMap, iter};
+use std::{
+    collections::{BTreeSet, HashMap},
+    iter,
+};
 
 use heck::ToSnakeCase;
 use rustc_attr_ir::lang_items::LangItem;
@@ -23,7 +26,7 @@ use rustc_trait_selection::{
 
 use crate::{
     names::Through,
-    plan::{HeldType, LuauType, Parameter, Type},
+    plan::{Definition, HeldType, LuauType, Parameter, Type},
     rustc::{short, solve},
     source::{Alternatives, Fitting, Passed, Returns},
 };
@@ -487,9 +490,21 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let path = self.calls.paths_of_types.get(&id).cloned();
         Some(HeldType {
             path: path.unwrap_or_else(|| with_no_trimmed_paths!(self.tcx.def_path_str(id))),
-            defining_crate: self.tcx.crate_name(id.krate).to_string(),
-            definition_path: self.tcx.def_path(id).to_string_no_crate_verbose(),
+            definitions: BTreeSet::from([self.definition(id)]),
         })
+    }
+
+    fn definition(&self, id: DefId) -> Definition {
+        let crate_name = self.tcx.crate_name(id.krate);
+        let others = self.tcx.crates(()).iter();
+        let mut others = others.filter(|other| **other != id.krate);
+        let is_only_one = others.all(|other| self.tcx.crate_name(*other) != crate_name);
+        Definition {
+            crate_name: crate_name.to_string(),
+            // It depends on how the crate was built, so without a need, no file has it.
+            crate_id: (!is_only_one).then(|| self.tcx.stable_crate_id(id.krate).as_u64()),
+            path: self.tcx.def_path(id).to_string_no_crate_verbose(),
+        }
     }
 
     /// rustc only keeps those of functions, and not of variants.

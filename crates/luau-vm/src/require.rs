@@ -22,7 +22,7 @@ use navigator::{ModuleSource, path_of};
 
 use crate::{
     integer::add_types,
-    object::{ObjectType, set_methods},
+    object::{ObjectType, prepare_methods, publish_methods},
     state::{abort_on_panic, bytes_at, raise, set_function},
     vm::{Offer, load_source},
 };
@@ -559,21 +559,52 @@ unsafe fn push_table(l: *mut lua_State, table: &Table) {
     }
 }
 
-/// Gives the types their methods, from the table on top of the stack. It comes after all that can fail in a module,
-/// so one that fails leaves the types as they were. Only running out of memory can stop it halfway.
+/// Gives the types their methods, from the table on top of the stack. It comes after all that can fail in a module, so
+/// one that fails leaves the types as they were.
 ///
 /// # Safety
 /// `l` must be running a protected call, with the result of `push_table` for the same table on top.
 unsafe fn set_methods_of(l: *mut lua_State, table: &Table) {
-    // SAFETY: as above. Each level has one value on the stack, for which `push_table` made room.
+    // SAFETY: as above.
     unsafe {
-        luaL_checkstack(l, LUA_MINSTACK, c"modules inside modules".as_ptr());
+        luaL_checkstack(l, room_for(table), c"modules inside modules".as_ptr());
+        prepare_methods_of(l, table);
+        publish_methods_of(l, table);
+    }
+}
+
+/// Room for a value of each level, and for a few more.
+fn room_for(table: &Table) -> c_int {
+    let inside = table.inside.iter().map(|(_, inside)| room_for(inside));
+    inside.max().map_or(LUA_MINSTACK, |room| room + 1)
+}
+
+/// # Safety
+/// `l` must be running a protected call, with room for a few values.
+unsafe fn prepare_methods_of(l: *mut lua_State, table: &Table) {
+    if let Some(of) = table.methods_of {
+        // SAFETY: as above.
+        unsafe { prepare_methods(l, of) };
+    }
+    for (_, inside) in &table.inside {
+        // SAFETY: as above.
+        unsafe { prepare_methods_of(l, inside) };
+    }
+}
+
+/// Raises no error.
+///
+/// # Safety
+/// As for `set_methods_of`, after `prepare_methods_of` for the same table, and with [`room_for`] it.
+unsafe fn publish_methods_of(l: *mut lua_State, table: &Table) {
+    // SAFETY: as above. Luau has the names already, as keys, so it needs no memory for them.
+    unsafe {
         if let Some(of) = table.methods_of {
-            set_methods(l, of);
+            publish_methods(l, of);
         }
         for (name, inside) in &table.inside {
             lua_rawgetfield(l, -1, name.as_ptr());
-            set_methods_of(l, inside);
+            publish_methods_of(l, inside);
             lua_settop(l, -2);
         }
     }

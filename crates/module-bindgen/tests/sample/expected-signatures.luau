@@ -215,7 +215,7 @@ return (nil :: any) :: {
         --- The constructor of a variant is a function.
         Choice: held_ChoiceFunctions,
         Coin: held_CoinFunctions,
-        --- Two types with one name in Luau.
+        --- Two paths that would give one name in Luau, so one gets a `_`.
         ["end"]: {
             give: () -> held_end_Of,
         },

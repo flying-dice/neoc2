@@ -751,7 +751,7 @@ fn running_out_of_memory_is_an_error_wherever_it_happens() {
         .unwrap();
     vm.offer(c"broken", |n: u32| -> () { panic!("bug {n:2000}") })
         .unwrap();
-    vm.offer(c"hold", |n: u32| Object(n)).unwrap();
+    vm.offer(c"hold", |n: u32| Object::new(n)).unwrap();
     vm.offer(c"held", |n: &u32| *n).unwrap();
     // Luau asks for memory for each long text, but for many small values at once. So this keeps all
     // it makes, until the small ones have had to ask too.
@@ -901,7 +901,7 @@ impl Drop for Counted {
 #[test]
 fn every_object_is_dropped_once() {
     let mut vm = Vm::new().unwrap();
-    vm.offer(c"make", || Object(Counted)).unwrap();
+    vm.offer(c"make", || Object::new(Counted)).unwrap();
     vm.offer(c"take", |_: Object<Counted>| {}).unwrap();
     vm.offer(c"fail", |_: &mut Counted, _: f64| -> () { panic!("no") })
         .unwrap();
@@ -923,11 +923,13 @@ fn every_object_is_dropped_once() {
 #[test]
 fn a_collector_that_runs_during_a_call_leaves_the_arguments_alone() {
     let mut vm = Vm::new().unwrap();
-    vm.offer(c"make", |text: &str| Object(text.to_owned()))
+    vm.offer(c"make", |text: &str| Object::new(text.to_owned()))
         .unwrap();
     // The first result is only on the stack while the second is made.
-    vm.offer(c"join", |a: &String, b: &String| Object(format!("{a}{b}")))
-        .unwrap();
+    vm.offer(c"join", |a: &String, b: &String| {
+        Object::new(format!("{a}{b}"))
+    })
+    .unwrap();
     vm.offer(c"text", |text: &String| text.clone()).unwrap();
     vm.run(
         c"=test",
@@ -956,7 +958,7 @@ fn large_objects_that_no_script_can_reach_do_not_pile_up() {
         fn new(bytes: Vec<u8>) -> Object<Self> {
             ALIVE.set(ALIVE.get() + 1);
             MOST.set(MOST.get().max(ALIVE.get()));
-            Object(Self(bytes))
+            Object::new(Self(bytes))
         }
     }
     impl Drop for Large {
@@ -1013,7 +1015,7 @@ fn large_objects_that_no_script_can_reach_do_not_pile_up() {
             "for n = 1, 2000 do received() end",
         ),
         (
-            "such memory, given back before",
+            "memory that another thread asked for and this one gave back before",
             "for n = 1, 2000 do take(received()) end for n = 1, 2000 do make(1) end",
         ),
         (
@@ -1037,7 +1039,7 @@ fn large_objects_that_no_script_can_reach_do_not_pile_up() {
 
     // Another VM of the thread collects only its own, and does not keep this one from doing so.
     let (mut one, mut other) = (new_vm(), new_vm());
-    other.offer(c"small", || Object(0_u8)).unwrap();
+    other.offer(c"small", || Object::new(0_u8)).unwrap();
     MOST.set(0);
     for _ in 0..500 {
         one.run(c"=one", b"grow(make(0), 64)").unwrap();
@@ -1056,12 +1058,25 @@ fn a_panic_while_an_object_is_dropped_is_no_crash() {
     }
 
     let mut vm = Vm::new().unwrap();
-    vm.offer(c"make", || Object(Bomb)).unwrap();
+    vm.offer(c"make", || Object::new(Bomb)).unwrap();
     vm.offer(c"take", |_: Object<Bomb>| {}).unwrap();
+    vm.offer(c"take_both", |_: Object<Bomb>, _: Object<Bomb>| {})
+        .unwrap();
+    vm.offer(c"drop_both", |_: Anything, _: Anything| {})
+        .unwrap();
+    // The number is too large for a script, which is an error of Luau while the other result waits.
+    vm.offer(c"get_both", || (usize::MAX, Object::new(Bomb)))
+        .unwrap();
     vm.run(
         c"=test",
         b"make() local _, message = pcall(take, make())
-        assert(string.find(message, 'take: no'), message)",
+        assert(string.find(message, 'take: no'), message)
+        local _, message = pcall(take_both, make(), make())
+        assert(string.find(message, 'take_both: no'), message)
+        local _, message = pcall(drop_both, make(), make())
+        assert(string.find(message, 'drop_both: no'), message)
+        local _, message = pcall(get_both)
+        assert(string.find(message, '2^53', 1, true), message)",
     )
     .unwrap();
 }
@@ -1079,7 +1094,7 @@ fn a_panic_while_an_object_is_dropped_for_lack_of_memory_is_no_crash() {
     let mut vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) }.unwrap();
     vm.offer(c"make", || {
         ALLOCATIONS_LEFT.set(Some(0));
-        Object(Bomb)
+        Object::new(Bomb)
     })
     .unwrap();
     vm.offer(c"refuse_no_more", || ALLOCATIONS_LEFT.set(None))
@@ -1105,13 +1120,13 @@ fn an_object_can_have_any_size_and_alignment() {
     struct Nothing;
 
     let mut vm = Vm::new().unwrap();
-    vm.offer(c"wide", || Object(Wide([7; 300]))).unwrap();
+    vm.offer(c"wide", || Object::new(Wide([7; 300]))).unwrap();
     vm.offer(c"last", |wide: &Wide| {
         assert!(ptr::from_ref(wide).is_aligned());
         wide.0[299]
     })
     .unwrap();
-    vm.offer(c"nothing", || Object(Nothing)).unwrap();
+    vm.offer(c"nothing", || Object::new(Nothing)).unwrap();
     vm.offer(c"is_wide", Either(|_: &Wide| true, |_: &Nothing| false))
         .unwrap();
     vm.run(
@@ -1126,7 +1141,7 @@ fn an_object_can_have_any_size_and_alignment() {
 #[test]
 fn a_script_cannot_change_what_all_objects_of_a_type_have() {
     let mut vm = Vm::new().unwrap();
-    vm.offer(c"make", || Object(0)).unwrap();
+    vm.offer(c"make", || Object::new(0)).unwrap();
     vm.run(
         c"=test",
         b"assert(not pcall(function() getmetatable(make()).__index = {} end))
@@ -1140,7 +1155,7 @@ type Map = BTreeMap<Item, Item>;
 
 fn vm_with_maps() -> Vm {
     let mut vm = Vm::new().unwrap();
-    vm.offer(c"map", || Object(Map::new())).unwrap();
+    vm.offer(c"map", || Object::new(Map::new())).unwrap();
     vm.offer(c"insert", |map: &mut Map, key: Key, value: Item| {
         map.insert(key.0, value)
     })
@@ -1206,6 +1221,17 @@ fn what_cannot_be_an_item_says_so() {
             "insert(map(), nil, 1)",
             "test:1: invalid argument #2 to 'insert' (boolean, number, string, u64 or i64 expected, got nil)",
         ),
+    ] {
+        let error = vm_with_maps().run(c"=test", source.as_bytes()).unwrap_err();
+        assert_eq!(error, expected);
+    }
+}
+
+#[test]
+fn anything_can_be_dropped_but_an_object_only_once() {
+    let source = b"drop(nil) drop(3) drop('a') drop({}) drop(print) drop(newproxy())";
+    vm_with_maps().run(c"=test", source).unwrap();
+    for (source, expected) in [
         ("drop()", "test:1: missing argument #1"),
         (
             "local map = map() drop(map) get(map, 1)",
@@ -1223,8 +1249,6 @@ fn what_cannot_be_an_item_says_so() {
         let error = vm_with_maps().run(c"=test", source.as_bytes()).unwrap_err();
         assert_eq!(error, expected);
     }
-    let source = b"drop(nil) drop(3) drop('a') drop({}) drop(print) drop(newproxy())";
-    vm_with_maps().run(c"=test", source).unwrap();
 }
 
 /// Luau only has room for 20 values in a call, unless it is asked for more.

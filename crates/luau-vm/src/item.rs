@@ -10,7 +10,7 @@ use std::{
 
 use crate::{
     integer::{Integer, whole},
-    object::{self, Taker},
+    object::{self, Object, Taker},
     state::{Returned, State},
     typed::{Argument, Value},
 };
@@ -29,7 +29,7 @@ use crate::{
 /// type Map = BTreeMap<Item, Item>;
 ///
 /// let mut vm = Vm::new()?;
-/// vm.offer(c"map", || Object(Map::new()))?;
+/// vm.offer(c"map", || Object::new(Map::new()))?;
 /// vm.offer(c"insert", |map: &mut Map, key: Key, value: Item| map.insert(key.0, value))?;
 /// vm.offer(c"get", |map: &Map, key: Key| map.get(&key.0).cloned())?;
 /// vm.run(c"=example", br#"
@@ -43,7 +43,7 @@ use crate::{
 #[derive(Clone)]
 pub struct Item(Scalar);
 
-/// In their order, but for the two in the middle, which have one together.
+/// [`Item::rank`] says in which order the kinds are. Numbers and integers are ordered together.
 #[derive(Clone)]
 enum Scalar {
     Boolean(bool),
@@ -60,7 +60,7 @@ pub struct Key(pub Item);
 /// Any value of a script, for a function that does nothing with it but take it, such as Rust's `drop`. An object is
 /// gone for the script. Of others, the function gets nothing.
 pub struct Anything(
-    #[expect(dead_code, reason = "it is only there to be dropped")] Option<Box<dyn Any>>,
+    #[expect(dead_code, reason = "it is only there to be dropped")] Option<Object<Box<dyn Any>>>,
 );
 
 impl Item {
@@ -211,7 +211,7 @@ impl Argument for Anything {
     }
 
     fn lend(held: &mut Self::Held<'_>) -> Self {
-        Self(held.as_mut().map(|taker| taker.take()))
+        Self(held.as_mut().map(|taker| Object::new(taker.take())))
     }
 }
 
