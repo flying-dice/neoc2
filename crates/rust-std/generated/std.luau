@@ -2124,6 +2124,36 @@ type io_ErrorFunctions = {
     --- let custom_error2 = Error::other(custom_error);
     --- ```
     other: (error: string) -> io_Error,
+    --- Returns the OS error that this error represents (if any).
+    ---
+    --- If this [`Error`] was constructed via [`last_os_error`][last_os_error] or
+    --- [`from_raw_os_error`][from_raw_os_error], then this function will return [`Some`], otherwise
+    --- it will return [`None`].
+    ---
+    --- [last_os_error]: ../../std/io/struct.Error.html#method.last_os_error
+    --- [from_raw_os_error]: ../../std/io/struct.Error.html#method.from_raw_os_error
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::io::{Error, ErrorKind};
+    ---
+    --- fn print_os_error(err: &Error) {
+    ---     if let Some(raw_os_err) = err.raw_os_error() {
+    ---         println!("raw OS error: {raw_os_err:?}");
+    ---     } else {
+    ---         println!("Not an OS error");
+    ---     }
+    --- }
+    ---
+    --- fn main() {
+    ---     // Will print "raw OS error: ...".
+    ---     print_os_error(&Error::last_os_error());
+    ---     // Will print "Not an OS error".
+    ---     print_os_error(&Error::new(ErrorKind::Other, "oh no!"));
+    --- }
+    --- ```
+    raw_os_error: (self: io_Error) -> number?,
 }
 export type io_Error = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::io::error::Error", __index: io_ErrorFunctions }))
 
@@ -5004,6 +5034,33 @@ type process_CommandFunctions = {
 export type process_Command = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::process::Command", __index: process_CommandFunctions }))
 
 type process_ExitStatusFunctions = {
+    --- Returns the exit code of the process, if any.
+    ---
+    --- In Unix terms the return value is the **exit status**: the value passed to `exit`, if the
+    --- process finished by calling `exit`.  Note that on Unix the exit status is truncated to 8
+    --- bits, and that values that didn't come from a program's call to `exit` may be invented by the
+    --- runtime system (often, for example, 255, 254, 127 or 126).
+    ---
+    --- On Unix, this will return `None` if the process was terminated by a signal.
+    --- [`ExitStatusExt`](crate::os::unix::process::ExitStatusExt) is an
+    --- extension trait for extracting any such signal, and other details, from the `ExitStatus`.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::process::Command;
+    ---
+    --- let status = Command::new("mkdir")
+    ---     .arg("projects")
+    ---     .status()
+    ---     .expect("mkdir command should execute successfully");
+    ---
+    --- match status.code() {
+    ---     Some(code) => println!("Exited with status code: {code}"),
+    ---     None => println!("Process terminated by signal")
+    --- }
+    --- ```
+    code: (self: process_ExitStatus) -> number?,
     --- Was termination successful? Signal termination is not considered a
     --- success, and success is defined as a zero exit status.
     ---
@@ -5150,6 +5207,22 @@ type process_StdioFunctions = {
 export type process_Stdio = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::process::Stdio", __index: process_StdioFunctions }))
 
 type str_Utf8ErrorFunctions = {
+    --- Provides more information about the failure:
+    ---
+    --- * `None`: the end of the input was reached unexpectedly.
+    ---   `self.valid_up_to()` is 1 to 3 bytes from the end of the input.
+    ---   If a byte stream (such as a file or a network socket) is being decoded incrementally,
+    ---   this could be a valid `char` whose UTF-8 byte sequence is spanning multiple chunks.
+    ---
+    --- * `Some(len)`: an unexpected byte was encountered.
+    ---   The length provided is that of the invalid byte sequence
+    ---   that starts at the index given by `valid_up_to()`.
+    ---   Decoding should resume after that sequence
+    ---   (after inserting a [`U+FFFD REPLACEMENT CHARACTER`][U+FFFD]) in case of
+    ---   lossy decoding.
+    ---
+    --- [U+FFFD]: ../../std/char/constant.REPLACEMENT_CHARACTER.html
+    error_len: (self: str_Utf8Error) -> number?,
     --- Returns the index in the given string up to which valid UTF-8 was
     --- verified.
     ---
@@ -5691,6 +5764,44 @@ type thread_ThreadFunctions = {
     --- assert!(thread::current().id() != other_thread_id);
     --- ```
     id: (self: thread_Thread) -> thread_ThreadId,
+    --- Gets the thread's name.
+    ---
+    --- For more information about named threads, see
+    --- [this module-level documentation][naming-threads].
+    ---
+    --- # Examples
+    ---
+    --- Threads by default have no name specified:
+    ---
+    --- ```
+    --- use std::thread;
+    ---
+    --- let builder = thread::Builder::new();
+    ---
+    --- let handler = builder.spawn(|| {
+    ---     assert!(thread::current().name().is_none());
+    --- }).unwrap();
+    ---
+    --- handler.join().unwrap();
+    --- ```
+    ---
+    --- Thread with a specified name:
+    ---
+    --- ```
+    --- use std::thread;
+    ---
+    --- let builder = thread::Builder::new()
+    ---     .name("foo".into());
+    ---
+    --- let handler = builder.spawn(|| {
+    ---     assert_eq!(thread::current().name(), Some("foo"))
+    --- }).unwrap();
+    ---
+    --- handler.join().unwrap();
+    --- ```
+    ---
+    --- [naming-threads]: ./index.html#naming-threads
+    name: (self: thread_Thread) -> string?,
     --- Atomically makes the handle's token available if it is not already.
     ---
     --- Every thread is equipped with some basic low-level blocking support, via
@@ -7209,6 +7320,15 @@ return (nil :: any) :: {
             --- [intel64_ref]: https://cdrdv2-public.intel.com/671110/325383-sdm-vol-2abcd.pdf
             --- [amd64_ref]: https://docs.amd.com/v/u/en-US/24594_3.37
             __cpuid_count: (leaf: number, sub_leaf: number) -> arch_x86_64_CpuidResult,
+            --- Returns the EAX and EBX register after calling CPUID with the provided `leaf`,
+            --- with `sub_leaf` set to 0.
+            ---
+            --- If `leaf` if 0 or `0x80000000`, the first tuple argument contains the maximum
+            --- supported basic or extended leaf, respectively.
+            ---
+            --- See also [`__cpuid`](fn.__cpuid.html) and
+            --- [`__cpuid_count`](fn.__cpuid_count.html).
+            __get_cpuid_max: (leaf: number) -> (number, number),
             --- Returns an integer with the reversed byte order of x
             ---
             --- [Intel's documentation](https://www.intel.com/content/www/us/en/docs/intrinsics-guide/index.html#text=_bswap)
@@ -11010,6 +11130,605 @@ return (nil :: any) :: {
         --- ```
         UdpSocket: net_UdpSocketFunctions,
     },
+    --- Optional values.
+    ---
+    --- Type [`Option`] represents an optional value: every [`Option`]
+    --- is either [`Some`] and contains a value, or [`None`], and
+    --- does not. [`Option`] types are very common in Rust code, as
+    --- they have a number of uses:
+    ---
+    --- * Initial values
+    --- * Return values for functions that are not defined
+    ---   over their entire input range (partial functions)
+    --- * Return value for otherwise reporting simple errors, where [`None`] is
+    ---   returned on error
+    --- * Optional struct fields
+    --- * Struct fields that can be loaned or "taken"
+    --- * Optional function arguments
+    --- * Nullable pointers
+    --- * Swapping things out of difficult situations
+    ---
+    --- [`Option`]s are commonly paired with pattern matching to query the presence
+    --- of a value and take action, always accounting for the [`None`] case.
+    ---
+    --- ```
+    --- fn divide(numerator: f64, denominator: f64) -> Option<f64> {
+    ---     if denominator == 0.0 {
+    ---         None
+    ---     } else {
+    ---         Some(numerator / denominator)
+    ---     }
+    --- }
+    ---
+    --- // The return value of the function is an option
+    --- let result = divide(2.0, 3.0);
+    ---
+    --- // Pattern match to retrieve the value
+    --- match result {
+    ---     // The division was valid
+    ---     Some(x) => println!("Result: {x}"),
+    ---     // The division was invalid
+    ---     None    => println!("Cannot divide by 0"),
+    --- }
+    --- ```
+    ---
+    --- # Options and pointers ("nullable" pointers)
+    ---
+    --- Rust's pointer types must always point to a valid location; there are
+    --- no "null" references. Instead, Rust has *optional* pointers, like
+    --- the optional owned box, <code>[Option]<[Box\<T>]></code>.
+    ---
+    --- [Box\<T>]: ../../std/boxed/struct.Box.html
+    ---
+    --- The following example uses [`Option`] to create an optional box of
+    --- [`i32`]. Notice that in order to use the inner [`i32`] value, the
+    --- `check_optional` function first needs to use pattern matching to
+    --- determine whether the box has a value (i.e., it is [`Some(...)`][`Some`]) or
+    --- not ([`None`]).
+    ---
+    --- ```
+    --- let optional = None;
+    --- check_optional(optional);
+    ---
+    --- let optional = Some(Box::new(9000));
+    --- check_optional(optional);
+    ---
+    --- fn check_optional(optional: Option<Box<i32>>) {
+    ---     match optional {
+    ---         Some(p) => println!("has value {p}"),
+    ---         None => println!("has no value"),
+    ---     }
+    --- }
+    --- ```
+    ---
+    --- # The question mark operator, `?`
+    ---
+    --- Similar to the [`Result`] type, when writing code that calls many functions that return the
+    --- [`Option`] type, handling `Some`/`None` can be tedious. The question mark
+    --- operator, [`?`], hides some of the boilerplate of propagating values
+    --- up the call stack.
+    ---
+    --- It replaces this:
+    ---
+    --- ```
+    --- # #![allow(dead_code)]
+    --- fn add_last_numbers(stack: &mut Vec<i32>) -> Option<i32> {
+    ---     let a = stack.pop();
+    ---     let b = stack.pop();
+    ---
+    ---     match (a, b) {
+    ---         (Some(x), Some(y)) => Some(x + y),
+    ---         _ => None,
+    ---     }
+    --- }
+    ---
+    --- ```
+    ---
+    --- With this:
+    ---
+    --- ```
+    --- # #![allow(dead_code)]
+    --- fn add_last_numbers(stack: &mut Vec<i32>) -> Option<i32> {
+    ---     Some(stack.pop()? + stack.pop()?)
+    --- }
+    --- ```
+    ---
+    --- *It's much nicer!*
+    ---
+    --- Ending the expression with [`?`] will result in the [`Some`]'s unwrapped value, unless the
+    --- result is [`None`], in which case [`None`] is returned early from the enclosing function.
+    ---
+    --- [`?`] can be used in functions that return [`Option`] because of the
+    --- early return of [`None`] that it provides.
+    ---
+    --- [`?`]: crate::ops::Try
+    --- [`Some`]: Some
+    --- [`None`]: None
+    ---
+    --- # Representation
+    ---
+    --- Rust guarantees to optimize the following types `T` such that [`Option<T>`]
+    --- has the same size, alignment, and [function call ABI] as `T`. It is
+    --- therefore sound, when `T` is one of these types, to transmute a value `t` of
+    --- type `T` to type `Option<T>` (producing the value `Some(t)`) and to
+    --- transmute a value `Some(t)` of type `Option<T>` to type `T` (producing the
+    --- value `t`).
+    ---
+    --- In some of these cases, Rust further guarantees the following:
+    --- - `transmute::<_, Option<T>>([0u8; size_of::<T>()])` is sound and produces
+    ---   `Option::<T>::None`
+    --- - `transmute::<_, [u8; size_of::<T>()]>(Option::<T>::None)` is sound and produces
+    ---   `[0u8; size_of::<T>()]`
+    ---
+    --- These cases are identified by the second column:
+    ---
+    --- | `T`                                                                 | Transmuting between `[0u8; size_of::<T>()]` and `Option::<T>::None` sound? |
+    --- |---------------------------------------------------------------------|----------------------------------------------------------------------------|
+    --- | [`Box<U>`] (specifically, only `Box<U, Global>`)                    | when `U: Sized`                                                            |
+    --- | `&U`                                                                | when `U: Sized`                                                            |
+    --- | `&mut U`                                                            | when `U: Sized`                                                            |
+    --- | `fn`, `extern "C" fn`[^extern_fn]                                   | always                                                                     |
+    --- | [`num::NonZero*`]                                                   | always                                                                     |
+    --- | [`ptr::NonNull<U>`]                                                 | when `U: Sized`                                                            |
+    --- | `#[repr(transparent)]` struct around one of the types in this list. | when it holds for the inner type                                           |
+    ---
+    --- [^extern_fn]: this remains true for `unsafe` variants, any argument/return types, and any other ABI: `[unsafe] extern "abi" fn` (_e.g._, `extern "system" fn`)
+    ---
+    --- Under some conditions the above types `T` are also null pointer optimized when wrapped in a [`Result`][result_repr].
+    ---
+    --- [`Box<U>`]: ../../std/boxed/struct.Box.html
+    --- [`num::NonZero*`]: crate::num
+    --- [`ptr::NonNull<U>`]: crate::ptr::NonNull
+    --- [function call ABI]: ../primitive.fn.html#abi-compatibility
+    --- [result_repr]: crate::result#representation
+    ---
+    --- This is called the "null pointer optimization" or NPO.
+    ---
+    --- It is further guaranteed that, for the cases above, one can
+    --- [`mem::transmute`] from all valid values of `T` to `Option<T>` and
+    --- from `Some::<T>(_)` to `T` (but transmuting `None::<T>` to `T`
+    --- is undefined behavior).
+    ---
+    --- # Method overview
+    ---
+    --- In addition to working with pattern matching, [`Option`] provides a wide
+    --- variety of different methods.
+    ---
+    --- ## Querying the variant
+    ---
+    --- The [`is_some`] and [`is_none`] methods return [`true`] if the [`Option`]
+    --- is [`Some`] or [`None`], respectively.
+    ---
+    --- The [`is_some_and`] and [`is_none_or`] methods apply the provided function
+    --- to the contents of the [`Option`] to produce a boolean value.
+    --- If this is [`None`] then a default result is returned instead without executing the function.
+    ---
+    --- [`is_none`]: Option::is_none
+    --- [`is_some`]: Option::is_some
+    --- [`is_some_and`]: Option::is_some_and
+    --- [`is_none_or`]: Option::is_none_or
+    ---
+    --- ## Adapters for working with references
+    ---
+    --- * [`as_ref`] converts from <code>[&][][Option]\<T></code> to <code>[Option]<[&]T></code>
+    --- * [`as_mut`] converts from <code>[&mut] [Option]\<T></code> to <code>[Option]<[&mut] T></code>
+    --- * [`as_deref`] converts from <code>[&][][Option]\<T></code> to
+    ---   <code>[Option]<[&]T::[Target]></code>
+    --- * [`as_deref_mut`] converts from <code>[&mut] [Option]\<T></code> to
+    ---   <code>[Option]<[&mut] T::[Target]></code>
+    --- * [`as_pin_ref`] converts from <code>[Pin]<[&][][Option]\<T>></code> to
+    ---   <code>[Option]<[Pin]<[&]T>></code>
+    --- * [`as_pin_mut`] converts from <code>[Pin]<[&mut] [Option]\<T>></code> to
+    ---   <code>[Option]<[Pin]<[&mut] T>></code>
+    --- * [`as_slice`] returns a one-element slice of the contained value, if any.
+    ---   If this is [`None`], an empty slice is returned.
+    --- * [`as_mut_slice`] returns a mutable one-element slice of the contained value, if any.
+    ---   If this is [`None`], an empty slice is returned.
+    ---
+    --- [&]: reference "shared reference"
+    --- [&mut]: reference "mutable reference"
+    --- [Target]: Deref::Target "ops::Deref::Target"
+    --- [`as_deref`]: Option::as_deref
+    --- [`as_deref_mut`]: Option::as_deref_mut
+    --- [`as_mut`]: Option::as_mut
+    --- [`as_pin_mut`]: Option::as_pin_mut
+    --- [`as_pin_ref`]: Option::as_pin_ref
+    --- [`as_ref`]: Option::as_ref
+    --- [`as_slice`]: Option::as_slice
+    --- [`as_mut_slice`]: Option::as_mut_slice
+    ---
+    --- ## Extracting the contained value
+    ---
+    --- These methods extract the contained value in an [`Option<T>`] when it
+    --- is the [`Some`] variant. If the [`Option`] is [`None`]:
+    ---
+    --- * [`expect`] panics with a provided custom message
+    --- * [`unwrap`] panics with a generic message
+    --- * [`unwrap_or`] returns the provided default value
+    --- * [`unwrap_or_default`] returns the default value of the type `T`
+    ---   (which must implement the [`Default`] trait)
+    --- * [`unwrap_or_else`] returns the result of evaluating the provided
+    ---   function
+    --- * [`unwrap_unchecked`] produces *[undefined behavior]*
+    ---
+    --- [`expect`]: Option::expect
+    --- [`unwrap`]: Option::unwrap
+    --- [`unwrap_or`]: Option::unwrap_or
+    --- [`unwrap_or_default`]: Option::unwrap_or_default
+    --- [`unwrap_or_else`]: Option::unwrap_or_else
+    --- [`unwrap_unchecked`]: Option::unwrap_unchecked
+    --- [undefined behavior]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html
+    ---
+    --- ## Transforming contained values
+    ---
+    --- These methods transform [`Option`] to [`Result`]:
+    ---
+    --- * [`ok_or`] transforms [`Some(v)`] to [`Ok(v)`], and [`None`] to
+    ---   [`Err(err)`] using the provided default `err` value
+    --- * [`ok_or_else`] transforms [`Some(v)`] to [`Ok(v)`], and [`None`] to
+    ---   a value of [`Err`] using the provided function
+    --- * [`transpose`] transposes an [`Option`] of a [`Result`] into a
+    ---   [`Result`] of an [`Option`]
+    ---
+    --- [`Err(err)`]: Err
+    --- [`Ok(v)`]: Ok
+    --- [`Some(v)`]: Some
+    --- [`ok_or`]: Option::ok_or
+    --- [`ok_or_else`]: Option::ok_or_else
+    --- [`transpose`]: Option::transpose
+    ---
+    --- These methods transform the [`Some`] variant:
+    ---
+    --- * [`filter`] calls the provided predicate function on the contained
+    ---   value `t` if the [`Option`] is [`Some(t)`], and returns [`Some(t)`]
+    ---   if the function returns `true`; otherwise, returns [`None`]
+    --- * [`flatten`] removes one level of nesting from an [`Option<Option<T>>`]
+    --- * [`inspect`] method takes ownership of the [`Option`] and applies
+    ---   the provided function to the contained value by reference if [`Some`]
+    --- * [`map`] transforms [`Option<T>`] to [`Option<U>`] by applying the
+    ---   provided function to the contained value of [`Some`] and leaving
+    ---   [`None`] values unchanged
+    ---
+    --- [`Some(t)`]: Some
+    --- [`filter`]: Option::filter
+    --- [`flatten`]: Option::flatten
+    --- [`inspect`]: Option::inspect
+    --- [`map`]: Option::map
+    ---
+    --- These methods transform [`Option<T>`] to a value of a possibly
+    --- different type `U`:
+    ---
+    --- * [`map_or`] applies the provided function to the contained value of
+    ---   [`Some`], or returns the provided default value if the [`Option`] is
+    ---   [`None`]
+    --- * [`map_or_else`] applies the provided function to the contained value
+    ---   of [`Some`], or returns the result of evaluating the provided
+    ---   fallback function if the [`Option`] is [`None`]
+    ---
+    --- [`map_or`]: Option::map_or
+    --- [`map_or_else`]: Option::map_or_else
+    ---
+    --- These methods combine the [`Some`] variants of two [`Option`] values:
+    ---
+    --- * [`zip`] returns [`Some((s, o))`] if `self` is [`Some(s)`] and the
+    ---   provided [`Option`] value is [`Some(o)`]; otherwise, returns [`None`]
+    --- * [`zip_with`] calls the provided function `f` and returns
+    ---   [`Some(f(s, o))`] if `self` is [`Some(s)`] and the provided
+    ---   [`Option`] value is [`Some(o)`]; otherwise, returns [`None`]
+    ---
+    --- [`Some(f(s, o))`]: Some
+    --- [`Some(o)`]: Some
+    --- [`Some(s)`]: Some
+    --- [`Some((s, o))`]: Some
+    --- [`zip`]: Option::zip
+    --- [`zip_with`]: Option::zip_with
+    ---
+    --- ## Boolean operators
+    ---
+    --- These methods treat the [`Option`] as a boolean value, where [`Some`]
+    --- acts like [`true`] and [`None`] acts like [`false`]. There are two
+    --- categories of these methods: ones that take an [`Option`] as input, and
+    --- ones that take a function as input (to be lazily evaluated).
+    ---
+    --- The [`and`], [`or`], and [`xor`] methods take another [`Option`] as
+    --- input, and produce an [`Option`] as output. Only the [`and`] method can
+    --- produce an [`Option<U>`] value having a different inner type `U` than
+    --- [`Option<T>`].
+    ---
+    --- | method  | self      | input     | output    |
+    --- |---------|-----------|-----------|-----------|
+    --- | [`and`] | `None`    | (ignored) | `None`    |
+    --- | [`and`] | `Some(x)` | `None`    | `None`    |
+    --- | [`and`] | `Some(x)` | `Some(y)` | `Some(y)` |
+    --- | [`or`]  | `None`    | `None`    | `None`    |
+    --- | [`or`]  | `None`    | `Some(y)` | `Some(y)` |
+    --- | [`or`]  | `Some(x)` | (ignored) | `Some(x)` |
+    --- | [`xor`] | `None`    | `None`    | `None`    |
+    --- | [`xor`] | `None`    | `Some(y)` | `Some(y)` |
+    --- | [`xor`] | `Some(x)` | `None`    | `Some(x)` |
+    --- | [`xor`] | `Some(x)` | `Some(y)` | `None`    |
+    ---
+    --- [`and`]: Option::and
+    --- [`or`]: Option::or
+    --- [`xor`]: Option::xor
+    ---
+    --- The [`and_then`] and [`or_else`] methods take a function as input, and
+    --- only evaluate the function when they need to produce a new value. Only
+    --- the [`and_then`] method can produce an [`Option<U>`] value having a
+    --- different inner type `U` than [`Option<T>`].
+    ---
+    --- | method       | self      | function input | function result | output    |
+    --- |--------------|-----------|----------------|-----------------|-----------|
+    --- | [`and_then`] | `None`    | (not provided) | (not evaluated) | `None`    |
+    --- | [`and_then`] | `Some(x)` | `x`            | `None`          | `None`    |
+    --- | [`and_then`] | `Some(x)` | `x`            | `Some(y)`       | `Some(y)` |
+    --- | [`or_else`]  | `None`    | (not provided) | `None`          | `None`    |
+    --- | [`or_else`]  | `None`    | (not provided) | `Some(y)`       | `Some(y)` |
+    --- | [`or_else`]  | `Some(x)` | (not provided) | (not evaluated) | `Some(x)` |
+    ---
+    --- [`and_then`]: Option::and_then
+    --- [`or_else`]: Option::or_else
+    ---
+    --- This is an example of using methods like [`and_then`] and [`or`] in a
+    --- pipeline of method calls. Early stages of the pipeline pass failure
+    --- values ([`None`]) through unchanged, and continue processing on
+    --- success values ([`Some`]). Toward the end, [`or`] substitutes an error
+    --- message if it receives [`None`].
+    ---
+    --- ```
+    --- # use std::collections::BTreeMap;
+    --- let mut bt = BTreeMap::new();
+    --- bt.insert(20u8, "foo");
+    --- bt.insert(42u8, "bar");
+    --- let res = [0u8, 1, 11, 200, 22]
+    ---     .into_iter()
+    ---     .map(|x| {
+    ---         // `checked_sub()` returns `None` on error
+    ---         x.checked_sub(1)
+    ---             // same with `checked_mul()`
+    ---             .and_then(|x| x.checked_mul(2))
+    ---             // `BTreeMap::get` returns `None` on error
+    ---             .and_then(|x| bt.get(&x))
+    ---             // Substitute an error message if we have `None` so far
+    ---             .or(Some(&"error!"))
+    ---             .copied()
+    ---             // Won't panic because we unconditionally used `Some` above
+    ---             .unwrap()
+    ---     })
+    ---     .collect::<Vec<_>>();
+    --- assert_eq!(res, ["error!", "error!", "foo", "error!", "bar"]);
+    --- ```
+    ---
+    --- ## Comparison operators
+    ---
+    --- If `T` implements [`PartialOrd`] then [`Option<T>`] will derive its
+    --- [`PartialOrd`] implementation.  With this order, [`None`] compares as
+    --- less than any [`Some`], and two [`Some`] compare the same way as their
+    --- contained values would in `T`.  If `T` also implements
+    --- [`Ord`], then so does [`Option<T>`].
+    ---
+    --- ```
+    --- assert!(None < Some(0));
+    --- assert!(Some(0) < Some(1));
+    --- ```
+    ---
+    --- ## Iterating over `Option`
+    ---
+    --- An [`Option`] can be iterated over. This can be helpful if you need an
+    --- iterator that is conditionally empty. The iterator will either produce
+    --- a single value (when the [`Option`] is [`Some`]), or produce no values
+    --- (when the [`Option`] is [`None`]). For example, [`into_iter`] acts like
+    --- [`once(v)`] if the [`Option`] is [`Some(v)`], and like [`empty()`] if
+    --- the [`Option`] is [`None`].
+    ---
+    --- [`Some(v)`]: Some
+    --- [`empty()`]: crate::iter::empty
+    --- [`once(v)`]: crate::iter::once
+    ---
+    --- Iterators over [`Option<T>`] come in three types:
+    ---
+    --- * [`into_iter`] consumes the [`Option`] and produces the contained
+    ---   value
+    --- * [`iter`] produces an immutable reference of type `&T` to the
+    ---   contained value
+    --- * [`iter_mut`] produces a mutable reference of type `&mut T` to the
+    ---   contained value
+    ---
+    --- [`into_iter`]: Option::into_iter
+    --- [`iter`]: Option::iter
+    --- [`iter_mut`]: Option::iter_mut
+    ---
+    --- An iterator over [`Option`] can be useful when chaining iterators, for
+    --- example, to conditionally insert items. (It's not always necessary to
+    --- explicitly call an iterator constructor: many [`Iterator`] methods that
+    --- accept other iterators will also accept iterable types that implement
+    --- [`IntoIterator`], which includes [`Option`].)
+    ---
+    --- ```
+    --- let yep = Some(42);
+    --- let nope = None;
+    --- // chain() already calls into_iter(), so we don't have to do so
+    --- let nums: Vec<i32> = (0..4).chain(yep).chain(4..8).collect();
+    --- assert_eq!(nums, [0, 1, 2, 3, 42, 4, 5, 6, 7]);
+    --- let nums: Vec<i32> = (0..4).chain(nope).chain(4..8).collect();
+    --- assert_eq!(nums, [0, 1, 2, 3, 4, 5, 6, 7]);
+    --- ```
+    ---
+    --- One reason to chain iterators in this way is that a function returning
+    --- `impl Iterator` must have all possible return values be of the same
+    --- concrete type. Chaining an iterated [`Option`] can help with that.
+    ---
+    --- ```
+    --- fn make_iter(do_insert: bool) -> impl Iterator<Item = i32> {
+    ---     // Explicit returns to illustrate return types matching
+    ---     match do_insert {
+    ---         true => return (0..4).chain(Some(42)).chain(4..8),
+    ---         false => return (0..4).chain(None).chain(4..8),
+    ---     }
+    --- }
+    --- println!("{:?}", make_iter(true).collect::<Vec<_>>());
+    --- println!("{:?}", make_iter(false).collect::<Vec<_>>());
+    --- ```
+    ---
+    --- If we try to do the same thing, but using [`once()`] and [`empty()`],
+    --- we can't return `impl Iterator` anymore because the concrete types of
+    --- the return values differ.
+    ---
+    --- [`empty()`]: crate::iter::empty
+    --- [`once()`]: crate::iter::once
+    ---
+    --- ```compile_fail,E0308
+    --- # use std::iter::{empty, once};
+    --- // This won't compile because all possible returns from the function
+    --- // must have the same concrete type.
+    --- fn make_iter(do_insert: bool) -> impl Iterator<Item = i32> {
+    ---     // Explicit returns to illustrate return types not matching
+    ---     match do_insert {
+    ---         true => return (0..4).chain(once(42)).chain(4..8),
+    ---         false => return (0..4).chain(empty()).chain(4..8),
+    ---     }
+    --- }
+    --- ```
+    ---
+    --- ## Collecting into `Option`
+    ---
+    --- [`Option`] implements the [`FromIterator`][impl-FromIterator] trait,
+    --- which allows an iterator over [`Option`] values to be collected into an
+    --- [`Option`] of a collection of each contained value of the original
+    --- [`Option`] values, or [`None`] if any of the elements was [`None`].
+    ---
+    --- [impl-FromIterator]: Option#impl-FromIterator%3COption%3CT%3E%3E-for-Option%3CV%3E
+    ---
+    --- ```
+    --- let v = [Some(2), Some(4), None, Some(8)];
+    --- let res: Option<Vec<_>> = v.into_iter().collect();
+    --- assert_eq!(res, None);
+    --- let v = [Some(2), Some(4), Some(8)];
+    --- let res: Option<Vec<_>> = v.into_iter().collect();
+    --- assert_eq!(res, Some(vec![2, 4, 8]));
+    --- ```
+    ---
+    --- [`Option`] also implements the [`Product`][impl-Product] and
+    --- [`Sum`][impl-Sum] traits, allowing an iterator over [`Option`] values
+    --- to provide the [`product`][Iterator::product] and
+    --- [`sum`][Iterator::sum] methods.
+    ---
+    --- [impl-Product]: Option#impl-Product%3COption%3CU%3E%3E-for-Option%3CT%3E
+    --- [impl-Sum]: Option#impl-Sum%3COption%3CU%3E%3E-for-Option%3CT%3E
+    ---
+    --- ```
+    --- let v = [None, Some(1), Some(2), Some(3)];
+    --- let res: Option<i32> = v.into_iter().sum();
+    --- assert_eq!(res, None);
+    --- let v = [Some(1), Some(2), Some(21)];
+    --- let res: Option<i32> = v.into_iter().product();
+    --- assert_eq!(res, Some(42));
+    --- ```
+    ---
+    --- ## Modifying an [`Option`] in-place
+    ---
+    --- These methods return a mutable reference to the contained value of an
+    --- [`Option<T>`]:
+    ---
+    --- * [`insert`] inserts a value, dropping any old contents
+    --- * [`get_or_insert`] gets the current value, inserting a provided
+    ---   default value if it is [`None`]
+    --- * [`get_or_insert_default`] gets the current value, inserting the
+    ---   default value of type `T` (which must implement [`Default`]) if it is
+    ---   [`None`]
+    --- * [`get_or_insert_with`] gets the current value, inserting a default
+    ---   computed by the provided function if it is [`None`]
+    ---
+    --- [`get_or_insert`]: Option::get_or_insert
+    --- [`get_or_insert_default`]: Option::get_or_insert_default
+    --- [`get_or_insert_with`]: Option::get_or_insert_with
+    --- [`insert`]: Option::insert
+    ---
+    --- These methods transfer ownership of the contained value of an
+    --- [`Option`]:
+    ---
+    --- * [`take`] takes ownership of the contained value of an [`Option`], if
+    ---   any, replacing the [`Option`] with [`None`]
+    --- * [`replace`] takes ownership of the contained value of an [`Option`],
+    ---   if any, replacing the [`Option`] with a [`Some`] containing the
+    ---   provided value
+    ---
+    --- [`replace`]: Option::replace
+    --- [`take`]: Option::take
+    ---
+    --- # Examples
+    ---
+    --- Basic pattern matching on [`Option`]:
+    ---
+    --- ```
+    --- let msg = Some("howdy");
+    ---
+    --- // Take a reference to the contained string
+    --- if let Some(m) = &msg {
+    ---     println!("{}", *m);
+    --- }
+    ---
+    --- // Remove the contained string, destroying the Option
+    --- let unwrapped_msg = msg.unwrap_or("default message");
+    --- ```
+    ---
+    --- Initialize a result to [`None`] before a loop:
+    ---
+    --- ```
+    --- enum Kingdom { Plant(u32, &'static str), Animal(u32, &'static str) }
+    ---
+    --- // A list of data to search through.
+    --- let all_the_big_things = [
+    ---     Kingdom::Plant(250, "redwood"),
+    ---     Kingdom::Plant(230, "noble fir"),
+    ---     Kingdom::Plant(229, "sugar pine"),
+    ---     Kingdom::Animal(25, "blue whale"),
+    ---     Kingdom::Animal(19, "fin whale"),
+    ---     Kingdom::Animal(15, "north pacific right whale"),
+    --- ];
+    ---
+    --- // We're going to search for the name of the biggest animal,
+    --- // but to start with we've just got `None`.
+    --- let mut name_of_biggest_animal = None;
+    --- let mut size_of_biggest_animal = 0;
+    --- for big_thing in &all_the_big_things {
+    ---     match *big_thing {
+    ---         Kingdom::Animal(size, name) if size > size_of_biggest_animal => {
+    ---             // Now we've found the name of some big animal
+    ---             size_of_biggest_animal = size;
+    ---             name_of_biggest_animal = Some(name);
+    ---         }
+    ---         Kingdom::Animal(..) | Kingdom::Plant(..) => ()
+    ---     }
+    --- }
+    ---
+    --- match name_of_biggest_animal {
+    ---     Some(name) => println!("the biggest animal is {name}"),
+    ---     None => println!("there are no animals :("),
+    --- }
+    --- ```
+    option: {
+        --- The `Option` type. See [the module level documentation](self) for more.
+        Option: {
+            --- Some value of type `T`.
+            Some: (number) -> number?,
+            --- Returns the contained [`Some`] value or a provided default.
+            ---
+            --- Arguments passed to `unwrap_or` are eagerly evaluated; if you are passing
+            --- the result of a function call, it is recommended to use [`unwrap_or_else`],
+            --- which is lazily evaluated.
+            ---
+            --- [`unwrap_or_else`]: Option::unwrap_or_else
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(Some("car").unwrap_or("bike"), "car");
+            --- assert_eq!(None.unwrap_or("bike"), "bike");
+            --- ```
+            unwrap_or: ((self: number?, default: number) -> number) & ((self: string?, default: string) -> string),
+        },
+    },
     --- OS-specific functionality.
     os: {
         --- Owned and borrowed Unix-like file descriptors.
@@ -11068,6 +11787,35 @@ return (nil :: any) :: {
             ---
             --- [`std::fs`]: crate::fs
             fs: {
+                --- Change the owner and group of the specified path.
+                ---
+                --- Specifying either the uid or gid as `None` will leave it unchanged.
+                ---
+                --- Changing the owner typically requires privileges, such as root or a specific capability.
+                --- Changing the group typically requires either being the owner and a member of the group, or
+                --- having privileges.
+                ---
+                --- Be aware that changing owner clears the `suid` and `sgid` permission bits in most cases
+                --- according to POSIX, usually even if the user is root. The sgid is not cleared when
+                --- the file is non-group-executable. See: <https://www.man7.org/linux/man-pages/man2/chown.2.html>
+                --- This call may also clear file capabilities, if there was any.
+                ---
+                --- If called on a symbolic link, this will change the owner and group of the link target. To
+                --- change the owner and group of the link itself, see [`lchown`].
+                ---
+                --- # Examples
+                ---
+                --- ```no_run
+                --- use std::os::unix::fs;
+                ---
+                --- fn main() -> std::io::Result<()> {
+                ---     fs::chown("/sandbox", Some(0), Some(0))?;
+                ---     Ok(())
+                --- }
+                --- ```
+                ---
+                --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+                chown: (dir: string, uid: number?, gid: number?) -> (),
                 --- Change the root directory of the current process to the specified path.
                 ---
                 --- This typically requires privileges, such as root or a specific capability.
@@ -11090,6 +11838,24 @@ return (nil :: any) :: {
                 ---
                 --- If it fails, the `code` of the error is the name of its kind, or else `error`.
                 chroot: (dir: string) -> (),
+                --- Change the owner and group of the specified path, without dereferencing symbolic links.
+                ---
+                --- Identical to [`chown`], except that if called on a symbolic link, this will change the owner
+                --- and group of the link itself rather than the owner and group of the link target.
+                ---
+                --- # Examples
+                ---
+                --- ```no_run
+                --- use std::os::unix::fs;
+                ---
+                --- fn main() -> std::io::Result<()> {
+                ---     fs::lchown("/symlink", Some(0), Some(0))?;
+                ---     Ok(())
+                --- }
+                --- ```
+                ---
+                --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+                lchown: (dir: string, uid: number?, gid: number?) -> (),
                 --- Creates a new symbolic link on the filesystem.
                 ---
                 --- The `link` path will be a symbolic link pointing to the `original` path.
@@ -11693,6 +12459,36 @@ return (nil :: any) :: {
     ---
     --- [extern prelude]: https://doc.rust-lang.org/nightly/reference/names/preludes.html#extern-prelude
     primitive: {
+        bool: {
+            --- Returns `Some(t)` if the `bool` is [`true`](../std/keyword.true.html),
+            --- or `None` otherwise.
+            ---
+            --- Arguments passed to `then_some` are eagerly evaluated; if you are
+            --- passing the result of a function call, it is recommended to use
+            --- [`then`], which is lazily evaluated.
+            ---
+            --- [`then`]: bool::then
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(false.then_some(0), None);
+            --- assert_eq!(true.then_some(0), Some(0));
+            --- ```
+            ---
+            --- ```
+            --- let mut a = 0;
+            --- let mut function_with_side_effects = || { a += 1; };
+            ---
+            --- true.then_some(function_with_side_effects());
+            --- false.then_some(function_with_side_effects());
+            ---
+            --- // `a` is incremented twice because the value passed to `then_some` is
+            --- // evaluated eagerly.
+            --- assert_eq!(a, 2);
+            --- ```
+            then_some: (self: boolean, t: number) -> number?,
+        },
         f64: {
             --- Computes the absolute value of `self`.
             ---
@@ -12798,6 +13594,29 @@ return (nil :: any) :: {
             --- assert!(abs_difference < 1e-10);
             --- ```
             sin: (self: number) -> number,
+            --- Simultaneously computes the sine and cosine of the number, `x`. Returns
+            --- `(sin(x), cos(x))`.
+            ---
+            --- # Unspecified precision
+            ---
+            --- The precision of this function is non-deterministic. This means it varies by platform, Rust version, and
+            --- can even differ within the same execution from one invocation to the next.
+            --- This function currently corresponds to the `(f64::sin(x),
+            --- f64::cos(x))`. Note that this might change in the future.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let x = std::f64::consts::FRAC_PI_4;
+            --- let f = x.sin_cos();
+            ---
+            --- let abs_difference_0 = (f.0 - x.sin()).abs();
+            --- let abs_difference_1 = (f.1 - x.cos()).abs();
+            ---
+            --- assert!(abs_difference_0 < 1e-10);
+            --- assert!(abs_difference_1 < 1e-10);
+            --- ```
+            sin_cos: (self: number) -> (number, number),
             --- Hyperbolic sine function.
             ---
             --- # Unspecified precision
@@ -13004,6 +13823,203 @@ return (nil :: any) :: {
             --- assert_eq!(n.cast_unsigned(), u16::MAX);
             --- ```
             cast_unsigned: (self: number) -> number,
+            --- Checked absolute value. Computes `self.abs()`, returning `None` if
+            --- `self == MIN`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((-5i16).checked_abs(), Some(5));
+            --- assert_eq!(i16::MIN.checked_abs(), None);
+            --- ```
+            checked_abs: (self: number) -> number?,
+            --- Checked integer addition. Computes `self + rhs`, returning `None`
+            --- if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((i16::MAX - 2).checked_add(1), Some(i16::MAX - 1));
+            --- assert_eq!((i16::MAX - 2).checked_add(3), None);
+            --- ```
+            checked_add: (self: number, rhs: number) -> number?,
+            --- Checked addition with an unsigned integer. Computes `self + rhs`,
+            --- returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1i16.checked_add_unsigned(2), Some(3));
+            --- assert_eq!((i16::MAX - 2).checked_add_unsigned(3), None);
+            --- ```
+            checked_add_unsigned: (self: number, rhs: number) -> number?,
+            --- Checked integer division. Computes `self / rhs`, returning `None` if `rhs == 0`
+            --- or the division results in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((i16::MIN + 1).checked_div(-1), Some(32767));
+            --- assert_eq!(i16::MIN.checked_div(-1), None);
+            --- assert_eq!((1i16).checked_div(0), None);
+            --- ```
+            checked_div: (self: number, rhs: number) -> number?,
+            --- Checked Euclidean division. Computes `self.div_euclid(rhs)`,
+            --- returning `None` if `rhs == 0` or the division results in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((i16::MIN + 1).checked_div_euclid(-1), Some(32767));
+            --- assert_eq!(i16::MIN.checked_div_euclid(-1), None);
+            --- assert_eq!((1i16).checked_div_euclid(0), None);
+            --- ```
+            checked_div_euclid: (self: number, rhs: number) -> number?,
+            --- Returns the logarithm of the number with respect to an arbitrary base,
+            --- rounded down.
+            ---
+            --- Returns `None` if the number is negative or zero, or if the base is not at least 2.
+            ---
+            --- This method might not be optimized owing to implementation details;
+            --- `checked_ilog2` can produce results more efficiently for base 2, and
+            --- `checked_ilog10` can produce results more efficiently for base 10.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i16.checked_ilog(5), Some(1));
+            --- ```
+            checked_ilog: (self: number, base: number) -> number?,
+            --- Returns the base 10 logarithm of the number, rounded down.
+            ---
+            --- Returns `None` if the number is negative or zero.
+            ---
+            --- # Example
+            ---
+            --- ```
+            --- assert_eq!(10i16.checked_ilog10(), Some(1));
+            --- ```
+            checked_ilog10: (self: number) -> number?,
+            --- Returns the base 2 logarithm of the number, rounded down.
+            ---
+            --- Returns `None` if the number is negative or zero.
+            ---
+            --- Note that for non-negative numbers, this is equivalent to
+            --- [`highest_one`](Self::highest_one).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2i16.checked_ilog2(), Some(1));
+            --- ```
+            checked_ilog2: (self: number) -> number?,
+            --- Returns the integer square root of the number, rounded down.
+            ---
+            --- This function returns the **principal (non-negative) square root**.
+            --- For a given number `n`, although both `x` and `-x` satisfy x<sup>2</sup> = n,
+            --- this function always returns the non-negative value.
+            ---
+            --- Returns `None` if `self` is negative.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(10i16.checked_isqrt(), Some(3));
+            --- ```
+            checked_isqrt: (self: number) -> number?,
+            --- Checked integer multiplication. Computes `self * rhs`, returning `None` if
+            --- overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(i16::MAX.checked_mul(1), Some(i16::MAX));
+            --- assert_eq!(i16::MAX.checked_mul(2), None);
+            --- ```
+            checked_mul: (self: number, rhs: number) -> number?,
+            --- Checked negation. Computes `-self`, returning `None` if `self == MIN`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i16.checked_neg(), Some(-5));
+            --- assert_eq!(i16::MIN.checked_neg(), None);
+            --- ```
+            checked_neg: (self: number) -> number?,
+            --- Checked exponentiation. Computes `self.pow(exp)`, returning `None` if
+            --- overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(8i16.checked_pow(2), Some(64));
+            --- assert_eq!(0_i16.checked_pow(0), Some(1));
+            --- assert_eq!(i16::MAX.checked_pow(2), None);
+            --- ```
+            checked_pow: (self: number, exp: number) -> number?,
+            --- Checked integer remainder. Computes `self % rhs`, returning `None` if
+            --- `rhs == 0` or the division results in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i16.checked_rem(2), Some(1));
+            --- assert_eq!(5i16.checked_rem(0), None);
+            --- assert_eq!(i16::MIN.checked_rem(-1), None);
+            --- ```
+            checked_rem: (self: number, rhs: number) -> number?,
+            --- Checked Euclidean remainder. Computes `self.rem_euclid(rhs)`, returning `None`
+            --- if `rhs == 0` or the division results in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i16.checked_rem_euclid(2), Some(1));
+            --- assert_eq!(5i16.checked_rem_euclid(0), None);
+            --- assert_eq!(i16::MIN.checked_rem_euclid(-1), None);
+            --- ```
+            checked_rem_euclid: (self: number, rhs: number) -> number?,
+            --- Checked shift left. Computes `self << rhs`, returning `None` if `rhs` is larger
+            --- than or equal to the number of bits in `self`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x1i16.checked_shl(4), Some(0x10));
+            --- assert_eq!(0x1i16.checked_shl(129), None);
+            --- assert_eq!(0x10i16.checked_shl(15), Some(0));
+            --- ```
+            checked_shl: (self: number, rhs: number) -> number?,
+            --- Checked shift right. Computes `self >> rhs`, returning `None` if `rhs` is
+            --- larger than or equal to the number of bits in `self`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x10i16.checked_shr(4), Some(0x1));
+            --- assert_eq!(0x10i16.checked_shr(128), None);
+            --- ```
+            checked_shr: (self: number, rhs: number) -> number?,
+            --- Checked integer subtraction. Computes `self - rhs`, returning `None` if
+            --- overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((i16::MIN + 2).checked_sub(1), Some(i16::MIN + 1));
+            --- assert_eq!((i16::MIN + 2).checked_sub(3), None);
+            --- ```
+            checked_sub: (self: number, rhs: number) -> number?,
+            --- Checked subtraction with an unsigned integer. Computes `self - rhs`,
+            --- returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1i16.checked_sub_unsigned(2), Some(-1));
+            --- assert_eq!((i16::MIN + 2).checked_sub_unsigned(3), None);
+            --- ```
+            checked_sub_unsigned: (self: number, rhs: number) -> number?,
             --- Returns the number of ones in the binary representation of `self`.
             ---
             --- # Examples
@@ -13123,6 +14139,21 @@ return (nil :: any) :: {
             ---
             --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
             from_str_radix: (src: string, radix: number) -> number,
+            --- Returns the index of the highest bit set to one in `self`, or `None`
+            --- if `self` is `0`.
+            ---
+            --- Note that for non-negative numbers, this is equivalent to
+            --- [`checked_ilog2`](Self::checked_ilog2).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0b0_i16.highest_one(), None);
+            --- assert_eq!(0b1_i16.highest_one(), Some(0));
+            --- assert_eq!(0b1_0000_i16.highest_one(), Some(4));
+            --- assert_eq!(0b1_1111_i16.highest_one(), Some(4));
+            --- ```
+            highest_one: (self: number) -> number?,
             --- Returns the logarithm of the number with respect to an arbitrary base,
             --- rounded down.
             ---
@@ -13249,6 +14280,18 @@ return (nil :: any) :: {
             --- ```
             --- [`ilog2`]: i16::ilog2
             leading_zeros: (self: number) -> number,
+            --- Returns the index of the lowest bit set to one in `self`, or `None`
+            --- if `self` is `0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0b0_i16.lowest_one(), None);
+            --- assert_eq!(0b1_i16.lowest_one(), Some(0));
+            --- assert_eq!(0b1_0000_i16.lowest_one(), Some(4));
+            --- assert_eq!(0b1_1111_i16.lowest_one(), Some(0));
+            --- ```
+            lowest_one: (self: number) -> number?,
             --- New code should prefer to use
             --- [`i16::MAX`] instead.
             ---
@@ -13275,6 +14318,206 @@ return (nil :: any) :: {
             ---
             --- Returns the smallest value that can be represented by this integer type.
             min_value: () -> number,
+            --- Computes the absolute value of `self`.
+            ---
+            --- Returns a tuple of the absolute version of self along with a boolean indicating whether an overflow
+            --- happened. If self is the minimum value
+            --- (e.g., [`i16::MIN`] for values of type [`i16`]),
+            --- then the minimum value will be returned again and true will be returned
+            --- for an overflow happening.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(10i16.overflowing_abs(), (10, false));
+            --- assert_eq!((-10i16).overflowing_abs(), (10, false));
+            --- assert_eq!((i16::MIN).overflowing_abs(), (i16::MIN, true));
+            --- ```
+            overflowing_abs: (self: number) -> (number, boolean),
+            --- Calculates `self` + `rhs`.
+            ---
+            --- Returns a tuple of the addition along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would have
+            --- occurred then the wrapped value is returned (negative if overflowed
+            --- above [`MAX`](Self::MAX), non-negative if below [`MIN`](Self::MIN)).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i16.overflowing_add(2), (7, false));
+            --- assert_eq!(i16::MAX.overflowing_add(1), (i16::MIN, true));
+            --- ```
+            overflowing_add: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` + `rhs` with an unsigned `rhs`.
+            ---
+            --- Returns a tuple of the addition along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1i16.overflowing_add_unsigned(2), (3, false));
+            --- assert_eq!((i16::MIN).overflowing_add_unsigned(u16::MAX), (i16::MAX, false));
+            --- assert_eq!((i16::MAX - 2).overflowing_add_unsigned(3), (i16::MIN, true));
+            --- ```
+            overflowing_add_unsigned: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the divisor when `self` is divided by `rhs`.
+            ---
+            --- Returns a tuple of the divisor along with a boolean indicating whether an arithmetic overflow would
+            --- occur. If an overflow would occur then self is returned.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i16.overflowing_div(2), (2, false));
+            --- assert_eq!(i16::MIN.overflowing_div(-1), (i16::MIN, true));
+            --- ```
+            overflowing_div: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the quotient of Euclidean division `self.div_euclid(rhs)`.
+            ---
+            --- Returns a tuple of the divisor along with a boolean indicating whether an arithmetic overflow would
+            --- occur. If an overflow would occur then `self` is returned.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i16.overflowing_div_euclid(2), (2, false));
+            --- assert_eq!(i16::MIN.overflowing_div_euclid(-1), (i16::MIN, true));
+            --- ```
+            overflowing_div_euclid: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the multiplication of `self` and `rhs`.
+            ---
+            --- Returns a tuple of the multiplication along with a boolean indicating whether an arithmetic overflow
+            --- would occur. If an overflow would have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i16.overflowing_mul(2), (10, false));
+            --- assert_eq!(1_000_000_000i32.overflowing_mul(10), (1410065408, true));
+            --- ```
+            overflowing_mul: (self: number, rhs: number) -> (number, boolean),
+            --- Negates self, overflowing if this is equal to the minimum value.
+            ---
+            --- Returns a tuple of the negated version of self along with a boolean indicating whether an overflow
+            --- happened. If `self` is the minimum value (e.g., [`i32::MIN`] for values of type [`i32`]), then the
+            --- minimum value will be returned again and `true` will be returned for an overflow happening.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2i16.overflowing_neg(), (-2, false));
+            --- assert_eq!(i16::MIN.overflowing_neg(), (i16::MIN, true));
+            --- ```
+            overflowing_neg: (self: number) -> (number, boolean),
+            --- Raises self to the power of `exp`, using exponentiation by squaring.
+            ---
+            --- Returns a tuple of the exponentiation along with a bool indicating
+            --- whether an overflow happened.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(3i16.overflowing_pow(4), (81, false));
+            --- assert_eq!(0_i16.overflowing_pow(0), (1, false));
+            --- assert_eq!(3i8.overflowing_pow(5), (-13, true));
+            --- ```
+            overflowing_pow: (self: number, exp: number) -> (number, boolean),
+            --- Calculates the remainder when `self` is divided by `rhs`.
+            ---
+            --- Returns a tuple of the remainder after dividing along with a boolean indicating whether an
+            --- arithmetic overflow would occur. If an overflow would occur then 0 is returned.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i16.overflowing_rem(2), (1, false));
+            --- assert_eq!(i16::MIN.overflowing_rem(-1), (0, true));
+            --- ```
+            overflowing_rem: (self: number, rhs: number) -> (number, boolean),
+            --- Overflowing Euclidean remainder. Calculates `self.rem_euclid(rhs)`.
+            ---
+            --- Returns a tuple of the remainder after dividing along with a boolean indicating whether an
+            --- arithmetic overflow would occur. If an overflow would occur then 0 is returned.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i16.overflowing_rem_euclid(2), (1, false));
+            --- assert_eq!(i16::MIN.overflowing_rem_euclid(-1), (0, true));
+            --- ```
+            overflowing_rem_euclid: (self: number, rhs: number) -> (number, boolean),
+            --- Shifts self left by `rhs` bits.
+            ---
+            --- Returns a tuple of the shifted version of self along with a boolean indicating whether the shift
+            --- value was larger than or equal to the number of bits. If the shift value is too large, then value is
+            --- masked (N-1) where N is the number of bits, and this value is then used to perform the shift.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x1i16.overflowing_shl(4), (0x10, false));
+            --- assert_eq!(0x1i32.overflowing_shl(36), (0x10, true));
+            --- assert_eq!(0x10i16.overflowing_shl(15), (0, false));
+            --- ```
+            overflowing_shl: (self: number, rhs: number) -> (number, boolean),
+            --- Shifts self right by `rhs` bits.
+            ---
+            --- Returns a tuple of the shifted version of self along with a boolean indicating whether the shift
+            --- value was larger than or equal to the number of bits. If the shift value is too large, then value is
+            --- masked (N-1) where N is the number of bits, and this value is then used to perform the shift.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x10i16.overflowing_shr(4), (0x1, false));
+            --- assert_eq!(0x10i32.overflowing_shr(36), (0x1, true));
+            --- ```
+            overflowing_shr: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` - `rhs`.
+            ---
+            --- Returns a tuple of the subtraction along with a boolean indicating whether an arithmetic overflow
+            --- would occur. If an overflow would have occurred then the wrapped value is returned
+            --- (negative if overflowed above [`MAX`](Self::MAX), non-negative if below [`MIN`](Self::MIN)).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i16.overflowing_sub(2), (3, false));
+            --- assert_eq!(i16::MIN.overflowing_sub(1), (i16::MAX, true));
+            --- ```
+            overflowing_sub: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` - `rhs` with an unsigned `rhs`.
+            ---
+            --- Returns a tuple of the subtraction along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1i16.overflowing_sub_unsigned(2), (-1, false));
+            --- assert_eq!((i16::MAX).overflowing_sub_unsigned(u16::MAX), (i16::MIN, false));
+            --- assert_eq!((i16::MIN + 2).overflowing_sub_unsigned(3), (i16::MAX, true));
+            --- ```
+            overflowing_sub_unsigned: (self: number, rhs: number) -> (number, boolean),
             --- Raises self to the power of `exp`, using exponentiation by squaring.
             ---
             --- # Examples
@@ -14226,6 +15469,203 @@ return (nil :: any) :: {
             --- assert_eq!(n.cast_unsigned(), u32::MAX);
             --- ```
             cast_unsigned: (self: number) -> number,
+            --- Checked absolute value. Computes `self.abs()`, returning `None` if
+            --- `self == MIN`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((-5i32).checked_abs(), Some(5));
+            --- assert_eq!(i32::MIN.checked_abs(), None);
+            --- ```
+            checked_abs: (self: number) -> number?,
+            --- Checked integer addition. Computes `self + rhs`, returning `None`
+            --- if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((i32::MAX - 2).checked_add(1), Some(i32::MAX - 1));
+            --- assert_eq!((i32::MAX - 2).checked_add(3), None);
+            --- ```
+            checked_add: (self: number, rhs: number) -> number?,
+            --- Checked addition with an unsigned integer. Computes `self + rhs`,
+            --- returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1i32.checked_add_unsigned(2), Some(3));
+            --- assert_eq!((i32::MAX - 2).checked_add_unsigned(3), None);
+            --- ```
+            checked_add_unsigned: (self: number, rhs: number) -> number?,
+            --- Checked integer division. Computes `self / rhs`, returning `None` if `rhs == 0`
+            --- or the division results in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((i32::MIN + 1).checked_div(-1), Some(2147483647));
+            --- assert_eq!(i32::MIN.checked_div(-1), None);
+            --- assert_eq!((1i32).checked_div(0), None);
+            --- ```
+            checked_div: (self: number, rhs: number) -> number?,
+            --- Checked Euclidean division. Computes `self.div_euclid(rhs)`,
+            --- returning `None` if `rhs == 0` or the division results in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((i32::MIN + 1).checked_div_euclid(-1), Some(2147483647));
+            --- assert_eq!(i32::MIN.checked_div_euclid(-1), None);
+            --- assert_eq!((1i32).checked_div_euclid(0), None);
+            --- ```
+            checked_div_euclid: (self: number, rhs: number) -> number?,
+            --- Returns the logarithm of the number with respect to an arbitrary base,
+            --- rounded down.
+            ---
+            --- Returns `None` if the number is negative or zero, or if the base is not at least 2.
+            ---
+            --- This method might not be optimized owing to implementation details;
+            --- `checked_ilog2` can produce results more efficiently for base 2, and
+            --- `checked_ilog10` can produce results more efficiently for base 10.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i32.checked_ilog(5), Some(1));
+            --- ```
+            checked_ilog: (self: number, base: number) -> number?,
+            --- Returns the base 10 logarithm of the number, rounded down.
+            ---
+            --- Returns `None` if the number is negative or zero.
+            ---
+            --- # Example
+            ---
+            --- ```
+            --- assert_eq!(10i32.checked_ilog10(), Some(1));
+            --- ```
+            checked_ilog10: (self: number) -> number?,
+            --- Returns the base 2 logarithm of the number, rounded down.
+            ---
+            --- Returns `None` if the number is negative or zero.
+            ---
+            --- Note that for non-negative numbers, this is equivalent to
+            --- [`highest_one`](Self::highest_one).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2i32.checked_ilog2(), Some(1));
+            --- ```
+            checked_ilog2: (self: number) -> number?,
+            --- Returns the integer square root of the number, rounded down.
+            ---
+            --- This function returns the **principal (non-negative) square root**.
+            --- For a given number `n`, although both `x` and `-x` satisfy x<sup>2</sup> = n,
+            --- this function always returns the non-negative value.
+            ---
+            --- Returns `None` if `self` is negative.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(10i32.checked_isqrt(), Some(3));
+            --- ```
+            checked_isqrt: (self: number) -> number?,
+            --- Checked integer multiplication. Computes `self * rhs`, returning `None` if
+            --- overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(i32::MAX.checked_mul(1), Some(i32::MAX));
+            --- assert_eq!(i32::MAX.checked_mul(2), None);
+            --- ```
+            checked_mul: (self: number, rhs: number) -> number?,
+            --- Checked negation. Computes `-self`, returning `None` if `self == MIN`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i32.checked_neg(), Some(-5));
+            --- assert_eq!(i32::MIN.checked_neg(), None);
+            --- ```
+            checked_neg: (self: number) -> number?,
+            --- Checked exponentiation. Computes `self.pow(exp)`, returning `None` if
+            --- overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(8i32.checked_pow(2), Some(64));
+            --- assert_eq!(0_i32.checked_pow(0), Some(1));
+            --- assert_eq!(i32::MAX.checked_pow(2), None);
+            --- ```
+            checked_pow: (self: number, exp: number) -> number?,
+            --- Checked integer remainder. Computes `self % rhs`, returning `None` if
+            --- `rhs == 0` or the division results in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i32.checked_rem(2), Some(1));
+            --- assert_eq!(5i32.checked_rem(0), None);
+            --- assert_eq!(i32::MIN.checked_rem(-1), None);
+            --- ```
+            checked_rem: (self: number, rhs: number) -> number?,
+            --- Checked Euclidean remainder. Computes `self.rem_euclid(rhs)`, returning `None`
+            --- if `rhs == 0` or the division results in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i32.checked_rem_euclid(2), Some(1));
+            --- assert_eq!(5i32.checked_rem_euclid(0), None);
+            --- assert_eq!(i32::MIN.checked_rem_euclid(-1), None);
+            --- ```
+            checked_rem_euclid: (self: number, rhs: number) -> number?,
+            --- Checked shift left. Computes `self << rhs`, returning `None` if `rhs` is larger
+            --- than or equal to the number of bits in `self`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x1i32.checked_shl(4), Some(0x10));
+            --- assert_eq!(0x1i32.checked_shl(129), None);
+            --- assert_eq!(0x10i32.checked_shl(31), Some(0));
+            --- ```
+            checked_shl: (self: number, rhs: number) -> number?,
+            --- Checked shift right. Computes `self >> rhs`, returning `None` if `rhs` is
+            --- larger than or equal to the number of bits in `self`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x10i32.checked_shr(4), Some(0x1));
+            --- assert_eq!(0x10i32.checked_shr(128), None);
+            --- ```
+            checked_shr: (self: number, rhs: number) -> number?,
+            --- Checked integer subtraction. Computes `self - rhs`, returning `None` if
+            --- overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((i32::MIN + 2).checked_sub(1), Some(i32::MIN + 1));
+            --- assert_eq!((i32::MIN + 2).checked_sub(3), None);
+            --- ```
+            checked_sub: (self: number, rhs: number) -> number?,
+            --- Checked subtraction with an unsigned integer. Computes `self - rhs`,
+            --- returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1i32.checked_sub_unsigned(2), Some(-1));
+            --- assert_eq!((i32::MIN + 2).checked_sub_unsigned(3), None);
+            --- ```
+            checked_sub_unsigned: (self: number, rhs: number) -> number?,
             --- Returns the number of ones in the binary representation of `self`.
             ---
             --- # Examples
@@ -14345,6 +15785,21 @@ return (nil :: any) :: {
             ---
             --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
             from_str_radix: (src: string, radix: number) -> number,
+            --- Returns the index of the highest bit set to one in `self`, or `None`
+            --- if `self` is `0`.
+            ---
+            --- Note that for non-negative numbers, this is equivalent to
+            --- [`checked_ilog2`](Self::checked_ilog2).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0b0_i32.highest_one(), None);
+            --- assert_eq!(0b1_i32.highest_one(), Some(0));
+            --- assert_eq!(0b1_0000_i32.highest_one(), Some(4));
+            --- assert_eq!(0b1_1111_i32.highest_one(), Some(4));
+            --- ```
+            highest_one: (self: number) -> number?,
             --- Returns the logarithm of the number with respect to an arbitrary base,
             --- rounded down.
             ---
@@ -14471,6 +15926,18 @@ return (nil :: any) :: {
             --- ```
             --- [`ilog2`]: i32::ilog2
             leading_zeros: (self: number) -> number,
+            --- Returns the index of the lowest bit set to one in `self`, or `None`
+            --- if `self` is `0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0b0_i32.lowest_one(), None);
+            --- assert_eq!(0b1_i32.lowest_one(), Some(0));
+            --- assert_eq!(0b1_0000_i32.lowest_one(), Some(4));
+            --- assert_eq!(0b1_1111_i32.lowest_one(), Some(0));
+            --- ```
+            lowest_one: (self: number) -> number?,
             --- New code should prefer to use
             --- [`i32::MAX`] instead.
             ---
@@ -14497,6 +15964,206 @@ return (nil :: any) :: {
             ---
             --- Returns the smallest value that can be represented by this integer type.
             min_value: () -> number,
+            --- Computes the absolute value of `self`.
+            ---
+            --- Returns a tuple of the absolute version of self along with a boolean indicating whether an overflow
+            --- happened. If self is the minimum value
+            --- (e.g., [`i32::MIN`] for values of type [`i32`]),
+            --- then the minimum value will be returned again and true will be returned
+            --- for an overflow happening.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(10i32.overflowing_abs(), (10, false));
+            --- assert_eq!((-10i32).overflowing_abs(), (10, false));
+            --- assert_eq!((i32::MIN).overflowing_abs(), (i32::MIN, true));
+            --- ```
+            overflowing_abs: (self: number) -> (number, boolean),
+            --- Calculates `self` + `rhs`.
+            ---
+            --- Returns a tuple of the addition along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would have
+            --- occurred then the wrapped value is returned (negative if overflowed
+            --- above [`MAX`](Self::MAX), non-negative if below [`MIN`](Self::MIN)).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i32.overflowing_add(2), (7, false));
+            --- assert_eq!(i32::MAX.overflowing_add(1), (i32::MIN, true));
+            --- ```
+            overflowing_add: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` + `rhs` with an unsigned `rhs`.
+            ---
+            --- Returns a tuple of the addition along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1i32.overflowing_add_unsigned(2), (3, false));
+            --- assert_eq!((i32::MIN).overflowing_add_unsigned(u32::MAX), (i32::MAX, false));
+            --- assert_eq!((i32::MAX - 2).overflowing_add_unsigned(3), (i32::MIN, true));
+            --- ```
+            overflowing_add_unsigned: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the divisor when `self` is divided by `rhs`.
+            ---
+            --- Returns a tuple of the divisor along with a boolean indicating whether an arithmetic overflow would
+            --- occur. If an overflow would occur then self is returned.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i32.overflowing_div(2), (2, false));
+            --- assert_eq!(i32::MIN.overflowing_div(-1), (i32::MIN, true));
+            --- ```
+            overflowing_div: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the quotient of Euclidean division `self.div_euclid(rhs)`.
+            ---
+            --- Returns a tuple of the divisor along with a boolean indicating whether an arithmetic overflow would
+            --- occur. If an overflow would occur then `self` is returned.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i32.overflowing_div_euclid(2), (2, false));
+            --- assert_eq!(i32::MIN.overflowing_div_euclid(-1), (i32::MIN, true));
+            --- ```
+            overflowing_div_euclid: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the multiplication of `self` and `rhs`.
+            ---
+            --- Returns a tuple of the multiplication along with a boolean indicating whether an arithmetic overflow
+            --- would occur. If an overflow would have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i32.overflowing_mul(2), (10, false));
+            --- assert_eq!(1_000_000_000i32.overflowing_mul(10), (1410065408, true));
+            --- ```
+            overflowing_mul: (self: number, rhs: number) -> (number, boolean),
+            --- Negates self, overflowing if this is equal to the minimum value.
+            ---
+            --- Returns a tuple of the negated version of self along with a boolean indicating whether an overflow
+            --- happened. If `self` is the minimum value (e.g., [`i32::MIN`] for values of type [`i32`]), then the
+            --- minimum value will be returned again and `true` will be returned for an overflow happening.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2i32.overflowing_neg(), (-2, false));
+            --- assert_eq!(i32::MIN.overflowing_neg(), (i32::MIN, true));
+            --- ```
+            overflowing_neg: (self: number) -> (number, boolean),
+            --- Raises self to the power of `exp`, using exponentiation by squaring.
+            ---
+            --- Returns a tuple of the exponentiation along with a bool indicating
+            --- whether an overflow happened.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(3i32.overflowing_pow(4), (81, false));
+            --- assert_eq!(0_i32.overflowing_pow(0), (1, false));
+            --- assert_eq!(3i8.overflowing_pow(5), (-13, true));
+            --- ```
+            overflowing_pow: (self: number, exp: number) -> (number, boolean),
+            --- Calculates the remainder when `self` is divided by `rhs`.
+            ---
+            --- Returns a tuple of the remainder after dividing along with a boolean indicating whether an
+            --- arithmetic overflow would occur. If an overflow would occur then 0 is returned.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i32.overflowing_rem(2), (1, false));
+            --- assert_eq!(i32::MIN.overflowing_rem(-1), (0, true));
+            --- ```
+            overflowing_rem: (self: number, rhs: number) -> (number, boolean),
+            --- Overflowing Euclidean remainder. Calculates `self.rem_euclid(rhs)`.
+            ---
+            --- Returns a tuple of the remainder after dividing along with a boolean indicating whether an
+            --- arithmetic overflow would occur. If an overflow would occur then 0 is returned.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i32.overflowing_rem_euclid(2), (1, false));
+            --- assert_eq!(i32::MIN.overflowing_rem_euclid(-1), (0, true));
+            --- ```
+            overflowing_rem_euclid: (self: number, rhs: number) -> (number, boolean),
+            --- Shifts self left by `rhs` bits.
+            ---
+            --- Returns a tuple of the shifted version of self along with a boolean indicating whether the shift
+            --- value was larger than or equal to the number of bits. If the shift value is too large, then value is
+            --- masked (N-1) where N is the number of bits, and this value is then used to perform the shift.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x1i32.overflowing_shl(4), (0x10, false));
+            --- assert_eq!(0x1i32.overflowing_shl(36), (0x10, true));
+            --- assert_eq!(0x10i32.overflowing_shl(31), (0, false));
+            --- ```
+            overflowing_shl: (self: number, rhs: number) -> (number, boolean),
+            --- Shifts self right by `rhs` bits.
+            ---
+            --- Returns a tuple of the shifted version of self along with a boolean indicating whether the shift
+            --- value was larger than or equal to the number of bits. If the shift value is too large, then value is
+            --- masked (N-1) where N is the number of bits, and this value is then used to perform the shift.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x10i32.overflowing_shr(4), (0x1, false));
+            --- assert_eq!(0x10i32.overflowing_shr(36), (0x1, true));
+            --- ```
+            overflowing_shr: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` - `rhs`.
+            ---
+            --- Returns a tuple of the subtraction along with a boolean indicating whether an arithmetic overflow
+            --- would occur. If an overflow would have occurred then the wrapped value is returned
+            --- (negative if overflowed above [`MAX`](Self::MAX), non-negative if below [`MIN`](Self::MIN)).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i32.overflowing_sub(2), (3, false));
+            --- assert_eq!(i32::MIN.overflowing_sub(1), (i32::MAX, true));
+            --- ```
+            overflowing_sub: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` - `rhs` with an unsigned `rhs`.
+            ---
+            --- Returns a tuple of the subtraction along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1i32.overflowing_sub_unsigned(2), (-1, false));
+            --- assert_eq!((i32::MAX).overflowing_sub_unsigned(u32::MAX), (i32::MIN, false));
+            --- assert_eq!((i32::MIN + 2).overflowing_sub_unsigned(3), (i32::MAX, true));
+            --- ```
+            overflowing_sub_unsigned: (self: number, rhs: number) -> (number, boolean),
             --- Raises self to the power of `exp`, using exponentiation by squaring.
             ---
             --- # Examples
@@ -15448,6 +17115,203 @@ return (nil :: any) :: {
             --- assert_eq!(n.cast_unsigned(), u64::MAX);
             --- ```
             cast_unsigned: (self: number | i64) -> u64,
+            --- Checked absolute value. Computes `self.abs()`, returning `None` if
+            --- `self == MIN`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((-5i64).checked_abs(), Some(5));
+            --- assert_eq!(i64::MIN.checked_abs(), None);
+            --- ```
+            checked_abs: (self: number | i64) -> i64?,
+            --- Checked integer addition. Computes `self + rhs`, returning `None`
+            --- if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((i64::MAX - 2).checked_add(1), Some(i64::MAX - 1));
+            --- assert_eq!((i64::MAX - 2).checked_add(3), None);
+            --- ```
+            checked_add: (self: number | i64, rhs: number | i64) -> i64?,
+            --- Checked addition with an unsigned integer. Computes `self + rhs`,
+            --- returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1i64.checked_add_unsigned(2), Some(3));
+            --- assert_eq!((i64::MAX - 2).checked_add_unsigned(3), None);
+            --- ```
+            checked_add_unsigned: (self: number | i64, rhs: number | u64) -> i64?,
+            --- Checked integer division. Computes `self / rhs`, returning `None` if `rhs == 0`
+            --- or the division results in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((i64::MIN + 1).checked_div(-1), Some(9223372036854775807));
+            --- assert_eq!(i64::MIN.checked_div(-1), None);
+            --- assert_eq!((1i64).checked_div(0), None);
+            --- ```
+            checked_div: (self: number | i64, rhs: number | i64) -> i64?,
+            --- Checked Euclidean division. Computes `self.div_euclid(rhs)`,
+            --- returning `None` if `rhs == 0` or the division results in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((i64::MIN + 1).checked_div_euclid(-1), Some(9223372036854775807));
+            --- assert_eq!(i64::MIN.checked_div_euclid(-1), None);
+            --- assert_eq!((1i64).checked_div_euclid(0), None);
+            --- ```
+            checked_div_euclid: (self: number | i64, rhs: number | i64) -> i64?,
+            --- Returns the logarithm of the number with respect to an arbitrary base,
+            --- rounded down.
+            ---
+            --- Returns `None` if the number is negative or zero, or if the base is not at least 2.
+            ---
+            --- This method might not be optimized owing to implementation details;
+            --- `checked_ilog2` can produce results more efficiently for base 2, and
+            --- `checked_ilog10` can produce results more efficiently for base 10.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i64.checked_ilog(5), Some(1));
+            --- ```
+            checked_ilog: (self: number | i64, base: number | i64) -> number?,
+            --- Returns the base 10 logarithm of the number, rounded down.
+            ---
+            --- Returns `None` if the number is negative or zero.
+            ---
+            --- # Example
+            ---
+            --- ```
+            --- assert_eq!(10i64.checked_ilog10(), Some(1));
+            --- ```
+            checked_ilog10: (self: number | i64) -> number?,
+            --- Returns the base 2 logarithm of the number, rounded down.
+            ---
+            --- Returns `None` if the number is negative or zero.
+            ---
+            --- Note that for non-negative numbers, this is equivalent to
+            --- [`highest_one`](Self::highest_one).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2i64.checked_ilog2(), Some(1));
+            --- ```
+            checked_ilog2: (self: number | i64) -> number?,
+            --- Returns the integer square root of the number, rounded down.
+            ---
+            --- This function returns the **principal (non-negative) square root**.
+            --- For a given number `n`, although both `x` and `-x` satisfy x<sup>2</sup> = n,
+            --- this function always returns the non-negative value.
+            ---
+            --- Returns `None` if `self` is negative.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(10i64.checked_isqrt(), Some(3));
+            --- ```
+            checked_isqrt: (self: number | i64) -> i64?,
+            --- Checked integer multiplication. Computes `self * rhs`, returning `None` if
+            --- overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(i64::MAX.checked_mul(1), Some(i64::MAX));
+            --- assert_eq!(i64::MAX.checked_mul(2), None);
+            --- ```
+            checked_mul: (self: number | i64, rhs: number | i64) -> i64?,
+            --- Checked negation. Computes `-self`, returning `None` if `self == MIN`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i64.checked_neg(), Some(-5));
+            --- assert_eq!(i64::MIN.checked_neg(), None);
+            --- ```
+            checked_neg: (self: number | i64) -> i64?,
+            --- Checked exponentiation. Computes `self.pow(exp)`, returning `None` if
+            --- overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(8i64.checked_pow(2), Some(64));
+            --- assert_eq!(0_i64.checked_pow(0), Some(1));
+            --- assert_eq!(i64::MAX.checked_pow(2), None);
+            --- ```
+            checked_pow: (self: number | i64, exp: number) -> i64?,
+            --- Checked integer remainder. Computes `self % rhs`, returning `None` if
+            --- `rhs == 0` or the division results in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i64.checked_rem(2), Some(1));
+            --- assert_eq!(5i64.checked_rem(0), None);
+            --- assert_eq!(i64::MIN.checked_rem(-1), None);
+            --- ```
+            checked_rem: (self: number | i64, rhs: number | i64) -> i64?,
+            --- Checked Euclidean remainder. Computes `self.rem_euclid(rhs)`, returning `None`
+            --- if `rhs == 0` or the division results in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i64.checked_rem_euclid(2), Some(1));
+            --- assert_eq!(5i64.checked_rem_euclid(0), None);
+            --- assert_eq!(i64::MIN.checked_rem_euclid(-1), None);
+            --- ```
+            checked_rem_euclid: (self: number | i64, rhs: number | i64) -> i64?,
+            --- Checked shift left. Computes `self << rhs`, returning `None` if `rhs` is larger
+            --- than or equal to the number of bits in `self`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x1i64.checked_shl(4), Some(0x10));
+            --- assert_eq!(0x1i64.checked_shl(129), None);
+            --- assert_eq!(0x10i64.checked_shl(63), Some(0));
+            --- ```
+            checked_shl: (self: number | i64, rhs: number) -> i64?,
+            --- Checked shift right. Computes `self >> rhs`, returning `None` if `rhs` is
+            --- larger than or equal to the number of bits in `self`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x10i64.checked_shr(4), Some(0x1));
+            --- assert_eq!(0x10i64.checked_shr(128), None);
+            --- ```
+            checked_shr: (self: number | i64, rhs: number) -> i64?,
+            --- Checked integer subtraction. Computes `self - rhs`, returning `None` if
+            --- overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((i64::MIN + 2).checked_sub(1), Some(i64::MIN + 1));
+            --- assert_eq!((i64::MIN + 2).checked_sub(3), None);
+            --- ```
+            checked_sub: (self: number | i64, rhs: number | i64) -> i64?,
+            --- Checked subtraction with an unsigned integer. Computes `self - rhs`,
+            --- returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1i64.checked_sub_unsigned(2), Some(-1));
+            --- assert_eq!((i64::MIN + 2).checked_sub_unsigned(3), None);
+            --- ```
+            checked_sub_unsigned: (self: number | i64, rhs: number | u64) -> i64?,
             --- Returns the number of ones in the binary representation of `self`.
             ---
             --- # Examples
@@ -15567,6 +17431,21 @@ return (nil :: any) :: {
             ---
             --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
             from_str_radix: (src: string, radix: number) -> i64,
+            --- Returns the index of the highest bit set to one in `self`, or `None`
+            --- if `self` is `0`.
+            ---
+            --- Note that for non-negative numbers, this is equivalent to
+            --- [`checked_ilog2`](Self::checked_ilog2).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0b0_i64.highest_one(), None);
+            --- assert_eq!(0b1_i64.highest_one(), Some(0));
+            --- assert_eq!(0b1_0000_i64.highest_one(), Some(4));
+            --- assert_eq!(0b1_1111_i64.highest_one(), Some(4));
+            --- ```
+            highest_one: (self: number | i64) -> number?,
             --- Returns the logarithm of the number with respect to an arbitrary base,
             --- rounded down.
             ---
@@ -15693,6 +17572,18 @@ return (nil :: any) :: {
             --- ```
             --- [`ilog2`]: i64::ilog2
             leading_zeros: (self: number | i64) -> number,
+            --- Returns the index of the lowest bit set to one in `self`, or `None`
+            --- if `self` is `0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0b0_i64.lowest_one(), None);
+            --- assert_eq!(0b1_i64.lowest_one(), Some(0));
+            --- assert_eq!(0b1_0000_i64.lowest_one(), Some(4));
+            --- assert_eq!(0b1_1111_i64.lowest_one(), Some(0));
+            --- ```
+            lowest_one: (self: number | i64) -> number?,
             --- New code should prefer to use
             --- [`i64::MAX`] instead.
             ---
@@ -15719,6 +17610,206 @@ return (nil :: any) :: {
             ---
             --- Returns the smallest value that can be represented by this integer type.
             min_value: () -> i64,
+            --- Computes the absolute value of `self`.
+            ---
+            --- Returns a tuple of the absolute version of self along with a boolean indicating whether an overflow
+            --- happened. If self is the minimum value
+            --- (e.g., [`i64::MIN`] for values of type [`i64`]),
+            --- then the minimum value will be returned again and true will be returned
+            --- for an overflow happening.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(10i64.overflowing_abs(), (10, false));
+            --- assert_eq!((-10i64).overflowing_abs(), (10, false));
+            --- assert_eq!((i64::MIN).overflowing_abs(), (i64::MIN, true));
+            --- ```
+            overflowing_abs: (self: number | i64) -> (i64, boolean),
+            --- Calculates `self` + `rhs`.
+            ---
+            --- Returns a tuple of the addition along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would have
+            --- occurred then the wrapped value is returned (negative if overflowed
+            --- above [`MAX`](Self::MAX), non-negative if below [`MIN`](Self::MIN)).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i64.overflowing_add(2), (7, false));
+            --- assert_eq!(i64::MAX.overflowing_add(1), (i64::MIN, true));
+            --- ```
+            overflowing_add: (self: number | i64, rhs: number | i64) -> (i64, boolean),
+            --- Calculates `self` + `rhs` with an unsigned `rhs`.
+            ---
+            --- Returns a tuple of the addition along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1i64.overflowing_add_unsigned(2), (3, false));
+            --- assert_eq!((i64::MIN).overflowing_add_unsigned(u64::MAX), (i64::MAX, false));
+            --- assert_eq!((i64::MAX - 2).overflowing_add_unsigned(3), (i64::MIN, true));
+            --- ```
+            overflowing_add_unsigned: (self: number | i64, rhs: number | u64) -> (i64, boolean),
+            --- Calculates the divisor when `self` is divided by `rhs`.
+            ---
+            --- Returns a tuple of the divisor along with a boolean indicating whether an arithmetic overflow would
+            --- occur. If an overflow would occur then self is returned.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i64.overflowing_div(2), (2, false));
+            --- assert_eq!(i64::MIN.overflowing_div(-1), (i64::MIN, true));
+            --- ```
+            overflowing_div: (self: number | i64, rhs: number | i64) -> (i64, boolean),
+            --- Calculates the quotient of Euclidean division `self.div_euclid(rhs)`.
+            ---
+            --- Returns a tuple of the divisor along with a boolean indicating whether an arithmetic overflow would
+            --- occur. If an overflow would occur then `self` is returned.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i64.overflowing_div_euclid(2), (2, false));
+            --- assert_eq!(i64::MIN.overflowing_div_euclid(-1), (i64::MIN, true));
+            --- ```
+            overflowing_div_euclid: (self: number | i64, rhs: number | i64) -> (i64, boolean),
+            --- Calculates the multiplication of `self` and `rhs`.
+            ---
+            --- Returns a tuple of the multiplication along with a boolean indicating whether an arithmetic overflow
+            --- would occur. If an overflow would have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i64.overflowing_mul(2), (10, false));
+            --- assert_eq!(1_000_000_000i32.overflowing_mul(10), (1410065408, true));
+            --- ```
+            overflowing_mul: (self: number | i64, rhs: number | i64) -> (i64, boolean),
+            --- Negates self, overflowing if this is equal to the minimum value.
+            ---
+            --- Returns a tuple of the negated version of self along with a boolean indicating whether an overflow
+            --- happened. If `self` is the minimum value (e.g., [`i32::MIN`] for values of type [`i32`]), then the
+            --- minimum value will be returned again and `true` will be returned for an overflow happening.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2i64.overflowing_neg(), (-2, false));
+            --- assert_eq!(i64::MIN.overflowing_neg(), (i64::MIN, true));
+            --- ```
+            overflowing_neg: (self: number | i64) -> (i64, boolean),
+            --- Raises self to the power of `exp`, using exponentiation by squaring.
+            ---
+            --- Returns a tuple of the exponentiation along with a bool indicating
+            --- whether an overflow happened.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(3i64.overflowing_pow(4), (81, false));
+            --- assert_eq!(0_i64.overflowing_pow(0), (1, false));
+            --- assert_eq!(3i8.overflowing_pow(5), (-13, true));
+            --- ```
+            overflowing_pow: (self: number | i64, exp: number) -> (i64, boolean),
+            --- Calculates the remainder when `self` is divided by `rhs`.
+            ---
+            --- Returns a tuple of the remainder after dividing along with a boolean indicating whether an
+            --- arithmetic overflow would occur. If an overflow would occur then 0 is returned.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i64.overflowing_rem(2), (1, false));
+            --- assert_eq!(i64::MIN.overflowing_rem(-1), (0, true));
+            --- ```
+            overflowing_rem: (self: number | i64, rhs: number | i64) -> (i64, boolean),
+            --- Overflowing Euclidean remainder. Calculates `self.rem_euclid(rhs)`.
+            ---
+            --- Returns a tuple of the remainder after dividing along with a boolean indicating whether an
+            --- arithmetic overflow would occur. If an overflow would occur then 0 is returned.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i64.overflowing_rem_euclid(2), (1, false));
+            --- assert_eq!(i64::MIN.overflowing_rem_euclid(-1), (0, true));
+            --- ```
+            overflowing_rem_euclid: (self: number | i64, rhs: number | i64) -> (i64, boolean),
+            --- Shifts self left by `rhs` bits.
+            ---
+            --- Returns a tuple of the shifted version of self along with a boolean indicating whether the shift
+            --- value was larger than or equal to the number of bits. If the shift value is too large, then value is
+            --- masked (N-1) where N is the number of bits, and this value is then used to perform the shift.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x1i64.overflowing_shl(4), (0x10, false));
+            --- assert_eq!(0x1i32.overflowing_shl(36), (0x10, true));
+            --- assert_eq!(0x10i64.overflowing_shl(63), (0, false));
+            --- ```
+            overflowing_shl: (self: number | i64, rhs: number) -> (i64, boolean),
+            --- Shifts self right by `rhs` bits.
+            ---
+            --- Returns a tuple of the shifted version of self along with a boolean indicating whether the shift
+            --- value was larger than or equal to the number of bits. If the shift value is too large, then value is
+            --- masked (N-1) where N is the number of bits, and this value is then used to perform the shift.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x10i64.overflowing_shr(4), (0x1, false));
+            --- assert_eq!(0x10i32.overflowing_shr(36), (0x1, true));
+            --- ```
+            overflowing_shr: (self: number | i64, rhs: number) -> (i64, boolean),
+            --- Calculates `self` - `rhs`.
+            ---
+            --- Returns a tuple of the subtraction along with a boolean indicating whether an arithmetic overflow
+            --- would occur. If an overflow would have occurred then the wrapped value is returned
+            --- (negative if overflowed above [`MAX`](Self::MAX), non-negative if below [`MIN`](Self::MIN)).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i64.overflowing_sub(2), (3, false));
+            --- assert_eq!(i64::MIN.overflowing_sub(1), (i64::MAX, true));
+            --- ```
+            overflowing_sub: (self: number | i64, rhs: number | i64) -> (i64, boolean),
+            --- Calculates `self` - `rhs` with an unsigned `rhs`.
+            ---
+            --- Returns a tuple of the subtraction along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1i64.overflowing_sub_unsigned(2), (-1, false));
+            --- assert_eq!((i64::MAX).overflowing_sub_unsigned(u64::MAX), (i64::MIN, false));
+            --- assert_eq!((i64::MIN + 2).overflowing_sub_unsigned(3), (i64::MAX, true));
+            --- ```
+            overflowing_sub_unsigned: (self: number | i64, rhs: number | u64) -> (i64, boolean),
             --- Raises self to the power of `exp`, using exponentiation by squaring.
             ---
             --- # Examples
@@ -16670,6 +18761,203 @@ return (nil :: any) :: {
             --- assert_eq!(n.cast_unsigned(), u8::MAX);
             --- ```
             cast_unsigned: (self: number) -> number,
+            --- Checked absolute value. Computes `self.abs()`, returning `None` if
+            --- `self == MIN`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((-5i8).checked_abs(), Some(5));
+            --- assert_eq!(i8::MIN.checked_abs(), None);
+            --- ```
+            checked_abs: (self: number) -> number?,
+            --- Checked integer addition. Computes `self + rhs`, returning `None`
+            --- if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((i8::MAX - 2).checked_add(1), Some(i8::MAX - 1));
+            --- assert_eq!((i8::MAX - 2).checked_add(3), None);
+            --- ```
+            checked_add: (self: number, rhs: number) -> number?,
+            --- Checked addition with an unsigned integer. Computes `self + rhs`,
+            --- returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1i8.checked_add_unsigned(2), Some(3));
+            --- assert_eq!((i8::MAX - 2).checked_add_unsigned(3), None);
+            --- ```
+            checked_add_unsigned: (self: number, rhs: number) -> number?,
+            --- Checked integer division. Computes `self / rhs`, returning `None` if `rhs == 0`
+            --- or the division results in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((i8::MIN + 1).checked_div(-1), Some(127));
+            --- assert_eq!(i8::MIN.checked_div(-1), None);
+            --- assert_eq!((1i8).checked_div(0), None);
+            --- ```
+            checked_div: (self: number, rhs: number) -> number?,
+            --- Checked Euclidean division. Computes `self.div_euclid(rhs)`,
+            --- returning `None` if `rhs == 0` or the division results in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((i8::MIN + 1).checked_div_euclid(-1), Some(127));
+            --- assert_eq!(i8::MIN.checked_div_euclid(-1), None);
+            --- assert_eq!((1i8).checked_div_euclid(0), None);
+            --- ```
+            checked_div_euclid: (self: number, rhs: number) -> number?,
+            --- Returns the logarithm of the number with respect to an arbitrary base,
+            --- rounded down.
+            ---
+            --- Returns `None` if the number is negative or zero, or if the base is not at least 2.
+            ---
+            --- This method might not be optimized owing to implementation details;
+            --- `checked_ilog2` can produce results more efficiently for base 2, and
+            --- `checked_ilog10` can produce results more efficiently for base 10.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i8.checked_ilog(5), Some(1));
+            --- ```
+            checked_ilog: (self: number, base: number) -> number?,
+            --- Returns the base 10 logarithm of the number, rounded down.
+            ---
+            --- Returns `None` if the number is negative or zero.
+            ---
+            --- # Example
+            ---
+            --- ```
+            --- assert_eq!(10i8.checked_ilog10(), Some(1));
+            --- ```
+            checked_ilog10: (self: number) -> number?,
+            --- Returns the base 2 logarithm of the number, rounded down.
+            ---
+            --- Returns `None` if the number is negative or zero.
+            ---
+            --- Note that for non-negative numbers, this is equivalent to
+            --- [`highest_one`](Self::highest_one).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2i8.checked_ilog2(), Some(1));
+            --- ```
+            checked_ilog2: (self: number) -> number?,
+            --- Returns the integer square root of the number, rounded down.
+            ---
+            --- This function returns the **principal (non-negative) square root**.
+            --- For a given number `n`, although both `x` and `-x` satisfy x<sup>2</sup> = n,
+            --- this function always returns the non-negative value.
+            ---
+            --- Returns `None` if `self` is negative.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(10i8.checked_isqrt(), Some(3));
+            --- ```
+            checked_isqrt: (self: number) -> number?,
+            --- Checked integer multiplication. Computes `self * rhs`, returning `None` if
+            --- overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(i8::MAX.checked_mul(1), Some(i8::MAX));
+            --- assert_eq!(i8::MAX.checked_mul(2), None);
+            --- ```
+            checked_mul: (self: number, rhs: number) -> number?,
+            --- Checked negation. Computes `-self`, returning `None` if `self == MIN`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i8.checked_neg(), Some(-5));
+            --- assert_eq!(i8::MIN.checked_neg(), None);
+            --- ```
+            checked_neg: (self: number) -> number?,
+            --- Checked exponentiation. Computes `self.pow(exp)`, returning `None` if
+            --- overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(8i8.checked_pow(2), Some(64));
+            --- assert_eq!(0_i8.checked_pow(0), Some(1));
+            --- assert_eq!(i8::MAX.checked_pow(2), None);
+            --- ```
+            checked_pow: (self: number, exp: number) -> number?,
+            --- Checked integer remainder. Computes `self % rhs`, returning `None` if
+            --- `rhs == 0` or the division results in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i8.checked_rem(2), Some(1));
+            --- assert_eq!(5i8.checked_rem(0), None);
+            --- assert_eq!(i8::MIN.checked_rem(-1), None);
+            --- ```
+            checked_rem: (self: number, rhs: number) -> number?,
+            --- Checked Euclidean remainder. Computes `self.rem_euclid(rhs)`, returning `None`
+            --- if `rhs == 0` or the division results in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i8.checked_rem_euclid(2), Some(1));
+            --- assert_eq!(5i8.checked_rem_euclid(0), None);
+            --- assert_eq!(i8::MIN.checked_rem_euclid(-1), None);
+            --- ```
+            checked_rem_euclid: (self: number, rhs: number) -> number?,
+            --- Checked shift left. Computes `self << rhs`, returning `None` if `rhs` is larger
+            --- than or equal to the number of bits in `self`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x1i8.checked_shl(4), Some(0x10));
+            --- assert_eq!(0x1i8.checked_shl(129), None);
+            --- assert_eq!(0x10i8.checked_shl(7), Some(0));
+            --- ```
+            checked_shl: (self: number, rhs: number) -> number?,
+            --- Checked shift right. Computes `self >> rhs`, returning `None` if `rhs` is
+            --- larger than or equal to the number of bits in `self`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x10i8.checked_shr(4), Some(0x1));
+            --- assert_eq!(0x10i8.checked_shr(128), None);
+            --- ```
+            checked_shr: (self: number, rhs: number) -> number?,
+            --- Checked integer subtraction. Computes `self - rhs`, returning `None` if
+            --- overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((i8::MIN + 2).checked_sub(1), Some(i8::MIN + 1));
+            --- assert_eq!((i8::MIN + 2).checked_sub(3), None);
+            --- ```
+            checked_sub: (self: number, rhs: number) -> number?,
+            --- Checked subtraction with an unsigned integer. Computes `self - rhs`,
+            --- returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1i8.checked_sub_unsigned(2), Some(-1));
+            --- assert_eq!((i8::MIN + 2).checked_sub_unsigned(3), None);
+            --- ```
+            checked_sub_unsigned: (self: number, rhs: number) -> number?,
             --- Returns the number of ones in the binary representation of `self`.
             ---
             --- # Examples
@@ -16789,6 +19077,21 @@ return (nil :: any) :: {
             ---
             --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
             from_str_radix: (src: string, radix: number) -> number,
+            --- Returns the index of the highest bit set to one in `self`, or `None`
+            --- if `self` is `0`.
+            ---
+            --- Note that for non-negative numbers, this is equivalent to
+            --- [`checked_ilog2`](Self::checked_ilog2).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0b0_i8.highest_one(), None);
+            --- assert_eq!(0b1_i8.highest_one(), Some(0));
+            --- assert_eq!(0b1_0000_i8.highest_one(), Some(4));
+            --- assert_eq!(0b1_1111_i8.highest_one(), Some(4));
+            --- ```
+            highest_one: (self: number) -> number?,
             --- Returns the logarithm of the number with respect to an arbitrary base,
             --- rounded down.
             ---
@@ -16915,6 +19218,18 @@ return (nil :: any) :: {
             --- ```
             --- [`ilog2`]: i8::ilog2
             leading_zeros: (self: number) -> number,
+            --- Returns the index of the lowest bit set to one in `self`, or `None`
+            --- if `self` is `0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0b0_i8.lowest_one(), None);
+            --- assert_eq!(0b1_i8.lowest_one(), Some(0));
+            --- assert_eq!(0b1_0000_i8.lowest_one(), Some(4));
+            --- assert_eq!(0b1_1111_i8.lowest_one(), Some(0));
+            --- ```
+            lowest_one: (self: number) -> number?,
             --- New code should prefer to use
             --- [`i8::MAX`] instead.
             ---
@@ -16941,6 +19256,206 @@ return (nil :: any) :: {
             ---
             --- Returns the smallest value that can be represented by this integer type.
             min_value: () -> number,
+            --- Computes the absolute value of `self`.
+            ---
+            --- Returns a tuple of the absolute version of self along with a boolean indicating whether an overflow
+            --- happened. If self is the minimum value
+            --- (e.g., [`i8::MIN`] for values of type [`i8`]),
+            --- then the minimum value will be returned again and true will be returned
+            --- for an overflow happening.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(10i8.overflowing_abs(), (10, false));
+            --- assert_eq!((-10i8).overflowing_abs(), (10, false));
+            --- assert_eq!((i8::MIN).overflowing_abs(), (i8::MIN, true));
+            --- ```
+            overflowing_abs: (self: number) -> (number, boolean),
+            --- Calculates `self` + `rhs`.
+            ---
+            --- Returns a tuple of the addition along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would have
+            --- occurred then the wrapped value is returned (negative if overflowed
+            --- above [`MAX`](Self::MAX), non-negative if below [`MIN`](Self::MIN)).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i8.overflowing_add(2), (7, false));
+            --- assert_eq!(i8::MAX.overflowing_add(1), (i8::MIN, true));
+            --- ```
+            overflowing_add: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` + `rhs` with an unsigned `rhs`.
+            ---
+            --- Returns a tuple of the addition along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1i8.overflowing_add_unsigned(2), (3, false));
+            --- assert_eq!((i8::MIN).overflowing_add_unsigned(u8::MAX), (i8::MAX, false));
+            --- assert_eq!((i8::MAX - 2).overflowing_add_unsigned(3), (i8::MIN, true));
+            --- ```
+            overflowing_add_unsigned: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the divisor when `self` is divided by `rhs`.
+            ---
+            --- Returns a tuple of the divisor along with a boolean indicating whether an arithmetic overflow would
+            --- occur. If an overflow would occur then self is returned.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i8.overflowing_div(2), (2, false));
+            --- assert_eq!(i8::MIN.overflowing_div(-1), (i8::MIN, true));
+            --- ```
+            overflowing_div: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the quotient of Euclidean division `self.div_euclid(rhs)`.
+            ---
+            --- Returns a tuple of the divisor along with a boolean indicating whether an arithmetic overflow would
+            --- occur. If an overflow would occur then `self` is returned.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i8.overflowing_div_euclid(2), (2, false));
+            --- assert_eq!(i8::MIN.overflowing_div_euclid(-1), (i8::MIN, true));
+            --- ```
+            overflowing_div_euclid: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the multiplication of `self` and `rhs`.
+            ---
+            --- Returns a tuple of the multiplication along with a boolean indicating whether an arithmetic overflow
+            --- would occur. If an overflow would have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i8.overflowing_mul(2), (10, false));
+            --- assert_eq!(1_000_000_000i32.overflowing_mul(10), (1410065408, true));
+            --- ```
+            overflowing_mul: (self: number, rhs: number) -> (number, boolean),
+            --- Negates self, overflowing if this is equal to the minimum value.
+            ---
+            --- Returns a tuple of the negated version of self along with a boolean indicating whether an overflow
+            --- happened. If `self` is the minimum value (e.g., [`i32::MIN`] for values of type [`i32`]), then the
+            --- minimum value will be returned again and `true` will be returned for an overflow happening.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2i8.overflowing_neg(), (-2, false));
+            --- assert_eq!(i8::MIN.overflowing_neg(), (i8::MIN, true));
+            --- ```
+            overflowing_neg: (self: number) -> (number, boolean),
+            --- Raises self to the power of `exp`, using exponentiation by squaring.
+            ---
+            --- Returns a tuple of the exponentiation along with a bool indicating
+            --- whether an overflow happened.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(3i8.overflowing_pow(4), (81, false));
+            --- assert_eq!(0_i8.overflowing_pow(0), (1, false));
+            --- assert_eq!(3i8.overflowing_pow(5), (-13, true));
+            --- ```
+            overflowing_pow: (self: number, exp: number) -> (number, boolean),
+            --- Calculates the remainder when `self` is divided by `rhs`.
+            ---
+            --- Returns a tuple of the remainder after dividing along with a boolean indicating whether an
+            --- arithmetic overflow would occur. If an overflow would occur then 0 is returned.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i8.overflowing_rem(2), (1, false));
+            --- assert_eq!(i8::MIN.overflowing_rem(-1), (0, true));
+            --- ```
+            overflowing_rem: (self: number, rhs: number) -> (number, boolean),
+            --- Overflowing Euclidean remainder. Calculates `self.rem_euclid(rhs)`.
+            ---
+            --- Returns a tuple of the remainder after dividing along with a boolean indicating whether an
+            --- arithmetic overflow would occur. If an overflow would occur then 0 is returned.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i8.overflowing_rem_euclid(2), (1, false));
+            --- assert_eq!(i8::MIN.overflowing_rem_euclid(-1), (0, true));
+            --- ```
+            overflowing_rem_euclid: (self: number, rhs: number) -> (number, boolean),
+            --- Shifts self left by `rhs` bits.
+            ---
+            --- Returns a tuple of the shifted version of self along with a boolean indicating whether the shift
+            --- value was larger than or equal to the number of bits. If the shift value is too large, then value is
+            --- masked (N-1) where N is the number of bits, and this value is then used to perform the shift.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x1i8.overflowing_shl(4), (0x10, false));
+            --- assert_eq!(0x1i32.overflowing_shl(36), (0x10, true));
+            --- assert_eq!(0x10i8.overflowing_shl(7), (0, false));
+            --- ```
+            overflowing_shl: (self: number, rhs: number) -> (number, boolean),
+            --- Shifts self right by `rhs` bits.
+            ---
+            --- Returns a tuple of the shifted version of self along with a boolean indicating whether the shift
+            --- value was larger than or equal to the number of bits. If the shift value is too large, then value is
+            --- masked (N-1) where N is the number of bits, and this value is then used to perform the shift.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x10i8.overflowing_shr(4), (0x1, false));
+            --- assert_eq!(0x10i32.overflowing_shr(36), (0x1, true));
+            --- ```
+            overflowing_shr: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` - `rhs`.
+            ---
+            --- Returns a tuple of the subtraction along with a boolean indicating whether an arithmetic overflow
+            --- would occur. If an overflow would have occurred then the wrapped value is returned
+            --- (negative if overflowed above [`MAX`](Self::MAX), non-negative if below [`MIN`](Self::MIN)).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5i8.overflowing_sub(2), (3, false));
+            --- assert_eq!(i8::MIN.overflowing_sub(1), (i8::MAX, true));
+            --- ```
+            overflowing_sub: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` - `rhs` with an unsigned `rhs`.
+            ---
+            --- Returns a tuple of the subtraction along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1i8.overflowing_sub_unsigned(2), (-1, false));
+            --- assert_eq!((i8::MAX).overflowing_sub_unsigned(u8::MAX), (i8::MIN, false));
+            --- assert_eq!((i8::MIN + 2).overflowing_sub_unsigned(3), (i8::MAX, true));
+            --- ```
+            overflowing_sub_unsigned: (self: number, rhs: number) -> (number, boolean),
             --- Raises self to the power of `exp`, using exponentiation by squaring.
             ---
             --- # Examples
@@ -17892,6 +20407,203 @@ return (nil :: any) :: {
             --- assert_eq!(n.cast_unsigned(), usize::MAX);
             --- ```
             cast_unsigned: (self: number) -> number,
+            --- Checked absolute value. Computes `self.abs()`, returning `None` if
+            --- `self == MIN`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((-5isize).checked_abs(), Some(5));
+            --- assert_eq!(isize::MIN.checked_abs(), None);
+            --- ```
+            checked_abs: (self: number) -> number?,
+            --- Checked integer addition. Computes `self + rhs`, returning `None`
+            --- if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((isize::MAX - 2).checked_add(1), Some(isize::MAX - 1));
+            --- assert_eq!((isize::MAX - 2).checked_add(3), None);
+            --- ```
+            checked_add: (self: number, rhs: number) -> number?,
+            --- Checked addition with an unsigned integer. Computes `self + rhs`,
+            --- returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1isize.checked_add_unsigned(2), Some(3));
+            --- assert_eq!((isize::MAX - 2).checked_add_unsigned(3), None);
+            --- ```
+            checked_add_unsigned: (self: number, rhs: number) -> number?,
+            --- Checked integer division. Computes `self / rhs`, returning `None` if `rhs == 0`
+            --- or the division results in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((isize::MIN + 1).checked_div(-1), Some(9223372036854775807));
+            --- assert_eq!(isize::MIN.checked_div(-1), None);
+            --- assert_eq!((1isize).checked_div(0), None);
+            --- ```
+            checked_div: (self: number, rhs: number) -> number?,
+            --- Checked Euclidean division. Computes `self.div_euclid(rhs)`,
+            --- returning `None` if `rhs == 0` or the division results in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((isize::MIN + 1).checked_div_euclid(-1), Some(9223372036854775807));
+            --- assert_eq!(isize::MIN.checked_div_euclid(-1), None);
+            --- assert_eq!((1isize).checked_div_euclid(0), None);
+            --- ```
+            checked_div_euclid: (self: number, rhs: number) -> number?,
+            --- Returns the logarithm of the number with respect to an arbitrary base,
+            --- rounded down.
+            ---
+            --- Returns `None` if the number is negative or zero, or if the base is not at least 2.
+            ---
+            --- This method might not be optimized owing to implementation details;
+            --- `checked_ilog2` can produce results more efficiently for base 2, and
+            --- `checked_ilog10` can produce results more efficiently for base 10.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5isize.checked_ilog(5), Some(1));
+            --- ```
+            checked_ilog: (self: number, base: number) -> number?,
+            --- Returns the base 10 logarithm of the number, rounded down.
+            ---
+            --- Returns `None` if the number is negative or zero.
+            ---
+            --- # Example
+            ---
+            --- ```
+            --- assert_eq!(10isize.checked_ilog10(), Some(1));
+            --- ```
+            checked_ilog10: (self: number) -> number?,
+            --- Returns the base 2 logarithm of the number, rounded down.
+            ---
+            --- Returns `None` if the number is negative or zero.
+            ---
+            --- Note that for non-negative numbers, this is equivalent to
+            --- [`highest_one`](Self::highest_one).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2isize.checked_ilog2(), Some(1));
+            --- ```
+            checked_ilog2: (self: number) -> number?,
+            --- Returns the integer square root of the number, rounded down.
+            ---
+            --- This function returns the **principal (non-negative) square root**.
+            --- For a given number `n`, although both `x` and `-x` satisfy x<sup>2</sup> = n,
+            --- this function always returns the non-negative value.
+            ---
+            --- Returns `None` if `self` is negative.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(10isize.checked_isqrt(), Some(3));
+            --- ```
+            checked_isqrt: (self: number) -> number?,
+            --- Checked integer multiplication. Computes `self * rhs`, returning `None` if
+            --- overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(isize::MAX.checked_mul(1), Some(isize::MAX));
+            --- assert_eq!(isize::MAX.checked_mul(2), None);
+            --- ```
+            checked_mul: (self: number, rhs: number) -> number?,
+            --- Checked negation. Computes `-self`, returning `None` if `self == MIN`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5isize.checked_neg(), Some(-5));
+            --- assert_eq!(isize::MIN.checked_neg(), None);
+            --- ```
+            checked_neg: (self: number) -> number?,
+            --- Checked exponentiation. Computes `self.pow(exp)`, returning `None` if
+            --- overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(8isize.checked_pow(2), Some(64));
+            --- assert_eq!(0_isize.checked_pow(0), Some(1));
+            --- assert_eq!(isize::MAX.checked_pow(2), None);
+            --- ```
+            checked_pow: (self: number, exp: number) -> number?,
+            --- Checked integer remainder. Computes `self % rhs`, returning `None` if
+            --- `rhs == 0` or the division results in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5isize.checked_rem(2), Some(1));
+            --- assert_eq!(5isize.checked_rem(0), None);
+            --- assert_eq!(isize::MIN.checked_rem(-1), None);
+            --- ```
+            checked_rem: (self: number, rhs: number) -> number?,
+            --- Checked Euclidean remainder. Computes `self.rem_euclid(rhs)`, returning `None`
+            --- if `rhs == 0` or the division results in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5isize.checked_rem_euclid(2), Some(1));
+            --- assert_eq!(5isize.checked_rem_euclid(0), None);
+            --- assert_eq!(isize::MIN.checked_rem_euclid(-1), None);
+            --- ```
+            checked_rem_euclid: (self: number, rhs: number) -> number?,
+            --- Checked shift left. Computes `self << rhs`, returning `None` if `rhs` is larger
+            --- than or equal to the number of bits in `self`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x1isize.checked_shl(4), Some(0x10));
+            --- assert_eq!(0x1isize.checked_shl(129), None);
+            --- assert_eq!(0x10isize.checked_shl(63), Some(0));
+            --- ```
+            checked_shl: (self: number, rhs: number) -> number?,
+            --- Checked shift right. Computes `self >> rhs`, returning `None` if `rhs` is
+            --- larger than or equal to the number of bits in `self`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x10isize.checked_shr(4), Some(0x1));
+            --- assert_eq!(0x10isize.checked_shr(128), None);
+            --- ```
+            checked_shr: (self: number, rhs: number) -> number?,
+            --- Checked integer subtraction. Computes `self - rhs`, returning `None` if
+            --- overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((isize::MIN + 2).checked_sub(1), Some(isize::MIN + 1));
+            --- assert_eq!((isize::MIN + 2).checked_sub(3), None);
+            --- ```
+            checked_sub: (self: number, rhs: number) -> number?,
+            --- Checked subtraction with an unsigned integer. Computes `self - rhs`,
+            --- returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1isize.checked_sub_unsigned(2), Some(-1));
+            --- assert_eq!((isize::MIN + 2).checked_sub_unsigned(3), None);
+            --- ```
+            checked_sub_unsigned: (self: number, rhs: number) -> number?,
             --- Returns the number of ones in the binary representation of `self`.
             ---
             --- # Examples
@@ -18011,6 +20723,21 @@ return (nil :: any) :: {
             ---
             --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
             from_str_radix: (src: string, radix: number) -> number,
+            --- Returns the index of the highest bit set to one in `self`, or `None`
+            --- if `self` is `0`.
+            ---
+            --- Note that for non-negative numbers, this is equivalent to
+            --- [`checked_ilog2`](Self::checked_ilog2).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0b0_isize.highest_one(), None);
+            --- assert_eq!(0b1_isize.highest_one(), Some(0));
+            --- assert_eq!(0b1_0000_isize.highest_one(), Some(4));
+            --- assert_eq!(0b1_1111_isize.highest_one(), Some(4));
+            --- ```
+            highest_one: (self: number) -> number?,
             --- Returns the logarithm of the number with respect to an arbitrary base,
             --- rounded down.
             ---
@@ -18137,6 +20864,18 @@ return (nil :: any) :: {
             --- ```
             --- [`ilog2`]: isize::ilog2
             leading_zeros: (self: number) -> number,
+            --- Returns the index of the lowest bit set to one in `self`, or `None`
+            --- if `self` is `0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0b0_isize.lowest_one(), None);
+            --- assert_eq!(0b1_isize.lowest_one(), Some(0));
+            --- assert_eq!(0b1_0000_isize.lowest_one(), Some(4));
+            --- assert_eq!(0b1_1111_isize.lowest_one(), Some(0));
+            --- ```
+            lowest_one: (self: number) -> number?,
             --- New code should prefer to use
             --- [`isize::MAX`] instead.
             ---
@@ -18163,6 +20902,206 @@ return (nil :: any) :: {
             ---
             --- Returns the smallest value that can be represented by this integer type.
             min_value: () -> number,
+            --- Computes the absolute value of `self`.
+            ---
+            --- Returns a tuple of the absolute version of self along with a boolean indicating whether an overflow
+            --- happened. If self is the minimum value
+            --- (e.g., [`isize::MIN`] for values of type [`isize`]),
+            --- then the minimum value will be returned again and true will be returned
+            --- for an overflow happening.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(10isize.overflowing_abs(), (10, false));
+            --- assert_eq!((-10isize).overflowing_abs(), (10, false));
+            --- assert_eq!((isize::MIN).overflowing_abs(), (isize::MIN, true));
+            --- ```
+            overflowing_abs: (self: number) -> (number, boolean),
+            --- Calculates `self` + `rhs`.
+            ---
+            --- Returns a tuple of the addition along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would have
+            --- occurred then the wrapped value is returned (negative if overflowed
+            --- above [`MAX`](Self::MAX), non-negative if below [`MIN`](Self::MIN)).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5isize.overflowing_add(2), (7, false));
+            --- assert_eq!(isize::MAX.overflowing_add(1), (isize::MIN, true));
+            --- ```
+            overflowing_add: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` + `rhs` with an unsigned `rhs`.
+            ---
+            --- Returns a tuple of the addition along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1isize.overflowing_add_unsigned(2), (3, false));
+            --- assert_eq!((isize::MIN).overflowing_add_unsigned(usize::MAX), (isize::MAX, false));
+            --- assert_eq!((isize::MAX - 2).overflowing_add_unsigned(3), (isize::MIN, true));
+            --- ```
+            overflowing_add_unsigned: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the divisor when `self` is divided by `rhs`.
+            ---
+            --- Returns a tuple of the divisor along with a boolean indicating whether an arithmetic overflow would
+            --- occur. If an overflow would occur then self is returned.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5isize.overflowing_div(2), (2, false));
+            --- assert_eq!(isize::MIN.overflowing_div(-1), (isize::MIN, true));
+            --- ```
+            overflowing_div: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the quotient of Euclidean division `self.div_euclid(rhs)`.
+            ---
+            --- Returns a tuple of the divisor along with a boolean indicating whether an arithmetic overflow would
+            --- occur. If an overflow would occur then `self` is returned.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5isize.overflowing_div_euclid(2), (2, false));
+            --- assert_eq!(isize::MIN.overflowing_div_euclid(-1), (isize::MIN, true));
+            --- ```
+            overflowing_div_euclid: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the multiplication of `self` and `rhs`.
+            ---
+            --- Returns a tuple of the multiplication along with a boolean indicating whether an arithmetic overflow
+            --- would occur. If an overflow would have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5isize.overflowing_mul(2), (10, false));
+            --- assert_eq!(1_000_000_000i32.overflowing_mul(10), (1410065408, true));
+            --- ```
+            overflowing_mul: (self: number, rhs: number) -> (number, boolean),
+            --- Negates self, overflowing if this is equal to the minimum value.
+            ---
+            --- Returns a tuple of the negated version of self along with a boolean indicating whether an overflow
+            --- happened. If `self` is the minimum value (e.g., [`i32::MIN`] for values of type [`i32`]), then the
+            --- minimum value will be returned again and `true` will be returned for an overflow happening.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2isize.overflowing_neg(), (-2, false));
+            --- assert_eq!(isize::MIN.overflowing_neg(), (isize::MIN, true));
+            --- ```
+            overflowing_neg: (self: number) -> (number, boolean),
+            --- Raises self to the power of `exp`, using exponentiation by squaring.
+            ---
+            --- Returns a tuple of the exponentiation along with a bool indicating
+            --- whether an overflow happened.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(3isize.overflowing_pow(4), (81, false));
+            --- assert_eq!(0_isize.overflowing_pow(0), (1, false));
+            --- assert_eq!(3i8.overflowing_pow(5), (-13, true));
+            --- ```
+            overflowing_pow: (self: number, exp: number) -> (number, boolean),
+            --- Calculates the remainder when `self` is divided by `rhs`.
+            ---
+            --- Returns a tuple of the remainder after dividing along with a boolean indicating whether an
+            --- arithmetic overflow would occur. If an overflow would occur then 0 is returned.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5isize.overflowing_rem(2), (1, false));
+            --- assert_eq!(isize::MIN.overflowing_rem(-1), (0, true));
+            --- ```
+            overflowing_rem: (self: number, rhs: number) -> (number, boolean),
+            --- Overflowing Euclidean remainder. Calculates `self.rem_euclid(rhs)`.
+            ---
+            --- Returns a tuple of the remainder after dividing along with a boolean indicating whether an
+            --- arithmetic overflow would occur. If an overflow would occur then 0 is returned.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5isize.overflowing_rem_euclid(2), (1, false));
+            --- assert_eq!(isize::MIN.overflowing_rem_euclid(-1), (0, true));
+            --- ```
+            overflowing_rem_euclid: (self: number, rhs: number) -> (number, boolean),
+            --- Shifts self left by `rhs` bits.
+            ---
+            --- Returns a tuple of the shifted version of self along with a boolean indicating whether the shift
+            --- value was larger than or equal to the number of bits. If the shift value is too large, then value is
+            --- masked (N-1) where N is the number of bits, and this value is then used to perform the shift.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x1isize.overflowing_shl(4), (0x10, false));
+            --- assert_eq!(0x1i32.overflowing_shl(36), (0x10, true));
+            --- assert_eq!(0x10isize.overflowing_shl(63), (0, false));
+            --- ```
+            overflowing_shl: (self: number, rhs: number) -> (number, boolean),
+            --- Shifts self right by `rhs` bits.
+            ---
+            --- Returns a tuple of the shifted version of self along with a boolean indicating whether the shift
+            --- value was larger than or equal to the number of bits. If the shift value is too large, then value is
+            --- masked (N-1) where N is the number of bits, and this value is then used to perform the shift.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x10isize.overflowing_shr(4), (0x1, false));
+            --- assert_eq!(0x10i32.overflowing_shr(36), (0x1, true));
+            --- ```
+            overflowing_shr: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` - `rhs`.
+            ---
+            --- Returns a tuple of the subtraction along with a boolean indicating whether an arithmetic overflow
+            --- would occur. If an overflow would have occurred then the wrapped value is returned
+            --- (negative if overflowed above [`MAX`](Self::MAX), non-negative if below [`MIN`](Self::MIN)).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5isize.overflowing_sub(2), (3, false));
+            --- assert_eq!(isize::MIN.overflowing_sub(1), (isize::MAX, true));
+            --- ```
+            overflowing_sub: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` - `rhs` with an unsigned `rhs`.
+            ---
+            --- Returns a tuple of the subtraction along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1isize.overflowing_sub_unsigned(2), (-1, false));
+            --- assert_eq!((isize::MAX).overflowing_sub_unsigned(usize::MAX), (isize::MIN, false));
+            --- assert_eq!((isize::MIN + 2).overflowing_sub_unsigned(3), (isize::MAX, true));
+            --- ```
+            overflowing_sub_unsigned: (self: number, rhs: number) -> (number, boolean),
             --- Raises self to the power of `exp`, using exponentiation by squaring.
             ---
             --- # Examples
@@ -19152,6 +22091,49 @@ return (nil :: any) :: {
             --- assert!(!"Ferrös".eq_ignore_ascii_case("FERRÖS"));
             --- ```
             eq_ignore_ascii_case: (self: string, other: string) -> boolean,
+            --- Returns the byte index of the first character of this string slice that
+            --- matches the pattern.
+            ---
+            --- Returns [`None`] if the pattern doesn't match.
+            ---
+            --- The [pattern] can be a `&str`, [`char`], a slice of [`char`]s, or a
+            --- function or closure that determines if a character matches.
+            ---
+            --- [`char`]: prim@char
+            --- [pattern]: self::pattern
+            ---
+            --- # Examples
+            ---
+            --- Simple patterns:
+            ---
+            --- ```
+            --- let s = "Löwe 老虎 Léopard Gepardi";
+            ---
+            --- assert_eq!(s.find('L'), Some(0));
+            --- assert_eq!(s.find('é'), Some(14));
+            --- assert_eq!(s.find("pard"), Some(17));
+            --- ```
+            ---
+            --- More complex patterns using point-free style and closures:
+            ---
+            --- ```
+            --- let s = "Löwe 老虎 Léopard";
+            ---
+            --- assert_eq!(s.find(char::is_whitespace), Some(5));
+            --- assert_eq!(s.find(char::is_lowercase), Some(1));
+            --- assert_eq!(s.find(|c: char| c.is_whitespace() || c.is_lowercase()), Some(1));
+            --- assert_eq!(s.find(|c: char| (c < 'o') && (c > 'a')), Some(4));
+            --- ```
+            ---
+            --- Not finding the pattern:
+            ---
+            --- ```
+            --- let s = "Löwe 老虎 Léopard";
+            --- let x: &[_] = &['1', '2'];
+            ---
+            --- assert_eq!(s.find(x), None);
+            --- ```
+            find: (self: string, pat: string) -> number?,
             --- Finds the closest `x` not exceeding `index` where [`is_char_boundary(x)`] is `true`.
             ---
             --- This method can help you truncate a string so that it's still valid UTF-8, but doesn't
@@ -19380,6 +22362,77 @@ return (nil :: any) :: {
             --- assert_eq!(s, s.replacen("cookie monster", "little lamb", 10));
             --- ```
             replacen: (self: string, pat: string, to: string, count: number) -> string,
+            --- Returns the byte index for the first character of the last match of the pattern in
+            --- this string slice.
+            ---
+            --- Returns [`None`] if the pattern doesn't match.
+            ---
+            --- The [pattern] can be a `&str`, [`char`], a slice of [`char`]s, or a
+            --- function or closure that determines if a character matches.
+            ---
+            --- [`char`]: prim@char
+            --- [pattern]: self::pattern
+            ---
+            --- # Examples
+            ---
+            --- Simple patterns:
+            ---
+            --- ```
+            --- let s = "Löwe 老虎 Léopard Gepardi";
+            ---
+            --- assert_eq!(s.rfind('L'), Some(13));
+            --- assert_eq!(s.rfind('é'), Some(14));
+            --- assert_eq!(s.rfind("pard"), Some(24));
+            --- ```
+            ---
+            --- More complex patterns with closures:
+            ---
+            --- ```
+            --- let s = "Löwe 老虎 Léopard";
+            ---
+            --- assert_eq!(s.rfind(char::is_whitespace), Some(12));
+            --- assert_eq!(s.rfind(char::is_lowercase), Some(20));
+            --- ```
+            ---
+            --- Not finding the pattern:
+            ---
+            --- ```
+            --- let s = "Löwe 老虎 Léopard";
+            --- let x: &[_] = &['1', '2'];
+            ---
+            --- assert_eq!(s.rfind(x), None);
+            --- ```
+            rfind: (self: string, pat: string) -> number?,
+            --- Divides one string slice into two at a byte offset.
+            ---
+            --- The argument, `mid`, should be a byte offset from the start of the
+            --- string. It must also be on the boundary of a UTF-8 code point.
+            ---
+            --- The first returned slice contains exactly the first `mid` bytes, and the
+            --- second contains all remaining bytes.
+            ---
+            --- To get mutable string slices instead, see the [`split_at_mut`]
+            --- method.
+            ---
+            --- [`split_at_mut`]: str::split_at_mut
+            ---
+            --- # Panics
+            ---
+            --- Panics if `mid` is not on a UTF-8 code point boundary, or if it is past
+            --- the end of the last code point of the string slice.  For a non-panicking
+            --- alternative see [`split_at_checked`](str::split_at_checked).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let s = "Per Martin-Löf";
+            ---
+            --- let (first, last) = s.split_at(3);
+            ---
+            --- assert_eq!("Per", first);
+            --- assert_eq!(" Martin-Löf", last);
+            --- ```
+            split_at: (self: string, mid: number) -> (string, string),
             --- Returns `true` if the given pattern matches a prefix of this
             --- string slice.
             ---
@@ -19942,6 +22995,199 @@ return (nil :: any) :: {
             --- assert_eq!(u16::MAX.bit_width(), 16);
             --- ```
             bit_width: (self: number) -> number,
+            --- Calculates `self` &minus; `rhs` &minus; `borrow` and returns a tuple
+            --- containing the difference and the output borrow.
+            ---
+            --- Performs "ternary subtraction" by subtracting both an integer
+            --- operand and a borrow-in bit from `self`, and returns an output
+            --- integer and a borrow-out bit. This allows chaining together multiple
+            --- subtractions to create a wider subtraction, and can be useful for
+            --- bignum subtraction.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- //    9    6    (a = 9 × 2^16 + 6)
+            --- // -  5    7    (b = 5 × 2^16 + 7)
+            --- // ---------
+            --- //    3  MAX    (diff = 3 × 2^16 + 2^16 - 1)
+            ---
+            --- let (a1, a0): (u16, u16) = (9, 6);
+            --- let (b1, b0): (u16, u16) = (5, 7);
+            --- let borrow0 = false;
+            ---
+            --- let (diff0, borrow1) = a0.borrowing_sub(b0, borrow0);
+            --- assert_eq!(borrow1, true);
+            --- let (diff1, borrow2) = a1.borrowing_sub(b1, borrow1);
+            --- assert_eq!(borrow2, false);
+            ---
+            --- assert_eq!((diff1, diff0), (3, u16::MAX));
+            --- ```
+            borrowing_sub: (self: number, rhs: number, borrow: boolean) -> (number, boolean),
+            --- Calculates `self` + `rhs` + `carry` and returns a tuple containing
+            --- the sum and the output carry (in that order).
+            ---
+            --- Performs "ternary addition" of two integer operands and a carry-in
+            --- bit, and returns an output integer and a carry-out bit. This allows
+            --- chaining together multiple additions to create a wider addition, and
+            --- can be useful for bignum addition.
+            ---
+            --- This can be thought of as a 16-bit "full adder", in the electronics sense.
+            ---
+            --- If the input carry is false, this method is equivalent to
+            --- [`overflowing_add`](Self::overflowing_add), and the output carry is
+            --- equal to the overflow flag. Note that although carry and overflow
+            --- flags are similar for unsigned integers, they are different for
+            --- signed integers.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- //    3  MAX    (a = 3 × 2^16 + 2^16 - 1)
+            --- // +  5    7    (b = 5 × 2^16 + 7)
+            --- // ---------
+            --- //    9    6    (sum = 9 × 2^16 + 6)
+            ---
+            --- let (a1, a0): (u16, u16) = (3, u16::MAX);
+            --- let (b1, b0): (u16, u16) = (5, 7);
+            --- let carry0 = false;
+            ---
+            --- let (sum0, carry1) = a0.carrying_add(b0, carry0);
+            --- assert_eq!(carry1, true);
+            --- let (sum1, carry2) = a1.carrying_add(b1, carry1);
+            --- assert_eq!(carry2, false);
+            ---
+            --- assert_eq!((sum1, sum0), (9, 6));
+            --- ```
+            carrying_add: (self: number, rhs: number, carry: boolean) -> (number, boolean),
+            --- Calculates the "full multiplication" `self * rhs + carry`
+            --- without the possibility to overflow.
+            ---
+            --- This returns the low-order (wrapping) bits and the high-order (overflow) bits
+            --- of the result as two separate values, in that order.
+            ---
+            --- Performs "long multiplication" which takes in an extra amount to add, and may return an
+            --- additional amount of overflow. This allows for chaining together multiple
+            --- multiplications to create "big integers" which represent larger values.
+            ---
+            --- If you also need to add a value, then use [`Self::carrying_mul_add`].
+            ---
+            --- # Examples
+            ---
+            --- Please note that this example is shared among integer types, which is why `u32` is used.
+            ---
+            --- ```
+            --- assert_eq!(5u32.carrying_mul(2, 0), (10, 0));
+            --- assert_eq!(5u32.carrying_mul(2, 10), (20, 0));
+            --- assert_eq!(1_000_000_000u32.carrying_mul(10, 0), (1410065408, 2));
+            --- assert_eq!(1_000_000_000u32.carrying_mul(10, 10), (1410065418, 2));
+            --- assert_eq!(u16::MAX.carrying_mul(u16::MAX, u16::MAX), (0, u16::MAX));
+            --- ```
+            ---
+            --- This is the core operation needed for scalar multiplication when
+            --- implementing it for wider-than-native types.
+            ---
+            --- ```
+            --- fn scalar_mul_eq(little_endian_digits: &mut Vec<u16>, multiplicand: u16) {
+            ---     let mut carry = 0;
+            ---     for d in little_endian_digits.iter_mut() {
+            ---         (*d, carry) = d.carrying_mul(multiplicand, carry);
+            ---     }
+            ---     if carry != 0 {
+            ---         little_endian_digits.push(carry);
+            ---     }
+            --- }
+            ---
+            --- let mut v = vec![10, 20];
+            --- scalar_mul_eq(&mut v, 3);
+            --- assert_eq!(v, [30, 60]);
+            ---
+            --- assert_eq!(0x87654321_u64 * 0xFEED, 0x86D3D159E38D);
+            --- let mut v = vec![0x4321, 0x8765];
+            --- scalar_mul_eq(&mut v, 0xFEED);
+            --- assert_eq!(v, [0xE38D, 0xD159, 0x86D3]);
+            --- ```
+            ---
+            --- If `carry` is zero, this is similar to [`overflowing_mul`](Self::overflowing_mul),
+            --- except that it gives the value of the overflow instead of just whether one happened:
+            ---
+            --- ```
+            --- # #![allow(unused_features)]
+            --- #![feature(const_unsigned_bigint_helpers)]
+            --- let r = u8::carrying_mul(7, 13, 0);
+            --- assert_eq!((r.0, r.1 != 0), u8::overflowing_mul(7, 13));
+            --- let r = u8::carrying_mul(13, 42, 0);
+            --- assert_eq!((r.0, r.1 != 0), u8::overflowing_mul(13, 42));
+            --- ```
+            ---
+            --- The value of the first field in the returned tuple matches what you'd get
+            --- by combining the [`wrapping_mul`](Self::wrapping_mul) and
+            --- [`wrapping_add`](Self::wrapping_add) methods:
+            ---
+            --- ```
+            --- # #![allow(unused_features)]
+            --- #![feature(const_unsigned_bigint_helpers)]
+            --- assert_eq!(
+            ---     789_u16.carrying_mul(456, 123).0,
+            ---     789_u16.wrapping_mul(456).wrapping_add(123),
+            --- );
+            --- ```
+            carrying_mul: (self: number, rhs: number, carry: number) -> (number, number),
+            --- Calculates the "full multiplication" `self * rhs + carry + add`.
+            ---
+            --- This returns the low-order (wrapping) bits and the high-order (overflow) bits
+            --- of the result as two separate values, in that order.
+            ---
+            --- This cannot overflow, as the double-width result has exactly enough
+            --- space for the largest possible result. This is equivalent to how, in
+            --- decimal, 9 × 9 + 9 + 9 = 81 + 18 = 99 = 9×10⁰ + 9×10¹ = 10² - 1.
+            ---
+            --- Performs "long multiplication" which takes in an extra amount to add, and may return an
+            --- additional amount of overflow. This allows for chaining together multiple
+            --- multiplications to create "big integers" which represent larger values.
+            ---
+            --- If you don't need the `add` part, then you can use [`Self::carrying_mul`] instead.
+            ---
+            --- # Examples
+            ---
+            --- Please note that this example is shared between integer types,
+            --- which explains why `u32` is used here.
+            ---
+            --- ```
+            --- assert_eq!(5u32.carrying_mul_add(2, 0, 0), (10, 0));
+            --- assert_eq!(5u32.carrying_mul_add(2, 10, 10), (30, 0));
+            --- assert_eq!(1_000_000_000u32.carrying_mul_add(10, 0, 0), (1410065408, 2));
+            --- assert_eq!(1_000_000_000u32.carrying_mul_add(10, 10, 10), (1410065428, 2));
+            --- assert_eq!(u16::MAX.carrying_mul_add(u16::MAX, u16::MAX, u16::MAX), (u16::MAX, u16::MAX));
+            --- ```
+            ---
+            --- This is the core per-digit operation for "grade school" O(n²) multiplication.
+            ---
+            --- Please note that this example is shared between integer types,
+            --- using `u8` for simplicity of the demonstration.
+            ---
+            --- ```
+            --- fn quadratic_mul<const N: usize>(a: [u8; N], b: [u8; N]) -> [u8; N] {
+            ---     let mut out = [0; N];
+            ---     for j in 0..N {
+            ---         let mut carry = 0;
+            ---         for i in 0..(N - j) {
+            ---             (out[j + i], carry) = u8::carrying_mul_add(a[i], b[j], out[j + i], carry);
+            ---         }
+            ---     }
+            ---     out
+            --- }
+            ---
+            --- // -1 * -1 == 1
+            --- assert_eq!(quadratic_mul([0xFF; 3], [0xFF; 3]), [1, 0, 0]);
+            ---
+            --- assert_eq!(u32::wrapping_mul(0x9e3779b9, 0x7f4a7c15), 0xcffc982d);
+            --- assert_eq!(
+            ---     quadratic_mul(u32::to_le_bytes(0x9e3779b9), u32::to_le_bytes(0x7f4a7c15)),
+            ---     u32::to_le_bytes(0xcffc982d)
+            --- );
+            --- ```
+            carrying_mul_add: (self: number, rhs: number, carry: number, add: number) -> (number, number),
             --- Returns the bit pattern of `self` reinterpreted as a signed integer of the same size.
             ---
             --- This produces the same result as an `as` cast, but ensures that the bit-width remains
@@ -19955,6 +23201,221 @@ return (nil :: any) :: {
             --- assert_eq!(n.cast_signed(), -1i16);
             --- ```
             cast_signed: (self: number) -> number,
+            --- Checked integer addition. Computes `self + rhs`, returning `None`
+            --- if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((u16::MAX - 2).checked_add(1), Some(u16::MAX - 1));
+            --- assert_eq!((u16::MAX - 2).checked_add(3), None);
+            --- ```
+            checked_add: (self: number, rhs: number) -> number?,
+            --- Checked addition with a signed integer. Computes `self + rhs`,
+            --- returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1u16.checked_add_signed(2), Some(3));
+            --- assert_eq!(1u16.checked_add_signed(-2), None);
+            --- assert_eq!((u16::MAX - 2).checked_add_signed(3), None);
+            --- ```
+            checked_add_signed: (self: number, rhs: number) -> number?,
+            --- Checked integer division. Computes `self / rhs`, returning `None`
+            --- if `rhs == 0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(128u16.checked_div(2), Some(64));
+            --- assert_eq!(1u16.checked_div(0), None);
+            --- ```
+            checked_div: (self: number, rhs: number) -> number?,
+            --- Checked Euclidean division. Computes `self.div_euclid(rhs)`, returning `None`
+            --- if `rhs == 0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(128u16.checked_div_euclid(2), Some(64));
+            --- assert_eq!(1u16.checked_div_euclid(0), None);
+            --- ```
+            checked_div_euclid: (self: number, rhs: number) -> number?,
+            --- Returns the logarithm of the number with respect to an arbitrary base,
+            --- rounded down.
+            ---
+            --- Returns `None` if the number is zero, or if the base is not at least 2.
+            ---
+            --- This method might not be optimized owing to implementation details;
+            --- `checked_ilog2` can produce results more efficiently for base 2, and
+            --- `checked_ilog10` can produce results more efficiently for base 10.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u16.checked_ilog(5), Some(1));
+            --- assert_eq!(4u16.checked_ilog(5), Some(0));
+            --- assert_eq!(5u16.checked_ilog(0), None);
+            --- assert_eq!(5u16.checked_ilog(1), None);
+            --- assert_eq!(0u16.checked_ilog(1), None);
+            --- ```
+            checked_ilog: (self: number, base: number) -> number?,
+            --- Returns the base 10 logarithm of the number, rounded down.
+            ---
+            --- Returns `None` if the number is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(10u16.checked_ilog10(), Some(1));
+            --- ```
+            checked_ilog10: (self: number) -> number?,
+            --- Returns the base 2 logarithm of the number, rounded down.
+            ---
+            --- Returns `None` if the number is zero.
+            ---
+            --- Note that this is equivalent to [`highest_one`](Self::highest_one).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2u16.checked_ilog2(), Some(1));
+            --- ```
+            checked_ilog2: (self: number) -> number?,
+            --- Checked integer multiplication. Computes `self * rhs`, returning
+            --- `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u16.checked_mul(1), Some(5));
+            --- assert_eq!(u16::MAX.checked_mul(2), None);
+            --- ```
+            checked_mul: (self: number, rhs: number) -> number?,
+            --- Checked negation. Computes `-self`, returning `None` unless `self ==
+            --- 0`.
+            ---
+            --- Note that negating any positive integer will overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0u16.checked_neg(), Some(0));
+            --- assert_eq!(1u16.checked_neg(), None);
+            --- ```
+            checked_neg: (self: number) -> number?,
+            --- Calculates the smallest value greater than or equal to `self` that
+            --- is a multiple of `rhs`. Returns `None` if `rhs` is zero or the
+            --- operation would result in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(16_u16.checked_next_multiple_of(8), Some(16));
+            --- assert_eq!(23_u16.checked_next_multiple_of(8), Some(24));
+            --- assert_eq!(1_u16.checked_next_multiple_of(0), None);
+            --- assert_eq!(u16::MAX.checked_next_multiple_of(2), None);
+            --- ```
+            checked_next_multiple_of: (self: number, rhs: number) -> number?,
+            --- Returns the smallest power of two greater than or equal to `self`. If
+            --- the next power of two is greater than the type's maximum value,
+            --- `None` is returned, otherwise the power of two is wrapped in `Some`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2u16.checked_next_power_of_two(), Some(2));
+            --- assert_eq!(3u16.checked_next_power_of_two(), Some(4));
+            --- assert_eq!(u16::MAX.checked_next_power_of_two(), None);
+            --- ```
+            checked_next_power_of_two: (self: number) -> number?,
+            --- Checked exponentiation. Computes `self.pow(exp)`, returning `None` if
+            --- overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2u16.checked_pow(5), Some(32));
+            --- assert_eq!(0_u16.checked_pow(0), Some(1));
+            --- assert_eq!(u16::MAX.checked_pow(2), None);
+            --- ```
+            checked_pow: (self: number, exp: number) -> number?,
+            --- Checked integer remainder. Computes `self % rhs`, returning `None`
+            --- if `rhs == 0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u16.checked_rem(2), Some(1));
+            --- assert_eq!(5u16.checked_rem(0), None);
+            --- ```
+            checked_rem: (self: number, rhs: number) -> number?,
+            --- Checked Euclidean modulo. Computes `self.rem_euclid(rhs)`, returning `None`
+            --- if `rhs == 0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u16.checked_rem_euclid(2), Some(1));
+            --- assert_eq!(5u16.checked_rem_euclid(0), None);
+            --- ```
+            checked_rem_euclid: (self: number, rhs: number) -> number?,
+            --- Checked shift left. Computes `self << rhs`, returning `None`
+            --- if `rhs` is larger than or equal to the number of bits in `self`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x1u16.checked_shl(4), Some(0x10));
+            --- assert_eq!(0x10u16.checked_shl(129), None);
+            --- assert_eq!(0x10u16.checked_shl(15), Some(0));
+            --- ```
+            checked_shl: (self: number, rhs: number) -> number?,
+            --- Checked shift right. Computes `self >> rhs`, returning `None`
+            --- if `rhs` is larger than or equal to the number of bits in `self`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x10u16.checked_shr(4), Some(0x1));
+            --- assert_eq!(0x10u16.checked_shr(129), None);
+            --- ```
+            checked_shr: (self: number, rhs: number) -> number?,
+            --- Checked integer subtraction. Computes `self - rhs` and checks if the result fits into an [`i16`], returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(10u16.checked_signed_diff(2), Some(8));
+            --- assert_eq!(2u16.checked_signed_diff(10), Some(-8));
+            --- assert_eq!(u16::MAX.checked_signed_diff(i16::MAX as u16), None);
+            --- assert_eq!((i16::MAX as u16).checked_signed_diff(u16::MAX), Some(i16::MIN));
+            --- assert_eq!((i16::MAX as u16 + 1).checked_signed_diff(0), None);
+            --- assert_eq!(u16::MAX.checked_signed_diff(u16::MAX), Some(0));
+            --- ```
+            checked_signed_diff: (self: number, rhs: number) -> number?,
+            --- Checked integer subtraction. Computes `self - rhs`, returning
+            --- `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1u16.checked_sub(1), Some(0));
+            --- assert_eq!(0u16.checked_sub(1), None);
+            --- ```
+            checked_sub: (self: number, rhs: number) -> number?,
+            --- Checked subtraction with a signed integer. Computes `self - rhs`,
+            --- returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1u16.checked_sub_signed(2), None);
+            --- assert_eq!(1u16.checked_sub_signed(-2), Some(3));
+            --- assert_eq!((u16::MAX - 2).checked_sub_signed(-4), None);
+            --- ```
+            checked_sub_signed: (self: number, rhs: number) -> number?,
             --- Returns the number of ones in the binary representation of `self`.
             ---
             --- # Examples
@@ -20102,6 +23563,20 @@ return (nil :: any) :: {
             ---
             --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
             from_str_radix: (src: string, radix: number) -> number,
+            --- Returns the index of the highest bit set to one in `self`, or `None`
+            --- if `self` is `0`.
+            ---
+            --- Note that this is equivalent to [`checked_ilog2`](Self::checked_ilog2).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0b0_u16.highest_one(), None);
+            --- assert_eq!(0b1_u16.highest_one(), Some(0));
+            --- assert_eq!(0b1_0000_u16.highest_one(), Some(4));
+            --- assert_eq!(0b1_1111_u16.highest_one(), Some(4));
+            --- ```
+            highest_one: (self: number) -> number?,
             --- Returns the logarithm of the number with respect to an arbitrary base,
             --- rounded down.
             ---
@@ -20234,6 +23709,18 @@ return (nil :: any) :: {
             --- ```
             --- [`ilog2`]: u16::ilog2
             leading_zeros: (self: number) -> number,
+            --- Returns the index of the lowest bit set to one in `self`, or `None`
+            --- if `self` is `0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0b0_u16.lowest_one(), None);
+            --- assert_eq!(0b1_u16.lowest_one(), Some(0));
+            --- assert_eq!(0b1_0000_u16.lowest_one(), Some(4));
+            --- assert_eq!(0b1_1111_u16.lowest_one(), Some(0));
+            --- ```
+            lowest_one: (self: number) -> number?,
             --- New code should prefer to use
             --- [`u16::MAX`] instead.
             ---
@@ -20290,6 +23777,210 @@ return (nil :: any) :: {
             --- assert_eq!(0u16.next_power_of_two(), 1);
             --- ```
             next_power_of_two: (self: number) -> number,
+            --- Calculates `self` + `rhs`.
+            ---
+            --- Returns a tuple of the addition along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u16.overflowing_add(2), (7, false));
+            --- assert_eq!(u16::MAX.overflowing_add(1), (0, true));
+            --- ```
+            overflowing_add: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` + `rhs` with a signed `rhs`.
+            ---
+            --- Returns a tuple of the addition along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1u16.overflowing_add_signed(2), (3, false));
+            --- assert_eq!(1u16.overflowing_add_signed(-2), (u16::MAX, true));
+            --- assert_eq!((u16::MAX - 2).overflowing_add_signed(4), (1, true));
+            --- ```
+            overflowing_add_signed: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the divisor when `self` is divided by `rhs`.
+            ---
+            --- Returns a tuple of the divisor along with a boolean indicating
+            --- whether an arithmetic overflow would occur. Note that for unsigned
+            --- integers overflow never occurs, so the second value is always
+            --- `false`.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u16.overflowing_div(2), (2, false));
+            --- ```
+            overflowing_div: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the quotient of Euclidean division `self.div_euclid(rhs)`.
+            ---
+            --- Returns a tuple of the divisor along with a boolean indicating
+            --- whether an arithmetic overflow would occur. Note that for unsigned
+            --- integers overflow never occurs, so the second value is always
+            --- `false`.
+            --- Since, for the positive integers, all common
+            --- definitions of division are equal, this
+            --- is exactly equal to `self.overflowing_div(rhs)`.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u16.overflowing_div_euclid(2), (2, false));
+            --- ```
+            overflowing_div_euclid: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the multiplication of `self` and `rhs`.
+            ---
+            --- Returns a tuple of the multiplication along with a boolean
+            --- indicating whether an arithmetic overflow would occur. If an
+            --- overflow would have occurred then the wrapped value is returned.
+            ---
+            --- If you want the *value* of the overflow, rather than just *whether*
+            --- an overflow occurred, see [`Self::carrying_mul`].
+            ---
+            --- # Examples
+            ---
+            --- Please note that this example is shared among integer types, which is why `u32` is used.
+            ---
+            --- ```
+            --- assert_eq!(5u32.overflowing_mul(2), (10, false));
+            --- assert_eq!(1_000_000_000u32.overflowing_mul(10), (1410065408, true));
+            --- ```
+            overflowing_mul: (self: number, rhs: number) -> (number, boolean),
+            --- Negates self in an overflowing fashion.
+            ---
+            --- Returns `!self + 1` using wrapping operations to return the value
+            --- that represents the negation of this unsigned value. Note that for
+            --- positive unsigned values overflow always occurs, but negating 0 does
+            --- not overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0u16.overflowing_neg(), (0, false));
+            --- assert_eq!(2u16.overflowing_neg(), (-2i32 as u16, true));
+            --- ```
+            overflowing_neg: (self: number) -> (number, boolean),
+            --- Raises self to the power of `exp`, using exponentiation by squaring.
+            ---
+            --- Returns a tuple of the exponentiation along with a bool indicating
+            --- whether an overflow happened.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(3u16.overflowing_pow(5), (243, false));
+            --- assert_eq!(0_u16.overflowing_pow(0), (1, false));
+            --- assert_eq!(3u8.overflowing_pow(6), (217, true));
+            --- ```
+            overflowing_pow: (self: number, exp: number) -> (number, boolean),
+            --- Calculates the remainder when `self` is divided by `rhs`.
+            ---
+            --- Returns a tuple of the remainder after dividing along with a boolean
+            --- indicating whether an arithmetic overflow would occur. Note that for
+            --- unsigned integers overflow never occurs, so the second value is
+            --- always `false`.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u16.overflowing_rem(2), (1, false));
+            --- ```
+            overflowing_rem: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the remainder `self.rem_euclid(rhs)` as if by Euclidean division.
+            ---
+            --- Returns a tuple of the modulo after dividing along with a boolean
+            --- indicating whether an arithmetic overflow would occur. Note that for
+            --- unsigned integers overflow never occurs, so the second value is
+            --- always `false`.
+            --- Since, for the positive integers, all common
+            --- definitions of division are equal, this operation
+            --- is exactly equal to `self.overflowing_rem(rhs)`.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u16.overflowing_rem_euclid(2), (1, false));
+            --- ```
+            overflowing_rem_euclid: (self: number, rhs: number) -> (number, boolean),
+            --- Shifts self left by `rhs` bits.
+            ---
+            --- Returns a tuple of the shifted version of self along with a boolean
+            --- indicating whether the shift value was larger than or equal to the
+            --- number of bits. If the shift value is too large, then value is
+            --- masked (N-1) where N is the number of bits, and this value is then
+            --- used to perform the shift.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x1u16.overflowing_shl(4), (0x10, false));
+            --- assert_eq!(0x1u16.overflowing_shl(132), (0x10, true));
+            --- assert_eq!(0x10u16.overflowing_shl(15), (0, false));
+            --- ```
+            overflowing_shl: (self: number, rhs: number) -> (number, boolean),
+            --- Shifts self right by `rhs` bits.
+            ---
+            --- Returns a tuple of the shifted version of self along with a boolean
+            --- indicating whether the shift value was larger than or equal to the
+            --- number of bits. If the shift value is too large, then value is
+            --- masked (N-1) where N is the number of bits, and this value is then
+            --- used to perform the shift.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x10u16.overflowing_shr(4), (0x1, false));
+            --- assert_eq!(0x10u16.overflowing_shr(132), (0x1, true));
+            --- ```
+            overflowing_shr: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` - `rhs`.
+            ---
+            --- Returns a tuple of the subtraction along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u16.overflowing_sub(2), (3, false));
+            --- assert_eq!(0u16.overflowing_sub(1), (u16::MAX, true));
+            --- ```
+            overflowing_sub: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` - `rhs` with a signed `rhs`
+            ---
+            --- Returns a tuple of the subtraction along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1u16.overflowing_sub_signed(2), (u16::MAX, true));
+            --- assert_eq!(1u16.overflowing_sub_signed(-2), (3, false));
+            --- assert_eq!((u16::MAX - 2).overflowing_sub_signed(-4), (1, true));
+            --- ```
+            overflowing_sub_signed: (self: number, rhs: number) -> (number, boolean),
             --- Raises self to the power of `exp`, using exponentiation by squaring.
             ---
             --- # Examples
@@ -21113,6 +24804,199 @@ return (nil :: any) :: {
             --- assert_eq!(u32::MAX.bit_width(), 32);
             --- ```
             bit_width: (self: number) -> number,
+            --- Calculates `self` &minus; `rhs` &minus; `borrow` and returns a tuple
+            --- containing the difference and the output borrow.
+            ---
+            --- Performs "ternary subtraction" by subtracting both an integer
+            --- operand and a borrow-in bit from `self`, and returns an output
+            --- integer and a borrow-out bit. This allows chaining together multiple
+            --- subtractions to create a wider subtraction, and can be useful for
+            --- bignum subtraction.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- //    9    6    (a = 9 × 2^32 + 6)
+            --- // -  5    7    (b = 5 × 2^32 + 7)
+            --- // ---------
+            --- //    3  MAX    (diff = 3 × 2^32 + 2^32 - 1)
+            ---
+            --- let (a1, a0): (u32, u32) = (9, 6);
+            --- let (b1, b0): (u32, u32) = (5, 7);
+            --- let borrow0 = false;
+            ---
+            --- let (diff0, borrow1) = a0.borrowing_sub(b0, borrow0);
+            --- assert_eq!(borrow1, true);
+            --- let (diff1, borrow2) = a1.borrowing_sub(b1, borrow1);
+            --- assert_eq!(borrow2, false);
+            ---
+            --- assert_eq!((diff1, diff0), (3, u32::MAX));
+            --- ```
+            borrowing_sub: (self: number, rhs: number, borrow: boolean) -> (number, boolean),
+            --- Calculates `self` + `rhs` + `carry` and returns a tuple containing
+            --- the sum and the output carry (in that order).
+            ---
+            --- Performs "ternary addition" of two integer operands and a carry-in
+            --- bit, and returns an output integer and a carry-out bit. This allows
+            --- chaining together multiple additions to create a wider addition, and
+            --- can be useful for bignum addition.
+            ---
+            --- This can be thought of as a 32-bit "full adder", in the electronics sense.
+            ---
+            --- If the input carry is false, this method is equivalent to
+            --- [`overflowing_add`](Self::overflowing_add), and the output carry is
+            --- equal to the overflow flag. Note that although carry and overflow
+            --- flags are similar for unsigned integers, they are different for
+            --- signed integers.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- //    3  MAX    (a = 3 × 2^32 + 2^32 - 1)
+            --- // +  5    7    (b = 5 × 2^32 + 7)
+            --- // ---------
+            --- //    9    6    (sum = 9 × 2^32 + 6)
+            ---
+            --- let (a1, a0): (u32, u32) = (3, u32::MAX);
+            --- let (b1, b0): (u32, u32) = (5, 7);
+            --- let carry0 = false;
+            ---
+            --- let (sum0, carry1) = a0.carrying_add(b0, carry0);
+            --- assert_eq!(carry1, true);
+            --- let (sum1, carry2) = a1.carrying_add(b1, carry1);
+            --- assert_eq!(carry2, false);
+            ---
+            --- assert_eq!((sum1, sum0), (9, 6));
+            --- ```
+            carrying_add: (self: number, rhs: number, carry: boolean) -> (number, boolean),
+            --- Calculates the "full multiplication" `self * rhs + carry`
+            --- without the possibility to overflow.
+            ---
+            --- This returns the low-order (wrapping) bits and the high-order (overflow) bits
+            --- of the result as two separate values, in that order.
+            ---
+            --- Performs "long multiplication" which takes in an extra amount to add, and may return an
+            --- additional amount of overflow. This allows for chaining together multiple
+            --- multiplications to create "big integers" which represent larger values.
+            ---
+            --- If you also need to add a value, then use [`Self::carrying_mul_add`].
+            ---
+            --- # Examples
+            ---
+            --- Please note that this example is shared among integer types, which is why `u32` is used.
+            ---
+            --- ```
+            --- assert_eq!(5u32.carrying_mul(2, 0), (10, 0));
+            --- assert_eq!(5u32.carrying_mul(2, 10), (20, 0));
+            --- assert_eq!(1_000_000_000u32.carrying_mul(10, 0), (1410065408, 2));
+            --- assert_eq!(1_000_000_000u32.carrying_mul(10, 10), (1410065418, 2));
+            --- assert_eq!(u32::MAX.carrying_mul(u32::MAX, u32::MAX), (0, u32::MAX));
+            --- ```
+            ---
+            --- This is the core operation needed for scalar multiplication when
+            --- implementing it for wider-than-native types.
+            ---
+            --- ```
+            --- fn scalar_mul_eq(little_endian_digits: &mut Vec<u16>, multiplicand: u16) {
+            ---     let mut carry = 0;
+            ---     for d in little_endian_digits.iter_mut() {
+            ---         (*d, carry) = d.carrying_mul(multiplicand, carry);
+            ---     }
+            ---     if carry != 0 {
+            ---         little_endian_digits.push(carry);
+            ---     }
+            --- }
+            ---
+            --- let mut v = vec![10, 20];
+            --- scalar_mul_eq(&mut v, 3);
+            --- assert_eq!(v, [30, 60]);
+            ---
+            --- assert_eq!(0x87654321_u64 * 0xFEED, 0x86D3D159E38D);
+            --- let mut v = vec![0x4321, 0x8765];
+            --- scalar_mul_eq(&mut v, 0xFEED);
+            --- assert_eq!(v, [0xE38D, 0xD159, 0x86D3]);
+            --- ```
+            ---
+            --- If `carry` is zero, this is similar to [`overflowing_mul`](Self::overflowing_mul),
+            --- except that it gives the value of the overflow instead of just whether one happened:
+            ---
+            --- ```
+            --- # #![allow(unused_features)]
+            --- #![feature(const_unsigned_bigint_helpers)]
+            --- let r = u8::carrying_mul(7, 13, 0);
+            --- assert_eq!((r.0, r.1 != 0), u8::overflowing_mul(7, 13));
+            --- let r = u8::carrying_mul(13, 42, 0);
+            --- assert_eq!((r.0, r.1 != 0), u8::overflowing_mul(13, 42));
+            --- ```
+            ---
+            --- The value of the first field in the returned tuple matches what you'd get
+            --- by combining the [`wrapping_mul`](Self::wrapping_mul) and
+            --- [`wrapping_add`](Self::wrapping_add) methods:
+            ---
+            --- ```
+            --- # #![allow(unused_features)]
+            --- #![feature(const_unsigned_bigint_helpers)]
+            --- assert_eq!(
+            ---     789_u16.carrying_mul(456, 123).0,
+            ---     789_u16.wrapping_mul(456).wrapping_add(123),
+            --- );
+            --- ```
+            carrying_mul: (self: number, rhs: number, carry: number) -> (number, number),
+            --- Calculates the "full multiplication" `self * rhs + carry + add`.
+            ---
+            --- This returns the low-order (wrapping) bits and the high-order (overflow) bits
+            --- of the result as two separate values, in that order.
+            ---
+            --- This cannot overflow, as the double-width result has exactly enough
+            --- space for the largest possible result. This is equivalent to how, in
+            --- decimal, 9 × 9 + 9 + 9 = 81 + 18 = 99 = 9×10⁰ + 9×10¹ = 10² - 1.
+            ---
+            --- Performs "long multiplication" which takes in an extra amount to add, and may return an
+            --- additional amount of overflow. This allows for chaining together multiple
+            --- multiplications to create "big integers" which represent larger values.
+            ---
+            --- If you don't need the `add` part, then you can use [`Self::carrying_mul`] instead.
+            ---
+            --- # Examples
+            ---
+            --- Please note that this example is shared between integer types,
+            --- which explains why `u32` is used here.
+            ---
+            --- ```
+            --- assert_eq!(5u32.carrying_mul_add(2, 0, 0), (10, 0));
+            --- assert_eq!(5u32.carrying_mul_add(2, 10, 10), (30, 0));
+            --- assert_eq!(1_000_000_000u32.carrying_mul_add(10, 0, 0), (1410065408, 2));
+            --- assert_eq!(1_000_000_000u32.carrying_mul_add(10, 10, 10), (1410065428, 2));
+            --- assert_eq!(u32::MAX.carrying_mul_add(u32::MAX, u32::MAX, u32::MAX), (u32::MAX, u32::MAX));
+            --- ```
+            ---
+            --- This is the core per-digit operation for "grade school" O(n²) multiplication.
+            ---
+            --- Please note that this example is shared between integer types,
+            --- using `u8` for simplicity of the demonstration.
+            ---
+            --- ```
+            --- fn quadratic_mul<const N: usize>(a: [u8; N], b: [u8; N]) -> [u8; N] {
+            ---     let mut out = [0; N];
+            ---     for j in 0..N {
+            ---         let mut carry = 0;
+            ---         for i in 0..(N - j) {
+            ---             (out[j + i], carry) = u8::carrying_mul_add(a[i], b[j], out[j + i], carry);
+            ---         }
+            ---     }
+            ---     out
+            --- }
+            ---
+            --- // -1 * -1 == 1
+            --- assert_eq!(quadratic_mul([0xFF; 3], [0xFF; 3]), [1, 0, 0]);
+            ---
+            --- assert_eq!(u32::wrapping_mul(0x9e3779b9, 0x7f4a7c15), 0xcffc982d);
+            --- assert_eq!(
+            ---     quadratic_mul(u32::to_le_bytes(0x9e3779b9), u32::to_le_bytes(0x7f4a7c15)),
+            ---     u32::to_le_bytes(0xcffc982d)
+            --- );
+            --- ```
+            carrying_mul_add: (self: number, rhs: number, carry: number, add: number) -> (number, number),
             --- Returns the bit pattern of `self` reinterpreted as a signed integer of the same size.
             ---
             --- This produces the same result as an `as` cast, but ensures that the bit-width remains
@@ -21126,6 +25010,221 @@ return (nil :: any) :: {
             --- assert_eq!(n.cast_signed(), -1i32);
             --- ```
             cast_signed: (self: number) -> number,
+            --- Checked integer addition. Computes `self + rhs`, returning `None`
+            --- if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((u32::MAX - 2).checked_add(1), Some(u32::MAX - 1));
+            --- assert_eq!((u32::MAX - 2).checked_add(3), None);
+            --- ```
+            checked_add: (self: number, rhs: number) -> number?,
+            --- Checked addition with a signed integer. Computes `self + rhs`,
+            --- returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1u32.checked_add_signed(2), Some(3));
+            --- assert_eq!(1u32.checked_add_signed(-2), None);
+            --- assert_eq!((u32::MAX - 2).checked_add_signed(3), None);
+            --- ```
+            checked_add_signed: (self: number, rhs: number) -> number?,
+            --- Checked integer division. Computes `self / rhs`, returning `None`
+            --- if `rhs == 0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(128u32.checked_div(2), Some(64));
+            --- assert_eq!(1u32.checked_div(0), None);
+            --- ```
+            checked_div: (self: number, rhs: number) -> number?,
+            --- Checked Euclidean division. Computes `self.div_euclid(rhs)`, returning `None`
+            --- if `rhs == 0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(128u32.checked_div_euclid(2), Some(64));
+            --- assert_eq!(1u32.checked_div_euclid(0), None);
+            --- ```
+            checked_div_euclid: (self: number, rhs: number) -> number?,
+            --- Returns the logarithm of the number with respect to an arbitrary base,
+            --- rounded down.
+            ---
+            --- Returns `None` if the number is zero, or if the base is not at least 2.
+            ---
+            --- This method might not be optimized owing to implementation details;
+            --- `checked_ilog2` can produce results more efficiently for base 2, and
+            --- `checked_ilog10` can produce results more efficiently for base 10.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u32.checked_ilog(5), Some(1));
+            --- assert_eq!(4u32.checked_ilog(5), Some(0));
+            --- assert_eq!(5u32.checked_ilog(0), None);
+            --- assert_eq!(5u32.checked_ilog(1), None);
+            --- assert_eq!(0u32.checked_ilog(1), None);
+            --- ```
+            checked_ilog: (self: number, base: number) -> number?,
+            --- Returns the base 10 logarithm of the number, rounded down.
+            ---
+            --- Returns `None` if the number is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(10u32.checked_ilog10(), Some(1));
+            --- ```
+            checked_ilog10: (self: number) -> number?,
+            --- Returns the base 2 logarithm of the number, rounded down.
+            ---
+            --- Returns `None` if the number is zero.
+            ---
+            --- Note that this is equivalent to [`highest_one`](Self::highest_one).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2u32.checked_ilog2(), Some(1));
+            --- ```
+            checked_ilog2: (self: number) -> number?,
+            --- Checked integer multiplication. Computes `self * rhs`, returning
+            --- `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u32.checked_mul(1), Some(5));
+            --- assert_eq!(u32::MAX.checked_mul(2), None);
+            --- ```
+            checked_mul: (self: number, rhs: number) -> number?,
+            --- Checked negation. Computes `-self`, returning `None` unless `self ==
+            --- 0`.
+            ---
+            --- Note that negating any positive integer will overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0u32.checked_neg(), Some(0));
+            --- assert_eq!(1u32.checked_neg(), None);
+            --- ```
+            checked_neg: (self: number) -> number?,
+            --- Calculates the smallest value greater than or equal to `self` that
+            --- is a multiple of `rhs`. Returns `None` if `rhs` is zero or the
+            --- operation would result in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(16_u32.checked_next_multiple_of(8), Some(16));
+            --- assert_eq!(23_u32.checked_next_multiple_of(8), Some(24));
+            --- assert_eq!(1_u32.checked_next_multiple_of(0), None);
+            --- assert_eq!(u32::MAX.checked_next_multiple_of(2), None);
+            --- ```
+            checked_next_multiple_of: (self: number, rhs: number) -> number?,
+            --- Returns the smallest power of two greater than or equal to `self`. If
+            --- the next power of two is greater than the type's maximum value,
+            --- `None` is returned, otherwise the power of two is wrapped in `Some`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2u32.checked_next_power_of_two(), Some(2));
+            --- assert_eq!(3u32.checked_next_power_of_two(), Some(4));
+            --- assert_eq!(u32::MAX.checked_next_power_of_two(), None);
+            --- ```
+            checked_next_power_of_two: (self: number) -> number?,
+            --- Checked exponentiation. Computes `self.pow(exp)`, returning `None` if
+            --- overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2u32.checked_pow(5), Some(32));
+            --- assert_eq!(0_u32.checked_pow(0), Some(1));
+            --- assert_eq!(u32::MAX.checked_pow(2), None);
+            --- ```
+            checked_pow: (self: number, exp: number) -> number?,
+            --- Checked integer remainder. Computes `self % rhs`, returning `None`
+            --- if `rhs == 0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u32.checked_rem(2), Some(1));
+            --- assert_eq!(5u32.checked_rem(0), None);
+            --- ```
+            checked_rem: (self: number, rhs: number) -> number?,
+            --- Checked Euclidean modulo. Computes `self.rem_euclid(rhs)`, returning `None`
+            --- if `rhs == 0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u32.checked_rem_euclid(2), Some(1));
+            --- assert_eq!(5u32.checked_rem_euclid(0), None);
+            --- ```
+            checked_rem_euclid: (self: number, rhs: number) -> number?,
+            --- Checked shift left. Computes `self << rhs`, returning `None`
+            --- if `rhs` is larger than or equal to the number of bits in `self`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x1u32.checked_shl(4), Some(0x10));
+            --- assert_eq!(0x10u32.checked_shl(129), None);
+            --- assert_eq!(0x10u32.checked_shl(31), Some(0));
+            --- ```
+            checked_shl: (self: number, rhs: number) -> number?,
+            --- Checked shift right. Computes `self >> rhs`, returning `None`
+            --- if `rhs` is larger than or equal to the number of bits in `self`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x10u32.checked_shr(4), Some(0x1));
+            --- assert_eq!(0x10u32.checked_shr(129), None);
+            --- ```
+            checked_shr: (self: number, rhs: number) -> number?,
+            --- Checked integer subtraction. Computes `self - rhs` and checks if the result fits into an [`i32`], returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(10u32.checked_signed_diff(2), Some(8));
+            --- assert_eq!(2u32.checked_signed_diff(10), Some(-8));
+            --- assert_eq!(u32::MAX.checked_signed_diff(i32::MAX as u32), None);
+            --- assert_eq!((i32::MAX as u32).checked_signed_diff(u32::MAX), Some(i32::MIN));
+            --- assert_eq!((i32::MAX as u32 + 1).checked_signed_diff(0), None);
+            --- assert_eq!(u32::MAX.checked_signed_diff(u32::MAX), Some(0));
+            --- ```
+            checked_signed_diff: (self: number, rhs: number) -> number?,
+            --- Checked integer subtraction. Computes `self - rhs`, returning
+            --- `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1u32.checked_sub(1), Some(0));
+            --- assert_eq!(0u32.checked_sub(1), None);
+            --- ```
+            checked_sub: (self: number, rhs: number) -> number?,
+            --- Checked subtraction with a signed integer. Computes `self - rhs`,
+            --- returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1u32.checked_sub_signed(2), None);
+            --- assert_eq!(1u32.checked_sub_signed(-2), Some(3));
+            --- assert_eq!((u32::MAX - 2).checked_sub_signed(-4), None);
+            --- ```
+            checked_sub_signed: (self: number, rhs: number) -> number?,
             --- Returns the number of ones in the binary representation of `self`.
             ---
             --- # Examples
@@ -21273,6 +25372,20 @@ return (nil :: any) :: {
             ---
             --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
             from_str_radix: (src: string, radix: number) -> number,
+            --- Returns the index of the highest bit set to one in `self`, or `None`
+            --- if `self` is `0`.
+            ---
+            --- Note that this is equivalent to [`checked_ilog2`](Self::checked_ilog2).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0b0_u32.highest_one(), None);
+            --- assert_eq!(0b1_u32.highest_one(), Some(0));
+            --- assert_eq!(0b1_0000_u32.highest_one(), Some(4));
+            --- assert_eq!(0b1_1111_u32.highest_one(), Some(4));
+            --- ```
+            highest_one: (self: number) -> number?,
             --- Returns the logarithm of the number with respect to an arbitrary base,
             --- rounded down.
             ---
@@ -21405,6 +25518,18 @@ return (nil :: any) :: {
             --- ```
             --- [`ilog2`]: u32::ilog2
             leading_zeros: (self: number) -> number,
+            --- Returns the index of the lowest bit set to one in `self`, or `None`
+            --- if `self` is `0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0b0_u32.lowest_one(), None);
+            --- assert_eq!(0b1_u32.lowest_one(), Some(0));
+            --- assert_eq!(0b1_0000_u32.lowest_one(), Some(4));
+            --- assert_eq!(0b1_1111_u32.lowest_one(), Some(0));
+            --- ```
+            lowest_one: (self: number) -> number?,
             --- New code should prefer to use
             --- [`u32::MAX`] instead.
             ---
@@ -21461,6 +25586,210 @@ return (nil :: any) :: {
             --- assert_eq!(0u32.next_power_of_two(), 1);
             --- ```
             next_power_of_two: (self: number) -> number,
+            --- Calculates `self` + `rhs`.
+            ---
+            --- Returns a tuple of the addition along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u32.overflowing_add(2), (7, false));
+            --- assert_eq!(u32::MAX.overflowing_add(1), (0, true));
+            --- ```
+            overflowing_add: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` + `rhs` with a signed `rhs`.
+            ---
+            --- Returns a tuple of the addition along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1u32.overflowing_add_signed(2), (3, false));
+            --- assert_eq!(1u32.overflowing_add_signed(-2), (u32::MAX, true));
+            --- assert_eq!((u32::MAX - 2).overflowing_add_signed(4), (1, true));
+            --- ```
+            overflowing_add_signed: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the divisor when `self` is divided by `rhs`.
+            ---
+            --- Returns a tuple of the divisor along with a boolean indicating
+            --- whether an arithmetic overflow would occur. Note that for unsigned
+            --- integers overflow never occurs, so the second value is always
+            --- `false`.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u32.overflowing_div(2), (2, false));
+            --- ```
+            overflowing_div: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the quotient of Euclidean division `self.div_euclid(rhs)`.
+            ---
+            --- Returns a tuple of the divisor along with a boolean indicating
+            --- whether an arithmetic overflow would occur. Note that for unsigned
+            --- integers overflow never occurs, so the second value is always
+            --- `false`.
+            --- Since, for the positive integers, all common
+            --- definitions of division are equal, this
+            --- is exactly equal to `self.overflowing_div(rhs)`.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u32.overflowing_div_euclid(2), (2, false));
+            --- ```
+            overflowing_div_euclid: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the multiplication of `self` and `rhs`.
+            ---
+            --- Returns a tuple of the multiplication along with a boolean
+            --- indicating whether an arithmetic overflow would occur. If an
+            --- overflow would have occurred then the wrapped value is returned.
+            ---
+            --- If you want the *value* of the overflow, rather than just *whether*
+            --- an overflow occurred, see [`Self::carrying_mul`].
+            ---
+            --- # Examples
+            ---
+            --- Please note that this example is shared among integer types, which is why `u32` is used.
+            ---
+            --- ```
+            --- assert_eq!(5u32.overflowing_mul(2), (10, false));
+            --- assert_eq!(1_000_000_000u32.overflowing_mul(10), (1410065408, true));
+            --- ```
+            overflowing_mul: (self: number, rhs: number) -> (number, boolean),
+            --- Negates self in an overflowing fashion.
+            ---
+            --- Returns `!self + 1` using wrapping operations to return the value
+            --- that represents the negation of this unsigned value. Note that for
+            --- positive unsigned values overflow always occurs, but negating 0 does
+            --- not overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0u32.overflowing_neg(), (0, false));
+            --- assert_eq!(2u32.overflowing_neg(), (-2i32 as u32, true));
+            --- ```
+            overflowing_neg: (self: number) -> (number, boolean),
+            --- Raises self to the power of `exp`, using exponentiation by squaring.
+            ---
+            --- Returns a tuple of the exponentiation along with a bool indicating
+            --- whether an overflow happened.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(3u32.overflowing_pow(5), (243, false));
+            --- assert_eq!(0_u32.overflowing_pow(0), (1, false));
+            --- assert_eq!(3u8.overflowing_pow(6), (217, true));
+            --- ```
+            overflowing_pow: (self: number, exp: number) -> (number, boolean),
+            --- Calculates the remainder when `self` is divided by `rhs`.
+            ---
+            --- Returns a tuple of the remainder after dividing along with a boolean
+            --- indicating whether an arithmetic overflow would occur. Note that for
+            --- unsigned integers overflow never occurs, so the second value is
+            --- always `false`.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u32.overflowing_rem(2), (1, false));
+            --- ```
+            overflowing_rem: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the remainder `self.rem_euclid(rhs)` as if by Euclidean division.
+            ---
+            --- Returns a tuple of the modulo after dividing along with a boolean
+            --- indicating whether an arithmetic overflow would occur. Note that for
+            --- unsigned integers overflow never occurs, so the second value is
+            --- always `false`.
+            --- Since, for the positive integers, all common
+            --- definitions of division are equal, this operation
+            --- is exactly equal to `self.overflowing_rem(rhs)`.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u32.overflowing_rem_euclid(2), (1, false));
+            --- ```
+            overflowing_rem_euclid: (self: number, rhs: number) -> (number, boolean),
+            --- Shifts self left by `rhs` bits.
+            ---
+            --- Returns a tuple of the shifted version of self along with a boolean
+            --- indicating whether the shift value was larger than or equal to the
+            --- number of bits. If the shift value is too large, then value is
+            --- masked (N-1) where N is the number of bits, and this value is then
+            --- used to perform the shift.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x1u32.overflowing_shl(4), (0x10, false));
+            --- assert_eq!(0x1u32.overflowing_shl(132), (0x10, true));
+            --- assert_eq!(0x10u32.overflowing_shl(31), (0, false));
+            --- ```
+            overflowing_shl: (self: number, rhs: number) -> (number, boolean),
+            --- Shifts self right by `rhs` bits.
+            ---
+            --- Returns a tuple of the shifted version of self along with a boolean
+            --- indicating whether the shift value was larger than or equal to the
+            --- number of bits. If the shift value is too large, then value is
+            --- masked (N-1) where N is the number of bits, and this value is then
+            --- used to perform the shift.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x10u32.overflowing_shr(4), (0x1, false));
+            --- assert_eq!(0x10u32.overflowing_shr(132), (0x1, true));
+            --- ```
+            overflowing_shr: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` - `rhs`.
+            ---
+            --- Returns a tuple of the subtraction along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u32.overflowing_sub(2), (3, false));
+            --- assert_eq!(0u32.overflowing_sub(1), (u32::MAX, true));
+            --- ```
+            overflowing_sub: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` - `rhs` with a signed `rhs`
+            ---
+            --- Returns a tuple of the subtraction along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1u32.overflowing_sub_signed(2), (u32::MAX, true));
+            --- assert_eq!(1u32.overflowing_sub_signed(-2), (3, false));
+            --- assert_eq!((u32::MAX - 2).overflowing_sub_signed(-4), (1, true));
+            --- ```
+            overflowing_sub_signed: (self: number, rhs: number) -> (number, boolean),
             --- Raises self to the power of `exp`, using exponentiation by squaring.
             ---
             --- # Examples
@@ -22284,6 +26613,199 @@ return (nil :: any) :: {
             --- assert_eq!(u64::MAX.bit_width(), 64);
             --- ```
             bit_width: (self: number | u64) -> number,
+            --- Calculates `self` &minus; `rhs` &minus; `borrow` and returns a tuple
+            --- containing the difference and the output borrow.
+            ---
+            --- Performs "ternary subtraction" by subtracting both an integer
+            --- operand and a borrow-in bit from `self`, and returns an output
+            --- integer and a borrow-out bit. This allows chaining together multiple
+            --- subtractions to create a wider subtraction, and can be useful for
+            --- bignum subtraction.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- //    9    6    (a = 9 × 2^64 + 6)
+            --- // -  5    7    (b = 5 × 2^64 + 7)
+            --- // ---------
+            --- //    3  MAX    (diff = 3 × 2^64 + 2^64 - 1)
+            ---
+            --- let (a1, a0): (u64, u64) = (9, 6);
+            --- let (b1, b0): (u64, u64) = (5, 7);
+            --- let borrow0 = false;
+            ---
+            --- let (diff0, borrow1) = a0.borrowing_sub(b0, borrow0);
+            --- assert_eq!(borrow1, true);
+            --- let (diff1, borrow2) = a1.borrowing_sub(b1, borrow1);
+            --- assert_eq!(borrow2, false);
+            ---
+            --- assert_eq!((diff1, diff0), (3, u64::MAX));
+            --- ```
+            borrowing_sub: (self: number | u64, rhs: number | u64, borrow: boolean) -> (u64, boolean),
+            --- Calculates `self` + `rhs` + `carry` and returns a tuple containing
+            --- the sum and the output carry (in that order).
+            ---
+            --- Performs "ternary addition" of two integer operands and a carry-in
+            --- bit, and returns an output integer and a carry-out bit. This allows
+            --- chaining together multiple additions to create a wider addition, and
+            --- can be useful for bignum addition.
+            ---
+            --- This can be thought of as a 64-bit "full adder", in the electronics sense.
+            ---
+            --- If the input carry is false, this method is equivalent to
+            --- [`overflowing_add`](Self::overflowing_add), and the output carry is
+            --- equal to the overflow flag. Note that although carry and overflow
+            --- flags are similar for unsigned integers, they are different for
+            --- signed integers.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- //    3  MAX    (a = 3 × 2^64 + 2^64 - 1)
+            --- // +  5    7    (b = 5 × 2^64 + 7)
+            --- // ---------
+            --- //    9    6    (sum = 9 × 2^64 + 6)
+            ---
+            --- let (a1, a0): (u64, u64) = (3, u64::MAX);
+            --- let (b1, b0): (u64, u64) = (5, 7);
+            --- let carry0 = false;
+            ---
+            --- let (sum0, carry1) = a0.carrying_add(b0, carry0);
+            --- assert_eq!(carry1, true);
+            --- let (sum1, carry2) = a1.carrying_add(b1, carry1);
+            --- assert_eq!(carry2, false);
+            ---
+            --- assert_eq!((sum1, sum0), (9, 6));
+            --- ```
+            carrying_add: (self: number | u64, rhs: number | u64, carry: boolean) -> (u64, boolean),
+            --- Calculates the "full multiplication" `self * rhs + carry`
+            --- without the possibility to overflow.
+            ---
+            --- This returns the low-order (wrapping) bits and the high-order (overflow) bits
+            --- of the result as two separate values, in that order.
+            ---
+            --- Performs "long multiplication" which takes in an extra amount to add, and may return an
+            --- additional amount of overflow. This allows for chaining together multiple
+            --- multiplications to create "big integers" which represent larger values.
+            ---
+            --- If you also need to add a value, then use [`Self::carrying_mul_add`].
+            ---
+            --- # Examples
+            ---
+            --- Please note that this example is shared among integer types, which is why `u32` is used.
+            ---
+            --- ```
+            --- assert_eq!(5u32.carrying_mul(2, 0), (10, 0));
+            --- assert_eq!(5u32.carrying_mul(2, 10), (20, 0));
+            --- assert_eq!(1_000_000_000u32.carrying_mul(10, 0), (1410065408, 2));
+            --- assert_eq!(1_000_000_000u32.carrying_mul(10, 10), (1410065418, 2));
+            --- assert_eq!(u64::MAX.carrying_mul(u64::MAX, u64::MAX), (0, u64::MAX));
+            --- ```
+            ---
+            --- This is the core operation needed for scalar multiplication when
+            --- implementing it for wider-than-native types.
+            ---
+            --- ```
+            --- fn scalar_mul_eq(little_endian_digits: &mut Vec<u16>, multiplicand: u16) {
+            ---     let mut carry = 0;
+            ---     for d in little_endian_digits.iter_mut() {
+            ---         (*d, carry) = d.carrying_mul(multiplicand, carry);
+            ---     }
+            ---     if carry != 0 {
+            ---         little_endian_digits.push(carry);
+            ---     }
+            --- }
+            ---
+            --- let mut v = vec![10, 20];
+            --- scalar_mul_eq(&mut v, 3);
+            --- assert_eq!(v, [30, 60]);
+            ---
+            --- assert_eq!(0x87654321_u64 * 0xFEED, 0x86D3D159E38D);
+            --- let mut v = vec![0x4321, 0x8765];
+            --- scalar_mul_eq(&mut v, 0xFEED);
+            --- assert_eq!(v, [0xE38D, 0xD159, 0x86D3]);
+            --- ```
+            ---
+            --- If `carry` is zero, this is similar to [`overflowing_mul`](Self::overflowing_mul),
+            --- except that it gives the value of the overflow instead of just whether one happened:
+            ---
+            --- ```
+            --- # #![allow(unused_features)]
+            --- #![feature(const_unsigned_bigint_helpers)]
+            --- let r = u8::carrying_mul(7, 13, 0);
+            --- assert_eq!((r.0, r.1 != 0), u8::overflowing_mul(7, 13));
+            --- let r = u8::carrying_mul(13, 42, 0);
+            --- assert_eq!((r.0, r.1 != 0), u8::overflowing_mul(13, 42));
+            --- ```
+            ---
+            --- The value of the first field in the returned tuple matches what you'd get
+            --- by combining the [`wrapping_mul`](Self::wrapping_mul) and
+            --- [`wrapping_add`](Self::wrapping_add) methods:
+            ---
+            --- ```
+            --- # #![allow(unused_features)]
+            --- #![feature(const_unsigned_bigint_helpers)]
+            --- assert_eq!(
+            ---     789_u16.carrying_mul(456, 123).0,
+            ---     789_u16.wrapping_mul(456).wrapping_add(123),
+            --- );
+            --- ```
+            carrying_mul: (self: number | u64, rhs: number | u64, carry: number | u64) -> (u64, u64),
+            --- Calculates the "full multiplication" `self * rhs + carry + add`.
+            ---
+            --- This returns the low-order (wrapping) bits and the high-order (overflow) bits
+            --- of the result as two separate values, in that order.
+            ---
+            --- This cannot overflow, as the double-width result has exactly enough
+            --- space for the largest possible result. This is equivalent to how, in
+            --- decimal, 9 × 9 + 9 + 9 = 81 + 18 = 99 = 9×10⁰ + 9×10¹ = 10² - 1.
+            ---
+            --- Performs "long multiplication" which takes in an extra amount to add, and may return an
+            --- additional amount of overflow. This allows for chaining together multiple
+            --- multiplications to create "big integers" which represent larger values.
+            ---
+            --- If you don't need the `add` part, then you can use [`Self::carrying_mul`] instead.
+            ---
+            --- # Examples
+            ---
+            --- Please note that this example is shared between integer types,
+            --- which explains why `u32` is used here.
+            ---
+            --- ```
+            --- assert_eq!(5u32.carrying_mul_add(2, 0, 0), (10, 0));
+            --- assert_eq!(5u32.carrying_mul_add(2, 10, 10), (30, 0));
+            --- assert_eq!(1_000_000_000u32.carrying_mul_add(10, 0, 0), (1410065408, 2));
+            --- assert_eq!(1_000_000_000u32.carrying_mul_add(10, 10, 10), (1410065428, 2));
+            --- assert_eq!(u64::MAX.carrying_mul_add(u64::MAX, u64::MAX, u64::MAX), (u64::MAX, u64::MAX));
+            --- ```
+            ---
+            --- This is the core per-digit operation for "grade school" O(n²) multiplication.
+            ---
+            --- Please note that this example is shared between integer types,
+            --- using `u8` for simplicity of the demonstration.
+            ---
+            --- ```
+            --- fn quadratic_mul<const N: usize>(a: [u8; N], b: [u8; N]) -> [u8; N] {
+            ---     let mut out = [0; N];
+            ---     for j in 0..N {
+            ---         let mut carry = 0;
+            ---         for i in 0..(N - j) {
+            ---             (out[j + i], carry) = u8::carrying_mul_add(a[i], b[j], out[j + i], carry);
+            ---         }
+            ---     }
+            ---     out
+            --- }
+            ---
+            --- // -1 * -1 == 1
+            --- assert_eq!(quadratic_mul([0xFF; 3], [0xFF; 3]), [1, 0, 0]);
+            ---
+            --- assert_eq!(u32::wrapping_mul(0x9e3779b9, 0x7f4a7c15), 0xcffc982d);
+            --- assert_eq!(
+            ---     quadratic_mul(u32::to_le_bytes(0x9e3779b9), u32::to_le_bytes(0x7f4a7c15)),
+            ---     u32::to_le_bytes(0xcffc982d)
+            --- );
+            --- ```
+            carrying_mul_add: (self: number | u64, rhs: number | u64, carry: number | u64, add: number | u64) -> (u64, u64),
             --- Returns the bit pattern of `self` reinterpreted as a signed integer of the same size.
             ---
             --- This produces the same result as an `as` cast, but ensures that the bit-width remains
@@ -22297,6 +26819,221 @@ return (nil :: any) :: {
             --- assert_eq!(n.cast_signed(), -1i64);
             --- ```
             cast_signed: (self: number | u64) -> i64,
+            --- Checked integer addition. Computes `self + rhs`, returning `None`
+            --- if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((u64::MAX - 2).checked_add(1), Some(u64::MAX - 1));
+            --- assert_eq!((u64::MAX - 2).checked_add(3), None);
+            --- ```
+            checked_add: (self: number | u64, rhs: number | u64) -> u64?,
+            --- Checked addition with a signed integer. Computes `self + rhs`,
+            --- returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1u64.checked_add_signed(2), Some(3));
+            --- assert_eq!(1u64.checked_add_signed(-2), None);
+            --- assert_eq!((u64::MAX - 2).checked_add_signed(3), None);
+            --- ```
+            checked_add_signed: (self: number | u64, rhs: number | i64) -> u64?,
+            --- Checked integer division. Computes `self / rhs`, returning `None`
+            --- if `rhs == 0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(128u64.checked_div(2), Some(64));
+            --- assert_eq!(1u64.checked_div(0), None);
+            --- ```
+            checked_div: (self: number | u64, rhs: number | u64) -> u64?,
+            --- Checked Euclidean division. Computes `self.div_euclid(rhs)`, returning `None`
+            --- if `rhs == 0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(128u64.checked_div_euclid(2), Some(64));
+            --- assert_eq!(1u64.checked_div_euclid(0), None);
+            --- ```
+            checked_div_euclid: (self: number | u64, rhs: number | u64) -> u64?,
+            --- Returns the logarithm of the number with respect to an arbitrary base,
+            --- rounded down.
+            ---
+            --- Returns `None` if the number is zero, or if the base is not at least 2.
+            ---
+            --- This method might not be optimized owing to implementation details;
+            --- `checked_ilog2` can produce results more efficiently for base 2, and
+            --- `checked_ilog10` can produce results more efficiently for base 10.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u64.checked_ilog(5), Some(1));
+            --- assert_eq!(4u64.checked_ilog(5), Some(0));
+            --- assert_eq!(5u64.checked_ilog(0), None);
+            --- assert_eq!(5u64.checked_ilog(1), None);
+            --- assert_eq!(0u64.checked_ilog(1), None);
+            --- ```
+            checked_ilog: (self: number | u64, base: number | u64) -> number?,
+            --- Returns the base 10 logarithm of the number, rounded down.
+            ---
+            --- Returns `None` if the number is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(10u64.checked_ilog10(), Some(1));
+            --- ```
+            checked_ilog10: (self: number | u64) -> number?,
+            --- Returns the base 2 logarithm of the number, rounded down.
+            ---
+            --- Returns `None` if the number is zero.
+            ---
+            --- Note that this is equivalent to [`highest_one`](Self::highest_one).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2u64.checked_ilog2(), Some(1));
+            --- ```
+            checked_ilog2: (self: number | u64) -> number?,
+            --- Checked integer multiplication. Computes `self * rhs`, returning
+            --- `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u64.checked_mul(1), Some(5));
+            --- assert_eq!(u64::MAX.checked_mul(2), None);
+            --- ```
+            checked_mul: (self: number | u64, rhs: number | u64) -> u64?,
+            --- Checked negation. Computes `-self`, returning `None` unless `self ==
+            --- 0`.
+            ---
+            --- Note that negating any positive integer will overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0u64.checked_neg(), Some(0));
+            --- assert_eq!(1u64.checked_neg(), None);
+            --- ```
+            checked_neg: (self: number | u64) -> u64?,
+            --- Calculates the smallest value greater than or equal to `self` that
+            --- is a multiple of `rhs`. Returns `None` if `rhs` is zero or the
+            --- operation would result in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(16_u64.checked_next_multiple_of(8), Some(16));
+            --- assert_eq!(23_u64.checked_next_multiple_of(8), Some(24));
+            --- assert_eq!(1_u64.checked_next_multiple_of(0), None);
+            --- assert_eq!(u64::MAX.checked_next_multiple_of(2), None);
+            --- ```
+            checked_next_multiple_of: (self: number | u64, rhs: number | u64) -> u64?,
+            --- Returns the smallest power of two greater than or equal to `self`. If
+            --- the next power of two is greater than the type's maximum value,
+            --- `None` is returned, otherwise the power of two is wrapped in `Some`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2u64.checked_next_power_of_two(), Some(2));
+            --- assert_eq!(3u64.checked_next_power_of_two(), Some(4));
+            --- assert_eq!(u64::MAX.checked_next_power_of_two(), None);
+            --- ```
+            checked_next_power_of_two: (self: number | u64) -> u64?,
+            --- Checked exponentiation. Computes `self.pow(exp)`, returning `None` if
+            --- overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2u64.checked_pow(5), Some(32));
+            --- assert_eq!(0_u64.checked_pow(0), Some(1));
+            --- assert_eq!(u64::MAX.checked_pow(2), None);
+            --- ```
+            checked_pow: (self: number | u64, exp: number) -> u64?,
+            --- Checked integer remainder. Computes `self % rhs`, returning `None`
+            --- if `rhs == 0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u64.checked_rem(2), Some(1));
+            --- assert_eq!(5u64.checked_rem(0), None);
+            --- ```
+            checked_rem: (self: number | u64, rhs: number | u64) -> u64?,
+            --- Checked Euclidean modulo. Computes `self.rem_euclid(rhs)`, returning `None`
+            --- if `rhs == 0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u64.checked_rem_euclid(2), Some(1));
+            --- assert_eq!(5u64.checked_rem_euclid(0), None);
+            --- ```
+            checked_rem_euclid: (self: number | u64, rhs: number | u64) -> u64?,
+            --- Checked shift left. Computes `self << rhs`, returning `None`
+            --- if `rhs` is larger than or equal to the number of bits in `self`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x1u64.checked_shl(4), Some(0x10));
+            --- assert_eq!(0x10u64.checked_shl(129), None);
+            --- assert_eq!(0x10u64.checked_shl(63), Some(0));
+            --- ```
+            checked_shl: (self: number | u64, rhs: number) -> u64?,
+            --- Checked shift right. Computes `self >> rhs`, returning `None`
+            --- if `rhs` is larger than or equal to the number of bits in `self`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x10u64.checked_shr(4), Some(0x1));
+            --- assert_eq!(0x10u64.checked_shr(129), None);
+            --- ```
+            checked_shr: (self: number | u64, rhs: number) -> u64?,
+            --- Checked integer subtraction. Computes `self - rhs` and checks if the result fits into an [`i64`], returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(10u64.checked_signed_diff(2), Some(8));
+            --- assert_eq!(2u64.checked_signed_diff(10), Some(-8));
+            --- assert_eq!(u64::MAX.checked_signed_diff(i64::MAX as u64), None);
+            --- assert_eq!((i64::MAX as u64).checked_signed_diff(u64::MAX), Some(i64::MIN));
+            --- assert_eq!((i64::MAX as u64 + 1).checked_signed_diff(0), None);
+            --- assert_eq!(u64::MAX.checked_signed_diff(u64::MAX), Some(0));
+            --- ```
+            checked_signed_diff: (self: number | u64, rhs: number | u64) -> i64?,
+            --- Checked integer subtraction. Computes `self - rhs`, returning
+            --- `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1u64.checked_sub(1), Some(0));
+            --- assert_eq!(0u64.checked_sub(1), None);
+            --- ```
+            checked_sub: (self: number | u64, rhs: number | u64) -> u64?,
+            --- Checked subtraction with a signed integer. Computes `self - rhs`,
+            --- returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1u64.checked_sub_signed(2), None);
+            --- assert_eq!(1u64.checked_sub_signed(-2), Some(3));
+            --- assert_eq!((u64::MAX - 2).checked_sub_signed(-4), None);
+            --- ```
+            checked_sub_signed: (self: number | u64, rhs: number | i64) -> u64?,
             --- Returns the number of ones in the binary representation of `self`.
             ---
             --- # Examples
@@ -22444,6 +27181,20 @@ return (nil :: any) :: {
             ---
             --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
             from_str_radix: (src: string, radix: number) -> u64,
+            --- Returns the index of the highest bit set to one in `self`, or `None`
+            --- if `self` is `0`.
+            ---
+            --- Note that this is equivalent to [`checked_ilog2`](Self::checked_ilog2).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0b0_u64.highest_one(), None);
+            --- assert_eq!(0b1_u64.highest_one(), Some(0));
+            --- assert_eq!(0b1_0000_u64.highest_one(), Some(4));
+            --- assert_eq!(0b1_1111_u64.highest_one(), Some(4));
+            --- ```
+            highest_one: (self: number | u64) -> number?,
             --- Returns the logarithm of the number with respect to an arbitrary base,
             --- rounded down.
             ---
@@ -22576,6 +27327,18 @@ return (nil :: any) :: {
             --- ```
             --- [`ilog2`]: u64::ilog2
             leading_zeros: (self: number | u64) -> number,
+            --- Returns the index of the lowest bit set to one in `self`, or `None`
+            --- if `self` is `0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0b0_u64.lowest_one(), None);
+            --- assert_eq!(0b1_u64.lowest_one(), Some(0));
+            --- assert_eq!(0b1_0000_u64.lowest_one(), Some(4));
+            --- assert_eq!(0b1_1111_u64.lowest_one(), Some(0));
+            --- ```
+            lowest_one: (self: number | u64) -> number?,
             --- New code should prefer to use
             --- [`u64::MAX`] instead.
             ---
@@ -22632,6 +27395,210 @@ return (nil :: any) :: {
             --- assert_eq!(0u64.next_power_of_two(), 1);
             --- ```
             next_power_of_two: (self: number | u64) -> u64,
+            --- Calculates `self` + `rhs`.
+            ---
+            --- Returns a tuple of the addition along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u64.overflowing_add(2), (7, false));
+            --- assert_eq!(u64::MAX.overflowing_add(1), (0, true));
+            --- ```
+            overflowing_add: (self: number | u64, rhs: number | u64) -> (u64, boolean),
+            --- Calculates `self` + `rhs` with a signed `rhs`.
+            ---
+            --- Returns a tuple of the addition along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1u64.overflowing_add_signed(2), (3, false));
+            --- assert_eq!(1u64.overflowing_add_signed(-2), (u64::MAX, true));
+            --- assert_eq!((u64::MAX - 2).overflowing_add_signed(4), (1, true));
+            --- ```
+            overflowing_add_signed: (self: number | u64, rhs: number | i64) -> (u64, boolean),
+            --- Calculates the divisor when `self` is divided by `rhs`.
+            ---
+            --- Returns a tuple of the divisor along with a boolean indicating
+            --- whether an arithmetic overflow would occur. Note that for unsigned
+            --- integers overflow never occurs, so the second value is always
+            --- `false`.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u64.overflowing_div(2), (2, false));
+            --- ```
+            overflowing_div: (self: number | u64, rhs: number | u64) -> (u64, boolean),
+            --- Calculates the quotient of Euclidean division `self.div_euclid(rhs)`.
+            ---
+            --- Returns a tuple of the divisor along with a boolean indicating
+            --- whether an arithmetic overflow would occur. Note that for unsigned
+            --- integers overflow never occurs, so the second value is always
+            --- `false`.
+            --- Since, for the positive integers, all common
+            --- definitions of division are equal, this
+            --- is exactly equal to `self.overflowing_div(rhs)`.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u64.overflowing_div_euclid(2), (2, false));
+            --- ```
+            overflowing_div_euclid: (self: number | u64, rhs: number | u64) -> (u64, boolean),
+            --- Calculates the multiplication of `self` and `rhs`.
+            ---
+            --- Returns a tuple of the multiplication along with a boolean
+            --- indicating whether an arithmetic overflow would occur. If an
+            --- overflow would have occurred then the wrapped value is returned.
+            ---
+            --- If you want the *value* of the overflow, rather than just *whether*
+            --- an overflow occurred, see [`Self::carrying_mul`].
+            ---
+            --- # Examples
+            ---
+            --- Please note that this example is shared among integer types, which is why `u32` is used.
+            ---
+            --- ```
+            --- assert_eq!(5u32.overflowing_mul(2), (10, false));
+            --- assert_eq!(1_000_000_000u32.overflowing_mul(10), (1410065408, true));
+            --- ```
+            overflowing_mul: (self: number | u64, rhs: number | u64) -> (u64, boolean),
+            --- Negates self in an overflowing fashion.
+            ---
+            --- Returns `!self + 1` using wrapping operations to return the value
+            --- that represents the negation of this unsigned value. Note that for
+            --- positive unsigned values overflow always occurs, but negating 0 does
+            --- not overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0u64.overflowing_neg(), (0, false));
+            --- assert_eq!(2u64.overflowing_neg(), (-2i32 as u64, true));
+            --- ```
+            overflowing_neg: (self: number | u64) -> (u64, boolean),
+            --- Raises self to the power of `exp`, using exponentiation by squaring.
+            ---
+            --- Returns a tuple of the exponentiation along with a bool indicating
+            --- whether an overflow happened.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(3u64.overflowing_pow(5), (243, false));
+            --- assert_eq!(0_u64.overflowing_pow(0), (1, false));
+            --- assert_eq!(3u8.overflowing_pow(6), (217, true));
+            --- ```
+            overflowing_pow: (self: number | u64, exp: number) -> (u64, boolean),
+            --- Calculates the remainder when `self` is divided by `rhs`.
+            ---
+            --- Returns a tuple of the remainder after dividing along with a boolean
+            --- indicating whether an arithmetic overflow would occur. Note that for
+            --- unsigned integers overflow never occurs, so the second value is
+            --- always `false`.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u64.overflowing_rem(2), (1, false));
+            --- ```
+            overflowing_rem: (self: number | u64, rhs: number | u64) -> (u64, boolean),
+            --- Calculates the remainder `self.rem_euclid(rhs)` as if by Euclidean division.
+            ---
+            --- Returns a tuple of the modulo after dividing along with a boolean
+            --- indicating whether an arithmetic overflow would occur. Note that for
+            --- unsigned integers overflow never occurs, so the second value is
+            --- always `false`.
+            --- Since, for the positive integers, all common
+            --- definitions of division are equal, this operation
+            --- is exactly equal to `self.overflowing_rem(rhs)`.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u64.overflowing_rem_euclid(2), (1, false));
+            --- ```
+            overflowing_rem_euclid: (self: number | u64, rhs: number | u64) -> (u64, boolean),
+            --- Shifts self left by `rhs` bits.
+            ---
+            --- Returns a tuple of the shifted version of self along with a boolean
+            --- indicating whether the shift value was larger than or equal to the
+            --- number of bits. If the shift value is too large, then value is
+            --- masked (N-1) where N is the number of bits, and this value is then
+            --- used to perform the shift.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x1u64.overflowing_shl(4), (0x10, false));
+            --- assert_eq!(0x1u64.overflowing_shl(132), (0x10, true));
+            --- assert_eq!(0x10u64.overflowing_shl(63), (0, false));
+            --- ```
+            overflowing_shl: (self: number | u64, rhs: number) -> (u64, boolean),
+            --- Shifts self right by `rhs` bits.
+            ---
+            --- Returns a tuple of the shifted version of self along with a boolean
+            --- indicating whether the shift value was larger than or equal to the
+            --- number of bits. If the shift value is too large, then value is
+            --- masked (N-1) where N is the number of bits, and this value is then
+            --- used to perform the shift.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x10u64.overflowing_shr(4), (0x1, false));
+            --- assert_eq!(0x10u64.overflowing_shr(132), (0x1, true));
+            --- ```
+            overflowing_shr: (self: number | u64, rhs: number) -> (u64, boolean),
+            --- Calculates `self` - `rhs`.
+            ---
+            --- Returns a tuple of the subtraction along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u64.overflowing_sub(2), (3, false));
+            --- assert_eq!(0u64.overflowing_sub(1), (u64::MAX, true));
+            --- ```
+            overflowing_sub: (self: number | u64, rhs: number | u64) -> (u64, boolean),
+            --- Calculates `self` - `rhs` with a signed `rhs`
+            ---
+            --- Returns a tuple of the subtraction along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1u64.overflowing_sub_signed(2), (u64::MAX, true));
+            --- assert_eq!(1u64.overflowing_sub_signed(-2), (3, false));
+            --- assert_eq!((u64::MAX - 2).overflowing_sub_signed(-4), (1, true));
+            --- ```
+            overflowing_sub_signed: (self: number | u64, rhs: number | i64) -> (u64, boolean),
             --- Raises self to the power of `exp`, using exponentiation by squaring.
             ---
             --- # Examples
@@ -23455,6 +28422,199 @@ return (nil :: any) :: {
             --- assert_eq!(u8::MAX.bit_width(), 8);
             --- ```
             bit_width: (self: number) -> number,
+            --- Calculates `self` &minus; `rhs` &minus; `borrow` and returns a tuple
+            --- containing the difference and the output borrow.
+            ---
+            --- Performs "ternary subtraction" by subtracting both an integer
+            --- operand and a borrow-in bit from `self`, and returns an output
+            --- integer and a borrow-out bit. This allows chaining together multiple
+            --- subtractions to create a wider subtraction, and can be useful for
+            --- bignum subtraction.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- //    9    6    (a = 9 × 2^8 + 6)
+            --- // -  5    7    (b = 5 × 2^8 + 7)
+            --- // ---------
+            --- //    3  MAX    (diff = 3 × 2^8 + 2^8 - 1)
+            ---
+            --- let (a1, a0): (u8, u8) = (9, 6);
+            --- let (b1, b0): (u8, u8) = (5, 7);
+            --- let borrow0 = false;
+            ---
+            --- let (diff0, borrow1) = a0.borrowing_sub(b0, borrow0);
+            --- assert_eq!(borrow1, true);
+            --- let (diff1, borrow2) = a1.borrowing_sub(b1, borrow1);
+            --- assert_eq!(borrow2, false);
+            ---
+            --- assert_eq!((diff1, diff0), (3, u8::MAX));
+            --- ```
+            borrowing_sub: (self: number, rhs: number, borrow: boolean) -> (number, boolean),
+            --- Calculates `self` + `rhs` + `carry` and returns a tuple containing
+            --- the sum and the output carry (in that order).
+            ---
+            --- Performs "ternary addition" of two integer operands and a carry-in
+            --- bit, and returns an output integer and a carry-out bit. This allows
+            --- chaining together multiple additions to create a wider addition, and
+            --- can be useful for bignum addition.
+            ---
+            --- This can be thought of as a 8-bit "full adder", in the electronics sense.
+            ---
+            --- If the input carry is false, this method is equivalent to
+            --- [`overflowing_add`](Self::overflowing_add), and the output carry is
+            --- equal to the overflow flag. Note that although carry and overflow
+            --- flags are similar for unsigned integers, they are different for
+            --- signed integers.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- //    3  MAX    (a = 3 × 2^8 + 2^8 - 1)
+            --- // +  5    7    (b = 5 × 2^8 + 7)
+            --- // ---------
+            --- //    9    6    (sum = 9 × 2^8 + 6)
+            ---
+            --- let (a1, a0): (u8, u8) = (3, u8::MAX);
+            --- let (b1, b0): (u8, u8) = (5, 7);
+            --- let carry0 = false;
+            ---
+            --- let (sum0, carry1) = a0.carrying_add(b0, carry0);
+            --- assert_eq!(carry1, true);
+            --- let (sum1, carry2) = a1.carrying_add(b1, carry1);
+            --- assert_eq!(carry2, false);
+            ---
+            --- assert_eq!((sum1, sum0), (9, 6));
+            --- ```
+            carrying_add: (self: number, rhs: number, carry: boolean) -> (number, boolean),
+            --- Calculates the "full multiplication" `self * rhs + carry`
+            --- without the possibility to overflow.
+            ---
+            --- This returns the low-order (wrapping) bits and the high-order (overflow) bits
+            --- of the result as two separate values, in that order.
+            ---
+            --- Performs "long multiplication" which takes in an extra amount to add, and may return an
+            --- additional amount of overflow. This allows for chaining together multiple
+            --- multiplications to create "big integers" which represent larger values.
+            ---
+            --- If you also need to add a value, then use [`Self::carrying_mul_add`].
+            ---
+            --- # Examples
+            ---
+            --- Please note that this example is shared among integer types, which is why `u32` is used.
+            ---
+            --- ```
+            --- assert_eq!(5u32.carrying_mul(2, 0), (10, 0));
+            --- assert_eq!(5u32.carrying_mul(2, 10), (20, 0));
+            --- assert_eq!(1_000_000_000u32.carrying_mul(10, 0), (1410065408, 2));
+            --- assert_eq!(1_000_000_000u32.carrying_mul(10, 10), (1410065418, 2));
+            --- assert_eq!(u8::MAX.carrying_mul(u8::MAX, u8::MAX), (0, u8::MAX));
+            --- ```
+            ---
+            --- This is the core operation needed for scalar multiplication when
+            --- implementing it for wider-than-native types.
+            ---
+            --- ```
+            --- fn scalar_mul_eq(little_endian_digits: &mut Vec<u16>, multiplicand: u16) {
+            ---     let mut carry = 0;
+            ---     for d in little_endian_digits.iter_mut() {
+            ---         (*d, carry) = d.carrying_mul(multiplicand, carry);
+            ---     }
+            ---     if carry != 0 {
+            ---         little_endian_digits.push(carry);
+            ---     }
+            --- }
+            ---
+            --- let mut v = vec![10, 20];
+            --- scalar_mul_eq(&mut v, 3);
+            --- assert_eq!(v, [30, 60]);
+            ---
+            --- assert_eq!(0x87654321_u64 * 0xFEED, 0x86D3D159E38D);
+            --- let mut v = vec![0x4321, 0x8765];
+            --- scalar_mul_eq(&mut v, 0xFEED);
+            --- assert_eq!(v, [0xE38D, 0xD159, 0x86D3]);
+            --- ```
+            ---
+            --- If `carry` is zero, this is similar to [`overflowing_mul`](Self::overflowing_mul),
+            --- except that it gives the value of the overflow instead of just whether one happened:
+            ---
+            --- ```
+            --- # #![allow(unused_features)]
+            --- #![feature(const_unsigned_bigint_helpers)]
+            --- let r = u8::carrying_mul(7, 13, 0);
+            --- assert_eq!((r.0, r.1 != 0), u8::overflowing_mul(7, 13));
+            --- let r = u8::carrying_mul(13, 42, 0);
+            --- assert_eq!((r.0, r.1 != 0), u8::overflowing_mul(13, 42));
+            --- ```
+            ---
+            --- The value of the first field in the returned tuple matches what you'd get
+            --- by combining the [`wrapping_mul`](Self::wrapping_mul) and
+            --- [`wrapping_add`](Self::wrapping_add) methods:
+            ---
+            --- ```
+            --- # #![allow(unused_features)]
+            --- #![feature(const_unsigned_bigint_helpers)]
+            --- assert_eq!(
+            ---     789_u16.carrying_mul(456, 123).0,
+            ---     789_u16.wrapping_mul(456).wrapping_add(123),
+            --- );
+            --- ```
+            carrying_mul: (self: number, rhs: number, carry: number) -> (number, number),
+            --- Calculates the "full multiplication" `self * rhs + carry + add`.
+            ---
+            --- This returns the low-order (wrapping) bits and the high-order (overflow) bits
+            --- of the result as two separate values, in that order.
+            ---
+            --- This cannot overflow, as the double-width result has exactly enough
+            --- space for the largest possible result. This is equivalent to how, in
+            --- decimal, 9 × 9 + 9 + 9 = 81 + 18 = 99 = 9×10⁰ + 9×10¹ = 10² - 1.
+            ---
+            --- Performs "long multiplication" which takes in an extra amount to add, and may return an
+            --- additional amount of overflow. This allows for chaining together multiple
+            --- multiplications to create "big integers" which represent larger values.
+            ---
+            --- If you don't need the `add` part, then you can use [`Self::carrying_mul`] instead.
+            ---
+            --- # Examples
+            ---
+            --- Please note that this example is shared between integer types,
+            --- which explains why `u32` is used here.
+            ---
+            --- ```
+            --- assert_eq!(5u32.carrying_mul_add(2, 0, 0), (10, 0));
+            --- assert_eq!(5u32.carrying_mul_add(2, 10, 10), (30, 0));
+            --- assert_eq!(1_000_000_000u32.carrying_mul_add(10, 0, 0), (1410065408, 2));
+            --- assert_eq!(1_000_000_000u32.carrying_mul_add(10, 10, 10), (1410065428, 2));
+            --- assert_eq!(u8::MAX.carrying_mul_add(u8::MAX, u8::MAX, u8::MAX), (u8::MAX, u8::MAX));
+            --- ```
+            ---
+            --- This is the core per-digit operation for "grade school" O(n²) multiplication.
+            ---
+            --- Please note that this example is shared between integer types,
+            --- using `u8` for simplicity of the demonstration.
+            ---
+            --- ```
+            --- fn quadratic_mul<const N: usize>(a: [u8; N], b: [u8; N]) -> [u8; N] {
+            ---     let mut out = [0; N];
+            ---     for j in 0..N {
+            ---         let mut carry = 0;
+            ---         for i in 0..(N - j) {
+            ---             (out[j + i], carry) = u8::carrying_mul_add(a[i], b[j], out[j + i], carry);
+            ---         }
+            ---     }
+            ---     out
+            --- }
+            ---
+            --- // -1 * -1 == 1
+            --- assert_eq!(quadratic_mul([0xFF; 3], [0xFF; 3]), [1, 0, 0]);
+            ---
+            --- assert_eq!(u32::wrapping_mul(0x9e3779b9, 0x7f4a7c15), 0xcffc982d);
+            --- assert_eq!(
+            ---     quadratic_mul(u32::to_le_bytes(0x9e3779b9), u32::to_le_bytes(0x7f4a7c15)),
+            ---     u32::to_le_bytes(0xcffc982d)
+            --- );
+            --- ```
+            carrying_mul_add: (self: number, rhs: number, carry: number, add: number) -> (number, number),
             --- Returns the bit pattern of `self` reinterpreted as a signed integer of the same size.
             ---
             --- This produces the same result as an `as` cast, but ensures that the bit-width remains
@@ -23468,6 +28628,221 @@ return (nil :: any) :: {
             --- assert_eq!(n.cast_signed(), -1i8);
             --- ```
             cast_signed: (self: number) -> number,
+            --- Checked integer addition. Computes `self + rhs`, returning `None`
+            --- if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((u8::MAX - 2).checked_add(1), Some(u8::MAX - 1));
+            --- assert_eq!((u8::MAX - 2).checked_add(3), None);
+            --- ```
+            checked_add: (self: number, rhs: number) -> number?,
+            --- Checked addition with a signed integer. Computes `self + rhs`,
+            --- returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1u8.checked_add_signed(2), Some(3));
+            --- assert_eq!(1u8.checked_add_signed(-2), None);
+            --- assert_eq!((u8::MAX - 2).checked_add_signed(3), None);
+            --- ```
+            checked_add_signed: (self: number, rhs: number) -> number?,
+            --- Checked integer division. Computes `self / rhs`, returning `None`
+            --- if `rhs == 0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(128u8.checked_div(2), Some(64));
+            --- assert_eq!(1u8.checked_div(0), None);
+            --- ```
+            checked_div: (self: number, rhs: number) -> number?,
+            --- Checked Euclidean division. Computes `self.div_euclid(rhs)`, returning `None`
+            --- if `rhs == 0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(128u8.checked_div_euclid(2), Some(64));
+            --- assert_eq!(1u8.checked_div_euclid(0), None);
+            --- ```
+            checked_div_euclid: (self: number, rhs: number) -> number?,
+            --- Returns the logarithm of the number with respect to an arbitrary base,
+            --- rounded down.
+            ---
+            --- Returns `None` if the number is zero, or if the base is not at least 2.
+            ---
+            --- This method might not be optimized owing to implementation details;
+            --- `checked_ilog2` can produce results more efficiently for base 2, and
+            --- `checked_ilog10` can produce results more efficiently for base 10.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u8.checked_ilog(5), Some(1));
+            --- assert_eq!(4u8.checked_ilog(5), Some(0));
+            --- assert_eq!(5u8.checked_ilog(0), None);
+            --- assert_eq!(5u8.checked_ilog(1), None);
+            --- assert_eq!(0u8.checked_ilog(1), None);
+            --- ```
+            checked_ilog: (self: number, base: number) -> number?,
+            --- Returns the base 10 logarithm of the number, rounded down.
+            ---
+            --- Returns `None` if the number is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(10u8.checked_ilog10(), Some(1));
+            --- ```
+            checked_ilog10: (self: number) -> number?,
+            --- Returns the base 2 logarithm of the number, rounded down.
+            ---
+            --- Returns `None` if the number is zero.
+            ---
+            --- Note that this is equivalent to [`highest_one`](Self::highest_one).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2u8.checked_ilog2(), Some(1));
+            --- ```
+            checked_ilog2: (self: number) -> number?,
+            --- Checked integer multiplication. Computes `self * rhs`, returning
+            --- `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u8.checked_mul(1), Some(5));
+            --- assert_eq!(u8::MAX.checked_mul(2), None);
+            --- ```
+            checked_mul: (self: number, rhs: number) -> number?,
+            --- Checked negation. Computes `-self`, returning `None` unless `self ==
+            --- 0`.
+            ---
+            --- Note that negating any positive integer will overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0u8.checked_neg(), Some(0));
+            --- assert_eq!(1u8.checked_neg(), None);
+            --- ```
+            checked_neg: (self: number) -> number?,
+            --- Calculates the smallest value greater than or equal to `self` that
+            --- is a multiple of `rhs`. Returns `None` if `rhs` is zero or the
+            --- operation would result in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(16_u8.checked_next_multiple_of(8), Some(16));
+            --- assert_eq!(23_u8.checked_next_multiple_of(8), Some(24));
+            --- assert_eq!(1_u8.checked_next_multiple_of(0), None);
+            --- assert_eq!(u8::MAX.checked_next_multiple_of(2), None);
+            --- ```
+            checked_next_multiple_of: (self: number, rhs: number) -> number?,
+            --- Returns the smallest power of two greater than or equal to `self`. If
+            --- the next power of two is greater than the type's maximum value,
+            --- `None` is returned, otherwise the power of two is wrapped in `Some`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2u8.checked_next_power_of_two(), Some(2));
+            --- assert_eq!(3u8.checked_next_power_of_two(), Some(4));
+            --- assert_eq!(u8::MAX.checked_next_power_of_two(), None);
+            --- ```
+            checked_next_power_of_two: (self: number) -> number?,
+            --- Checked exponentiation. Computes `self.pow(exp)`, returning `None` if
+            --- overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2u8.checked_pow(5), Some(32));
+            --- assert_eq!(0_u8.checked_pow(0), Some(1));
+            --- assert_eq!(u8::MAX.checked_pow(2), None);
+            --- ```
+            checked_pow: (self: number, exp: number) -> number?,
+            --- Checked integer remainder. Computes `self % rhs`, returning `None`
+            --- if `rhs == 0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u8.checked_rem(2), Some(1));
+            --- assert_eq!(5u8.checked_rem(0), None);
+            --- ```
+            checked_rem: (self: number, rhs: number) -> number?,
+            --- Checked Euclidean modulo. Computes `self.rem_euclid(rhs)`, returning `None`
+            --- if `rhs == 0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u8.checked_rem_euclid(2), Some(1));
+            --- assert_eq!(5u8.checked_rem_euclid(0), None);
+            --- ```
+            checked_rem_euclid: (self: number, rhs: number) -> number?,
+            --- Checked shift left. Computes `self << rhs`, returning `None`
+            --- if `rhs` is larger than or equal to the number of bits in `self`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x1u8.checked_shl(4), Some(0x10));
+            --- assert_eq!(0x10u8.checked_shl(129), None);
+            --- assert_eq!(0x10u8.checked_shl(7), Some(0));
+            --- ```
+            checked_shl: (self: number, rhs: number) -> number?,
+            --- Checked shift right. Computes `self >> rhs`, returning `None`
+            --- if `rhs` is larger than or equal to the number of bits in `self`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x10u8.checked_shr(4), Some(0x1));
+            --- assert_eq!(0x10u8.checked_shr(129), None);
+            --- ```
+            checked_shr: (self: number, rhs: number) -> number?,
+            --- Checked integer subtraction. Computes `self - rhs` and checks if the result fits into an [`i8`], returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(10u8.checked_signed_diff(2), Some(8));
+            --- assert_eq!(2u8.checked_signed_diff(10), Some(-8));
+            --- assert_eq!(u8::MAX.checked_signed_diff(i8::MAX as u8), None);
+            --- assert_eq!((i8::MAX as u8).checked_signed_diff(u8::MAX), Some(i8::MIN));
+            --- assert_eq!((i8::MAX as u8 + 1).checked_signed_diff(0), None);
+            --- assert_eq!(u8::MAX.checked_signed_diff(u8::MAX), Some(0));
+            --- ```
+            checked_signed_diff: (self: number, rhs: number) -> number?,
+            --- Checked integer subtraction. Computes `self - rhs`, returning
+            --- `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1u8.checked_sub(1), Some(0));
+            --- assert_eq!(0u8.checked_sub(1), None);
+            --- ```
+            checked_sub: (self: number, rhs: number) -> number?,
+            --- Checked subtraction with a signed integer. Computes `self - rhs`,
+            --- returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1u8.checked_sub_signed(2), None);
+            --- assert_eq!(1u8.checked_sub_signed(-2), Some(3));
+            --- assert_eq!((u8::MAX - 2).checked_sub_signed(-4), None);
+            --- ```
+            checked_sub_signed: (self: number, rhs: number) -> number?,
             --- Returns the number of ones in the binary representation of `self`.
             ---
             --- # Examples
@@ -23633,6 +29008,20 @@ return (nil :: any) :: {
             ---
             --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
             from_str_radix: (src: string, radix: number) -> number,
+            --- Returns the index of the highest bit set to one in `self`, or `None`
+            --- if `self` is `0`.
+            ---
+            --- Note that this is equivalent to [`checked_ilog2`](Self::checked_ilog2).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0b0_u8.highest_one(), None);
+            --- assert_eq!(0b1_u8.highest_one(), Some(0));
+            --- assert_eq!(0b1_0000_u8.highest_one(), Some(4));
+            --- assert_eq!(0b1_1111_u8.highest_one(), Some(4));
+            --- ```
+            highest_one: (self: number) -> number?,
             --- Returns the logarithm of the number with respect to an arbitrary base,
             --- rounded down.
             ---
@@ -23765,6 +29154,18 @@ return (nil :: any) :: {
             --- ```
             --- [`ilog2`]: u8::ilog2
             leading_zeros: (self: number) -> number,
+            --- Returns the index of the lowest bit set to one in `self`, or `None`
+            --- if `self` is `0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0b0_u8.lowest_one(), None);
+            --- assert_eq!(0b1_u8.lowest_one(), Some(0));
+            --- assert_eq!(0b1_0000_u8.lowest_one(), Some(4));
+            --- assert_eq!(0b1_1111_u8.lowest_one(), Some(0));
+            --- ```
+            lowest_one: (self: number) -> number?,
             --- New code should prefer to use
             --- [`u8::MAX`] instead.
             ---
@@ -23821,6 +29222,210 @@ return (nil :: any) :: {
             --- assert_eq!(0u8.next_power_of_two(), 1);
             --- ```
             next_power_of_two: (self: number) -> number,
+            --- Calculates `self` + `rhs`.
+            ---
+            --- Returns a tuple of the addition along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u8.overflowing_add(2), (7, false));
+            --- assert_eq!(u8::MAX.overflowing_add(1), (0, true));
+            --- ```
+            overflowing_add: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` + `rhs` with a signed `rhs`.
+            ---
+            --- Returns a tuple of the addition along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1u8.overflowing_add_signed(2), (3, false));
+            --- assert_eq!(1u8.overflowing_add_signed(-2), (u8::MAX, true));
+            --- assert_eq!((u8::MAX - 2).overflowing_add_signed(4), (1, true));
+            --- ```
+            overflowing_add_signed: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the divisor when `self` is divided by `rhs`.
+            ---
+            --- Returns a tuple of the divisor along with a boolean indicating
+            --- whether an arithmetic overflow would occur. Note that for unsigned
+            --- integers overflow never occurs, so the second value is always
+            --- `false`.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u8.overflowing_div(2), (2, false));
+            --- ```
+            overflowing_div: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the quotient of Euclidean division `self.div_euclid(rhs)`.
+            ---
+            --- Returns a tuple of the divisor along with a boolean indicating
+            --- whether an arithmetic overflow would occur. Note that for unsigned
+            --- integers overflow never occurs, so the second value is always
+            --- `false`.
+            --- Since, for the positive integers, all common
+            --- definitions of division are equal, this
+            --- is exactly equal to `self.overflowing_div(rhs)`.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u8.overflowing_div_euclid(2), (2, false));
+            --- ```
+            overflowing_div_euclid: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the multiplication of `self` and `rhs`.
+            ---
+            --- Returns a tuple of the multiplication along with a boolean
+            --- indicating whether an arithmetic overflow would occur. If an
+            --- overflow would have occurred then the wrapped value is returned.
+            ---
+            --- If you want the *value* of the overflow, rather than just *whether*
+            --- an overflow occurred, see [`Self::carrying_mul`].
+            ---
+            --- # Examples
+            ---
+            --- Please note that this example is shared among integer types, which is why `u32` is used.
+            ---
+            --- ```
+            --- assert_eq!(5u32.overflowing_mul(2), (10, false));
+            --- assert_eq!(1_000_000_000u32.overflowing_mul(10), (1410065408, true));
+            --- ```
+            overflowing_mul: (self: number, rhs: number) -> (number, boolean),
+            --- Negates self in an overflowing fashion.
+            ---
+            --- Returns `!self + 1` using wrapping operations to return the value
+            --- that represents the negation of this unsigned value. Note that for
+            --- positive unsigned values overflow always occurs, but negating 0 does
+            --- not overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0u8.overflowing_neg(), (0, false));
+            --- assert_eq!(2u8.overflowing_neg(), (-2i32 as u8, true));
+            --- ```
+            overflowing_neg: (self: number) -> (number, boolean),
+            --- Raises self to the power of `exp`, using exponentiation by squaring.
+            ---
+            --- Returns a tuple of the exponentiation along with a bool indicating
+            --- whether an overflow happened.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(3u8.overflowing_pow(5), (243, false));
+            --- assert_eq!(0_u8.overflowing_pow(0), (1, false));
+            --- assert_eq!(3u8.overflowing_pow(6), (217, true));
+            --- ```
+            overflowing_pow: (self: number, exp: number) -> (number, boolean),
+            --- Calculates the remainder when `self` is divided by `rhs`.
+            ---
+            --- Returns a tuple of the remainder after dividing along with a boolean
+            --- indicating whether an arithmetic overflow would occur. Note that for
+            --- unsigned integers overflow never occurs, so the second value is
+            --- always `false`.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u8.overflowing_rem(2), (1, false));
+            --- ```
+            overflowing_rem: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the remainder `self.rem_euclid(rhs)` as if by Euclidean division.
+            ---
+            --- Returns a tuple of the modulo after dividing along with a boolean
+            --- indicating whether an arithmetic overflow would occur. Note that for
+            --- unsigned integers overflow never occurs, so the second value is
+            --- always `false`.
+            --- Since, for the positive integers, all common
+            --- definitions of division are equal, this operation
+            --- is exactly equal to `self.overflowing_rem(rhs)`.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u8.overflowing_rem_euclid(2), (1, false));
+            --- ```
+            overflowing_rem_euclid: (self: number, rhs: number) -> (number, boolean),
+            --- Shifts self left by `rhs` bits.
+            ---
+            --- Returns a tuple of the shifted version of self along with a boolean
+            --- indicating whether the shift value was larger than or equal to the
+            --- number of bits. If the shift value is too large, then value is
+            --- masked (N-1) where N is the number of bits, and this value is then
+            --- used to perform the shift.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x1u8.overflowing_shl(4), (0x10, false));
+            --- assert_eq!(0x1u8.overflowing_shl(132), (0x10, true));
+            --- assert_eq!(0x10u8.overflowing_shl(7), (0, false));
+            --- ```
+            overflowing_shl: (self: number, rhs: number) -> (number, boolean),
+            --- Shifts self right by `rhs` bits.
+            ---
+            --- Returns a tuple of the shifted version of self along with a boolean
+            --- indicating whether the shift value was larger than or equal to the
+            --- number of bits. If the shift value is too large, then value is
+            --- masked (N-1) where N is the number of bits, and this value is then
+            --- used to perform the shift.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x10u8.overflowing_shr(4), (0x1, false));
+            --- assert_eq!(0x10u8.overflowing_shr(132), (0x1, true));
+            --- ```
+            overflowing_shr: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` - `rhs`.
+            ---
+            --- Returns a tuple of the subtraction along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5u8.overflowing_sub(2), (3, false));
+            --- assert_eq!(0u8.overflowing_sub(1), (u8::MAX, true));
+            --- ```
+            overflowing_sub: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` - `rhs` with a signed `rhs`
+            ---
+            --- Returns a tuple of the subtraction along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1u8.overflowing_sub_signed(2), (u8::MAX, true));
+            --- assert_eq!(1u8.overflowing_sub_signed(-2), (3, false));
+            --- assert_eq!((u8::MAX - 2).overflowing_sub_signed(-4), (1, true));
+            --- ```
+            overflowing_sub_signed: (self: number, rhs: number) -> (number, boolean),
             --- Raises self to the power of `exp`, using exponentiation by squaring.
             ---
             --- # Examples
@@ -24644,6 +30249,199 @@ return (nil :: any) :: {
             --- assert_eq!(usize::MAX.bit_width(), 64);
             --- ```
             bit_width: (self: number) -> number,
+            --- Calculates `self` &minus; `rhs` &minus; `borrow` and returns a tuple
+            --- containing the difference and the output borrow.
+            ---
+            --- Performs "ternary subtraction" by subtracting both an integer
+            --- operand and a borrow-in bit from `self`, and returns an output
+            --- integer and a borrow-out bit. This allows chaining together multiple
+            --- subtractions to create a wider subtraction, and can be useful for
+            --- bignum subtraction.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- //    9    6    (a = 9 × 2^64 + 6)
+            --- // -  5    7    (b = 5 × 2^64 + 7)
+            --- // ---------
+            --- //    3  MAX    (diff = 3 × 2^64 + 2^64 - 1)
+            ---
+            --- let (a1, a0): (usize, usize) = (9, 6);
+            --- let (b1, b0): (usize, usize) = (5, 7);
+            --- let borrow0 = false;
+            ---
+            --- let (diff0, borrow1) = a0.borrowing_sub(b0, borrow0);
+            --- assert_eq!(borrow1, true);
+            --- let (diff1, borrow2) = a1.borrowing_sub(b1, borrow1);
+            --- assert_eq!(borrow2, false);
+            ---
+            --- assert_eq!((diff1, diff0), (3, usize::MAX));
+            --- ```
+            borrowing_sub: (self: number, rhs: number, borrow: boolean) -> (number, boolean),
+            --- Calculates `self` + `rhs` + `carry` and returns a tuple containing
+            --- the sum and the output carry (in that order).
+            ---
+            --- Performs "ternary addition" of two integer operands and a carry-in
+            --- bit, and returns an output integer and a carry-out bit. This allows
+            --- chaining together multiple additions to create a wider addition, and
+            --- can be useful for bignum addition.
+            ---
+            --- This can be thought of as a 64-bit "full adder", in the electronics sense.
+            ---
+            --- If the input carry is false, this method is equivalent to
+            --- [`overflowing_add`](Self::overflowing_add), and the output carry is
+            --- equal to the overflow flag. Note that although carry and overflow
+            --- flags are similar for unsigned integers, they are different for
+            --- signed integers.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- //    3  MAX    (a = 3 × 2^64 + 2^64 - 1)
+            --- // +  5    7    (b = 5 × 2^64 + 7)
+            --- // ---------
+            --- //    9    6    (sum = 9 × 2^64 + 6)
+            ---
+            --- let (a1, a0): (usize, usize) = (3, usize::MAX);
+            --- let (b1, b0): (usize, usize) = (5, 7);
+            --- let carry0 = false;
+            ---
+            --- let (sum0, carry1) = a0.carrying_add(b0, carry0);
+            --- assert_eq!(carry1, true);
+            --- let (sum1, carry2) = a1.carrying_add(b1, carry1);
+            --- assert_eq!(carry2, false);
+            ---
+            --- assert_eq!((sum1, sum0), (9, 6));
+            --- ```
+            carrying_add: (self: number, rhs: number, carry: boolean) -> (number, boolean),
+            --- Calculates the "full multiplication" `self * rhs + carry`
+            --- without the possibility to overflow.
+            ---
+            --- This returns the low-order (wrapping) bits and the high-order (overflow) bits
+            --- of the result as two separate values, in that order.
+            ---
+            --- Performs "long multiplication" which takes in an extra amount to add, and may return an
+            --- additional amount of overflow. This allows for chaining together multiple
+            --- multiplications to create "big integers" which represent larger values.
+            ---
+            --- If you also need to add a value, then use [`Self::carrying_mul_add`].
+            ---
+            --- # Examples
+            ---
+            --- Please note that this example is shared among integer types, which is why `u32` is used.
+            ---
+            --- ```
+            --- assert_eq!(5u32.carrying_mul(2, 0), (10, 0));
+            --- assert_eq!(5u32.carrying_mul(2, 10), (20, 0));
+            --- assert_eq!(1_000_000_000u32.carrying_mul(10, 0), (1410065408, 2));
+            --- assert_eq!(1_000_000_000u32.carrying_mul(10, 10), (1410065418, 2));
+            --- assert_eq!(usize::MAX.carrying_mul(usize::MAX, usize::MAX), (0, usize::MAX));
+            --- ```
+            ---
+            --- This is the core operation needed for scalar multiplication when
+            --- implementing it for wider-than-native types.
+            ---
+            --- ```
+            --- fn scalar_mul_eq(little_endian_digits: &mut Vec<u16>, multiplicand: u16) {
+            ---     let mut carry = 0;
+            ---     for d in little_endian_digits.iter_mut() {
+            ---         (*d, carry) = d.carrying_mul(multiplicand, carry);
+            ---     }
+            ---     if carry != 0 {
+            ---         little_endian_digits.push(carry);
+            ---     }
+            --- }
+            ---
+            --- let mut v = vec![10, 20];
+            --- scalar_mul_eq(&mut v, 3);
+            --- assert_eq!(v, [30, 60]);
+            ---
+            --- assert_eq!(0x87654321_u64 * 0xFEED, 0x86D3D159E38D);
+            --- let mut v = vec![0x4321, 0x8765];
+            --- scalar_mul_eq(&mut v, 0xFEED);
+            --- assert_eq!(v, [0xE38D, 0xD159, 0x86D3]);
+            --- ```
+            ---
+            --- If `carry` is zero, this is similar to [`overflowing_mul`](Self::overflowing_mul),
+            --- except that it gives the value of the overflow instead of just whether one happened:
+            ---
+            --- ```
+            --- # #![allow(unused_features)]
+            --- #![feature(const_unsigned_bigint_helpers)]
+            --- let r = u8::carrying_mul(7, 13, 0);
+            --- assert_eq!((r.0, r.1 != 0), u8::overflowing_mul(7, 13));
+            --- let r = u8::carrying_mul(13, 42, 0);
+            --- assert_eq!((r.0, r.1 != 0), u8::overflowing_mul(13, 42));
+            --- ```
+            ---
+            --- The value of the first field in the returned tuple matches what you'd get
+            --- by combining the [`wrapping_mul`](Self::wrapping_mul) and
+            --- [`wrapping_add`](Self::wrapping_add) methods:
+            ---
+            --- ```
+            --- # #![allow(unused_features)]
+            --- #![feature(const_unsigned_bigint_helpers)]
+            --- assert_eq!(
+            ---     789_u16.carrying_mul(456, 123).0,
+            ---     789_u16.wrapping_mul(456).wrapping_add(123),
+            --- );
+            --- ```
+            carrying_mul: (self: number, rhs: number, carry: number) -> (number, number),
+            --- Calculates the "full multiplication" `self * rhs + carry + add`.
+            ---
+            --- This returns the low-order (wrapping) bits and the high-order (overflow) bits
+            --- of the result as two separate values, in that order.
+            ---
+            --- This cannot overflow, as the double-width result has exactly enough
+            --- space for the largest possible result. This is equivalent to how, in
+            --- decimal, 9 × 9 + 9 + 9 = 81 + 18 = 99 = 9×10⁰ + 9×10¹ = 10² - 1.
+            ---
+            --- Performs "long multiplication" which takes in an extra amount to add, and may return an
+            --- additional amount of overflow. This allows for chaining together multiple
+            --- multiplications to create "big integers" which represent larger values.
+            ---
+            --- If you don't need the `add` part, then you can use [`Self::carrying_mul`] instead.
+            ---
+            --- # Examples
+            ---
+            --- Please note that this example is shared between integer types,
+            --- which explains why `u32` is used here.
+            ---
+            --- ```
+            --- assert_eq!(5u32.carrying_mul_add(2, 0, 0), (10, 0));
+            --- assert_eq!(5u32.carrying_mul_add(2, 10, 10), (30, 0));
+            --- assert_eq!(1_000_000_000u32.carrying_mul_add(10, 0, 0), (1410065408, 2));
+            --- assert_eq!(1_000_000_000u32.carrying_mul_add(10, 10, 10), (1410065428, 2));
+            --- assert_eq!(usize::MAX.carrying_mul_add(usize::MAX, usize::MAX, usize::MAX), (usize::MAX, usize::MAX));
+            --- ```
+            ---
+            --- This is the core per-digit operation for "grade school" O(n²) multiplication.
+            ---
+            --- Please note that this example is shared between integer types,
+            --- using `u8` for simplicity of the demonstration.
+            ---
+            --- ```
+            --- fn quadratic_mul<const N: usize>(a: [u8; N], b: [u8; N]) -> [u8; N] {
+            ---     let mut out = [0; N];
+            ---     for j in 0..N {
+            ---         let mut carry = 0;
+            ---         for i in 0..(N - j) {
+            ---             (out[j + i], carry) = u8::carrying_mul_add(a[i], b[j], out[j + i], carry);
+            ---         }
+            ---     }
+            ---     out
+            --- }
+            ---
+            --- // -1 * -1 == 1
+            --- assert_eq!(quadratic_mul([0xFF; 3], [0xFF; 3]), [1, 0, 0]);
+            ---
+            --- assert_eq!(u32::wrapping_mul(0x9e3779b9, 0x7f4a7c15), 0xcffc982d);
+            --- assert_eq!(
+            ---     quadratic_mul(u32::to_le_bytes(0x9e3779b9), u32::to_le_bytes(0x7f4a7c15)),
+            ---     u32::to_le_bytes(0xcffc982d)
+            --- );
+            --- ```
+            carrying_mul_add: (self: number, rhs: number, carry: number, add: number) -> (number, number),
             --- Returns the bit pattern of `self` reinterpreted as a signed integer of the same size.
             ---
             --- This produces the same result as an `as` cast, but ensures that the bit-width remains
@@ -24657,6 +30455,221 @@ return (nil :: any) :: {
             --- assert_eq!(n.cast_signed(), -1isize);
             --- ```
             cast_signed: (self: number) -> number,
+            --- Checked integer addition. Computes `self + rhs`, returning `None`
+            --- if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((usize::MAX - 2).checked_add(1), Some(usize::MAX - 1));
+            --- assert_eq!((usize::MAX - 2).checked_add(3), None);
+            --- ```
+            checked_add: (self: number, rhs: number) -> number?,
+            --- Checked addition with a signed integer. Computes `self + rhs`,
+            --- returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1usize.checked_add_signed(2), Some(3));
+            --- assert_eq!(1usize.checked_add_signed(-2), None);
+            --- assert_eq!((usize::MAX - 2).checked_add_signed(3), None);
+            --- ```
+            checked_add_signed: (self: number, rhs: number) -> number?,
+            --- Checked integer division. Computes `self / rhs`, returning `None`
+            --- if `rhs == 0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(128usize.checked_div(2), Some(64));
+            --- assert_eq!(1usize.checked_div(0), None);
+            --- ```
+            checked_div: (self: number, rhs: number) -> number?,
+            --- Checked Euclidean division. Computes `self.div_euclid(rhs)`, returning `None`
+            --- if `rhs == 0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(128usize.checked_div_euclid(2), Some(64));
+            --- assert_eq!(1usize.checked_div_euclid(0), None);
+            --- ```
+            checked_div_euclid: (self: number, rhs: number) -> number?,
+            --- Returns the logarithm of the number with respect to an arbitrary base,
+            --- rounded down.
+            ---
+            --- Returns `None` if the number is zero, or if the base is not at least 2.
+            ---
+            --- This method might not be optimized owing to implementation details;
+            --- `checked_ilog2` can produce results more efficiently for base 2, and
+            --- `checked_ilog10` can produce results more efficiently for base 10.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5usize.checked_ilog(5), Some(1));
+            --- assert_eq!(4usize.checked_ilog(5), Some(0));
+            --- assert_eq!(5usize.checked_ilog(0), None);
+            --- assert_eq!(5usize.checked_ilog(1), None);
+            --- assert_eq!(0usize.checked_ilog(1), None);
+            --- ```
+            checked_ilog: (self: number, base: number) -> number?,
+            --- Returns the base 10 logarithm of the number, rounded down.
+            ---
+            --- Returns `None` if the number is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(10usize.checked_ilog10(), Some(1));
+            --- ```
+            checked_ilog10: (self: number) -> number?,
+            --- Returns the base 2 logarithm of the number, rounded down.
+            ---
+            --- Returns `None` if the number is zero.
+            ---
+            --- Note that this is equivalent to [`highest_one`](Self::highest_one).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2usize.checked_ilog2(), Some(1));
+            --- ```
+            checked_ilog2: (self: number) -> number?,
+            --- Checked integer multiplication. Computes `self * rhs`, returning
+            --- `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5usize.checked_mul(1), Some(5));
+            --- assert_eq!(usize::MAX.checked_mul(2), None);
+            --- ```
+            checked_mul: (self: number, rhs: number) -> number?,
+            --- Checked negation. Computes `-self`, returning `None` unless `self ==
+            --- 0`.
+            ---
+            --- Note that negating any positive integer will overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0usize.checked_neg(), Some(0));
+            --- assert_eq!(1usize.checked_neg(), None);
+            --- ```
+            checked_neg: (self: number) -> number?,
+            --- Calculates the smallest value greater than or equal to `self` that
+            --- is a multiple of `rhs`. Returns `None` if `rhs` is zero or the
+            --- operation would result in overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(16_usize.checked_next_multiple_of(8), Some(16));
+            --- assert_eq!(23_usize.checked_next_multiple_of(8), Some(24));
+            --- assert_eq!(1_usize.checked_next_multiple_of(0), None);
+            --- assert_eq!(usize::MAX.checked_next_multiple_of(2), None);
+            --- ```
+            checked_next_multiple_of: (self: number, rhs: number) -> number?,
+            --- Returns the smallest power of two greater than or equal to `self`. If
+            --- the next power of two is greater than the type's maximum value,
+            --- `None` is returned, otherwise the power of two is wrapped in `Some`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2usize.checked_next_power_of_two(), Some(2));
+            --- assert_eq!(3usize.checked_next_power_of_two(), Some(4));
+            --- assert_eq!(usize::MAX.checked_next_power_of_two(), None);
+            --- ```
+            checked_next_power_of_two: (self: number) -> number?,
+            --- Checked exponentiation. Computes `self.pow(exp)`, returning `None` if
+            --- overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(2usize.checked_pow(5), Some(32));
+            --- assert_eq!(0_usize.checked_pow(0), Some(1));
+            --- assert_eq!(usize::MAX.checked_pow(2), None);
+            --- ```
+            checked_pow: (self: number, exp: number) -> number?,
+            --- Checked integer remainder. Computes `self % rhs`, returning `None`
+            --- if `rhs == 0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5usize.checked_rem(2), Some(1));
+            --- assert_eq!(5usize.checked_rem(0), None);
+            --- ```
+            checked_rem: (self: number, rhs: number) -> number?,
+            --- Checked Euclidean modulo. Computes `self.rem_euclid(rhs)`, returning `None`
+            --- if `rhs == 0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5usize.checked_rem_euclid(2), Some(1));
+            --- assert_eq!(5usize.checked_rem_euclid(0), None);
+            --- ```
+            checked_rem_euclid: (self: number, rhs: number) -> number?,
+            --- Checked shift left. Computes `self << rhs`, returning `None`
+            --- if `rhs` is larger than or equal to the number of bits in `self`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x1usize.checked_shl(4), Some(0x10));
+            --- assert_eq!(0x10usize.checked_shl(129), None);
+            --- assert_eq!(0x10usize.checked_shl(63), Some(0));
+            --- ```
+            checked_shl: (self: number, rhs: number) -> number?,
+            --- Checked shift right. Computes `self >> rhs`, returning `None`
+            --- if `rhs` is larger than or equal to the number of bits in `self`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x10usize.checked_shr(4), Some(0x1));
+            --- assert_eq!(0x10usize.checked_shr(129), None);
+            --- ```
+            checked_shr: (self: number, rhs: number) -> number?,
+            --- Checked integer subtraction. Computes `self - rhs` and checks if the result fits into an [`isize`], returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(10usize.checked_signed_diff(2), Some(8));
+            --- assert_eq!(2usize.checked_signed_diff(10), Some(-8));
+            --- assert_eq!(usize::MAX.checked_signed_diff(isize::MAX as usize), None);
+            --- assert_eq!((isize::MAX as usize).checked_signed_diff(usize::MAX), Some(isize::MIN));
+            --- assert_eq!((isize::MAX as usize + 1).checked_signed_diff(0), None);
+            --- assert_eq!(usize::MAX.checked_signed_diff(usize::MAX), Some(0));
+            --- ```
+            checked_signed_diff: (self: number, rhs: number) -> number?,
+            --- Checked integer subtraction. Computes `self - rhs`, returning
+            --- `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1usize.checked_sub(1), Some(0));
+            --- assert_eq!(0usize.checked_sub(1), None);
+            --- ```
+            checked_sub: (self: number, rhs: number) -> number?,
+            --- Checked subtraction with a signed integer. Computes `self - rhs`,
+            --- returning `None` if overflow occurred.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1usize.checked_sub_signed(2), None);
+            --- assert_eq!(1usize.checked_sub_signed(-2), Some(3));
+            --- assert_eq!((usize::MAX - 2).checked_sub_signed(-4), None);
+            --- ```
+            checked_sub_signed: (self: number, rhs: number) -> number?,
             --- Returns the number of ones in the binary representation of `self`.
             ---
             --- # Examples
@@ -24804,6 +30817,20 @@ return (nil :: any) :: {
             ---
             --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
             from_str_radix: (src: string, radix: number) -> number,
+            --- Returns the index of the highest bit set to one in `self`, or `None`
+            --- if `self` is `0`.
+            ---
+            --- Note that this is equivalent to [`checked_ilog2`](Self::checked_ilog2).
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0b0_usize.highest_one(), None);
+            --- assert_eq!(0b1_usize.highest_one(), Some(0));
+            --- assert_eq!(0b1_0000_usize.highest_one(), Some(4));
+            --- assert_eq!(0b1_1111_usize.highest_one(), Some(4));
+            --- ```
+            highest_one: (self: number) -> number?,
             --- Returns the logarithm of the number with respect to an arbitrary base,
             --- rounded down.
             ---
@@ -24936,6 +30963,18 @@ return (nil :: any) :: {
             --- ```
             --- [`ilog2`]: usize::ilog2
             leading_zeros: (self: number) -> number,
+            --- Returns the index of the lowest bit set to one in `self`, or `None`
+            --- if `self` is `0`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0b0_usize.lowest_one(), None);
+            --- assert_eq!(0b1_usize.lowest_one(), Some(0));
+            --- assert_eq!(0b1_0000_usize.lowest_one(), Some(4));
+            --- assert_eq!(0b1_1111_usize.lowest_one(), Some(0));
+            --- ```
+            lowest_one: (self: number) -> number?,
             --- New code should prefer to use
             --- [`usize::MAX`] instead.
             ---
@@ -24992,6 +31031,210 @@ return (nil :: any) :: {
             --- assert_eq!(0usize.next_power_of_two(), 1);
             --- ```
             next_power_of_two: (self: number) -> number,
+            --- Calculates `self` + `rhs`.
+            ---
+            --- Returns a tuple of the addition along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5usize.overflowing_add(2), (7, false));
+            --- assert_eq!(usize::MAX.overflowing_add(1), (0, true));
+            --- ```
+            overflowing_add: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` + `rhs` with a signed `rhs`.
+            ---
+            --- Returns a tuple of the addition along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1usize.overflowing_add_signed(2), (3, false));
+            --- assert_eq!(1usize.overflowing_add_signed(-2), (usize::MAX, true));
+            --- assert_eq!((usize::MAX - 2).overflowing_add_signed(4), (1, true));
+            --- ```
+            overflowing_add_signed: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the divisor when `self` is divided by `rhs`.
+            ---
+            --- Returns a tuple of the divisor along with a boolean indicating
+            --- whether an arithmetic overflow would occur. Note that for unsigned
+            --- integers overflow never occurs, so the second value is always
+            --- `false`.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5usize.overflowing_div(2), (2, false));
+            --- ```
+            overflowing_div: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the quotient of Euclidean division `self.div_euclid(rhs)`.
+            ---
+            --- Returns a tuple of the divisor along with a boolean indicating
+            --- whether an arithmetic overflow would occur. Note that for unsigned
+            --- integers overflow never occurs, so the second value is always
+            --- `false`.
+            --- Since, for the positive integers, all common
+            --- definitions of division are equal, this
+            --- is exactly equal to `self.overflowing_div(rhs)`.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5usize.overflowing_div_euclid(2), (2, false));
+            --- ```
+            overflowing_div_euclid: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the multiplication of `self` and `rhs`.
+            ---
+            --- Returns a tuple of the multiplication along with a boolean
+            --- indicating whether an arithmetic overflow would occur. If an
+            --- overflow would have occurred then the wrapped value is returned.
+            ---
+            --- If you want the *value* of the overflow, rather than just *whether*
+            --- an overflow occurred, see [`Self::carrying_mul`].
+            ---
+            --- # Examples
+            ---
+            --- Please note that this example is shared among integer types, which is why `u32` is used.
+            ---
+            --- ```
+            --- assert_eq!(5u32.overflowing_mul(2), (10, false));
+            --- assert_eq!(1_000_000_000u32.overflowing_mul(10), (1410065408, true));
+            --- ```
+            overflowing_mul: (self: number, rhs: number) -> (number, boolean),
+            --- Negates self in an overflowing fashion.
+            ---
+            --- Returns `!self + 1` using wrapping operations to return the value
+            --- that represents the negation of this unsigned value. Note that for
+            --- positive unsigned values overflow always occurs, but negating 0 does
+            --- not overflow.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0usize.overflowing_neg(), (0, false));
+            --- assert_eq!(2usize.overflowing_neg(), (-2i32 as usize, true));
+            --- ```
+            overflowing_neg: (self: number) -> (number, boolean),
+            --- Raises self to the power of `exp`, using exponentiation by squaring.
+            ---
+            --- Returns a tuple of the exponentiation along with a bool indicating
+            --- whether an overflow happened.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(3usize.overflowing_pow(5), (243, false));
+            --- assert_eq!(0_usize.overflowing_pow(0), (1, false));
+            --- assert_eq!(3u8.overflowing_pow(6), (217, true));
+            --- ```
+            overflowing_pow: (self: number, exp: number) -> (number, boolean),
+            --- Calculates the remainder when `self` is divided by `rhs`.
+            ---
+            --- Returns a tuple of the remainder after dividing along with a boolean
+            --- indicating whether an arithmetic overflow would occur. Note that for
+            --- unsigned integers overflow never occurs, so the second value is
+            --- always `false`.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5usize.overflowing_rem(2), (1, false));
+            --- ```
+            overflowing_rem: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates the remainder `self.rem_euclid(rhs)` as if by Euclidean division.
+            ---
+            --- Returns a tuple of the modulo after dividing along with a boolean
+            --- indicating whether an arithmetic overflow would occur. Note that for
+            --- unsigned integers overflow never occurs, so the second value is
+            --- always `false`.
+            --- Since, for the positive integers, all common
+            --- definitions of division are equal, this operation
+            --- is exactly equal to `self.overflowing_rem(rhs)`.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `rhs` is zero.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5usize.overflowing_rem_euclid(2), (1, false));
+            --- ```
+            overflowing_rem_euclid: (self: number, rhs: number) -> (number, boolean),
+            --- Shifts self left by `rhs` bits.
+            ---
+            --- Returns a tuple of the shifted version of self along with a boolean
+            --- indicating whether the shift value was larger than or equal to the
+            --- number of bits. If the shift value is too large, then value is
+            --- masked (N-1) where N is the number of bits, and this value is then
+            --- used to perform the shift.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x1usize.overflowing_shl(4), (0x10, false));
+            --- assert_eq!(0x1usize.overflowing_shl(132), (0x10, true));
+            --- assert_eq!(0x10usize.overflowing_shl(63), (0, false));
+            --- ```
+            overflowing_shl: (self: number, rhs: number) -> (number, boolean),
+            --- Shifts self right by `rhs` bits.
+            ---
+            --- Returns a tuple of the shifted version of self along with a boolean
+            --- indicating whether the shift value was larger than or equal to the
+            --- number of bits. If the shift value is too large, then value is
+            --- masked (N-1) where N is the number of bits, and this value is then
+            --- used to perform the shift.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(0x10usize.overflowing_shr(4), (0x1, false));
+            --- assert_eq!(0x10usize.overflowing_shr(132), (0x1, true));
+            --- ```
+            overflowing_shr: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` - `rhs`.
+            ---
+            --- Returns a tuple of the subtraction along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(5usize.overflowing_sub(2), (3, false));
+            --- assert_eq!(0usize.overflowing_sub(1), (usize::MAX, true));
+            --- ```
+            overflowing_sub: (self: number, rhs: number) -> (number, boolean),
+            --- Calculates `self` - `rhs` with a signed `rhs`
+            ---
+            --- Returns a tuple of the subtraction along with a boolean indicating
+            --- whether an arithmetic overflow would occur. If an overflow would
+            --- have occurred then the wrapped value is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(1usize.overflowing_sub_signed(2), (usize::MAX, true));
+            --- assert_eq!(1usize.overflowing_sub_signed(-2), (3, false));
+            --- assert_eq!((usize::MAX - 2).overflowing_sub_signed(-4), (1, true));
+            --- ```
+            overflowing_sub_signed: (self: number, rhs: number) -> (number, boolean),
             --- Raises self to the power of `exp`, using exponentiation by squaring.
             ---
             --- # Examples

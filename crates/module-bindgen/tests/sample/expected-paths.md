@@ -2,14 +2,14 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 99 | 34 |
+| all | 100 | 33 |
 | associated function | 5 | 5 |
 | crate | 2 | 0 |
 | enum | 3 | 0 |
 | field | 0 | 7 |
 | function | 37 | 3 |
 | macro | 0 | 1 |
-| method | 1 | 6 |
+| method | 2 | 5 |
 | module | 40 | 4 |
 | primitive type | 1 | 0 |
 | struct | 8 | 1 |
@@ -99,7 +99,7 @@
 - method `paths::primitive::bool::ok_or`: not available: it fails with `f64`, which is no `Error`
 - method `paths::primitive::bool::ok_or_else`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
 - method `paths::primitive::bool::then`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
-- method `paths::primitive::bool::then_some`: not available: it gives `Option<f64>`
+- method `paths::primitive::bool::then_some`: offered as `(bool, f64) -> Option<f64>`
 - method `paths::primitive::bool::toggle`: not available: it takes `&mut bool`
 - module `paths::private_loop`: a table
 - function `paths::reachable`: offered as `() -> ()`
