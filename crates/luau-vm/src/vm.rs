@@ -170,7 +170,10 @@ impl Vm {
     /// cannot borrow from that.
     ///
     /// A script always waits for it, also if it has nothing to wait for itself. If the script ends or closes the coroutine
-    /// before that, the future is dropped.
+    /// before that, the future is dropped. If it resumes the coroutine by other means, that is an error at the call.
+    ///
+    /// A metamethod, the function given to `table.sort` or `string.gsub`, and a module while it loads cannot wait. A call from
+    /// there is an error. One inside `pcall` is not.
     pub fn offer_async<F, Arguments, R>(&mut self, name: &CStr, function: F) -> Result<(), Error>
     where
         F: AsyncFunction<Arguments, R> + 'static,
@@ -271,11 +274,13 @@ impl Vm {
     /// Runs a script with globals and modules of its own, until neither it nor anything that it started has something left to do.
     ///
     /// The first error that nothing in the script catches ends all of it, also one in a task that the script has started. The
-    /// one that failed still runs what it left for its end, until that waits. The others just stop, without theirs.
+    /// task that failed still runs what it left for its end, until that waits. If another one has started or resumed it
+    /// with `spawn` or `resume`, that goes on until it waits or ends too, because no error comes up in the middle of its code. All
+    /// others just stop where they wait, and what they left for their end does not run.
     ///
     /// On a thread that is running tokio already, a script fails when an `async` function that it called is to start, or when all
-    /// that is left of it waits for a time, because tokio cannot wait inside itself. Such a program calls this on a thread of its own, or with
-    /// `tokio::task::spawn_blocking` if its runtime gives threads enough stack.
+    /// that is left of it waits for a time, because tokio cannot wait inside itself. Such a program calls this on a thread of
+    /// its own, or with `tokio::task::spawn_blocking` if its runtime gives threads enough stack.
     ///
     /// Luau shows a `name` that starts with `=` or `@` as it is, without that sign.
     ///
@@ -338,11 +343,10 @@ impl Offer {
     where
         F: for<'call> Function<'call, Arguments, R> + 'static,
     {
-        Self::with(
-            name,
-            c_function(move |state: State<'_>| function.call(state)),
-            <F as Function<'static, Arguments, R>>::NEEDS_INTEGER_TYPES,
-        )
+        let native = c_function(move |state: State<'_>| function.call(state));
+        let needs_integer_types = <F as Function<'static, Arguments, R>>::NEEDS_INTEGER_TYPES;
+        // SAFETY: `c_function` makes one that is sound to call from any script.
+        unsafe { Self::from_native_function(name, native, needs_integer_types) }
     }
 
     /// Takes the functions that [`Vm::offer_async`] takes.
@@ -350,11 +354,9 @@ impl Offer {
     where
         F: AsyncFunction<Arguments, R> + 'static,
     {
-        Self::with(
-            name,
-            async_c_function(move |state: &State<'_>| function.start(state)),
-            F::NEEDS_INTEGER_TYPES,
-        )
+        let native = async_c_function(move |state: &State<'_>| function.start(state));
+        // SAFETY: `async_c_function` makes one that is sound to call from any script.
+        unsafe { Self::from_native_function(name, native, F::NEEDS_INTEGER_TYPES) }
     }
 
     /// For a function that returns no integer.
@@ -362,10 +364,17 @@ impl Offer {
     /// # Safety
     /// It must be sound to call it from any script.
     pub(crate) unsafe fn native(name: &'static CStr, function: NativeFunction) -> Self {
-        Self::with(name, function, false)
+        // SAFETY: as above.
+        unsafe { Self::from_native_function(name, function, false) }
     }
 
-    fn with(name: &'static CStr, function: NativeFunction, needs_integer_types: bool) -> Self {
+    /// # Safety
+    /// It must be sound to call the function from any script.
+    unsafe fn from_native_function(
+        name: &'static CStr,
+        function: NativeFunction,
+        needs_integer_types: bool,
+    ) -> Self {
         Self {
             name,
             function,

@@ -100,7 +100,8 @@ unsafe fn with_tasks<R>(l: *mut lua_State, ask: impl FnOnce(&mut Tasks) -> R) ->
     abort_on_panic(|| ask(unsafe { &mut *(*lua_callbacks(l)).userdata.cast::<Tasks>() }))
 }
 
-/// Runs a script and everything that it starts. When this returns, nothing of it is left.
+/// Runs a script and everything that it starts. When this returns, no coroutine or call of it is left. Work that a call has given to
+/// another thread can go on there.
 ///
 /// # Safety
 /// `main` must be the idle main state of a VM with [`install`]ed tasks. The script must be a new state of it with a function
@@ -111,7 +112,7 @@ pub(crate) unsafe fn run(main: *mut lua_State, script: Coroutine) -> Result<(), 
         let result = protect(main, |l| {
             lua_pushthread(script);
             lua_xmove(script, l, 1);
-            let anchor = anchor(l);
+            let anchor = anchor_with_arguments(l);
             with_tasks(l, |tasks| tasks.schedule.add(script, anchor));
         })
         .and_then(|()| run_turns(main));
@@ -511,22 +512,36 @@ unsafe fn coroutine_to_schedule(l: *mut lua_State, argument: c_int) -> Coroutine
 }
 
 /// Anchors the function or coroutine that is this argument, with those behind it as its own. Leaves only the coroutine.
+/// Refuses one that cannot be scheduled.
 ///
 /// # Safety
 /// `l` must be running a call.
 unsafe fn prepare_to_schedule(l: *mut lua_State, argument: c_int) -> (Coroutine, Anchor) {
-    // SAFETY: as above. The anchors come from the schedule, so nothing uses them again.
+    // SAFETY: as above.
     unsafe {
         let coroutine = coroutine_to_schedule(l, argument);
         for _ in 1..argument {
             lua_remove(l, 1);
         }
         check_can_schedule(l, coroutine);
-        let ended = with_tasks(l, |tasks| tasks.schedule.sweep(|other| has_ended(l, other)));
+        release_ended(l);
+        (coroutine, anchor_with_arguments(l))
+    }
+}
+
+/// Lets go of coroutines that something else has finished before their turn. Without this, a script could fill the memory with them.
+///
+/// # Safety
+/// `l` must be running a call.
+unsafe fn release_ended(l: *mut lua_State) {
+    // SAFETY: as above. The anchors come from the schedule, so nothing uses them again.
+    unsafe {
+        let ended = with_tasks(l, |tasks| {
+            tasks.schedule.sweep(|coroutine| has_ended(l, coroutine))
+        });
         for anchor in ended {
             release(l, anchor);
         }
-        (coroutine, anchor(l))
     }
 }
 
@@ -570,12 +585,14 @@ unsafe fn prepare_to_wait(l: *mut lua_State) -> Anchor {
         unschedule(l, l);
         lua_settop(l, 0);
         lua_pushthread(l);
-        anchor(l)
+        anchor_with_arguments(l)
     }
 }
 
+/// Raises nothing.
+///
 /// # Safety
-/// `l` must be running a call.
+/// `l` must belong to a VM with [`install`]ed tasks, and be running a call or be the idle main state.
 pub(crate) unsafe fn unschedule(l: *mut lua_State, coroutine: Coroutine) {
     // SAFETY: as above.
     unsafe {
@@ -589,7 +606,7 @@ pub(crate) unsafe fn unschedule(l: *mut lua_State, coroutine: Coroutine) {
 ///
 /// # Safety
 /// `l` must be running a call.
-unsafe fn anchor(l: *mut lua_State) -> Anchor {
+unsafe fn anchor_with_arguments(l: *mut lua_State) -> Anchor {
     // SAFETY: as above.
     unsafe {
         let arguments = lua_gettop(l) - 1;

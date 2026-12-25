@@ -2,12 +2,11 @@
 //! calls Luau. A finished call of an async Rust function reaches it only through a channel.
 
 use std::{
-    any::Any,
     collections::{BTreeMap, HashMap},
     ffi::c_int,
     io, mem,
     panic::{AssertUnwindSafe, catch_unwind},
-    pin::{Pin, pin},
+    pin::Pin,
     time::Instant,
 };
 
@@ -21,6 +20,11 @@ use tokio::{
 
 use crate::state::{Returned, State};
 
+/// Gives the script what an async Rust function returned, or raises its error.
+pub(crate) type Finish = Box<dyn for<'call> FnOnce(State<'call>) -> Returned<'call>>;
+/// A call of an async Rust function.
+pub(crate) type Call = Pin<Box<dyn Future<Output = Finish>>>;
+
 /// Only tells coroutines apart here. An [`Anchor`] keeps it valid.
 pub(crate) type Coroutine = *mut lua_State;
 
@@ -33,12 +37,6 @@ pub(crate) struct Anchor {
     /// How many arguments there are. Luau does not count what is `nil` at the end of a table.
     pub arguments: c_int,
 }
-
-/// Gives the script what an async Rust function returned, or raises its error.
-pub(crate) type Finish = Box<dyn for<'call> FnOnce(State<'call>) -> Returned<'call>>;
-/// A call of an async Rust function.
-pub(crate) type Call = Pin<Box<dyn Future<Output = Finish>>>;
-pub(crate) type Panic = Box<dyn Any + Send>;
 
 struct Entry {
     /// No two entries have the same, so what belongs to one that is gone is never taken for another's.
@@ -75,8 +73,8 @@ pub(crate) struct Schedule {
     turns: BTreeMap<u64, Coroutine>,
     /// Of two for the same moment, the one that was scheduled first comes first.
     timers: BTreeMap<(Instant, u64), Coroutine>,
-    /// How many coroutines there must be for [`Self::sweep`] to look at them.
-    next_sweep: usize,
+    /// For [`Self::sweep`].
+    new_since_sweep: usize,
     /// The calls that have not started.
     new_calls: BTreeMap<u64, (Coroutine, Call)>,
     /// Made when a script first needs it, and gone at its end.
@@ -187,14 +185,20 @@ impl Schedule {
         Some(entry.anchor)
     }
 
-    /// Takes out the coroutines that have ended before their turn, because something else resumed them. Looks only when there are twice
-    /// as many as were left the last time, so that the cost for each one stays the same.
+    /// Takes out the coroutines that have ended before their turn, because something else resumed them. Call it for each one that did
+    /// not add itself. Those that wait leave by themselves when they are resumed.
+    ///
+    /// It looks only when a third of those with a turn or a time can be new, so that the cost for each one stays the same.
     pub fn sweep(&mut self, has_ended: impl Fn(Coroutine) -> bool) -> Vec<Anchor> {
         const FEWEST: usize = 64;
-        if self.entries.len() < self.next_sweep.max(FEWEST) {
+        self.new_since_sweep += 1;
+        // One that waits for a call cannot have ended.
+        let count = self.turns.len() + self.timers.len();
+        if self.new_since_sweep < FEWEST.max(count / 3) {
             return Vec::new();
         }
-        // One that waits for a call cannot have ended. Going through `entries` would take as long as for the most that it ever held.
+        self.new_since_sweep = 0;
+        // Going through `entries` would take as long as for the most that it ever held.
         let ended: Vec<_> = self
             .turns
             .values()
@@ -202,12 +206,10 @@ impl Schedule {
             .copied()
             .filter(|coroutine| has_ended(*coroutine))
             .collect();
-        let anchors = ended
+        ended
             .into_iter()
             .filter_map(|coroutine| self.remove(coroutine))
-            .collect();
-        self.next_sweep = 2 * self.entries.len();
-        anchors
+            .collect()
     }
 
     /// The coroutine that the script waits for next, if that is one with a time.
@@ -347,19 +349,6 @@ impl Schedule {
     }
 }
 
-/// Runs a future to its end, or to its panic.
-pub(crate) async fn catch_panic<T>(future: impl Future<Output = T>) -> Result<T, Panic> {
-    let mut future = pin!(future);
-    std::future::poll_fn(|context| {
-        // Unwind safe: after a panic, the future is only dropped.
-        match catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(context))) {
-            Ok(poll) => poll.map(Ok),
-            Err(panic) => std::task::Poll::Ready(Err(panic)),
-        }
-    })
-    .await
-}
-
 #[cfg(test)]
 mod tests {
     use std::{ptr, time::Duration};
@@ -369,7 +358,9 @@ mod tests {
     #[test]
     fn times_come_in_order() {
         let mut schedule = Schedule::default();
-        let start = Instant::now();
+        let start = Instant::now()
+            .checked_sub(Duration::from_millis(3))
+            .unwrap();
         for (place, milliseconds) in [(1, 3), (2, 2), (3, 2), (4, 1)] {
             let anchor = Anchor {
                 reference: 0,
@@ -378,7 +369,6 @@ mod tests {
             let time = start + Duration::from_millis(milliseconds);
             schedule.add_at(time, ptr::without_provenance_mut(place), anchor);
         }
-        while start.elapsed() < Duration::from_millis(3) {}
         schedule.wait_for_turns().unwrap();
         let end = schedule.end_of_round();
         let order: Vec<_> = std::iter::from_fn(|| schedule.next(end))

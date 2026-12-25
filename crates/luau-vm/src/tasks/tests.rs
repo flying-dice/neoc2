@@ -246,6 +246,12 @@ fn a_script_that_fails_leaves_nothing() {
 }
 
 #[test]
+fn who_started_a_task_that_fails_goes_on_until_it_waits() {
+    let source = "task.spawn(error, 'lost') note('went on') task.wait() note('never')";
+    assert_eq!(failure(source), ("went on".into(), "lost".into()));
+}
+
+#[test]
 fn the_first_error_is_the_one_to_show() {
     let source =
         "task.spawn(error, 'first') task.spawn(error, 'second') note('went on') error('third')";
@@ -492,14 +498,23 @@ fn the_text_of_an_error_changes_nothing_for_the_next_script() {
 #[test]
 fn coroutines_that_ended_before_their_turn_take_no_memory() {
     let source = "
+        -- That there were many once must not matter.
+        local many = {}
+        for i = 1, 5000 do many[i] = task.delay(60, function() end) end
+        for _, one in many do coroutine.close(one) end
+        many = nil
+        -- And that many wait for a call.
+        local calls = {}
+        for i = 1, 6000 do calls[i] = task.spawn(never) end
         local before, most = gcinfo(), 0
         for i = 1, 5000 do
             local delayed = task.delay(60, function() end, string.rep('x', 10000) .. i)
             assert(coroutine.resume(delayed))
-            if i % 2 == 0 then task.deferSelf() end
+            if i > 4000 then task.deferSelf() end
             most = math.max(most, gcinfo())
         end
-        note(if most - before < 10000 then 'little' else `{most - before} KB`)";
+        for _, one in calls do coroutine.close(one) end
+        note(if most - before < 15000 then 'little' else `{most - before} KB`)";
     assert_eq!(notes(source), "little");
 }
 
