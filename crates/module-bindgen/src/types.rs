@@ -139,13 +139,15 @@ fn types_of(binding: &Binding) -> impl Iterator<Item = &LuauType> {
 }
 
 /// Luau checks a script for all systems at once. So if they only differ in what a call gives, it gives one of
-/// several types, and if some take 64-bit integers where others take numbers, it takes what all of them do.
+/// several types, and if some take 64-bit integers where others take numbers, it takes what all of them do. For any
+/// other difference there are several signatures, and the documentation says where each one is.
 fn signatures_by_kinds(signatures: &[(&Binding, Systems)]) -> Vec<String> {
-    let kind = |parameter: &Parameter| match required(&parameter.of.luau) {
-        LuauType::U64 | LuauType::I64 => LuauType::Number,
-        other => other.clone(),
+    let kinds = |binding: &Binding| {
+        let parameters = binding.parameters.iter();
+        parameters
+            .map(|parameter| kind(&parameter.of.luau))
+            .collect::<Vec<_>>()
     };
-    let kinds = |binding: &Binding| binding.parameters.iter().map(kind).collect::<Vec<_>>();
     let mut calls: Vec<(Vec<LuauType>, Vec<&Binding>)> = Vec::new();
     for (binding, _) in signatures {
         let kinds = kinds(binding);
@@ -154,57 +156,33 @@ fn signatures_by_kinds(signatures: &[(&Binding, Systems)]) -> Vec<String> {
             None => calls.push((kinds, vec![binding])),
         }
     }
-    let systems: Systems = signatures.iter().flat_map(|(_, on)| on).cloned().collect();
-    // Whether there is a signature on each system, not always the same, that takes a call without the parameter at this place, and
-    // perhaps without all behind it.
-    let every_system_can_do_without = |place: usize, has_those_behind: bool| {
-        let can_do_without = |binding: &Binding| {
-            let mut left_out = binding.parameters.iter().skip(place);
-            if has_those_behind {
-                left_out.next().is_none_or(is_optional)
-            } else {
-                left_out.all(is_optional)
-            }
-        };
-        systems.iter().all(|system| {
-            let mut there = signatures.iter().filter(|(_, on)| on.contains(system));
-            there.any(|(binding, _)| can_do_without(binding))
-        })
-    };
-    // On another system, a call can need more. The signature with the most parameters is always left.
-    let calls = calls
-        .iter()
-        .filter(|(kinds, _)| every_system_can_do_without(kinds.len(), false));
+    let calls = calls.iter();
     calls
-        .map(|(kinds, bindings)| merged_signature(kinds, bindings, every_system_can_do_without))
+        .map(|(kinds, bindings)| merged_signature(kinds, bindings))
         .collect()
 }
 
+/// The type itself, or that of ordinary numbers for a 64-bit integer.
+fn kind(luau: &LuauType) -> LuauType {
+    match luau {
+        LuauType::U64 | LuauType::I64 => LuauType::Number,
+        LuauType::Optional(of) => LuauType::Optional(Box::new(kind(of))),
+        other => other.clone(),
+    }
+}
+
 /// One signature for all of these bindings. A parameter whose types differ gets its kind, and results that differ become a
-/// union. There is at least one. `kinds` are those of the parameters, of which each has as many. A parameter is only
-/// optional if every system can do without it.
-fn merged_signature(
-    kinds: &[LuauType],
-    bindings: &[&Binding],
-    every_system_can_do_without: impl Fn(usize, bool) -> bool,
-) -> String {
+/// union. There is at least one. `kinds` are those of the parameters, of which each has as many.
+fn merged_signature(kinds: &[LuauType], bindings: &[&Binding]) -> String {
     let mut merged = bindings[0].clone();
-    let mut are_all_behind_optional = true;
-    for (place, parameter) in merged.parameters.iter_mut().enumerate().rev() {
-        let mut others = bindings.iter().map(|one| &one.parameters[place]);
-        let first = required(&parameter.of.luau);
-        let is_same = others
-            .clone()
-            .all(|other| required(&other.of.luau) == first);
-        let of = if is_same { first } else { &kinds[place] }.clone();
-        let can_be_left_out =
-            others.all(is_optional) && every_system_can_do_without(place, !are_all_behind_optional);
-        are_all_behind_optional &= can_be_left_out;
-        parameter.of.luau = if can_be_left_out {
-            LuauType::Optional(Box::new(of))
-        } else {
-            of
-        };
+    for (place, parameter) in merged.parameters.iter_mut().enumerate() {
+        let of = &parameter.of.luau;
+        if bindings
+            .iter()
+            .any(|one| one.parameters[place].of.luau != *of)
+        {
+            parameter.of.luau = kinds[place].clone();
+        }
     }
     let mut results = Vec::new();
     for binding in bindings {
@@ -223,18 +201,6 @@ fn merged_signature(
         // Luau has no type for a choice between several results and others.
         _ if bindings.iter().any(has_several) => format!("{} -> ...any", parameters(&merged)),
         _ => format!("{} -> ({})", parameters(&merged), results.join(" | ")),
-    }
-}
-
-fn is_optional(parameter: &Parameter) -> bool {
-    matches!(parameter.of.luau, LuauType::Optional(_))
-}
-
-/// The type without the choice to leave it out.
-fn required(luau: &LuauType) -> &LuauType {
-    match luau {
-        LuauType::Optional(of) => required(of),
-        other => other,
     }
 }
 
