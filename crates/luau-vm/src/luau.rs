@@ -155,7 +155,8 @@ mod tests {
         path: &str,
     ) -> String {
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Listed(files), &[LUAU]).unwrap();
+        vm.add_require(Listed(files), &[LUAU], Permissions::everything())
+            .unwrap();
         let source =
             format!("error(require('@test/luau').type_of_module('{path}').head[1].tag, 0)");
         let error = vm.run(c"@/shop/main.luau", source.as_bytes()).unwrap_err();
@@ -179,9 +180,8 @@ mod tests {
     fn configurations_count_for_what_is_in_their_folder() {
         const PEARS: Option<&str> = Some("local price = 3 return price");
         const STRICT: Option<&str> = Some("{ \"languageMode\": \"strict\" }");
-        const AROUND: [(&str, Option<&str>); 2] =
-            [("/shop/pears.luau", PEARS), ("/.luaurc", STRICT)];
-        assert_eq!(tag_of_first_result(&AROUND, "/shop/pears.luau"), "number");
+        let strict = &[("/shop/pears.luau", PEARS), ("/.luaurc", STRICT)];
+        assert_eq!(tag_of_first_result(strict, "/shop/pears.luau"), "number");
         // With two there, neither counts, even if one cannot be read.
         let two = &[
             ("/shop/pears.luau", PEARS),
@@ -189,34 +189,36 @@ mod tests {
             ("/shop/.config.luau", None),
         ];
         assert_eq!(tag_of_first_result(two, "/shop/pears.luau"), "any");
-        // One that runs too long, or takes too much memory, is left out as well.
-        const SETTINGS: &str = "/shop/.config.luau";
-        let endless: [&[_]; 3] = [
-            &[AROUND[0], AROUND[1], (SETTINGS, Some("while true do end"))],
-            &[
-                AROUND[0],
-                AROUND[1],
-                (
-                    SETTINGS,
-                    Some("local all = {} while true do table.insert(all, buffer.create(1e6)) end"),
-                ),
-            ],
-            &[
-                AROUND[0],
-                AROUND[1],
-                (
-                    SETTINGS,
-                    Some("coroutine.wrap(function() while true do end end)()"),
-                ),
-            ],
-        ];
-        for files in endless {
-            assert_eq!(tag_of_first_result(files, "/shop/pears.luau"), "number");
-        }
         let beside = &[("pears.luau", PEARS), ("shop/.luaurc", STRICT)];
         assert_eq!(tag_of_first_result(beside, "shop/../pears.luau"), "any");
         let around = &[("pears.luau", PEARS), (".luaurc", STRICT)];
         assert_eq!(tag_of_first_result(around, "shop/../pears.luau"), "number");
+    }
+
+    /// What it takes would otherwise come on top of what the calling VM can take.
+    #[test]
+    fn a_configuration_that_takes_too_much_is_left_out() {
+        const PEARS: (&str, Option<&str>) =
+            ("/shop/pears.luau", Some("local price = 3 return price"));
+        const STRICT: (&str, Option<&str>) = ("/.luaurc", Some("{ \"languageMode\": \"strict\" }"));
+        const fn around(configuration: &'static str) -> [(&'static str, Option<&'static str>); 3] {
+            [PEARS, STRICT, ("/shop/.config.luau", Some(configuration))]
+        }
+        const TAKES_TOO_MUCH: [&[(&str, Option<&str>)]; 3] = [
+            &around("while true do end"),
+            &around("coroutine.wrap(function() while true do end end)()"),
+            &around(
+                "local pears = string.rep('x', 6e7)
+                local more = pears .. pears
+                return { luau = { languagemode = 'nocheck' } }",
+            ),
+        ];
+        for files in TAKES_TOO_MUCH {
+            assert_eq!(tag_of_first_result(files, "/shop/pears.luau"), "number");
+        }
+        const SMALL: [(&str, Option<&str>); 3] =
+            around("return { luau = { languagemode = 'nocheck' } }");
+        assert_eq!(tag_of_first_result(&SMALL, "/shop/pears.luau"), "any");
     }
 
     /// Luau's own formatting cuts a text off after 512 bytes.
@@ -253,7 +255,8 @@ mod tests {
         }
 
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Deep, &[LUAU]).unwrap();
+        vm.add_require(Deep, &[LUAU], Permissions::everything())
+            .unwrap();
         let source = b"local luau = require('@test/luau')
             local path = string.rep('/folder', 100) .. '/main.luau'
             assert(luau.type_of_module(path).head[1].tag == 'number')

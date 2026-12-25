@@ -32,10 +32,11 @@ pub fn needed_for(function: &[&str]) -> Option<&'static [Permission]> {
         }
         ["@rust/lute", "fs", "symlink"] => Some(&[Permission::Write]),
         // Compiling only calculates, and what is loaded gets no more than the script that loads it. As with `require`,
-        // finding a module tells whether it is there.
+        // finding a module tells whether it is there, and the type of one tells nothing about a file that is no Luau.
         [
             "@neoc/luau",
-            "compile" | "create_span" | "load" | "parse" | "parse_expression" | "resolve_module",
+            "compile" | "create_span" | "load" | "parse" | "parse_expression" | "resolve_module"
+            | "type_of_module",
         ] => Some(&[]),
         // They only calculate, make random keys, or tell the time.
         [

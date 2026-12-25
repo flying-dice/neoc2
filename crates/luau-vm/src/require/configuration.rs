@@ -7,7 +7,21 @@ use luau_sys::*;
 use crate::vm::load_source;
 
 /// The most milliseconds that a configuration can run, before its result is read. It is what the library has as its default.
-pub(super) const TIMEOUT: c_int = 2000;
+const TIMEOUT: c_int = 2000;
+
+/// As [`prepare`], for a VM that `luaL_newstate` has made. It can take 64 MiB, because the limits of the calling VM do not
+/// count in it. Returns [`TIMEOUT`].
+///
+/// # Safety
+/// As for [`prepare`].
+pub(super) unsafe fn limit_and_prepare(l: *mut lua_State) -> c_int {
+    // SAFETY: as above.
+    unsafe {
+        luau_limit_memory(l);
+        prepare(l);
+    }
+    TIMEOUT
+}
 
 /// Prepares the VM that the library has made for a configuration. Without enough memory it leaves a text to
 /// run, which is an error for the script.

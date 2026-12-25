@@ -515,6 +515,10 @@ fn a_configuration_runs_as_luau_says_and_never_ends_the_process() {
         ("error()", "must be a text"),
         ("error(5)", "5"),
         (
+            "local pears = string.rep('x', 6e7) return pears .. pears",
+            "not enough memory",
+        ),
+        (
             "local fruit = {} for _ = 1, 50 do fruit = { fruit, fruit } end return fruit",
             "larger than 10000000 bytes",
         ),

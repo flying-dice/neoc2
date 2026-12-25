@@ -1,7 +1,6 @@
 // `typeofModule` of Lute 1.0.0, on Luau's type checker. Lute's own `type.cpp` makes the tables from the types.
 
 #include <chrono>
-#include <cstddef>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -34,9 +33,6 @@ namespace
 {
 
 using Clock = std::chrono::steady_clock;
-
-// A configuration runs in a VM of its own, for which the limits of the calling one do not count.
-constexpr size_t MAX_CONFIGURATION_MEMORY = 64 << 20;
 
 // The files as `require` finds them.
 struct Files
@@ -94,7 +90,7 @@ struct Files
     }
 
 private:
-    // As `require` does it, but also with a limit for the memory.
+    // As `require` does it.
     void runConfiguration(const std::string& source, Luau::Config& result, const Luau::ConfigOptions::AliasOptions& aliases) const
     {
         Clock::time_point end;
@@ -102,7 +98,7 @@ private:
         callbacks.initCallback = [&](lua_State* configuration)
         {
             end = Clock::now() + std::chrono::milliseconds(functions.prepare_configuration(configuration));
-            // Each coroutine gets the same.
+            // `prepare_configuration` has made sure that each coroutine gets the same.
             lua_setthreaddata(configuration, &end);
         };
         callbacks.interruptCallback = [](lua_State* configuration, int collection)
@@ -112,8 +108,6 @@ private:
                 return;
             if (Clock::now() >= *static_cast<Clock::time_point*>(lua_getthreaddata(configuration)))
                 luaL_errorL(configuration, "configuration execution timed out");
-            if (lua_totalbytes(configuration, 0) > MAX_CONFIGURATION_MEMORY)
-                luaL_errorL(configuration, "the configuration takes too much memory");
         };
         Luau::extractLuauConfig(source, result, aliases, callbacks);
     }

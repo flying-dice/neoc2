@@ -41,7 +41,8 @@ pub struct lute_ModuleFiles {
     /// of each, and then whether it is written in Luau.
     pub configurations: lua_CFunction,
     /// Prepares the VM that Luau's library has made for a configuration in Luau, right before that runs. Returns the most
-    /// milliseconds that it can run.
+    /// milliseconds that it can run. Each coroutine that the configuration makes must get the thread data of the one that
+    /// makes it, because `types.cpp` keeps the end of that time there.
     pub prepare_configuration: unsafe extern "C-unwind" fn(*mut lua_State) -> c_int,
 }
 
@@ -147,6 +148,9 @@ unsafe extern "C-unwind" {
     pub fn lute_load(l: *mut lua_State) -> c_int;
     pub fn lute_parse(l: *mut lua_State) -> c_int;
     pub fn lute_parse_expression(l: *mut lua_State) -> c_int;
+
+    /// From `memory.cpp`. Gives a VM that `luaL_newstate` has made at most 64 MiB from now on.
+    pub fn luau_limit_memory(l: *mut lua_State);
 
     /// From `types.cpp`, for a script to call with the path of a module.
     pub fn lute_type_of_module(l: *mut lua_State, files: lute_ModuleFiles) -> c_int;
