@@ -214,15 +214,15 @@ fn vm_with_memory_limit() -> Result<Vm, Error> {
     Ok(vm)
 }
 
-/// A script in it can open the gate.
-fn gated_vm(limits: WorkerLimits) -> Vm {
+/// A script in it can open the gate for its workers, whose VMs are from `new_vm`.
+fn gated_vm(limits: WorkerLimits, new_vm: fn() -> Result<Vm, Error>) -> Vm {
     let mut vm = with_notes(worker_vm().unwrap());
     let gate = Arc::<AtomicBool>::default();
     GATE.set(gate.clone());
     vm.offer(c"open_gate", || set_gate(true)).unwrap();
     vm.add_workers(limits, move || {
         GATE.set(gate.clone());
-        worker_vm()
+        new_vm()
     });
     vm
 }
@@ -424,7 +424,7 @@ fn a_call_gets_its_own_answer() {
 
 #[test]
 fn a_call_that_is_cancelled_before_its_turn_never_runs() {
-    let mut vm = gated_vm(WorkerLimits::default());
+    let mut vm = gated_vm(WorkerLimits::default(), worker_vm);
     // Also if the script goes on without waiting until the worker has had time for the call.
     for goes_on in [
         "",
@@ -825,16 +825,10 @@ fn run_with_failing_worker(source: &str) -> Error {
         let scope = SCOPE.with_borrow(Clone::clone).unwrap();
         assert!(scope.wait_for_all(Duration::from_secs(60)));
     }
-    let gate = Arc::<AtomicBool>::default();
-    GATE.set(gate.clone());
-    let mut vm = worker_vm().unwrap();
+    let mut vm = gated_vm(WorkerLimits::default(), vm_with_memory_limit);
     vm.limit(Limits {
         time: Some(Duration::from_secs(60)),
         ..Limits::default()
-    });
-    vm.add_workers(WorkerLimits::default(), move || {
-        GATE.set(gate.clone());
-        vm_with_memory_limit()
     });
     SCOPE.set(Some(vm.tasks().workers.as_ref().unwrap().scope.clone()));
     vm.offer(c"let_worker_fail", let_worker_fail).unwrap();
@@ -938,7 +932,7 @@ fn a_long_name_of_a_script_is_in_the_budget() {
 
 #[test]
 fn copies_have_a_budget_together() {
-    let mut vm = gated_vm(FEW_WORKERS);
+    let mut vm = gated_vm(FEW_WORKERS, worker_vm);
     let source = "
         local function why(...) note(`{select(2, pcall(...))};`) end
         local text = string.rep('x', 600000)

@@ -256,8 +256,8 @@ pub(crate) unsafe fn run(main: *mut lua_State, script: Coroutine) -> Result<(), 
 }
 
 /// Ends the workers of a script that has ended with this result, and returns the result of all. Of several errors the first of these counts: that of a
-/// limit, that of the script, that of a worker, and that a task has failed. An error that came of a worker's is not that of the script: see
-/// [`record_failure`].
+/// limit, that of the script, that of a worker, and that a task has failed. That of the script only counts if it did not come of a worker's: see
+/// [`record_failure`]. No worker may have interrupted what shows it either: see [`end_with_error`].
 ///
 /// # Safety
 /// As for [`run`].
