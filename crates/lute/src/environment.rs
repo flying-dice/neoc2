@@ -29,12 +29,21 @@ struct Change {
     value: Option<OsString>,
 }
 
-/// For the names and values of all changes together. No system gives a program as much.
+/// For all changes together. No system gives a program as much in its variables.
 const MAX_SIZE_OF_CHANGES: usize = 64 << 20;
+
+/// How much memory a change takes, so that many short ones count too.
+fn size_of_change(name: &OsStr, value: Option<&OsStr>) -> usize {
+    /// More than what the map and the system need for each of the three texts.
+    const OVERHEAD: usize = 256;
+
+    // The key is as long as the name.
+    2 * name.len() + value.map_or(0, OsStr::len) + OVERHEAD
+}
 
 impl Change {
     fn size(&self) -> usize {
-        self.name.len() + self.value.as_ref().map_or(0, |value| value.len())
+        size_of_change(&self.name, self.value.as_deref())
     }
 }
 
@@ -68,7 +77,7 @@ pub fn set(name: &[u8], value: Option<&[u8]>) -> Result<(), Error> {
             changes.size -= before;
             return Ok(());
         }
-        let size = changes.size - before + name.len() + value.map_or(0, OsStr::len);
+        let size = changes.size - before + size_of_change(&name, value);
         if size > MAX_SIZE_OF_CHANGES {
             return Err(Error::TooManyVariables);
         }
@@ -199,6 +208,10 @@ mod tests {
         set(b"LUTE_A", Some(&value)).unwrap();
         let refused = set(b"LUTE_B", Some(&value)).unwrap_err();
         assert_eq!(refused.kind(), ErrorKind::QuotaExceeded);
+        set(b"LUTE_A", Some(b"")).unwrap();
+        let names = (0..MAX_SIZE_OF_CHANGES / 256).map(|number| format!("LUTE_{number}"));
+        let mut changes = names.map(|name| set(name.as_bytes(), Some(b"")));
+        assert!(changes.any(|change| change.is_err()));
     }
 
     /// On Windows, also in a console that has hidden ones.

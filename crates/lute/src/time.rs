@@ -16,8 +16,8 @@ const NANOSECONDS_PER_SECOND: u128 = 1_000_000_000;
 pub fn multiply(seconds: f64, nanoseconds: f64, factor: f64) -> (f64, f64) {
     let exact = || {
         let nanoseconds = in_nanoseconds(seconds, nanoseconds)?;
-        let (above, below) = fraction(factor)?;
-        rounded(nanoseconds.checked_mul(above)?, below)
+        let (numerator, denominator) = fraction(factor)?;
+        rounded(nanoseconds.checked_mul(numerator)?, denominator)
     };
     exact().unwrap_or_else(|| carry(seconds * factor, nanoseconds * factor))
 }
@@ -26,11 +26,11 @@ pub fn multiply(seconds: f64, nanoseconds: f64, factor: f64) -> (f64, f64) {
 pub fn divide(seconds: f64, nanoseconds: f64, divisor: f64) -> (f64, f64) {
     let exact = || {
         let nanoseconds = in_nanoseconds(seconds, nanoseconds)?;
-        let (above, below) = fraction(divisor)?;
-        if below == 1 {
-            return nanoseconds.checked_div(above).map(split);
+        let (numerator, denominator) = fraction(divisor)?;
+        if denominator == 1 {
+            return nanoseconds.checked_div(numerator).map(split);
         }
-        rounded(nanoseconds.checked_mul(below)?, above)
+        rounded(nanoseconds.checked_mul(denominator)?, numerator)
     };
     exact().unwrap_or_else(|| carry(seconds / divisor, nanoseconds / divisor))
 }
@@ -45,7 +45,8 @@ fn whole(number: f64) -> Option<u128> {
     is_whole.then_some(number as u128)
 }
 
-/// The two whole numbers that this one is exactly, one above the other. Nothing if it is below 0 or needs large ones.
+/// The two whole numbers that this one is exactly, as a numerator and a denominator. Nothing if it is below 0 or needs
+/// large ones.
 fn fraction(number: f64) -> Option<(u128, u128)> {
     // A number is stored as a whole one, and how often to halve it.
     let doubled = |times| number * 2_f64.powi(times);
@@ -53,8 +54,10 @@ fn fraction(number: f64) -> Option<(u128, u128)> {
     Some((whole(doubled(halvings))?, 1 << halvings))
 }
 
-fn rounded(above: u128, below: u128) -> Option<(f64, f64)> {
-    let nanoseconds = above.checked_add(below / 2)?.checked_div(below)?;
+fn rounded(numerator: u128, denominator: u128) -> Option<(f64, f64)> {
+    let nanoseconds = numerator
+        .checked_add(denominator / 2)?
+        .checked_div(denominator)?;
     Some(split(nanoseconds))
 }
 

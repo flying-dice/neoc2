@@ -9,14 +9,14 @@ pub fn write(texts: Vec<&[u8]>) -> Result<(), Error> {
         .iter()
         .try_for_each(|text| output.write_all(text))
         .and_then(|()| output.flush())
-        .map_err(Error::Output)
+        .map_err(Error::Stdout)
 }
 
 /// What stdin has next: a line from a terminal, and from a pipe or a file as much as there is, up to 64 KiB. It
 /// waits until there is something. [`Error::EndOfInput`] if nothing will come any more.
 pub fn read() -> Result<Vec<u8>, Error> {
     let mut input = vec![0; 1 << 16];
-    let size = io::stdin().read(&mut input).map_err(Error::Input)?;
+    let size = io::stdin().read(&mut input).map_err(Error::Stdin)?;
     if size == 0 {
         return Err(Error::EndOfInput);
     }
