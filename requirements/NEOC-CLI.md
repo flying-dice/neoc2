@@ -14,7 +14,7 @@ Where Luau can make it, scripts run as [native code](features/010-run-scripts-as
 Scripts can be [split into files](features/012-split-a-script-into-files.feature). The first parts of [Lute's library](features/013-run-my-lute-project.feature) work, measured by Lute's own tests.
 
 For files, the network, other programs and environment variables, a script needs a [permission](features/017-decide-what-a-script-may-reach.feature),
-which `--allow` gives. No function needs one yet.
+as in `--allow=read,network`. neoc has no functions for these yet, so for now `--allow` changes nothing.
 
 ## Next
 

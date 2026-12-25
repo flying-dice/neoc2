@@ -8,7 +8,7 @@ Feature: Decide what a script may reach
   and the folder for temporary files. For anything else it needs a permission:
 
   | permission    | what the script can do with it                                        | what else that means                                              |
-  | `read`        | read files and folders                                                | on Linux, also the environment variables, which are files there   |
+  | `read`        | read files and folders                                                | on Linux, also the environment variables, in `/proc/self/environ` |
   | `write`       | create, change and delete files and folders                           | as good as `all`: it can change a file that you run later         |
   | `network`     | connect to others, let others connect, and look up addresses          |                                                                   |
   | `environment` | read and change environment variables, where many keep their passwords |                                                                   |

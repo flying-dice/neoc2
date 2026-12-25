@@ -71,14 +71,14 @@ impl FromStr for Permission {
 /// What the scripts of one VM may reach. A panic in one of the functions ends the process.
 pub struct Permissions {
     pub allowed: Vec<Permission>,
-    /// What a script needs to call a function of a module, all of them together. The function comes as a script
-    /// finds it, such as `@rust/std.fs.read_to_string`. With `None`, it needs [`Permission::All`], so give that for
+    /// What a script needs to call a function of a module, all of them together. The function comes as the
+    /// names by which a script finds it, such as `["@rust/std", "fs", "read_to_string"]`. With `None`, it needs [`Permission::All`], so give that for
     /// every function that you do not know. `&[]` is for one that reaches nothing outside of the script, or that tells
     /// what you let every script know, such as the current folder.
     ///
     /// Nothing checks what you say here. Think of everything that the function calls: one that only looks whether
     /// a file is there reads the disk.
-    pub needed_for: fn(function: &str) -> Option<&'static [Permission]>,
+    pub needed_for: fn(function: &[&str]) -> Option<&'static [Permission]>,
     /// What an error tells the reader to do, from the names of the missing permissions, such as `read,write`.
     /// Called for each function that scripts do not get, when one loads its module.
     pub how_to_allow: fn(missing: &str) -> String,
@@ -95,11 +95,13 @@ impl Permissions {
         (!names.is_empty()).then(|| names.join(","))
     }
 
-    /// Why scripts do not get this function of a module, or `None` if they do.
-    pub(crate) fn denial(&self, module: &str, function: &CStr) -> Option<String> {
-        let name = function.to_string_lossy();
-        let needed = (self.needed_for)(&format!("{module}.{name}"));
+    /// Why scripts do not get the function with these names, or `None` if they do. A function whose names are not
+    /// UTF-8 is one that the host cannot know.
+    pub(crate) fn denial(&self, function: &[&CStr]) -> Option<String> {
+        let names: Option<Vec<_>> = function.iter().map(|name| name.to_str().ok()).collect();
+        let needed = names.and_then(|names| (self.needed_for)(&names));
         let missing = self.missing(needed.unwrap_or(&[Permission::All]))?;
+        let name = function.last()?.to_string_lossy();
         let how_to_allow = (self.how_to_allow)(&missing);
         Some(format!("'{name}' needs a permission. {how_to_allow}"))
     }

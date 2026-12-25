@@ -38,8 +38,8 @@ are against a question in the terminal.
 - **`luau-vm` takes the permissions from its host**, for each VM. So the command line has one set, and NeoCloud can have one for each app.
 
 **Where it is enforced**
-- **When a VM hands a function out.** A refused one is replaced by one that raises an error. So a module loads as always, and a call that is
-  allowed costs nothing more.
+- **When a VM hands out a function of a module.** A refused one is replaced by one that raises an error. So a module loads as always, and a call that
+  is allowed costs nothing more. What a host gives to every script as a global has no permissions.
 - **A permission holds for the whole VM**, and cannot be taken back while it runs. A VM that a script starts gets the same permissions or fewer.
 
 ## Consequences

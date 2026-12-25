@@ -27,9 +27,9 @@ impl Arguments {
         arguments.as_ref().map_err(String::as_str)
     }
 
-    /// The file of the script, and what is behind it.
-    pub fn of_script() -> &'static [OsString] {
-        // With an error, no script runs that could ask.
+    /// What [`Self::of_script`] is for the running program. Empty if its arguments are wrong, but then no script runs
+    /// that could ask.
+    pub fn of_running_script() -> &'static [OsString] {
         Self::get().map_or(&[], |arguments| &arguments.of_script)
     }
 

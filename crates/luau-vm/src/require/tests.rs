@@ -86,9 +86,9 @@ fn allowed(permissions: &[Permission]) -> Permissions {
     Permissions {
         allowed: permissions.to_vec(),
         needed_for: |function| match function {
-            "@rust/disk.read" => Some(&[Read]),
-            "@rust/disk.files.copy" => Some(&[Read, Write]),
-            "@rust/disk.unknown" => None,
+            ["@rust/disk", "read"] => Some(&[Read]),
+            ["@rust/disk", "files", "copy"] => Some(&[Read, Write]),
+            ["@rust/disk", ..] => None,
             _ => Some(&[]),
         },
         how_to_allow: |missing| format!("Ask for {missing}."),
@@ -1012,7 +1012,14 @@ fn a_module_that_has_itself_inside_is_an_error() {
 
 const DISK: &[Module] = &[Module {
     name: c"@rust/disk",
-    functions: || vec![Offer::new(c"read", || 3.0), Offer::new(c"unknown", || 3.0)],
+    functions: || {
+        vec![
+            Offer::new(c"read", || 3.0),
+            Offer::new(c"unknown", || 3.0),
+            Offer::new(c"files.copy", || 3.0),
+            Offer::new(c"\xff", || 3.0),
+        ]
+    },
     modules: || {
         vec![Module {
             name: c"files",
@@ -1054,6 +1061,12 @@ fn a_function_works_only_with_all_the_permissions_that_it_needs() {
         &[Read, Write, Network, Environment, Programs],
         "unknown"
     ));
+    // Neither for a name that only looks like the way to another function, or that is not UTF-8.
+    for name in ["files.copy", r"\xff"] {
+        let source = format!("assert(require('@rust/disk')['{name}']() == 3)");
+        assert!(run_with_disk(&[Read, Write], &source).is_err());
+        run_with_disk(&[All], &source).unwrap();
+    }
     for name in ["read", "files.copy", "unknown"] {
         assert!(is_allowed(&[All], name));
     }
