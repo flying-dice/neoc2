@@ -5,18 +5,20 @@ use std::{
     ffi::{CStr, CString, c_int},
     io,
     path::{Path, PathBuf},
-    ptr, thread,
+    thread,
+    time::Duration,
 };
 
 use luau_sys::{
-    LUA_OK, LUA_TFUNCTION, LUA_TSTRING, lua_State, lua_close, lua_cpcall, lua_newstate, lua_settop,
+    LUA_OK, LUA_TFUNCTION, LUA_TSTRING, lua_State, lua_close, lua_cpcall, lua_settop,
     lua_touserdata, lua_type,
 };
 
 use super::configuration;
 use crate::{
-    Error, Files, Module, Object, ObjectType, Offer, Permission, Permissions, Refused, Vm,
-    tests::{ALLOCATIONS_LEFT, allocate},
+    Error, Files, Limits, Module, Object, ObjectType, Offer, Permission, Permissions, Refused, Vm,
+    limits::Limiter,
+    tests::{ALLOCATIONS_LEFT, memory_limit, time_limit},
     vm::load_source,
 };
 
@@ -141,6 +143,70 @@ fn a_script_loads_a_file_that_loads_a_rust_module() {
     let source = b"assert(require('@stock/pears') == 8)";
     vm.run(c"@main.luau", source).unwrap();
     vm.run(c"@main.luau", source).unwrap();
+}
+
+#[test]
+fn a_limit_holds_in_a_module_and_names_its_line() {
+    let files = Memory::new(&[("/home/shop/endless.luau", "end_time()\nwhile true do end")]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.register(c"end_time", |state| {
+        // SAFETY: the script that calls this has a limit for its time.
+        unsafe { state.end_time() };
+        state.return_nothing()
+    })
+    .unwrap();
+    vm.limit(time_limit(Duration::from_secs(3600)));
+    let error = vm
+        .run(
+            c"@main.luau",
+            b"while true do pcall(require, './endless') end",
+        )
+        .unwrap_err();
+    assert_eq!(
+        error,
+        "endless.luau:2: the script takes longer than its limit of 3600s"
+    );
+    vm.limit(Limits::default());
+    vm.run(c"@main.luau", b"").unwrap();
+}
+
+#[test]
+fn a_memory_limit_names_the_line_in_the_module() {
+    let files = Memory::new(&[(
+        "/home/shop/shelf.luau",
+        "local all = {}\nwhile true do table.insert(all, buffer.create(1000)) end",
+    )]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.limit(memory_limit(4 << 20));
+    let error = vm.run(c"@main.luau", b"require('./shelf')").unwrap_err();
+    assert_eq!(
+        error,
+        "shelf.luau:2: the script needs more memory than its limit of 4 MiB"
+    );
+}
+
+#[test]
+fn what_a_stopped_script_put_in_a_module_is_gone() {
+    let files = Memory::new(&[("/home/shop/shelf.luau", "return {}")]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.limit(memory_limit(16 << 20));
+    for (ending, must_stop) in [
+        ("while true do put(100000) end", true),
+        ("for _ = 1, 140 do put(100000) end", false),
+    ] {
+        let source = format!(
+            "local shelf = require('./shelf')
+            local function put(size) table.insert(shelf, buffer.create(size)) end
+            {ending}"
+        );
+        let ended = vm.run(c"@main.luau", source.as_bytes());
+        assert_eq!(ended.is_err(), must_stop, "{ended:?}");
+        vm.run(c"@main.luau", b"local large = buffer.create(12e6)")
+            .unwrap();
+    }
 }
 
 /// The root has no name, so `init.luau` in it is a file like any other.
@@ -571,9 +637,10 @@ fn a_configuration_without_memory_is_an_error() {
             allocations,
             type_left_to_run: LUA_TSTRING,
         };
-        // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
+        let limiter = Limiter::new();
+        // SAFETY: nobody else has the new state, and it is closed before the limiter goes.
         let status = unsafe {
-            let l = lua_newstate(Some(allocate), ptr::null_mut());
+            let l = limiter.new_state();
             assert!(!l.is_null());
             let status = lua_cpcall(l, Some(prepare), (&raw mut attempt).cast());
             // An error skips the line that does this in `prepare`.
@@ -1161,8 +1228,7 @@ fn a_module_that_runs_out_of_memory_leaves_the_methods_as_they_are() {
     // Luau asks for memory for many small values at once, so other ones must have it ask at each place.
     for others in 0..500 {
         OTHERS.set(others);
-        // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
-        let mut vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) }.unwrap();
+        let mut vm = Vm::without_native_code().unwrap();
         vm.offer(c"pear", || Object::new(Pear)).unwrap();
         vm.offer(c"pip", || Object::new(Pip)).unwrap();
         vm.offer(c"others_before", || OTHERS.get()).unwrap();
