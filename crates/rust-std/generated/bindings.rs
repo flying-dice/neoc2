@@ -152,6 +152,166 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             ],
         },
         ::luau_vm::Module {
+            name: c"boxed",
+            functions: || ::std::vec![
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"Box",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"into_non_null", |a0: ::luau_vm::Object<::std::boxed::Box<::luau_vm::Item>>| ::luau_vm::Object::<::std::ptr::NonNull<::luau_vm::Item>>::new(::std::boxed::Box::into_non_null(a0.into_inner()))),
+                        ::luau_vm::Offer::new(c"into_non_null_with_allocator", |a0: ::luau_vm::Object<::std::boxed::Box<::luau_vm::Item>>| { let (one, other) = ::std::boxed::Box::into_non_null_with_allocator(a0.into_inner()); (::luau_vm::Object::<::std::ptr::NonNull<::luau_vm::Item>>::new(one), ::luau_vm::Object::new(other)) }),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::boxed::Box<::luau_vm::Item>>::new(::std::boxed::Box::new(a0))),
+                        ::luau_vm::Offer::new(c"new_in", |a0: ::luau_vm::Item, a1: &::std::alloc::Global| ::luau_vm::Object::<::std::boxed::Box<::luau_vm::Item>>::new(::std::boxed::Box::new_in(a0, *a1))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::boxed::Box<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `&mut T`", names: "leak" },
+                        ::luau_vm::Refused { reason: "it gives `&std::alloc::Global`", names: "allocator" },
+                        ::luau_vm::Refused { reason: "it gives `(*mut T, std::alloc::Global)`", names: "into_raw_with_allocator" },
+                        ::luau_vm::Refused { reason: "it gives `(T, Box<MaybeUninit<T>>)`", names: "take" },
+                        ::luau_vm::Refused { reason: "it gives `*const T`", names: "as_ptr" },
+                        ::luau_vm::Refused { reason: "it gives `*mut T`", names: "as_mut_ptr into_raw" },
+                        ::luau_vm::Refused { reason: "it gives `Box<MaybeUninit<T>>`", names: "new_uninit new_zeroed" },
+                        ::luau_vm::Refused { reason: "it gives `Box<[MaybeUninit<T>]>`", names: "new_uninit_slice new_zeroed_slice" },
+                        ::luau_vm::Refused { reason: "it gives `Pin<Box<T>>`", names: "into_pin pin" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`alloc_slice_into_array`)", names: "into_array" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`allocator_ext`)", names: "new_uninit_in new_uninit_slice_in new_zeroed_in new_zeroed_slice_in pin_in try_new try_new_in try_new_uninit try_new_uninit_in try_new_uninit_slice try_new_uninit_slice_in try_new_zeroed try_new_zeroed_in try_new_zeroed_slice try_new_zeroed_slice_in" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`box_as_non_null`)", names: "as_non_null" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`box_into_boxed_slice`)", names: "into_boxed_slice" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`box_into_inner`)", names: "into_inner" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`clone_from_ref`)", names: "clone_from_ref clone_from_ref_in try_clone_from_ref try_clone_from_ref_in" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`downcast_unchecked`)", names: "downcast_unchecked" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`smart_pointer_try_map`)", names: "try_map" },
+                        ::luau_vm::Refused { reason: "it is unsafe", names: "assume_init from_non_null from_non_null_in from_raw from_raw_in" },
+                        ::luau_vm::Refused { reason: "it takes `Box<MaybeUninit<T>>`", names: "write" },
+                        ::luau_vm::Refused { reason: "it takes `Box<dyn Any + Send + Sync>`", names: "downcast" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce(Item)`, `&str: FnOnce(Item)`", names: "map" },
+                    ],
+                },
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`thin_box`)", names: "ThinBox" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "BoxedArrayIntoIter" },
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"cell",
+            functions: || ::std::vec![
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"Cell",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::cell::Cell<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::cell::Cell::into_inner(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::cell::Cell<::luau_vm::Item>>::new(::std::cell::Cell::new(a0))),
+                        ::luau_vm::Offer::new(c"replace", |a0: &::std::cell::Cell<::luau_vm::Item>, a1: ::luau_vm::Item| -> ::luau_vm::Item { ::std::cell::Cell::replace(a0, a1) }),
+                        ::luau_vm::Offer::new(c"set", |a0: &::std::cell::Cell<::luau_vm::Item>, a1: ::luau_vm::Item| -> () { ::std::cell::Cell::set(a0, a1) }),
+                        ::luau_vm::Offer::new(c"swap", |a0: &::std::cell::Cell<::luau_vm::Item>, a1: &::std::cell::Cell<::luau_vm::Item>| -> () { ::std::cell::Cell::swap(a0, a1) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::cell::Cell<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "`Item: Copy` does not hold", names: "get update" },
+                        ::luau_vm::Refused { reason: "`Item: Default` does not hold", names: "take" },
+                        ::luau_vm::Refused { reason: "it gives `&mut T`", names: "get_mut" },
+                        ::luau_vm::Refused { reason: "it gives `*mut T`", names: "as_ptr" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`cell_get_cloned`)", names: "get_cloned" },
+                        ::luau_vm::Refused { reason: "it takes `&Cell<[T; N]>`", names: "as_array_of_cells" },
+                        ::luau_vm::Refused { reason: "it takes `&Cell<[T]>`", names: "as_slice_of_cells" },
+                        ::luau_vm::Refused { reason: "it takes `&mut T`", names: "from_mut" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"LazyCell",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"force", |a0: &::std::cell::LazyCell<::luau_vm::Item>| ::std::clone::Clone::clone(::std::cell::LazyCell::force(a0))),
+                        ::luau_vm::Offer::new(c"get", |a0: &::std::cell::LazyCell<::luau_vm::Item>| ::std::option::Option::map(::std::cell::LazyCell::get(a0), ::std::clone::Clone::clone)),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::cell::LazyCell<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `&mut T`", names: "force_mut" },
+                        ::luau_vm::Refused { reason: "it gives `Option<&mut T>`", names: "get_mut" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`lazy_cell_into_inner`)", names: "into_inner" },
+                        ::luau_vm::Refused { reason: "it takes `F`", names: "new" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"OnceCell",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"get", |a0: &::std::cell::OnceCell<::luau_vm::Item>| ::std::option::Option::map(::std::cell::OnceCell::get(a0), ::std::clone::Clone::clone)),
+                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::cell::OnceCell<::luau_vm::Item>>| -> ::std::option::Option<::luau_vm::Item> { ::std::cell::OnceCell::into_inner(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::cell::OnceCell<::luau_vm::Item>>::new(::std::cell::OnceCell::new())),
+                        ::luau_vm::Offer::new(c"take", |a0: &mut ::std::cell::OnceCell<::luau_vm::Item>| -> ::std::option::Option<::luau_vm::Item> { ::std::cell::OnceCell::take(a0) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::cell::OnceCell<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it fails with `T`, which is no `Error`", names: "set" },
+                        ::luau_vm::Refused { reason: "it gives `Option<&mut T>`", names: "get_mut" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`once_cell_get_mut`)", names: "get_mut_or_init get_mut_or_try_init" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`once_cell_new_init`)", names: "new_init" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`once_cell_try_insert`)", names: "try_insert" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`once_cell_try`)", names: "get_or_try_init" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce()`, `&str: FnOnce()`", names: "get_or_init" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"RefCell",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::cell::RefCell<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::cell::RefCell::into_inner(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::cell::RefCell<::luau_vm::Item>>::new(::std::cell::RefCell::new(a0))),
+                        ::luau_vm::Offer::new(c"replace", |a0: &::std::cell::RefCell<::luau_vm::Item>, a1: ::luau_vm::Item| -> ::luau_vm::Item { ::std::cell::RefCell::replace(a0, a1) }),
+                        ::luau_vm::Offer::new(c"swap", |a0: &::std::cell::RefCell<::luau_vm::Item>, a1: &::std::cell::RefCell<::luau_vm::Item>| -> () { ::std::cell::RefCell::swap(a0, a1) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::cell::RefCell<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "`Item: Default` does not hold", names: "take" },
+                        ::luau_vm::Refused { reason: "it gives `&mut T`", names: "get_mut" },
+                        ::luau_vm::Refused { reason: "it gives `*mut T`", names: "as_ptr" },
+                        ::luau_vm::Refused { reason: "it gives `Ref<'_, T>`", names: "borrow try_borrow" },
+                        ::luau_vm::Refused { reason: "it gives `RefMut<'_, T>`", names: "borrow_mut try_borrow_mut" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`cell_leak`)", names: "undo_leak" },
+                        ::luau_vm::Refused { reason: "it is unsafe", names: "try_borrow_unguarded" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a mut Item)`, `for<'a> &str: FnOnce(&'a mut Item)`", names: "replace_with" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"UnsafeCell",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::cell::UnsafeCell<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::cell::UnsafeCell::into_inner(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::cell::UnsafeCell<::luau_vm::Item>>::new(::std::cell::UnsafeCell::new(a0))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::cell::UnsafeCell<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `&mut T`", names: "get_mut" },
+                        ::luau_vm::Refused { reason: "it gives `*mut T`", names: "get" },
+                        ::luau_vm::Refused { reason: "it is unsafe", names: "as_mut_unchecked as_ref_unchecked replace" },
+                        ::luau_vm::Refused { reason: "it takes `&mut T`", names: "from_mut" },
+                        ::luau_vm::Refused { reason: "it takes `*const UnsafeCell<T>`", names: "raw_get" },
+                    ],
+                },
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`cell_get_cloned`)", names: "CloneFromCell" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`covariant_unsafe_cell`)", names: "CovariantUnsafeCell" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`sync_unsafe_cell`)", names: "SyncUnsafeCell" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "BorrowError BorrowMutError Ref RefMut" },
+            ],
+        },
+        ::luau_vm::Module {
             name: c"char",
             functions: || ::std::vec![
             ],
@@ -216,6 +376,311 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a f64)`, `for<'a> &str: FnMut(&'a f64)`, `for<'a> f64: FnMut(&'a &str)`, `for<'a> &str: FnMut(&'a &str)`", names: "max_by_key min_by_key" },
                 ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Reverse" },
                 ::luau_vm::Refused { reason: "scripts only get functions", names: "Eq Ord PartialEq PartialOrd" },
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"collections",
+            functions: || ::std::vec![
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"BTreeMap",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"append", |a0: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>, a1: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>| -> () { ::std::collections::BTreeMap::append(a0, a1) }),
+                        ::luau_vm::Offer::new(c"clear", |a0: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>| -> () { ::std::collections::BTreeMap::clear(a0) }),
+                        ::luau_vm::Offer::new(c"contains_key", |a0: &::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::collections::BTreeMap::contains_key(a0, &a1.0) }),
+                        ::luau_vm::Offer::new(c"first_key_value", |a0: &::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>| ::std::option::Option::map(::std::collections::BTreeMap::first_key_value(a0), |result| { let (one, other) = result; (::std::clone::Clone::clone(one), ::std::clone::Clone::clone(other)) })),
+                        ::luau_vm::Offer::new(c"get", |a0: &::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| ::std::option::Option::map(::std::collections::BTreeMap::get(a0, &a1.0), ::std::clone::Clone::clone)),
+                        ::luau_vm::Offer::new(c"get_key_value", |a0: &::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| ::std::option::Option::map(::std::collections::BTreeMap::get_key_value(a0, &a1.0), |result| { let (one, other) = result; (::std::clone::Clone::clone(one), ::std::clone::Clone::clone(other)) })),
+                        ::luau_vm::Offer::new(c"insert", |a0: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key, a2: ::luau_vm::Item| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::BTreeMap::insert(a0, a1.0, a2) }),
+                        ::luau_vm::Offer::new(c"into_keys", |a0: ::luau_vm::Object<::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>>| ::luau_vm::Object::<::std::collections::btree_map::IntoKeys<::luau_vm::Item, ::luau_vm::Item>>::new(::std::collections::BTreeMap::into_keys(a0.into_inner()))),
+                        ::luau_vm::Offer::new(c"into_values", |a0: ::luau_vm::Object<::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>>| ::luau_vm::Object::<::std::collections::btree_map::IntoValues<::luau_vm::Item, ::luau_vm::Item>>::new(::std::collections::BTreeMap::into_values(a0.into_inner()))),
+                        ::luau_vm::Offer::new(c"is_empty", |a0: &::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>| -> bool { ::std::collections::BTreeMap::is_empty(a0) }),
+                        ::luau_vm::Offer::new(c"last_key_value", |a0: &::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>| ::std::option::Option::map(::std::collections::BTreeMap::last_key_value(a0), |result| { let (one, other) = result; (::std::clone::Clone::clone(one), ::std::clone::Clone::clone(other)) })),
+                        ::luau_vm::Offer::new(c"len", |a0: &::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>| -> usize { ::std::collections::BTreeMap::len(a0) }),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>>::new(::std::collections::BTreeMap::new())),
+                        ::luau_vm::Offer::new(c"pop_first", |a0: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>| -> ::std::option::Option<(::luau_vm::Item, ::luau_vm::Item)> { ::std::collections::BTreeMap::pop_first(a0) }),
+                        ::luau_vm::Offer::new(c"pop_last", |a0: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>| -> ::std::option::Option<(::luau_vm::Item, ::luau_vm::Item)> { ::std::collections::BTreeMap::pop_last(a0) }),
+                        ::luau_vm::Offer::new(c"remove", |a0: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::BTreeMap::remove(a0, &a1.0) }),
+                        ::luau_vm::Offer::new(c"remove_entry", |a0: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| -> ::std::option::Option<(::luau_vm::Item, ::luau_vm::Item)> { ::std::collections::BTreeMap::remove_entry(a0, &a1.0) }),
+                        ::luau_vm::Offer::new(c"split_off", |a0: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| ::luau_vm::Object::<::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>>::new(::std::collections::BTreeMap::split_off(a0, &a1.0))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `Option<&mut V>`", names: "get_mut" },
+                        ::luau_vm::Refused { reason: "it gives `Option<std::collections::btree_map::OccupiedEntry<'_, K, V>>`", names: "first_entry last_entry" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::btree_map::Entry<'_, K, V>`", names: "entry" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::btree_map::Iter<'_, K, V>`", names: "iter" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::btree_map::IterMut<'_, K, V>`", names: "iter_mut" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::btree_map::Keys<'_, K, V>`", names: "keys" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::btree_map::Values<'_, K, V>`", names: "values" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::btree_map::ValuesMut<'_, K, V>`", names: "values_mut" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`btree_cursors`)", names: "lower_bound lower_bound_mut upper_bound upper_bound_mut" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`btree_merge`)", names: "merge" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`btreemap_alloc`)", names: "new_in" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`map_try_insert`)", names: "try_insert" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: RangeBounds<Item>`, `&str: RangeBounds<Item>`", names: "extract_if range range_mut" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a, 'b> f64: FnMut(&'a Item, &'b mut Item)`, `for<'a, 'b> &str: FnMut(&'a Item, &'b mut Item)`", names: "retain" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"BTreeSet",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"append", |a0: &mut ::std::collections::BTreeSet<::luau_vm::Item>, a1: &mut ::std::collections::BTreeSet<::luau_vm::Item>| -> () { ::std::collections::BTreeSet::append(a0, a1) }),
+                        ::luau_vm::Offer::new(c"clear", |a0: &mut ::std::collections::BTreeSet<::luau_vm::Item>| -> () { ::std::collections::BTreeSet::clear(a0) }),
+                        ::luau_vm::Offer::new(c"contains", |a0: &::std::collections::BTreeSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::collections::BTreeSet::contains(a0, &a1.0) }),
+                        ::luau_vm::Offer::new(c"first", |a0: &::std::collections::BTreeSet<::luau_vm::Item>| ::std::option::Option::map(::std::collections::BTreeSet::first(a0), ::std::clone::Clone::clone)),
+                        ::luau_vm::Offer::new(c"get", |a0: &::std::collections::BTreeSet<::luau_vm::Item>, a1: ::luau_vm::Key| ::std::option::Option::map(::std::collections::BTreeSet::get(a0, &a1.0), ::std::clone::Clone::clone)),
+                        ::luau_vm::Offer::new(c"insert", |a0: &mut ::std::collections::BTreeSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::collections::BTreeSet::insert(a0, a1.0) }),
+                        ::luau_vm::Offer::new(c"is_disjoint", |a0: &::std::collections::BTreeSet<::luau_vm::Item>, a1: &::std::collections::BTreeSet<::luau_vm::Item>| -> bool { ::std::collections::BTreeSet::is_disjoint(a0, a1) }),
+                        ::luau_vm::Offer::new(c"is_empty", |a0: &::std::collections::BTreeSet<::luau_vm::Item>| -> bool { ::std::collections::BTreeSet::is_empty(a0) }),
+                        ::luau_vm::Offer::new(c"is_subset", |a0: &::std::collections::BTreeSet<::luau_vm::Item>, a1: &::std::collections::BTreeSet<::luau_vm::Item>| -> bool { ::std::collections::BTreeSet::is_subset(a0, a1) }),
+                        ::luau_vm::Offer::new(c"is_superset", |a0: &::std::collections::BTreeSet<::luau_vm::Item>, a1: &::std::collections::BTreeSet<::luau_vm::Item>| -> bool { ::std::collections::BTreeSet::is_superset(a0, a1) }),
+                        ::luau_vm::Offer::new(c"last", |a0: &::std::collections::BTreeSet<::luau_vm::Item>| ::std::option::Option::map(::std::collections::BTreeSet::last(a0), ::std::clone::Clone::clone)),
+                        ::luau_vm::Offer::new(c"len", |a0: &::std::collections::BTreeSet<::luau_vm::Item>| -> usize { ::std::collections::BTreeSet::len(a0) }),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::collections::BTreeSet<::luau_vm::Item>>::new(::std::collections::BTreeSet::new())),
+                        ::luau_vm::Offer::new(c"pop_first", |a0: &mut ::std::collections::BTreeSet<::luau_vm::Item>| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::BTreeSet::pop_first(a0) }),
+                        ::luau_vm::Offer::new(c"pop_last", |a0: &mut ::std::collections::BTreeSet<::luau_vm::Item>| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::BTreeSet::pop_last(a0) }),
+                        ::luau_vm::Offer::new(c"remove", |a0: &mut ::std::collections::BTreeSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::collections::BTreeSet::remove(a0, &a1.0) }),
+                        ::luau_vm::Offer::new(c"replace", |a0: &mut ::std::collections::BTreeSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::BTreeSet::replace(a0, a1.0) }),
+                        ::luau_vm::Offer::new(c"split_off", |a0: &mut ::std::collections::BTreeSet<::luau_vm::Item>, a1: ::luau_vm::Key| ::luau_vm::Object::<::std::collections::BTreeSet<::luau_vm::Item>>::new(::std::collections::BTreeSet::split_off(a0, &a1.0))),
+                        ::luau_vm::Offer::new(c"take", |a0: &mut ::std::collections::BTreeSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::BTreeSet::take(a0, &a1.0) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::collections::BTreeSet<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `std::collections::btree_set::Difference<'a, T>`", names: "difference" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::btree_set::Intersection<'a, T>`", names: "intersection" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::btree_set::Iter<'_, T>`", names: "iter" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::btree_set::SymmetricDifference<'a, T>`", names: "symmetric_difference" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::btree_set::Union<'a, T>`", names: "union" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`btree_cursors`)", names: "lower_bound lower_bound_mut upper_bound upper_bound_mut" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`btree_set_entry`)", names: "entry get_or_insert get_or_insert_with" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`btreemap_alloc`)", names: "new_in" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: RangeBounds<Item>`, `&str: RangeBounds<Item>`", names: "extract_if range" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`", names: "retain" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"BinaryHeap",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"append", |a0: &mut ::std::collections::BinaryHeap<::luau_vm::Item>, a1: &mut ::std::collections::BinaryHeap<::luau_vm::Item>| -> () { ::std::collections::BinaryHeap::append(a0, a1) }),
+                        ::luau_vm::Offer::new(c"capacity", |a0: &::std::collections::BinaryHeap<::luau_vm::Item>| -> usize { ::std::collections::BinaryHeap::capacity(a0) }),
+                        ::luau_vm::Offer::new(c"clear", |a0: &mut ::std::collections::BinaryHeap<::luau_vm::Item>| -> () { ::std::collections::BinaryHeap::clear(a0) }),
+                        ::luau_vm::Offer::new(c"into_sorted_vec", |a0: ::luau_vm::Object<::std::collections::BinaryHeap<::luau_vm::Item>>| ::luau_vm::Object::<::std::vec::Vec<::luau_vm::Item>>::new(::std::collections::BinaryHeap::into_sorted_vec(a0.into_inner()))),
+                        ::luau_vm::Offer::new(c"into_vec", |a0: ::luau_vm::Object<::std::collections::BinaryHeap<::luau_vm::Item>>| ::luau_vm::Object::<::std::vec::Vec<::luau_vm::Item>>::new(::std::collections::BinaryHeap::into_vec(a0.into_inner()))),
+                        ::luau_vm::Offer::new(c"is_empty", |a0: &::std::collections::BinaryHeap<::luau_vm::Item>| -> bool { ::std::collections::BinaryHeap::is_empty(a0) }),
+                        ::luau_vm::Offer::new(c"len", |a0: &::std::collections::BinaryHeap<::luau_vm::Item>| -> usize { ::std::collections::BinaryHeap::len(a0) }),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::collections::BinaryHeap<::luau_vm::Item>>::new(::std::collections::BinaryHeap::new())),
+                        ::luau_vm::Offer::new(c"peek", |a0: &::std::collections::BinaryHeap<::luau_vm::Item>| ::std::option::Option::map(::std::collections::BinaryHeap::peek(a0), ::std::clone::Clone::clone)),
+                        ::luau_vm::Offer::new(c"pop", |a0: &mut ::std::collections::BinaryHeap<::luau_vm::Item>| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::BinaryHeap::pop(a0) }),
+                        ::luau_vm::Offer::new(c"push", |a0: &mut ::std::collections::BinaryHeap<::luau_vm::Item>, a1: ::luau_vm::Key| -> () { ::std::collections::BinaryHeap::push(a0, a1.0) }),
+                        ::luau_vm::Offer::new(c"shrink_to", |a0: &mut ::std::collections::BinaryHeap<::luau_vm::Item>, a1: usize| -> () { ::std::collections::BinaryHeap::shrink_to(a0, a1) }),
+                        ::luau_vm::Offer::new(c"shrink_to_fit", |a0: &mut ::std::collections::BinaryHeap<::luau_vm::Item>| -> () { ::std::collections::BinaryHeap::shrink_to_fit(a0) }),
+                        ::luau_vm::Offer::new(c"try_reserve", |a0: &mut ::std::collections::BinaryHeap<::luau_vm::Item>, a1: usize| ::std::result::Result::map_err(::std::collections::BinaryHeap::try_reserve(a0, a1), |error| ::luau_vm::Coded::new(&error, "try_reserve_error"))),
+                        ::luau_vm::Offer::new(c"try_reserve_exact", |a0: &mut ::std::collections::BinaryHeap<::luau_vm::Item>, a1: usize| ::std::result::Result::map_err(::std::collections::BinaryHeap::try_reserve_exact(a0, a1), |error| ::luau_vm::Coded::new(&error, "try_reserve_error"))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::collections::BinaryHeap<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it aborts the program if there is too little memory, and `try_reserve` fails instead", names: "reserve reserve_exact with_capacity" },
+                        ::luau_vm::Refused { reason: "it gives `&[T]`", names: "as_slice" },
+                        ::luau_vm::Refused { reason: "it gives `Option<std::collections::binary_heap::PeekMut<'_, T>>`", names: "peek_mut" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::binary_heap::Drain<'_, T>`", names: "drain" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::binary_heap::Iter<'_, T>`", names: "iter" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`allocator_ext`)", names: "allocator new_in with_capacity_in" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`binary_heap_as_mut_slice`)", names: "as_mut_slice" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`binary_heap_drain_sorted`)", names: "drain_sorted" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`binary_heap_from_raw_vec`)", names: "from_raw_vec" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`binary_heap_into_iter_sorted`)", names: "into_iter_sorted" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`binary_heap_pop_if`)", names: "pop_if" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`", names: "retain" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"HashMap",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"capacity", |a0: &::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>| -> usize { ::std::collections::HashMap::capacity(a0) }),
+                        ::luau_vm::Offer::new(c"clear", |a0: &mut ::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>| -> () { ::std::collections::HashMap::clear(a0) }),
+                        ::luau_vm::Offer::new(c"contains_key", |a0: &::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::collections::HashMap::contains_key(a0, &a1.0) }),
+                        ::luau_vm::Offer::new(c"get", |a0: &::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| ::std::option::Option::map(::std::collections::HashMap::get(a0, &a1.0), ::std::clone::Clone::clone)),
+                        ::luau_vm::Offer::new(c"get_key_value", |a0: &::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| ::std::option::Option::map(::std::collections::HashMap::get_key_value(a0, &a1.0), |result| { let (one, other) = result; (::std::clone::Clone::clone(one), ::std::clone::Clone::clone(other)) })),
+                        ::luau_vm::Offer::new(c"insert", |a0: &mut ::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key, a2: ::luau_vm::Item| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::HashMap::insert(a0, a1.0, a2) }),
+                        ::luau_vm::Offer::new(c"into_keys", |a0: ::luau_vm::Object<::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>>| ::luau_vm::Object::<::std::collections::hash_map::IntoKeys<::luau_vm::Item, ::luau_vm::Item>>::new(::std::collections::HashMap::into_keys(a0.into_inner()))),
+                        ::luau_vm::Offer::new(c"into_values", |a0: ::luau_vm::Object<::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>>| ::luau_vm::Object::<::std::collections::hash_map::IntoValues<::luau_vm::Item, ::luau_vm::Item>>::new(::std::collections::HashMap::into_values(a0.into_inner()))),
+                        ::luau_vm::Offer::new(c"is_empty", |a0: &::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>| -> bool { ::std::collections::HashMap::is_empty(a0) }),
+                        ::luau_vm::Offer::new(c"len", |a0: &::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>| -> usize { ::std::collections::HashMap::len(a0) }),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>>::new(::std::collections::HashMap::new())),
+                        ::luau_vm::Offer::new(c"remove", |a0: &mut ::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::HashMap::remove(a0, &a1.0) }),
+                        ::luau_vm::Offer::new(c"remove_entry", |a0: &mut ::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| -> ::std::option::Option<(::luau_vm::Item, ::luau_vm::Item)> { ::std::collections::HashMap::remove_entry(a0, &a1.0) }),
+                        ::luau_vm::Offer::new(c"shrink_to", |a0: &mut ::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>, a1: usize| -> () { ::std::collections::HashMap::shrink_to(a0, a1) }),
+                        ::luau_vm::Offer::new(c"shrink_to_fit", |a0: &mut ::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>| -> () { ::std::collections::HashMap::shrink_to_fit(a0) }),
+                        ::luau_vm::Offer::new(c"try_reserve", |a0: &mut ::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>, a1: usize| ::std::result::Result::map_err(::std::collections::HashMap::try_reserve(a0, a1), |error| ::luau_vm::Coded::new(&error, "try_reserve_error"))),
+                        ::luau_vm::Offer::new(c"with_capacity_and_hasher", |a0: usize, a1: ::luau_vm::Object<::std::hash::RandomState>| ::luau_vm::Object::<::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>>::new(::std::collections::HashMap::with_capacity_and_hasher(a0, a1.into_inner()))),
+                        ::luau_vm::Offer::new(c"with_hasher", |a0: ::luau_vm::Object<::std::hash::RandomState>| ::luau_vm::Object::<::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>>::new(::std::collections::HashMap::with_hasher(a0.into_inner()))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it aborts the program if there is too little memory, and `try_reserve` fails instead", names: "reserve with_capacity" },
+                        ::luau_vm::Refused { reason: "it gives `&RandomState`", names: "hasher" },
+                        ::luau_vm::Refused { reason: "it gives `Option<&mut V>`", names: "get_mut" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::hash_map::Drain<'_, K, V>`", names: "drain" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::hash_map::Entry<'_, K, V>`", names: "entry" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::hash_map::Iter<'_, K, V>`", names: "iter" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::hash_map::IterMut<'_, K, V>`", names: "iter_mut" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::hash_map::Keys<'_, K, V>`", names: "keys" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::hash_map::Values<'_, K, V>`", names: "values" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::hash_map::ValuesMut<'_, K, V>`", names: "values_mut" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`allocator_ext`)", names: "new_in with_capacity_and_hasher_in with_capacity_in with_hasher_in" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`map_try_insert`)", names: "try_insert" },
+                        ::luau_vm::Refused { reason: "it is unsafe", names: "get_disjoint_unchecked_mut" },
+                        ::luau_vm::Refused { reason: "it takes `[&Q; N]`", names: "get_disjoint_mut" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a, 'b> f64: FnMut(&'a Item, &'b mut Item)`, `for<'a, 'b> &str: FnMut(&'a Item, &'b mut Item)`", names: "extract_if retain" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"HashSet",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"capacity", |a0: &::std::collections::HashSet<::luau_vm::Item>| -> usize { ::std::collections::HashSet::capacity(a0) }),
+                        ::luau_vm::Offer::new(c"clear", |a0: &mut ::std::collections::HashSet<::luau_vm::Item>| -> () { ::std::collections::HashSet::clear(a0) }),
+                        ::luau_vm::Offer::new(c"contains", |a0: &::std::collections::HashSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::collections::HashSet::contains(a0, &a1.0) }),
+                        ::luau_vm::Offer::new(c"get", |a0: &::std::collections::HashSet<::luau_vm::Item>, a1: ::luau_vm::Key| ::std::option::Option::map(::std::collections::HashSet::get(a0, &a1.0), ::std::clone::Clone::clone)),
+                        ::luau_vm::Offer::new(c"insert", |a0: &mut ::std::collections::HashSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::collections::HashSet::insert(a0, a1.0) }),
+                        ::luau_vm::Offer::new(c"is_disjoint", |a0: &::std::collections::HashSet<::luau_vm::Item>, a1: &::std::collections::HashSet<::luau_vm::Item>| -> bool { ::std::collections::HashSet::is_disjoint(a0, a1) }),
+                        ::luau_vm::Offer::new(c"is_empty", |a0: &::std::collections::HashSet<::luau_vm::Item>| -> bool { ::std::collections::HashSet::is_empty(a0) }),
+                        ::luau_vm::Offer::new(c"is_subset", |a0: &::std::collections::HashSet<::luau_vm::Item>, a1: &::std::collections::HashSet<::luau_vm::Item>| -> bool { ::std::collections::HashSet::is_subset(a0, a1) }),
+                        ::luau_vm::Offer::new(c"is_superset", |a0: &::std::collections::HashSet<::luau_vm::Item>, a1: &::std::collections::HashSet<::luau_vm::Item>| -> bool { ::std::collections::HashSet::is_superset(a0, a1) }),
+                        ::luau_vm::Offer::new(c"len", |a0: &::std::collections::HashSet<::luau_vm::Item>| -> usize { ::std::collections::HashSet::len(a0) }),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::collections::HashSet<::luau_vm::Item>>::new(::std::collections::HashSet::new())),
+                        ::luau_vm::Offer::new(c"remove", |a0: &mut ::std::collections::HashSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::collections::HashSet::remove(a0, &a1.0) }),
+                        ::luau_vm::Offer::new(c"replace", |a0: &mut ::std::collections::HashSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::HashSet::replace(a0, a1.0) }),
+                        ::luau_vm::Offer::new(c"shrink_to", |a0: &mut ::std::collections::HashSet<::luau_vm::Item>, a1: usize| -> () { ::std::collections::HashSet::shrink_to(a0, a1) }),
+                        ::luau_vm::Offer::new(c"shrink_to_fit", |a0: &mut ::std::collections::HashSet<::luau_vm::Item>| -> () { ::std::collections::HashSet::shrink_to_fit(a0) }),
+                        ::luau_vm::Offer::new(c"take", |a0: &mut ::std::collections::HashSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::HashSet::take(a0, &a1.0) }),
+                        ::luau_vm::Offer::new(c"try_reserve", |a0: &mut ::std::collections::HashSet<::luau_vm::Item>, a1: usize| ::std::result::Result::map_err(::std::collections::HashSet::try_reserve(a0, a1), |error| ::luau_vm::Coded::new(&error, "try_reserve_error"))),
+                        ::luau_vm::Offer::new(c"with_capacity_and_hasher", |a0: usize, a1: ::luau_vm::Object<::std::hash::RandomState>| ::luau_vm::Object::<::std::collections::HashSet<::luau_vm::Item>>::new(::std::collections::HashSet::with_capacity_and_hasher(a0, a1.into_inner()))),
+                        ::luau_vm::Offer::new(c"with_hasher", |a0: ::luau_vm::Object<::std::hash::RandomState>| ::luau_vm::Object::<::std::collections::HashSet<::luau_vm::Item>>::new(::std::collections::HashSet::with_hasher(a0.into_inner()))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::collections::HashSet<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it aborts the program if there is too little memory, and `try_reserve` fails instead", names: "reserve with_capacity" },
+                        ::luau_vm::Refused { reason: "it gives `&RandomState`", names: "hasher" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::hash_set::Difference<'a, T, RandomState>`", names: "difference" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::hash_set::Drain<'_, T>`", names: "drain" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::hash_set::Intersection<'a, T, RandomState>`", names: "intersection" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::hash_set::Iter<'_, T>`", names: "iter" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::hash_set::SymmetricDifference<'a, T, RandomState>`", names: "symmetric_difference" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::hash_set::Union<'a, T, RandomState>`", names: "union" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`allocator_ext`)", names: "new_in with_capacity_and_hasher_in with_capacity_in with_hasher_in" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`hash_set_entry`)", names: "entry get_or_insert get_or_insert_with" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`", names: "extract_if retain" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"LinkedList",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"append", |a0: &mut ::std::collections::LinkedList<::luau_vm::Item>, a1: &mut ::std::collections::LinkedList<::luau_vm::Item>| -> () { ::std::collections::LinkedList::append(a0, a1) }),
+                        ::luau_vm::Offer::new(c"back", |a0: &::std::collections::LinkedList<::luau_vm::Item>| ::std::option::Option::map(::std::collections::LinkedList::back(a0), ::std::clone::Clone::clone)),
+                        ::luau_vm::Offer::new(c"clear", |a0: &mut ::std::collections::LinkedList<::luau_vm::Item>| -> () { ::std::collections::LinkedList::clear(a0) }),
+                        ::luau_vm::Offer::new(c"contains", |a0: &::std::collections::LinkedList<::luau_vm::Item>, a1: ::luau_vm::Item| -> bool { ::std::collections::LinkedList::contains(a0, &a1) }),
+                        ::luau_vm::Offer::new(c"front", |a0: &::std::collections::LinkedList<::luau_vm::Item>| ::std::option::Option::map(::std::collections::LinkedList::front(a0), ::std::clone::Clone::clone)),
+                        ::luau_vm::Offer::new(c"is_empty", |a0: &::std::collections::LinkedList<::luau_vm::Item>| -> bool { ::std::collections::LinkedList::is_empty(a0) }),
+                        ::luau_vm::Offer::new(c"len", |a0: &::std::collections::LinkedList<::luau_vm::Item>| -> usize { ::std::collections::LinkedList::len(a0) }),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::collections::LinkedList<::luau_vm::Item>>::new(::std::collections::LinkedList::new())),
+                        ::luau_vm::Offer::new(c"pop_back", |a0: &mut ::std::collections::LinkedList<::luau_vm::Item>| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::LinkedList::pop_back(a0) }),
+                        ::luau_vm::Offer::new(c"pop_front", |a0: &mut ::std::collections::LinkedList<::luau_vm::Item>| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::LinkedList::pop_front(a0) }),
+                        ::luau_vm::Offer::new(c"push_back", |a0: &mut ::std::collections::LinkedList<::luau_vm::Item>, a1: ::luau_vm::Item| -> () { ::std::collections::LinkedList::push_back(a0, a1) }),
+                        ::luau_vm::Offer::new(c"push_front", |a0: &mut ::std::collections::LinkedList<::luau_vm::Item>, a1: ::luau_vm::Item| -> () { ::std::collections::LinkedList::push_front(a0, a1) }),
+                        ::luau_vm::Offer::new(c"split_off", |a0: &mut ::std::collections::LinkedList<::luau_vm::Item>, a1: usize| ::luau_vm::Object::<::std::collections::LinkedList<::luau_vm::Item>>::new(::std::collections::LinkedList::split_off(a0, a1))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::collections::LinkedList<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `&mut T`", names: "push_back_mut push_front_mut" },
+                        ::luau_vm::Refused { reason: "it gives `Option<&mut T>`", names: "back_mut front_mut" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::linked_list::Iter<'_, T>`", names: "iter" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::linked_list::IterMut<'_, T>`", names: "iter_mut" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`allocator_ext`)", names: "new_in" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`linked_list_cursors`)", names: "cursor_back cursor_back_mut cursor_front cursor_front_mut" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`linked_list_remove`)", names: "remove" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`linked_list_retain`)", names: "retain" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a mut Item)`, `for<'a> &str: FnMut(&'a mut Item)`", names: "extract_if" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"VecDeque",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"append", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: &mut ::std::collections::VecDeque<::luau_vm::Item>| -> () { ::std::collections::VecDeque::append(a0, a1) }),
+                        ::luau_vm::Offer::new(c"back", |a0: &::std::collections::VecDeque<::luau_vm::Item>| ::std::option::Option::map(::std::collections::VecDeque::back(a0), ::std::clone::Clone::clone)),
+                        ::luau_vm::Offer::new(c"capacity", |a0: &::std::collections::VecDeque<::luau_vm::Item>| -> usize { ::std::collections::VecDeque::capacity(a0) }),
+                        ::luau_vm::Offer::new(c"clear", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>| -> () { ::std::collections::VecDeque::clear(a0) }),
+                        ::luau_vm::Offer::new(c"contains", |a0: &::std::collections::VecDeque<::luau_vm::Item>, a1: ::luau_vm::Item| -> bool { ::std::collections::VecDeque::contains(a0, &a1) }),
+                        ::luau_vm::Offer::new(c"front", |a0: &::std::collections::VecDeque<::luau_vm::Item>| ::std::option::Option::map(::std::collections::VecDeque::front(a0), ::std::clone::Clone::clone)),
+                        ::luau_vm::Offer::new(c"get", |a0: &::std::collections::VecDeque<::luau_vm::Item>, a1: usize| ::std::option::Option::map(::std::collections::VecDeque::get(a0, a1), ::std::clone::Clone::clone)),
+                        ::luau_vm::Offer::new(c"insert", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize, a2: ::luau_vm::Item| -> () { ::std::collections::VecDeque::insert(a0, a1, a2) }),
+                        ::luau_vm::Offer::new(c"is_empty", |a0: &::std::collections::VecDeque<::luau_vm::Item>| -> bool { ::std::collections::VecDeque::is_empty(a0) }),
+                        ::luau_vm::Offer::new(c"len", |a0: &::std::collections::VecDeque<::luau_vm::Item>| -> usize { ::std::collections::VecDeque::len(a0) }),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::collections::VecDeque<::luau_vm::Item>>::new(::std::collections::VecDeque::new())),
+                        ::luau_vm::Offer::new(c"pop_back", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::VecDeque::pop_back(a0) }),
+                        ::luau_vm::Offer::new(c"pop_front", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::VecDeque::pop_front(a0) }),
+                        ::luau_vm::Offer::new(c"push_back", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: ::luau_vm::Item| -> () { ::std::collections::VecDeque::push_back(a0, a1) }),
+                        ::luau_vm::Offer::new(c"push_front", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: ::luau_vm::Item| -> () { ::std::collections::VecDeque::push_front(a0, a1) }),
+                        ::luau_vm::Offer::new(c"remove", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::VecDeque::remove(a0, a1) }),
+                        ::luau_vm::Offer::new(c"resize", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize, a2: ::luau_vm::Item| -> () { ::std::collections::VecDeque::resize(a0, a1, a2) }),
+                        ::luau_vm::Offer::new(c"retain_back", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize| -> () { ::std::collections::VecDeque::retain_back(a0, a1) }),
+                        ::luau_vm::Offer::new(c"rotate_left", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize| -> () { ::std::collections::VecDeque::rotate_left(a0, a1) }),
+                        ::luau_vm::Offer::new(c"rotate_right", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize| -> () { ::std::collections::VecDeque::rotate_right(a0, a1) }),
+                        ::luau_vm::Offer::new(c"shrink_to", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize| -> () { ::std::collections::VecDeque::shrink_to(a0, a1) }),
+                        ::luau_vm::Offer::new(c"shrink_to_fit", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>| -> () { ::std::collections::VecDeque::shrink_to_fit(a0) }),
+                        ::luau_vm::Offer::new(c"split_off", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize| ::luau_vm::Object::<::std::collections::VecDeque<::luau_vm::Item>>::new(::std::collections::VecDeque::split_off(a0, a1))),
+                        ::luau_vm::Offer::new(c"swap", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize, a2: usize| -> () { ::std::collections::VecDeque::swap(a0, a1, a2) }),
+                        ::luau_vm::Offer::new(c"swap_remove_back", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::VecDeque::swap_remove_back(a0, a1) }),
+                        ::luau_vm::Offer::new(c"swap_remove_front", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::VecDeque::swap_remove_front(a0, a1) }),
+                        ::luau_vm::Offer::new(c"truncate", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize| -> () { ::std::collections::VecDeque::truncate(a0, a1) }),
+                        ::luau_vm::Offer::new(c"try_reserve", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize| ::std::result::Result::map_err(::std::collections::VecDeque::try_reserve(a0, a1), |error| ::luau_vm::Coded::new(&error, "try_reserve_error"))),
+                        ::luau_vm::Offer::new(c"try_reserve_exact", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize| ::std::result::Result::map_err(::std::collections::VecDeque::try_reserve_exact(a0, a1), |error| ::luau_vm::Coded::new(&error, "try_reserve_error"))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::collections::VecDeque<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "`str: Sized` does not hold", names: "binary_search_by_key" },
+                        ::luau_vm::Refused { reason: "it aborts the program if there is too little memory, and `try_reserve` fails instead", names: "reserve reserve_exact with_capacity" },
+                        ::luau_vm::Refused { reason: "it fails with `usize`, which is no `Error`", names: "binary_search" },
+                        ::luau_vm::Refused { reason: "it gives `&mut T`", names: "insert_mut push_back_mut push_front_mut" },
+                        ::luau_vm::Refused { reason: "it gives `&mut [T]`", names: "make_contiguous" },
+                        ::luau_vm::Refused { reason: "it gives `(&[T], &[T])`", names: "as_slices" },
+                        ::luau_vm::Refused { reason: "it gives `(&mut [T], &mut [T])`", names: "as_mut_slices" },
+                        ::luau_vm::Refused { reason: "it gives `Option<&mut T>`", names: "back_mut front_mut get_mut" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::vec_deque::Iter<'_, T>`", names: "iter" },
+                        ::luau_vm::Refused { reason: "it gives `std::collections::vec_deque::IterMut<'_, T>`", names: "iter_mut" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`allocator_ext`)", names: "allocator new_in with_capacity_in" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`deque_extend_front`)", names: "extend_from_within extend_front prepend prepend_from_within splice" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`try_with_capacity`)", names: "try_with_capacity" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`vec_deque_extract_if`)", names: "extract_if" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`vec_deque_retain_range`)", names: "truncate_to_range" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnMut(&Item)`, `&str: FnMut(&Item)`", names: "binary_search_by" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnMut()`, `&str: FnMut()`", names: "resize_with" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: RangeBounds<usize>`, `&str: RangeBounds<usize>`", names: "drain range range_mut" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`", names: "partition_point retain" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a mut Item)`, `for<'a> &str: FnMut(&'a mut Item)`", names: "retain_mut" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a mut Item)`, `for<'a> &str: FnOnce(&'a mut Item)`", names: "pop_back_if pop_front_if" },
+                    ],
+                },
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`try_reserve_kind`)", names: "TryReserveErrorKind" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "TryReserveError binary_heap btree_map btree_set hash_map hash_set linked_list vec_deque" },
             ],
         },
         ::luau_vm::Module {
@@ -540,11 +1005,50 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             ],
         },
         ::luau_vm::Module {
+            name: c"future",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"pending", || ::luau_vm::Object::<::std::future::Pending<::luau_vm::Item>>::new(::std::future::pending())),
+                ::luau_vm::Offer::new(c"ready", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::future::Ready<::luau_vm::Item>>::new(::std::future::ready(a0))),
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"Ready",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::future::Ready<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::future::Ready::into_inner(a0.into_inner()) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::future::Ready<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "`for<'a, 'b> Item: FnMut(&'a mut Context<'b>)` does not hold", names: "poll_fn" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`async_drop`)", names: "AsyncDrop async_drop_in_place" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`future_join`)", names: "join" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Pending PollFn" },
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "Future IntoFuture" },
+            ],
+        },
+        ::luau_vm::Module {
             name: c"hash",
             functions: || ::std::vec![
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"BuildHasherDefault",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::hash::BuildHasherDefault<::luau_vm::Item>>::new(::std::hash::BuildHasherDefault::new())),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::hash::BuildHasherDefault<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
                 ::luau_vm::Module {
                     name: c"DefaultHasher",
                     functions: || ::std::vec![
@@ -581,7 +1085,6 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 },
             ],
             refused: || ::std::vec![
-                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "BuildHasherDefault" },
                 ::luau_vm::Refused { reason: "scripts only get functions", names: "BuildHasher Hash Hasher" },
             ],
         },
@@ -617,6 +1120,54 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
                 ::luau_vm::Module {
+                    name: c"BufReader",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"buffer", |a0: &::std::io::BufReader<::luau_vm::Item>| ::std::borrow::ToOwned::to_owned(::std::io::BufReader::buffer(a0))),
+                        ::luau_vm::Offer::new(c"capacity", |a0: &::std::io::BufReader<::luau_vm::Item>| -> usize { ::std::io::BufReader::capacity(a0) }),
+                        ::luau_vm::Offer::new(c"get_ref", |a0: &::std::io::BufReader<::luau_vm::Item>| ::std::clone::Clone::clone(::std::io::BufReader::get_ref(a0))),
+                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::io::BufReader<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::io::BufReader::into_inner(a0.into_inner()) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::io::BufReader<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "`Item: Seek` does not hold", names: "seek_relative" },
+                        ::luau_vm::Refused { reason: "`Item: std::io::Read` does not hold", names: "new with_capacity" },
+                        ::luau_vm::Refused { reason: "it gives `&mut R`", names: "get_mut" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`bufreader_peek`)", names: "peek" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"Chain",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"get_ref", |a0: &::std::io::Chain<::luau_vm::Item, ::luau_vm::Item>| { let (one, other) = ::std::io::Chain::get_ref(a0); (::std::clone::Clone::clone(one), ::std::clone::Clone::clone(other)) }),
+                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::io::Chain<::luau_vm::Item, ::luau_vm::Item>>| -> (::luau_vm::Item, ::luau_vm::Item) { ::std::io::Chain::into_inner(a0.into_inner()) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::io::Chain<::luau_vm::Item, ::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `(&mut T, &mut U)`", names: "get_mut" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"Cursor",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"get_ref", |a0: &::std::io::Cursor<::luau_vm::Item>| ::std::clone::Clone::clone(::std::io::Cursor::get_ref(a0))),
+                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::io::Cursor<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::io::Cursor::into_inner(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::io::Cursor<::luau_vm::Item>>::new(::std::io::Cursor::new(a0))),
+                        ::luau_vm::Offer::new(c"position", |a0: &::std::io::Cursor<::luau_vm::Item>| -> u64 { ::std::io::Cursor::position(a0) }),
+                        ::luau_vm::Offer::new(c"set_position", |a0: &mut ::std::io::Cursor<::luau_vm::Item>, a1: u64| -> () { ::std::io::Cursor::set_position(a0, a1) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::io::Cursor<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `&mut T`", names: "get_mut" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`cursor_split`)", names: "split split_mut" },
+                    ],
+                },
+                ::luau_vm::Module {
                     name: c"Error",
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"from_raw_os_error", |a0: i32| ::luau_vm::Object::new(::std::io::Error::from_raw_os_error(a0))),
@@ -634,6 +1185,20 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "it gives `Option<&mut dyn std::error::Error + Send + Sync>`", names: "get_mut" },
                         ::luau_vm::Refused { reason: "it gives `Option<Box<dyn std::error::Error + Send + Sync>>`", names: "into_inner" },
                         ::luau_vm::Refused { reason: "nothing in a call tells rustc its type parameter `E`", names: "downcast" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"IntoInnerError",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"into_error", |a0: ::luau_vm::Object<::std::io::IntoInnerError<::luau_vm::Item>>| ::luau_vm::Object::new(::std::io::IntoInnerError::into_error(a0.into_inner()))),
+                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::io::IntoInnerError<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::io::IntoInnerError::into_inner(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"into_parts", |a0: ::luau_vm::Object<::std::io::IntoInnerError<::luau_vm::Item>>| { let (one, other) = ::std::io::IntoInnerError::into_parts(a0.into_inner()); (::luau_vm::Object::new(one), other) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::io::IntoInnerError<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `&std::io::Error`", names: "error" },
                     ],
                 },
                 ::luau_vm::Module {
@@ -672,6 +1237,22 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     ],
                 },
                 ::luau_vm::Module {
+                    name: c"Take",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"get_ref", |a0: &::std::io::Take<::luau_vm::Item>| ::std::clone::Clone::clone(::std::io::Take::get_ref(a0))),
+                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::io::Take<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::io::Take::into_inner(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"limit", |a0: &::std::io::Take<::luau_vm::Item>| -> u64 { ::std::io::Take::limit(a0) }),
+                        ::luau_vm::Offer::new(c"set_limit", |a0: &mut ::std::io::Take<::luau_vm::Item>, a1: u64| -> () { ::std::io::Take::set_limit(a0, a1) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::io::Take<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `&mut T`", names: "get_mut" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`seek_io_take_position`)", names: "position" },
+                    ],
+                },
+                ::luau_vm::Module {
                     name: c"WriterPanicked",
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::io::WriterPanicked>| -> ::std::vec::Vec<u8> { ::std::io::WriterPanicked::into_inner(a0.into_inner()) }),
@@ -689,8 +1270,37 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`raw_os_error_ty`)", names: "RawOsError" },
                 ::luau_vm::Refused { reason: "it takes `&mut R`", names: "copy" },
                 ::luau_vm::Refused { reason: "none of these holds: `f64: std::io::Read`, `&str: std::io::Read`", names: "read_to_string" },
-                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "BufReader BufWriter Bytes Chain Cursor Empty ErrorKind IntoInnerError IoSlice IoSliceMut LineWriter Lines Repeat Result Sink Split Stderr StderrLock Stdin StdinLock Stdout StdoutLock Take prelude" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "BufWriter Bytes Empty ErrorKind IoSlice IoSliceMut LineWriter Lines Repeat Result Sink Split Stderr StderrLock Stdin StdinLock Stdout StdoutLock prelude" },
                 ::luau_vm::Refused { reason: "scripts only get functions", names: "BufRead IsTerminal Read Seek Write" },
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"iter",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"empty", || ::luau_vm::Object::<::std::iter::Empty<::luau_vm::Item>>::new(::std::iter::empty())),
+                ::luau_vm::Offer::new(c"once", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::iter::Once<::luau_vm::Item>>::new(::std::iter::once(a0))),
+                ::luau_vm::Offer::new(c"repeat", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::iter::Repeat<::luau_vm::Item>>::new(::std::iter::repeat(a0))),
+                ::luau_vm::Offer::new(c"repeat_n", |a0: ::luau_vm::Item, a1: usize| ::luau_vm::Object::<::std::iter::RepeatN<::luau_vm::Item>>::new(::std::iter::repeat_n(a0, a1))),
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "`Item: FnMut()` does not hold", names: "from_fn repeat_with" },
+                ::luau_vm::Refused { reason: "`Item: FnOnce()` does not hold", names: "once_with" },
+                ::luau_vm::Refused { reason: "`for<'a> Item: FnMut(&'a Item)` does not hold", names: "successors" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`iter_array_chunks`)", names: "ArrayChunks" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`iter_from_coroutine`)", names: "FromCoroutine from_coroutine" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`iter_intersperse`)", names: "Intersperse IntersperseWith" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`iter_macro`)", names: "iter" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`iter_map_windows`)", names: "MapWindows" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`std_internals`)", names: "ByRefSized" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`step_trait`)", names: "Step" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`trusted_len`)", names: "TrustedLen" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`trusted_step`)", names: "TrustedStep" },
+                ::luau_vm::Refused { reason: "none of these holds: `f64: IntoIterator`, `&str: IntoIterator`", names: "chain zip" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Chain Cloned Copied Cycle Empty Enumerate Filter FilterMap FlatMap Flatten FromFn Fuse Inspect Map MapWhile Once OnceWith Peekable Repeat RepeatN RepeatWith Rev Scan Skip SkipWhile StepBy Successors Take TakeWhile Zip" },
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "DoubleEndedIterator ExactSizeIterator Extend FromIterator FusedIterator IntoIterator Iterator Product Sum" },
             ],
         },
         ::luau_vm::Module {
@@ -698,15 +1308,47 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"align_of_val", |a0: &str| -> usize { ::std::mem::align_of_val(a0) }),
                 ::luau_vm::Offer::new(c"drop", ::luau_vm::Either(|a0: f64| -> () { ::std::mem::drop(a0) }, |a0: &str| -> () { ::std::mem::drop(a0) })),
-                ::luau_vm::Offer::new(c"forget", ::luau_vm::Either(|a0: f64| -> () { ::std::mem::forget(a0) }, |a0: &str| -> () { ::std::mem::forget(a0) })),
+                ::luau_vm::Offer::new(c"forget", |a0: ::luau_vm::Anything| -> () { ::std::mem::forget(a0) }),
                 ::luau_vm::Offer::new(c"min_align_of_val", |a0: &str| -> usize { ::std::mem::min_align_of_val(a0) }),
                 ::luau_vm::Offer::new(c"size_of_val", |a0: &str| -> usize { ::std::mem::size_of_val(a0) }),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"ManuallyDrop",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::mem::ManuallyDrop<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::mem::ManuallyDrop::into_inner(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::mem::ManuallyDrop<::luau_vm::Item>>::new(::std::mem::ManuallyDrop::new(a0))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::mem::ManuallyDrop<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it is unsafe", names: "drop take" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"MaybeUninit",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::mem::MaybeUninit<::luau_vm::Item>>::new(::std::mem::MaybeUninit::new(a0))),
+                        ::luau_vm::Offer::new(c"uninit", || ::luau_vm::Object::<::std::mem::MaybeUninit<::luau_vm::Item>>::new(::std::mem::MaybeUninit::uninit())),
+                        ::luau_vm::Offer::new(c"zeroed", || ::luau_vm::Object::<::std::mem::MaybeUninit<::luau_vm::Item>>::new(::std::mem::MaybeUninit::zeroed())),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::mem::MaybeUninit<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `&mut T`", names: "write" },
+                        ::luau_vm::Refused { reason: "it gives `*const T`", names: "as_ptr" },
+                        ::luau_vm::Refused { reason: "it gives `*mut T`", names: "as_mut_ptr" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`maybe_uninit_array_assume_init`)", names: "array_assume_init" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`maybe_uninit_as_bytes`)", names: "as_bytes as_bytes_mut" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`maybe_uninit_uninit_array_transpose`)", names: "transpose" },
+                        ::luau_vm::Refused { reason: "it is unsafe", names: "assume_init assume_init_drop assume_init_mut assume_init_read assume_init_ref" },
+                    ],
+                },
             ],
             refused: || ::std::vec![
-                ::luau_vm::Refused { reason: "`str: Sized` does not hold", names: "discriminant" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`forget_unsized`)", names: "forget_unsized" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`maybe_dangling`)", names: "MaybeDangling" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`mem_copy_fn`)", names: "copy" },
@@ -720,7 +1362,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Refused { reason: "it takes `&mut T`", names: "swap take" },
                 ::luau_vm::Refused { reason: "it takes `&mut f64`", names: "replace" },
                 ::luau_vm::Refused { reason: "nothing in a call tells rustc its type parameter `T`", names: "align_of min_align_of needs_drop size_of" },
-                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Discriminant DropGuard ManuallyDrop MaybeUninit" },
+                ::luau_vm::Refused { reason: "rustc refuses it: the return value of `mem::discriminant` is unspecified when called with a non-enum type", names: "discriminant" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Discriminant DropGuard" },
                 ::luau_vm::Refused { reason: "scripts only get functions", names: "offset_of" },
             ],
         },
@@ -960,6 +1603,133 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`tcplistener_into_incoming`)", names: "IntoIncoming" },
                 ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "AddrParseError Incoming Shutdown" },
                 ::luau_vm::Refused { reason: "scripts only get functions", names: "ToSocketAddrs" },
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"ops",
+            functions: || ::std::vec![
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"Bound",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"Excluded", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::ops::Bound<::luau_vm::Item>>::new(::std::ops::Bound::Excluded(a0))),
+                        ::luau_vm::Offer::new(c"Included", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::ops::Bound<::luau_vm::Item>>::new(::std::ops::Bound::Included(a0))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::ops::Bound<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `Bound<&T>`", names: "as_ref" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`bound_as_ref`)", names: "as_mut" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`bound_copied`)", names: "copied" },
+                        ::luau_vm::Refused { reason: "it takes `Bound<&T>`", names: "cloned" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce(Item)`, `&str: FnOnce(Item)`", names: "map" },
+                        ::luau_vm::Refused { reason: "scripts only get functions", names: "Unbounded" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"ControlFlow",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"Break", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::ops::ControlFlow<::luau_vm::Item>>::new(::std::ops::ControlFlow::Break(a0))),
+                        ::luau_vm::Offer::new(c"break_value", |a0: ::luau_vm::Object<::std::ops::ControlFlow<::luau_vm::Item>>| -> ::std::option::Option<::luau_vm::Item> { ::std::ops::ControlFlow::break_value(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"is_break", |a0: &::std::ops::ControlFlow<::luau_vm::Item>| -> bool { ::std::ops::ControlFlow::is_break(a0) }),
+                        ::luau_vm::Offer::new(c"is_continue", |a0: &::std::ops::ControlFlow<::luau_vm::Item>| -> bool { ::std::ops::ControlFlow::is_continue(a0) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::ops::ControlFlow<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it fails with `()`, which is no `Error`", names: "break_ok" },
+                        ::luau_vm::Refused { reason: "it fails with `B`, which is no `Error`", names: "continue_ok" },
+                        ::luau_vm::Refused { reason: "it gives `Option<()>`", names: "continue_value" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`control_flow_into_value`)", names: "into_value" },
+                        ::luau_vm::Refused { reason: "it takes `()`", names: "Continue" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce(())`, `&str: FnOnce(())`", names: "map_continue" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce(Item)`, `&str: FnOnce(Item)`", names: "map_break" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"Range",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"contains", |a0: &::std::ops::Range<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::ops::Range::contains(a0, &a1.0) }),
+                        ::luau_vm::Offer::new(c"is_empty", |a0: &::std::ops::Range<::luau_vm::Item>| -> bool { ::std::ops::Range::is_empty(a0) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::ops::Range<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "scripts only get functions", names: "end start" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"RangeFrom",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"contains", |a0: &::std::ops::RangeFrom<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::ops::RangeFrom::contains(a0, &a1.0) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::ops::RangeFrom<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "scripts only get functions", names: "start" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"RangeInclusive",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"contains", |a0: &::std::ops::RangeInclusive<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::ops::RangeInclusive::contains(a0, &a1.0) }),
+                        ::luau_vm::Offer::new(c"end", |a0: &::std::ops::RangeInclusive<::luau_vm::Item>| ::std::clone::Clone::clone(::std::ops::RangeInclusive::end(a0))),
+                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::ops::RangeInclusive<::luau_vm::Item>>| -> (::luau_vm::Item, ::luau_vm::Item) { ::std::ops::RangeInclusive::into_inner(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"is_empty", |a0: &::std::ops::RangeInclusive<::luau_vm::Item>| -> bool { ::std::ops::RangeInclusive::is_empty(a0) }),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item, a1: ::luau_vm::Item| ::luau_vm::Object::<::std::ops::RangeInclusive<::luau_vm::Item>>::new(::std::ops::RangeInclusive::new(a0, a1))),
+                        ::luau_vm::Offer::new(c"start", |a0: &::std::ops::RangeInclusive<::luau_vm::Item>| ::std::clone::Clone::clone(::std::ops::RangeInclusive::start(a0))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::ops::RangeInclusive<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"RangeTo",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"contains", |a0: &::std::ops::RangeTo<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::ops::RangeTo::contains(a0, &a1.0) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::ops::RangeTo<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "scripts only get functions", names: "end" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"RangeToInclusive",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"contains", |a0: &::std::ops::RangeToInclusive<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::ops::RangeToInclusive::contains(a0, &a1.0) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::ops::RangeToInclusive<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "scripts only get functions", names: "end" },
+                    ],
+                },
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`arbitrary_self_types`)", names: "Receiver" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`coerce_unsized`)", names: "CoerceUnsized" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`coroutine_trait`)", names: "Coroutine CoroutineState" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`deref_pure_trait`)", names: "DerefPure" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`dispatch_from_dyn`)", names: "DispatchFromDyn" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`fn_static`)", names: "Code FnPtr" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`one_sided_range`)", names: "OneSidedRange OneSidedRangeBound" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`range_into_bounds`)", names: "IntoBounds" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`try_trait_v2_residual`)", names: "Residual" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`try_trait_v2_yeet`)", names: "Yeet" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`try_trait_v2`)", names: "FromResidual Try" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "RangeFull" },
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "Add AddAssign AsyncFn AsyncFnMut AsyncFnOnce BitAnd BitAndAssign BitOr BitOrAssign BitXor BitXorAssign Deref DerefMut Div DivAssign Drop Fn FnMut FnOnce Index IndexMut Mul MulAssign Neg Not RangeBounds Rem RemAssign Shl ShlAssign Shr ShrAssign Sub SubAssign" },
             ],
         },
         ::luau_vm::Module {
@@ -2947,6 +3717,187 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             ],
         },
         ::luau_vm::Module {
+            name: c"ptr",
+            functions: || ::std::vec![
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"NonNull",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"align_offset", |a0: &::std::ptr::NonNull<::luau_vm::Item>, a1: usize| -> usize { ::std::ptr::NonNull::align_offset(*a0, a1) }),
+                        ::luau_vm::Offer::new(c"cast", |a0: &::std::ptr::NonNull<::luau_vm::Item>| ::luau_vm::Object::<::std::ptr::NonNull<::luau_vm::Item>>::new(::std::ptr::NonNull::cast(*a0))),
+                        ::luau_vm::Offer::new(c"dangling", || ::luau_vm::Object::<::std::ptr::NonNull<::luau_vm::Item>>::new(::std::ptr::NonNull::dangling())),
+                        ::luau_vm::Offer::new(c"from_ref", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::ptr::NonNull<::luau_vm::Item>>::new(::std::ptr::NonNull::from_ref(&a0))),
+                        ::luau_vm::Offer::new(c"is_aligned", |a0: &::std::ptr::NonNull<::luau_vm::Item>| -> bool { ::std::ptr::NonNull::is_aligned(*a0) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::ptr::NonNull<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `*mut T`", names: "as_ptr" },
+                        ::luau_vm::Refused { reason: "it gives `NonNull<[T]>`", names: "slice_from_raw_parts" },
+                        ::luau_vm::Refused { reason: "it gives `NonZero<usize>`", names: "addr expose_provenance" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`cast_maybe_uninit`)", names: "cast_init cast_uninit" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`pointer_is_aligned_to`)", names: "is_aligned_to" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`pointer_try_cast_aligned`)", names: "try_cast_aligned" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`ptr_as_uninit`)", names: "as_uninit_mut as_uninit_ref as_uninit_slice as_uninit_slice_mut" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`ptr_cast_array`)", names: "cast_array" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`ptr_cast_slice`)", names: "cast_slice" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`ptr_metadata`)", names: "from_raw_parts to_raw_parts" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`slice_ptr_get`)", names: "as_mut_ptr as_non_null_ptr get_unchecked_mut" },
+                        ::luau_vm::Refused { reason: "it is unsafe", names: "add as_mut as_ref byte_add byte_offset byte_offset_from byte_offset_from_unsigned byte_sub copy_from copy_from_nonoverlapping copy_to copy_to_nonoverlapping drop_in_place new_unchecked offset offset_from offset_from_unsigned read read_unaligned read_volatile replace sub swap write write_bytes write_unaligned write_volatile" },
+                        ::luau_vm::Refused { reason: "it takes `&mut T`", names: "from_mut" },
+                        ::luau_vm::Refused { reason: "it takes `*mut T`", names: "new" },
+                        ::luau_vm::Refused { reason: "it takes `NonNull<[T]>`", names: "is_empty len" },
+                        ::luau_vm::Refused { reason: "it takes `NonZero<usize>`", names: "with_addr with_exposed_provenance without_provenance" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce(NonZero<usize>)`, `&str: FnOnce(NonZero<usize>)`", names: "map_addr" },
+                    ],
+                },
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "it gives `*const T`", names: "dangling null with_exposed_provenance without_provenance" },
+                ::luau_vm::Refused { reason: "it gives `*const str`", names: "from_ref" },
+                ::luau_vm::Refused { reason: "it gives `*mut T`", names: "dangling_mut null_mut with_exposed_provenance_mut without_provenance_mut" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`ptr_alignment_type`)", names: "Alignment" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`ptr_metadata`)", names: "DynMetadata Pointee Thin from_raw_parts from_raw_parts_mut metadata" },
+                ::luau_vm::Refused { reason: "it is unsafe", names: "copy copy_nonoverlapping drop_in_place read read_unaligned read_volatile replace swap swap_nonoverlapping write write_bytes write_unaligned write_volatile" },
+                ::luau_vm::Refused { reason: "it takes `&mut T`", names: "from_mut" },
+                ::luau_vm::Refused { reason: "it takes `*const T`", names: "addr_eq eq hash slice_from_raw_parts" },
+                ::luau_vm::Refused { reason: "it takes `*mut T`", names: "slice_from_raw_parts_mut" },
+                ::luau_vm::Refused { reason: "none of these holds: `f64: std::ops::FnPtr`, `&str: std::ops::FnPtr`", names: "fn_addr_eq" },
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "addr_of addr_of_mut" },
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"range",
+            functions: || ::std::vec![
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"Range",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"contains", |a0: &::std::range::Range<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::range::Range::contains(a0, &a1.0) }),
+                        ::luau_vm::Offer::new(c"is_empty", |a0: &::std::range::Range<::luau_vm::Item>| -> bool { ::std::range::Range::is_empty(a0) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::range::Range<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "`Item: Step` does not hold", names: "iter" },
+                        ::luau_vm::Refused { reason: "scripts only get functions", names: "end start" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"RangeFrom",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"contains", |a0: &::std::range::RangeFrom<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::range::RangeFrom::contains(a0, &a1.0) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::range::RangeFrom<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "`Item: Step` does not hold", names: "iter" },
+                        ::luau_vm::Refused { reason: "scripts only get functions", names: "start" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"RangeInclusive",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"contains", |a0: &::std::range::RangeInclusive<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::range::RangeInclusive::contains(a0, &a1.0) }),
+                        ::luau_vm::Offer::new(c"is_empty", |a0: &::std::range::RangeInclusive<::luau_vm::Item>| -> bool { ::std::range::RangeInclusive::is_empty(a0) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::range::RangeInclusive<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "`Item: Step` does not hold", names: "iter" },
+                        ::luau_vm::Refused { reason: "scripts only get functions", names: "last start" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"RangeToInclusive",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"contains", |a0: &::std::range::RangeToInclusive<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::range::RangeToInclusive::contains(a0, &a1.0) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::range::RangeToInclusive<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "scripts only get functions", names: "last" },
+                    ],
+                },
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "RangeFromIter RangeInclusiveIter RangeIter legacy" },
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"rc",
+            functions: || ::std::vec![
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"Rc",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"downgrade", |a0: &::std::rc::Rc<::luau_vm::Item>| ::luau_vm::Object::<::std::rc::Weak<::luau_vm::Item>>::new(::std::rc::Rc::downgrade(a0))),
+                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::rc::Rc<::luau_vm::Item>>| -> ::std::option::Option<::luau_vm::Item> { ::std::rc::Rc::into_inner(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::rc::Rc<::luau_vm::Item>>::new(::std::rc::Rc::new(a0))),
+                        ::luau_vm::Offer::new(c"ptr_eq", |a0: &::std::rc::Rc<::luau_vm::Item>, a1: &::std::rc::Rc<::luau_vm::Item>| -> bool { ::std::rc::Rc::ptr_eq(a0, a1) }),
+                        ::luau_vm::Offer::new(c"strong_count", |a0: &::std::rc::Rc<::luau_vm::Item>| -> usize { ::std::rc::Rc::strong_count(a0) }),
+                        ::luau_vm::Offer::new(c"unwrap_or_clone", |a0: ::luau_vm::Object<::std::rc::Rc<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::rc::Rc::unwrap_or_clone(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"weak_count", |a0: &::std::rc::Rc<::luau_vm::Item>| -> usize { ::std::rc::Rc::weak_count(a0) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::rc::Rc<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it fails with `Rc<T>`, which is no `Error`", names: "try_unwrap" },
+                        ::luau_vm::Refused { reason: "it gives `&mut T`", names: "make_mut" },
+                        ::luau_vm::Refused { reason: "it gives `*const T`", names: "as_ptr into_raw" },
+                        ::luau_vm::Refused { reason: "it gives `Option<&mut T>`", names: "get_mut" },
+                        ::luau_vm::Refused { reason: "it gives `Pin<Rc<T>>`", names: "pin" },
+                        ::luau_vm::Refused { reason: "it gives `Rc<MaybeUninit<T>>`", names: "new_uninit new_zeroed" },
+                        ::luau_vm::Refused { reason: "it gives `Rc<[MaybeUninit<T>]>`", names: "new_uninit_slice new_zeroed_slice" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`alloc_slice_into_array`)", names: "into_array" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`allocator_ext`)", names: "allocator decrement_strong_count_in from_raw_in increment_strong_count_in into_raw_with_allocator new_cyclic_in new_in new_uninit_in new_uninit_slice_in new_zeroed_in new_zeroed_slice_in pin_in try_new try_new_in try_new_uninit try_new_uninit_in try_new_zeroed try_new_zeroed_in" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`arc_raw_get_strong`)", names: "strong_count_from_raw" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`clone_from_ref`)", names: "clone_from_ref clone_from_ref_in try_clone_from_ref try_clone_from_ref_in" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`downcast_unchecked`)", names: "downcast_unchecked" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`get_mut_unchecked`)", names: "get_mut_unchecked" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`smart_pointer_try_map`)", names: "try_map" },
+                        ::luau_vm::Refused { reason: "it is unsafe", names: "assume_init decrement_strong_count from_raw increment_strong_count" },
+                        ::luau_vm::Refused { reason: "it takes `Rc<dyn Any>`", names: "downcast" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a Item)`, `for<'a> &str: FnOnce(&'a Item)`", names: "map" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a std::rc::Weak<Item>)`, `for<'a> &str: FnOnce(&'a std::rc::Weak<Item>)`", names: "new_cyclic" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"Weak",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::rc::Weak<::luau_vm::Item>>::new(::std::rc::Weak::new())),
+                        ::luau_vm::Offer::new(c"ptr_eq", |a0: &::std::rc::Weak<::luau_vm::Item>, a1: &::std::rc::Weak<::luau_vm::Item>| -> bool { ::std::rc::Weak::ptr_eq(a0, a1) }),
+                        ::luau_vm::Offer::new(c"strong_count", |a0: &::std::rc::Weak<::luau_vm::Item>| -> usize { ::std::rc::Weak::strong_count(a0) }),
+                        ::luau_vm::Offer::new(c"upgrade", |a0: &::std::rc::Weak<::luau_vm::Item>| ::std::option::Option::map(::std::rc::Weak::upgrade(a0), ::luau_vm::Object::<::std::rc::Rc<::luau_vm::Item>>::new)),
+                        ::luau_vm::Offer::new(c"weak_count", |a0: &::std::rc::Weak<::luau_vm::Item>| -> usize { ::std::rc::Weak::weak_count(a0) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::rc::Weak<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `*const T`", names: "as_ptr into_raw" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`allocator_ext`)", names: "allocator from_raw_in into_raw_with_allocator new_in" },
+                        ::luau_vm::Refused { reason: "it is unsafe", names: "from_raw" },
+                    ],
+                },
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`unique_rc_arc`)", names: "UniqueRc" },
+            ],
+        },
+        ::luau_vm::Module {
             name: c"str",
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"from_utf8", |a0: &[u8]| ::std::result::Result::map_err(::std::result::Result::map(::std::str::from_utf8(a0), ::std::borrow::ToOwned::to_owned), |error| ::luau_vm::Coded::new(&error, "utf8_error"))),
@@ -3038,6 +3989,42 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
                 ::luau_vm::Module {
+                    name: c"Arc",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"downgrade", |a0: &::std::sync::Arc<::luau_vm::Item>| ::luau_vm::Object::<::std::sync::Weak<::luau_vm::Item>>::new(::std::sync::Arc::downgrade(a0))),
+                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::sync::Arc<::luau_vm::Item>>| -> ::std::option::Option<::luau_vm::Item> { ::std::sync::Arc::into_inner(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::sync::Arc<::luau_vm::Item>>::new(::std::sync::Arc::new(a0))),
+                        ::luau_vm::Offer::new(c"ptr_eq", |a0: &::std::sync::Arc<::luau_vm::Item>, a1: &::std::sync::Arc<::luau_vm::Item>| -> bool { ::std::sync::Arc::ptr_eq(a0, a1) }),
+                        ::luau_vm::Offer::new(c"strong_count", |a0: &::std::sync::Arc<::luau_vm::Item>| -> usize { ::std::sync::Arc::strong_count(a0) }),
+                        ::luau_vm::Offer::new(c"unwrap_or_clone", |a0: ::luau_vm::Object<::std::sync::Arc<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::sync::Arc::unwrap_or_clone(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"weak_count", |a0: &::std::sync::Arc<::luau_vm::Item>| -> usize { ::std::sync::Arc::weak_count(a0) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::Arc<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "`Item: Send` does not hold", names: "downcast" },
+                        ::luau_vm::Refused { reason: "it fails with `Arc<T>`, which is no `Error`", names: "try_unwrap" },
+                        ::luau_vm::Refused { reason: "it gives `&mut T`", names: "make_mut" },
+                        ::luau_vm::Refused { reason: "it gives `*const T`", names: "as_ptr into_raw" },
+                        ::luau_vm::Refused { reason: "it gives `Arc<MaybeUninit<T>>`", names: "new_uninit new_zeroed" },
+                        ::luau_vm::Refused { reason: "it gives `Arc<[MaybeUninit<T>]>`", names: "new_uninit_slice new_zeroed_slice" },
+                        ::luau_vm::Refused { reason: "it gives `Option<&mut T>`", names: "get_mut" },
+                        ::luau_vm::Refused { reason: "it gives `Pin<Arc<T>>`", names: "pin" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`alloc_slice_into_array`)", names: "into_array" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`allocator_ext`)", names: "allocator decrement_strong_count_in from_raw_in increment_strong_count_in into_raw_with_allocator new_cyclic_in new_in new_uninit_in new_uninit_slice_in new_zeroed_in new_zeroed_slice_in pin_in try_new try_new_in try_new_uninit try_new_uninit_in try_new_zeroed try_new_zeroed_in try_pin try_pin_in" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`arc_is_unique`)", names: "is_unique" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`arc_raw_get_strong`)", names: "strong_count_from_raw" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`clone_from_ref`)", names: "clone_from_ref clone_from_ref_in try_clone_from_ref try_clone_from_ref_in" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`downcast_unchecked`)", names: "downcast_unchecked" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`get_mut_unchecked`)", names: "get_mut_unchecked" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`smart_pointer_try_map`)", names: "try_map" },
+                        ::luau_vm::Refused { reason: "it is unsafe", names: "assume_init decrement_strong_count from_raw increment_strong_count" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a Item)`, `for<'a> &str: FnOnce(&'a Item)`", names: "map" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a std::sync::Weak<Item>)`, `for<'a> &str: FnOnce(&'a std::sync::Weak<Item>)`", names: "new_cyclic" },
+                    ],
+                },
+                ::luau_vm::Module {
                     name: c"Barrier",
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"new", |a0: usize| ::luau_vm::Object::new(::std::sync::Barrier::new(a0))),
@@ -3076,6 +4063,41 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     ],
                 },
                 ::luau_vm::Module {
+                    name: c"LazyLock",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"force", |a0: &::std::sync::LazyLock<::luau_vm::Item>| ::std::clone::Clone::clone(::std::sync::LazyLock::force(a0))),
+                        ::luau_vm::Offer::new(c"get", |a0: &::std::sync::LazyLock<::luau_vm::Item>| ::std::option::Option::map(::std::sync::LazyLock::get(a0), ::std::clone::Clone::clone)),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::LazyLock<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `&mut T`", names: "force_mut" },
+                        ::luau_vm::Refused { reason: "it gives `Option<&mut T>`", names: "get_mut" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`lazy_cell_into_inner`)", names: "into_inner" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`once_lazy_lock_get_unchecked`)", names: "get_unchecked get_unchecked_mut" },
+                        ::luau_vm::Refused { reason: "it takes `F`", names: "new" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"Mutex",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"clear_poison", |a0: &::std::sync::Mutex<::luau_vm::Item>| -> () { ::std::sync::Mutex::clear_poison(a0) }),
+                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::sync::Mutex<::luau_vm::Item>>| ::std::result::Result::map_err(::std::sync::Mutex::into_inner(a0.into_inner()), |error| ::luau_vm::Coded::new(&error, "poison_error"))),
+                        ::luau_vm::Offer::new(c"is_poisoned", |a0: &::std::sync::Mutex<::luau_vm::Item>| -> bool { ::std::sync::Mutex::is_poisoned(a0) }),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::sync::Mutex<::luau_vm::Item>>::new(::std::sync::Mutex::new(a0))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::Mutex<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `&mut T`", names: "get_mut" },
+                        ::luau_vm::Refused { reason: "it gives `std::sync::MutexGuard<'_, T>`", names: "lock try_lock" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`lock_value_accessors`)", names: "get_cloned replace set" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`mutex_data_ptr`)", names: "data_ptr" },
+                    ],
+                },
+                ::luau_vm::Module {
                     name: c"Once",
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"is_completed", ::std::sync::Once::is_completed),
@@ -3092,6 +4114,29 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     ],
                 },
                 ::luau_vm::Module {
+                    name: c"OnceLock",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"get", |a0: &::std::sync::OnceLock<::luau_vm::Item>| ::std::option::Option::map(::std::sync::OnceLock::get(a0), ::std::clone::Clone::clone)),
+                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::sync::OnceLock<::luau_vm::Item>>| -> ::std::option::Option<::luau_vm::Item> { ::std::sync::OnceLock::into_inner(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::sync::OnceLock<::luau_vm::Item>>::new(::std::sync::OnceLock::new())),
+                        ::luau_vm::Offer::new(c"take", |a0: &mut ::std::sync::OnceLock<::luau_vm::Item>| -> ::std::option::Option<::luau_vm::Item> { ::std::sync::OnceLock::take(a0) }),
+                        ::luau_vm::Offer::new(c"wait", |a0: &::std::sync::OnceLock<::luau_vm::Item>| ::std::clone::Clone::clone(::std::sync::OnceLock::wait(a0))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::OnceLock<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it fails with `T`, which is no `Error`", names: "set" },
+                        ::luau_vm::Refused { reason: "it gives `Option<&mut T>`", names: "get_mut" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`once_cell_get_mut`)", names: "get_mut_or_init get_mut_or_try_init" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`once_cell_try_insert`)", names: "try_insert" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`once_cell_try`)", names: "get_or_try_init" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`once_lazy_lock_get_unchecked`)", names: "get_unchecked get_unchecked_mut" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`once_lock_new_init`)", names: "new_init" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce()`, `&str: FnOnce()`", names: "get_or_init" },
+                    ],
+                },
+                ::luau_vm::Module {
                     name: c"OnceState",
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"is_poisoned", ::std::sync::OnceState::is_poisoned),
@@ -3103,6 +4148,51 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     ],
                 },
                 ::luau_vm::Module {
+                    name: c"PoisonError",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"get_ref", |a0: &::std::sync::PoisonError<::luau_vm::Item>| ::std::clone::Clone::clone(::std::sync::PoisonError::get_ref(a0))),
+                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::sync::PoisonError<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::sync::PoisonError::into_inner(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::sync::PoisonError<::luau_vm::Item>>::new(::std::sync::PoisonError::new(a0))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::PoisonError<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `&mut T`", names: "get_mut" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"RwLock",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"clear_poison", |a0: &::std::sync::RwLock<::luau_vm::Item>| -> () { ::std::sync::RwLock::clear_poison(a0) }),
+                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::sync::RwLock<::luau_vm::Item>>| ::std::result::Result::map_err(::std::sync::RwLock::into_inner(a0.into_inner()), |error| ::luau_vm::Coded::new(&error, "poison_error"))),
+                        ::luau_vm::Offer::new(c"is_poisoned", |a0: &::std::sync::RwLock<::luau_vm::Item>| -> bool { ::std::sync::RwLock::is_poisoned(a0) }),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::sync::RwLock<::luau_vm::Item>>::new(::std::sync::RwLock::new(a0))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::RwLock<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `&mut T`", names: "get_mut" },
+                        ::luau_vm::Refused { reason: "it gives `std::sync::RwLockReadGuard<'_, T>`", names: "read try_read" },
+                        ::luau_vm::Refused { reason: "it gives `std::sync::RwLockWriteGuard<'_, T>`", names: "try_write write" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`lock_value_accessors`)", names: "get_cloned replace set" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`rwlock_data_ptr`)", names: "data_ptr" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"TryLockError",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"Poisoned", |a0: ::luau_vm::Object<::std::sync::PoisonError<::luau_vm::Item>>| ::luau_vm::Object::<::std::sync::TryLockError<::luau_vm::Item>>::new(::std::sync::TryLockError::Poisoned(a0.into_inner()))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::TryLockError<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "scripts only get functions", names: "WouldBlock" },
+                    ],
+                },
+                ::luau_vm::Module {
                     name: c"WaitTimeoutResult",
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"timed_out", ::std::sync::WaitTimeoutResult::timed_out),
@@ -3111,6 +4201,24 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"Weak",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::sync::Weak<::luau_vm::Item>>::new(::std::sync::Weak::new())),
+                        ::luau_vm::Offer::new(c"ptr_eq", |a0: &::std::sync::Weak<::luau_vm::Item>, a1: &::std::sync::Weak<::luau_vm::Item>| -> bool { ::std::sync::Weak::ptr_eq(a0, a1) }),
+                        ::luau_vm::Offer::new(c"strong_count", |a0: &::std::sync::Weak<::luau_vm::Item>| -> usize { ::std::sync::Weak::strong_count(a0) }),
+                        ::luau_vm::Offer::new(c"upgrade", |a0: &::std::sync::Weak<::luau_vm::Item>| ::std::option::Option::map(::std::sync::Weak::upgrade(a0), ::luau_vm::Object::<::std::sync::Arc<::luau_vm::Item>>::new)),
+                        ::luau_vm::Offer::new(c"weak_count", |a0: &::std::sync::Weak<::luau_vm::Item>| -> usize { ::std::sync::Weak::weak_count(a0) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::Weak<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `*const T`", names: "as_ptr into_raw" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`allocator_ext`)", names: "allocator from_raw_in into_raw_with_allocator new_in" },
+                        ::luau_vm::Refused { reason: "it is unsafe", names: "from_raw" },
                     ],
                 },
                 ::luau_vm::Module {
@@ -3131,6 +4239,72 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "scripts only get functions", names: "ATOMIC_BOOL_INIT ATOMIC_ISIZE_INIT ATOMIC_USIZE_INIT" },
                     ],
                 },
+                ::luau_vm::Module {
+                    name: c"mpsc",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"channel", || { let (one, other) = ::std::sync::mpsc::channel(); (::luau_vm::Object::<::std::sync::mpsc::Sender<::luau_vm::Item>>::new(one), ::luau_vm::Object::<::std::sync::mpsc::Receiver<::luau_vm::Item>>::new(other)) }),
+                        ::luau_vm::Offer::new(c"sync_channel", |a0: usize| { let (one, other) = ::std::sync::mpsc::sync_channel(a0); (::luau_vm::Object::<::std::sync::mpsc::SyncSender<::luau_vm::Item>>::new(one), ::luau_vm::Object::<::std::sync::mpsc::Receiver<::luau_vm::Item>>::new(other)) }),
+                    ],
+                    methods_of: ::std::option::Option::None,
+                    modules: || ::std::vec![
+                        ::luau_vm::Module {
+                            name: c"Receiver",
+                            functions: || ::std::vec![
+                                ::luau_vm::Offer::new(c"recv", |a0: &::std::sync::mpsc::Receiver<::luau_vm::Item>| ::std::result::Result::map_err(::std::sync::mpsc::Receiver::recv(a0), |error| ::luau_vm::Coded::new(&error, "recv_error"))),
+                                ::luau_vm::Offer::new(c"recv_timeout", |a0: &::std::sync::mpsc::Receiver<::luau_vm::Item>, a1: &::std::time::Duration| ::std::result::Result::map_err(::std::sync::mpsc::Receiver::recv_timeout(a0, *a1), |error| ::luau_vm::Coded::new(&error, "recv_timeout_error"))),
+                                ::luau_vm::Offer::new(c"try_recv", |a0: &::std::sync::mpsc::Receiver<::luau_vm::Item>| ::std::result::Result::map_err(::std::sync::mpsc::Receiver::try_recv(a0), |error| ::luau_vm::Coded::new(&error, "try_recv_error"))),
+                            ],
+                            methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::mpsc::Receiver<::luau_vm::Item>>()),
+                            modules: || ::std::vec![
+                            ],
+                            refused: || ::std::vec![
+                                ::luau_vm::Refused { reason: "it gives `std::sync::mpsc::Iter<'_, T>`", names: "iter" },
+                                ::luau_vm::Refused { reason: "it gives `std::sync::mpsc::TryIter<'_, T>`", names: "try_iter" },
+                                ::luau_vm::Refused { reason: "it is not in stable Rust (`deadline_api`)", names: "recv_deadline" },
+                                ::luau_vm::Refused { reason: "it is not in stable Rust (`mpsc_is_disconnected`)", names: "is_disconnected" },
+                            ],
+                        },
+                        ::luau_vm::Module {
+                            name: c"Sender",
+                            functions: || ::std::vec![
+                                ::luau_vm::Offer::new(c"send", |a0: &::std::sync::mpsc::Sender<::luau_vm::Item>, a1: ::luau_vm::Item| ::std::result::Result::map_err(::std::sync::mpsc::Sender::send(a0, a1), |error| ::luau_vm::Coded::new(&error, "send_error"))),
+                            ],
+                            methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::mpsc::Sender<::luau_vm::Item>>()),
+                            modules: || ::std::vec![
+                            ],
+                            refused: || ::std::vec![
+                                ::luau_vm::Refused { reason: "it is not in stable Rust (`mpsc_is_disconnected`)", names: "is_disconnected" },
+                            ],
+                        },
+                        ::luau_vm::Module {
+                            name: c"SyncSender",
+                            functions: || ::std::vec![
+                                ::luau_vm::Offer::new(c"send", |a0: &::std::sync::mpsc::SyncSender<::luau_vm::Item>, a1: ::luau_vm::Item| ::std::result::Result::map_err(::std::sync::mpsc::SyncSender::send(a0, a1), |error| ::luau_vm::Coded::new(&error, "send_error"))),
+                                ::luau_vm::Offer::new(c"try_send", |a0: &::std::sync::mpsc::SyncSender<::luau_vm::Item>, a1: ::luau_vm::Item| ::std::result::Result::map_err(::std::sync::mpsc::SyncSender::try_send(a0, a1), |error| ::luau_vm::Coded::new(&error, "try_send_error"))),
+                            ],
+                            methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::mpsc::SyncSender<::luau_vm::Item>>()),
+                            modules: || ::std::vec![
+                            ],
+                            refused: || ::std::vec![
+                            ],
+                        },
+                        ::luau_vm::Module {
+                            name: c"TrySendError",
+                            functions: || ::std::vec![
+                                ::luau_vm::Offer::new(c"Disconnected", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::sync::mpsc::TrySendError<::luau_vm::Item>>::new(::std::sync::mpsc::TrySendError::Disconnected(a0))),
+                                ::luau_vm::Offer::new(c"Full", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::sync::mpsc::TrySendError<::luau_vm::Item>>::new(::std::sync::mpsc::TrySendError::Full(a0))),
+                            ],
+                            methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::mpsc::TrySendError<::luau_vm::Item>>()),
+                            modules: || ::std::vec![
+                            ],
+                            refused: || ::std::vec![
+                            ],
+                        },
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "IntoIter Iter RecvError RecvTimeoutError SendError TryIter TryRecvError" },
+                    ],
+                },
             ],
             refused: || ::std::vec![
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`exclusive_wrapper`)", names: "SyncView" },
@@ -3141,7 +4315,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`sync_nonpoison`)", names: "nonpoison" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`sync_poison_mod`)", names: "poison" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`unique_rc_arc`)", names: "UniqueArc" },
-                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Arc LazyLock Mutex MutexGuard OnceLock PoisonError RwLock RwLockReadGuard RwLockWriteGuard TryLockError Weak mpsc" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "MutexGuard RwLockReadGuard RwLockWriteGuard" },
                 ::luau_vm::Refused { reason: "scripts only get functions", names: "LockResult ONCE_INIT TryLockResult" },
             ],
         },
@@ -3151,6 +4325,22 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"Poll",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"Ready", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::task::Poll<::luau_vm::Item>>::new(::std::task::Poll::Ready(a0))),
+                        ::luau_vm::Offer::new(c"is_pending", |a0: &::std::task::Poll<::luau_vm::Item>| -> bool { ::std::task::Poll::is_pending(a0) }),
+                        ::luau_vm::Offer::new(c"is_ready", |a0: &::std::task::Poll<::luau_vm::Item>| -> bool { ::std::task::Poll::is_ready(a0) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::task::Poll<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce(Item)`, `&str: FnOnce(Item)`", names: "map" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`", names: "map_err map_ok" },
+                        ::luau_vm::Refused { reason: "scripts only get functions", names: "Pending" },
+                    ],
+                },
                 ::luau_vm::Module {
                     name: c"Waker",
                     functions: || ::std::vec![
@@ -3173,7 +4363,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             refused: || ::std::vec![
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`local_waker`)", names: "ContextBuilder LocalWake LocalWaker" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`waker_fn`)", names: "local_waker_fn waker_fn" },
-                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Context Poll RawWaker RawWakerVTable" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Context RawWaker RawWakerVTable" },
                 ::luau_vm::Refused { reason: "scripts only get functions", names: "Wake ready" },
             ],
         },
@@ -3201,10 +4391,24 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "`Item: Send` does not hold", names: "spawn" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`thread_spawn_hook`)", names: "no_hooks" },
                         ::luau_vm::Refused { reason: "it is unsafe", names: "spawn_unchecked" },
                         ::luau_vm::Refused { reason: "it takes `String`", names: "name" },
-                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce()`, `&str: FnOnce()`", names: "spawn spawn_scoped" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce()`, `&str: FnOnce()`", names: "spawn_scoped" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"JoinHandle",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"is_finished", |a0: &::std::thread::JoinHandle<::luau_vm::Item>| -> bool { ::std::thread::JoinHandle::is_finished(a0) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::thread::JoinHandle<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it fails with `Box<dyn Any + Send>`, which is no `Error`", names: "join" },
+                        ::luau_vm::Refused { reason: "it gives `&Thread`", names: "thread" },
                     ],
                 },
                 ::luau_vm::Module {
@@ -3224,13 +4428,13 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 },
             ],
             refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "`Item: Send` does not hold", names: "spawn" },
                 ::luau_vm::Refused { reason: "it gives `NonZero<usize>`", names: "available_parallelism" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`current_thread_id`)", names: "current_id" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`thread_sleep_until`)", names: "sleep_until" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`thread_spawn_hook`)", names: "add_spawn_hook" },
-                ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce()`, `&str: FnOnce()`", names: "spawn" },
                 ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a Scope<'a, '_>)`, `for<'a> &str: FnOnce(&'a Scope<'a, '_>)`", names: "scope" },
-                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "AccessError JoinHandle LocalKey Scope ScopedJoinHandle ThreadId" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "AccessError LocalKey Scope ScopedJoinHandle ThreadId" },
                 ::luau_vm::Refused { reason: "scripts only get functions", names: "Result" },
             ],
         },
@@ -3337,6 +4541,84 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Refused { reason: "scripts only get functions", names: "UNIX_EPOCH" },
             ],
         },
+        ::luau_vm::Module {
+            name: c"vec",
+            functions: || ::std::vec![
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"Vec",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"append", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: &mut ::std::vec::Vec<::luau_vm::Item>| -> () { ::std::vec::Vec::append(a0, a1) }),
+                        ::luau_vm::Offer::new(c"capacity", |a0: &::std::vec::Vec<::luau_vm::Item>| -> usize { ::std::vec::Vec::capacity(a0) }),
+                        ::luau_vm::Offer::new(c"clear", |a0: &mut ::std::vec::Vec<::luau_vm::Item>| -> () { ::std::vec::Vec::clear(a0) }),
+                        ::luau_vm::Offer::new(c"dedup", |a0: &mut ::std::vec::Vec<::luau_vm::Item>| -> () { ::std::vec::Vec::dedup(a0) }),
+                        ::luau_vm::Offer::new(c"insert", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: usize, a2: ::luau_vm::Item| -> () { ::std::vec::Vec::insert(a0, a1, a2) }),
+                        ::luau_vm::Offer::new(c"is_empty", |a0: &::std::vec::Vec<::luau_vm::Item>| -> bool { ::std::vec::Vec::is_empty(a0) }),
+                        ::luau_vm::Offer::new(c"len", |a0: &::std::vec::Vec<::luau_vm::Item>| -> usize { ::std::vec::Vec::len(a0) }),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::vec::Vec<::luau_vm::Item>>::new(::std::vec::Vec::new())),
+                        ::luau_vm::Offer::new(c"new_in", |a0: &::std::alloc::Global| ::luau_vm::Object::<::std::vec::Vec<::luau_vm::Item>>::new(::std::vec::Vec::new_in(*a0))),
+                        ::luau_vm::Offer::new(c"pop", |a0: &mut ::std::vec::Vec<::luau_vm::Item>| -> ::std::option::Option<::luau_vm::Item> { ::std::vec::Vec::pop(a0) }),
+                        ::luau_vm::Offer::new(c"push", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: ::luau_vm::Item| -> () { ::std::vec::Vec::push(a0, a1) }),
+                        ::luau_vm::Offer::new(c"remove", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: usize| -> ::luau_vm::Item { ::std::vec::Vec::remove(a0, a1) }),
+                        ::luau_vm::Offer::new(c"resize", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: usize, a2: ::luau_vm::Item| -> () { ::std::vec::Vec::resize(a0, a1, a2) }),
+                        ::luau_vm::Offer::new(c"shrink_to", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: usize| -> () { ::std::vec::Vec::shrink_to(a0, a1) }),
+                        ::luau_vm::Offer::new(c"shrink_to_fit", |a0: &mut ::std::vec::Vec<::luau_vm::Item>| -> () { ::std::vec::Vec::shrink_to_fit(a0) }),
+                        ::luau_vm::Offer::new(c"split_off", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: usize| ::luau_vm::Object::<::std::vec::Vec<::luau_vm::Item>>::new(::std::vec::Vec::split_off(a0, a1))),
+                        ::luau_vm::Offer::new(c"swap_remove", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: usize| -> ::luau_vm::Item { ::std::vec::Vec::swap_remove(a0, a1) }),
+                        ::luau_vm::Offer::new(c"truncate", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: usize| -> () { ::std::vec::Vec::truncate(a0, a1) }),
+                        ::luau_vm::Offer::new(c"try_reserve", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: usize| ::std::result::Result::map_err(::std::vec::Vec::try_reserve(a0, a1), |error| ::luau_vm::Coded::new(&error, "try_reserve_error"))),
+                        ::luau_vm::Offer::new(c"try_reserve_exact", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: usize| ::std::result::Result::map_err(::std::vec::Vec::try_reserve_exact(a0, a1), |error| ::luau_vm::Coded::new(&error, "try_reserve_error"))),
+                        ::luau_vm::Offer::new(c"with_capacity_in", |a0: usize, a1: &::std::alloc::Global| ::luau_vm::Object::<::std::vec::Vec<::luau_vm::Item>>::new(::std::vec::Vec::with_capacity_in(a0, *a1))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::vec::Vec<::luau_vm::Item>>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it aborts the program if there is too little memory, and `try_reserve` fails instead", names: "reserve reserve_exact with_capacity" },
+                        ::luau_vm::Refused { reason: "it gives `&[T]`", names: "as_slice" },
+                        ::luau_vm::Refused { reason: "it gives `&mut T`", names: "insert_mut push_mut" },
+                        ::luau_vm::Refused { reason: "it gives `&mut [MaybeUninit<T>]`", names: "spare_capacity_mut" },
+                        ::luau_vm::Refused { reason: "it gives `&mut [T]`", names: "as_mut_slice leak" },
+                        ::luau_vm::Refused { reason: "it gives `&std::alloc::Global`", names: "allocator" },
+                        ::luau_vm::Refused { reason: "it gives `(*mut T, usize, usize)`", names: "into_raw_parts" },
+                        ::luau_vm::Refused { reason: "it gives `(*mut T, usize, usize, std::alloc::Global)`", names: "into_raw_parts_with_allocator" },
+                        ::luau_vm::Refused { reason: "it gives `(NonNull<T>, usize, usize)`", names: "into_parts" },
+                        ::luau_vm::Refused { reason: "it gives `(NonNull<T>, usize, usize, std::alloc::Global)`", names: "into_parts_with_allocator" },
+                        ::luau_vm::Refused { reason: "it gives `*const T`", names: "as_ptr" },
+                        ::luau_vm::Refused { reason: "it gives `*mut T`", names: "as_mut_ptr" },
+                        ::luau_vm::Refused { reason: "it gives `Box<[T]>`", names: "into_boxed_slice" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`alloc_slice_into_array`)", names: "into_array" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`allocator_ext`)", names: "try_with_capacity_in" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`const_heap`)", names: "const_make_global" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`try_with_capacity`)", names: "try_with_capacity" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`vec_as_non_null`)", names: "as_non_null" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`vec_fallible_shrink`)", names: "try_shrink_to try_shrink_to_fit" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`vec_into_chunks`)", names: "into_chunks" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`vec_peek_mut`)", names: "peek_mut" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`vec_push_within_capacity`)", names: "push_within_capacity" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`vec_recycle`)", names: "recycle" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`vec_split_at_spare`)", names: "split_at_spare_mut" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`vec_try_remove`)", names: "try_remove" },
+                        ::luau_vm::Refused { reason: "it is unsafe", names: "from_parts from_parts_in from_raw_parts from_raw_parts_in set_len" },
+                        ::luau_vm::Refused { reason: "it takes `&[T]`", names: "extend_from_slice" },
+                        ::luau_vm::Refused { reason: "it takes `Vec<[T; N]>`", names: "into_flattened" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnMut()`, `&str: FnMut()`", names: "resize_with" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnMut(usize)`, `&str: FnMut(usize)`", names: "from_fn" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: RangeBounds<usize>`, `&str: RangeBounds<usize>`", names: "drain extend_from_within extract_if splice" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a, 'b> f64: FnMut(&'a mut Item, &'b mut Item)`, `for<'a, 'b> &str: FnMut(&'a mut Item, &'b mut Item)`", names: "dedup_by" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`", names: "retain" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a mut Item)`, `for<'a> &str: FnMut(&'a mut Item)`", names: "dedup_by_key retain_mut" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a mut Item)`, `for<'a> &str: FnOnce(&'a mut Item)`", names: "pop_if" },
+                    ],
+                },
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`vec_peek_mut`)", names: "PeekMut" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Drain ExtractIf IntoIter Splice" },
+            ],
+        },
     ],
     refused: || ::std::vec![
         ::luau_vm::Refused { reason: "it is not in stable Rust (`async_iterator`)", names: "async_iter" },
@@ -3359,8 +4641,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Refused { reason: "it is not in stable Rust (`trace_macros`)", names: "trace_macros" },
         ::luau_vm::Refused { reason: "it is not in stable Rust (`unsafe_binders`)", names: "unsafe_binder" },
         ::luau_vm::Refused { reason: "it is not in stable Rust (`view_type_macro`)", names: "view" },
-        ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "array borrow boxed cell clone collections default error f32 f64 fmt future i128 i16 i32 i64 i8 isize iter marker num ops pin prelude ptr range rc result slice u128 u16 u32 u64 u8 usize" },
+        ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "array borrow clone default error f32 f64 fmt i128 i16 i32 i64 i8 isize marker num pin prelude result slice u128 u16 u32 u64 u8 usize" },
         #[cfg(target_arch = "aarch64")] ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "arch" },
-        ::luau_vm::Refused { reason: "scripts only get functions", names: "assert assert_eq assert_matches assert_ne cfg cfg_select column compile_error concat dbg debug_assert debug_assert_eq debug_assert_matches debug_assert_ne derive eprint eprintln file format format_args include include_bytes include_str is_x86_feature_detected line matches module_path option_env print println stringify thread_local todo try unimplemented unreachable vec write writeln" },
+        ::luau_vm::Refused { reason: "scripts only get functions", names: "assert assert_eq assert_matches assert_ne cfg cfg_select column compile_error concat dbg debug_assert debug_assert_eq debug_assert_matches debug_assert_ne derive eprint eprintln file format format_args include include_bytes include_str is_x86_feature_detected line matches module_path option_env print println stringify thread_local todo try unimplemented unreachable write writeln" },
     ],
 };

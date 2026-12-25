@@ -2,19 +2,19 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 145 | 113 |
+| all | 160 | 113 |
 | associated constant | 0 | 2 |
-| associated function | 9 | 7 |
+| associated function | 12 | 7 |
 | associated type | 0 | 6 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
-| function | 68 | 57 |
-| method | 12 | 8 |
-| module | 12 | 0 |
+| function | 70 | 56 |
+| method | 19 | 9 |
+| module | 13 | 0 |
 | static | 0 | 3 |
-| struct | 32 | 0 |
+| struct | 34 | 0 |
 | trait | 0 | 8 |
 | type alias | 1 | 3 |
 | union | 2 | 0 |
@@ -63,7 +63,23 @@
 - function `signatures::chosen::text_behind_a_reference`: offered as `(&str) -> usize`
 - function `signatures::chosen::times`: not available: nothing in a call tells rustc its type parameter `U`
 - function `signatures::chosen::twice`: offered as `(f64, f64) -> f64` or `(&str, &str) -> &str`
-- function `signatures::chosen::two`: offered as `(f64, f64) -> f64, or the error 'http_parse_error'` or `(f64, &str) -> f64, or the error 'http_parse_error'` or `(&str, f64) -> &str, or the error 'http_parse_error'` or `(&str, &str) -> &str, or the error 'http_parse_error'`
+- function `signatures::chosen::two`: offered as `(f64, U) -> f64, or the error 'http_parse_error'` or `(&str, U) -> &str, or the error 'http_parse_error'`
+- module `signatures::containers`: a table
+- struct `signatures::containers::Pairs`: a table
+- method `signatures::containers::Pairs::and`: offered as `(&Pairs<K, V>, f64) -> f64` or `(&Pairs<K, V>, &str) -> &str`, which a script writes as `["and"]`
+- method `signatures::containers::Pairs::first`: offered as `(&Pairs<K, V>) -> Option<(&K, &V)>`
+- associated function `signatures::containers::Pairs::from_value`: offered as `(V, K) -> Pairs<K, V>`
+- method `signatures::containers::Pairs::get`: offered as `(&Pairs<K, V>, &Q) -> Option<&V>`
+- associated function `signatures::containers::Pairs::new`: offered as `() -> Pairs<K, V>`
+- method `signatures::containers::Pairs::put`: offered as `(&mut Pairs<Name, Count>, Name, Count) -> Option<Count>`
+- method `signatures::containers::Pairs::sum`: not available: it takes `&Pairs<u32, u32>`
+- method `signatures::containers::Pairs::swap`: offered as `(&mut Pairs<T, T>) -> ()`
+- method `signatures::containers::Pairs::turned`: offered as `(Pairs<Name, Count>) -> Pairs<Count, Name>`
+- struct `signatures::containers::WithDefault`: a table
+- method `signatures::containers::WithDefault::into_inner`: offered as `(WithDefault<T>) -> T`
+- associated function `signatures::containers::WithDefault::new`: offered as `(T) -> WithDefault<T>`
+- function `signatures::containers::close_list`: offered as `(Vec<T>) -> ()`
+- function `signatures::containers::list`: offered as `(T) -> Vec<T>`
 - module `signatures::errors`: a table
 - trait `signatures::errors::Find`: not available: scripts only get functions
 - associated type `signatures::errors::Find::Error`: not available: scripts only get functions
@@ -201,7 +217,6 @@
 - associated type `signatures::not_yet::Trait::Type`: not available: scripts only get functions
 - method `signatures::not_yet::Trait::method`: not available: it belongs to a trait
 - function `signatures::not_yet::any_error`: not available: it fails with `Box<dyn std::error::Error>`, which is no `Error`
-- function `signatures::not_yet::any_value`: not available: it takes `Vec<T>`
 - function `signatures::not_yet::any_value_as_result`: not available: it gives `Option<T>`
 - function `signatures::not_yet::any_value_to_change`: not available: it takes `&mut T`
 - function `signatures::not_yet::array`: not available: it takes `[u8; 4]`

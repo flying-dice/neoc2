@@ -121,8 +121,19 @@ fn the_types_of_std_have_the_functions_of_its_report() {
     check_with_both_checkers("std", &types);
 }
 
+/// For a function that depends on what the script chooses. The samples have the exact types of such functions.
+const WITH_CHOICE: &str = "with a choice of the script";
+
 /// From what the report prints, and without the names of the parameters.
 fn signature_in_luau(binding: &Binding) -> String {
+    if has_choice(&binding.result.luau)
+        || binding
+            .parameters
+            .iter()
+            .any(|one| has_choice(&one.of.luau))
+    {
+        return WITH_CHOICE.to_owned();
+    }
     let report = binding.to_string();
     let signature = report.split(", or ").next().unwrap();
     let (parameters, result) = signature[1..].split_once(") -> ").unwrap();
@@ -133,6 +144,16 @@ fn signature_in_luau(binding: &Binding) -> String {
         .collect();
     let result = in_luau(result, &binding.result.luau, false);
     format!("({}) -> {result}", parameters.join(", "))
+}
+
+fn has_choice(of: &LuauType) -> bool {
+    match of {
+        LuauType::Any | LuauType::Chosen(_) => true,
+        LuauType::Held(_, choices) => !choices.is_empty(),
+        LuauType::Optional(inside) => has_choice(inside),
+        LuauType::Several(all) => all.iter().any(has_choice),
+        _ => false,
+    }
 }
 
 fn in_luau(rust: &str, luau: &LuauType, is_parameter: bool) -> String {
@@ -242,6 +263,10 @@ fn without_names(signature: &str) -> String {
         .strip_prefix('(')
         .filter(|inside| inside.starts_with('('))
         .map_or(signature, |inside| inside.strip_suffix(')').unwrap());
+    let mut words = signature.split(|one: char| !one.is_alphanumeric());
+    if signature.starts_with('<') || words.any(|word| word == "any") {
+        return WITH_CHOICE.to_owned();
+    }
     let (parameters, result) = signature[1..].split_once(") -> ").unwrap();
     let parameters = parameters.split(", ");
     let parameters = parameters.map(|one| one.split_once(": ").map_or(one, |(_, of)| of));
@@ -276,7 +301,13 @@ fn signatures_in(crate_name: &str) -> BTreeMap<(&'static str, String), Vec<Vec<S
         if let Answer::Offered(Offer::Function(bindings)) = item.answer {
             let printed = bindings.iter().map(Binding::to_string);
             // Where a type's short name is not enough, it is under the name of the crate.
-            let printed = printed.map(|one| one.replace(&format!("{crate_name}::"), "std::"));
+            let is_in_path = |one: char| one.is_alphanumeric() || one == '_' || one == ':';
+            let start = format!("{crate_name}::");
+            let printed = printed.map(|one| {
+                let paths = one.split_inclusive(|one| !is_in_path(one));
+                let paths = paths.map(|path| path.strip_prefix(&start).unwrap_or(path));
+                paths.collect::<String>()
+            });
             functions.push(printed.collect());
         }
     }

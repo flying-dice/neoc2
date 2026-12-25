@@ -2,9 +2,9 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 2296 | 29314 |
+| all | 2585 | 29025 |
 | associated constant | 0 | 350 |
-| associated function | 119 | 2529 |
+| associated function | 175 | 2473 |
 | associated type | 0 | 74 |
 | attribute macro | 0 | 16 |
 | constant | 0 | 557 |
@@ -13,9 +13,9 @@
 | enum | 30 | 33 |
 | field | 0 | 419 |
 | foreign type | 0 | 1 |
-| function | 80 | 16655 |
+| function | 88 | 16647 |
 | macro | 0 | 80 |
-| method | 1395 | 7561 |
+| method | 1613 | 7343 |
 | module | 115 | 35 |
 | primitive type | 17 | 0 |
 | struct | 502 | 181 |
@@ -23,7 +23,7 @@
 | trait alias | 0 | 1 |
 | type alias | 26 | 205 |
 | union | 1 | 0 |
-| variant | 10 | 379 |
+| variant | 17 | 372 |
 
 ## Every public item
 
@@ -17228,7 +17228,7 @@
 - function `std::array::from_fn`: not available: none of these holds: `f64: FnMut(usize)`, `&str: FnMut(usize)`
 - function `std::array::from_mut`: not available: it takes `&mut T`
 - function `std::array::from_ref`: not available: `str: Sized` does not hold
-- function `std::array::repeat`: not available: it gives `[T; N]`
+- function `std::array::repeat`: not available: it gives `[f64; N]`
 - function `std::array::try_from_fn`: not available: it is not in stable Rust (`array_try_from_fn`)
 - module `std::ascii`: a table
 - trait `std::ascii::AsciiExt`: not available: scripts only get functions
@@ -17446,17 +17446,17 @@
 - method `std::borrow::ToOwned::to_owned`: not available: it belongs to a trait
 - module `std::boxed`: a table
 - struct `std::boxed::Box`: a table
-- associated function `std::boxed::Box::allocator`: not available: it takes `&Box<T, A>`
-- associated function `std::boxed::Box::as_mut_ptr`: not available: it takes `&mut Box<T, A>`
+- associated function `std::boxed::Box::allocator`: not available: it gives `&std::alloc::Global`
+- associated function `std::boxed::Box::as_mut_ptr`: not available: it gives `*mut T`
 - associated function `std::boxed::Box::as_non_null`: not available: it is not in stable Rust (`box_as_non_null`)
-- associated function `std::boxed::Box::as_ptr`: not available: it takes `&Box<T, A>`
+- associated function `std::boxed::Box::as_ptr`: not available: it gives `*const T`
 - method `std::boxed::Box::assume_init`: not available: it is unsafe
 - method `std::boxed::Box::assume_init`: not available: it is unsafe
 - associated function `std::boxed::Box::clone_from_ref`: not available: it is not in stable Rust (`clone_from_ref`)
 - associated function `std::boxed::Box::clone_from_ref_in`: not available: it is not in stable Rust (`clone_from_ref`)
-- method `std::boxed::Box::downcast`: not available: it takes `Box<dyn Any + Send + Sync, A>`
-- method `std::boxed::Box::downcast`: not available: it takes `Box<dyn Any + Send, A>`
-- method `std::boxed::Box::downcast`: not available: it takes `Box<dyn Any, A>`
+- method `std::boxed::Box::downcast`: not available: it takes `Box<dyn Any + Send + Sync>`
+- method `std::boxed::Box::downcast`: not available: it takes `Box<dyn Any + Send>`
+- method `std::boxed::Box::downcast`: not available: it takes `Box<dyn Any>`
 - method `std::boxed::Box::downcast_unchecked`: not available: it is not in stable Rust (`downcast_unchecked`)
 - method `std::boxed::Box::downcast_unchecked`: not available: it is not in stable Rust (`downcast_unchecked`)
 - method `std::boxed::Box::downcast_unchecked`: not available: it is not in stable Rust (`downcast_unchecked`)
@@ -17467,15 +17467,15 @@
 - method `std::boxed::Box::into_array`: not available: it is not in stable Rust (`alloc_slice_into_array`)
 - associated function `std::boxed::Box::into_boxed_slice`: not available: it is not in stable Rust (`box_into_boxed_slice`)
 - associated function `std::boxed::Box::into_inner`: not available: it is not in stable Rust (`box_into_inner`)
-- associated function `std::boxed::Box::into_non_null`: not available: it takes `Box<T>`
-- associated function `std::boxed::Box::into_non_null_with_allocator`: not available: it takes `Box<T, A>`
-- associated function `std::boxed::Box::into_pin`: not available: it takes `Box<T, A>`
-- associated function `std::boxed::Box::into_raw`: not available: it takes `Box<T>`
-- associated function `std::boxed::Box::into_raw_with_allocator`: not available: it takes `Box<T, A>`
-- associated function `std::boxed::Box::leak`: not available: it takes `Box<T, A>`
-- associated function `std::boxed::Box::map`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
-- associated function `std::boxed::Box::new`: not available: it gives `Box<f64>`
-- associated function `std::boxed::Box::new_in`: not available: none of these holds: `f64: Allocator`, `&str: Allocator`
+- associated function `std::boxed::Box::into_non_null`: offered as `(Box<T>) -> NonNull<T>`
+- associated function `std::boxed::Box::into_non_null_with_allocator`: offered as `(Box<T>) -> (NonNull<T>, std::alloc::Global)`
+- associated function `std::boxed::Box::into_pin`: not available: it gives `Pin<Box<T>>`
+- associated function `std::boxed::Box::into_raw`: not available: it gives `*mut T`
+- associated function `std::boxed::Box::into_raw_with_allocator`: not available: it gives `(*mut T, std::alloc::Global)`
+- associated function `std::boxed::Box::leak`: not available: it gives `&mut T`
+- associated function `std::boxed::Box::map`: not available: none of these holds: `f64: FnOnce(Item)`, `&str: FnOnce(Item)`
+- associated function `std::boxed::Box::new`: offered as `(T) -> Box<T>`
+- associated function `std::boxed::Box::new_in`: offered as `(T, std::alloc::Global) -> Box<T>`
 - associated function `std::boxed::Box::new_uninit`: not available: it gives `Box<MaybeUninit<T>>`
 - associated function `std::boxed::Box::new_uninit_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::boxed::Box::new_uninit_slice`: not available: it gives `Box<[MaybeUninit<T>]>`
@@ -17484,9 +17484,9 @@
 - associated function `std::boxed::Box::new_zeroed_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::boxed::Box::new_zeroed_slice`: not available: it gives `Box<[MaybeUninit<T>]>`
 - associated function `std::boxed::Box::new_zeroed_slice_in`: not available: it is not in stable Rust (`allocator_ext`)
-- associated function `std::boxed::Box::pin`: not available: it gives `Pin<Box<f64>>`
+- associated function `std::boxed::Box::pin`: not available: it gives `Pin<Box<T>>`
 - associated function `std::boxed::Box::pin_in`: not available: it is not in stable Rust (`allocator_ext`)
-- associated function `std::boxed::Box::take`: not available: it takes `Box<T, A>`
+- associated function `std::boxed::Box::take`: not available: it gives `(T, Box<MaybeUninit<T>>)`
 - associated function `std::boxed::Box::try_clone_from_ref`: not available: it is not in stable Rust (`clone_from_ref`)
 - associated function `std::boxed::Box::try_clone_from_ref_in`: not available: it is not in stable Rust (`clone_from_ref`)
 - associated function `std::boxed::Box::try_map`: not available: it is not in stable Rust (`smart_pointer_try_map`)
@@ -17500,7 +17500,7 @@
 - associated function `std::boxed::Box::try_new_zeroed_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::boxed::Box::try_new_zeroed_slice`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::boxed::Box::try_new_zeroed_slice_in`: not available: it is not in stable Rust (`allocator_ext`)
-- associated function `std::boxed::Box::write`: not available: it takes `Box<MaybeUninit<T>, A>`
+- associated function `std::boxed::Box::write`: not available: it takes `Box<MaybeUninit<T>>`
 - struct `std::boxed::BoxedArrayIntoIter`: a table
 - method `std::boxed::BoxedArrayIntoIter::as_mut_slice`: not available: it takes `&mut BoxedArrayIntoIter<T, N, A>`
 - method `std::boxed::BoxedArrayIntoIter::as_slice`: not available: it takes `&BoxedArrayIntoIter<T, N, A>`
@@ -17523,19 +17523,19 @@
 - struct `std::cell::BorrowMutError`: a table
 - struct `std::cell::Cell`: a table
 - method `std::cell::Cell::as_array_of_cells`: not available: it takes `&Cell<[T; N]>`
-- method `std::cell::Cell::as_ptr`: not available: it takes `&Cell<T>`
+- method `std::cell::Cell::as_ptr`: not available: it gives `*mut T`
 - method `std::cell::Cell::as_slice_of_cells`: not available: it takes `&Cell<[T]>`
 - associated function `std::cell::Cell::from_mut`: not available: it takes `&mut T`
-- method `std::cell::Cell::get`: not available: it takes `&Cell<T>`
+- method `std::cell::Cell::get`: not available: `Item: Copy` does not hold
 - method `std::cell::Cell::get_cloned`: not available: it is not in stable Rust (`cell_get_cloned`)
-- method `std::cell::Cell::get_mut`: not available: it takes `&mut Cell<T>`
-- method `std::cell::Cell::into_inner`: not available: it takes `Cell<T>`
-- associated function `std::cell::Cell::new`: not available: it gives `Cell<f64>`
-- method `std::cell::Cell::replace`: not available: it takes `&Cell<f64>`
-- method `std::cell::Cell::set`: not available: it takes `&Cell<f64>`
-- method `std::cell::Cell::swap`: not available: it takes `&Cell<T>`
-- method `std::cell::Cell::take`: not available: it takes `&Cell<T>`
-- method `std::cell::Cell::update`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
+- method `std::cell::Cell::get_mut`: not available: it gives `&mut T`
+- method `std::cell::Cell::into_inner`: offered as `(Cell<T>) -> T`
+- associated function `std::cell::Cell::new`: offered as `(T) -> Cell<T>`
+- method `std::cell::Cell::replace`: offered as `(&Cell<T>, T) -> T`
+- method `std::cell::Cell::set`: offered as `(&Cell<T>, T) -> ()`
+- method `std::cell::Cell::swap`: offered as `(&Cell<T>, &Cell<T>) -> ()`
+- method `std::cell::Cell::take`: not available: `Item: Default` does not hold
+- method `std::cell::Cell::update`: not available: `Item: Copy` does not hold
 - trait `std::cell::CloneFromCell`: not available: it is not in stable Rust (`cell_get_cloned`)
 - struct `std::cell::CovariantUnsafeCell`: not available: it is not in stable Rust (`covariant_unsafe_cell`)
 - method `std::cell::CovariantUnsafeCell::get`: not available: it is not in stable Rust (`covariant_unsafe_cell`)
@@ -17544,24 +17544,24 @@
 - associated function `std::cell::CovariantUnsafeCell::new`: not available: it is not in stable Rust (`covariant_unsafe_cell`)
 - associated function `std::cell::CovariantUnsafeCell::raw_get`: not available: it is not in stable Rust (`covariant_unsafe_cell`)
 - struct `std::cell::LazyCell`: a table
-- associated function `std::cell::LazyCell::force`: not available: it takes `&LazyCell<T, F>`
-- associated function `std::cell::LazyCell::force_mut`: not available: it takes `&mut LazyCell<T, F>`
-- associated function `std::cell::LazyCell::get`: not available: it takes `&LazyCell<T, F>`
-- associated function `std::cell::LazyCell::get_mut`: not available: it takes `&mut LazyCell<T, F>`
+- associated function `std::cell::LazyCell::force`: offered as `(&LazyCell<T, F>) -> &T`
+- associated function `std::cell::LazyCell::force_mut`: not available: it gives `&mut T`
+- associated function `std::cell::LazyCell::get`: offered as `(&LazyCell<T, F>) -> Option<&T>`
+- associated function `std::cell::LazyCell::get_mut`: not available: it gives `Option<&mut T>`
 - associated function `std::cell::LazyCell::into_inner`: not available: it is not in stable Rust (`lazy_cell_into_inner`)
-- associated function `std::cell::LazyCell::new`: not available: none of these holds: `f64: FnOnce()`, `<&str as FnOnce<()>>::Output == _`
+- associated function `std::cell::LazyCell::new`: not available: it takes `F`
 - struct `std::cell::OnceCell`: a table
-- method `std::cell::OnceCell::get`: not available: it takes `&OnceCell<T>`
-- method `std::cell::OnceCell::get_mut`: not available: it takes `&mut OnceCell<T>`
+- method `std::cell::OnceCell::get`: offered as `(&OnceCell<T>) -> Option<&T>`
+- method `std::cell::OnceCell::get_mut`: not available: it gives `Option<&mut T>`
 - method `std::cell::OnceCell::get_mut_or_init`: not available: it is not in stable Rust (`once_cell_get_mut`)
 - method `std::cell::OnceCell::get_mut_or_try_init`: not available: it is not in stable Rust (`once_cell_get_mut`)
 - method `std::cell::OnceCell::get_or_init`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
 - method `std::cell::OnceCell::get_or_try_init`: not available: it is not in stable Rust (`once_cell_try`)
-- method `std::cell::OnceCell::into_inner`: not available: it takes `OnceCell<T>`
-- associated function `std::cell::OnceCell::new`: not available: it gives `OnceCell<T>`
+- method `std::cell::OnceCell::into_inner`: offered as `(OnceCell<T>) -> Option<T>`
+- associated function `std::cell::OnceCell::new`: offered as `() -> OnceCell<T>`
 - associated function `std::cell::OnceCell::new_init`: not available: it is not in stable Rust (`once_cell_new_init`)
-- method `std::cell::OnceCell::set`: not available: it takes `&OnceCell<f64>`
-- method `std::cell::OnceCell::take`: not available: it takes `&mut OnceCell<T>`
+- method `std::cell::OnceCell::set`: not available: it fails with `T`, which is no `Error`
+- method `std::cell::OnceCell::take`: offered as `(&mut OnceCell<T>) -> Option<T>`
 - method `std::cell::OnceCell::try_insert`: not available: it is not in stable Rust (`once_cell_try_insert`)
 - struct `std::cell::Ref`: a table
 - associated function `std::cell::Ref::clone`: not available: it takes `&Ref<'_, T>`
@@ -17571,18 +17571,18 @@
 - associated function `std::cell::Ref::map_split`: not available: none of these holds: `for<'a> f64: FnOnce(&'a _)`, `for<'a> &str: FnOnce(&'a _)`
 - associated function `std::cell::Ref::try_map`: not available: it is not in stable Rust (`refcell_try_map`)
 - struct `std::cell::RefCell`: a table
-- method `std::cell::RefCell::as_ptr`: not available: it takes `&RefCell<T>`
-- method `std::cell::RefCell::borrow`: not available: it takes `&RefCell<T>`
-- method `std::cell::RefCell::borrow_mut`: not available: it takes `&RefCell<T>`
-- method `std::cell::RefCell::get_mut`: not available: it takes `&mut RefCell<T>`
-- method `std::cell::RefCell::into_inner`: not available: it takes `RefCell<T>`
-- associated function `std::cell::RefCell::new`: not available: it gives `RefCell<f64>`
-- method `std::cell::RefCell::replace`: not available: it takes `&RefCell<f64>`
-- method `std::cell::RefCell::replace_with`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut _)`, `for<'a> &str: FnOnce(&'a mut _)`
-- method `std::cell::RefCell::swap`: not available: it takes `&RefCell<T>`
-- method `std::cell::RefCell::take`: not available: it takes `&RefCell<T>`
-- method `std::cell::RefCell::try_borrow`: not available: it takes `&RefCell<T>`
-- method `std::cell::RefCell::try_borrow_mut`: not available: it takes `&RefCell<T>`
+- method `std::cell::RefCell::as_ptr`: not available: it gives `*mut T`
+- method `std::cell::RefCell::borrow`: not available: it gives `Ref<'_, T>`
+- method `std::cell::RefCell::borrow_mut`: not available: it gives `RefMut<'_, T>`
+- method `std::cell::RefCell::get_mut`: not available: it gives `&mut T`
+- method `std::cell::RefCell::into_inner`: offered as `(RefCell<T>) -> T`
+- associated function `std::cell::RefCell::new`: offered as `(T) -> RefCell<T>`
+- method `std::cell::RefCell::replace`: offered as `(&RefCell<T>, T) -> T`
+- method `std::cell::RefCell::replace_with`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut Item)`, `for<'a> &str: FnOnce(&'a mut Item)`
+- method `std::cell::RefCell::swap`: offered as `(&RefCell<T>, &RefCell<T>) -> ()`
+- method `std::cell::RefCell::take`: not available: `Item: Default` does not hold
+- method `std::cell::RefCell::try_borrow`: not available: it gives `Ref<'_, T>`
+- method `std::cell::RefCell::try_borrow_mut`: not available: it gives `RefMut<'_, T>`
 - method `std::cell::RefCell::try_borrow_unguarded`: not available: it is unsafe
 - method `std::cell::RefCell::undo_leak`: not available: it is not in stable Rust (`cell_leak`)
 - struct `std::cell::RefMut`: a table
@@ -17601,10 +17601,10 @@
 - method `std::cell::UnsafeCell::as_mut_unchecked`: not available: it is unsafe
 - method `std::cell::UnsafeCell::as_ref_unchecked`: not available: it is unsafe
 - associated function `std::cell::UnsafeCell::from_mut`: not available: it takes `&mut T`
-- method `std::cell::UnsafeCell::get`: not available: it takes `&UnsafeCell<T>`
-- method `std::cell::UnsafeCell::get_mut`: not available: it takes `&mut UnsafeCell<T>`
-- method `std::cell::UnsafeCell::into_inner`: not available: it takes `UnsafeCell<T>`
-- associated function `std::cell::UnsafeCell::new`: not available: it gives `UnsafeCell<f64>`
+- method `std::cell::UnsafeCell::get`: not available: it gives `*mut T`
+- method `std::cell::UnsafeCell::get_mut`: not available: it gives `&mut T`
+- method `std::cell::UnsafeCell::into_inner`: offered as `(UnsafeCell<T>) -> T`
+- associated function `std::cell::UnsafeCell::new`: offered as `(T) -> UnsafeCell<T>`
 - associated function `std::cell::UnsafeCell::raw_get`: not available: it takes `*const UnsafeCell<T>`
 - method `std::cell::UnsafeCell::replace`: not available: it is unsafe
 - macro `std::cfg`: not available: scripts only get functions
@@ -17696,217 +17696,217 @@
 - function `std::cmp::smallest`: not available: it is not in stable Rust (`cmp_splat`)
 - module `std::collections`: a table
 - struct `std::collections::BTreeMap`: a table
-- method `std::collections::BTreeMap::append`: not available: it takes `&mut BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::clear`: not available: it takes `&mut BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::contains_key`: not available: it takes `&BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::entry`: not available: it takes `&mut BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::extract_if`: not available: none of these holds: `f64: RangeBounds<_>`, `&str: RangeBounds<_>`
-- method `std::collections::BTreeMap::first_entry`: not available: it takes `&mut BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::first_key_value`: not available: it takes `&BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::get`: not available: it takes `&BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::get_key_value`: not available: it takes `&BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::get_mut`: not available: it takes `&mut BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::insert`: not available: it takes `&mut BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::into_keys`: not available: it takes `BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::into_values`: not available: it takes `BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::is_empty`: not available: it takes `&BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::iter`: not available: it takes `&BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::iter_mut`: not available: it takes `&mut BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::keys`: not available: it takes `&BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::last_entry`: not available: it takes `&mut BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::last_key_value`: not available: it takes `&BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::len`: not available: it takes `&BTreeMap<K, V, A>`
+- method `std::collections::BTreeMap::append`: offered as `(&mut BTreeMap<K, V>, &mut BTreeMap<K, V>) -> ()`
+- method `std::collections::BTreeMap::clear`: offered as `(&mut BTreeMap<K, V>) -> ()`
+- method `std::collections::BTreeMap::contains_key`: offered as `(&BTreeMap<K, V>, &Q) -> bool`
+- method `std::collections::BTreeMap::entry`: not available: it gives `std::collections::btree_map::Entry<'_, K, V>`
+- method `std::collections::BTreeMap::extract_if`: not available: none of these holds: `f64: RangeBounds<Item>`, `&str: RangeBounds<Item>`
+- method `std::collections::BTreeMap::first_entry`: not available: it gives `Option<std::collections::btree_map::OccupiedEntry<'_, K, V>>`
+- method `std::collections::BTreeMap::first_key_value`: offered as `(&BTreeMap<K, V>) -> Option<(&K, &V)>`
+- method `std::collections::BTreeMap::get`: offered as `(&BTreeMap<K, V>, &Q) -> Option<&V>`
+- method `std::collections::BTreeMap::get_key_value`: offered as `(&BTreeMap<K, V>, &Q) -> Option<(&K, &V)>`
+- method `std::collections::BTreeMap::get_mut`: not available: it gives `Option<&mut V>`
+- method `std::collections::BTreeMap::insert`: offered as `(&mut BTreeMap<K, V>, K, V) -> Option<V>`
+- method `std::collections::BTreeMap::into_keys`: offered as `(BTreeMap<K, V>) -> std::collections::btree_map::IntoKeys<K, V>`
+- method `std::collections::BTreeMap::into_values`: offered as `(BTreeMap<K, V>) -> std::collections::btree_map::IntoValues<K, V>`
+- method `std::collections::BTreeMap::is_empty`: offered as `(&BTreeMap<K, V>) -> bool`
+- method `std::collections::BTreeMap::iter`: not available: it gives `std::collections::btree_map::Iter<'_, K, V>`
+- method `std::collections::BTreeMap::iter_mut`: not available: it gives `std::collections::btree_map::IterMut<'_, K, V>`
+- method `std::collections::BTreeMap::keys`: not available: it gives `std::collections::btree_map::Keys<'_, K, V>`
+- method `std::collections::BTreeMap::last_entry`: not available: it gives `Option<std::collections::btree_map::OccupiedEntry<'_, K, V>>`
+- method `std::collections::BTreeMap::last_key_value`: offered as `(&BTreeMap<K, V>) -> Option<(&K, &V)>`
+- method `std::collections::BTreeMap::len`: offered as `(&BTreeMap<K, V>) -> usize`
 - method `std::collections::BTreeMap::lower_bound`: not available: it is not in stable Rust (`btree_cursors`)
 - method `std::collections::BTreeMap::lower_bound_mut`: not available: it is not in stable Rust (`btree_cursors`)
 - method `std::collections::BTreeMap::merge`: not available: it is not in stable Rust (`btree_merge`)
-- associated function `std::collections::BTreeMap::new`: not available: it gives `BTreeMap<K, V>`
+- associated function `std::collections::BTreeMap::new`: offered as `() -> BTreeMap<K, V>`
 - associated function `std::collections::BTreeMap::new_in`: not available: it is not in stable Rust (`btreemap_alloc`)
-- method `std::collections::BTreeMap::pop_first`: not available: it takes `&mut BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::pop_last`: not available: it takes `&mut BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::range`: not available: none of these holds: `f64: RangeBounds<_>`, `&str: RangeBounds<_>`
-- method `std::collections::BTreeMap::range_mut`: not available: none of these holds: `f64: RangeBounds<_>`, `&str: RangeBounds<_>`
-- method `std::collections::BTreeMap::remove`: not available: it takes `&mut BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::remove_entry`: not available: it takes `&mut BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::retain`: not available: none of these holds: `for<'a, 'b> f64: FnMut(&'a _, &'b mut _)`, `for<'a, 'b> &str: FnMut(&'a _, &'b mut _)`
-- method `std::collections::BTreeMap::split_off`: not available: it takes `&mut BTreeMap<K, V, A>`
+- method `std::collections::BTreeMap::pop_first`: offered as `(&mut BTreeMap<K, V>) -> Option<(K, V)>`
+- method `std::collections::BTreeMap::pop_last`: offered as `(&mut BTreeMap<K, V>) -> Option<(K, V)>`
+- method `std::collections::BTreeMap::range`: not available: none of these holds: `f64: RangeBounds<Item>`, `&str: RangeBounds<Item>`
+- method `std::collections::BTreeMap::range_mut`: not available: none of these holds: `f64: RangeBounds<Item>`, `&str: RangeBounds<Item>`
+- method `std::collections::BTreeMap::remove`: offered as `(&mut BTreeMap<K, V>, &Q) -> Option<V>`
+- method `std::collections::BTreeMap::remove_entry`: offered as `(&mut BTreeMap<K, V>, &Q) -> Option<(K, V)>`
+- method `std::collections::BTreeMap::retain`: not available: none of these holds: `for<'a, 'b> f64: FnMut(&'a Item, &'b mut Item)`, `for<'a, 'b> &str: FnMut(&'a Item, &'b mut Item)`
+- method `std::collections::BTreeMap::split_off`: offered as `(&mut BTreeMap<K, V>, &Q) -> BTreeMap<K, V>`
 - method `std::collections::BTreeMap::try_insert`: not available: it is not in stable Rust (`map_try_insert`)
 - method `std::collections::BTreeMap::upper_bound`: not available: it is not in stable Rust (`btree_cursors`)
 - method `std::collections::BTreeMap::upper_bound_mut`: not available: it is not in stable Rust (`btree_cursors`)
-- method `std::collections::BTreeMap::values`: not available: it takes `&BTreeMap<K, V, A>`
-- method `std::collections::BTreeMap::values_mut`: not available: it takes `&mut BTreeMap<K, V, A>`
+- method `std::collections::BTreeMap::values`: not available: it gives `std::collections::btree_map::Values<'_, K, V>`
+- method `std::collections::BTreeMap::values_mut`: not available: it gives `std::collections::btree_map::ValuesMut<'_, K, V>`
 - struct `std::collections::BTreeSet`: a table
-- method `std::collections::BTreeSet::append`: not available: it takes `&mut BTreeSet<T, A>`
-- method `std::collections::BTreeSet::clear`: not available: it takes `&mut BTreeSet<T, A>`
-- method `std::collections::BTreeSet::contains`: not available: it takes `&BTreeSet<T, A>`
-- method `std::collections::BTreeSet::difference`: not available: it takes `&'a BTreeSet<T, A>`
+- method `std::collections::BTreeSet::append`: offered as `(&mut BTreeSet<T>, &mut BTreeSet<T>) -> ()`
+- method `std::collections::BTreeSet::clear`: offered as `(&mut BTreeSet<T>) -> ()`
+- method `std::collections::BTreeSet::contains`: offered as `(&BTreeSet<T>, &Q) -> bool`
+- method `std::collections::BTreeSet::difference`: not available: it gives `std::collections::btree_set::Difference<'a, T>`
 - method `std::collections::BTreeSet::entry`: not available: it is not in stable Rust (`btree_set_entry`)
-- method `std::collections::BTreeSet::extract_if`: not available: none of these holds: `f64: RangeBounds<_>`, `&str: RangeBounds<_>`
-- method `std::collections::BTreeSet::first`: not available: it takes `&BTreeSet<T, A>`
-- method `std::collections::BTreeSet::get`: not available: it takes `&BTreeSet<T, A>`
+- method `std::collections::BTreeSet::extract_if`: not available: none of these holds: `f64: RangeBounds<Item>`, `&str: RangeBounds<Item>`
+- method `std::collections::BTreeSet::first`: offered as `(&BTreeSet<T>) -> Option<&T>`
+- method `std::collections::BTreeSet::get`: offered as `(&BTreeSet<T>, &Q) -> Option<&T>`
 - method `std::collections::BTreeSet::get_or_insert`: not available: it is not in stable Rust (`btree_set_entry`)
 - method `std::collections::BTreeSet::get_or_insert_with`: not available: it is not in stable Rust (`btree_set_entry`)
-- method `std::collections::BTreeSet::insert`: not available: it takes `&mut BTreeSet<T, A>`
-- method `std::collections::BTreeSet::intersection`: not available: it takes `&'a BTreeSet<T, A>`
-- method `std::collections::BTreeSet::is_disjoint`: not available: it takes `&BTreeSet<T, A>`
-- method `std::collections::BTreeSet::is_empty`: not available: it takes `&BTreeSet<T, A>`
-- method `std::collections::BTreeSet::is_subset`: not available: it takes `&BTreeSet<T, A>`
-- method `std::collections::BTreeSet::is_superset`: not available: it takes `&BTreeSet<T, A>`
-- method `std::collections::BTreeSet::iter`: not available: it takes `&BTreeSet<T, A>`
-- method `std::collections::BTreeSet::last`: not available: it takes `&BTreeSet<T, A>`
-- method `std::collections::BTreeSet::len`: not available: it takes `&BTreeSet<T, A>`
+- method `std::collections::BTreeSet::insert`: offered as `(&mut BTreeSet<T>, T) -> bool`
+- method `std::collections::BTreeSet::intersection`: not available: it gives `std::collections::btree_set::Intersection<'a, T>`
+- method `std::collections::BTreeSet::is_disjoint`: offered as `(&BTreeSet<T>, &BTreeSet<T>) -> bool`
+- method `std::collections::BTreeSet::is_empty`: offered as `(&BTreeSet<T>) -> bool`
+- method `std::collections::BTreeSet::is_subset`: offered as `(&BTreeSet<T>, &BTreeSet<T>) -> bool`
+- method `std::collections::BTreeSet::is_superset`: offered as `(&BTreeSet<T>, &BTreeSet<T>) -> bool`
+- method `std::collections::BTreeSet::iter`: not available: it gives `std::collections::btree_set::Iter<'_, T>`
+- method `std::collections::BTreeSet::last`: offered as `(&BTreeSet<T>) -> Option<&T>`
+- method `std::collections::BTreeSet::len`: offered as `(&BTreeSet<T>) -> usize`
 - method `std::collections::BTreeSet::lower_bound`: not available: it is not in stable Rust (`btree_cursors`)
 - method `std::collections::BTreeSet::lower_bound_mut`: not available: it is not in stable Rust (`btree_cursors`)
-- associated function `std::collections::BTreeSet::new`: not available: it gives `BTreeSet<T>`
+- associated function `std::collections::BTreeSet::new`: offered as `() -> BTreeSet<T>`
 - associated function `std::collections::BTreeSet::new_in`: not available: it is not in stable Rust (`btreemap_alloc`)
-- method `std::collections::BTreeSet::pop_first`: not available: it takes `&mut BTreeSet<T, A>`
-- method `std::collections::BTreeSet::pop_last`: not available: it takes `&mut BTreeSet<T, A>`
-- method `std::collections::BTreeSet::range`: not available: none of these holds: `f64: RangeBounds<_>`, `&str: RangeBounds<_>`
-- method `std::collections::BTreeSet::remove`: not available: it takes `&mut BTreeSet<T, A>`
-- method `std::collections::BTreeSet::replace`: not available: it takes `&mut BTreeSet<T, A>`
-- method `std::collections::BTreeSet::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a _)`, `for<'a> &str: FnMut(&'a _)`
-- method `std::collections::BTreeSet::split_off`: not available: it takes `&mut BTreeSet<T, A>`
-- method `std::collections::BTreeSet::symmetric_difference`: not available: it takes `&'a BTreeSet<T, A>`
-- method `std::collections::BTreeSet::take`: not available: it takes `&mut BTreeSet<T, A>`
-- method `std::collections::BTreeSet::union`: not available: it takes `&'a BTreeSet<T, A>`
+- method `std::collections::BTreeSet::pop_first`: offered as `(&mut BTreeSet<T>) -> Option<T>`
+- method `std::collections::BTreeSet::pop_last`: offered as `(&mut BTreeSet<T>) -> Option<T>`
+- method `std::collections::BTreeSet::range`: not available: none of these holds: `f64: RangeBounds<Item>`, `&str: RangeBounds<Item>`
+- method `std::collections::BTreeSet::remove`: offered as `(&mut BTreeSet<T>, &Q) -> bool`
+- method `std::collections::BTreeSet::replace`: offered as `(&mut BTreeSet<T>, T) -> Option<T>`
+- method `std::collections::BTreeSet::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`
+- method `std::collections::BTreeSet::split_off`: offered as `(&mut BTreeSet<T>, &Q) -> BTreeSet<T>`
+- method `std::collections::BTreeSet::symmetric_difference`: not available: it gives `std::collections::btree_set::SymmetricDifference<'a, T>`
+- method `std::collections::BTreeSet::take`: offered as `(&mut BTreeSet<T>, &Q) -> Option<T>`
+- method `std::collections::BTreeSet::union`: not available: it gives `std::collections::btree_set::Union<'a, T>`
 - method `std::collections::BTreeSet::upper_bound`: not available: it is not in stable Rust (`btree_cursors`)
 - method `std::collections::BTreeSet::upper_bound_mut`: not available: it is not in stable Rust (`btree_cursors`)
 - struct `std::collections::BinaryHeap`: a table
 - method `std::collections::BinaryHeap::allocator`: not available: it is not in stable Rust (`allocator_ext`)
-- method `std::collections::BinaryHeap::append`: not available: it takes `&mut BinaryHeap<T, A>`
+- method `std::collections::BinaryHeap::append`: offered as `(&mut BinaryHeap<T>, &mut BinaryHeap<T>) -> ()`
 - method `std::collections::BinaryHeap::as_mut_slice`: not available: it is not in stable Rust (`binary_heap_as_mut_slice`)
-- method `std::collections::BinaryHeap::as_slice`: not available: it takes `&BinaryHeap<T, A>`
-- method `std::collections::BinaryHeap::capacity`: not available: it takes `&BinaryHeap<T, A>`
-- method `std::collections::BinaryHeap::clear`: not available: it takes `&mut BinaryHeap<T, A>`
-- method `std::collections::BinaryHeap::drain`: not available: it takes `&mut BinaryHeap<T, A>`
+- method `std::collections::BinaryHeap::as_slice`: not available: it gives `&[T]`
+- method `std::collections::BinaryHeap::capacity`: offered as `(&BinaryHeap<T>) -> usize`
+- method `std::collections::BinaryHeap::clear`: offered as `(&mut BinaryHeap<T>) -> ()`
+- method `std::collections::BinaryHeap::drain`: not available: it gives `std::collections::binary_heap::Drain<'_, T>`
 - method `std::collections::BinaryHeap::drain_sorted`: not available: it is not in stable Rust (`binary_heap_drain_sorted`)
 - associated function `std::collections::BinaryHeap::from_raw_vec`: not available: it is not in stable Rust (`binary_heap_from_raw_vec`)
 - method `std::collections::BinaryHeap::into_iter_sorted`: not available: it is not in stable Rust (`binary_heap_into_iter_sorted`)
-- method `std::collections::BinaryHeap::into_sorted_vec`: not available: it takes `BinaryHeap<T, A>`
-- method `std::collections::BinaryHeap::into_vec`: not available: it takes `BinaryHeap<T, A>`
-- method `std::collections::BinaryHeap::is_empty`: not available: it takes `&BinaryHeap<T, A>`
-- method `std::collections::BinaryHeap::iter`: not available: it takes `&BinaryHeap<T, A>`
-- method `std::collections::BinaryHeap::len`: not available: it takes `&BinaryHeap<T, A>`
-- associated function `std::collections::BinaryHeap::new`: not available: it gives `BinaryHeap<T>`
+- method `std::collections::BinaryHeap::into_sorted_vec`: offered as `(BinaryHeap<T>) -> Vec<T>`
+- method `std::collections::BinaryHeap::into_vec`: offered as `(BinaryHeap<T>) -> Vec<T>`
+- method `std::collections::BinaryHeap::is_empty`: offered as `(&BinaryHeap<T>) -> bool`
+- method `std::collections::BinaryHeap::iter`: not available: it gives `std::collections::binary_heap::Iter<'_, T>`
+- method `std::collections::BinaryHeap::len`: offered as `(&BinaryHeap<T>) -> usize`
+- associated function `std::collections::BinaryHeap::new`: offered as `() -> BinaryHeap<T>`
 - associated function `std::collections::BinaryHeap::new_in`: not available: it is not in stable Rust (`allocator_ext`)
-- method `std::collections::BinaryHeap::peek`: not available: it takes `&BinaryHeap<T, A>`
-- method `std::collections::BinaryHeap::peek_mut`: not available: it takes `&mut BinaryHeap<T, A>`
-- method `std::collections::BinaryHeap::pop`: not available: it takes `&mut BinaryHeap<T, A>`
+- method `std::collections::BinaryHeap::peek`: offered as `(&BinaryHeap<T>) -> Option<&T>`
+- method `std::collections::BinaryHeap::peek_mut`: not available: it gives `Option<std::collections::binary_heap::PeekMut<'_, T>>`
+- method `std::collections::BinaryHeap::pop`: offered as `(&mut BinaryHeap<T>) -> Option<T>`
 - method `std::collections::BinaryHeap::pop_if`: not available: it is not in stable Rust (`binary_heap_pop_if`)
-- method `std::collections::BinaryHeap::push`: not available: it takes `&mut BinaryHeap<T, A>`
+- method `std::collections::BinaryHeap::push`: offered as `(&mut BinaryHeap<T>, T) -> ()`
 - method `std::collections::BinaryHeap::reserve`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - method `std::collections::BinaryHeap::reserve_exact`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
-- method `std::collections::BinaryHeap::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a _)`, `for<'a> &str: FnMut(&'a _)`
-- method `std::collections::BinaryHeap::shrink_to`: not available: it takes `&mut BinaryHeap<T, A>`
-- method `std::collections::BinaryHeap::shrink_to_fit`: not available: it takes `&mut BinaryHeap<T, A>`
-- method `std::collections::BinaryHeap::try_reserve`: not available: it takes `&mut BinaryHeap<T, A>`
-- method `std::collections::BinaryHeap::try_reserve_exact`: not available: it takes `&mut BinaryHeap<T, A>`
+- method `std::collections::BinaryHeap::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`
+- method `std::collections::BinaryHeap::shrink_to`: offered as `(&mut BinaryHeap<T>, usize) -> ()`
+- method `std::collections::BinaryHeap::shrink_to_fit`: offered as `(&mut BinaryHeap<T>) -> ()`
+- method `std::collections::BinaryHeap::try_reserve`: offered as `(&mut BinaryHeap<T>, usize) -> (), or the error 'try_reserve_error'`
+- method `std::collections::BinaryHeap::try_reserve_exact`: offered as `(&mut BinaryHeap<T>, usize) -> (), or the error 'try_reserve_error'`
 - associated function `std::collections::BinaryHeap::with_capacity`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - associated function `std::collections::BinaryHeap::with_capacity_in`: not available: it is not in stable Rust (`allocator_ext`)
 - struct `std::collections::HashMap`: a table
-- method `std::collections::HashMap::capacity`: not available: it takes `&HashMap<K, V, S, A>`
-- method `std::collections::HashMap::clear`: not available: it takes `&mut HashMap<K, V, S, A>`
-- method `std::collections::HashMap::contains_key`: not available: it takes `&HashMap<K, V, S, A>`
-- method `std::collections::HashMap::drain`: not available: it takes `&mut HashMap<K, V, S, A>`
-- method `std::collections::HashMap::entry`: not available: it takes `&mut HashMap<K, V, S, A>`
-- method `std::collections::HashMap::extract_if`: not available: none of these holds: `for<'a, 'b> f64: FnMut(&'a _, &'b mut _)`, `for<'a, 'b> &str: FnMut(&'a _, &'b mut _)`
-- method `std::collections::HashMap::get`: not available: it takes `&HashMap<K, V, S, A>`
-- method `std::collections::HashMap::get_disjoint_mut`: not available: it takes `&mut HashMap<K, V, S, A>`
+- method `std::collections::HashMap::capacity`: offered as `(&HashMap<K, V>) -> usize`
+- method `std::collections::HashMap::clear`: offered as `(&mut HashMap<K, V>) -> ()`
+- method `std::collections::HashMap::contains_key`: offered as `(&HashMap<K, V>, &Q) -> bool`
+- method `std::collections::HashMap::drain`: not available: it gives `std::collections::hash_map::Drain<'_, K, V>`
+- method `std::collections::HashMap::entry`: not available: it gives `std::collections::hash_map::Entry<'_, K, V>`
+- method `std::collections::HashMap::extract_if`: not available: none of these holds: `for<'a, 'b> f64: FnMut(&'a Item, &'b mut Item)`, `for<'a, 'b> &str: FnMut(&'a Item, &'b mut Item)`
+- method `std::collections::HashMap::get`: offered as `(&HashMap<K, V>, &Q) -> Option<&V>`
+- method `std::collections::HashMap::get_disjoint_mut`: not available: it takes `[&Q; N]`
 - method `std::collections::HashMap::get_disjoint_unchecked_mut`: not available: it is unsafe
-- method `std::collections::HashMap::get_key_value`: not available: it takes `&HashMap<K, V, S, A>`
-- method `std::collections::HashMap::get_mut`: not available: it takes `&mut HashMap<K, V, S, A>`
-- method `std::collections::HashMap::hasher`: not available: it takes `&HashMap<K, V, S, A>`
-- method `std::collections::HashMap::insert`: not available: it takes `&mut HashMap<K, V, S, A>`
-- method `std::collections::HashMap::into_keys`: not available: it takes `HashMap<K, V, S, A>`
-- method `std::collections::HashMap::into_values`: not available: it takes `HashMap<K, V, S, A>`
-- method `std::collections::HashMap::is_empty`: not available: it takes `&HashMap<K, V, S, A>`
-- method `std::collections::HashMap::iter`: not available: it takes `&HashMap<K, V, S, A>`
-- method `std::collections::HashMap::iter_mut`: not available: it takes `&mut HashMap<K, V, S, A>`
-- method `std::collections::HashMap::keys`: not available: it takes `&HashMap<K, V, S, A>`
-- method `std::collections::HashMap::len`: not available: it takes `&HashMap<K, V, S, A>`
-- associated function `std::collections::HashMap::new`: not available: it gives `HashMap<K, V>`
+- method `std::collections::HashMap::get_key_value`: offered as `(&HashMap<K, V>, &Q) -> Option<(&K, &V)>`
+- method `std::collections::HashMap::get_mut`: not available: it gives `Option<&mut V>`
+- method `std::collections::HashMap::hasher`: not available: it gives `&RandomState`
+- method `std::collections::HashMap::insert`: offered as `(&mut HashMap<K, V>, K, V) -> Option<V>`
+- method `std::collections::HashMap::into_keys`: offered as `(HashMap<K, V>) -> std::collections::hash_map::IntoKeys<K, V>`
+- method `std::collections::HashMap::into_values`: offered as `(HashMap<K, V>) -> std::collections::hash_map::IntoValues<K, V>`
+- method `std::collections::HashMap::is_empty`: offered as `(&HashMap<K, V>) -> bool`
+- method `std::collections::HashMap::iter`: not available: it gives `std::collections::hash_map::Iter<'_, K, V>`
+- method `std::collections::HashMap::iter_mut`: not available: it gives `std::collections::hash_map::IterMut<'_, K, V>`
+- method `std::collections::HashMap::keys`: not available: it gives `std::collections::hash_map::Keys<'_, K, V>`
+- method `std::collections::HashMap::len`: offered as `(&HashMap<K, V>) -> usize`
+- associated function `std::collections::HashMap::new`: offered as `() -> HashMap<K, V>`
 - associated function `std::collections::HashMap::new_in`: not available: it is not in stable Rust (`allocator_ext`)
-- method `std::collections::HashMap::remove`: not available: it takes `&mut HashMap<K, V, S, A>`
-- method `std::collections::HashMap::remove_entry`: not available: it takes `&mut HashMap<K, V, S, A>`
+- method `std::collections::HashMap::remove`: offered as `(&mut HashMap<K, V>, &Q) -> Option<V>`
+- method `std::collections::HashMap::remove_entry`: offered as `(&mut HashMap<K, V>, &Q) -> Option<(K, V)>`
 - method `std::collections::HashMap::reserve`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
-- method `std::collections::HashMap::retain`: not available: none of these holds: `for<'a, 'b> f64: FnMut(&'a _, &'b mut _)`, `for<'a, 'b> &str: FnMut(&'a _, &'b mut _)`
-- method `std::collections::HashMap::shrink_to`: not available: it takes `&mut HashMap<K, V, S, A>`
-- method `std::collections::HashMap::shrink_to_fit`: not available: it takes `&mut HashMap<K, V, S, A>`
+- method `std::collections::HashMap::retain`: not available: none of these holds: `for<'a, 'b> f64: FnMut(&'a Item, &'b mut Item)`, `for<'a, 'b> &str: FnMut(&'a Item, &'b mut Item)`
+- method `std::collections::HashMap::shrink_to`: offered as `(&mut HashMap<K, V>, usize) -> ()`
+- method `std::collections::HashMap::shrink_to_fit`: offered as `(&mut HashMap<K, V>) -> ()`
 - method `std::collections::HashMap::try_insert`: not available: it is not in stable Rust (`map_try_insert`)
-- method `std::collections::HashMap::try_reserve`: not available: it takes `&mut HashMap<K, V, S, A>`
-- method `std::collections::HashMap::values`: not available: it takes `&HashMap<K, V, S, A>`
-- method `std::collections::HashMap::values_mut`: not available: it takes `&mut HashMap<K, V, S, A>`
+- method `std::collections::HashMap::try_reserve`: offered as `(&mut HashMap<K, V>, usize) -> (), or the error 'try_reserve_error'`
+- method `std::collections::HashMap::values`: not available: it gives `std::collections::hash_map::Values<'_, K, V>`
+- method `std::collections::HashMap::values_mut`: not available: it gives `std::collections::hash_map::ValuesMut<'_, K, V>`
 - associated function `std::collections::HashMap::with_capacity`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
-- associated function `std::collections::HashMap::with_capacity_and_hasher`: not available: it gives `HashMap<K, V, S>`
+- associated function `std::collections::HashMap::with_capacity_and_hasher`: offered as `(usize, RandomState) -> HashMap<K, V>`
 - associated function `std::collections::HashMap::with_capacity_and_hasher_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::collections::HashMap::with_capacity_in`: not available: it is not in stable Rust (`allocator_ext`)
-- associated function `std::collections::HashMap::with_hasher`: not available: it gives `HashMap<K, V, S>`
+- associated function `std::collections::HashMap::with_hasher`: offered as `(RandomState) -> HashMap<K, V>`
 - associated function `std::collections::HashMap::with_hasher_in`: not available: it is not in stable Rust (`allocator_ext`)
 - struct `std::collections::HashSet`: a table
-- method `std::collections::HashSet::capacity`: not available: it takes `&HashSet<T, S, A>`
-- method `std::collections::HashSet::clear`: not available: it takes `&mut HashSet<T, S, A>`
-- method `std::collections::HashSet::contains`: not available: it takes `&HashSet<T, S, A>`
-- method `std::collections::HashSet::difference`: not available: it takes `&'a HashSet<T, S, A>`
-- method `std::collections::HashSet::drain`: not available: it takes `&mut HashSet<T, S, A>`
+- method `std::collections::HashSet::capacity`: offered as `(&HashSet<T>) -> usize`
+- method `std::collections::HashSet::clear`: offered as `(&mut HashSet<T>) -> ()`
+- method `std::collections::HashSet::contains`: offered as `(&HashSet<T>, &Q) -> bool`
+- method `std::collections::HashSet::difference`: not available: it gives `std::collections::hash_set::Difference<'a, T, RandomState>`
+- method `std::collections::HashSet::drain`: not available: it gives `std::collections::hash_set::Drain<'_, T>`
 - method `std::collections::HashSet::entry`: not available: it is not in stable Rust (`hash_set_entry`)
-- method `std::collections::HashSet::extract_if`: not available: none of these holds: `for<'a> f64: FnMut(&'a _)`, `for<'a> &str: FnMut(&'a _)`
-- method `std::collections::HashSet::get`: not available: it takes `&HashSet<T, S, A>`
+- method `std::collections::HashSet::extract_if`: not available: none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`
+- method `std::collections::HashSet::get`: offered as `(&HashSet<T>, &Q) -> Option<&T>`
 - method `std::collections::HashSet::get_or_insert`: not available: it is not in stable Rust (`hash_set_entry`)
 - method `std::collections::HashSet::get_or_insert_with`: not available: it is not in stable Rust (`hash_set_entry`)
-- method `std::collections::HashSet::hasher`: not available: it takes `&HashSet<T, S, A>`
-- method `std::collections::HashSet::insert`: not available: it takes `&mut HashSet<T, S, A>`
-- method `std::collections::HashSet::intersection`: not available: it takes `&'a HashSet<T, S, A>`
-- method `std::collections::HashSet::is_disjoint`: not available: it takes `&HashSet<T, S, A>`
-- method `std::collections::HashSet::is_empty`: not available: it takes `&HashSet<T, S, A>`
-- method `std::collections::HashSet::is_subset`: not available: it takes `&HashSet<T, S, A>`
-- method `std::collections::HashSet::is_superset`: not available: it takes `&HashSet<T, S, A>`
-- method `std::collections::HashSet::iter`: not available: it takes `&HashSet<T, S, A>`
-- method `std::collections::HashSet::len`: not available: it takes `&HashSet<T, S, A>`
-- associated function `std::collections::HashSet::new`: not available: it gives `HashSet<T>`
+- method `std::collections::HashSet::hasher`: not available: it gives `&RandomState`
+- method `std::collections::HashSet::insert`: offered as `(&mut HashSet<T>, T) -> bool`
+- method `std::collections::HashSet::intersection`: not available: it gives `std::collections::hash_set::Intersection<'a, T, RandomState>`
+- method `std::collections::HashSet::is_disjoint`: offered as `(&HashSet<T>, &HashSet<T>) -> bool`
+- method `std::collections::HashSet::is_empty`: offered as `(&HashSet<T>) -> bool`
+- method `std::collections::HashSet::is_subset`: offered as `(&HashSet<T>, &HashSet<T>) -> bool`
+- method `std::collections::HashSet::is_superset`: offered as `(&HashSet<T>, &HashSet<T>) -> bool`
+- method `std::collections::HashSet::iter`: not available: it gives `std::collections::hash_set::Iter<'_, T>`
+- method `std::collections::HashSet::len`: offered as `(&HashSet<T>) -> usize`
+- associated function `std::collections::HashSet::new`: offered as `() -> HashSet<T>`
 - associated function `std::collections::HashSet::new_in`: not available: it is not in stable Rust (`allocator_ext`)
-- method `std::collections::HashSet::remove`: not available: it takes `&mut HashSet<T, S, A>`
-- method `std::collections::HashSet::replace`: not available: it takes `&mut HashSet<T, S, A>`
+- method `std::collections::HashSet::remove`: offered as `(&mut HashSet<T>, &Q) -> bool`
+- method `std::collections::HashSet::replace`: offered as `(&mut HashSet<T>, T) -> Option<T>`
 - method `std::collections::HashSet::reserve`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
-- method `std::collections::HashSet::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a _)`, `for<'a> &str: FnMut(&'a _)`
-- method `std::collections::HashSet::shrink_to`: not available: it takes `&mut HashSet<T, S, A>`
-- method `std::collections::HashSet::shrink_to_fit`: not available: it takes `&mut HashSet<T, S, A>`
-- method `std::collections::HashSet::symmetric_difference`: not available: it takes `&'a HashSet<T, S, A>`
-- method `std::collections::HashSet::take`: not available: it takes `&mut HashSet<T, S, A>`
-- method `std::collections::HashSet::try_reserve`: not available: it takes `&mut HashSet<T, S, A>`
-- method `std::collections::HashSet::union`: not available: it takes `&'a HashSet<T, S, A>`
+- method `std::collections::HashSet::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`
+- method `std::collections::HashSet::shrink_to`: offered as `(&mut HashSet<T>, usize) -> ()`
+- method `std::collections::HashSet::shrink_to_fit`: offered as `(&mut HashSet<T>) -> ()`
+- method `std::collections::HashSet::symmetric_difference`: not available: it gives `std::collections::hash_set::SymmetricDifference<'a, T, RandomState>`
+- method `std::collections::HashSet::take`: offered as `(&mut HashSet<T>, &Q) -> Option<T>`
+- method `std::collections::HashSet::try_reserve`: offered as `(&mut HashSet<T>, usize) -> (), or the error 'try_reserve_error'`
+- method `std::collections::HashSet::union`: not available: it gives `std::collections::hash_set::Union<'a, T, RandomState>`
 - associated function `std::collections::HashSet::with_capacity`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
-- associated function `std::collections::HashSet::with_capacity_and_hasher`: not available: it gives `HashSet<T, S>`
+- associated function `std::collections::HashSet::with_capacity_and_hasher`: offered as `(usize, RandomState) -> HashSet<T>`
 - associated function `std::collections::HashSet::with_capacity_and_hasher_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::collections::HashSet::with_capacity_in`: not available: it is not in stable Rust (`allocator_ext`)
-- associated function `std::collections::HashSet::with_hasher`: not available: it gives `HashSet<T, S>`
+- associated function `std::collections::HashSet::with_hasher`: offered as `(RandomState) -> HashSet<T>`
 - associated function `std::collections::HashSet::with_hasher_in`: not available: it is not in stable Rust (`allocator_ext`)
 - struct `std::collections::LinkedList`: a table
-- method `std::collections::LinkedList::append`: not available: it takes `&mut LinkedList<T>`
-- method `std::collections::LinkedList::back`: not available: it takes `&LinkedList<T, A>`
-- method `std::collections::LinkedList::back_mut`: not available: it takes `&mut LinkedList<T, A>`
-- method `std::collections::LinkedList::clear`: not available: it takes `&mut LinkedList<T, A>`
-- method `std::collections::LinkedList::contains`: not available: `str: Sized` does not hold
+- method `std::collections::LinkedList::append`: offered as `(&mut LinkedList<T>, &mut LinkedList<T>) -> ()`
+- method `std::collections::LinkedList::back`: offered as `(&LinkedList<T>) -> Option<&T>`
+- method `std::collections::LinkedList::back_mut`: not available: it gives `Option<&mut T>`
+- method `std::collections::LinkedList::clear`: offered as `(&mut LinkedList<T>) -> ()`
+- method `std::collections::LinkedList::contains`: offered as `(&LinkedList<T>, &T) -> bool`
 - method `std::collections::LinkedList::cursor_back`: not available: it is not in stable Rust (`linked_list_cursors`)
 - method `std::collections::LinkedList::cursor_back_mut`: not available: it is not in stable Rust (`linked_list_cursors`)
 - method `std::collections::LinkedList::cursor_front`: not available: it is not in stable Rust (`linked_list_cursors`)
 - method `std::collections::LinkedList::cursor_front_mut`: not available: it is not in stable Rust (`linked_list_cursors`)
-- method `std::collections::LinkedList::extract_if`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut _)`, `for<'a> &str: FnMut(&'a mut _)`
-- method `std::collections::LinkedList::front`: not available: it takes `&LinkedList<T, A>`
-- method `std::collections::LinkedList::front_mut`: not available: it takes `&mut LinkedList<T, A>`
-- method `std::collections::LinkedList::is_empty`: not available: it takes `&LinkedList<T, A>`
-- method `std::collections::LinkedList::iter`: not available: it takes `&LinkedList<T, A>`
-- method `std::collections::LinkedList::iter_mut`: not available: it takes `&mut LinkedList<T, A>`
-- method `std::collections::LinkedList::len`: not available: it takes `&LinkedList<T, A>`
-- associated function `std::collections::LinkedList::new`: not available: it gives `LinkedList<T>`
+- method `std::collections::LinkedList::extract_if`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut Item)`, `for<'a> &str: FnMut(&'a mut Item)`
+- method `std::collections::LinkedList::front`: offered as `(&LinkedList<T>) -> Option<&T>`
+- method `std::collections::LinkedList::front_mut`: not available: it gives `Option<&mut T>`
+- method `std::collections::LinkedList::is_empty`: offered as `(&LinkedList<T>) -> bool`
+- method `std::collections::LinkedList::iter`: not available: it gives `std::collections::linked_list::Iter<'_, T>`
+- method `std::collections::LinkedList::iter_mut`: not available: it gives `std::collections::linked_list::IterMut<'_, T>`
+- method `std::collections::LinkedList::len`: offered as `(&LinkedList<T>) -> usize`
+- associated function `std::collections::LinkedList::new`: offered as `() -> LinkedList<T>`
 - associated function `std::collections::LinkedList::new_in`: not available: it is not in stable Rust (`allocator_ext`)
-- method `std::collections::LinkedList::pop_back`: not available: it takes `&mut LinkedList<T, A>`
-- method `std::collections::LinkedList::pop_front`: not available: it takes `&mut LinkedList<T, A>`
-- method `std::collections::LinkedList::push_back`: not available: it takes `&mut LinkedList<T, A>`
-- method `std::collections::LinkedList::push_back_mut`: not available: it takes `&mut LinkedList<T, A>`
-- method `std::collections::LinkedList::push_front`: not available: it takes `&mut LinkedList<T, A>`
-- method `std::collections::LinkedList::push_front_mut`: not available: it takes `&mut LinkedList<T, A>`
+- method `std::collections::LinkedList::pop_back`: offered as `(&mut LinkedList<T>) -> Option<T>`
+- method `std::collections::LinkedList::pop_front`: offered as `(&mut LinkedList<T>) -> Option<T>`
+- method `std::collections::LinkedList::push_back`: offered as `(&mut LinkedList<T>, T) -> ()`
+- method `std::collections::LinkedList::push_back_mut`: not available: it gives `&mut T`
+- method `std::collections::LinkedList::push_front`: offered as `(&mut LinkedList<T>, T) -> ()`
+- method `std::collections::LinkedList::push_front_mut`: not available: it gives `&mut T`
 - method `std::collections::LinkedList::remove`: not available: it is not in stable Rust (`linked_list_remove`)
 - method `std::collections::LinkedList::retain`: not available: it is not in stable Rust (`linked_list_retain`)
-- method `std::collections::LinkedList::split_off`: not available: it takes `&mut LinkedList<T, A>`
+- method `std::collections::LinkedList::split_off`: offered as `(&mut LinkedList<T>, usize) -> LinkedList<T>`
 - struct `std::collections::TryReserveError`: a table
 - method `std::collections::TryReserveError::kind`: not available: it is not in stable Rust (`try_reserve_kind`)
 - enum `std::collections::TryReserveErrorKind`: not available: it is not in stable Rust (`try_reserve_kind`)
@@ -17915,68 +17915,68 @@
 - variant `std::collections::TryReserveErrorKind::CapacityOverflow`: not available: it is not in stable Rust (`try_reserve_kind`)
 - struct `std::collections::VecDeque`: a table
 - method `std::collections::VecDeque::allocator`: not available: it is not in stable Rust (`allocator_ext`)
-- method `std::collections::VecDeque::append`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::as_mut_slices`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::as_slices`: not available: it takes `&VecDeque<T, A>`
-- method `std::collections::VecDeque::back`: not available: it takes `&VecDeque<T, A>`
-- method `std::collections::VecDeque::back_mut`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::binary_search`: not available: `str: Sized` does not hold
-- method `std::collections::VecDeque::binary_search_by`: not available: none of these holds: `f64: FnMut(&_)`, `&str: FnMut(&_)`
+- method `std::collections::VecDeque::append`: offered as `(&mut VecDeque<T>, &mut VecDeque<T>) -> ()`
+- method `std::collections::VecDeque::as_mut_slices`: not available: it gives `(&mut [T], &mut [T])`
+- method `std::collections::VecDeque::as_slices`: not available: it gives `(&[T], &[T])`
+- method `std::collections::VecDeque::back`: offered as `(&VecDeque<T>) -> Option<&T>`
+- method `std::collections::VecDeque::back_mut`: not available: it gives `Option<&mut T>`
+- method `std::collections::VecDeque::binary_search`: not available: it fails with `usize`, which is no `Error`
+- method `std::collections::VecDeque::binary_search_by`: not available: none of these holds: `f64: FnMut(&Item)`, `&str: FnMut(&Item)`
 - method `std::collections::VecDeque::binary_search_by_key`: not available: `str: Sized` does not hold
-- method `std::collections::VecDeque::capacity`: not available: it takes `&VecDeque<T, A>`
-- method `std::collections::VecDeque::clear`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::contains`: not available: `str: Sized` does not hold
+- method `std::collections::VecDeque::capacity`: offered as `(&VecDeque<T>) -> usize`
+- method `std::collections::VecDeque::clear`: offered as `(&mut VecDeque<T>) -> ()`
+- method `std::collections::VecDeque::contains`: offered as `(&VecDeque<T>, &T) -> bool`
 - method `std::collections::VecDeque::drain`: not available: none of these holds: `f64: RangeBounds<usize>`, `&str: RangeBounds<usize>`
 - method `std::collections::VecDeque::extend_from_within`: not available: it is not in stable Rust (`deque_extend_front`)
 - method `std::collections::VecDeque::extend_front`: not available: it is not in stable Rust (`deque_extend_front`)
 - method `std::collections::VecDeque::extract_if`: not available: it is not in stable Rust (`vec_deque_extract_if`)
-- method `std::collections::VecDeque::front`: not available: it takes `&VecDeque<T, A>`
-- method `std::collections::VecDeque::front_mut`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::get`: not available: it takes `&VecDeque<T, A>`
-- method `std::collections::VecDeque::get_mut`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::insert`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::insert_mut`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::is_empty`: not available: it takes `&VecDeque<T, A>`
-- method `std::collections::VecDeque::iter`: not available: it takes `&VecDeque<T, A>`
-- method `std::collections::VecDeque::iter_mut`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::len`: not available: it takes `&VecDeque<T, A>`
-- method `std::collections::VecDeque::make_contiguous`: not available: it takes `&mut VecDeque<T, A>`
-- associated function `std::collections::VecDeque::new`: not available: it gives `VecDeque<T>`
+- method `std::collections::VecDeque::front`: offered as `(&VecDeque<T>) -> Option<&T>`
+- method `std::collections::VecDeque::front_mut`: not available: it gives `Option<&mut T>`
+- method `std::collections::VecDeque::get`: offered as `(&VecDeque<T>, usize) -> Option<&T>`
+- method `std::collections::VecDeque::get_mut`: not available: it gives `Option<&mut T>`
+- method `std::collections::VecDeque::insert`: offered as `(&mut VecDeque<T>, usize, T) -> ()`
+- method `std::collections::VecDeque::insert_mut`: not available: it gives `&mut T`
+- method `std::collections::VecDeque::is_empty`: offered as `(&VecDeque<T>) -> bool`
+- method `std::collections::VecDeque::iter`: not available: it gives `std::collections::vec_deque::Iter<'_, T>`
+- method `std::collections::VecDeque::iter_mut`: not available: it gives `std::collections::vec_deque::IterMut<'_, T>`
+- method `std::collections::VecDeque::len`: offered as `(&VecDeque<T>) -> usize`
+- method `std::collections::VecDeque::make_contiguous`: not available: it gives `&mut [T]`
+- associated function `std::collections::VecDeque::new`: offered as `() -> VecDeque<T>`
 - associated function `std::collections::VecDeque::new_in`: not available: it is not in stable Rust (`allocator_ext`)
-- method `std::collections::VecDeque::partition_point`: not available: none of these holds: `for<'a> f64: FnMut(&'a _)`, `for<'a> &str: FnMut(&'a _)`
-- method `std::collections::VecDeque::pop_back`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::pop_back_if`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut _)`, `for<'a> &str: FnOnce(&'a mut _)`
-- method `std::collections::VecDeque::pop_front`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::pop_front_if`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut _)`, `for<'a> &str: FnOnce(&'a mut _)`
+- method `std::collections::VecDeque::partition_point`: not available: none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`
+- method `std::collections::VecDeque::pop_back`: offered as `(&mut VecDeque<T>) -> Option<T>`
+- method `std::collections::VecDeque::pop_back_if`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut Item)`, `for<'a> &str: FnOnce(&'a mut Item)`
+- method `std::collections::VecDeque::pop_front`: offered as `(&mut VecDeque<T>) -> Option<T>`
+- method `std::collections::VecDeque::pop_front_if`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut Item)`, `for<'a> &str: FnOnce(&'a mut Item)`
 - method `std::collections::VecDeque::prepend`: not available: it is not in stable Rust (`deque_extend_front`)
 - method `std::collections::VecDeque::prepend_from_within`: not available: it is not in stable Rust (`deque_extend_front`)
-- method `std::collections::VecDeque::push_back`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::push_back_mut`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::push_front`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::push_front_mut`: not available: it takes `&mut VecDeque<T, A>`
+- method `std::collections::VecDeque::push_back`: offered as `(&mut VecDeque<T>, T) -> ()`
+- method `std::collections::VecDeque::push_back_mut`: not available: it gives `&mut T`
+- method `std::collections::VecDeque::push_front`: offered as `(&mut VecDeque<T>, T) -> ()`
+- method `std::collections::VecDeque::push_front_mut`: not available: it gives `&mut T`
 - method `std::collections::VecDeque::range`: not available: none of these holds: `f64: RangeBounds<usize>`, `&str: RangeBounds<usize>`
 - method `std::collections::VecDeque::range_mut`: not available: none of these holds: `f64: RangeBounds<usize>`, `&str: RangeBounds<usize>`
-- method `std::collections::VecDeque::remove`: not available: it takes `&mut VecDeque<T, A>`
+- method `std::collections::VecDeque::remove`: offered as `(&mut VecDeque<T>, usize) -> Option<T>`
 - method `std::collections::VecDeque::reserve`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - method `std::collections::VecDeque::reserve_exact`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
-- method `std::collections::VecDeque::resize`: not available: it takes `&mut VecDeque<T, A>`
+- method `std::collections::VecDeque::resize`: offered as `(&mut VecDeque<T>, usize, T) -> ()`
 - method `std::collections::VecDeque::resize_with`: not available: none of these holds: `f64: FnMut()`, `&str: FnMut()`
-- method `std::collections::VecDeque::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a _)`, `for<'a> &str: FnMut(&'a _)`
-- method `std::collections::VecDeque::retain_back`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::retain_mut`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut _)`, `for<'a> &str: FnMut(&'a mut _)`
-- method `std::collections::VecDeque::rotate_left`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::rotate_right`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::shrink_to`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::shrink_to_fit`: not available: it takes `&mut VecDeque<T, A>`
+- method `std::collections::VecDeque::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`
+- method `std::collections::VecDeque::retain_back`: offered as `(&mut VecDeque<T>, usize) -> ()`
+- method `std::collections::VecDeque::retain_mut`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut Item)`, `for<'a> &str: FnMut(&'a mut Item)`
+- method `std::collections::VecDeque::rotate_left`: offered as `(&mut VecDeque<T>, usize) -> ()`
+- method `std::collections::VecDeque::rotate_right`: offered as `(&mut VecDeque<T>, usize) -> ()`
+- method `std::collections::VecDeque::shrink_to`: offered as `(&mut VecDeque<T>, usize) -> ()`
+- method `std::collections::VecDeque::shrink_to_fit`: offered as `(&mut VecDeque<T>) -> ()`
 - method `std::collections::VecDeque::splice`: not available: it is not in stable Rust (`deque_extend_front`)
-- method `std::collections::VecDeque::split_off`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::swap`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::swap_remove_back`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::swap_remove_front`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::truncate`: not available: it takes `&mut VecDeque<T, A>`
+- method `std::collections::VecDeque::split_off`: offered as `(&mut VecDeque<T>, usize) -> VecDeque<T>`
+- method `std::collections::VecDeque::swap`: offered as `(&mut VecDeque<T>, usize, usize) -> ()`
+- method `std::collections::VecDeque::swap_remove_back`: offered as `(&mut VecDeque<T>, usize) -> Option<T>`
+- method `std::collections::VecDeque::swap_remove_front`: offered as `(&mut VecDeque<T>, usize) -> Option<T>`
+- method `std::collections::VecDeque::truncate`: offered as `(&mut VecDeque<T>, usize) -> ()`
 - method `std::collections::VecDeque::truncate_to_range`: not available: it is not in stable Rust (`vec_deque_retain_range`)
-- method `std::collections::VecDeque::try_reserve`: not available: it takes `&mut VecDeque<T, A>`
-- method `std::collections::VecDeque::try_reserve_exact`: not available: it takes `&mut VecDeque<T, A>`
+- method `std::collections::VecDeque::try_reserve`: offered as `(&mut VecDeque<T>, usize) -> (), or the error 'try_reserve_error'`
+- method `std::collections::VecDeque::try_reserve_exact`: offered as `(&mut VecDeque<T>, usize) -> (), or the error 'try_reserve_error'`
 - associated function `std::collections::VecDeque::try_with_capacity`: not available: it is not in stable Rust (`try_with_capacity`)
 - associated function `std::collections::VecDeque::with_capacity`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - associated function `std::collections::VecDeque::with_capacity_in`: not available: it is not in stable Rust (`allocator_ext`)
@@ -18030,10 +18030,10 @@
 - variant `std::collections::btree_map::Entry::Vacant`: not available: it takes `std::collections::btree_map::VacantEntry<'_, K, V, A>`
 - field `std::collections::btree_map::Entry::Vacant::0`: not available: scripts only get functions
 - method `std::collections::btree_map::Entry::and_modify`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut _)`, `for<'a> &str: FnOnce(&'a mut _)`
-- method `std::collections::btree_map::Entry::insert_entry`: not available: it takes `std::collections::btree_map::Entry<'_, K, V, A>`
+- method `std::collections::btree_map::Entry::insert_entry`: not available: it takes `std::collections::btree_map::Entry<'_, K, f64, A>`
 - method `std::collections::btree_map::Entry::key`: not available: it takes `&std::collections::btree_map::Entry<'_, K, V, A>`
 - method `std::collections::btree_map::Entry::or_default`: not available: it takes `std::collections::btree_map::Entry<'_, K, V, A>`
-- method `std::collections::btree_map::Entry::or_insert`: not available: it takes `std::collections::btree_map::Entry<'_, K, V, A>`
+- method `std::collections::btree_map::Entry::or_insert`: not available: it takes `std::collections::btree_map::Entry<'_, K, f64, A>`
 - method `std::collections::btree_map::Entry::or_insert_with`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
 - method `std::collections::btree_map::Entry::or_insert_with_key`: not available: none of these holds: `for<'a> f64: FnOnce(&'a _)`, `for<'a> &str: FnOnce(&'a _)`
 - method `std::collections::btree_map::Entry::or_try_insert_with`: not available: it is not in stable Rust (`try_entry`)
@@ -18048,7 +18048,7 @@
 - struct `std::collections::btree_map::OccupiedEntry`: a table
 - method `std::collections::btree_map::OccupiedEntry::get`: not available: it takes `&std::collections::btree_map::OccupiedEntry<'_, K, V, A>`
 - method `std::collections::btree_map::OccupiedEntry::get_mut`: not available: it takes `&mut std::collections::btree_map::OccupiedEntry<'_, K, V, A>`
-- method `std::collections::btree_map::OccupiedEntry::insert`: not available: it takes `&mut std::collections::btree_map::OccupiedEntry<'_, K, V, A>`
+- method `std::collections::btree_map::OccupiedEntry::insert`: not available: it takes `&mut std::collections::btree_map::OccupiedEntry<'_, K, f64, A>`
 - method `std::collections::btree_map::OccupiedEntry::into_mut`: not available: it takes `std::collections::btree_map::OccupiedEntry<'_, K, V, A>`
 - method `std::collections::btree_map::OccupiedEntry::key`: not available: it takes `&std::collections::btree_map::OccupiedEntry<'_, K, V, A>`
 - method `std::collections::btree_map::OccupiedEntry::remove`: not available: it takes `std::collections::btree_map::OccupiedEntry<'_, K, V, A>`
@@ -18061,8 +18061,8 @@
 - struct `std::collections::btree_map::RangeMut`: a table
 - struct `std::collections::btree_map::UnorderedKeyError`: not available: it is not in stable Rust (`btree_cursors`)
 - struct `std::collections::btree_map::VacantEntry`: a table
-- method `std::collections::btree_map::VacantEntry::insert`: not available: it takes `std::collections::btree_map::VacantEntry<'_, K, V, A>`
-- method `std::collections::btree_map::VacantEntry::insert_entry`: not available: it takes `std::collections::btree_map::VacantEntry<'_, K, V, A>`
+- method `std::collections::btree_map::VacantEntry::insert`: not available: it takes `std::collections::btree_map::VacantEntry<'_, K, f64, A>`
+- method `std::collections::btree_map::VacantEntry::insert_entry`: not available: it takes `std::collections::btree_map::VacantEntry<'_, K, f64, A>`
 - method `std::collections::btree_map::VacantEntry::into_key`: not available: it takes `std::collections::btree_map::VacantEntry<'_, K, V, A>`
 - method `std::collections::btree_map::VacantEntry::key`: not available: it takes `&std::collections::btree_map::VacantEntry<'_, K, V, A>`
 - struct `std::collections::btree_map::Values`: a table
@@ -18129,10 +18129,10 @@
 - variant `std::collections::hash_map::Entry::Vacant`: not available: it takes `std::collections::hash_map::VacantEntry<'_, K, V, A>`
 - field `std::collections::hash_map::Entry::Vacant::0`: not available: scripts only get functions
 - method `std::collections::hash_map::Entry::and_modify`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut _)`, `for<'a> &str: FnOnce(&'a mut _)`
-- method `std::collections::hash_map::Entry::insert_entry`: not available: it takes `std::collections::hash_map::Entry<'_, K, V, A>`
+- method `std::collections::hash_map::Entry::insert_entry`: not available: it takes `std::collections::hash_map::Entry<'_, K, f64, A>`
 - method `std::collections::hash_map::Entry::key`: not available: it takes `&std::collections::hash_map::Entry<'_, K, V, A>`
 - method `std::collections::hash_map::Entry::or_default`: not available: it takes `std::collections::hash_map::Entry<'_, K, V>`
-- method `std::collections::hash_map::Entry::or_insert`: not available: it takes `std::collections::hash_map::Entry<'_, K, V, A>`
+- method `std::collections::hash_map::Entry::or_insert`: not available: it takes `std::collections::hash_map::Entry<'_, K, f64, A>`
 - method `std::collections::hash_map::Entry::or_insert_with`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
 - method `std::collections::hash_map::Entry::or_insert_with_key`: not available: none of these holds: `for<'a> f64: FnOnce(&'a _)`, `for<'a> &str: FnOnce(&'a _)`
 - method `std::collections::hash_map::Entry::or_try_insert_with`: not available: it is not in stable Rust (`try_entry`)
@@ -18147,7 +18147,7 @@
 - struct `std::collections::hash_map::OccupiedEntry`: a table
 - method `std::collections::hash_map::OccupiedEntry::get`: not available: it takes `&std::collections::hash_map::OccupiedEntry<'_, K, V, A>`
 - method `std::collections::hash_map::OccupiedEntry::get_mut`: not available: it takes `&mut std::collections::hash_map::OccupiedEntry<'_, K, V, A>`
-- method `std::collections::hash_map::OccupiedEntry::insert`: not available: it takes `&mut std::collections::hash_map::OccupiedEntry<'_, K, V, A>`
+- method `std::collections::hash_map::OccupiedEntry::insert`: not available: it takes `&mut std::collections::hash_map::OccupiedEntry<'_, K, f64, A>`
 - method `std::collections::hash_map::OccupiedEntry::into_mut`: not available: it takes `std::collections::hash_map::OccupiedEntry<'_, K, V, A>`
 - method `std::collections::hash_map::OccupiedEntry::key`: not available: it takes `&std::collections::hash_map::OccupiedEntry<'_, K, V, A>`
 - method `std::collections::hash_map::OccupiedEntry::remove`: not available: it takes `std::collections::hash_map::OccupiedEntry<'_, K, V, A>`
@@ -18157,8 +18157,8 @@
 - field `std::collections::hash_map::OccupiedError::key`: not available: it is not in stable Rust (`map_try_insert`)
 - field `std::collections::hash_map::OccupiedError::value`: not available: it is not in stable Rust (`map_try_insert`)
 - struct `std::collections::hash_map::VacantEntry`: a table
-- method `std::collections::hash_map::VacantEntry::insert`: not available: it takes `std::collections::hash_map::VacantEntry<'_, K, V, A>`
-- method `std::collections::hash_map::VacantEntry::insert_entry`: not available: it takes `std::collections::hash_map::VacantEntry<'_, K, V, A>`
+- method `std::collections::hash_map::VacantEntry::insert`: not available: it takes `std::collections::hash_map::VacantEntry<'_, K, f64, A>`
+- method `std::collections::hash_map::VacantEntry::insert_entry`: not available: it takes `std::collections::hash_map::VacantEntry<'_, K, f64, A>`
 - method `std::collections::hash_map::VacantEntry::into_key`: not available: it takes `std::collections::hash_map::VacantEntry<'_, K, V, A>`
 - method `std::collections::hash_map::VacantEntry::key`: not available: it takes `&std::collections::hash_map::VacantEntry<'_, K, V, A>`
 - struct `std::collections::hash_map::Values`: a table
@@ -18697,7 +18697,7 @@
 - trait `std::fmt::LowerHex`: not available: scripts only get functions
 - method `std::fmt::LowerHex::fmt`: not available: it belongs to a trait
 - struct `std::fmt::NumBuffer`: a table
-- associated function `std::fmt::NumBuffer::new`: not available: it gives `NumBuffer<T>`
+- associated function `std::fmt::NumBuffer::new`: not available: `Item: core::fmt::num_buffer::NumBufferTrait` does not hold
 - trait `std::fmt::Octal`: not available: scripts only get functions
 - method `std::fmt::Octal::fmt`: not available: it belongs to a trait
 - trait `std::fmt::Pointer`: not available: scripts only get functions
@@ -18753,7 +18753,7 @@
 - method `std::fmt::Write::write_fmt`: not available: it belongs to a trait
 - method `std::fmt::Write::write_str`: not available: it belongs to a trait
 - function `std::fmt::format`: not available: it takes `Arguments<'_>`
-- function `std::fmt::from_fn`: not available: none of these holds: `for<'a, 'b> f64: Fn(&'a mut Formatter<'b>)`, `for<'a, 'b> &str: Fn(&'a mut Formatter<'b>)`
+- function `std::fmt::from_fn`: not available: `for<'a, 'b> Item: Fn(&'a mut Formatter<'b>)` does not hold
 - function `std::fmt::write`: not available: it takes `&mut dyn std::fmt::Write`
 - macro `std::format`: not available: scripts only get functions
 - macro `std::format_args`: not available: scripts only get functions
@@ -18873,12 +18873,12 @@
 - struct `std::future::Pending`: a table
 - struct `std::future::PollFn`: a table
 - struct `std::future::Ready`: a table
-- method `std::future::Ready::into_inner`: not available: it takes `std::future::Ready<T>`
+- method `std::future::Ready::into_inner`: offered as `(std::future::Ready<T>) -> T`
 - function `std::future::async_drop_in_place`: not available: it is not in stable Rust (`async_drop`)
 - macro `std::future::join`: not available: it is not in stable Rust (`future_join`)
-- function `std::future::pending`: not available: it gives `std::future::Pending<T>`
-- function `std::future::poll_fn`: not available: none of these holds: `for<'a, 'b> f64: FnMut(&'a mut Context<'b>)`, `for<'a, 'b> &str: FnMut(&'a mut Context<'b>)`
-- function `std::future::ready`: not available: it gives `std::future::Ready<f64>`
+- function `std::future::pending`: offered as `() -> std::future::Pending<T>`
+- function `std::future::poll_fn`: not available: `for<'a, 'b> Item: FnMut(&'a mut Context<'b>)` does not hold
+- function `std::future::ready`: offered as `(T) -> std::future::Ready<T>`
 - macro `std::gca`: not available: it is not in stable Rust (`gca_min_const_items`)
 - module `std::hash`: a table
 - trait `std::hash::BuildHasher`: not available: scripts only get functions
@@ -18886,7 +18886,7 @@
 - method `std::hash::BuildHasher::build_hasher`: not available: it belongs to a trait
 - method `std::hash::BuildHasher::hash_one`: not available: it belongs to a trait
 - struct `std::hash::BuildHasherDefault`: a table
-- associated function `std::hash::BuildHasherDefault::new`: not available: it gives `BuildHasherDefault<H>`
+- associated function `std::hash::BuildHasherDefault::new`: offered as `() -> BuildHasherDefault<H>`
 - struct `std::hash::DefaultHasher`: a table
 - associated function `std::hash::DefaultHasher::new`: offered as `() -> DefaultHasher`
 - derive macro `std::hash::Hash`: not available: scripts only get functions
@@ -19382,36 +19382,36 @@
 - method `std::io::BufRead::skip_until`: not available: it belongs to a trait
 - method `std::io::BufRead::split`: not available: it belongs to a trait
 - struct `std::io::BufReader`: a table
-- method `std::io::BufReader::buffer`: not available: it takes `&BufReader<R>`
-- method `std::io::BufReader::capacity`: not available: it takes `&BufReader<R>`
-- method `std::io::BufReader::get_mut`: not available: it takes `&mut BufReader<R>`
-- method `std::io::BufReader::get_ref`: not available: it takes `&BufReader<R>`
-- method `std::io::BufReader::into_inner`: not available: it takes `BufReader<R>`
-- associated function `std::io::BufReader::new`: not available: none of these holds: `f64: std::io::Read`, `&str: std::io::Read`
+- method `std::io::BufReader::buffer`: offered as `(&BufReader<R>) -> &[u8]`
+- method `std::io::BufReader::capacity`: offered as `(&BufReader<R>) -> usize`
+- method `std::io::BufReader::get_mut`: not available: it gives `&mut R`
+- method `std::io::BufReader::get_ref`: offered as `(&BufReader<R>) -> &R`
+- method `std::io::BufReader::into_inner`: offered as `(BufReader<R>) -> R`
+- associated function `std::io::BufReader::new`: not available: `Item: std::io::Read` does not hold
 - method `std::io::BufReader::peek`: not available: it is not in stable Rust (`bufreader_peek`)
-- method `std::io::BufReader::seek_relative`: not available: it takes `&mut BufReader<R>`
-- associated function `std::io::BufReader::with_capacity`: not available: none of these holds: `f64: std::io::Read`, `&str: std::io::Read`
+- method `std::io::BufReader::seek_relative`: not available: `Item: Seek` does not hold
+- associated function `std::io::BufReader::with_capacity`: not available: `Item: std::io::Read` does not hold
 - struct `std::io::BufWriter`: a table
-- method `std::io::BufWriter::buffer`: not available: it takes `&BufWriter<W>`
-- method `std::io::BufWriter::capacity`: not available: it takes `&BufWriter<W>`
-- method `std::io::BufWriter::get_mut`: not available: it takes `&mut BufWriter<W>`
-- method `std::io::BufWriter::get_ref`: not available: it takes `&BufWriter<W>`
-- method `std::io::BufWriter::into_inner`: not available: it takes `BufWriter<W>`
-- method `std::io::BufWriter::into_parts`: not available: it takes `BufWriter<W>`
-- associated function `std::io::BufWriter::new`: not available: none of these holds: `f64: std::io::Write`, `&str: std::io::Write`
-- associated function `std::io::BufWriter::with_capacity`: not available: none of these holds: `f64: std::io::Write`, `&str: std::io::Write`
+- method `std::io::BufWriter::buffer`: not available: `Item: std::io::Write` does not hold
+- method `std::io::BufWriter::capacity`: not available: `Item: std::io::Write` does not hold
+- method `std::io::BufWriter::get_mut`: not available: `Item: std::io::Write` does not hold
+- method `std::io::BufWriter::get_ref`: not available: `Item: std::io::Write` does not hold
+- method `std::io::BufWriter::into_inner`: not available: `Item: std::io::Write` does not hold
+- method `std::io::BufWriter::into_parts`: not available: `Item: std::io::Write` does not hold
+- associated function `std::io::BufWriter::new`: not available: `Item: std::io::Write` does not hold
+- associated function `std::io::BufWriter::with_capacity`: not available: `Item: std::io::Write` does not hold
 - struct `std::io::Bytes`: a table
 - struct `std::io::Chain`: a table
-- method `std::io::Chain::get_mut`: not available: it takes `&mut std::io::Chain<T, U>`
-- method `std::io::Chain::get_ref`: not available: it takes `&std::io::Chain<T, U>`
-- method `std::io::Chain::into_inner`: not available: it takes `std::io::Chain<T, U>`
+- method `std::io::Chain::get_mut`: not available: it gives `(&mut T, &mut U)`
+- method `std::io::Chain::get_ref`: offered as `(&std::io::Chain<T, U>) -> (&T, &U)`
+- method `std::io::Chain::into_inner`: offered as `(std::io::Chain<T, U>) -> (T, U)`
 - struct `std::io::Cursor`: a table
-- method `std::io::Cursor::get_mut`: not available: it takes `&mut std::io::Cursor<T>`
-- method `std::io::Cursor::get_ref`: not available: it takes `&std::io::Cursor<T>`
-- method `std::io::Cursor::into_inner`: not available: it takes `std::io::Cursor<T>`
-- associated function `std::io::Cursor::new`: not available: it gives `std::io::Cursor<f64>`
-- method `std::io::Cursor::position`: not available: it takes `&std::io::Cursor<T>`
-- method `std::io::Cursor::set_position`: not available: it takes `&mut std::io::Cursor<T>`
+- method `std::io::Cursor::get_mut`: not available: it gives `&mut T`
+- method `std::io::Cursor::get_ref`: offered as `(&std::io::Cursor<T>) -> &T`
+- method `std::io::Cursor::into_inner`: offered as `(std::io::Cursor<T>) -> T`
+- associated function `std::io::Cursor::new`: offered as `(T) -> std::io::Cursor<T>`
+- method `std::io::Cursor::position`: offered as `(&std::io::Cursor<T>) -> u64`
+- method `std::io::Cursor::set_position`: offered as `(&mut std::io::Cursor<T>, u64) -> ()`
 - method `std::io::Cursor::split`: not available: it is not in stable Rust (`cursor_split`)
 - method `std::io::Cursor::split_mut`: not available: it is not in stable Rust (`cursor_split`)
 - struct `std::io::Empty`: a table
@@ -19471,10 +19471,10 @@
 - variant `std::io::ErrorKind::WouldBlock`: not available: scripts only get functions
 - variant `std::io::ErrorKind::WriteZero`: not available: scripts only get functions
 - struct `std::io::IntoInnerError`: a table
-- method `std::io::IntoInnerError::error`: not available: it takes `&IntoInnerError<W>`
-- method `std::io::IntoInnerError::into_error`: not available: it takes `IntoInnerError<W>`
-- method `std::io::IntoInnerError::into_inner`: not available: it takes `IntoInnerError<W>`
-- method `std::io::IntoInnerError::into_parts`: not available: it takes `IntoInnerError<W>`
+- method `std::io::IntoInnerError::error`: not available: it gives `&std::io::Error`
+- method `std::io::IntoInnerError::into_error`: offered as `(IntoInnerError<W>) -> std::io::Error`
+- method `std::io::IntoInnerError::into_inner`: offered as `(IntoInnerError<W>) -> W`
+- method `std::io::IntoInnerError::into_parts`: offered as `(IntoInnerError<W>) -> (std::io::Error, W)`
 - struct `std::io::IoSlice`: a table
 - method `std::io::IoSlice::advance`: not available: it takes `&mut IoSlice<'_>`
 - associated function `std::io::IoSlice::advance_slices`: not available: it takes `&mut &mut [IoSlice<'_>]`
@@ -19488,11 +19488,11 @@
 - trait `std::io::IsTerminal`: not available: scripts only get functions
 - method `std::io::IsTerminal::is_terminal`: not available: it belongs to a trait
 - struct `std::io::LineWriter`: a table
-- method `std::io::LineWriter::get_mut`: not available: it takes `&mut LineWriter<W>`
-- method `std::io::LineWriter::get_ref`: not available: it takes `&LineWriter<W>`
-- method `std::io::LineWriter::into_inner`: not available: it takes `LineWriter<W>`
-- associated function `std::io::LineWriter::new`: not available: none of these holds: `f64: std::io::Write`, `&str: std::io::Write`
-- associated function `std::io::LineWriter::with_capacity`: not available: none of these holds: `f64: std::io::Write`, `&str: std::io::Write`
+- method `std::io::LineWriter::get_mut`: not available: `Item: std::io::Write` does not hold
+- method `std::io::LineWriter::get_ref`: not available: `Item: std::io::Write` does not hold
+- method `std::io::LineWriter::into_inner`: not available: `Item: std::io::Write` does not hold
+- associated function `std::io::LineWriter::new`: not available: `Item: std::io::Write` does not hold
+- associated function `std::io::LineWriter::with_capacity`: not available: `Item: std::io::Write` does not hold
 - struct `std::io::Lines`: a table
 - struct `std::io::PipeReader`: a table
 - method `std::io::PipeReader::try_clone`: offered as `(&PipeReader) -> PipeReader, or an error by its kind, else 'error'`
@@ -19521,44 +19521,44 @@
 - field `std::io::Result::Err::0`: not available: scripts only get functions
 - variant `std::io::Result::Ok`: not available: nothing in a call tells rustc its type parameter `E`
 - field `std::io::Result::Ok::0`: not available: scripts only get functions
-- method `std::io::Result::and`: not available: it takes `Result<T, E>`
+- method `std::io::Result::and`: not available: it takes `Result<T, std::io::Error>`
 - method `std::io::Result::and_then`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
-- method `std::io::Result::as_deref`: not available: it takes `&Result<T, E>`
-- method `std::io::Result::as_deref_mut`: not available: it takes `&mut Result<T, E>`
-- method `std::io::Result::as_mut`: not available: it takes `&mut Result<T, E>`
-- method `std::io::Result::as_ref`: not available: it takes `&Result<T, E>`
-- method `std::io::Result::cloned`: not available: it takes `Result<&T, E>`
-- method `std::io::Result::cloned`: not available: it takes `Result<&mut T, E>`
-- method `std::io::Result::copied`: not available: it takes `Result<&T, E>`
-- method `std::io::Result::copied`: not available: it takes `Result<&mut T, E>`
-- method `std::io::Result::err`: not available: it takes `Result<T, E>`
-- method `std::io::Result::expect`: not available: it takes `Result<T, E>`
-- method `std::io::Result::expect_err`: not available: it takes `Result<T, E>`
-- method `std::io::Result::flatten`: not available: it takes `Result<Result<T, E>, E>`
+- method `std::io::Result::as_deref`: not available: it takes `&Result<T, std::io::Error>`
+- method `std::io::Result::as_deref_mut`: not available: it takes `&mut Result<T, std::io::Error>`
+- method `std::io::Result::as_mut`: not available: it takes `&mut Result<T, std::io::Error>`
+- method `std::io::Result::as_ref`: not available: it takes `&Result<T, std::io::Error>`
+- method `std::io::Result::cloned`: not available: it takes `Result<&T, std::io::Error>`
+- method `std::io::Result::cloned`: not available: it takes `Result<&mut T, std::io::Error>`
+- method `std::io::Result::copied`: not available: it takes `Result<&T, std::io::Error>`
+- method `std::io::Result::copied`: not available: it takes `Result<&mut T, std::io::Error>`
+- method `std::io::Result::err`: not available: it takes `Result<T, std::io::Error>`
+- method `std::io::Result::expect`: not available: it takes `Result<T, std::io::Error>`
+- method `std::io::Result::expect_err`: not available: it takes `Result<T, std::io::Error>`
+- method `std::io::Result::flatten`: not available: it takes `Result<Result<T, std::io::Error>, std::io::Error>`
 - method `std::io::Result::inspect`: not available: none of these holds: `for<'a> f64: FnOnce(&'a _)`, `for<'a> &str: FnOnce(&'a _)`
 - method `std::io::Result::inspect_err`: not available: none of these holds: `for<'a> f64: FnOnce(&'a std::io::Error)`, `for<'a> &str: FnOnce(&'a std::io::Error)`
 - method `std::io::Result::into_err`: not available: it is not in stable Rust (`unwrap_infallible`)
 - method `std::io::Result::into_ok`: not available: it is not in stable Rust (`unwrap_infallible`)
-- method `std::io::Result::is_err`: not available: it takes `&Result<T, E>`
+- method `std::io::Result::is_err`: not available: it takes `&Result<T, std::io::Error>`
 - method `std::io::Result::is_err_and`: not available: none of these holds: `f64: FnOnce(std::io::Error)`, `&str: FnOnce(std::io::Error)`
-- method `std::io::Result::is_ok`: not available: it takes `&Result<T, E>`
+- method `std::io::Result::is_ok`: not available: it takes `&Result<T, std::io::Error>`
 - method `std::io::Result::is_ok_and`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
-- method `std::io::Result::iter`: not available: it takes `&Result<T, E>`
-- method `std::io::Result::iter_mut`: not available: it takes `&mut Result<T, E>`
+- method `std::io::Result::iter`: not available: it takes `&Result<T, std::io::Error>`
+- method `std::io::Result::iter_mut`: not available: it takes `&mut Result<T, std::io::Error>`
 - method `std::io::Result::map`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
 - method `std::io::Result::map_err`: not available: none of these holds: `f64: FnOnce(std::io::Error)`, `&str: FnOnce(std::io::Error)`
 - method `std::io::Result::map_or`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
 - method `std::io::Result::map_or_default`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
 - method `std::io::Result::map_or_else`: not available: none of these holds: `f64: FnOnce(std::io::Error)`, `&str: FnOnce(std::io::Error)`
-- method `std::io::Result::ok`: not available: it takes `Result<T, E>`
-- method `std::io::Result::or`: not available: it takes `Result<T, E>`
+- method `std::io::Result::ok`: not available: it takes `Result<T, std::io::Error>`
+- method `std::io::Result::or`: not available: it takes `Result<T, std::io::Error>`
 - method `std::io::Result::or_else`: not available: none of these holds: `f64: FnOnce(std::io::Error)`, `&str: FnOnce(std::io::Error)`
-- method `std::io::Result::transpose`: not available: it takes `Result<Option<T>, E>`
-- method `std::io::Result::unwrap`: not available: it takes `Result<T, E>`
-- method `std::io::Result::unwrap_err`: not available: it takes `Result<T, E>`
+- method `std::io::Result::transpose`: not available: it takes `Result<Option<T>, std::io::Error>`
+- method `std::io::Result::unwrap`: not available: it takes `Result<T, std::io::Error>`
+- method `std::io::Result::unwrap_err`: not available: it takes `Result<T, std::io::Error>`
 - method `std::io::Result::unwrap_err_unchecked`: not available: it is unsafe
 - method `std::io::Result::unwrap_or`: not available: it takes `Result<f64, std::io::Error>`
-- method `std::io::Result::unwrap_or_default`: not available: it takes `Result<T, E>`
+- method `std::io::Result::unwrap_or_default`: not available: it takes `Result<T, std::io::Error>`
 - method `std::io::Result::unwrap_or_else`: not available: none of these holds: `f64: FnOnce(std::io::Error)`, `&str: FnOnce(std::io::Error)`
 - method `std::io::Result::unwrap_unchecked`: not available: it is unsafe
 - trait `std::io::Seek`: not available: scripts only get functions
@@ -19588,12 +19588,12 @@
 - method `std::io::Stdout::lock`: not available: it gives `StdoutLock<'_>`
 - struct `std::io::StdoutLock`: a table
 - struct `std::io::Take`: a table
-- method `std::io::Take::get_mut`: not available: it takes `&mut std::io::Take<T>`
-- method `std::io::Take::get_ref`: not available: it takes `&std::io::Take<T>`
-- method `std::io::Take::into_inner`: not available: it takes `std::io::Take<T>`
-- method `std::io::Take::limit`: not available: it takes `&std::io::Take<T>`
+- method `std::io::Take::get_mut`: not available: it gives `&mut T`
+- method `std::io::Take::get_ref`: offered as `(&std::io::Take<T>) -> &T`
+- method `std::io::Take::into_inner`: offered as `(std::io::Take<T>) -> T`
+- method `std::io::Take::limit`: offered as `(&std::io::Take<T>) -> u64`
 - method `std::io::Take::position`: not available: it is not in stable Rust (`seek_io_take_position`)
-- method `std::io::Take::set_limit`: not available: it takes `&mut std::io::Take<T>`
+- method `std::io::Take::set_limit`: offered as `(&mut std::io::Take<T>, u64) -> ()`
 - trait `std::io::Write`: not available: scripts only get functions
 - method `std::io::Write::by_ref`: not available: it belongs to a trait
 - method `std::io::Write::flush`: not available: it belongs to a trait
@@ -19748,12 +19748,12 @@
 - struct `std::iter::Once`: a table
 - struct `std::iter::OnceWith`: a table
 - struct `std::iter::Peekable`: a table
-- method `std::iter::Peekable::next_if`: not available: none of these holds: `for<'a> f64: FnOnce(&'a _)`, `for<'a> &str: FnOnce(&'a _)`
-- method `std::iter::Peekable::next_if_eq`: not available: it takes `&mut Peekable<I>`
-- method `std::iter::Peekable::next_if_map`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
-- method `std::iter::Peekable::next_if_map_mut`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut _)`, `for<'a> &str: FnOnce(&'a mut _)`
-- method `std::iter::Peekable::peek`: not available: it takes `&mut Peekable<I>`
-- method `std::iter::Peekable::peek_mut`: not available: it takes `&mut Peekable<I>`
+- method `std::iter::Peekable::next_if`: not available: `Item: Iterator` does not hold
+- method `std::iter::Peekable::next_if_eq`: not available: `Item: Iterator` does not hold
+- method `std::iter::Peekable::next_if_map`: not available: `Item: Iterator` does not hold
+- method `std::iter::Peekable::next_if_map_mut`: not available: `Item: Iterator` does not hold
+- method `std::iter::Peekable::peek`: not available: `Item: Iterator` does not hold
+- method `std::iter::Peekable::peek_mut`: not available: `Item: Iterator` does not hold
 - trait `std::iter::Product`: not available: scripts only get functions
 - associated function `std::iter::Product::product`: not available: it belongs to a trait
 - struct `std::iter::Repeat`: a table
@@ -19784,16 +19784,16 @@
 - trait `std::iter::TrustedStep`: not available: it is not in stable Rust (`trusted_step`)
 - struct `std::iter::Zip`: a table
 - function `std::iter::chain`: not available: none of these holds: `f64: IntoIterator`, `&str: IntoIterator`
-- function `std::iter::empty`: not available: it gives `std::iter::Empty<T>`
+- function `std::iter::empty`: offered as `() -> std::iter::Empty<T>`
 - function `std::iter::from_coroutine`: not available: it is not in stable Rust (`iter_from_coroutine`)
-- function `std::iter::from_fn`: not available: none of these holds: `f64: FnMut()`, `&str: FnMut()`
+- function `std::iter::from_fn`: not available: `Item: FnMut()` does not hold
 - macro `std::iter::iter`: not available: it is not in stable Rust (`iter_macro`)
-- function `std::iter::once`: not available: it gives `std::iter::Once<f64>`
-- function `std::iter::once_with`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
-- function `std::iter::repeat`: not available: it gives `std::iter::Repeat<f64>`
-- function `std::iter::repeat_n`: not available: it gives `RepeatN<f64>`
-- function `std::iter::repeat_with`: not available: none of these holds: `f64: FnMut()`, `&str: FnMut()`
-- function `std::iter::successors`: not available: none of these holds: `for<'a> f64: FnMut(&'a _)`, `for<'a> &str: FnMut(&'a _)`
+- function `std::iter::once`: offered as `(T) -> std::iter::Once<T>`
+- function `std::iter::once_with`: not available: `Item: FnOnce()` does not hold
+- function `std::iter::repeat`: offered as `(T) -> std::iter::Repeat<T>`, which a script writes as `["repeat"]`
+- function `std::iter::repeat_n`: offered as `(T, usize) -> RepeatN<T>`
+- function `std::iter::repeat_with`: not available: `Item: FnMut()` does not hold
+- function `std::iter::successors`: not available: `for<'a> Item: FnMut(&'a Item)` does not hold
 - function `std::iter::zip`: not available: none of these holds: `f64: IntoIterator`, `&str: IntoIterator`
 - macro `std::line`: not available: scripts only get functions
 - macro `std::log_syntax`: not available: it is not in stable Rust (`log_syntax`)
@@ -19865,12 +19865,12 @@
 - field `std::mem::Assume::validity`: not available: it is not in stable Rust (`transmutability`)
 - struct `std::mem::Discriminant`: a table
 - struct `std::mem::DropGuard`: a table
-- associated function `std::mem::DropGuard::dismiss`: not available: it takes `DropGuard<T, F>`
-- associated function `std::mem::DropGuard::new`: not available: none of these holds: `f64: FnOnce(f64)`, `<&str as FnOnce<(f64,)>>::Output == ()`, `f64: FnOnce(&str)`, `<&str as FnOnce<(&str,)>>::Output == ()`
+- associated function `std::mem::DropGuard::dismiss`: not available: `Item: FnOnce(Item)` does not hold
+- associated function `std::mem::DropGuard::new`: not available: `Item: FnOnce(Item)` does not hold
 - struct `std::mem::ManuallyDrop`: a table
 - associated function `std::mem::ManuallyDrop::drop`: not available: it is unsafe
-- associated function `std::mem::ManuallyDrop::into_inner`: not available: it takes `ManuallyDrop<T>`
-- associated function `std::mem::ManuallyDrop::new`: not available: it gives `ManuallyDrop<f64>`
+- associated function `std::mem::ManuallyDrop::into_inner`: offered as `(ManuallyDrop<T>) -> T`
+- associated function `std::mem::ManuallyDrop::new`: offered as `(T) -> ManuallyDrop<T>`
 - associated function `std::mem::ManuallyDrop::take`: not available: it is unsafe
 - struct `std::mem::MaybeDangling`: not available: it is not in stable Rust (`maybe_dangling`)
 - method `std::mem::MaybeDangling::as_mut`: not available: it is not in stable Rust (`maybe_dangling`)
@@ -19881,18 +19881,18 @@
 - associated function `std::mem::MaybeUninit::array_assume_init`: not available: it is not in stable Rust (`maybe_uninit_array_assume_init`)
 - method `std::mem::MaybeUninit::as_bytes`: not available: it is not in stable Rust (`maybe_uninit_as_bytes`)
 - method `std::mem::MaybeUninit::as_bytes_mut`: not available: it is not in stable Rust (`maybe_uninit_as_bytes`)
-- method `std::mem::MaybeUninit::as_mut_ptr`: not available: it takes `&mut MaybeUninit<T>`
-- method `std::mem::MaybeUninit::as_ptr`: not available: it takes `&MaybeUninit<T>`
+- method `std::mem::MaybeUninit::as_mut_ptr`: not available: it gives `*mut T`
+- method `std::mem::MaybeUninit::as_ptr`: not available: it gives `*const T`
 - method `std::mem::MaybeUninit::assume_init`: not available: it is unsafe
 - method `std::mem::MaybeUninit::assume_init_drop`: not available: it is unsafe
 - method `std::mem::MaybeUninit::assume_init_mut`: not available: it is unsafe
 - method `std::mem::MaybeUninit::assume_init_read`: not available: it is unsafe
 - method `std::mem::MaybeUninit::assume_init_ref`: not available: it is unsafe
-- associated function `std::mem::MaybeUninit::new`: not available: it gives `MaybeUninit<f64>`
+- associated function `std::mem::MaybeUninit::new`: offered as `(T) -> MaybeUninit<T>`
 - method `std::mem::MaybeUninit::transpose`: not available: it is not in stable Rust (`maybe_uninit_uninit_array_transpose`)
-- associated function `std::mem::MaybeUninit::uninit`: not available: it gives `MaybeUninit<T>`
-- method `std::mem::MaybeUninit::write`: not available: it takes `&mut MaybeUninit<f64>`
-- associated function `std::mem::MaybeUninit::zeroed`: not available: it gives `MaybeUninit<T>`
+- associated function `std::mem::MaybeUninit::uninit`: offered as `() -> MaybeUninit<T>`
+- method `std::mem::MaybeUninit::write`: not available: it gives `&mut T`
+- associated function `std::mem::MaybeUninit::zeroed`: offered as `() -> MaybeUninit<T>`
 - trait `std::mem::TransmuteFrom`: not available: it is not in stable Rust (`transmutability`)
 - associated function `std::mem::TransmuteFrom::transmute`: not available: it is not in stable Rust (`transmutability`)
 - function `std::mem::align_of`: not available: nothing in a call tells rustc its type parameter `T`
@@ -19900,9 +19900,9 @@
 - function `std::mem::align_of_val_raw`: not available: it is unsafe
 - function `std::mem::conjure_zst`: not available: it is unsafe
 - function `std::mem::copy`: not available: it is not in stable Rust (`mem_copy_fn`)
-- function `std::mem::discriminant`: not available: `str: Sized` does not hold
+- function `std::mem::discriminant`: not available: rustc refuses it: the return value of `mem::discriminant` is unspecified when called with a non-enum type
 - function `std::mem::drop`: offered as `(f64) -> ()` or `(&str) -> ()`
-- function `std::mem::forget`: offered as `(f64) -> ()` or `(&str) -> ()`
+- function `std::mem::forget`: offered as `(T) -> ()`
 - function `std::mem::forget_unsized`: not available: it is not in stable Rust (`forget_unsized`)
 - function `std::mem::min_align_of`: not available: nothing in a call tells rustc its type parameter `T`
 - function `std::mem::min_align_of_val`: offered as `(&str) -> usize`
@@ -20391,7 +20391,7 @@
 - associated function `std::num::NonZero::from_str_radix`: not available: it gives `NonZero<u64>`
 - associated function `std::num::NonZero::from_str_radix`: not available: it gives `NonZero<u8>`
 - associated function `std::num::NonZero::from_str_radix`: not available: it gives `NonZero<usize>`
-- method `std::num::NonZero::get`: not available: it takes `NonZero<T>`
+- method `std::num::NonZero::get`: not available: `Item: ZeroablePrimitive` does not hold
 - method `std::num::NonZero::highest_one`: not available: it takes `NonZero<i128>`
 - method `std::num::NonZero::highest_one`: not available: it takes `NonZero<i16>`
 - method `std::num::NonZero::highest_one`: not available: it takes `NonZero<i32>`
@@ -20494,7 +20494,7 @@
 - method `std::num::NonZero::midpoint`: not available: it takes `NonZero<u64>`
 - method `std::num::NonZero::midpoint`: not available: it takes `NonZero<u8>`
 - method `std::num::NonZero::midpoint`: not available: it takes `NonZero<usize>`
-- associated function `std::num::NonZero::new`: not available: none of these holds: `f64: ZeroablePrimitive`, `&str: ZeroablePrimitive`
+- associated function `std::num::NonZero::new`: not available: `Item: ZeroablePrimitive` does not hold
 - associated function `std::num::NonZero::new_unchecked`: not available: it is unsafe
 - method `std::num::NonZero::overflowing_abs`: not available: it takes `NonZero<i128>`
 - method `std::num::NonZero::overflowing_abs`: not available: it takes `NonZero<i16>`
@@ -21700,32 +21700,32 @@
 - trait `std::ops::BitXorAssign`: not available: scripts only get functions
 - method `std::ops::BitXorAssign::bitxor_assign`: not available: it belongs to a trait
 - enum `std::ops::Bound`: a table
-- variant `std::ops::Bound::Excluded`: not available: it gives `Bound<f64>`
+- variant `std::ops::Bound::Excluded`: offered as `(T) -> Bound<T>`
 - field `std::ops::Bound::Excluded::0`: not available: scripts only get functions
-- variant `std::ops::Bound::Included`: not available: it gives `Bound<f64>`
+- variant `std::ops::Bound::Included`: offered as `(T) -> Bound<T>`
 - field `std::ops::Bound::Included::0`: not available: scripts only get functions
 - variant `std::ops::Bound::Unbounded`: not available: scripts only get functions
 - method `std::ops::Bound::as_mut`: not available: it is not in stable Rust (`bound_as_ref`)
-- method `std::ops::Bound::as_ref`: not available: it takes `&Bound<T>`
+- method `std::ops::Bound::as_ref`: not available: it gives `Bound<&T>`
 - method `std::ops::Bound::cloned`: not available: it takes `Bound<&T>`
 - method `std::ops::Bound::copied`: not available: it is not in stable Rust (`bound_copied`)
-- method `std::ops::Bound::map`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
+- method `std::ops::Bound::map`: not available: none of these holds: `f64: FnOnce(Item)`, `&str: FnOnce(Item)`
 - foreign type `std::ops::Code`: not available: it is not in stable Rust (`fn_static`)
 - trait `std::ops::CoerceUnsized`: not available: it is not in stable Rust (`coerce_unsized`)
 - enum `std::ops::ControlFlow`: a table
-- variant `std::ops::ControlFlow::Break`: not available: it gives `ControlFlow<B, C>`
+- variant `std::ops::ControlFlow::Break`: offered as `(B) -> ControlFlow<B>`
 - field `std::ops::ControlFlow::Break::0`: not available: scripts only get functions
-- variant `std::ops::ControlFlow::Continue`: not available: it gives `ControlFlow<B, C>`
+- variant `std::ops::ControlFlow::Continue`: not available: it takes `()`
 - field `std::ops::ControlFlow::Continue::0`: not available: scripts only get functions
-- method `std::ops::ControlFlow::break_ok`: not available: it takes `ControlFlow<B, C>`
-- method `std::ops::ControlFlow::break_value`: not available: it takes `ControlFlow<B, C>`
-- method `std::ops::ControlFlow::continue_ok`: not available: it takes `ControlFlow<B, C>`
-- method `std::ops::ControlFlow::continue_value`: not available: it takes `ControlFlow<B, C>`
+- method `std::ops::ControlFlow::break_ok`: not available: it fails with `()`, which is no `Error`
+- method `std::ops::ControlFlow::break_value`: offered as `(ControlFlow<B>) -> Option<B>`
+- method `std::ops::ControlFlow::continue_ok`: not available: it fails with `B`, which is no `Error`
+- method `std::ops::ControlFlow::continue_value`: not available: it gives `Option<()>`
 - method `std::ops::ControlFlow::into_value`: not available: it is not in stable Rust (`control_flow_into_value`)
-- method `std::ops::ControlFlow::is_break`: not available: it takes `&ControlFlow<B, C>`
-- method `std::ops::ControlFlow::is_continue`: not available: it takes `&ControlFlow<B, C>`
-- method `std::ops::ControlFlow::map_break`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
-- method `std::ops::ControlFlow::map_continue`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
+- method `std::ops::ControlFlow::is_break`: offered as `(&ControlFlow<B>) -> bool`
+- method `std::ops::ControlFlow::is_continue`: offered as `(&ControlFlow<B>) -> bool`
+- method `std::ops::ControlFlow::map_break`: not available: none of these holds: `f64: FnOnce(Item)`, `&str: FnOnce(Item)`
+- method `std::ops::ControlFlow::map_continue`: not available: none of these holds: `f64: FnOnce(())`, `&str: FnOnce(())`
 - trait `std::ops::Coroutine`: not available: it is not in stable Rust (`coroutine_trait`)
 - associated type `std::ops::Coroutine::Return`: not available: it is not in stable Rust (`coroutine_trait`)
 - associated type `std::ops::Coroutine::Yield`: not available: it is not in stable Rust (`coroutine_trait`)
@@ -21789,9 +21789,9 @@
 - variant `std::ops::OneSidedRangeBound::EndInclusive`: not available: it is not in stable Rust (`one_sided_range`)
 - variant `std::ops::OneSidedRangeBound::StartInclusive`: not available: it is not in stable Rust (`one_sided_range`)
 - struct `std::ops::Range`: a table
-- method `std::ops::Range::contains`: not available: `str: Sized` does not hold
+- method `std::ops::Range::contains`: offered as `(&std::ops::Range<Idx>, &U) -> bool`
 - field `std::ops::Range::end`: not available: scripts only get functions
-- method `std::ops::Range::is_empty`: not available: it takes `&std::ops::Range<Idx>`
+- method `std::ops::Range::is_empty`: offered as `(&std::ops::Range<Idx>) -> bool`
 - field `std::ops::Range::start`: not available: scripts only get functions
 - trait `std::ops::RangeBounds`: not available: scripts only get functions
 - method `std::ops::RangeBounds::contains`: not available: it belongs to a trait
@@ -21799,21 +21799,21 @@
 - method `std::ops::RangeBounds::is_empty`: not available: it is not in stable Rust (`range_bounds_is_empty`)
 - method `std::ops::RangeBounds::start_bound`: not available: it belongs to a trait
 - struct `std::ops::RangeFrom`: a table
-- method `std::ops::RangeFrom::contains`: not available: `str: Sized` does not hold
+- method `std::ops::RangeFrom::contains`: offered as `(&std::ops::RangeFrom<Idx>, &U) -> bool`
 - field `std::ops::RangeFrom::start`: not available: scripts only get functions
 - struct `std::ops::RangeFull`: a table
 - struct `std::ops::RangeInclusive`: a table
-- method `std::ops::RangeInclusive::contains`: not available: `str: Sized` does not hold
-- method `std::ops::RangeInclusive::end`: not available: it takes `&std::ops::RangeInclusive<Idx>`
-- method `std::ops::RangeInclusive::into_inner`: not available: it takes `std::ops::RangeInclusive<Idx>`
-- method `std::ops::RangeInclusive::is_empty`: not available: it takes `&std::ops::RangeInclusive<Idx>`
-- associated function `std::ops::RangeInclusive::new`: not available: it gives `std::ops::RangeInclusive<f64>`
-- method `std::ops::RangeInclusive::start`: not available: it takes `&std::ops::RangeInclusive<Idx>`
+- method `std::ops::RangeInclusive::contains`: offered as `(&std::ops::RangeInclusive<Idx>, &U) -> bool`
+- method `std::ops::RangeInclusive::end`: offered as `(&std::ops::RangeInclusive<Idx>) -> &Idx`, which a script writes as `["end"]`
+- method `std::ops::RangeInclusive::into_inner`: offered as `(std::ops::RangeInclusive<Idx>) -> (Idx, Idx)`
+- method `std::ops::RangeInclusive::is_empty`: offered as `(&std::ops::RangeInclusive<Idx>) -> bool`
+- associated function `std::ops::RangeInclusive::new`: offered as `(Idx, Idx) -> std::ops::RangeInclusive<Idx>`
+- method `std::ops::RangeInclusive::start`: offered as `(&std::ops::RangeInclusive<Idx>) -> &Idx`
 - struct `std::ops::RangeTo`: a table
-- method `std::ops::RangeTo::contains`: not available: `str: Sized` does not hold
+- method `std::ops::RangeTo::contains`: offered as `(&RangeTo<Idx>, &U) -> bool`
 - field `std::ops::RangeTo::end`: not available: scripts only get functions
 - struct `std::ops::RangeToInclusive`: a table
-- method `std::ops::RangeToInclusive::contains`: not available: `str: Sized` does not hold
+- method `std::ops::RangeToInclusive::contains`: offered as `(&std::ops::RangeToInclusive<Idx>, &U) -> bool`
 - field `std::ops::RangeToInclusive::end`: not available: scripts only get functions
 - trait `std::ops::Receiver`: not available: it is not in stable Rust (`arbitrary_self_types`)
 - associated type `std::ops::Receiver::Target`: not available: it is not in stable Rust (`arbitrary_self_types`)
@@ -22575,20 +22575,20 @@
 - function `std::path::is_separator`: not available: it takes `char`
 - module `std::pin`: a table
 - struct `std::pin::Pin`: a table
-- method `std::pin::Pin::as_deref_mut`: not available: it takes `Pin<&mut Pin<Ptr>>`
-- method `std::pin::Pin::as_mut`: not available: it takes `&mut Pin<Ptr>`
-- method `std::pin::Pin::as_ref`: not available: it takes `&Pin<Ptr>`
+- method `std::pin::Pin::as_deref_mut`: not available: `Item: DerefMut` does not hold
+- method `std::pin::Pin::as_mut`: not available: `Item: DerefMut` does not hold
+- method `std::pin::Pin::as_ref`: not available: `Item: Deref` does not hold
 - method `std::pin::Pin::get_mut`: not available: it takes `Pin<&mut T>`
 - method `std::pin::Pin::get_ref`: not available: it takes `Pin<&T>`
 - method `std::pin::Pin::get_unchecked_mut`: not available: it is unsafe
-- associated function `std::pin::Pin::into_inner`: not available: it takes `Pin<Ptr>`
+- associated function `std::pin::Pin::into_inner`: not available: `Item: Deref` does not hold
 - associated function `std::pin::Pin::into_inner_unchecked`: not available: it is unsafe
 - method `std::pin::Pin::into_ref`: not available: it takes `Pin<&mut T>`
 - method `std::pin::Pin::map_unchecked`: not available: it is unsafe
 - method `std::pin::Pin::map_unchecked_mut`: not available: it is unsafe
-- associated function `std::pin::Pin::new`: not available: it gives `Pin<&str>`
+- associated function `std::pin::Pin::new`: not available: `Item: Deref` does not hold
 - associated function `std::pin::Pin::new_unchecked`: not available: it is unsafe
-- method `std::pin::Pin::set`: not available: it takes `&mut Pin<Ptr>`
+- method `std::pin::Pin::set`: not available: `Item: DerefMut` does not hold
 - associated function `std::pin::Pin::static_mut`: not available: it takes `&mut T`
 - associated function `std::pin::Pin::static_ref`: not available: it gives `Pin<&str>`
 - trait `std::pin::PinSafePointer`: not available: it is not in stable Rust (`pin_coerce_unsized_trait`)
@@ -24963,12 +24963,12 @@
 - method `std::ptr::DynMetadata::size_of`: not available: it is not in stable Rust (`ptr_metadata`)
 - struct `std::ptr::NonNull`: a table
 - method `std::ptr::NonNull::add`: not available: it is unsafe
-- method `std::ptr::NonNull::addr`: not available: it takes `NonNull<T>`
-- method `std::ptr::NonNull::align_offset`: not available: it takes `NonNull<T>`
+- method `std::ptr::NonNull::addr`: not available: it gives `NonZero<usize>`
+- method `std::ptr::NonNull::align_offset`: offered as `(NonNull<T>, usize) -> usize`
 - method `std::ptr::NonNull::as_mut`: not available: it is unsafe
 - method `std::ptr::NonNull::as_mut_ptr`: not available: it is not in stable Rust (`slice_ptr_get`)
 - method `std::ptr::NonNull::as_non_null_ptr`: not available: it is not in stable Rust (`slice_ptr_get`)
-- method `std::ptr::NonNull::as_ptr`: not available: it takes `NonNull<T>`
+- method `std::ptr::NonNull::as_ptr`: not available: it gives `*mut T`
 - method `std::ptr::NonNull::as_ref`: not available: it is unsafe
 - method `std::ptr::NonNull::as_uninit_mut`: not available: it is not in stable Rust (`ptr_as_uninit`)
 - method `std::ptr::NonNull::as_uninit_ref`: not available: it is not in stable Rust (`ptr_as_uninit`)
@@ -24979,7 +24979,7 @@
 - method `std::ptr::NonNull::byte_offset_from`: not available: it is unsafe
 - method `std::ptr::NonNull::byte_offset_from_unsigned`: not available: it is unsafe
 - method `std::ptr::NonNull::byte_sub`: not available: it is unsafe
-- method `std::ptr::NonNull::cast`: not available: it takes `NonNull<T>`
+- method `std::ptr::NonNull::cast`: offered as `(NonNull<T>) -> NonNull<U>`
 - method `std::ptr::NonNull::cast_array`: not available: it is not in stable Rust (`ptr_cast_array`)
 - method `std::ptr::NonNull::cast_init`: not available: it is not in stable Rust (`cast_maybe_uninit`)
 - method `std::ptr::NonNull::cast_slice`: not available: it is not in stable Rust (`ptr_cast_slice`)
@@ -24988,14 +24988,14 @@
 - method `std::ptr::NonNull::copy_from_nonoverlapping`: not available: it is unsafe
 - method `std::ptr::NonNull::copy_to`: not available: it is unsafe
 - method `std::ptr::NonNull::copy_to_nonoverlapping`: not available: it is unsafe
-- associated function `std::ptr::NonNull::dangling`: not available: it gives `NonNull<T>`
+- associated function `std::ptr::NonNull::dangling`: offered as `() -> NonNull<T>`
 - method `std::ptr::NonNull::drop_in_place`: not available: it is unsafe
-- method `std::ptr::NonNull::expose_provenance`: not available: it takes `NonNull<T>`
+- method `std::ptr::NonNull::expose_provenance`: not available: it gives `NonZero<usize>`
 - associated function `std::ptr::NonNull::from_mut`: not available: it takes `&mut T`
 - associated function `std::ptr::NonNull::from_raw_parts`: not available: it is not in stable Rust (`ptr_metadata`)
-- associated function `std::ptr::NonNull::from_ref`: not available: it gives `NonNull<str>`
+- associated function `std::ptr::NonNull::from_ref`: offered as `(&T) -> NonNull<T>`
 - method `std::ptr::NonNull::get_unchecked_mut`: not available: it is not in stable Rust (`slice_ptr_get`)
-- method `std::ptr::NonNull::is_aligned`: not available: it takes `NonNull<T>`
+- method `std::ptr::NonNull::is_aligned`: offered as `(NonNull<T>) -> bool`
 - method `std::ptr::NonNull::is_aligned_to`: not available: it is not in stable Rust (`pointer_is_aligned_to`)
 - method `std::ptr::NonNull::is_empty`: not available: it takes `NonNull<[T]>`
 - method `std::ptr::NonNull::len`: not available: it takes `NonNull<[T]>`
@@ -25009,12 +25009,12 @@
 - method `std::ptr::NonNull::read_unaligned`: not available: it is unsafe
 - method `std::ptr::NonNull::read_volatile`: not available: it is unsafe
 - method `std::ptr::NonNull::replace`: not available: it is unsafe
-- associated function `std::ptr::NonNull::slice_from_raw_parts`: not available: it takes `NonNull<T>`
+- associated function `std::ptr::NonNull::slice_from_raw_parts`: not available: it gives `NonNull<[T]>`
 - method `std::ptr::NonNull::sub`: not available: it is unsafe
 - method `std::ptr::NonNull::swap`: not available: it is unsafe
 - method `std::ptr::NonNull::to_raw_parts`: not available: it is not in stable Rust (`ptr_metadata`)
 - method `std::ptr::NonNull::try_cast_aligned`: not available: it is not in stable Rust (`pointer_try_cast_aligned`)
-- method `std::ptr::NonNull::with_addr`: not available: it takes `NonNull<T>`
+- method `std::ptr::NonNull::with_addr`: not available: it takes `NonZero<usize>`
 - associated function `std::ptr::NonNull::with_exposed_provenance`: not available: it takes `NonZero<usize>`
 - associated function `std::ptr::NonNull::without_provenance`: not available: it takes `NonZero<usize>`
 - method `std::ptr::NonNull::write`: not available: it is unsafe
@@ -25067,21 +25067,21 @@
 - function `std::random::random`: not available: it is not in stable Rust (`random`)
 - module `std::range`: a table
 - struct `std::range::Range`: a table
-- method `std::range::Range::contains`: not available: `str: Sized` does not hold
+- method `std::range::Range::contains`: offered as `(&std::range::Range<Idx>, &U) -> bool`
 - field `std::range::Range::end`: not available: scripts only get functions
-- method `std::range::Range::is_empty`: not available: it takes `&std::range::Range<Idx>`
-- method `std::range::Range::iter`: not available: it takes `&std::range::Range<Idx>`
+- method `std::range::Range::is_empty`: offered as `(&std::range::Range<Idx>) -> bool`
+- method `std::range::Range::iter`: not available: `Item: Step` does not hold
 - field `std::range::Range::start`: not available: scripts only get functions
 - struct `std::range::RangeFrom`: a table
-- method `std::range::RangeFrom::contains`: not available: `str: Sized` does not hold
-- method `std::range::RangeFrom::iter`: not available: it takes `&std::range::RangeFrom<Idx>`
+- method `std::range::RangeFrom::contains`: offered as `(&std::range::RangeFrom<Idx>, &U) -> bool`
+- method `std::range::RangeFrom::iter`: not available: `Item: Step` does not hold
 - field `std::range::RangeFrom::start`: not available: scripts only get functions
 - struct `std::range::RangeFromIter`: a table
 - method `std::range::RangeFromIter::remainder`: not available: it is not in stable Rust (`new_range_remainder`)
 - struct `std::range::RangeInclusive`: a table
-- method `std::range::RangeInclusive::contains`: not available: `str: Sized` does not hold
-- method `std::range::RangeInclusive::is_empty`: not available: it takes `&std::range::RangeInclusive<Idx>`
-- method `std::range::RangeInclusive::iter`: not available: it takes `&std::range::RangeInclusive<Idx>`
+- method `std::range::RangeInclusive::contains`: offered as `(&std::range::RangeInclusive<Idx>, &U) -> bool`
+- method `std::range::RangeInclusive::is_empty`: offered as `(&std::range::RangeInclusive<Idx>) -> bool`
+- method `std::range::RangeInclusive::iter`: not available: `Item: Step` does not hold
 - field `std::range::RangeInclusive::last`: not available: scripts only get functions
 - field `std::range::RangeInclusive::start`: not available: scripts only get functions
 - struct `std::range::RangeInclusiveIter`: a table
@@ -25089,36 +25089,36 @@
 - struct `std::range::RangeIter`: a table
 - method `std::range::RangeIter::remainder`: not available: it is not in stable Rust (`new_range_remainder`)
 - struct `std::range::RangeToInclusive`: a table
-- method `std::range::RangeToInclusive::contains`: not available: `str: Sized` does not hold
+- method `std::range::RangeToInclusive::contains`: offered as `(&std::range::RangeToInclusive<Idx>, &U) -> bool`
 - field `std::range::RangeToInclusive::last`: not available: scripts only get functions
 - module `std::range::legacy`: a table
 - module `std::rc`: a table
 - struct `std::rc::Rc`: a table
 - associated function `std::rc::Rc::allocator`: not available: it is not in stable Rust (`allocator_ext`)
-- associated function `std::rc::Rc::as_ptr`: not available: it takes `&Rc<T, A>`
+- associated function `std::rc::Rc::as_ptr`: not available: it gives `*const T`
 - method `std::rc::Rc::assume_init`: not available: it is unsafe
 - method `std::rc::Rc::assume_init`: not available: it is unsafe
 - associated function `std::rc::Rc::clone_from_ref`: not available: it is not in stable Rust (`clone_from_ref`)
 - associated function `std::rc::Rc::clone_from_ref_in`: not available: it is not in stable Rust (`clone_from_ref`)
 - associated function `std::rc::Rc::decrement_strong_count`: not available: it is unsafe
 - associated function `std::rc::Rc::decrement_strong_count_in`: not available: it is not in stable Rust (`allocator_ext`)
-- method `std::rc::Rc::downcast`: not available: it takes `Rc<dyn Any, A>`
+- method `std::rc::Rc::downcast`: not available: it takes `Rc<dyn Any>`
 - method `std::rc::Rc::downcast_unchecked`: not available: it is not in stable Rust (`downcast_unchecked`)
-- associated function `std::rc::Rc::downgrade`: not available: it takes `&Rc<T, A>`
+- associated function `std::rc::Rc::downgrade`: offered as `(&Rc<T>) -> std::rc::Weak<T>`
 - associated function `std::rc::Rc::from_raw`: not available: it is unsafe
 - associated function `std::rc::Rc::from_raw_in`: not available: it is not in stable Rust (`allocator_ext`)
-- associated function `std::rc::Rc::get_mut`: not available: it takes `&mut Rc<T, A>`
+- associated function `std::rc::Rc::get_mut`: not available: it gives `Option<&mut T>`
 - associated function `std::rc::Rc::get_mut_unchecked`: not available: it is not in stable Rust (`get_mut_unchecked`)
 - associated function `std::rc::Rc::increment_strong_count`: not available: it is unsafe
 - associated function `std::rc::Rc::increment_strong_count_in`: not available: it is not in stable Rust (`allocator_ext`)
 - method `std::rc::Rc::into_array`: not available: it is not in stable Rust (`alloc_slice_into_array`)
-- associated function `std::rc::Rc::into_inner`: not available: it takes `Rc<T, A>`
-- associated function `std::rc::Rc::into_raw`: not available: it takes `Rc<T>`
+- associated function `std::rc::Rc::into_inner`: offered as `(Rc<T>) -> Option<T>`
+- associated function `std::rc::Rc::into_raw`: not available: it gives `*const T`
 - associated function `std::rc::Rc::into_raw_with_allocator`: not available: it is not in stable Rust (`allocator_ext`)
-- associated function `std::rc::Rc::make_mut`: not available: it takes `&mut Rc<T, A>`
-- associated function `std::rc::Rc::map`: not available: none of these holds: `for<'a> f64: FnOnce(&'a _)`, `for<'a> &str: FnOnce(&'a _)`
-- associated function `std::rc::Rc::new`: not available: it gives `Rc<f64>`
-- associated function `std::rc::Rc::new_cyclic`: not available: none of these holds: `for<'a> f64: FnOnce(&'a std::rc::Weak<_>)`, `for<'a> &str: FnOnce(&'a std::rc::Weak<_>)`
+- associated function `std::rc::Rc::make_mut`: not available: it gives `&mut T`
+- associated function `std::rc::Rc::map`: not available: none of these holds: `for<'a> f64: FnOnce(&'a Item)`, `for<'a> &str: FnOnce(&'a Item)`
+- associated function `std::rc::Rc::new`: offered as `(T) -> Rc<T>`
+- associated function `std::rc::Rc::new_cyclic`: not available: none of these holds: `for<'a> f64: FnOnce(&'a std::rc::Weak<Item>)`, `for<'a> &str: FnOnce(&'a std::rc::Weak<Item>)`
 - associated function `std::rc::Rc::new_cyclic_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::rc::Rc::new_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::rc::Rc::new_uninit`: not available: it gives `Rc<MaybeUninit<T>>`
@@ -25129,10 +25129,10 @@
 - associated function `std::rc::Rc::new_zeroed_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::rc::Rc::new_zeroed_slice`: not available: it gives `Rc<[MaybeUninit<T>]>`
 - associated function `std::rc::Rc::new_zeroed_slice_in`: not available: it is not in stable Rust (`allocator_ext`)
-- associated function `std::rc::Rc::pin`: not available: it gives `Pin<Rc<f64>>`
+- associated function `std::rc::Rc::pin`: not available: it gives `Pin<Rc<T>>`
 - associated function `std::rc::Rc::pin_in`: not available: it is not in stable Rust (`allocator_ext`)
-- associated function `std::rc::Rc::ptr_eq`: not available: it takes `&Rc<T, A>`
-- associated function `std::rc::Rc::strong_count`: not available: it takes `&Rc<T, A>`
+- associated function `std::rc::Rc::ptr_eq`: offered as `(&Rc<T>, &Rc<T>) -> bool`
+- associated function `std::rc::Rc::strong_count`: offered as `(&Rc<T>) -> usize`
 - associated function `std::rc::Rc::strong_count_from_raw`: not available: it is not in stable Rust (`arc_raw_get_strong`)
 - associated function `std::rc::Rc::try_clone_from_ref`: not available: it is not in stable Rust (`clone_from_ref`)
 - associated function `std::rc::Rc::try_clone_from_ref_in`: not available: it is not in stable Rust (`clone_from_ref`)
@@ -25143,9 +25143,9 @@
 - associated function `std::rc::Rc::try_new_uninit_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::rc::Rc::try_new_zeroed`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::rc::Rc::try_new_zeroed_in`: not available: it is not in stable Rust (`allocator_ext`)
-- associated function `std::rc::Rc::try_unwrap`: not available: it takes `Rc<T, A>`
-- associated function `std::rc::Rc::unwrap_or_clone`: not available: it takes `Rc<T, A>`
-- associated function `std::rc::Rc::weak_count`: not available: it takes `&Rc<T, A>`
+- associated function `std::rc::Rc::try_unwrap`: not available: it fails with `Rc<T>`, which is no `Error`
+- associated function `std::rc::Rc::unwrap_or_clone`: offered as `(Rc<T>) -> T`
+- associated function `std::rc::Rc::weak_count`: offered as `(&Rc<T>) -> usize`
 - struct `std::rc::UniqueRc`: not available: it is not in stable Rust (`unique_rc_arc`)
 - method `std::rc::UniqueRc::assume_init`: not available: it is not in stable Rust (`unique_rc_arc`)
 - associated function `std::rc::UniqueRc::downgrade`: not available: it is not in stable Rust (`unique_rc_arc`)
@@ -25161,17 +25161,17 @@
 - associated function `std::rc::UniqueRc::write`: not available: it is not in stable Rust (`unique_rc_arc`)
 - struct `std::rc::Weak`: a table
 - method `std::rc::Weak::allocator`: not available: it is not in stable Rust (`allocator_ext`)
-- method `std::rc::Weak::as_ptr`: not available: it takes `&std::rc::Weak<T, A>`
+- method `std::rc::Weak::as_ptr`: not available: it gives `*const T`
 - associated function `std::rc::Weak::from_raw`: not available: it is unsafe
 - associated function `std::rc::Weak::from_raw_in`: not available: it is not in stable Rust (`allocator_ext`)
-- method `std::rc::Weak::into_raw`: not available: it takes `std::rc::Weak<T>`
+- method `std::rc::Weak::into_raw`: not available: it gives `*const T`
 - method `std::rc::Weak::into_raw_with_allocator`: not available: it is not in stable Rust (`allocator_ext`)
-- associated function `std::rc::Weak::new`: not available: it gives `std::rc::Weak<T>`
+- associated function `std::rc::Weak::new`: offered as `() -> std::rc::Weak<T>`
 - associated function `std::rc::Weak::new_in`: not available: it is not in stable Rust (`allocator_ext`)
-- method `std::rc::Weak::ptr_eq`: not available: it takes `&std::rc::Weak<T, A>`
-- method `std::rc::Weak::strong_count`: not available: it takes `&std::rc::Weak<T, A>`
-- method `std::rc::Weak::upgrade`: not available: it takes `&std::rc::Weak<T, A>`
-- method `std::rc::Weak::weak_count`: not available: it takes `&std::rc::Weak<T, A>`
+- method `std::rc::Weak::ptr_eq`: offered as `(&std::rc::Weak<T>, &std::rc::Weak<T>) -> bool`
+- method `std::rc::Weak::strong_count`: offered as `(&std::rc::Weak<T>) -> usize`
+- method `std::rc::Weak::upgrade`: offered as `(&std::rc::Weak<T>) -> Option<Rc<T>>`
+- method `std::rc::Weak::weak_count`: offered as `(&std::rc::Weak<T>) -> usize`
 - module `std::result`: a table
 - struct `std::result::IntoIter`: a table
 - struct `std::result::Iter`: a table
@@ -25213,7 +25213,7 @@
 - method `std::result::Result::unwrap`: not available: it takes `Result<T, E>`
 - method `std::result::Result::unwrap_err`: not available: it takes `Result<T, E>`
 - method `std::result::Result::unwrap_err_unchecked`: not available: it is unsafe
-- method `std::result::Result::unwrap_or`: not available: it takes `Result<T, E>`
+- method `std::result::Result::unwrap_or`: not available: it takes `Result<f64, E>`
 - method `std::result::Result::unwrap_or_default`: not available: it takes `Result<T, E>`
 - method `std::result::Result::unwrap_or_else`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
 - method `std::result::Result::unwrap_unchecked`: not available: it is unsafe
@@ -30178,31 +30178,31 @@
 - module `std::sync`: a table
 - struct `std::sync::Arc`: a table
 - associated function `std::sync::Arc::allocator`: not available: it is not in stable Rust (`allocator_ext`)
-- associated function `std::sync::Arc::as_ptr`: not available: it takes `&Arc<T, A>`
+- associated function `std::sync::Arc::as_ptr`: not available: it gives `*const T`
 - method `std::sync::Arc::assume_init`: not available: it is unsafe
 - method `std::sync::Arc::assume_init`: not available: it is unsafe
 - associated function `std::sync::Arc::clone_from_ref`: not available: it is not in stable Rust (`clone_from_ref`)
 - associated function `std::sync::Arc::clone_from_ref_in`: not available: it is not in stable Rust (`clone_from_ref`)
 - associated function `std::sync::Arc::decrement_strong_count`: not available: it is unsafe
 - associated function `std::sync::Arc::decrement_strong_count_in`: not available: it is not in stable Rust (`allocator_ext`)
-- method `std::sync::Arc::downcast`: not available: it takes `Arc<dyn Any + Send + Sync, A>`
+- method `std::sync::Arc::downcast`: not available: `Item: Send` does not hold
 - method `std::sync::Arc::downcast_unchecked`: not available: it is not in stable Rust (`downcast_unchecked`)
-- associated function `std::sync::Arc::downgrade`: not available: it takes `&Arc<T, A>`
+- associated function `std::sync::Arc::downgrade`: offered as `(&Arc<T>) -> std::sync::Weak<T>`
 - associated function `std::sync::Arc::from_raw`: not available: it is unsafe
 - associated function `std::sync::Arc::from_raw_in`: not available: it is not in stable Rust (`allocator_ext`)
-- associated function `std::sync::Arc::get_mut`: not available: it takes `&mut Arc<T, A>`
+- associated function `std::sync::Arc::get_mut`: not available: it gives `Option<&mut T>`
 - associated function `std::sync::Arc::get_mut_unchecked`: not available: it is not in stable Rust (`get_mut_unchecked`)
 - associated function `std::sync::Arc::increment_strong_count`: not available: it is unsafe
 - associated function `std::sync::Arc::increment_strong_count_in`: not available: it is not in stable Rust (`allocator_ext`)
 - method `std::sync::Arc::into_array`: not available: it is not in stable Rust (`alloc_slice_into_array`)
-- associated function `std::sync::Arc::into_inner`: not available: it takes `Arc<T, A>`
-- associated function `std::sync::Arc::into_raw`: not available: it takes `Arc<T>`
+- associated function `std::sync::Arc::into_inner`: offered as `(Arc<T>) -> Option<T>`
+- associated function `std::sync::Arc::into_raw`: not available: it gives `*const T`
 - associated function `std::sync::Arc::into_raw_with_allocator`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::sync::Arc::is_unique`: not available: it is not in stable Rust (`arc_is_unique`)
-- associated function `std::sync::Arc::make_mut`: not available: it takes `&mut Arc<T, A>`
-- associated function `std::sync::Arc::map`: not available: none of these holds: `for<'a> f64: FnOnce(&'a _)`, `for<'a> &str: FnOnce(&'a _)`
-- associated function `std::sync::Arc::new`: not available: it gives `Arc<f64>`
-- associated function `std::sync::Arc::new_cyclic`: not available: none of these holds: `for<'a> f64: FnOnce(&'a std::sync::Weak<_>)`, `for<'a> &str: FnOnce(&'a std::sync::Weak<_>)`
+- associated function `std::sync::Arc::make_mut`: not available: it gives `&mut T`
+- associated function `std::sync::Arc::map`: not available: none of these holds: `for<'a> f64: FnOnce(&'a Item)`, `for<'a> &str: FnOnce(&'a Item)`
+- associated function `std::sync::Arc::new`: offered as `(T) -> Arc<T>`
+- associated function `std::sync::Arc::new_cyclic`: not available: none of these holds: `for<'a> f64: FnOnce(&'a std::sync::Weak<Item>)`, `for<'a> &str: FnOnce(&'a std::sync::Weak<Item>)`
 - associated function `std::sync::Arc::new_cyclic_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::sync::Arc::new_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::sync::Arc::new_uninit`: not available: it gives `Arc<MaybeUninit<T>>`
@@ -30213,10 +30213,10 @@
 - associated function `std::sync::Arc::new_zeroed_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::sync::Arc::new_zeroed_slice`: not available: it gives `Arc<[MaybeUninit<T>]>`
 - associated function `std::sync::Arc::new_zeroed_slice_in`: not available: it is not in stable Rust (`allocator_ext`)
-- associated function `std::sync::Arc::pin`: not available: it gives `Pin<Arc<f64>>`
+- associated function `std::sync::Arc::pin`: not available: it gives `Pin<Arc<T>>`
 - associated function `std::sync::Arc::pin_in`: not available: it is not in stable Rust (`allocator_ext`)
-- associated function `std::sync::Arc::ptr_eq`: not available: it takes `&Arc<T, A>`
-- associated function `std::sync::Arc::strong_count`: not available: it takes `&Arc<T, A>`
+- associated function `std::sync::Arc::ptr_eq`: offered as `(&Arc<T>, &Arc<T>) -> bool`
+- associated function `std::sync::Arc::strong_count`: offered as `(&Arc<T>) -> usize`
 - associated function `std::sync::Arc::strong_count_from_raw`: not available: it is not in stable Rust (`arc_raw_get_strong`)
 - associated function `std::sync::Arc::try_clone_from_ref`: not available: it is not in stable Rust (`clone_from_ref`)
 - associated function `std::sync::Arc::try_clone_from_ref_in`: not available: it is not in stable Rust (`clone_from_ref`)
@@ -30229,9 +30229,9 @@
 - associated function `std::sync::Arc::try_new_zeroed_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::sync::Arc::try_pin`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::sync::Arc::try_pin_in`: not available: it is not in stable Rust (`allocator_ext`)
-- associated function `std::sync::Arc::try_unwrap`: not available: it takes `Arc<T, A>`
-- associated function `std::sync::Arc::unwrap_or_clone`: not available: it takes `Arc<T, A>`
-- associated function `std::sync::Arc::weak_count`: not available: it takes `&Arc<T, A>`
+- associated function `std::sync::Arc::try_unwrap`: not available: it fails with `Arc<T>`, which is no `Error`
+- associated function `std::sync::Arc::unwrap_or_clone`: offered as `(Arc<T>) -> T`
+- associated function `std::sync::Arc::weak_count`: offered as `(&Arc<T>) -> usize`
 - struct `std::sync::Barrier`: a table
 - associated function `std::sync::Barrier::new`: offered as `(usize) -> Barrier`
 - method `std::sync::Barrier::wait`: offered as `(&Barrier) -> BarrierWaitResult`
@@ -30247,14 +30247,14 @@
 - method `std::sync::Condvar::wait_timeout_while`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut _)`, `for<'a> &str: FnMut(&'a mut _)`
 - method `std::sync::Condvar::wait_while`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut _)`, `for<'a> &str: FnMut(&'a mut _)`
 - struct `std::sync::LazyLock`: a table
-- associated function `std::sync::LazyLock::force`: not available: it takes `&LazyLock<T, F>`
-- associated function `std::sync::LazyLock::force_mut`: not available: it takes `&mut LazyLock<T, F>`
-- associated function `std::sync::LazyLock::get`: not available: it takes `&LazyLock<T, F>`
-- associated function `std::sync::LazyLock::get_mut`: not available: it takes `&mut LazyLock<T, F>`
+- associated function `std::sync::LazyLock::force`: offered as `(&LazyLock<T, F>) -> &T`
+- associated function `std::sync::LazyLock::force_mut`: not available: it gives `&mut T`
+- associated function `std::sync::LazyLock::get`: offered as `(&LazyLock<T, F>) -> Option<&T>`
+- associated function `std::sync::LazyLock::get_mut`: not available: it gives `Option<&mut T>`
 - associated function `std::sync::LazyLock::get_unchecked`: not available: it is not in stable Rust (`once_lazy_lock_get_unchecked`)
 - associated function `std::sync::LazyLock::get_unchecked_mut`: not available: it is not in stable Rust (`once_lazy_lock_get_unchecked`)
 - associated function `std::sync::LazyLock::into_inner`: not available: it is not in stable Rust (`lazy_cell_into_inner`)
-- associated function `std::sync::LazyLock::new`: not available: none of these holds: `f64: FnOnce()`, `<&str as FnOnce<()>>::Output == _`
+- associated function `std::sync::LazyLock::new`: not available: it takes `F`
 - type alias `std::sync::LockResult`: not available: scripts only get functions
 - struct `std::sync::MappedMutexGuard`: not available: it is not in stable Rust (`mapped_lock_guards`)
 - associated function `std::sync::MappedMutexGuard::filter_map`: not available: it is not in stable Rust (`mapped_lock_guards`)
@@ -30266,17 +30266,17 @@
 - associated function `std::sync::MappedRwLockWriteGuard::filter_map`: not available: it is not in stable Rust (`mapped_lock_guards`)
 - associated function `std::sync::MappedRwLockWriteGuard::map`: not available: it is not in stable Rust (`mapped_lock_guards`)
 - struct `std::sync::Mutex`: a table
-- method `std::sync::Mutex::clear_poison`: not available: it takes `&std::sync::Mutex<T>`
+- method `std::sync::Mutex::clear_poison`: offered as `(&std::sync::Mutex<T>) -> ()`
 - method `std::sync::Mutex::data_ptr`: not available: it is not in stable Rust (`mutex_data_ptr`)
 - method `std::sync::Mutex::get_cloned`: not available: it is not in stable Rust (`lock_value_accessors`)
-- method `std::sync::Mutex::get_mut`: not available: it takes `&mut std::sync::Mutex<T>`
-- method `std::sync::Mutex::into_inner`: not available: it takes `std::sync::Mutex<T>`
-- method `std::sync::Mutex::is_poisoned`: not available: it takes `&std::sync::Mutex<T>`
-- method `std::sync::Mutex::lock`: not available: it takes `&std::sync::Mutex<T>`
-- associated function `std::sync::Mutex::new`: not available: it gives `std::sync::Mutex<f64>`
+- method `std::sync::Mutex::get_mut`: not available: it gives `&mut T`
+- method `std::sync::Mutex::into_inner`: offered as `(std::sync::Mutex<T>) -> T, or the error 'poison_error'`
+- method `std::sync::Mutex::is_poisoned`: offered as `(&std::sync::Mutex<T>) -> bool`
+- method `std::sync::Mutex::lock`: not available: it gives `std::sync::MutexGuard<'_, T>`
+- associated function `std::sync::Mutex::new`: offered as `(T) -> std::sync::Mutex<T>`
 - method `std::sync::Mutex::replace`: not available: it is not in stable Rust (`lock_value_accessors`)
 - method `std::sync::Mutex::set`: not available: it is not in stable Rust (`lock_value_accessors`)
-- method `std::sync::Mutex::try_lock`: not available: it takes `&std::sync::Mutex<T>`
+- method `std::sync::Mutex::try_lock`: not available: it gives `std::sync::MutexGuard<'_, T>`
 - struct `std::sync::MutexGuard`: a table
 - associated function `std::sync::MutexGuard::filter_map`: not available: it is not in stable Rust (`mapped_lock_guards`)
 - associated function `std::sync::MutexGuard::map`: not available: it is not in stable Rust (`mapped_lock_guards`)
@@ -30289,28 +30289,28 @@
 - method `std::sync::Once::wait`: offered as `(&std::sync::Once) -> ()`
 - method `std::sync::Once::wait_force`: offered as `(&std::sync::Once) -> ()`
 - struct `std::sync::OnceLock`: a table
-- method `std::sync::OnceLock::get`: not available: it takes `&OnceLock<T>`
-- method `std::sync::OnceLock::get_mut`: not available: it takes `&mut OnceLock<T>`
+- method `std::sync::OnceLock::get`: offered as `(&OnceLock<T>) -> Option<&T>`
+- method `std::sync::OnceLock::get_mut`: not available: it gives `Option<&mut T>`
 - method `std::sync::OnceLock::get_mut_or_init`: not available: it is not in stable Rust (`once_cell_get_mut`)
 - method `std::sync::OnceLock::get_mut_or_try_init`: not available: it is not in stable Rust (`once_cell_get_mut`)
 - method `std::sync::OnceLock::get_or_init`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
 - method `std::sync::OnceLock::get_or_try_init`: not available: it is not in stable Rust (`once_cell_try`)
 - method `std::sync::OnceLock::get_unchecked`: not available: it is not in stable Rust (`once_lazy_lock_get_unchecked`)
 - method `std::sync::OnceLock::get_unchecked_mut`: not available: it is not in stable Rust (`once_lazy_lock_get_unchecked`)
-- method `std::sync::OnceLock::into_inner`: not available: it takes `OnceLock<T>`
-- associated function `std::sync::OnceLock::new`: not available: it gives `OnceLock<T>`
+- method `std::sync::OnceLock::into_inner`: offered as `(OnceLock<T>) -> Option<T>`
+- associated function `std::sync::OnceLock::new`: offered as `() -> OnceLock<T>`
 - associated function `std::sync::OnceLock::new_init`: not available: it is not in stable Rust (`once_lock_new_init`)
-- method `std::sync::OnceLock::set`: not available: it takes `&OnceLock<f64>`
-- method `std::sync::OnceLock::take`: not available: it takes `&mut OnceLock<T>`
+- method `std::sync::OnceLock::set`: not available: it fails with `T`, which is no `Error`
+- method `std::sync::OnceLock::take`: offered as `(&mut OnceLock<T>) -> Option<T>`
 - method `std::sync::OnceLock::try_insert`: not available: it is not in stable Rust (`once_cell_try_insert`)
-- method `std::sync::OnceLock::wait`: not available: it takes `&OnceLock<T>`
+- method `std::sync::OnceLock::wait`: offered as `(&OnceLock<T>) -> &T`
 - struct `std::sync::OnceState`: a table
 - method `std::sync::OnceState::is_poisoned`: offered as `(&OnceState) -> bool`
 - struct `std::sync::PoisonError`: a table
-- method `std::sync::PoisonError::get_mut`: not available: it takes `&mut PoisonError<T>`
-- method `std::sync::PoisonError::get_ref`: not available: it takes `&PoisonError<T>`
-- method `std::sync::PoisonError::into_inner`: not available: it takes `PoisonError<T>`
-- associated function `std::sync::PoisonError::new`: not available: it gives `PoisonError<f64>`
+- method `std::sync::PoisonError::get_mut`: not available: it gives `&mut T`
+- method `std::sync::PoisonError::get_ref`: offered as `(&PoisonError<T>) -> &T`
+- method `std::sync::PoisonError::into_inner`: offered as `(PoisonError<T>) -> T`
+- associated function `std::sync::PoisonError::new`: offered as `(T) -> PoisonError<T>`
 - struct `std::sync::ReentrantLock`: not available: it is not in stable Rust (`reentrant_lock`)
 - method `std::sync::ReentrantLock::data_ptr`: not available: it is not in stable Rust (`reentrant_lock`)
 - method `std::sync::ReentrantLock::get_mut`: not available: it is not in stable Rust (`reentrant_lock`)
@@ -30319,19 +30319,19 @@
 - associated function `std::sync::ReentrantLock::new`: not available: it is not in stable Rust (`reentrant_lock`)
 - struct `std::sync::ReentrantLockGuard`: not available: it is not in stable Rust (`reentrant_lock`)
 - struct `std::sync::RwLock`: a table
-- method `std::sync::RwLock::clear_poison`: not available: it takes `&std::sync::RwLock<T>`
+- method `std::sync::RwLock::clear_poison`: offered as `(&std::sync::RwLock<T>) -> ()`
 - method `std::sync::RwLock::data_ptr`: not available: it is not in stable Rust (`rwlock_data_ptr`)
 - method `std::sync::RwLock::get_cloned`: not available: it is not in stable Rust (`lock_value_accessors`)
-- method `std::sync::RwLock::get_mut`: not available: it takes `&mut std::sync::RwLock<T>`
-- method `std::sync::RwLock::into_inner`: not available: it takes `std::sync::RwLock<T>`
-- method `std::sync::RwLock::is_poisoned`: not available: it takes `&std::sync::RwLock<T>`
-- associated function `std::sync::RwLock::new`: not available: it gives `std::sync::RwLock<f64>`
-- method `std::sync::RwLock::read`: not available: it takes `&std::sync::RwLock<T>`
+- method `std::sync::RwLock::get_mut`: not available: it gives `&mut T`
+- method `std::sync::RwLock::into_inner`: offered as `(std::sync::RwLock<T>) -> T, or the error 'poison_error'`
+- method `std::sync::RwLock::is_poisoned`: offered as `(&std::sync::RwLock<T>) -> bool`
+- associated function `std::sync::RwLock::new`: offered as `(T) -> std::sync::RwLock<T>`
+- method `std::sync::RwLock::read`: not available: it gives `std::sync::RwLockReadGuard<'_, T>`
 - method `std::sync::RwLock::replace`: not available: it is not in stable Rust (`lock_value_accessors`)
 - method `std::sync::RwLock::set`: not available: it is not in stable Rust (`lock_value_accessors`)
-- method `std::sync::RwLock::try_read`: not available: it takes `&std::sync::RwLock<T>`
-- method `std::sync::RwLock::try_write`: not available: it takes `&std::sync::RwLock<T>`
-- method `std::sync::RwLock::write`: not available: it takes `&std::sync::RwLock<T>`
+- method `std::sync::RwLock::try_read`: not available: it gives `std::sync::RwLockReadGuard<'_, T>`
+- method `std::sync::RwLock::try_write`: not available: it gives `std::sync::RwLockWriteGuard<'_, T>`
+- method `std::sync::RwLock::write`: not available: it gives `std::sync::RwLockWriteGuard<'_, T>`
 - struct `std::sync::RwLockReadGuard`: a table
 - associated function `std::sync::RwLockReadGuard::filter_map`: not available: it is not in stable Rust (`mapped_lock_guards`)
 - associated function `std::sync::RwLockReadGuard::map`: not available: it is not in stable Rust (`mapped_lock_guards`)
@@ -30347,7 +30347,7 @@
 - method `std::sync::SyncView::into_inner`: not available: it is not in stable Rust (`exclusive_wrapper`)
 - associated function `std::sync::SyncView::new`: not available: it is not in stable Rust (`exclusive_wrapper`)
 - enum `std::sync::TryLockError`: a table
-- variant `std::sync::TryLockError::Poisoned`: not available: it takes `PoisonError<T>`
+- variant `std::sync::TryLockError::Poisoned`: offered as `(PoisonError<T>) -> std::sync::TryLockError<T>`
 - field `std::sync::TryLockError::Poisoned::0`: not available: scripts only get functions
 - variant `std::sync::TryLockError::WouldBlock`: not available: scripts only get functions
 - type alias `std::sync::TryLockResult`: not available: scripts only get functions
@@ -30368,17 +30368,17 @@
 - method `std::sync::WaitTimeoutResult::timed_out`: offered as `(&WaitTimeoutResult) -> bool`
 - struct `std::sync::Weak`: a table
 - method `std::sync::Weak::allocator`: not available: it is not in stable Rust (`allocator_ext`)
-- method `std::sync::Weak::as_ptr`: not available: it takes `&std::sync::Weak<T, A>`
+- method `std::sync::Weak::as_ptr`: not available: it gives `*const T`
 - associated function `std::sync::Weak::from_raw`: not available: it is unsafe
 - associated function `std::sync::Weak::from_raw_in`: not available: it is not in stable Rust (`allocator_ext`)
-- method `std::sync::Weak::into_raw`: not available: it takes `std::sync::Weak<T>`
+- method `std::sync::Weak::into_raw`: not available: it gives `*const T`
 - method `std::sync::Weak::into_raw_with_allocator`: not available: it is not in stable Rust (`allocator_ext`)
-- associated function `std::sync::Weak::new`: not available: it gives `std::sync::Weak<T>`
+- associated function `std::sync::Weak::new`: offered as `() -> std::sync::Weak<T>`
 - associated function `std::sync::Weak::new_in`: not available: it is not in stable Rust (`allocator_ext`)
-- method `std::sync::Weak::ptr_eq`: not available: it takes `&std::sync::Weak<T, A>`
-- method `std::sync::Weak::strong_count`: not available: it takes `&std::sync::Weak<T, A>`
-- method `std::sync::Weak::upgrade`: not available: it takes `&std::sync::Weak<T, A>`
-- method `std::sync::Weak::weak_count`: not available: it takes `&std::sync::Weak<T, A>`
+- method `std::sync::Weak::ptr_eq`: offered as `(&std::sync::Weak<T>, &std::sync::Weak<T>) -> bool`
+- method `std::sync::Weak::strong_count`: offered as `(&std::sync::Weak<T>) -> usize`
+- method `std::sync::Weak::upgrade`: offered as `(&std::sync::Weak<T>) -> Option<Arc<T>>`
+- method `std::sync::Weak::weak_count`: offered as `(&std::sync::Weak<T>) -> usize`
 - module `std::sync::atomic`: a table
 - constant `std::sync::atomic::ATOMIC_BOOL_INIT`: not available: scripts only get functions
 - constant `std::sync::atomic::ATOMIC_ISIZE_INIT`: not available: scripts only get functions
@@ -31227,12 +31227,12 @@
 - struct `std::sync::mpsc::Iter`: a table
 - struct `std::sync::mpsc::Receiver`: a table
 - method `std::sync::mpsc::Receiver::is_disconnected`: not available: it is not in stable Rust (`mpsc_is_disconnected`)
-- method `std::sync::mpsc::Receiver::iter`: not available: it takes `&std::sync::mpsc::Receiver<T>`
-- method `std::sync::mpsc::Receiver::recv`: not available: it takes `&std::sync::mpsc::Receiver<T>`
+- method `std::sync::mpsc::Receiver::iter`: not available: it gives `std::sync::mpsc::Iter<'_, T>`
+- method `std::sync::mpsc::Receiver::recv`: offered as `(&std::sync::mpsc::Receiver<T>) -> T, or the error 'recv_error'`
 - method `std::sync::mpsc::Receiver::recv_deadline`: not available: it is not in stable Rust (`deadline_api`)
-- method `std::sync::mpsc::Receiver::recv_timeout`: not available: it takes `&std::sync::mpsc::Receiver<T>`
-- method `std::sync::mpsc::Receiver::try_iter`: not available: it takes `&std::sync::mpsc::Receiver<T>`
-- method `std::sync::mpsc::Receiver::try_recv`: not available: it takes `&std::sync::mpsc::Receiver<T>`
+- method `std::sync::mpsc::Receiver::recv_timeout`: offered as `(&std::sync::mpsc::Receiver<T>, Duration) -> T, or the error 'recv_timeout_error'`
+- method `std::sync::mpsc::Receiver::try_iter`: not available: it gives `std::sync::mpsc::TryIter<'_, T>`
+- method `std::sync::mpsc::Receiver::try_recv`: offered as `(&std::sync::mpsc::Receiver<T>) -> T, or the error 'try_recv_error'`
 - struct `std::sync::mpsc::RecvError`: a table
 - enum `std::sync::mpsc::RecvTimeoutError`: a table
 - variant `std::sync::mpsc::RecvTimeoutError::Disconnected`: not available: scripts only get functions
@@ -31241,21 +31241,21 @@
 - field `std::sync::mpsc::SendError::0`: not available: scripts only get functions
 - struct `std::sync::mpsc::Sender`: a table
 - method `std::sync::mpsc::Sender::is_disconnected`: not available: it is not in stable Rust (`mpsc_is_disconnected`)
-- method `std::sync::mpsc::Sender::send`: not available: it takes `&std::sync::mpsc::Sender<f64>`
+- method `std::sync::mpsc::Sender::send`: offered as `(&std::sync::mpsc::Sender<T>, T) -> (), or the error 'send_error'`
 - struct `std::sync::mpsc::SyncSender`: a table
-- method `std::sync::mpsc::SyncSender::send`: not available: it takes `&SyncSender<f64>`
-- method `std::sync::mpsc::SyncSender::try_send`: not available: it takes `&SyncSender<f64>`
+- method `std::sync::mpsc::SyncSender::send`: offered as `(&SyncSender<T>, T) -> (), or the error 'send_error'`
+- method `std::sync::mpsc::SyncSender::try_send`: offered as `(&SyncSender<T>, T) -> (), or the error 'try_send_error'`
 - struct `std::sync::mpsc::TryIter`: a table
 - enum `std::sync::mpsc::TryRecvError`: a table
 - variant `std::sync::mpsc::TryRecvError::Disconnected`: not available: scripts only get functions
 - variant `std::sync::mpsc::TryRecvError::Empty`: not available: scripts only get functions
 - enum `std::sync::mpsc::TrySendError`: a table
-- variant `std::sync::mpsc::TrySendError::Disconnected`: not available: it gives `TrySendError<f64>`
+- variant `std::sync::mpsc::TrySendError::Disconnected`: offered as `(T) -> TrySendError<T>`
 - field `std::sync::mpsc::TrySendError::Disconnected::0`: not available: scripts only get functions
-- variant `std::sync::mpsc::TrySendError::Full`: not available: it gives `TrySendError<f64>`
+- variant `std::sync::mpsc::TrySendError::Full`: offered as `(T) -> TrySendError<T>`
 - field `std::sync::mpsc::TrySendError::Full::0`: not available: scripts only get functions
-- function `std::sync::mpsc::channel`: not available: it gives `(std::sync::mpsc::Sender<T>, std::sync::mpsc::Receiver<T>)`
-- function `std::sync::mpsc::sync_channel`: not available: it gives `(SyncSender<T>, std::sync::mpsc::Receiver<T>)`
+- function `std::sync::mpsc::channel`: offered as `() -> (std::sync::mpsc::Sender<T>, std::sync::mpsc::Receiver<T>)`
+- function `std::sync::mpsc::sync_channel`: offered as `(usize) -> (SyncSender<T>, std::sync::mpsc::Receiver<T>)`
 - module `std::sync::nonpoison`: not available: it is not in stable Rust (`sync_nonpoison`)
 - struct `std::sync::nonpoison::Condvar`: not available: it is not in stable Rust (`sync_nonpoison`)
 - associated function `std::sync::nonpoison::Condvar::new`: not available: it is not in stable Rust (`sync_nonpoison`)
@@ -31357,11 +31357,11 @@
 - method `std::task::LocalWaker::will_wake`: not available: it is not in stable Rust (`local_waker`)
 - enum `std::task::Poll`: a table
 - variant `std::task::Poll::Pending`: not available: scripts only get functions
-- variant `std::task::Poll::Ready`: not available: it gives `Poll<f64>`
+- variant `std::task::Poll::Ready`: offered as `(T) -> Poll<T>`
 - field `std::task::Poll::Ready::0`: not available: scripts only get functions
-- method `std::task::Poll::is_pending`: not available: it takes `&Poll<T>`
-- method `std::task::Poll::is_ready`: not available: it takes `&Poll<T>`
-- method `std::task::Poll::map`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
+- method `std::task::Poll::is_pending`: offered as `(&Poll<T>) -> bool`
+- method `std::task::Poll::is_ready`: offered as `(&Poll<T>) -> bool`
+- method `std::task::Poll::map`: not available: none of these holds: `f64: FnOnce(Item)`, `&str: FnOnce(Item)`
 - method `std::task::Poll::map_err`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
 - method `std::task::Poll::map_err`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
 - method `std::task::Poll::map_ok`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
@@ -31392,27 +31392,27 @@
 - method `std::thread::Builder::name`: not available: it takes `String`
 - associated function `std::thread::Builder::new`: offered as `() -> Builder`
 - method `std::thread::Builder::no_hooks`: not available: it is not in stable Rust (`thread_spawn_hook`)
-- method `std::thread::Builder::spawn`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
+- method `std::thread::Builder::spawn`: not available: `Item: Send` does not hold
 - method `std::thread::Builder::spawn_scoped`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
 - method `std::thread::Builder::spawn_unchecked`: not available: it is unsafe
 - method `std::thread::Builder::stack_size`: offered as `(Builder, usize) -> Builder`
 - struct `std::thread::JoinHandle`: a table
-- method `std::thread::JoinHandle::is_finished`: not available: it takes `&JoinHandle<T>`
-- method `std::thread::JoinHandle::join`: not available: it takes `JoinHandle<T>`
-- method `std::thread::JoinHandle::thread`: not available: it takes `&JoinHandle<T>`
+- method `std::thread::JoinHandle::is_finished`: offered as `(&JoinHandle<T>) -> bool`
+- method `std::thread::JoinHandle::join`: not available: it fails with `Box<dyn Any + Send>`, which is no `Error`
+- method `std::thread::JoinHandle::thread`: not available: it gives `&Thread`
 - struct `std::thread::LocalKey`: a table
-- method `std::thread::LocalKey::get`: not available: it takes `&LocalKey<Cell<T>>`
-- method `std::thread::LocalKey::replace`: not available: it takes `&LocalKey<Cell<f64>>`
-- method `std::thread::LocalKey::replace`: not available: it takes `&LocalKey<RefCell<f64>>`
-- method `std::thread::LocalKey::set`: not available: it takes `&LocalKey<Cell<f64>>`
-- method `std::thread::LocalKey::set`: not available: it takes `&LocalKey<RefCell<f64>>`
-- method `std::thread::LocalKey::take`: not available: it takes `&LocalKey<Cell<T>>`
-- method `std::thread::LocalKey::take`: not available: it takes `&LocalKey<RefCell<T>>`
-- method `std::thread::LocalKey::try_with`: not available: none of these holds: `for<'a> f64: FnOnce(&'a _)`, `for<'a> &str: FnOnce(&'a _)`
-- method `std::thread::LocalKey::update`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
-- method `std::thread::LocalKey::with`: not available: none of these holds: `for<'a> f64: FnOnce(&'a _)`, `for<'a> &str: FnOnce(&'a _)`
-- method `std::thread::LocalKey::with_borrow`: not available: none of these holds: `for<'a> f64: FnOnce(&'a _)`, `for<'a> &str: FnOnce(&'a _)`
-- method `std::thread::LocalKey::with_borrow_mut`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut _)`, `for<'a> &str: FnOnce(&'a mut _)`
+- method `std::thread::LocalKey::get`: not available: `Item: Copy` does not hold
+- method `std::thread::LocalKey::replace`: not available: it takes `&LocalKey<Cell<T>>`
+- method `std::thread::LocalKey::replace`: not available: it takes `&LocalKey<RefCell<T>>`
+- method `std::thread::LocalKey::set`: not available: it takes `&LocalKey<Cell<T>>`
+- method `std::thread::LocalKey::set`: not available: it takes `&LocalKey<RefCell<T>>`
+- method `std::thread::LocalKey::take`: not available: `Item: Default` does not hold
+- method `std::thread::LocalKey::take`: not available: `Item: Default` does not hold
+- method `std::thread::LocalKey::try_with`: not available: none of these holds: `for<'a> f64: FnOnce(&'a Item)`, `for<'a> &str: FnOnce(&'a Item)`
+- method `std::thread::LocalKey::update`: not available: `Item: Copy` does not hold
+- method `std::thread::LocalKey::with`: not available: none of these holds: `for<'a> f64: FnOnce(&'a Item)`, `for<'a> &str: FnOnce(&'a Item)`
+- method `std::thread::LocalKey::with_borrow`: not available: none of these holds: `for<'a> f64: FnOnce(&'a Item)`, `for<'a> &str: FnOnce(&'a Item)`
+- method `std::thread::LocalKey::with_borrow_mut`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut Item)`, `for<'a> &str: FnOnce(&'a mut Item)`
 - type alias `std::thread::Result`: not available: scripts only get functions
 - struct `std::thread::Scope`: a table
 - method `std::thread::Scope::spawn`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
@@ -31441,7 +31441,7 @@
 - function `std::thread::sleep`: offered as `(Duration) -> ()`
 - function `std::thread::sleep_ms`: offered as `(u32) -> ()`
 - function `std::thread::sleep_until`: not available: it is not in stable Rust (`thread_sleep_until`)
-- function `std::thread::spawn`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
+- function `std::thread::spawn`: not available: `Item: Send` does not hold
 - function `std::thread::yield_now`: offered as `() -> ()`
 - macro `std::thread_local`: not available: scripts only get functions
 - module `std::time`: a table
@@ -31558,27 +31558,27 @@
 - method `std::vec::ExtractIf::allocator`: not available: it is not in stable Rust (`allocator_ext`)
 - struct `std::vec::IntoIter`: a table
 - method `std::vec::IntoIter::allocator`: not available: it is not in stable Rust (`allocator_ext`)
-- method `std::vec::IntoIter::as_mut_slice`: not available: it takes `&mut std::vec::IntoIter<T, A>`
-- method `std::vec::IntoIter::as_slice`: not available: it takes `&std::vec::IntoIter<T, A>`
+- method `std::vec::IntoIter::as_mut_slice`: not available: it gives `&mut [T]`
+- method `std::vec::IntoIter::as_slice`: not available: it gives `&[T]`
 - struct `std::vec::PeekMut`: not available: it is not in stable Rust (`vec_peek_mut`)
 - associated function `std::vec::PeekMut::pop`: not available: it is not in stable Rust (`vec_peek_mut`)
 - struct `std::vec::Splice`: a table
 - struct `std::vec::Vec`: a table
-- method `std::vec::Vec::allocator`: not available: it takes `&Vec<T, A>`
-- method `std::vec::Vec::append`: not available: it takes `&mut Vec<T, A>`
-- method `std::vec::Vec::as_mut_ptr`: not available: it takes `&mut Vec<T, A>`
-- method `std::vec::Vec::as_mut_slice`: not available: it takes `&mut Vec<T, A>`
+- method `std::vec::Vec::allocator`: not available: it gives `&std::alloc::Global`
+- method `std::vec::Vec::append`: offered as `(&mut Vec<T>, &mut Vec<T>) -> ()`
+- method `std::vec::Vec::as_mut_ptr`: not available: it gives `*mut T`
+- method `std::vec::Vec::as_mut_slice`: not available: it gives `&mut [T]`
 - method `std::vec::Vec::as_non_null`: not available: it is not in stable Rust (`vec_as_non_null`)
-- method `std::vec::Vec::as_ptr`: not available: it takes `&Vec<T, A>`
-- method `std::vec::Vec::as_slice`: not available: it takes `&Vec<T, A>`
-- method `std::vec::Vec::capacity`: not available: it takes `&Vec<T, A>`
-- method `std::vec::Vec::clear`: not available: it takes `&mut Vec<T, A>`
+- method `std::vec::Vec::as_ptr`: not available: it gives `*const T`
+- method `std::vec::Vec::as_slice`: not available: it gives `&[T]`
+- method `std::vec::Vec::capacity`: offered as `(&Vec<T>) -> usize`
+- method `std::vec::Vec::clear`: offered as `(&mut Vec<T>) -> ()`
 - method `std::vec::Vec::const_make_global`: not available: it is not in stable Rust (`const_heap`)
-- method `std::vec::Vec::dedup`: not available: it takes `&mut Vec<T, A>`
-- method `std::vec::Vec::dedup_by`: not available: none of these holds: `for<'a, 'b> f64: FnMut(&'a mut _, &'b mut _)`, `for<'a, 'b> &str: FnMut(&'a mut _, &'b mut _)`
-- method `std::vec::Vec::dedup_by_key`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut _)`, `for<'a> &str: FnMut(&'a mut _)`
+- method `std::vec::Vec::dedup`: offered as `(&mut Vec<T>) -> ()`
+- method `std::vec::Vec::dedup_by`: not available: none of these holds: `for<'a, 'b> f64: FnMut(&'a mut Item, &'b mut Item)`, `for<'a, 'b> &str: FnMut(&'a mut Item, &'b mut Item)`
+- method `std::vec::Vec::dedup_by_key`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut Item)`, `for<'a> &str: FnMut(&'a mut Item)`
 - method `std::vec::Vec::drain`: not available: none of these holds: `f64: RangeBounds<usize>`, `&str: RangeBounds<usize>`
-- method `std::vec::Vec::extend_from_slice`: not available: it takes `&mut Vec<T, A>`
+- method `std::vec::Vec::extend_from_slice`: not available: it takes `&[T]`
 - method `std::vec::Vec::extend_from_within`: not available: none of these holds: `f64: RangeBounds<usize>`, `&str: RangeBounds<usize>`
 - method `std::vec::Vec::extract_if`: not available: none of these holds: `f64: RangeBounds<usize>`, `&str: RangeBounds<usize>`
 - associated function `std::vec::Vec::from_fn`: not available: none of these holds: `f64: FnMut(usize)`, `&str: FnMut(usize)`
@@ -31586,53 +31586,53 @@
 - associated function `std::vec::Vec::from_parts_in`: not available: it is unsafe
 - associated function `std::vec::Vec::from_raw_parts`: not available: it is unsafe
 - associated function `std::vec::Vec::from_raw_parts_in`: not available: it is unsafe
-- method `std::vec::Vec::insert`: not available: it takes `&mut Vec<T, A>`
-- method `std::vec::Vec::insert_mut`: not available: it takes `&mut Vec<T, A>`
+- method `std::vec::Vec::insert`: offered as `(&mut Vec<T>, usize, T) -> ()`
+- method `std::vec::Vec::insert_mut`: not available: it gives `&mut T`
 - method `std::vec::Vec::into_array`: not available: it is not in stable Rust (`alloc_slice_into_array`)
-- method `std::vec::Vec::into_boxed_slice`: not available: it takes `Vec<T, A>`
+- method `std::vec::Vec::into_boxed_slice`: not available: it gives `Box<[T]>`
 - method `std::vec::Vec::into_chunks`: not available: it is not in stable Rust (`vec_into_chunks`)
-- method `std::vec::Vec::into_flattened`: not available: it takes `Vec<[T; N], A>`
-- method `std::vec::Vec::into_parts`: not available: it takes `Vec<T>`
-- method `std::vec::Vec::into_parts_with_allocator`: not available: it takes `Vec<T, A>`
-- method `std::vec::Vec::into_raw_parts`: not available: it takes `Vec<T>`
-- method `std::vec::Vec::into_raw_parts_with_allocator`: not available: it takes `Vec<T, A>`
-- method `std::vec::Vec::is_empty`: not available: it takes `&Vec<T, A>`
-- method `std::vec::Vec::leak`: not available: it takes `Vec<T, A>`
-- method `std::vec::Vec::len`: not available: it takes `&Vec<T, A>`
-- associated function `std::vec::Vec::new`: not available: it gives `Vec<T>`
-- associated function `std::vec::Vec::new_in`: not available: none of these holds: `f64: Allocator`, `&str: Allocator`
+- method `std::vec::Vec::into_flattened`: not available: it takes `Vec<[T; N]>`
+- method `std::vec::Vec::into_parts`: not available: it gives `(NonNull<T>, usize, usize)`
+- method `std::vec::Vec::into_parts_with_allocator`: not available: it gives `(NonNull<T>, usize, usize, std::alloc::Global)`
+- method `std::vec::Vec::into_raw_parts`: not available: it gives `(*mut T, usize, usize)`
+- method `std::vec::Vec::into_raw_parts_with_allocator`: not available: it gives `(*mut T, usize, usize, std::alloc::Global)`
+- method `std::vec::Vec::is_empty`: offered as `(&Vec<T>) -> bool`
+- method `std::vec::Vec::leak`: not available: it gives `&mut [T]`
+- method `std::vec::Vec::len`: offered as `(&Vec<T>) -> usize`
+- associated function `std::vec::Vec::new`: offered as `() -> Vec<T>`
+- associated function `std::vec::Vec::new_in`: offered as `(std::alloc::Global) -> Vec<T>`
 - method `std::vec::Vec::peek_mut`: not available: it is not in stable Rust (`vec_peek_mut`)
-- method `std::vec::Vec::pop`: not available: it takes `&mut Vec<T, A>`
-- method `std::vec::Vec::pop_if`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut _)`, `for<'a> &str: FnOnce(&'a mut _)`
-- method `std::vec::Vec::push`: not available: it takes `&mut Vec<T, A>`
-- method `std::vec::Vec::push_mut`: not available: it takes `&mut Vec<T, A>`
+- method `std::vec::Vec::pop`: offered as `(&mut Vec<T>) -> Option<T>`
+- method `std::vec::Vec::pop_if`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut Item)`, `for<'a> &str: FnOnce(&'a mut Item)`
+- method `std::vec::Vec::push`: offered as `(&mut Vec<T>, T) -> ()`
+- method `std::vec::Vec::push_mut`: not available: it gives `&mut T`
 - method `std::vec::Vec::push_within_capacity`: not available: it is not in stable Rust (`vec_push_within_capacity`)
 - method `std::vec::Vec::recycle`: not available: it is not in stable Rust (`vec_recycle`)
-- method `std::vec::Vec::remove`: not available: it takes `&mut Vec<T, A>`
+- method `std::vec::Vec::remove`: offered as `(&mut Vec<T>, usize) -> T`
 - method `std::vec::Vec::reserve`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - method `std::vec::Vec::reserve_exact`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
-- method `std::vec::Vec::resize`: not available: it takes `&mut Vec<T, A>`
+- method `std::vec::Vec::resize`: offered as `(&mut Vec<T>, usize, T) -> ()`
 - method `std::vec::Vec::resize_with`: not available: none of these holds: `f64: FnMut()`, `&str: FnMut()`
-- method `std::vec::Vec::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a _)`, `for<'a> &str: FnMut(&'a _)`
-- method `std::vec::Vec::retain_mut`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut _)`, `for<'a> &str: FnMut(&'a mut _)`
+- method `std::vec::Vec::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`
+- method `std::vec::Vec::retain_mut`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut Item)`, `for<'a> &str: FnMut(&'a mut Item)`
 - method `std::vec::Vec::set_len`: not available: it is unsafe
-- method `std::vec::Vec::shrink_to`: not available: it takes `&mut Vec<T, A>`
-- method `std::vec::Vec::shrink_to_fit`: not available: it takes `&mut Vec<T, A>`
-- method `std::vec::Vec::spare_capacity_mut`: not available: it takes `&mut Vec<T, A>`
+- method `std::vec::Vec::shrink_to`: offered as `(&mut Vec<T>, usize) -> ()`
+- method `std::vec::Vec::shrink_to_fit`: offered as `(&mut Vec<T>) -> ()`
+- method `std::vec::Vec::spare_capacity_mut`: not available: it gives `&mut [MaybeUninit<T>]`
 - method `std::vec::Vec::splice`: not available: none of these holds: `f64: RangeBounds<usize>`, `&str: RangeBounds<usize>`
 - method `std::vec::Vec::split_at_spare_mut`: not available: it is not in stable Rust (`vec_split_at_spare`)
-- method `std::vec::Vec::split_off`: not available: it takes `&mut Vec<T, A>`
-- method `std::vec::Vec::swap_remove`: not available: it takes `&mut Vec<T, A>`
-- method `std::vec::Vec::truncate`: not available: it takes `&mut Vec<T, A>`
+- method `std::vec::Vec::split_off`: offered as `(&mut Vec<T>, usize) -> Vec<T>`
+- method `std::vec::Vec::swap_remove`: offered as `(&mut Vec<T>, usize) -> T`
+- method `std::vec::Vec::truncate`: offered as `(&mut Vec<T>, usize) -> ()`
 - method `std::vec::Vec::try_remove`: not available: it is not in stable Rust (`vec_try_remove`)
-- method `std::vec::Vec::try_reserve`: not available: it takes `&mut Vec<T, A>`
-- method `std::vec::Vec::try_reserve_exact`: not available: it takes `&mut Vec<T, A>`
+- method `std::vec::Vec::try_reserve`: offered as `(&mut Vec<T>, usize) -> (), or the error 'try_reserve_error'`
+- method `std::vec::Vec::try_reserve_exact`: offered as `(&mut Vec<T>, usize) -> (), or the error 'try_reserve_error'`
 - method `std::vec::Vec::try_shrink_to`: not available: it is not in stable Rust (`vec_fallible_shrink`)
 - method `std::vec::Vec::try_shrink_to_fit`: not available: it is not in stable Rust (`vec_fallible_shrink`)
 - associated function `std::vec::Vec::try_with_capacity`: not available: it is not in stable Rust (`try_with_capacity`)
 - associated function `std::vec::Vec::try_with_capacity_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::vec::Vec::with_capacity`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
-- associated function `std::vec::Vec::with_capacity_in`: not available: none of these holds: `f64: Allocator`, `&str: Allocator`
+- associated function `std::vec::Vec::with_capacity_in`: offered as `(usize, std::alloc::Global) -> Vec<T>`
 - module `std::view`: not available: it is not in stable Rust (`view_type_macro`)
 - macro `std::view::view_type`: not available: it is not in stable Rust (`view_type_macro`)
 - macro `std::write`: not available: scripts only get functions

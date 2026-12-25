@@ -718,10 +718,11 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     }
 
     /// How the parameter of a closure names a held type. Without a public path, as for one of a crate that this crate only uses
-    /// itself, rustc still finds it out from the function.
+    /// itself, rustc still finds it out from the function. But not what is in one with type parameters: that has to be there, with
+    /// the path that rustc prints, such as `std::vec::Vec`.
     fn held_in_source(&self, held: Ty<'tcx>) -> Option<String> {
         let of = self.held_type(held)?;
-        Some(if of.is_hidden {
+        Some(if of.is_hidden && of.parameters.is_empty() {
             "_".to_owned()
         } else {
             of.in_source()

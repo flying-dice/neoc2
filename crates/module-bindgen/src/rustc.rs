@@ -19,7 +19,6 @@ use rustc_hir::{
 };
 use rustc_infer::infer::{InferCtxt, TyCtxtInferExt};
 use rustc_interface::interface::{Compiler, Config};
-use rustc_lint_defs::Level;
 use rustc_middle::hir::nested_filter::OnlyBodies;
 use rustc_middle::ty::{
     TyCtxt, TypeckResults, TypingMode,
@@ -210,7 +209,6 @@ impl<F: FnMut(TyCtxt<'_>) -> Compilation + Send> Callbacks for Run<'_, F> {
         // `panic = "unwind"`.
         config.opts.crate_types = vec![CrateType::Rlib, CrateType::StaticLib];
         config.opts.edition = Edition::Edition2024;
-        config.opts.lint_cap = Some(Level::Allow);
         // rustc shortens a type to half of this. The whole one goes to a file in the folder.
         config.opts.diagnostic_width = Some(2 * LONGEST_TYPE);
         // It leaves out the path of a type whose name nothing else has.

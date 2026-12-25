@@ -146,12 +146,12 @@ fn the_types_have_as_many_functions_as_the_report() {
         .filter(|line| line.contains("`: offered as `"));
     let paths: BTreeSet<_> = lines.filter_map(|line| line.split('`').nth(1)).collect();
     let (before, returned) = TYPES.split_once("\nreturn ").unwrap();
-    let in_types = functions_by_type(before);
+    let counts = function_counts_by_table(before);
     let functions = returned.lines().map(|line| {
         let of_type = line
             .split_once(": ")
             .map(|(_, of)| of.trim_end_matches(','));
-        match of_type.and_then(|of| in_types.get(of)) {
+        match of_type.and_then(|of| counts.get(of)) {
             Some(functions) => *functions,
             None => usize::from(is_function(line)),
         }
@@ -159,8 +159,9 @@ fn the_types_have_as_many_functions_as_the_report() {
     assert_eq!(functions.sum::<usize>(), paths.len());
 }
 
-/// How many functions a type that scripts hold has. They are in a table before the others, and this has the name of that.
-fn functions_by_type(types: &str) -> BTreeMap<&str, usize> {
+/// The functions of a type that scripts hold are in a table before the others. This has how many, by the name of the table, such as
+/// `time_DurationFunctions`.
+fn function_counts_by_table(types: &str) -> BTreeMap<&str, usize> {
     let mut lines = types.lines();
     let mut functions = BTreeMap::new();
     while let Some(line) = lines.next() {

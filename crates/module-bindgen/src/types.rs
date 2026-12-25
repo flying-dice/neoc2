@@ -170,7 +170,10 @@ fn without_choices(of: &HeldType, binding: &Binding) -> Binding {
     let mut binding = binding.clone();
     if choices_of_method(of, &binding).is_some() {
         for of in binding.types_mut() {
-            of.luau.forget(&|of| !of.chosen().is_empty());
+            let depends_on_choice = |of: &LuauType| {
+                matches!(of, LuauType::Chosen(_) | LuauType::Held(..)) && !of.chosen().is_empty()
+            };
+            of.luau.forget(&depends_on_choice);
         }
     }
     binding

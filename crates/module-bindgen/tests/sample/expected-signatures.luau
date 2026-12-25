@@ -41,6 +41,32 @@ export type i64 = typeof(setmetatable({} :: {
     __tostring: (i64) -> string,
 }))
 
+export type containers_Pairs<K, V> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "signatures::containers::Pairs",
+    ["@K"]: K,
+    ["@V"]: V,
+    __index: {
+        --- Its own `T` is no parameter of the type.
+        ["and"]: ((self: containers_Pairs<K, V>, number) -> number) & ((self: containers_Pairs<K, V>, string) -> string),
+        first: (self: containers_Pairs<K, V>) -> (K?, V?),
+        --- A text and a NaN are no reason to call this in another way.
+        get: (self: containers_Pairs<K, V>, key: K) -> V?,
+        --- In the type, these have the names from there.
+        put: (self: containers_Pairs<K, V>, name: K, count: V) -> V?,
+        swap: <T>(self: any) -> (),
+        --- Luau refuses a type in itself with others for its parameters.
+        turned: (self: containers_Pairs<K, V>) -> any,
+    },
+}))
+
+export type containers_WithDefault<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "signatures::containers::WithDefault",
+    ["@T"]: T,
+    __index: {
+        into_inner: (self: containers_WithDefault<T>) -> T,
+    },
+}))
+
 type errors_KindAsNumberFunctions = {
     kind: (self: errors_KindAsNumber) -> number,
 }
@@ -128,6 +154,12 @@ export type offered_WithFunction = typeof(setmetatable({} :: {}, {} :: { ["@type
 
 export type std_time_Duration = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::time::Duration", __index: any }))
 
+export type std_vec_Vec<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::vec::Vec",
+    ["@T"]: T,
+    __index: any,
+}))
+
 --- What a script gets for a signature.
 return (nil :: any) :: {
     --- Rust lets the caller choose a type. A script has numbers and texts.
@@ -153,7 +185,34 @@ return (nil :: any) :: {
         --- The same type each time, and it comes back.
         twice: ((a: number, b: number) -> number) & ((a: string, b: string) -> string),
         --- If it fails, the `code` of the error is `http_parse_error`.
-        two: ((number, number) -> number) & ((number, string) -> number) & ((string, number) -> string) & ((string, string) -> string),
+        two: ((number, any) -> number) & ((string, any) -> string),
+    },
+    --- Types with parameters, for which the script chooses.
+    containers: {
+        Pairs: {
+            --- Its own `T` is no parameter of the type.
+            ["and"]: ((self: any, number) -> number) & ((self: any, string) -> string),
+            first: (self: any) -> (any?, any?),
+            --- The order of the parameters makes no difference.
+            from_value: <V, K>(value: V, key: K) -> containers_Pairs<K, V>,
+            --- A text and a NaN are no reason to call this in another way.
+            get: (self: any, key: any) -> any?,
+            --- Nothing says what is in it, so its type has `any` for both.
+            new: () -> containers_Pairs<any, any>,
+            --- In the type, these have the names from there.
+            put: (self: any, name: any, count: any) -> any?,
+            swap: (self: any) -> (),
+            --- Luau refuses a type in itself with others for its parameters.
+            turned: (self: any) -> any,
+        },
+        --- The bindings have the default.
+        WithDefault: {
+            into_inner: (self: any) -> any,
+            new: <T>(value: T) -> containers_WithDefault<T>,
+        },
+        close_list: <T>(std_vec_Vec<T>) -> (),
+        --- Scripts have no functions of it here, because this crate does not pass it on.
+        list: <T>(first: T) -> std_vec_Vec<T>,
     },
     --- What a script gets when a function fails.
     errors: {

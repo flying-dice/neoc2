@@ -328,8 +328,8 @@ impl Plan {
 }
 
 /// Each system can define a type somewhere else, as in a module of its own. To scripts, what has one path is one type.
-/// But if one plan already has several types under a path, such as those of two versions of a crate, nothing says which
-/// of them belong together.
+/// But if one plan already has several types under a path, such as those of two versions of a crate, nothing says which of the
+/// hidden ones belong together.
 fn unify_held_types(plans: &mut [Plan]) {
     let of_plans: Vec<_> = plans.iter().map(Plan::held_types).collect();
     let ambiguous = paths_of_several_types(&of_plans);

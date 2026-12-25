@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, error::Error};
 
 use rustc_hir::def_id::DefPathHash;
 
-use crate::{plan::Binding, rustc::Rustc, source::Alternatives};
+use crate::{bindings::ALLOWED, plan::Binding, rustc::Rustc, source::Alternatives};
 
 /// For each call the binding that rustc accepts, or what it says against the last one.
 pub fn build(
@@ -16,7 +16,7 @@ pub fn build(
 ) -> Result<Vec<Result<Binding, String>>, Box<dyn Error>> {
     let builder = Builder {
         rustc,
-        preamble: format!("{crates}\n"),
+        preamble: format!("{ALLOWED}\n{crates}\n"),
     };
     if let Some(error) = builder
         .errors(&[BindingToBuild::OF_NOTHING])?

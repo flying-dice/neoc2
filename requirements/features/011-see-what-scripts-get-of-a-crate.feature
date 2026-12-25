@@ -95,6 +95,18 @@ Feature: See what scripts get of a crate
         - function `packing::pack`: offered as `(f64) -> ()`
         """
 
+    Scenario: A call that rustc knows to be a mistake is not offered
+      Given a Rust crate `shop` containing:
+        """
+        pub use std::mem::discriminant as kind;
+        """
+      When I ask for the report of `shop`
+      Then the report lists only:
+        """
+        - crate `shop`: a table
+        - function `shop::kind`: not available: rustc refuses it: the return value of `mem::discriminant` is unspecified when called with a non-enum type
+        """
+
     Scenario: A bound without an end does not stop the report
       Given a Rust crate `mirrors` containing:
         """

@@ -738,6 +738,85 @@ pub mod chosen {
     }
 }
 
+/// Types with parameters, for which the script chooses.
+pub mod containers {
+    use std::{borrow::Borrow, collections::BTreeMap, marker::PhantomData};
+
+    pub struct Pairs<K, V>(BTreeMap<K, V>);
+
+    impl<K: Ord, V> Pairs<K, V> {
+        /// Nothing says what is in it, so its type has `any` for both.
+        pub fn new() -> Self {
+            Self(BTreeMap::new())
+        }
+
+        /// The order of the parameters makes no difference.
+        pub fn from_value(value: V, key: K) -> Self {
+            Self(BTreeMap::from([(key, value)]))
+        }
+
+        /// A text and a NaN are no reason to call this in another way.
+        pub fn get<Q: Ord + ?Sized>(&self, key: &Q) -> Option<&V>
+        where
+            K: Borrow<Q>,
+        {
+            self.0.get(key)
+        }
+
+        pub fn first(&self) -> Option<(&K, &V)> {
+            self.0.first_key_value()
+        }
+
+        /// Its own `T` is no parameter of the type.
+        pub fn and<T>(&self, _: T) -> T {
+            loop {}
+        }
+    }
+
+    impl<Name: Ord, Count> Pairs<Name, Count> {
+        /// In the type, these have the names from there.
+        pub fn put(&mut self, name: Name, count: Count) -> Option<Count> {
+            self.0.insert(name, count)
+        }
+
+        /// Luau refuses a type in itself with others for its parameters.
+        pub fn turned(self) -> Pairs<Count, Name> {
+            Pairs(BTreeMap::new())
+        }
+    }
+
+    impl<T: Ord> Pairs<T, T> {
+        pub fn swap(&mut self) {}
+    }
+
+    impl Pairs<u32, u32> {
+        /// Of a map with numbers only, which no script has.
+        pub fn sum(&self) -> u32 {
+            0
+        }
+    }
+
+    /// The bindings have the default.
+    pub struct WithDefault<T, S = u8>(T, PhantomData<S>);
+
+    impl<T> WithDefault<T> {
+        pub fn new(value: T) -> Self {
+            Self(value, PhantomData)
+        }
+
+        pub fn into_inner(self) -> T {
+            self.0
+        }
+    }
+
+    /// Scripts have no functions of it here, because this crate does not pass it on.
+    pub fn list<T>(first: T) -> Vec<T> {
+        vec![first]
+    }
+
+    pub fn close_list<T>(_: Vec<T>) {}
+}
+
 /// What a script passes lives for the call.
 pub mod kept {
     use std::fmt::Display;
@@ -798,8 +877,6 @@ pub mod never {
 /// `luau-vm` has no way yet to pass these.
 pub mod not_yet {
     use std::path::{Path, PathBuf};
-
-    pub fn any_value<T>(_: Vec<T>) {}
 
     pub fn any_value_as_result<T: std::str::FromStr>(text: &str) -> Option<T> {
         text.parse().ok()
