@@ -117,14 +117,14 @@ unsafe fn release_texts(l: *mut lua_State) {
 /// - `spawn(f, ...)` runs a function or coroutine at once, until it waits. `resume` does so with a coroutine only.
 /// - `defer(f, ...)` runs it after everything whose turn it is already, and `delay(seconds, f, ...)` after a time. All of
 ///   these return the coroutine.
-/// - `wait(seconds?)` lets others run for that time, and returns how long it took. That is shorter if something resumes the
-///   coroutine before. `deferSelf()` lets those run whose turn it is already.
+/// - `wait(seconds?)` lets others run for that time, and returns how long it took. `deferSelf()` lets those run whose turn it is
+///   already.
 ///
-/// If a coroutine ends the script with an error, `spawn` and `resume` do not return to who has resumed it.
+/// Nothing else can resume a coroutine that waits, in one of these two or for an async call: `coroutine.resume` returns an error, and the others
+/// raise it. One that has called `coroutine.yield` waits for just that.
 ///
 /// A coroutine has one turn or time at most. `spawn` and `resume` use it up, and `defer` and `delay` refuse a coroutine that has one.
-/// A coroutine that waits by itself, such as in `wait`, also uses it up if `coroutine.resume` resumes it. For one from `defer` or `delay`, that
-/// leaves it as it is, so the coroutine is resumed again then, unless it waits for something else by then.
+/// `coroutine.resume` leaves one from `defer` or `delay` as it is, so the coroutine is resumed again then, unless it waits by then.
 ///
 /// `coroutine.close` cancels one, and drops what it waits for.
 ///
@@ -167,6 +167,18 @@ pub(crate) unsafe fn install(l: *mut lua_State, tasks: *mut Tasks) {
         lua_getfield(l, -1, c"close".as_ptr());
         lua_pushcclosurek(l, Some(close), c"close".as_ptr(), 1, Some(finish_close));
         lua_setfield(l, -2, c"close".as_ptr());
+        lua_getfield(l, -1, c"resume".as_ptr());
+        lua_pushcclosurek(
+            l,
+            Some(coroutine_resume),
+            c"resume".as_ptr(),
+            1,
+            Some(finish_coroutine_resume),
+        );
+        lua_setfield(l, -2, c"resume".as_ptr());
+        lua_getfield(l, -1, c"wrap".as_ptr());
+        lua_pushcclosurek(l, Some(coroutine_wrap), c"wrap".as_ptr(), 1, None);
+        lua_setfield(l, -2, c"wrap".as_ptr());
         lua_settop(l, -2);
     }
 }
@@ -337,6 +349,7 @@ unsafe fn take_turn(l: *mut lua_State, turn: Turn) {
         move_arguments(l, coroutine, count);
         lua_settop(l, 1);
         with_tasks(l, |tasks| tasks.finish = finish);
+        set_waiting(coroutine, false);
         resume_with_finalizers(l, coroutine, count);
     }
 }
@@ -405,15 +418,16 @@ unsafe fn make_finalizer(
         // SAFETY: called by Luau, with these two.
         unsafe { lua_pcallyieldable(l, 0, 0, 0) }
     }
-    /// Such a number is not equal to itself, so the known error would look like a new one.
-    unsafe fn is_nan(l: *mut lua_State, index: c_int) -> bool {
+    /// Not so for NaN, and vectors with one. So the known error would look like a new one.
+    unsafe fn equals_itself(l: *mut lua_State, index: c_int) -> bool {
         // SAFETY: only for `finish_after_error`, with an index of its stack.
-        unsafe { lua_type(l, index) == LUA_TNUMBER && luaL_checknumber(l, index).is_nan() }
+        unsafe { lua_rawequal(l, index, index) != 0 }
     }
     unsafe extern "C-unwind" fn finish_after_error(l: *mut lua_State, status: c_int) -> c_int {
         // SAFETY: called by Luau, with the known error at the bottom, and any new one on top.
         unsafe {
-            let is_new = lua_rawequal(l, 1, -1) == 0 && !(is_nan(l, 1) && is_nan(l, -1));
+            let is_new =
+                lua_rawequal(l, 1, -1) == 0 && (equals_itself(l, 1) || equals_itself(l, -1));
             if status != LUA_OK && is_new {
                 lua_error(l);
             }
@@ -550,18 +564,13 @@ pub(crate) unsafe fn wait_for_call(l: *mut lua_State, call: Call) -> c_int {
 /// # Safety
 /// Only for Luau, when the coroutine that called [`wait_for_call`] is resumed.
 pub(crate) unsafe extern "C-unwind" fn finish_wait_for_call(l: *mut lua_State, _: c_int) -> c_int {
-    // SAFETY: called by Luau. The first upvalue is the name of the function.
+    // SAFETY: called by Luau.
     unsafe {
         lua_settop(l, 0);
-        if let Some(finish) = with_tasks(l, |tasks| tasks.finish.take()) {
-            return finish_call(l, finish);
+        match with_tasks(l, |tasks| tasks.finish.take()) {
+            Some(finish) => finish_call(l, finish),
+            None => raise(l, "resumed without a result, which is a bug in neoc"),
         }
-        unschedule(l, l);
-        let name = text_at(l, FIRST_UPVALUE);
-        raise(
-            l,
-            &format!("something else resumed this coroutine while it waited for '{name}'"),
-        )
     }
 }
 
@@ -593,6 +602,7 @@ unsafe fn resume_with_arguments(l: *mut lua_State, coroutine: Coroutine) -> c_in
     // SAFETY: as above.
     unsafe {
         let status = match lua_costatus(l, coroutine) {
+            LUA_COSUS if is_waiting(coroutine) => Some("waiting"),
             LUA_COSUS => None,
             LUA_CORUN => Some("running"),
             LUA_CONOR => Some("normal"),
@@ -605,15 +615,8 @@ unsafe fn resume_with_arguments(l: *mut lua_State, coroutine: Coroutine) -> c_in
         move_arguments(l, coroutine, arguments);
         unschedule(l, coroutine);
         lua_pushvalue(l, 1);
-        // Then this is part of what the script has left for its end, which goes on.
-        let had_failed = with_tasks(l, |tasks| tasks.failure.is_some());
         resume_with_finalizers(l, coroutine, arguments);
         lua_settop(l, 1);
-        if !had_failed && with_tasks(l, |tasks| tasks.failure.is_some()) {
-            // The script ends after this turn. Until then this coroutine waits, which it cannot catch as it could an error.
-            check_can_wait(l);
-            return lua_yield(l, 0);
-        }
     }
     1
 }
@@ -643,10 +646,7 @@ unsafe extern "C-unwind" fn defer_self(l: *mut lua_State) -> c_int {
     }
 }
 
-/// Runs earlier than planned if something else resumed the coroutine.
-unsafe extern "C-unwind" fn finish_defer_self(l: *mut lua_State, _: c_int) -> c_int {
-    // SAFETY: called by Luau.
-    unsafe { unschedule(l, l) };
+unsafe extern "C-unwind" fn finish_defer_self(_: *mut lua_State, _: c_int) -> c_int {
     0
 }
 
@@ -688,11 +688,9 @@ unsafe extern "C-unwind" fn wait(l: *mut lua_State) -> c_int {
     }
 }
 
-/// Runs earlier than planned if something else resumed the coroutine.
 unsafe extern "C-unwind" fn finish_wait(l: *mut lua_State, _: c_int) -> c_int {
     // SAFETY: called by Luau. `wait` left the time at which it started.
     unsafe {
-        unschedule(l, l);
         let start = luaL_checknumber(l, 1);
         let now = with_tasks(l, |tasks| tasks.start.elapsed()).as_secs_f64();
         lua_settop(l, 0);
@@ -715,11 +713,108 @@ unsafe extern "C-unwind" fn close(l: *mut lua_State) -> c_int {
             raise(l, &format!("cannot close {status} coroutine"));
         }
         unschedule(l, coroutine);
+        set_waiting(coroutine, false);
         luaL_checkstack(l, 1, c"arguments".as_ptr());
         lua_pushvalue(l, FIRST_UPVALUE);
         lua_insert(l, 1);
         lua_callyieldable(l, lua_gettop(l) - 1, LUA_MULTRET)
     }
+}
+
+/// Luau's own `coroutine.resume`, which is the first upvalue, but for coroutines that wait.
+unsafe extern "C-unwind" fn coroutine_resume(l: *mut lua_State) -> c_int {
+    // SAFETY: called by Luau.
+    unsafe {
+        let coroutine = lua_tothread(l, 1);
+        if !coroutine.is_null() && is_waiting(coroutine) {
+            lua_pushboolean(l, 0);
+            lua_pushstring(l, RESUMES_WAITING.as_ptr());
+            return 2;
+        }
+        call_in_place(l, FIRST_UPVALUE)
+    }
+}
+
+unsafe extern "C-unwind" fn finish_coroutine_resume(l: *mut lua_State, status: c_int) -> c_int {
+    // SAFETY: called by Luau, for the function that `coroutine_resume` has called.
+    unsafe { continue_in_place(l, FIRST_UPVALUE, status) }
+}
+
+/// Luau's own `coroutine.wrap`, which is the first upvalue, but for coroutines that wait.
+unsafe extern "C-unwind" fn coroutine_wrap(l: *mut lua_State) -> c_int {
+    /// Behind the coroutine, which is all that Luau's function has.
+    const LUAU_FUNCTION: c_int = FIRST_UPVALUE - 1;
+
+    unsafe extern "C-unwind" fn resume_wrapped(l: *mut lua_State) -> c_int {
+        // SAFETY: called by Luau, with these upvalues.
+        unsafe {
+            if is_waiting(lua_tothread(l, FIRST_UPVALUE)) {
+                raise(l, &RESUMES_WAITING.to_string_lossy());
+            }
+            call_in_place(l, LUAU_FUNCTION)
+        }
+    }
+    unsafe extern "C-unwind" fn finish_wrapped(l: *mut lua_State, status: c_int) -> c_int {
+        // SAFETY: as above.
+        unsafe { continue_in_place(l, LUAU_FUNCTION, status) }
+    }
+
+    // SAFETY: called by Luau, which gives each call room for a few values.
+    unsafe {
+        call_in_place(l, FIRST_UPVALUE);
+        lua_getupvalue(l, -1, 1);
+        lua_insert(l, -2);
+        lua_pushcclosurek(
+            l,
+            Some(resume_wrapped),
+            ptr::null(),
+            2,
+            Some(finish_wrapped),
+        );
+    }
+    1
+}
+
+/// Runs a C function of Luau's library as if Luau had called that and not the one that is running. So its errors name the right line, and it
+/// costs next to nothing.
+///
+/// # Safety
+/// `l` must be running a call of a function with this upvalue, which must be a C function. It gets the same upvalues. If it can
+/// yield, the running one needs a continuation with [`continue_in_place`].
+unsafe fn call_in_place(l: *mut lua_State, upvalue: c_int) -> c_int {
+    // SAFETY: as above.
+    unsafe { lua_tocfunction(l, upvalue).map_or(0, |function| function(l)) }
+}
+
+/// # Safety
+/// Only in the continuation of a function that called [`call_in_place`] with this upvalue.
+unsafe fn continue_in_place(l: *mut lua_State, upvalue: c_int, status: c_int) -> c_int {
+    // SAFETY: as above.
+    unsafe { continuation_at(l, upvalue).map_or(0, |go_on| go_on(l, status)) }
+}
+
+/// What Luau says of a coroutine with another status.
+const RESUMES_WAITING: &CStr = c"cannot resume waiting coroutine";
+
+/// Whether only the loop may resume this coroutine. Asked at each resumption, so it is with the coroutine and not in the schedule.
+///
+/// # Safety
+/// The coroutine must be alive.
+unsafe fn is_waiting(coroutine: Coroutine) -> bool {
+    // SAFETY: as above.
+    unsafe { !lua_getthreaddata(coroutine).is_null() }
+}
+
+/// # Safety
+/// The coroutine must be alive.
+unsafe fn set_waiting(coroutine: Coroutine, is_waiting: bool) {
+    let mark = if is_waiting {
+        coroutine.cast()
+    } else {
+        ptr::null_mut()
+    };
+    // SAFETY: as above. Nothing else uses this, and nobody follows the pointer.
+    unsafe { lua_setthreaddata(coroutine, mark) };
 }
 
 unsafe extern "C-unwind" fn finish_close(l: *mut lua_State, _: c_int) -> c_int {
@@ -833,7 +928,9 @@ unsafe fn prepare_to_wait(l: *mut lua_State) -> Anchor {
         unschedule(l, l);
         lua_settop(l, 0);
         lua_pushthread(l);
-        anchor_with_arguments(l)
+        let anchor = anchor_with_arguments(l);
+        set_waiting(l, true);
+        anchor
     }
 }
 
