@@ -11,7 +11,7 @@ use std::{
 
 use luau_sys::*;
 
-use crate::{place::place, vm::Error, watchdog::Alarm};
+use crate::{place::line_prefix, vm::Error, watchdog::Alarm};
 
 /// What a script may use. `None` is no limit.
 #[derive(Clone, Copy, Debug, Default)]
@@ -49,7 +49,8 @@ pub(crate) struct Limiter {
 }
 
 struct Stopped {
-    place: String,
+    /// From [`line_prefix`].
+    prefix: String,
     reason: String,
 }
 
@@ -126,12 +127,12 @@ impl Limiter {
         let stopped = self.stopped.take();
         // SAFETY: the VM is open.
         unsafe { interrupt_of(main) }.store(ptr::null_mut(), Ordering::Relaxed);
-        let Some(Stopped { place, reason }) = stopped else {
+        let Some(Stopped { prefix, reason }) = stopped else {
             return result;
         };
         // SAFETY: the script has ended.
         unsafe { self.collect(main) };
-        Err(format!("{place}{reason}"))
+        Err(format!("{prefix}{reason}"))
     }
 
     /// Limits the memory from here on, and names the line of `script` if it needs more.
@@ -196,7 +197,7 @@ impl Limiter {
     unsafe fn record_stop(&self, l: *mut lua_State, reason: String) {
         self.stopped.borrow_mut().get_or_insert_with(|| Stopped {
             // SAFETY: as above.
-            place: unsafe { place(l) },
+            prefix: unsafe { line_prefix(l) },
             reason,
         });
     }
@@ -390,7 +391,8 @@ unsafe extern "C-unwind" fn time_is_up(l: *mut lua_State, phase: c_int) {
 }
 
 /// # Safety
-/// `l` must be running a script of a [`Vm`](crate::Vm) that has a limit.
+/// `l` must be running a script of a [`Vm`](crate::Vm) that has a limit, and that VM open for as long as
+/// the result is used.
 unsafe fn limiter_of<'vm>(l: *mut lua_State) -> &'vm Limiter {
     let mut limiter = ptr::null_mut();
     // SAFETY: only a VM from `new_state` gets a limit, which gave its limiter with the allocator.

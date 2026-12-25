@@ -63,6 +63,7 @@ fn main() {
 
 /// A copy of the VM's headers in which `interrupt` has the type in `src/atomic_interrupt.h`.
 fn headers_with_atomic_interrupt(headers: &Path) -> PathBuf {
+    let own = "atomic_interrupt.h";
     let copies = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("include");
     fs::create_dir_all(&copies).unwrap();
     for entry in fs::read_dir(headers).unwrap() {
@@ -72,11 +73,10 @@ fn headers_with_atomic_interrupt(headers: &Path) -> PathBuf {
             let field = "void (*interrupt)(lua_State* L, int gc);";
             assert_eq!(text.matches(field).count(), 1, "`interrupt` has changed");
             text = text.replace(field, "AtomicInterrupt interrupt;");
-            text.insert_str(0, "#include \"atomic_interrupt.h\"\n");
+            text.insert_str(0, &format!("#include \"{own}\"\n"));
         }
         fs::write(copies.join(file.file_name().unwrap()), text).unwrap();
     }
-    let own = "atomic_interrupt.h";
     fs::copy(Path::new("src").join(own), copies.join(own)).unwrap();
     copies
 }

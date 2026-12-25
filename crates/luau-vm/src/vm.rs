@@ -121,8 +121,8 @@ impl Vm {
     /// takes to wake that.
     ///
     /// The limits are no wall around hostile scripts. A Rust function runs to its end before the
-    /// script stops. So does one of Luau's own, and to find one long text in another, as
-    /// `string.find(text, long, 1, true)` does, can take many seconds.
+    /// script stops, and so does one of Luau's own, which can take many seconds. Feature 018 lists what the
+    /// limits leave out.
     pub fn limit(&mut self, limits: Limits) {
         // SAFETY: the VM is open, and `open` attached its main state.
         unsafe { self.limiter.set(limits) };
@@ -302,7 +302,7 @@ impl Vm {
             })?;
             self.limiter.end_script();
             if self.limiter.was_stopped() {
-                // What its modules hold is to be released with the rest.
+                // Before `Limiter::within` collects, so that what its modules hold is released too.
                 protect(self.main, |main| self.forget_modules(main))?;
             }
         }

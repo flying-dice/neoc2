@@ -7,6 +7,8 @@
 
 #ifdef _MSC_VER
 #include <intrin.h>
+
+static_assert(sizeof(void*) == 8, "the functions used below take 64 bits");
 #endif
 
 struct lua_State;

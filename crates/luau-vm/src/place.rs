@@ -7,12 +7,13 @@ use std::{
 
 use luau_sys::*;
 
-/// The line that runs, as Luau puts it before an error, or nothing: in `l`, or in what that has resumed.
+/// The line that runs, as Luau puts it before an error, such as `file:12: `, or nothing: in `l`, or in what
+/// that has resumed.
 /// Needs no memory of Luau's.
 ///
 /// # Safety
 /// `l` must be alive.
-pub(crate) unsafe fn place(l: *mut lua_State) -> String {
+pub(crate) unsafe fn line_prefix(l: *mut lua_State) -> String {
     let mut found = String::new();
     let mut seen = Vec::new();
     let mut running = Some(l);
