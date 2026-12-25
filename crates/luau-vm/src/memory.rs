@@ -1,4 +1,4 @@
-//! How much memory the Rust values have that scripts hold, which Luau's collector does not see.
+//! How much memory the Rust values have that scripts hold, and how much Luau's own tools take. Luau's collector sees neither.
 
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -186,3 +186,23 @@ unsafe fn threshold_of(l: *mut lua_State) -> *const Cell<isize> {
         memory.cast()
     }
 }
+
+thread_local! {
+    /// How much more Luau's parser and compiler may take for the scripts of this thread, so that a source cannot fill the
+    /// memory of the computer. It is enough for an ordinary source of 16 MB.
+    pub(crate) static LEFT_FOR_TOOLS: Cell<usize> = const { Cell::new(1 << 30) };
+}
+
+/// Counts what they take. With too little left, a script gets the error "not enough memory".
+pub(crate) const MEMORY_FOR_TOOLS: lute_NativeMemory = {
+    unsafe extern "C" fn take(_: *mut lua_State, size: usize) -> bool {
+        let left = LEFT_FOR_TOOLS.get().checked_sub(size);
+        left.inspect(|&left| LEFT_FOR_TOOLS.set(left)).is_some()
+    }
+
+    unsafe extern "C" fn give_back(_: *mut lua_State, size: usize) {
+        LEFT_FOR_TOOLS.set(LEFT_FOR_TOOLS.get() + size);
+    }
+
+    lute_NativeMemory { take, give_back }
+};

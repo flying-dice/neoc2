@@ -77,7 +77,7 @@ static int checkIntField(lua_State* L, int index, const char* name, int defaultV
 }
 
 // As `Luau::compile`, with a look at the tree before the compiler gets it.
-static std::string compile(lua_State* L, const std::string& source, const Luau::CompileOptions& options)
+static std::string compile(lua_State* L, std::string_view source, const Luau::CompileOptions& options)
 {
     auto errorAt = [](const Luau::Location& location, const char* message)
     {
@@ -119,8 +119,7 @@ static Luau::CompileOptions readOptions(lua_State* L)
 
 static int compileSource(lua_State* L, const Luau::CompileOptions& opts)
 {
-    std::string source = checkSource(L, 1);
-    std::string bytecode = compile(L, source, opts);
+    std::string bytecode = compile(L, checkSource(L, 1), opts);
 
     memcpy(lua_newuserdata(L, bytecode.size()), bytecode.data(), bytecode.size());
 
@@ -135,12 +134,14 @@ static int compileSource(lua_State* L, const Luau::CompileOptions& opts)
 extern "C"
 {
 
-int lute_compile(lua_State* L)
+int lute_compile(lua_State* L, lute_NativeMemory memory)
 {
-    // Before, because their metamethods can run anything, also this again, and that is not what compiling takes.
+    // Not in `withNativeMemory`: the metamethods of the options can run any script, also one that compiles something else, and what
+    // that takes is not for this source.
     Luau::CompileOptions opts = readOptions(L);
     return withNativeMemory(
         L,
+        memory,
         [&opts](lua_State* L)
         {
             return compileSource(L, opts);

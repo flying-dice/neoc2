@@ -399,7 +399,8 @@ struct TokenSerialize : Luau::AstVisitor
         return {position, {position.line, position.column + static_cast<uint32_t>(strlen(text))}};
     }
 
-    // For what is inside of quotes, see above.
+    // Writes any token, without a look whether the source has this text there. Only a text in quotes comes here directly, see above.
+    // Its caller then moves `currentPosition` behind the quotes.
     void serializeUncheckedToken(Luau::Position position, const char* text)
     {
         lua_rawcheckstack(L, 3);
@@ -446,6 +447,10 @@ struct TokenSerialize : Luau::AstVisitor
 private:
     void completeLastToken(const Trivia* trailing, size_t count)
     {
+        // It has an empty table already.
+        if (count == 0)
+            return;
+
         lua_rawcheckstack(L, 1);
         lua_getref(L, lastTokenRef);
         LUAU_ASSERT(lua_istable(L, -1));

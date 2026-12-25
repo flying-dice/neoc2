@@ -277,7 +277,8 @@ impl Drop for Vm {
     }
 }
 
-/// A Rust function with the name that scripts know it by, for a [`Module`].
+/// A function with the name that scripts know it by, for a [`Module`]: one of Rust from [`Self::new`], or one that Luau can call
+/// itself from [`Self::from_c`].
 pub struct Offer {
     pub(crate) name: &'static CStr,
     /// Any script may call it. It comes from [`c_function`], or whoever called [`Self::from_c`] has checked that.

@@ -30,14 +30,23 @@ pub struct lua_Callbacks {
     pub userthread: Option<unsafe extern "C-unwind" fn(*mut lua_State, *mut lua_State)>,
 }
 
+/// How the host counts what Luau's own tools take for a script. Neither function may unwind.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct lute_NativeMemory {
+    /// False if there cannot be as much more.
+    pub take: unsafe extern "C" fn(*mut lua_State, size: usize) -> bool,
+    pub give_back: unsafe extern "C" fn(*mut lua_State, size: usize),
+}
+
 pub const LUA_GCCOLLECT: c_int = 2;
 pub const LUA_GCCOUNT: c_int = 3;
-pub const LUA_REGISTRYINDEX: c_int = -10000;
 pub const LUA_GLOBALSINDEX: c_int = -10002;
 /// `lua_upvalueindex(1)`.
 pub const FIRST_UPVALUE: c_int = LUA_GLOBALSINDEX - 1;
 pub const LUA_MINSTACK: c_int = 20;
 pub const LUA_OK: c_int = 0;
+pub const LUA_REGISTRYINDEX: c_int = -10000;
 pub const LUA_TNIL: c_int = 0;
 pub const LUA_TBOOLEAN: c_int = 1;
 pub const LUA_TNUMBER: c_int = 3;
@@ -141,11 +150,11 @@ unsafe extern "C-unwind" {
 
     // From `syntax.cpp` and `compile.cpp`, and named after the functions of Lute that they are like. Unlike `luau_compile` and `luau_load`, these are
     // for scripts to call, and check their arguments.
-    pub fn lute_compile(l: *mut lua_State) -> c_int;
+    pub fn lute_compile(l: *mut lua_State, memory: lute_NativeMemory) -> c_int;
     pub fn lute_create_span(l: *mut lua_State) -> c_int;
     pub fn lute_load(l: *mut lua_State) -> c_int;
-    pub fn lute_parse(l: *mut lua_State) -> c_int;
-    pub fn lute_parse_expression(l: *mut lua_State) -> c_int;
+    pub fn lute_parse(l: *mut lua_State, memory: lute_NativeMemory) -> c_int;
+    pub fn lute_parse_expression(l: *mut lua_State, memory: lute_NativeMemory) -> c_int;
 }
 
 unsafe extern "C" {

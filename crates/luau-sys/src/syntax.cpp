@@ -38,7 +38,6 @@
 #include "syntax_tokens.h"
 
 #include <cstddef>
-#include <cstring>
 #include <memory>
 #include <optional>
 #include <string>
@@ -2391,7 +2390,7 @@ static void raiseErrors(lua_State* L, const std::vector<Luau::ParseError>& error
 
 int luau_parse(lua_State* L)
 {
-    std::string source = checkSource(L, 1);
+    std::string source(checkSource(L, 1));
 
     SourceResult result = parse(source);
 
@@ -2430,7 +2429,7 @@ int luau_parse(lua_State* L)
 
 int luau_parseexpr(lua_State* L)
 {
-    std::string source = checkSource(L, 1);
+    std::string source(checkSource(L, 1));
 
     ExprResult result = parseExpr(source);
 
@@ -2452,14 +2451,14 @@ int luau_parseexpr(lua_State* L)
 extern "C"
 {
 
-int lute_parse(lua_State* L)
+int lute_parse(lua_State* L, lute_NativeMemory memory)
 {
-    return withNativeMemory(L, luau_parse);
+    return withNativeMemory(L, memory, luau_parse);
 }
 
-int lute_parse_expression(lua_State* L)
+int lute_parse_expression(lua_State* L, lute_NativeMemory memory)
 {
-    return withNativeMemory(L, luau_parseexpr);
+    return withNativeMemory(L, memory, luau_parseexpr);
 }
 
 int lute_create_span(lua_State* L)

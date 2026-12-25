@@ -2,60 +2,45 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <new>
 
 #include "lua.h"
 
-// While this lives, what C++ takes on this thread counts for the VM: it asks the allocator of the VM for as much, and gives that
-// back at the end. If the allocator refuses, `operator new` throws `std::bad_alloc`, as if the system had no memory left.
-//
-// What the VM itself takes and gives back meanwhile does not count here, also if its allocator uses `operator new`.
-//
-// Meanwhile the VM has an allocator of this class, whose data is not that of the host. The host's is back at the end.
+// How the host counts it. Neither function may raise an error, or use `operator new`.
+struct lute_NativeMemory
+{
+    // False if there cannot be as much more.
+    bool (*take)(lua_State*, size_t size);
+    void (*give_back)(lua_State*, size_t size);
+};
+
+// While this lives, what C++ takes on this thread counts for the host. If the host refuses, `operator new` throws
+// `std::bad_alloc`, as if the system had no memory left. At the end, the host gets everything back.
 class NativeMemory
 {
 public:
-    explicit NativeMemory(lua_State* L);
+    NativeMemory(lua_State* L, lute_NativeMemory host);
     ~NativeMemory();
     NativeMemory(const NativeMemory&) = delete;
     NativeMemory& operator=(const NativeMemory&) = delete;
 
-    bool grow(size_t size);
-    void shrink(size_t size);
+    bool take(size_t size);
+
+    // Only if a living one on this thread has counted the block. All others are of somebody else.
+    static void giveBack(uint64_t id, size_t size);
 
     // The one that counts on this thread, or null.
     static thread_local NativeMemory* current;
 
+    // No other one ever has the same, and it is not 0.
+    const uint64_t id;
+
 private:
-    struct Reserved
-    {
-        Reserved* next;
-        // Without this header.
-        size_t size;
-
-        size_t sizeOfBlock() const
-        {
-            return sizeof(Reserved) + size;
-        }
-    };
-
-    // The allocator of the VM while this lives.
-    static void* allocateForVm(void* data, void* block, size_t oldSize, size_t newSize);
-
-    // Asks the allocator that the VM had before. If another one of these lives for the VM, that is its `allocateForVm`.
-    void* askVm(void* block, size_t oldSize, size_t newSize);
-    bool reserve(size_t size);
-    void giveBackUnused();
-
     lua_State* L;
+    lute_NativeMemory host;
     NativeMemory* outer;
-    // What the VM had before, and gets back.
-    lua_Alloc previousAllocator;
-    void* previousData;
-    // The last one asked for is the first. Nothing uses this memory, so most systems only give its addresses.
-    Reserved* reserved = nullptr;
-    size_t reservedSize = 0;
-    size_t used = 0;
+    size_t taken = 0;
 };
 
 // Raises the error of Luau for this.
@@ -63,11 +48,11 @@ private:
 
 // Runs what takes such memory for a script. All that it has made in C++ is gone when an error is raised.
 template<typename F>
-int withNativeMemory(lua_State* L, F run)
+int withNativeMemory(lua_State* L, lute_NativeMemory host, F run)
 {
     try
     {
-        NativeMemory memory(L);
+        NativeMemory memory(L, host);
         return run(L);
     }
     catch (const std::bad_alloc&)
