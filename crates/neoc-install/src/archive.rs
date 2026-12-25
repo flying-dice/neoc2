@@ -2,7 +2,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{self, Read, Write},
-    path::{Component, Path},
+    path::Path,
 };
 
 use flate2::read::GzDecoder;
@@ -10,8 +10,9 @@ use tar::{Archive, EntryType};
 
 use crate::{Error, checksum, names};
 
-/// A package that is larger once unpacked is refused, because all of it is in memory.
-const LARGEST_UNPACKED: u64 = 1 << 29;
+/// In bytes, for the whole archive once it is unpacked, also what is between the files. A larger one is refused, because its files are in
+/// memory.
+const LARGEST_ARCHIVE: u64 = 1 << 29;
 
 /// Longer paths in a package are refused. macOS takes 1024 bytes, with the folders around the package.
 const LONGEST_PATH: usize = 900;
@@ -23,14 +24,14 @@ impl Files {
     /// Unpacks what GitHub makes of a tag: all files, in one folder that is left out here. Links are left out too, because
     /// not every system has them, and no file is marked as a program.
     pub fn unpack(archive: impl Read) -> Result<Self, Error> {
-        let mut unpacked = GzDecoder::new(archive).take(LARGEST_UNPACKED + 1);
+        let mut unpacked = GzDecoder::new(archive).take(LARGEST_ARCHIVE + 1);
         let files = Self::read(&mut unpacked).and_then(|files| {
             // Reads the end of the gzip file too, which says whether something is missing or broken.
             io::copy(&mut unpacked, &mut io::sink()).map_err(broken)?;
             Ok(files)
         });
         if unpacked.limit() == 0 {
-            return Err(format!("it has more than {} MB", LARGEST_UNPACKED >> 20));
+            return Err(format!("it has more than {} MB", LARGEST_ARCHIVE >> 20));
         }
         files
     }
@@ -42,7 +43,7 @@ impl Files {
             if entry.header().entry_type() != EntryType::Regular {
                 continue;
             }
-            let path = path_in_package(&entry.path().map_err(broken)?)?;
+            let path = path_in_package(&entry.path_bytes())?;
             let mut content = Vec::new();
             entry.read_to_end(&mut content).map_err(broken)?;
             if files.insert(path.clone(), content).is_some() {
@@ -123,32 +124,24 @@ fn broken(error: io::Error) -> Error {
     format!("the archive is broken: {error}")
 }
 
-/// Leaves out the first folder. Refuses a path that leads elsewhere, or that only some systems can have.
-fn path_in_package(path: &Path) -> Result<String, Error> {
+/// Leaves out the first folder. Refuses a path that leads elsewhere, or that only some systems can have. Its names are apart by `/`
+/// on every system: a `\` is part of a name, and refused.
+fn path_in_package(path: &[u8]) -> Result<String, Error> {
     let refused = || {
         format!(
             "it has a file with the name `{}`, which not every system can have",
-            path.display()
+            String::from_utf8_lossy(path)
         )
     };
-    if path.as_os_str().len() > LONGEST_PATH {
+    if path.len() > LONGEST_PATH {
         return Err(refused());
     }
-    let mut parts = Vec::new();
-    for part in path.components().skip(1) {
-        let Component::Normal(name) = part else {
-            return Err(refused());
-        };
-        let name = name.to_str().ok_or_else(refused)?;
-        if !names::is_portable(name) {
-            return Err(refused());
-        }
-        parts.push(name);
-    }
-    if parts.is_empty() {
+    let path = str::from_utf8(path).map_err(|_| refused())?;
+    let (_, path) = path.split_once('/').ok_or_else(refused)?;
+    if !path.split('/').all(names::is_portable) {
         return Err(refused());
     }
-    Ok(parts.join("/"))
+    Ok(path.to_owned())
 }
 
 /// On Windows and most Macs, one of two such files would replace the other or stand where the other needs a folder, and two
@@ -237,7 +230,17 @@ mod tests {
 
     #[test]
     fn nothing_leads_out_of_the_package() {
-        for path in ["p/../../x", "p/..", "p", "p/a\\..\\x", "p/C:x", "p/x."] {
+        for path in [
+            "p/../../x",
+            "p/..",
+            "p",
+            "p/",
+            "p//x",
+            "p/a\\x",
+            "p/a\\..\\x",
+            "p/C:x",
+            "p/x.",
+        ] {
             assert!(unpack(&[(path, "")]).is_err(), "{path}");
         }
         // Without its first part, this is an ordinary path in the package.
@@ -260,7 +263,7 @@ mod tests {
 
     #[test]
     fn a_long_path_is_refused() {
-        let path = |length| Path::new("p").join("a/".repeat(length / 2));
+        let path = |length| format!("p/{}a", "a/".repeat(length / 2)).into_bytes();
         assert!(path_in_package(&path(LONGEST_PATH - 10)).is_ok());
         assert!(path_in_package(&path(LONGEST_PATH + 10)).is_err());
     }

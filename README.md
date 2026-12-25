@@ -46,5 +46,5 @@ To give scripts functions of your own, use the `luau-vm` library as in [this exa
 
 `crates/luau-vm` runs scripts, `crates/neoc-cli` is the `neoc` program on it, and `crates/luau-sys` builds and binds Luau.
 `crates/lute` has what the library of [Lute](https://github.com/luau-lang/lute) needs from the system.
-`crates/neoc-install` is the program behind `neoc install`.
+`crates/neoc-install` is the program behind `neoc install`, and `crates/neoc-packages` says where both programs find packages.
 `crates/module-bindgen` is a build tool that [decides what scripts get of a Rust crate](requirements/MODULE-BINDGEN.md).

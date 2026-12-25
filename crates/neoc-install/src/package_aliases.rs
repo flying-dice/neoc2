@@ -32,7 +32,8 @@ pub fn configurations_without_aliases_of_author(files: &Files) -> Vec<Configurat
     let mut configurations = Vec::new();
     for file in ConfigurationFile::ALL {
         for (path, text) in files.named(file.name()) {
-            let without = |text: &str, packages| file.replace(text, packages, &Aliases::new());
+            let without =
+                |text: &str, packages| file.replace_aliases(text, packages, &Aliases::new());
             // The author's packages are next to this file, or at the top of the repository.
             let mut changed = without(text, FROM_PROJECT);
             let depth = path.matches('/').count();
@@ -57,28 +58,20 @@ pub fn warnings_for_names(
     files: &Files,
     configurations: &[Configuration<'_>],
 ) -> Vec<String> {
-    let lower_case = |name: &String| name.to_ascii_lowercase();
-    let declared: BTreeSet<_> = package.dependencies.keys().map(lower_case).collect();
-    // By folder, because a package can have very many of both. `Err` for one that computes something.
-    let mut names_by_folder: BTreeMap<_, Vec<_>> = BTreeMap::new();
-    for Configuration { path, file, text } in configurations {
-        if Path::new(path).file_name() != Some(file.name().as_ref()) {
-            // A warning is for every system, and only some find a `.LUAURC`. Whoever has one of those is warned too.
-            continue;
-        }
-        let names = file.names(text);
-        let names = names.map(|names| names.iter().map(lower_case).collect::<BTreeSet<_>>());
-        let folder = Path::new(path).parent().unwrap_or(Path::new(""));
-        names_by_folder.entry(folder).or_default().push(names);
-    }
+    let declared: BTreeSet<_> = package
+        .dependencies
+        .keys()
+        .map(|name| lower_case(name))
+        .collect();
+    let names_by_folder = names_by_folder(configurations);
     let mut unknown = BTreeSet::new();
     let mut warnings = Vec::new();
     for (path, text) in files.scripts() {
         let folders = folders_with_aliases_for(path);
         let configurations = folders.filter_map(|folder| names_by_folder.get(folder));
-        let explained: Result<Vec<_>, _> = configurations.flatten().map(Result::as_ref).collect();
-        let Ok(explained) = explained else {
-            // Whatever a file computes, Luau finds.
+        let explained: Option<Vec<_>> = configurations.flatten().map(Option::as_ref).collect();
+        let Some(explained) = explained else {
+            // Luau may find anything there.
             continue;
         };
         for name in luau_data::required_names(text) {
@@ -86,22 +79,48 @@ pub fn warnings_for_names(
             let is_known = names::is_taken(&name)
                 || declared.contains(&key)
                 || explained.iter().any(|names| names.contains(&key));
-            if !is_known && unknown.insert(key) && unknown.len() <= MOST_WARNINGS {
+            if is_known || !unknown.insert(key) {
+                continue;
+            }
+            // Ends here, because a package can have more names than fit into the memory.
+            if warnings.len() == MOST_WARNINGS {
                 warnings.push(format!(
-                    "warning: {path} of `{}` loads `@{name}`, but the package does not say what that is, so it will not be found",
+                    "warning: `{}` loads more names that it does not explain",
                     package.release
                 ));
+                return warnings;
             }
+            warnings.push(format!(
+                "warning: {path} of `{}` loads `@{name}`, but the package does not say what that is, so it will not be found",
+                package.release
+            ));
         }
     }
-    if unknown.len() > MOST_WARNINGS {
-        warnings.push(format!(
-            "warning: `{}` loads {} more names that it does not explain",
-            package.release,
-            unknown.len() - MOST_WARNINGS
-        ));
-    }
     warnings
+}
+
+/// Luau does not tell upper from lower case in names.
+fn lower_case(name: &str) -> String {
+    name.to_ascii_lowercase()
+}
+
+/// The names that the files with aliases in each folder explain. `None` for a file that neoc cannot read, such as one that computes
+/// something: what that explains is not known.
+fn names_by_folder<'a>(
+    configurations: &'a [Configuration<'_>],
+) -> BTreeMap<&'a Path, Vec<Option<BTreeSet<String>>>> {
+    let mut names_by_folder: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for Configuration { path, file, text } in configurations {
+        if Path::new(path).file_name() != Some(file.name().as_ref()) {
+            // A warning is for every system, and only some find a `.LUAURC`. Whoever has one of those is warned too.
+            continue;
+        }
+        let names = file.alias_names(text).ok();
+        let names = names.map(|names| names.iter().map(|name| lower_case(name)).collect());
+        let folder = Path::new(path).parent().unwrap_or(Path::new(""));
+        names_by_folder.entry(folder).or_default().push(names);
+    }
+    names_by_folder
 }
 
 /// The folders in a package where Luau looks for the aliases of this file.

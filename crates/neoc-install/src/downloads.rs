@@ -48,7 +48,7 @@ impl Downloads {
 
     /// Finds out about a release that nobody has locked yet.
     pub fn describe(&mut self, release: &Release) -> Result<Package, Error> {
-        let Contents { files, manifest } = self.look_into(release)?;
+        let Contents { files, manifest } = self.unpack_and_keep(release)?;
         let checksum = files.checksum();
         let native = if manifest.systems.is_empty() {
             BTreeMap::new()
@@ -64,13 +64,13 @@ impl Downloads {
         })
     }
 
-    /// What the package calls itself. `locked` is what is known about this release already.
-    pub fn name(
+    /// What the package calls itself. Downloads it for that, unless it is there. `Err` if it is not as it was locked: `locked` is what is known about this release already.
+    pub fn fetch_own_name(
         &mut self,
         release: &Release,
         locked: Option<&Package>,
     ) -> Result<Option<String>, Error> {
-        let contents = self.look_into(release)?;
+        let contents = self.unpack_and_keep(release)?;
         if let Some(locked) = locked {
             contents.check_unchanged(locked)?;
         }
@@ -78,7 +78,7 @@ impl Downloads {
     }
 
     /// Keeps the archive, because it will be needed again.
-    fn look_into(&mut self, release: &Release) -> Result<Contents, Error> {
+    fn unpack_and_keep(&mut self, release: &Release) -> Result<Contents, Error> {
         if let Some(archive) = self.archives.get(release) {
             return Contents::unpack_file(release, archive);
         }
@@ -89,8 +89,8 @@ impl Downloads {
         Ok(contents)
     }
 
-    /// Drops the archive that [`Self::look_into`] has kept. Downloads one if there is none.
-    fn take(&mut self, release: &Release) -> Result<Contents, Error> {
+    /// Drops the archive that [`Self::unpack_and_keep`] has kept. Downloads one if there is none.
+    fn unpack_and_drop(&mut self, release: &Release) -> Result<Contents, Error> {
         match self.archives.remove(release) {
             Some(archive) => Contents::unpack_file(release, &archive),
             None => Contents::unpack(release, &self.github.archive(release)?[..]),
@@ -120,7 +120,7 @@ impl Downloads {
     pub fn write(&mut self, package: &Package, folder: &Path) -> Result<Vec<String>, Error> {
         let release = &package.release;
         let library = self.library(package)?;
-        let contents = self.take(release)?;
+        let contents = self.unpack_and_drop(release)?;
         contents.check_unchanged(package)?;
         contents.check_needs(package)?;
         let files = contents.files;
