@@ -17,6 +17,8 @@ struct Depth : Luau::AstVisitor
     static constexpr int kLimit = 3000;
 
     int depth = 0;
+    // Nothing tells a visitor that it leaves a node. So the first call of `visit` for a node visits it a second time, which
+    // goes on to what is in it, and has seen all of that when it is back.
     Luau::AstNode* entered = nullptr;
     Luau::AstNode* tooDeep = nullptr;
 

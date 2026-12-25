@@ -112,6 +112,30 @@ static void pushSpanMetatable(lua_State* L)
     }
 }
 
+static void pushSpan(lua_State* L, const Span& span)
+{
+    lua_rawcheckstack(L, 2);
+
+    lua_createtable(L, 0, 4);
+
+    lua_pushunsigned(L, span.beginLine);
+    lua_setfield(L, -2, "beginLine");
+
+    lua_pushunsigned(L, span.beginColumn);
+    lua_setfield(L, -2, "beginColumn");
+
+    lua_pushunsigned(L, span.endLine);
+    lua_setfield(L, -2, "endLine");
+
+    lua_pushunsigned(L, span.endColumn);
+    lua_setfield(L, -2, "endColumn");
+
+    pushSpanMetatable(L);
+    lua_setmetatable(L, -2);
+
+    lua_setreadonly(L, -1, 1);
+}
+
 // Writes tokens with the whitespace and comments around them, for the tree that `syntax.cpp` makes of them.
 struct TokenSerialize : Luau::AstVisitor
 {
@@ -287,48 +311,23 @@ struct TokenSerialize : Luau::AstVisitor
         return result;
     }
 
-    // Splits a list of trivia into trailing trivia for the previous token, and leading trivia for the next token
+    // How many of the trivia belong to the previous token, as its trailing trivia. The rest is leading trivia for the next token
     // The trailing trivia consists of all trivia up to and including the first '\n' character seen
-    static std::pair<std::vector<Trivia>, std::vector<Trivia>> splitTrivia(std::vector<Trivia> trivia)
+    static size_t countTrailing(const std::vector<Trivia>& trivia)
     {
-        size_t i = 0;
-        for (i = 0; i < trivia.size(); i++)
+        for (size_t i = 0; i < trivia.size(); i++)
         {
             if (trivia[i].kind == Trivia::Whitespace && trivia[i].text.find('\n') != std::string::npos)
-                break;
+                return i + 1;
         }
 
-        if (i == trivia.size())
-            return {trivia, {}};
-
-        auto middleIter(trivia.begin());
-        std::advance(middleIter, i + 1);
-
-        return {std::vector<Trivia>(trivia.begin(), middleIter), std::vector<Trivia>(middleIter, trivia.end())};
+        return trivia.size();
     }
 
     void serialize(Luau::Location location)
     {
-        lua_rawcheckstack(L, 2);
-
-        lua_createtable(L, 0, 4);
-
-        lua_pushinteger(L, location.begin.line + 1);
-        lua_setfield(L, -2, "beginLine");
-
-        lua_pushinteger(L, location.begin.column + 1);
-        lua_setfield(L, -2, "beginColumn");
-
-        lua_pushinteger(L, location.end.line + 1);
-        lua_setfield(L, -2, "endLine");
-
-        lua_pushinteger(L, location.end.column + 1);
-        lua_setfield(L, -2, "endColumn");
-
-        pushSpanMetatable(L);
-        lua_setmetatable(L, -2);
-
-        lua_setreadonly(L, -1, 1);
+        const auto& [begin, end] = location;
+        pushSpan(L, {begin.line + 1, begin.column + 1, end.line + 1, end.column + 1});
     }
 
     void withLocation(Luau::Location location)
@@ -352,12 +351,12 @@ struct TokenSerialize : Luau::AstVisitor
         withLocation(node->location);
     }
 
-    void serializeTrivia(const std::vector<Trivia>& trivia)
+    void serializeTrivia(const Trivia* trivia, size_t size)
     {
         lua_rawcheckstack(L, 3);
-        lua_createtable(L, trivia.size(), 0);
+        lua_createtable(L, size, 0);
 
-        for (size_t i = 0; i < trivia.size(); i++)
+        for (size_t i = 0; i < size; i++)
         {
             lua_createtable(L, 0, 3);
 
@@ -385,7 +384,8 @@ struct TokenSerialize : Luau::AstVisitor
         }
     }
 
-    // For correct trivia computation, everything must end up going through serializeToken
+    // For correct trivia computation, everything must end up going through serializeQuoted. This also compares the text with
+    // the source
     void serializeToken(Luau::Position position, const char* text)
     {
         if (source.substr(offsetOf(position), strlen(text)) != text)
@@ -401,25 +401,21 @@ struct TokenSerialize : Luau::AstVisitor
         lua_createtable(L, 0, 5);
 
         const auto trivia = extractTrivia(position);
+        size_t trailing = 0;
         if (lastTokenRef != LUA_NOREF)
         {
-            const auto [trailingTrivia, leadingTrivia] = splitTrivia(trivia);
+            trailing = countTrailing(trivia);
 
             lua_getref(L, lastTokenRef);
             LUAU_ASSERT(lua_istable(L, -1));
 
-            serializeTrivia(trailingTrivia);
+            serializeTrivia(trivia.data(), trailing);
             lua_setfield(L, -2, "trailingTrivia");
             lua_pop(L, 1);
             lua_unref(L, lastTokenRef);
             lastTokenRef = LUA_NOREF;
-
-            serializeTrivia(leadingTrivia);
         }
-        else
-        {
-            serializeTrivia(trivia);
-        }
+        serializeTrivia(trivia.data() + trailing, trivia.size() - trailing);
         LUAU_ASSERT(lua_istable(L, -2));
         lua_setfield(L, -2, "leadingTrivia");
 
