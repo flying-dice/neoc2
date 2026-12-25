@@ -15,6 +15,7 @@ compile_error!(
 mod coded;
 mod integer;
 mod item;
+mod loops;
 mod memory;
 mod object;
 mod permissions;

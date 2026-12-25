@@ -1,5 +1,4 @@
 use std::{
-    cell::RefCell,
     ffi::{CStr, c_int},
     marker::PhantomData,
     mem, process,
@@ -15,7 +14,7 @@ use luau_sys::*;
 use crate::{
     integer::{Integer, Kind},
     memory,
-    object::{self, Content, Stored},
+    object::{self, Owned, Stored},
 };
 
 /// One call from a script to a Rust function.
@@ -135,10 +134,18 @@ impl<'call> State<'call> {
 
     /// Nothing if it is something else, an object of another type too.
     #[inline]
-    pub(crate) fn object<T: 'static>(&self, argument: c_int) -> Option<&'call RefCell<Content<T>>> {
+    pub(crate) fn object<T: 'static>(&self, argument: c_int) -> Option<&'call Owned<T>> {
         check_index(argument);
         // SAFETY: as in `number`. Nothing here removes an argument, so it is there until the call ends.
-        unsafe { object::content(self.0, argument) }
+        unsafe { object::owned(self.0, argument) }
+    }
+
+    /// What [`Self::return_step`] kept for the function that is running.
+    pub(crate) fn kept_for_step<T: 'static>(&self) -> &'call Owned<T> {
+        // SAFETY: the call is running, and Luau has nothing at the index of an upvalue that is not there. The function keeps it, and
+        // the call keeps the function.
+        unsafe { object::owned(self.0, FIRST_UPVALUE - 1) }
+            .expect("only `return_step` sets the function")
     }
 
     /// Nothing if it is no object.
@@ -241,6 +248,19 @@ impl<'call> State<'call> {
     pub(crate) fn return_object<T: 'static>(self, value: T) -> Returned<'call> {
         // SAFETY: the call is running, and has room for a few values. A `Vm` prepares its state for objects.
         unsafe { object::push(self.0, value) };
+        Returned(1, PhantomData)
+    }
+
+    /// The function for each step of a loop over the first argument, which it keeps, and `kept` too.
+    pub(crate) fn return_step<T: 'static>(self, step: lua_CFunction, kept: T) -> Returned<'call> {
+        // SAFETY: the call is running, and has room for a few values. A `Vm` prepares its state for objects.
+        unsafe {
+            // As in `set_function`.
+            lua_pushstring(self.0, c"for".as_ptr());
+            object::push(self.0, kept);
+            lua_pushvalue(self.0, 1);
+            lua_pushcclosurek(self.0, Some(step), c"for".as_ptr(), 3, None);
+        }
         Returned(1, PhantomData)
     }
 
@@ -400,7 +420,7 @@ fn check_index(argument: c_int) {
 /// Makes a Rust function one that Luau can call. It must be set with [`set_function`].
 ///
 /// It cannot capture anything, so that a call to it goes straight to its code.
-pub(crate) fn c_function<F>(function: F) -> lua_CFunction
+pub(crate) const fn c_function<F>(function: F) -> lua_CFunction
 where
     F: for<'call> Fn(State<'call>) -> Returned<'call> + 'static,
 {

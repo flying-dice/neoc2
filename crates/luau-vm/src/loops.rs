@@ -1,0 +1,171 @@
+//! `for .. in value` over a Rust value that a script holds, with Rust's own iterator.
+//!
+//! The iterator borrows from the value as long as the loop goes on, and that is a borrow of its `RefCell` like any other. So a
+//! function that only reads the value works during a loop. One that changes or takes it finds it borrowed, and then
+//! [`Loops::end_all`] drops the iterators first. A value that nobody loops over pays nothing for this in a call.
+
+use std::{
+    cell::{Cell, Ref, RefCell},
+    mem, ptr,
+    rc::{Rc, Weak},
+};
+
+#[cfg(test)]
+mod tests;
+
+use luau_sys::*;
+
+use crate::{
+    object::{Content, borrow_shared, short_name},
+    state::{Returned, State, c_function},
+    typed::{Value, catch_or_raise, drop_quietly},
+};
+
+/// The loops that borrow from one value.
+#[derive(Default)]
+pub(crate) struct Loops(Cell<Vec<Weak<dyn Borrows>>>);
+
+/// A loop over a value of any type.
+trait Borrows {
+    /// Panics if the iterator is running right now, since it would still borrow from the value. Its code has no way to get here: only
+    /// a function that a script calls and Luau's collector do, and the script waits for the iterator.
+    fn end(&self, ended_by: &str);
+}
+
+impl Loops {
+    fn add(&self, another: Weak<dyn Borrows>) {
+        let mut all = self.0.take();
+        // Those that are over stay in the list until it is full. To look for them each time would make a loop in a loop slow.
+        if all.len() == all.capacity() {
+            all.retain(|one| one.strong_count() > 0);
+        }
+        all.push(another);
+        self.0.set(all);
+    }
+
+    /// Nothing borrows from the value for a loop after this. `ended_by` is the function that the next step of each loop names.
+    /// If this panics, the value must stay as it is, so then the process has to end.
+    #[cold]
+    pub(crate) fn end_all(&self, ended_by: &str) {
+        for one in self.0.take() {
+            if let Some(one) = one.upgrade() {
+                one.end(ended_by);
+            }
+        }
+    }
+}
+
+type Iter<T> = <&'static T as IntoIterator>::IntoIter;
+
+/// A loop, which its function has for each step.
+struct Loop<T: 'static>(Rc<RefCell<Progress<T>>>)
+where
+    &'static T: IntoIterator;
+
+enum Progress<T: 'static>
+where
+    &'static T: IntoIterator,
+{
+    Runs(Running<T>),
+    /// At the last entry.
+    Finished,
+    /// The function that changed or took the value.
+    EndedBy(String),
+}
+
+/// Rust drops these in this order: nothing borrows from the value when the `Ref` lets it go.
+struct Running<T: 'static>
+where
+    &'static T: IntoIterator,
+{
+    iterator: Iter<T>,
+    _borrow: Ref<'static, T>,
+}
+
+impl<T: 'static> Borrows for RefCell<Progress<T>>
+where
+    &'static T: IntoIterator,
+{
+    fn end(&self, ended_by: &str) {
+        let mut progress = self.borrow_mut();
+        if let Progress::Runs(_) = *progress {
+            drop_quietly(mem::replace(
+                &mut *progress,
+                Progress::EndedBy(ended_by.to_owned()),
+            ));
+        }
+    }
+}
+
+/// The function behind `__iter` for a type. `give` makes what the script gets from an entry.
+///
+/// `F` cannot keep an entry, because it takes one of any lifetime.
+pub(crate) const fn start_function<T, F, R>(give: F) -> lua_CFunction
+where
+    T: 'static,
+    for<'a> &'a T: IntoIterator,
+    F: for<'a> Fn(<&'a T as IntoIterator>::Item) -> R + Copy + 'static,
+    R: for<'call> Value<During<'call> = R>,
+{
+    c_function(move |state: State<'_>| {
+        let step = c_function(move |state: State<'_>| step::<T, F, R>(give, state));
+        start::<T>(state, step)
+    })
+}
+
+fn start<T: 'static>(state: State<'_>, step: lua_CFunction) -> Returned<'_>
+where
+    &'static T: IntoIterator,
+{
+    let borrow = borrow_shared::<T>(&state, 1);
+    let owned = state.object::<T>(1).expect("it is borrowed");
+    // SAFETY: only the lifetime changes, and nothing uses the value or the `Ref` after it has ended: `Stored` ends all loops in the
+    // list before it drops the value, which stays in its place until then. The loop is in the list before anything here can raise
+    // or panic again.
+    let (borrow, value) = unsafe {
+        let borrow = mem::transmute::<Ref<'_, T>, Ref<'static, T>>(borrow);
+        let value: &'static T = &*ptr::from_ref(&*borrow);
+        (borrow, value)
+    };
+    let iterator = catch_or_raise(&state, || value.into_iter());
+    let progress = Rc::new(RefCell::new(Progress::Runs(Running {
+        iterator,
+        _borrow: borrow,
+    })));
+    owned.loops().add(Rc::downgrade(&progress) as _);
+    state.return_step(step, Loop(progress))
+}
+
+fn step<'call, T, F, R>(give: F, state: State<'call>) -> Returned<'call>
+where
+    T: 'static,
+    for<'a> &'a T: IntoIterator,
+    F: for<'a> Fn(<&'a T as IntoIterator>::Item) -> R,
+    R: for<'any> Value<During<'any> = R>,
+{
+    let content = state.kept_for_step::<Loop<T>>().content().borrow();
+    let Content::Here(Loop(progress)) = &*content else {
+        unreachable!("no function takes it")
+    };
+    let entry = catch_or_raise(&state, || {
+        let mut progress = progress.borrow_mut();
+        match &mut *progress {
+            Progress::Runs(running) => {
+                let entry = running.iterator.next();
+                if entry.is_none() {
+                    *progress = Progress::Finished;
+                }
+                Ok(entry.map(give))
+            }
+            Progress::Finished => Ok(None),
+            Progress::EndedBy(function) => Err(format!(
+                "'{function}' ended this loop, because it can change the {}. Change it after the loop instead",
+                short_name::<T>()
+            )),
+        }
+    });
+    match entry {
+        Ok(entry) => Option::<R>::give(entry, state),
+        Err(problem) => state.raise(&problem),
+    }
+}
