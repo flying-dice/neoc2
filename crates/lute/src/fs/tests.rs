@@ -177,7 +177,7 @@ fn make_pipe(path: &Path) {
     assert!(made.unwrap().success());
 }
 
-/// Nobody writes to it, so opening it would wait for ever.
+/// Nobody writes to it, so opening it without `O_NONBLOCK` would wait for ever.
 #[cfg(unix)]
 #[test]
 fn a_pipe_is_not_copied() {
@@ -209,7 +209,7 @@ fn a_folder_is_not_copied_not_even_onto_itself() {
 
 #[cfg(unix)]
 #[test]
-fn a_copy_may_be_used_by_whoever_may_use_the_file() {
+fn only_a_new_copy_may_be_used_by_whoever_may_use_the_file() {
     use std::os::unix::fs::PermissionsExt;
 
     let folder = TempDir::new().unwrap();
@@ -218,8 +218,20 @@ fn a_copy_may_be_used_by_whoever_may_use_the_file() {
     let mode = std::fs::Permissions::from_mode(0o750);
     std::fs::set_permissions(folder.path().join("file"), mode.clone()).unwrap();
     copy(&file, &new).unwrap();
-    let found = std::fs::metadata(folder.path().join("new")).unwrap();
-    assert_eq!(found.permissions().mode() & 0o777, mode.mode());
+    let mode_of = |name| {
+        let found = std::fs::metadata(folder.path().join(name)).unwrap();
+        found.permissions().mode() & 0o777
+    };
+    assert_eq!(mode_of("new"), mode.mode());
+
+    let old = within(&folder, "old");
+    put(&old, b"mine");
+    std::fs::set_permissions(folder.path().join("old"), PermissionsExt::from_mode(0o600)).unwrap();
+    copy(&file, &old).unwrap();
+    assert_eq!(
+        (contents(&old), mode_of("old")),
+        (b"#!/bin/sh".to_vec(), 0o600)
+    );
 }
 
 #[test]
