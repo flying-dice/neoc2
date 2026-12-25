@@ -97,7 +97,7 @@ A line of the report says one of these:
   and a script that has two variables for them finds `nil` in both. A script finds out from the first one whether there is any. So an `Option` of an
   `Option`, of `()`, or of a pair that starts with one of them is not available: a script could not tell `None` from what is inside. Nor is
   `(Option<(u32, bool)>, u32)`: with `None`, the last number would come second. Nor is a pair with `()` in it, since `()` is no result that could have
-  a place.
+  a place, or anything with more than 8 results.
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
   - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.

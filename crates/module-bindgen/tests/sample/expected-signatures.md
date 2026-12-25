@@ -2,7 +2,7 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 145 | 113 |
+| all | 146 | 115 |
 | associated constant | 0 | 2 |
 | associated function | 9 | 7 |
 | associated type | 0 | 6 |
@@ -10,7 +10,7 @@
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
-| function | 68 | 57 |
+| function | 69 | 59 |
 | method | 12 | 8 |
 | module | 12 | 0 |
 | static | 0 | 3 |
@@ -270,10 +270,13 @@
 - function `signatures::offered::yes_or_no`: offered as `(bool) -> bool`
 - module `signatures::parts`: a table
 - function `signatures::parts::borrowed`: offered as `(&str) -> Option<&str>`
+- function `signatures::parts::eight`: offered as `() -> (((u8, u8), (u8, u8)), ((u8, u8), (u8, u8)))`
 - function `signatures::parts::either`: offered as `(f64) -> Option<f64>` or `(&str) -> Option<&str>`
 - function `signatures::parts::fixed`: offered as `() -> Option<&str>`
 - function `signatures::parts::held`: offered as `() -> Option<Duration>`
 - function `signatures::parts::list`: offered as `() -> Option<Vec<String>>`
+- function `signatures::parts::millions`: not available: it gives more than 8 results
+- function `signatures::parts::nine`: not available: it gives more than 8 results
 - function `signatures::parts::number`: offered as `() -> Option<u64>`
 - function `signatures::parts::or_error`: offered as `() -> Option<(Duration, u32)>, or the error 'error'`
 - function `signatures::parts::three`: offered as `() -> ((u32, Duration), Option<&str>)`

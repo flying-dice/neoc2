@@ -294,6 +294,7 @@ return (nil :: any) :: {
     --- A script gets what is inside, or `nil`, or several results.
     parts: {
         borrowed: (text: string) -> string?,
+        eight: () -> (number, number, number, number, number, number, number, number),
         either: ((value: number) -> number?) & ((value: string) -> string?),
         fixed: () -> string?,
         held: () -> std_time_Duration?,

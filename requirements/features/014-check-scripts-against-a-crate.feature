@@ -189,8 +189,8 @@ Feature: Check scripts against a crate
         shop.wait(shop.age(mine))
         local first = mine:first()
         if first then print(first:upper()) end
-        local used, all = mine:sizes()
-        print(count, mine, used + all)
+        local used, capacity = mine:sizes()
+        print(count, mine, capacity - used)
         """
       When I check `main.luau` with Luau's type checker
       Then it finds nothing

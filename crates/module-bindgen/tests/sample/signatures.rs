@@ -159,6 +159,46 @@ pub mod parts {
         (Duration::ZERO, text)
     }
 
+    type Two = (u8, u8);
+    type Four = (Two, Two);
+    type Eight = (Four, Four);
+
+    pub fn eight() -> Eight {
+        loop {}
+    }
+
+    pub fn nine() -> (Eight, Option<u8>) {
+        loop {}
+    }
+
+    type Doubled4 = Option<(Eight, Eight)>;
+    type Doubled5 = Option<(Doubled4, Doubled4)>;
+    type Doubled6 = Option<(Doubled5, Doubled5)>;
+    type Doubled7 = Option<(Doubled6, Doubled6)>;
+    type Doubled8 = Option<(Doubled7, Doubled7)>;
+    type Doubled9 = Option<(Doubled8, Doubled8)>;
+    type Doubled10 = Option<(Doubled9, Doubled9)>;
+    type Doubled11 = Option<(Doubled10, Doubled10)>;
+    type Doubled12 = Option<(Doubled11, Doubled11)>;
+    type Doubled13 = Option<(Doubled12, Doubled12)>;
+    type Doubled14 = Option<(Doubled13, Doubled13)>;
+    type Doubled15 = Option<(Doubled14, Doubled14)>;
+    type Doubled16 = Option<(Doubled15, Doubled15)>;
+    type Doubled17 = Option<(Doubled16, Doubled16)>;
+    type Doubled18 = Option<(Doubled17, Doubled17)>;
+    type Doubled19 = Option<(Doubled18, Doubled18)>;
+    type Doubled20 = Option<(Doubled19, Doubled19)>;
+    type Doubled21 = Option<(Doubled20, Doubled20)>;
+    type Doubled22 = Option<(Doubled21, Doubled21)>;
+    type Doubled23 = Option<(Doubled22, Doubled22)>;
+    type Doubled24 = Option<(Doubled23, Doubled23)>;
+    type Doubled25 = Option<(Doubled24, Doubled24)>;
+
+    /// The bindgen could not even write the type down.
+    pub fn millions() -> Doubled25 {
+        None
+    }
+
     pub fn three() -> ((u32, Duration), Option<&'static str>) {
         ((0, Duration::ZERO), None)
     }

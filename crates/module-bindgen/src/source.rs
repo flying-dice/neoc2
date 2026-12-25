@@ -106,32 +106,32 @@ impl Returns {
 
     /// What makes the value of an expression one for `luau-vm`. [`Self::Never`] is only a whole result, for which
     /// `for_plain_result` does not come here.
-    fn convert(&self, value: &str) -> String {
+    fn converted(&self, value: &str) -> String {
         match self {
             _ if self.as_it_is().is_some() => value.to_owned(),
             Self::Optional(inside) => {
-                let conversion = inside.conversion();
-                format!("::std::option::Option::map({value}, {conversion})")
+                let converter = inside.converter();
+                format!("::std::option::Option::map({value}, {converter})")
             }
             Self::Pair(both) => {
                 let [one, other] = &**both;
-                let (one, other) = (one.convert("one"), other.convert("other"));
+                let (one, other) = (one.converted("one"), other.converted("other"));
                 format!("{{ let (one, other) = {value}; ({one}, {other}) }}")
             }
             Self::Never | Self::Text | Self::Object | Self::AsItIs(_) => {
-                format!("{}({value})", self.conversion())
+                format!("{}({value})", self.converter())
             }
         }
     }
 
     /// The same as a function.
-    fn conversion(&self) -> String {
+    fn converter(&self) -> String {
         match self {
             Self::Never => "|never| -> () { never }".to_owned(),
             Self::Text => "::std::borrow::ToOwned::to_owned".to_owned(),
             Self::Object => "::luau_vm::Object::new".to_owned(),
             Self::Optional(_) | Self::Pair(_) | Self::AsItIs(_) => {
-                format!("|result| {}", self.convert("result"))
+                format!("|result| {}", self.converted("result"))
             }
         }
     }
@@ -162,7 +162,7 @@ impl Fitting<'_> {
         } else if let Returns::Never = returns {
             format!("|{typed}| -> () {{ {call} }}")
         } else {
-            format!("|{typed}| {}", returns.convert(call))
+            format!("|{typed}| {}", returns.converted(call))
         };
         let mut passed = self.parameters.iter().map(|(_, passed)| passed);
         let needs_closure = self.is_generic
@@ -192,7 +192,7 @@ impl Fitting<'_> {
         } else {
             format!(
                 "::std::result::Result::map({call}, {})",
-                returns.conversion()
+                returns.converter()
             )
         };
         let [by_kind, by_type] = [
