@@ -22,7 +22,7 @@ use crate::state::{Returned, State};
 
 /// Gives the script what an async Rust function returned, or raises its error.
 pub(crate) type Finish = Box<dyn for<'call> FnOnce(State<'call>) -> Returned<'call>>;
-/// A call of an async Rust function.
+/// A call of an async Rust function. It never panics: a script would wait for it for ever. `typed.rs` catches what the function does.
 pub(crate) type Call = Pin<Box<dyn Future<Output = Finish>>>;
 
 /// Only tells coroutines apart here. An [`Anchor`] keeps it valid.
@@ -42,11 +42,11 @@ struct Entry {
     /// No two entries have the same, so what belongs to one that is gone is never taken for another's.
     number: u64,
     anchor: Anchor,
-    resumed: Resumed,
+    resume_when: ResumeWhen,
 }
 
 /// When a coroutine is resumed.
-enum Resumed {
+enum ResumeWhen {
     InTurn {
         /// The key in `turns`.
         turn: u64,
@@ -111,7 +111,7 @@ impl Schedule {
             number,
             coroutine,
             anchor,
-            Resumed::InTurn {
+            ResumeWhen::InTurn {
                 turn: number,
                 finish: None,
             },
@@ -120,7 +120,7 @@ impl Schedule {
 
     pub fn add_at(&mut self, time: Instant, coroutine: Coroutine, anchor: Anchor) {
         let number = self.next_number();
-        self.insert(number, coroutine, anchor, Resumed::At(time));
+        self.insert(number, coroutine, anchor, ResumeWhen::At(time));
         self.timers.insert((time, number), coroutine);
     }
 
@@ -128,7 +128,7 @@ impl Schedule {
     pub fn add_after(&mut self, call: Call, coroutine: Coroutine, anchor: Anchor) {
         let number = self.next_number();
         self.new_calls.insert(number, (coroutine, call));
-        self.insert(number, coroutine, anchor, Resumed::AfterCall(None));
+        self.insert(number, coroutine, anchor, ResumeWhen::AfterCall(None));
     }
 
     fn start_new_calls(&mut self) -> io::Result<()> {
@@ -145,7 +145,7 @@ impl Schedule {
                 });
             });
             if let Some(entry) = self.entries.get_mut(&coroutine) {
-                entry.resumed = Resumed::AfterCall(Some(task.abort_handle()));
+                entry.resume_when = ResumeWhen::AfterCall(Some(task.abort_handle()));
             }
         }
         Ok(())
@@ -156,11 +156,17 @@ impl Schedule {
         self.last_number
     }
 
-    fn insert(&mut self, number: u64, coroutine: Coroutine, anchor: Anchor, resumed: Resumed) {
+    fn insert(
+        &mut self,
+        number: u64,
+        coroutine: Coroutine,
+        anchor: Anchor,
+        resume_when: ResumeWhen,
+    ) {
         let entry = Entry {
             number,
             anchor,
-            resumed,
+            resume_when,
         };
         let before = self.entries.insert(coroutine, entry);
         debug_assert!(before.is_none(), "a coroutine is scheduled twice");
@@ -170,17 +176,17 @@ impl Schedule {
     /// script waits.
     pub fn remove(&mut self, coroutine: Coroutine) -> Option<Anchor> {
         let entry = self.entries.remove(&coroutine)?;
-        match entry.resumed {
-            Resumed::At(time) => {
+        match entry.resume_when {
+            ResumeWhen::At(time) => {
                 self.timers.remove(&(time, entry.number));
             }
-            Resumed::InTurn { turn, .. } => {
+            ResumeWhen::InTurn { turn, .. } => {
                 self.turns.remove(&turn);
             }
-            Resumed::AfterCall(None) => {
+            ResumeWhen::AfterCall(None) => {
                 self.new_calls.remove(&entry.number);
             }
-            Resumed::AfterCall(Some(call)) => call.abort(),
+            ResumeWhen::AfterCall(Some(call)) => call.abort(),
         }
         Some(entry.anchor)
     }
@@ -235,8 +241,8 @@ impl Schedule {
         }
         let coroutine = first.remove();
         let entry = self.entries.remove(&coroutine)?;
-        let finish = match entry.resumed {
-            Resumed::InTurn { finish, .. } => finish,
+        let finish = match entry.resume_when {
+            ResumeWhen::InTurn { finish, .. } => finish,
             // It is in `turns` only while it has one.
             _ => {
                 debug_assert!(false, "a coroutine without a turn gets one");
@@ -309,7 +315,7 @@ impl Schedule {
     fn give_turn(&mut self, coroutine: Coroutine, finish: Option<Finish>) {
         let turn = self.next_number();
         if let Some(entry) = self.entries.get_mut(&coroutine) {
-            entry.resumed = Resumed::InTurn { turn, finish };
+            entry.resume_when = ResumeWhen::InTurn { turn, finish };
             self.turns.insert(turn, coroutine);
         }
     }

@@ -144,11 +144,10 @@ fn failure(source: &str) -> (String, String) {
 fn tasks_run_in_the_order_of_lute() {
     let source = "
         local function say(...) note(table.concat({ ... }, '-')) end
-        task.delay(0.5, say, 'late')
         task.spawn(function() say('spawned') task.wait() say('waited') end)
         task.defer(say, 'deferred')
         task.defer(function() say('a1') task.deferSelf() say('a2') end)
-        task.defer(function() say('b1') task.deferSelf() say('b2') end)
+        task.defer(function() say('b1') task.deferSelf() say('b2') task.wait(0.01) say('late') end)
         say('main')";
     assert_eq!(
         notes(source),
@@ -500,7 +499,7 @@ fn the_text_of_an_error_changes_nothing_for_the_next_script() {
 }
 
 #[test]
-fn coroutines_that_ended_before_their_turn_take_no_memory() {
+fn coroutines_that_ended_before_their_turn_are_not_kept() {
     let source = "
         -- That there were many once must not matter.
         local many = {}
