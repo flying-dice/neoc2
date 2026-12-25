@@ -12,6 +12,8 @@
 
 #include "Luau/Require.h"
 
+#include "native_memory.h"
+
 #define CHECK(function, ...) static_assert(std::is_same_v<decltype(&function), __VA_ARGS__>, #function " has changed")
 
 static_assert(std::is_same_v<lua_Alloc, void* (*)(void*, void*, size_t, size_t)>);
@@ -28,6 +30,10 @@ CHECK_FIELD(lua_Callbacks, 0, userdata, void*);
 CHECK_FIELD(lua_Callbacks, 1, interrupt, void (*)(lua_State*, int));
 CHECK_FIELD(lua_Callbacks, 2, panic, void (*)(lua_State*, int));
 CHECK_FIELD(lua_Callbacks, 3, userthread, void (*)(lua_State*, lua_State*));
+
+CHECK_FIELD(lute_NativeMemory, 0, take, bool (*)(lua_State*, size_t));
+CHECK_FIELD(lute_NativeMemory, 1, give_back, void (*)(lua_State*, size_t));
+static_assert(sizeof(lute_NativeMemory) == 2 * sizeof(void*));
 
 static_assert(LUA_GCCOLLECT == 2);
 static_assert(LUA_GCCOUNT == 3);
