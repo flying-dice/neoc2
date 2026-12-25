@@ -34,6 +34,7 @@ fn plan(os: &str, modules: &[&str], functions: &[&str]) -> Plan {
     });
     Plan {
         crate_name: "shop".to_owned(),
+        crate_ids: BTreeSet::new(),
         items: items.collect(),
         systems: systems.clone(),
     }
@@ -166,7 +167,7 @@ fn plan_with_types(os: &str, functions: &[(&str, &str, &str)]) -> Plan {
             rust: "_".to_owned(),
             luau: LuauType::Held(HeldType {
                 path: (*path).to_owned(),
-                is_hidden: false,
+                hidden_on: Systems::new(),
                 definitions: BTreeMap::from([(
                     Definition {
                         crate_name: "dep".to_owned(),
@@ -196,9 +197,7 @@ fn a_type_can_be_defined_elsewhere_on_each_system() {
 fn a_type_can_be_hidden_on_some_systems() {
     let functions = [("shop::open", "shop::sys::Handle", "::sys::Handle")];
     let mut on_linux = plan_with_types("linux", &functions);
-    for of in on_linux.each_held_type_mut() {
-        of.is_hidden = true;
-    }
+    hide(on_linux.each_held_type_mut());
     let on_windows = plan_with_types("windows", &functions);
     let types = Plan::merge([on_linux, on_windows]).unwrap().luau_types();
     assert!(types.contains("open: () -> sys_Handle,"), "{types}");
@@ -247,7 +246,41 @@ fn define_in_versions(plan: &mut Plan, ids: [u64; 2]) {
 }
 
 fn hide_second_type(plan: &mut Plan) {
-    plan.each_held_type_mut().nth(1).unwrap().is_hidden = true;
+    hide(plan.each_held_type_mut().skip(1));
+}
+
+fn hide<'a>(types: impl Iterator<Item = &'a mut HeldType>) {
+    for of in types {
+        of.hidden_on = of.definitions.values().flatten().cloned().collect();
+    }
+}
+
+/// The module of this version of `shop` does not know the methods of the other one, but some other module can give them.
+#[test]
+fn a_type_of_another_version_of_the_crate_can_have_any_method() {
+    let functions = [
+        ("shop::new", "shop::inside::Till", "::inside::Till"),
+        ("shop::old", "shop::Token", "::Token"),
+    ];
+    let mut plan = plan_with_types("linux", &functions);
+    define_in_versions(&mut plan, [0xa1, 0xb2]);
+    plan.crate_ids = BTreeSet::from([0xa1]);
+    for of in plan.each_held_type_mut() {
+        let definitions = std::mem::take(&mut of.definitions).into_iter();
+        let in_shop = definitions.map(|(mut definition, systems)| {
+            definition.crate_name = "shop".to_owned();
+            (definition, systems)
+        });
+        of.definitions = in_shop.collect();
+    }
+    hide(plan.each_held_type_mut());
+    let types = plan.luau_types();
+    let after = |brand| types.split_once(brand).unwrap().1.lines().next().unwrap();
+    assert!(
+        !after("shop#a1::inside::Till").contains("__index"),
+        "{types}"
+    );
+    assert!(after("shop#b2::Token").contains("__index: any"), "{types}");
 }
 
 /// As from two versions of `dep`, none of which `shop` passes on.
@@ -260,9 +293,7 @@ fn two_types_with_one_path_stay_two() {
     let on = |os| {
         let mut plan = plan_with_types(os, &functions);
         define_in_versions(&mut plan, [0xa1, 0xb2]);
-        for of in plan.each_held_type_mut() {
-            of.is_hidden = true;
-        }
+        hide(plan.each_held_type_mut());
         plan
     };
     let types = Plan::merge([on("linux"), on("windows")])
@@ -325,6 +356,34 @@ fn a_name_can_be_a_type_on_one_system_and_a_module_on_another() {
     ] {
         assert!(bindings.contains(line), "{bindings}");
     }
+}
+
+/// As when an older version of `shop` has the type on Linux, where this one has a module instead.
+#[test]
+fn a_type_only_has_the_methods_of_its_path_where_the_path_leads_to_it() {
+    let mut on_linux = plan_with_types("linux", &[("shop::open", "shop::Token", "::Token")]);
+    hide(on_linux.each_held_type_mut());
+    on_linux
+        .items
+        .extend(plan("linux", &["shop::Token"], &["shop::Token::copy"]).items);
+    let functions = [
+        ("shop::open", "shop::Token", "::Token"),
+        ("shop::Token::parse", "shop::Token", "::Token"),
+    ];
+    let on_windows = plan_with_types("windows", &functions);
+    let plan = Plan::merge([on_linux, on_windows]).unwrap();
+    let bindings = plan.bindings();
+    for line in [
+        r#"#[cfg(target_os = "windows")] methods_of: ::std::option::Option::Some("#,
+        r#"#[cfg(not(target_os = "windows"))] methods_of: ::std::option::Option::None,"#,
+    ] {
+        assert!(bindings.contains(line), "{bindings}");
+    }
+    let types = plan.luau_types();
+    let (_, functions) = types.split_once("type TokenFunctions = {").unwrap();
+    let (functions, _) = functions.split_once('}').unwrap();
+    assert!(functions.contains("parse:"), "{types}");
+    assert!(!functions.contains("copy:"), "{types}");
 }
 
 /// As with C's `long`. A script that is right on one system only is not right.

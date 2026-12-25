@@ -67,12 +67,14 @@ impl Plan {
         // Without anything for scripts, the table of the crate is empty, but there.
         root.table_on = self.systems.clone();
         root.offered_on = self.systems.clone();
-        for (of, systems) in held_types.iter().filter(|(of, _)| !of.is_hidden) {
-            if let Some(mut names) = names_inside(&self.crate_name, &of.path)
+        for (of, systems) in held_types {
+            let public_on = of.public_on(systems);
+            if !public_on.is_empty()
+                && let Some(mut names) = names_inside(&self.crate_name, &of.path)
                 && let Some(entry) =
                     names.try_fold(&mut root, |entry, name| entry.members.get_mut(name))
             {
-                entry.held_type = Some((of, systems.clone()));
+                entry.held_type = Some((of, public_on));
             }
         }
         root
