@@ -528,8 +528,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .must_apply_modulo_regions()
     }
 
-    /// A type that `luau-vm` takes or gives, as a signature has it. `None` if it has one that the bindgen has no
-    /// Luau type for.
+    /// A type that `luau-vm` takes or gives, as a signature has it. `None` for one that `luau_type` does not know, such as a
+    /// `&T` with a `T` of the crate.
     fn type_in_both_languages(&self, inferred: Ty<'tcx>, written: Ty<'tcx>) -> Option<Type> {
         Some(Type {
             rust: self.inferred_or_written(inferred, written).to_string(),
