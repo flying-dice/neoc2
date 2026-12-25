@@ -85,12 +85,13 @@ pub trait Outcome: Sealed {
     fn give(outcome: Self::During<'_>) -> Returned;
 }
 
-/// Keeps a function that captures nothing, so that [`forgotten`] finds it.
+/// Keeps a function that captures nothing, so that [`forgotten`] finds it. For `neoc` too.
+#[doc(hidden)]
 pub fn forget<F>(function: F) {
     const {
         assert!(
             size_of::<F>() == 0,
-            "a function of a module cannot capture anything"
+            "a function for scripts cannot capture anything"
         );
         assert!(
             !mem::needs_drop::<F>(),
@@ -102,7 +103,9 @@ pub fn forget<F>(function: F) {
 
 /// # Safety
 /// [`forget`] must have been called with an `F`, so it has no size.
-unsafe fn forgotten<F>() -> &'static F {
+#[doc(hidden)]
+#[inline]
+pub unsafe fn forgotten<F>() -> &'static F {
     // SAFETY: a value without a size is at every aligned address.
     unsafe { NonNull::<F>::dangling().as_ref() }
 }

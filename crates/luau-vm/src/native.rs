@@ -18,8 +18,9 @@ use crate::{
     typed::{Argument, Value},
 };
 
-/// All kinds of values: what each is in Rust, and how a payload has it. Everything about kinds is made from this one list,
-/// but for `DATA`, which the macro handles itself, and for `ERROR` and `PANIC`, which only `give_or_raise` handles.
+/// All kinds of values: what each is in Rust, and how a payload has it. Everything about
+/// the kinds of arguments and results is made from this one list, but for `DATA`, which the macro handles itself, and for `ERROR` and `PANIC`, which only `give_or_raise` handles.
+/// What can be inside of `DATA` is in `data.rs`.
 macro_rules! kinds {
     (
         arguments { $($KIND:ident, $Type:ty, $to_payload:expr, $from_payload:expr;)* }

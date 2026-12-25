@@ -25,7 +25,7 @@ const STACK_FOR_TABLE: c_int = 3;
 ///
 /// The data is a copy, also of the texts. Luau would not keep those that are in a table with weak values.
 pub fn read(state: &State<'_>, argument: c_int, kept: &mut KeptData) -> Payload {
-    let l = state.stack();
+    let l = state.as_raw();
     let mut reader = Reader {
         l,
         kept,
