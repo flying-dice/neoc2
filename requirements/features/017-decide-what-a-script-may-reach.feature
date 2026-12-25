@@ -3,8 +3,8 @@ Feature: Decide what a script may reach
   I want to say what it may reach on my machine
   So that running it is not the same as trusting it with everything
 
-  A script can calculate, print, load any Luau file that you can read, and ask about the program that runs it: its arguments, folders
-  and system. For anything else it needs a permission:
+  A script can calculate, print, load any Luau file that you can read, and ask about the program that runs it: its arguments, the paths of
+  the current folder, the home folder and neoc, and the system. For anything else it needs a permission:
 
   | permission    | what the script can do with it                                        | what else that means                                              |
   | `read`        | read files and folders                                                | on Linux, also the environment variables, which are files there   |
@@ -96,7 +96,7 @@ Feature: Decide what a script may reach
     neoc never asks, so a script without a terminal does not wait for an answer.
 
     @next
-    Scenario: What stands behind the script is for the script
+    Scenario: Flags behind the script are for the script, and allow nothing
       When I run `neoc main.luau --allow=all`
       Then it exits with status 1
       And stderr contains "--allow=read"
