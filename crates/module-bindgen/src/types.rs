@@ -3,7 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    plan::{Binding, CodeSource, HeldType, LuauType, Parameter, Plan, is_luau_name, names_in},
+    plan::{
+        Binding, CodeSource, HeldType, LuauType, Parameter, Plan, Type, is_luau_name, names_in,
+    },
     systems::{Systems, restriction},
     tree::{Entry, INDENTATION},
 };
@@ -90,8 +92,8 @@ impl<'a> SignaturePrinter<'a> {
             let is_in_luau = |character: char| character.is_ascii_alphanumeric();
             let mut name = in_path.join("_").replace(|one| !is_in_luau(one), "_");
             // Luau's own types and keywords have no capital letter, and neither have `u64` and `i64`.
-            let is_own = !name.contains(|one: char| one.is_ascii_uppercase());
-            if is_own || name.ends_with(FUNCTIONS) {
+            let can_clash_with_luau = !name.contains(|one: char| one.is_ascii_uppercase());
+            if can_clash_with_luau || name.ends_with(FUNCTIONS) {
                 name.push('_');
             }
             while !taken.insert(name.clone()) {
@@ -330,12 +332,8 @@ impl Entry<'_> {
 
 /// For Luau, whatever the errors are and how the parameters are called.
 fn has_same_types(one: &Binding, other: &Binding) -> bool {
-    types_of(one).eq(types_of(other))
-}
-
-fn types_of(binding: &Binding) -> impl Iterator<Item = &LuauType> {
-    let all = binding.parameters.iter().map(|parameter| &parameter.of);
-    all.chain([&binding.result]).map(|of| &of.luau)
+    let luau = |of: &Type| of.luau.clone();
+    one.types().map(luau).eq(other.types().map(luau))
 }
 
 /// Luau ends a comment at a carriage return or a zero too, and what follows would be source.

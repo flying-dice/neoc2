@@ -179,11 +179,8 @@ impl Plan {
             Answer::Offered(Offer::Function(bindings)) => Some(bindings),
             _ => None,
         });
-        let parameters = bindings.flatten().flat_map(|binding| {
-            let parameters = binding.parameters.iter().map(|parameter| &parameter.of);
-            parameters.chain([&binding.result])
-        });
-        let held = parameters.filter_map(|of| match &of.luau {
+        let types = bindings.flatten().flat_map(Binding::types);
+        let held = types.filter_map(|of| match &of.luau {
             LuauType::Held(of) => Some(of),
             _ => None,
         });
@@ -196,16 +193,27 @@ fn held_types_in(answer: &mut Answer) -> impl Iterator<Item = &mut HeldType> {
         Answer::Offered(Offer::Function(bindings)) => &mut bindings[..],
         _ => &mut [],
     };
-    let types = bindings.iter_mut().flat_map(|binding| {
-        let parameters = binding.parameters.iter_mut();
-        parameters
-            .map(|parameter| &mut parameter.of)
-            .chain([&mut binding.result])
-    });
+    let types = bindings.iter_mut().flat_map(Binding::types_mut);
     types.filter_map(|of| match &mut of.luau {
         LuauType::Held(of) => Some(of),
         _ => None,
     })
+}
+
+impl Binding {
+    /// Those of the parameters, and then that of the result.
+    pub(crate) fn types(&self) -> impl Iterator<Item = &Type> {
+        let of_parameters = self.parameters.iter().map(|parameter| &parameter.of);
+        of_parameters.chain([&self.result])
+    }
+
+    fn types_mut(&mut self) -> impl Iterator<Item = &mut Type> {
+        let of_parameters = self
+            .parameters
+            .iter_mut()
+            .map(|parameter| &mut parameter.of);
+        of_parameters.chain([&mut self.result])
+    }
 }
 
 /// The names in a path, as scripts have them: without the `r#` of keywords.
