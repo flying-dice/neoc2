@@ -35,8 +35,8 @@ local function finish(isOk, ...)
 		return ...
 	end
 	-- Luau makes a text of the error. If that is not possible, it ends the process.
-	local isText = type(result) == "string" or type(result) == "number"
-	error(if isText then result else "the error of a configuration must be a text", 0)
+	local isTextOrNumber = type(result) == "string" or type(result) == "number"
+	error(if isTextOrNumber then result else "the error of a configuration must be a text", 0)
 end
 
 return function()

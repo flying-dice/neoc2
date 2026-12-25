@@ -94,7 +94,9 @@ impl Navigator {
     }
 
     fn locate(&self, name: &Path) -> Option<PathBuf> {
-        self.files.locate(name).map(|path| from_its_parts(&path))
+        self.files
+            .locate(name)
+            .map(|path| normalize_host_path(&path))
     }
 
     /// The path of the module that this file is: without its suffix, and without the `init` of a folder. `None` if the
@@ -105,7 +107,7 @@ impl Navigator {
         let mut paths = SUFFIXES
             .iter()
             .map(|suffix| with_suffix(&without_suffix, suffix));
-        if !paths.any(|path| self.is_same_but_for_case(file, &path)) {
+        if !paths.any(|path| self.is_same_but_for_ascii_case(file, &path)) {
             return None;
         }
         if let Some(folder) = self.folder_of_init(file) {
@@ -125,17 +127,17 @@ impl Navigator {
     fn folder_of_init<'a>(&self, file: &'a Path) -> Option<&'a Path> {
         let folder = file.parent().filter(|folder| folder.file_name().is_some());
         let init = with_suffix(&file.with_file_name(INIT), file.extension()?);
-        folder.filter(|_| self.is_same_but_for_case(file, &init))
+        folder.filter(|_| self.is_same_but_for_ascii_case(file, &init))
     }
 
     fn is_luau_configuration(&self, file: &Path) -> bool {
-        self.is_same_but_for_case(file, &file.with_file_name(LUAU_CONFIGURATION))
+        self.is_same_but_for_ascii_case(file, &file.with_file_name(LUAU_CONFIGURATION))
     }
 
     /// Whether both paths are the same, also if nothing is there, or their names only differ in upper and lower
     /// case and both lead to one file, as `Init.luau` and `init.luau` do on Windows. A link with another name does
     /// not count.
-    fn is_same_but_for_case(&self, file: &Path, other: &Path) -> bool {
+    fn is_same_but_for_ascii_case(&self, file: &Path, other: &Path) -> bool {
         let names = file.file_name().zip(other.file_name());
         let is_alike = names.is_some_and(|(name, other)| name.eq_ignore_ascii_case(other));
         let is_one_file = || {
@@ -205,7 +207,7 @@ impl Navigator {
         }
         let path = self.files.alias(name, &self.path);
         path.map_or(NAVIGATE_NOT_FOUND, |path| {
-            self.go_to(from_its_parts(&path), Place::Files)
+            self.go_to(normalize_host_path(&path), Place::Files)
         })
     }
 
@@ -347,9 +349,9 @@ impl Navigator {
     }
 }
 
-/// Every path from the host goes through this, because it can end with a separator, and a suffix must not come
-/// behind that.
-fn from_its_parts(path: &Path) -> PathBuf {
+/// For a path from [`Files::locate`] or [`Files::alias`], because it can end with a separator, and a suffix must
+/// not come behind that.
+fn normalize_host_path(path: &Path) -> PathBuf {
     path.components().collect()
 }
 

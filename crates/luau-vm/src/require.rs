@@ -185,7 +185,12 @@ unsafe fn refuse_zero_byte(l: *mut lua_State) {
 /// `script` must end with a zero, and must stay as it is while the result is in use.
 unsafe fn script_name<'a>(script: *const c_char) -> Option<Cow<'a, Path>> {
     // SAFETY: as above. What is behind the first byte ends with the same zero.
-    unsafe { (script.cast::<u8>().read() == b'@').then(|| path_of(CStr::from_ptr(script.add(1))))? }
+    unsafe {
+        if script.cast::<u8>().read() != b'@' {
+            return None;
+        }
+        path_of(CStr::from_ptr(script.add(1)))
+    }
 }
 
 unsafe extern "C-unwind" fn reset(

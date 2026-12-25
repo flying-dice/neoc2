@@ -56,9 +56,10 @@ fn has_enough_stack() -> bool {
 }
 
 fn run(file: &Path, wants_native_code: bool) -> Outcome {
-    let source = fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let explain = |error| format!("{}: {error}", file.display());
+    let source = fs::read(file).map_err(explain)?;
     let files = FilesAndLibrary::new();
-    let name = files.name(&files.path_of_script(file));
+    let name = files.name(&files.path_of_script(file).map_err(explain)?);
     let name = [b"@", name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;
     let mut vm = if wants_native_code {

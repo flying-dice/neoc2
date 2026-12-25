@@ -1,4 +1,5 @@
 use std::{
+    convert::Infallible,
     env, fs, io,
     path::{self, Component, Path, PathBuf},
 };
@@ -10,7 +11,7 @@ const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"
 
 /// The files on the disk, and Lute's library, whose paths start with `@`.
 pub struct FilesAndLibrary {
-    /// Empty if it was deleted.
+    /// Empty if the system does not say, such as when it was deleted.
     current_directory: PathBuf,
 }
 
@@ -25,50 +26,49 @@ impl FilesAndLibrary {
     ///
     /// Links stay in the path, as in Lute, so that a script finds the files next to the link. Only a `..`
     /// after a link leads out of the folder behind it.
-    pub fn path_of_script(&self, file: &Path) -> PathBuf {
+    pub fn path_of_script(&self, file: &Path) -> io::Result<PathBuf> {
         // On Windows this leaves no `..`, because that system does not look at links first.
         let Ok(absolute) = path::absolute(file) else {
             // The system does not say, such as when the current directory was deleted. The script can run, but not
             // find its files.
-            return file.to_owned();
+            return Ok(file.to_owned());
         };
-        self.without_links_before_parents(&absolute)
-    }
-
-    fn without_links_before_parents(&self, path: &Path) -> PathBuf {
-        without_parents(path, |mut folder| {
-            // The system has just followed these links to the script, so they end somewhere.
-            while let Ok(target) = fs::read_link(self.on_disk(&folder)) {
-                // It does not say where if that path is too long.
-                if let Ok(real_folder) = fs::canonicalize(self.on_disk(&folder)) {
-                    return real_folder;
-                }
-                folder.pop();
-                folder = self.without_links_before_parents(&folder.join(target));
+        without_parents(&absolute, |folder| {
+            if self.ask(&folder, fs::symlink_metadata)?.is_symlink() {
+                self.ask(&folder, fs::canonicalize)
+            } else {
+                Ok(folder)
             }
-            folder
         })
     }
 
-    /// The path to ask the system about: the shorter one of this path and the way to it from the current directory.
-    /// The system finds nothing by a path that is too long, such as over 4,095 bytes on Linux, though a script can
-    /// run from inside of such a folder.
-    fn on_disk(&self, path: &Path) -> PathBuf {
+    /// Asks the system about this path. If it cannot say, asks again by the way from the current directory. It
+    /// takes no path that is too long, such as over 4,095 bytes on Linux, but a script can run from inside of such
+    /// a folder.
+    fn ask<T>(&self, path: &Path, question: impl Fn(PathBuf) -> io::Result<T>) -> io::Result<T> {
+        question(path.to_owned()).or_else(|error| {
+            if error.kind() == io::ErrorKind::NotFound {
+                return Err(error);
+            }
+            question(self.way_to(path)).map_err(|_| error)
+        })
+    }
+
+    fn way_to(&self, path: &Path) -> PathBuf {
         let both = self.current_directory.components().zip(path.components());
         let shared = both.take_while(|(ours, its)| ours == its).count();
         if shared == 0 {
             return path.to_owned();
         }
         let up = self.current_directory.components().skip(shared);
-        let way = up.map(|_| Component::ParentDir);
-        let way: PathBuf = way.chain(path.components().skip(shared)).collect();
-        if way.as_os_str().is_empty() {
-            ".".into()
-        } else if way.as_os_str().len() < path.as_os_str().len() {
-            way
-        } else {
-            path.to_owned()
-        }
+        let up = up.map(|_| Component::ParentDir);
+        let down = path.components().skip(shared);
+        // The dot is for the current directory itself.
+        [Component::CurDir]
+            .into_iter()
+            .chain(up)
+            .chain(down)
+            .collect()
     }
 }
 
@@ -86,7 +86,8 @@ impl Files for FilesAndLibrary {
             Err(_) => name.to_owned(),
         };
         // Unlike the system, Luau and Lute do not look where a link leads before a `..`.
-        let path = without_parents(&self.current_directory.join(name), |folder| folder);
+        let path = self.current_directory.join(name);
+        let Ok(path) = without_parents(&path, Ok::<_, Infallible>);
         path.is_absolute().then_some(path)
     }
 
@@ -114,10 +115,12 @@ impl Files for FilesAndLibrary {
             library_file(path).map(|(file, _)| file.into())
         } else {
             // The system knows every way to write a path: links, upper and lower case, and drives.
-            let on_disk = self.on_disk(path);
-            // The system does not say it if it is too long. The path tells the file from others then.
-            let real_path = || fs::canonicalize(&on_disk).unwrap_or_else(|_| path.to_owned());
-            on_disk.is_file().then(real_path)
+            // It does not say the full path if that is too long. The one asked for tells the file from others then.
+            let real_path = || self.ask(path, fs::canonicalize);
+            let is_file = self
+                .ask(path, fs::metadata)
+                .is_ok_and(|found| found.is_file());
+            is_file.then(|| real_path().unwrap_or_else(|_| path.to_owned()))
         }
     }
 
@@ -128,7 +131,8 @@ impl Files for FilesAndLibrary {
             let next = LIBRARY.get(index_after);
             next.is_some_and(|(file, _)| Path::new(file).starts_with(path))
         } else {
-            self.on_disk(path).is_dir()
+            self.ask(path, fs::metadata)
+                .is_ok_and(|found| found.is_dir())
         }
     }
 
@@ -137,7 +141,7 @@ impl Files for FilesAndLibrary {
             let (_, source) = library_file(file).ok_or(io::ErrorKind::NotFound)?;
             Ok(source.into())
         } else {
-            fs::read(self.on_disk(file))
+            self.ask(file, fs::read)
         }
     }
 
@@ -153,17 +157,20 @@ impl Files for FilesAndLibrary {
 
 /// The path without any `..`. Each one leads out of what `target` gives for the folder before it. Above a root it
 /// stays in it, as for the system and in Lute, so `/../shop` is `/shop`.
-fn without_parents(path: &Path, target: impl Fn(PathBuf) -> PathBuf) -> PathBuf {
+fn without_parents<E>(
+    path: &Path,
+    target: impl Fn(PathBuf) -> Result<PathBuf, E>,
+) -> Result<PathBuf, E> {
     let mut result = PathBuf::new();
     for part in path.components() {
         if part == Component::ParentDir {
-            result = target(result);
+            result = target(result)?;
             result.pop();
         } else {
             result.push(part);
         }
     }
-    result
+    Ok(result)
 }
 
 fn has_library_prefix(path: &Path) -> bool {
