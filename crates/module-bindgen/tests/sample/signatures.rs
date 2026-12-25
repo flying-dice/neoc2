@@ -171,6 +171,7 @@ pub mod parts {
         loop {}
     }
 
+    // The number says how often it was doubled, so the last one has more than 2^25 values.
     type Doubled4 = Option<(Eight, Eight)>;
     type Doubled5 = Option<(Doubled4, Doubled4)>;
     type Doubled6 = Option<(Doubled5, Doubled5)>;
@@ -194,7 +195,7 @@ pub mod parts {
     type Doubled24 = Option<(Doubled23, Doubled23)>;
     type Doubled25 = Option<(Doubled24, Doubled24)>;
 
-    /// The bindgen could not even write the type down.
+    /// The bindgen has to stop counting early: the whole type is too large to go through, or to print.
     pub fn millions() -> Doubled25 {
         None
     }
