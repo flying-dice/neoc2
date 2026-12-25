@@ -142,6 +142,49 @@ fn a_file_copied_onto_itself_stays_whole() {
     assert_eq!(contents(&path), b"content");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_file_that_nobody_may_write_can_be_copied_onto_itself() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let folder = TempDir::new().unwrap();
+    let path = within(&folder, "file");
+    put(&path, b"content");
+    std::fs::set_permissions(
+        folder.path().join("file"),
+        std::fs::Permissions::from_mode(0o444),
+    )
+    .unwrap();
+    copy(&path, &path).unwrap();
+    assert_eq!(contents(&path), b"content");
+}
+
+#[test]
+fn a_file_with_more_than_a_text_can_have_is_an_error() {
+    let folder = TempDir::new().unwrap();
+    let path = within(&folder, "file");
+    put(&path, b"content");
+    for (size, expected) in [(6, Some(ErrorKind::FileTooLarge)), (7, None)] {
+        let file = open_to_read(&path).unwrap();
+        assert_eq!(kind_of_error(read_at_most(file, size)), expected);
+        close(file).unwrap();
+    }
+}
+
+/// Nobody writes to it, so opening it would wait for ever.
+#[cfg(unix)]
+#[test]
+fn a_pipe_is_not_copied() {
+    let folder = TempDir::new().unwrap();
+    let pipe = within(&folder, "pipe");
+    let made = std::process::Command::new("mkfifo")
+        .arg(path_of(&pipe).unwrap())
+        .status();
+    assert!(made.unwrap().success());
+    let refused = kind_of_error(copy(&pipe, &within(&folder, "copy")));
+    assert_eq!(refused, Some(ErrorKind::InvalidInput));
+}
+
 #[test]
 fn a_copy_replaces_all_of_a_longer_file() {
     let folder = TempDir::new().unwrap();
@@ -229,6 +272,7 @@ fn a_folder_lists_names_and_types_in_order() {
 }
 
 /// On Windows, whoever runs it must be allowed to make links.
+#[cfg(any(unix, windows))]
 #[test]
 fn removing_a_link_to_a_folder_keeps_the_folder() {
     let folder = TempDir::new().unwrap();

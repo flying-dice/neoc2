@@ -1,7 +1,7 @@
 //! The open files. A script has a number for each, because the bindgen gives it no objects yet.
 //!
-//! Each thread has its own, as it has its own VM. So no script gets at the files of one on another thread, and they are
-//! closed when the thread ends.
+//! They belong to a thread, because `neoc` gives each VM a thread of its own, which ends with it. So no script gets at the
+//! files of another VM, and nothing stays open after one.
 
 use std::{cell::RefCell, collections::BTreeMap, fs::File, rc::Rc};
 
@@ -19,7 +19,7 @@ thread_local! {
 }
 
 /// Keeps the file that `open` opens, which it does not do if there is no number left for it.
-pub fn add_opened(open: impl FnOnce() -> Result<File, Error>) -> Result<usize, Error> {
+pub fn open_and_keep(open: impl FnOnce() -> Result<File, Error>) -> Result<usize, Error> {
     OPEN_FILES.with_borrow_mut(|open_files| {
         let handle = open_files.last_handle.checked_add(1);
         let handle = handle.ok_or(Error::NoHandleLeft)?;
