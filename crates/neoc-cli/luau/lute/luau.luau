@@ -1,5 +1,5 @@
 --!strict
--- `@lute/luau`. `typeofModule` is not here yet, because it needs Luau's type checker.
+-- `@lute/luau`.
 local luau = require("@neoc/luau")
 
 return table.freeze({
@@ -9,4 +9,5 @@ return table.freeze({
 	compile = luau.compile,
 	load = luau.load,
 	resolveModule = luau.resolve_module,
+	typeofModule = luau.type_of_module,
 })

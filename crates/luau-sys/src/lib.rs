@@ -129,6 +129,14 @@ unsafe extern "C-unwind" {
     pub fn lute_load(l: *mut lua_State) -> c_int;
     pub fn lute_parse(l: *mut lua_State) -> c_int;
     pub fn lute_parse_expression(l: *mut lua_State) -> c_int;
+
+    /// From `types.cpp`, for a script to call with the path of a module. `read` returns the text of the file at a path,
+    /// or nil, and `resolve` the path of what a script requires.
+    pub fn lute_type_of_module(
+        l: *mut lua_State,
+        read: lua_CFunction,
+        resolve: lua_CFunction,
+    ) -> c_int;
 }
 
 unsafe extern "C" {

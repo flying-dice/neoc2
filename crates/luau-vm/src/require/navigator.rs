@@ -353,6 +353,13 @@ impl Navigator {
         }
     }
 
+    /// What is in the file that [`Self::resolved_path`] says, or that a script would find by this name. `None` if it
+    /// cannot be read.
+    pub(super) fn read(&self, name: &Path) -> Option<Vec<u8>> {
+        let file = self.file_at(self.locate(name)?)?;
+        self.files.read(&file.real_path).ok()
+    }
+
     /// Looks for the file with the aliases of this folder, and reads it if there is exactly one. The library
     /// only asks for it on the way up from a script, so the folder is always one of [`Files`].
     pub(super) fn read_configuration(&mut self) -> ConfigStatus {

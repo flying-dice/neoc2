@@ -20,7 +20,7 @@ use luau_sys::*;
 
 pub(crate) use navigator::Navigator;
 use navigator::{ModuleSource, path_of};
-pub(crate) use resolve::{add_resolve, resolve_module};
+pub(crate) use resolve::{add_resolve, read_file, resolve_module};
 
 use crate::{
     integer::add_types,

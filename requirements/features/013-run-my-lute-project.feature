@@ -51,11 +51,7 @@ Feature: Run my Lute project
       | std/syntax/printer.test.luau |
       | std/syntax/query.test.luau   |
       | std/syntax/utils.test.luau   |
-
-    @next
-    Examples: The type of a module in `@lute/luau`, which needs Luau's type checker
-      | file               |
-      | std/luau.test.luau |
+      | std/luau.test.luau           |
 
     @next
     Examples: `@lute/task`, `@lute/net`, `@lute/vm` and watching files, which wait for async and threads
@@ -252,6 +248,70 @@ Feature: Run my Lute project
       """
     When I run `neoc main.luau`
     Then stdout is "/fruit/pears.luau"
+
+  Scenario: A script finds out the type of what another one returns
+    Given a file `main.luau` containing:
+      """
+      local luau = require("@std/luau")
+      for name, property in luau.typeofModule("shop/pears.luau").head[1].properties do
+        print(name, property.read.tag)
+      end
+      print(luau.typeofModule("shop/plums.luau"))
+      """
+    And a file `shop/pears.luau` containing:
+      """
+      return { price = require("./price") }
+      """
+    And a file `shop/price.luau` containing:
+      """
+      error("nobody runs this")
+      return 3
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      price	number
+      nil
+      """
+
+  Scenario: The type of a module follows the configuration of its folder
+    Given a file `main.luau` containing:
+      """
+      local luau = require("@std/luau")
+      for _, folder in { "any", "json", "luau" } do
+        print(folder, luau.typeofModule(`{folder}/pears.luau`).head[1].tag)
+      end
+      """
+    And a file `any/pears.luau` containing:
+      """
+      local price = 3
+      return price
+      """
+    And a file `json/pears.luau` containing:
+      """
+      local price = 3
+      return price
+      """
+    And a file `json/.luaurc` containing:
+      """
+      { "languageMode": "strict" }
+      """
+    And a file `luau/pears.luau` containing:
+      """
+      local price = 3
+      return price
+      """
+    And a file `luau/.config.luau` containing:
+      """
+      return { luau = { languagemode = "strict" } }
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      any	any
+      json	number
+      luau	number
+      """
 
   Scenario: Syntax that Lute has no tree for is an error, and not a tree without it
     Given a file `main.luau` containing:

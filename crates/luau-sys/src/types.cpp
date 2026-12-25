@@ -1,0 +1,168 @@
+// `typeofModule` of Lute 1.0.0, on Luau's type checker. Lute's own `type.cpp` makes the tables from the types.
+
+#include <exception>
+#include <optional>
+#include <string>
+#include <unordered_map>
+
+#include "Luau/Ast.h"
+#include "Luau/BuiltinDefinitions.h"
+#include "Luau/Config.h"
+#include "Luau/ConfigResolver.h"
+#include "Luau/FileResolver.h"
+#include "Luau/Frontend.h"
+#include "Luau/LuauConfig.h"
+#include "Luau/Type.h"
+
+#include "lua.h"
+#include "lualib.h"
+
+#include "lute/type.h"
+
+namespace
+{
+
+// The files as `require` finds them, through two functions for scripts to call.
+struct Files
+{
+    lua_State* L;
+    // Returns the text of a file, or nil.
+    lua_CFunction read;
+    // As `resolveModule` of `@lute/luau`.
+    lua_CFunction resolve;
+
+    std::optional<std::string> readFile(const std::string& name) const
+    {
+        lua_pushcfunction(L, read, "read");
+        lua_pushlstring(L, name.data(), name.size());
+        lua_call(L, 1, 1);
+        return popText();
+    }
+
+    std::optional<std::string> resolveModule(const std::string& required, const std::string& script) const
+    {
+        lua_pushcfunction(L, resolve, "resolve");
+        lua_pushlstring(L, required.data(), required.size());
+        lua_pushfstring(L, "@%s", script.c_str());
+        if (lua_pcall(L, 2, 1, 0) == LUA_OK)
+            return popText();
+        // As in Lute, what comes from a module that is not there has no type, which is an error if it is returned.
+        lua_pop(L, 1);
+        return std::nullopt;
+    }
+
+private:
+    std::optional<std::string> popText() const
+    {
+        std::optional<std::string> result;
+        size_t size = 0;
+        if (const char* text = lua_tolstring(L, -1, &size))
+            result.emplace(text, size);
+        lua_pop(L, 1);
+        return result;
+    }
+};
+
+struct ModuleFiles : Luau::FileResolver
+{
+    explicit ModuleFiles(const Files& files)
+        : files(files)
+    {
+    }
+
+    std::optional<Luau::SourceCode> readSource(const Luau::ModuleName& name) override
+    {
+        std::optional<std::string> source = files.readFile(name);
+        if (!source)
+            return std::nullopt;
+        return Luau::SourceCode{std::move(*source), Luau::SourceCode::Module};
+    }
+
+    std::optional<Luau::ModuleInfo> resolveModule(
+        const Luau::ModuleInfo* script,
+        Luau::AstExpr* required,
+        const Luau::TypeCheckLimits&
+    ) override
+    {
+        const Luau::AstExprConstantString* path = required->as<Luau::AstExprConstantString>();
+        if (!path)
+            return std::nullopt;
+        std::optional<std::string> name = files.resolveModule(std::string(path->value.data, path->value.size), script->name);
+        if (!name)
+            return std::nullopt;
+        return Luau::ModuleInfo{std::move(*name)};
+    }
+
+    const Files& files;
+};
+
+// The configurations of the folders around a module, of which the closest wins. They can ask for strict types.
+struct ConfigurationFiles : Luau::ConfigResolver
+{
+    explicit ConfigurationFiles(const Files& files)
+        : files(files)
+    {
+        outermost.mode = Luau::Mode::NoCheck;
+    }
+
+    const Luau::Config& getConfig(const Luau::ModuleName& name, const Luau::TypeCheckLimits& limits) const override
+    {
+        size_t end = name.find_last_of('/');
+        if (end == std::string::npos)
+            return outermost;
+
+        std::string folder = name.substr(0, end);
+        if (auto known = configurations.find(folder); known != configurations.end())
+            return known->second;
+
+        Luau::Config result = getConfig(folder, limits);
+        // As in Lute, one with an error does not count, and neither do two in one folder.
+        std::optional<std::string> json = files.readFile(folder + "/" + Luau::kConfigName);
+        std::optional<std::string> luau = files.readFile(folder + "/" + Luau::kLuauConfigName);
+        if (json && !luau)
+            Luau::parseConfig(*json, result);
+        else if (luau && !json)
+            Luau::extractLuauConfig(*luau, result, std::nullopt, Luau::InterruptCallbacks{});
+        return configurations[folder] = std::move(result);
+    }
+
+    const Files& files;
+    Luau::Config outermost;
+    mutable std::unordered_map<std::string, Luau::Config> configurations;
+};
+
+} // namespace
+
+// For a script to call with the path of a module. Leaves the types that it returns, or nil if there is no such module.
+extern "C" int lute_type_of_module(lua_State* L, lua_CFunction read, lua_CFunction resolve)
+{
+    std::string path = luaL_checkstring(L, 1);
+
+    Files files{L, read, resolve};
+    ModuleFiles moduleFiles(files);
+    ConfigurationFiles configurationFiles(files);
+    Luau::FrontendOptions options;
+    options.retainFullTypeGraphs = true;
+    // The types that Lute 1.0.0 returns are those of the old solver.
+    Luau::Frontend frontend(Luau::SolverMode::Old, &moduleFiles, &configurationFiles, options);
+    Luau::registerBuiltinGlobals(frontend, frontend.globals);
+    Luau::freeze(frontend.globals.globalTypes);
+
+    std::string problem;
+    try
+    {
+        frontend.check(path);
+    }
+    catch (const Luau::InternalCompilerError& error)
+    {
+        problem = error.what();
+    }
+    if (!problem.empty())
+        luaL_error(L, "the type checker failed: %s", problem.c_str());
+
+    if (Luau::ModulePtr module = frontend.moduleResolver.getModule(path))
+        Luau::serializeTypePack(L, module->returnType);
+    else
+        lua_pushnil(L);
+    return 1;
+}

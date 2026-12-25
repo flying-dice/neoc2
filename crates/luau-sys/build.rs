@@ -1,9 +1,9 @@
 use std::{fs, path::Path};
 
 /// The parts of Luau that run scripts: the VM, the compiler, the generator of native code, `require`, and what
-/// these need.
-const PARTS: [&str; 8] = [
-    "Common", "Ast", "Bytecode", "Compiler", "VM", "CodeGen", "Config", "Require",
+/// these need. And the type checker, `Analysis`.
+const PARTS: [&str; 9] = [
+    "Common", "Ast", "Bytecode", "Compiler", "VM", "CodeGen", "Config", "Require", "Analysis",
 ];
 
 fn main() {
@@ -41,8 +41,21 @@ fn main() {
         }
     }
 
+    // What makes tables for scripts from the types of the checker.
+    let lute = Path::new("../../vendor/lute/lute");
+    println!("cargo::rerun-if-changed={}", lute.display());
+    build
+        .include(lute.join("common/include"))
+        .include(lute.join("luau/include"))
+        .file(lute.join("luau/src/type.cpp"));
+
     println!("cargo::rerun-if-changed=src");
     build
-        .files(["src/check.cpp", "src/stdout.cpp", "src/syntax.cpp"])
+        .files([
+            "src/check.cpp",
+            "src/stdout.cpp",
+            "src/syntax.cpp",
+            "src/types.cpp",
+        ])
         .compile("luau");
 }

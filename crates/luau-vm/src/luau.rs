@@ -7,9 +7,12 @@ use std::ffi::c_int;
 
 use luau_sys::*;
 
-use crate::{require::resolve_module, vm::Offer};
+use crate::{
+    require::{read_file, resolve_module},
+    vm::Offer,
+};
 
-/// `parse`, `parse_expression`, `create_span`, `compile`, `load` and `resolve_module`, for a
+/// `parse`, `parse_expression`, `create_span`, `compile`, `load`, `resolve_module` and `type_of_module`, for a
 /// [`Module`](crate::Module).
 pub fn luau_functions() -> Vec<Offer> {
     // SAFETY: all of them are made for scripts to call, and check their arguments.
@@ -21,6 +24,7 @@ pub fn luau_functions() -> Vec<Offer> {
             Offer::from_c(c"compile", lute_compile),
             Offer::from_c(c"load", load),
             Offer::from_c(c"resolve_module", resolve_module),
+            Offer::from_c(c"type_of_module", type_of_module),
         ]
     }
 }
@@ -33,6 +37,11 @@ unsafe extern "C-unwind" fn load(l: *mut lua_State) -> c_int {
         luau_codegen_compile(l, -1);
     }
     1
+}
+
+unsafe extern "C-unwind" fn type_of_module(l: *mut lua_State) -> c_int {
+    // SAFETY: called by a script. It checks the argument, and calls the two functions as a script would.
+    unsafe { lute_type_of_module(l, read_file, resolve_module) }
 }
 
 #[cfg(test)]
@@ -99,12 +108,19 @@ mod tests {
             assert(require('@test/luau') == luau)");
     }
 
+    /// `/shop/pears.luau` returns nothing.
+    #[test]
+    fn a_module_has_a_type_only_if_it_is_there() {
+        run("assert(luau.type_of_module('/shop/plums.luau') == nil)
+            assert(luau.type_of_module('/shop/pears.luau').tag == 'typepack')");
+    }
+
     #[test]
     fn a_wrong_argument_is_an_error() {
         run("local compiled = luau.compile('return 1')
             for name, arguments in {
                 parse = { {} }, parse_expression = { {} }, compile = { {} }, create_span = { {} },
-                resolve_module = { './pears' },
+                resolve_module = { './pears' }, type_of_module = { {} },
             } do
                 assert(not pcall(luau[name], table.unpack(arguments)), name)
                 assert(not pcall(luau[name]), name)
