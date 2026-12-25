@@ -155,12 +155,17 @@ impl ObjectType {
 
 /// As in `Duration`: without its path and type parameters. What has no path, such as `(String, u32)`, keeps all of its name.
 #[cold]
-fn name<T>() -> CString {
-    // No name in Rust source has a zero.
-    CString::new(short_name(type_name::<T>())).unwrap_or_default()
+fn short_name<T>() -> String {
+    without_path(type_name::<T>())
 }
 
-fn short_name(whole: &str) -> String {
+/// The same for Luau.
+fn name<T>() -> CString {
+    // No name in Rust source has a zero.
+    CString::new(short_name::<T>()).unwrap_or_default()
+}
+
+fn without_path(whole: &str) -> String {
     // A path can have such a group in front of it too, as in `<App as Shop>::open::Basket`.
     let mut groups = 0;
     let mut before = ' ';
@@ -381,15 +386,13 @@ fn borrow_exclusively<'call, T: 'static>(
 
 #[cold]
 fn refuse_used<T>(state: &State<'_>, argument: c_int) -> ! {
-    let name = name::<T>();
-    let name = name.to_string_lossy();
+    let name = short_name::<T>();
     state.refuse(argument, &format!("this call uses the {name} already"))
 }
 
 #[cold]
 fn refuse_taken<T>(state: &State<'_>, argument: c_int, content: &Content<T>) -> ! {
-    let name = name::<T>();
-    let name = name.to_string_lossy();
+    let name = short_name::<T>();
     let Content::TakenBy(taker) = content else {
         unreachable!("only for a value that is gone")
     };

@@ -531,10 +531,9 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     /// A type that `luau-vm` takes or gives, as a signature has it. `None` for one that `luau_type` does not know, such as a
     /// `&T` with a `T` of the crate.
     fn type_in_both_languages(&self, inferred: Ty<'tcx>, written: Ty<'tcx>) -> Option<Type> {
-        Some(Type {
-            rust: self.inferred_or_written(inferred, written).to_string(),
-            luau: self.luau_type(inferred)?,
-        })
+        let luau = self.luau_type(inferred)?;
+        let rust = self.inferred_or_written(inferred, written).to_string();
+        Some(Type { rust, luau })
     }
 
     /// What `luau-vm` makes of a type.
