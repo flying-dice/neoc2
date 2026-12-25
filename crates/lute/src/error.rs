@@ -3,6 +3,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::crypto::{PASSWORD_MEMORY_KIB, PASSWORD_ROUNDS};
+
 /// Why a function of this crate failed: the system refused it, or a script passed what it cannot use.
 #[derive(Debug)]
 pub enum Error {
@@ -14,10 +16,8 @@ pub enum Error {
     ExecutablePath(io::Error),
     ExpensivePasswordHash,
     HandlesExhausted,
-    Stdin(io::Error),
     NoHomeDirectory,
     NotUtf8(PathBuf),
-    Stdout(io::Error),
     PasswordHash(argon2::password_hash::Error),
     /// What failed, at which path, and why.
     Path {
@@ -32,16 +32,18 @@ pub enum Error {
         other: PathBuf,
         error: io::Error,
     },
+    /// What a program wrote cannot be read, or is longer than a text can be.
+    ProgramOutput(io::Error),
     Random(getrandom::Error),
     Reading(io::Error),
     Spawning(io::Error),
+    Stdin(io::Error),
+    Stdout(io::Error),
     /// What the system does not say about itself, and why.
     SystemInformation {
         what: &'static str,
         error: sysinfo::Error,
     },
-    /// What a program wrote cannot be read, or is longer than a text can be.
-    ProgramOutput(io::Error),
     /// The variables that a script has changed would take too much memory.
     TooManyVariables,
     /// A program would get more in its arguments and variables than any system allows.
@@ -105,16 +107,16 @@ impl fmt::Display for Error {
             }
             Self::EndOfInput => f.write_str("end of file"),
             Self::ExecutablePath(error) => write!(f, "failed to get executable path: {error}"),
-            Self::ExpensivePasswordHash => f.write_str(
-                "the password hash needs more than 1 GiB of memory, or more work than 4 rounds with that much",
+            Self::ExpensivePasswordHash => write!(
+                f,
+                "the password hash needs more than {} MiB of memory, or more work than {PASSWORD_ROUNDS} rounds with that much",
+                PASSWORD_MEMORY_KIB >> 10
             ),
-            Self::Stdin(error) => write!(f, "Error reading input: {error}"),
-            Self::HandlesExhausted => {
-                f.write_str("This thread has no number left for another file, even after closing some")
-            }
+            Self::HandlesExhausted => f.write_str(
+                "This thread has no number left for another file, even after closing some",
+            ),
             Self::NoHomeDirectory => f.write_str("failed to get home directory"),
             Self::NotUtf8(path) => write!(f, "not UTF-8: {}", path.display()),
-            Self::Stdout(error) => write!(f, "Error writing output: {error}"),
             Self::PasswordHash(error) => write!(f, "failed to hash the password: {error}"),
             Self::Path {
                 action,
@@ -132,13 +134,17 @@ impl fmt::Display for Error {
                 path.display(),
                 other.display()
             ),
+            Self::ProgramOutput(error) => {
+                write!(f, "Failed to read what the process wrote: {error}")
+            }
             Self::Random(error) => write!(f, "the system has no random bytes: {error}"),
             Self::Reading(error) => write!(f, "Error reading file: {error}"),
             Self::Spawning(error) => write!(f, "Failed to spawn process: {error}"),
+            Self::Stdin(error) => write!(f, "Error reading input: {error}"),
+            Self::Stdout(error) => write!(f, "Error writing output: {error}"),
             Self::SystemInformation { what, error } => {
                 write!(f, "the system does not say {what}: {error}")
             }
-            Self::ProgramOutput(error) => write!(f, "Failed to read what the process wrote: {error}"),
             Self::TooManyVariables => {
                 f.write_str("the changed environment variables are too long together")
             }

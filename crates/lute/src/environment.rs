@@ -32,13 +32,13 @@ struct Change {
 /// For all changes together. No system gives a program as much in its variables.
 const MAX_SIZE_OF_CHANGES: usize = 64 << 20;
 
+/// More than what the map and the system need for each of the three texts of a change.
+const OVERHEAD_OF_CHANGE: usize = 256;
+
 /// How much memory a change takes, so that many short ones count too.
 fn size_of_change(name: &OsStr, value: Option<&OsStr>) -> usize {
-    /// More than what the map and the system need for each of the three texts.
-    const OVERHEAD: usize = 256;
-
     // The key is as long as the name.
-    2 * name.len() + value.map_or(0, OsStr::len) + OVERHEAD
+    2 * name.len() + value.map_or(0, OsStr::len) + OVERHEAD_OF_CHANGE
 }
 
 impl Change {
@@ -162,8 +162,12 @@ fn key(name: &OsStr) -> OsString {
     }
 }
 
-/// As Windows does it, which leaves a letter as it is if it would become several, such as `ß`.
+/// As Windows does it, which leaves a letter as it is if it would become several, such as `ß`, or if it takes two units of
+/// UTF-16.
 fn upper_case(letter: char) -> char {
+    if letter.len_utf16() > 1 {
+        return letter;
+    }
     let mut letters = letter.to_uppercase();
     match (letters.next(), letters.next()) {
         (Some(upper), None) => upper,
@@ -209,7 +213,8 @@ mod tests {
         let refused = set(b"LUTE_B", Some(&value)).unwrap_err();
         assert_eq!(refused.kind(), ErrorKind::QuotaExceeded);
         set(b"LUTE_A", Some(b"")).unwrap();
-        let names = (0..MAX_SIZE_OF_CHANGES / 256).map(|number| format!("LUTE_{number}"));
+        let names =
+            (0..MAX_SIZE_OF_CHANGES / OVERHEAD_OF_CHANGE).map(|number| format!("LUTE_{number}"));
         let mut changes = names.map(|name| set(name.as_bytes(), Some(b"")));
         assert!(changes.any(|change| change.is_err()));
     }

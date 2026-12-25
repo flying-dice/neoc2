@@ -8,7 +8,7 @@ use std::{
 };
 
 use crate::{
-    environment,
+    MAX_TEXT_SIZE, environment,
     error::{Error, utf8_path},
     os_text,
 };
@@ -145,7 +145,7 @@ fn finish_with_output(mut command: Command) -> Result<Finished, Error> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut program = command.spawn().map_err(Error::Spawning)?;
-    let output = output_within(&mut program, MAX_OUTPUT_SIZE);
+    let output = output_within(&mut program, MAX_TEXT_SIZE);
     if output.is_err() {
         // If it has ended already, that is just as good.
         let _ = program.kill();
@@ -154,9 +154,6 @@ fn finish_with_output(mut command: Command) -> Result<Finished, Error> {
     let [stdout, stderr] = output?.map(with_unix_lines);
     Ok((status.code(), signal(status), stdout, stderr))
 }
-
-/// What a text in a script can have at most, for stdout and for stderr.
-const MAX_OUTPUT_SIZE: usize = 1 << 30;
 
 /// What the program writes to stdout and to stderr until it closes them. An error as soon as one is longer than `size`.
 fn output_within(program: &mut Child, size: usize) -> Result<[Vec<u8>; 2], Error> {
@@ -173,10 +170,13 @@ fn output_within(program: &mut Child, size: usize) -> Result<[Vec<u8>; 2], Error
     let mut both = [Vec::new(), Vec::new()];
     for (place, part) in receiver {
         let output = &mut both[place];
-        output.extend(part.map_err(Error::ProgramOutput)?);
-        if output.len() > size {
+        let part = part.map_err(Error::ProgramOutput)?;
+        if part.len() > size - output.len() {
             return Err(Error::ProgramOutput(io::ErrorKind::FileTooLarge.into()));
         }
+        let has_room = output.try_reserve(part.len());
+        has_room.map_err(|_| Error::ProgramOutput(io::ErrorKind::OutOfMemory.into()))?;
+        output.extend(part);
     }
     Ok(both)
 }

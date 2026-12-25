@@ -24,12 +24,16 @@ for place = 1, program.argument_count() do
 	args[place] = program.argument(place - 1)
 end
 
+local function refuse_type(place: number, caller: string, value: unknown): never
+	error(`invalid argument #{place} to '{caller}' (string expected, got {typeof(value)})`, 0)
+end
+
 -- A text from inside a table, for which Lute's errors have the place -1. A number counts as its text.
 local function text(value: unknown, caller: string): string
 	if type(value) == "number" then
 		return tostring(value)
 	elseif type(value) ~= "string" then
-		error(`invalid argument #-1 to '{caller}' (string expected, got {typeof(value)})`, 0)
+		refuse_type(-1, caller, value)
 	end
 	return value
 end
@@ -124,7 +128,7 @@ return table.freeze({
 	end,
 	system = function(command: string, options: ProcessSystemOptions?): ProcessResult
 		if type(command) ~= "string" then
-			error(`invalid argument #1 to 'system' (string expected, got {typeof(command)})`, 0)
+			refuse_type(1, "system", command)
 		elseif command == "" then
 			error("process.system requires a non-empty string as the command", 0)
 		end
