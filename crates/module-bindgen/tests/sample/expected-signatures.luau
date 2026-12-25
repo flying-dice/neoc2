@@ -152,8 +152,10 @@ return (nil :: any) :: {
             count: () -> number,
         },
         borrows: (text: string, string) -> string,
+        bytes: (text: string) -> string,
         ends: () -> (),
         --- Luau ends a comment here, not_a_name: string,
+        --- two spaces are a line break,  
         --- and here, not_a_name: string,
         ends_of_comments: () -> (),
         like_c: (number: number) -> number,
@@ -170,7 +172,9 @@ return (nil :: any) :: {
         numbers: (whole: number, exact: number | u64, position: number, any: number) -> i64,
         --- The types only have names that Luau takes.
         parameters: (number, number, number, type: number) -> number,
+        several_texts: () -> {string},
         text_for_ever: () -> string,
         text_through_an_alias: (text: string) -> string,
+        yes_or_no: (answer: boolean) -> boolean,
     },
 }

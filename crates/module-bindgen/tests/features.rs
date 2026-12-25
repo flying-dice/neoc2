@@ -464,10 +464,10 @@ fn the_report_has_the_line(world: &mut World, line: String) {
     assert!(report.lines().any(|other| other == line), "{report}");
 }
 
-#[then(regex = "^the report does not mention \"(.+)\"$")]
-fn the_report_does_not_mention(world: &mut World, text: String) {
-    let report = world.printed();
-    assert!(!report.contains(&text), "{report}");
+#[then(regex = "^the (?:report does|types do) not mention \"(.+)\"$")]
+fn it_does_not_mention(world: &mut World, text: String) {
+    let printed = world.printed();
+    assert!(!printed.contains(&text), "{printed}");
 }
 
 #[then("the report lists only:")]
@@ -526,12 +526,6 @@ fn the_types_have_the_lines(world: &mut World, step: &Step) {
 fn the_types_have_the_line(world: &mut World, line: String) {
     let types = world.printed();
     assert!(types.lines().any(|other| other.trim() == line), "{types}");
-}
-
-#[then(regex = "^the types do not mention \"(.+)\"$")]
-fn the_types_do_not_mention(world: &mut World, text: String) {
-    let types = world.printed();
-    assert!(!types.contains(&text), "{types}");
 }
 
 #[then("it finds nothing")]

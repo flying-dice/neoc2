@@ -28,7 +28,7 @@ It links rustc's own libraries, as Clippy and Miri do. So names, types and docum
 
 1. **Names:** rustc has already resolved which public names lead to which item.
 2. **Calls:** rustc knows whether the traits of `luau-vm` take and give the types of a function. Where Rust lets the caller choose a type, the bindgen
-   tries `f64` and `&str`, since a script has numbers and texts.
+   tries `f64` and `&str`, since a script has mostly numbers and texts.
 3. **Build:** rustc builds the bindings together, each as `vm.offer(c"..", BINDING)`, down to machine code. Only what it accepts is offered. If two
    cannot be in one program, the first one is.
 
@@ -115,6 +115,8 @@ The Luau types are a file for Luau's checker and for editors, which find it thro
 by hand: save it as `rust/shop.luau`, and have this in `.luaurc`:
 
     { "aliases": { "rust": "./rust" } }
+
+A script then gets the module with `local shop = require("@rust/shop")`.
 
 - They have every function that the report offers, under the same path, and nothing else. A module or a type is only in there if it has one inside.
 - If Rust lets the caller choose a type, the function has all its signatures, as in `((value: number) -> string) & ((value: string) -> string)`.

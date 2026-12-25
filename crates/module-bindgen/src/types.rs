@@ -97,8 +97,12 @@ impl Place<'_> {
 fn write_documentation(text: &mut String, indentation: &str, documentation: &str) {
     for line in documentation.lines() {
         let line = line.replace(['\r', '\0'], " ");
-        *text += format!("{indentation}--- {line}").trim_end();
-        text.push('\n');
+        // Two spaces at the end of a line are a line break in Markdown, so only an empty line loses its space.
+        if line.trim().is_empty() {
+            *text += &format!("{indentation}---\n");
+        } else {
+            *text += &format!("{indentation}--- {line}\n");
+        }
     }
 }
 
@@ -138,9 +142,9 @@ fn parameter(parameter: &Parameter) -> String {
     let of = match parameter.of.luau {
         // `luau-vm` takes whole numbers here too.
         LuauType::U64 | LuauType::I64 => format!("number | {of}"),
-        LuauType::Number | LuauType::Text => of.to_owned(),
-        // `luau-vm` only gives it, and takes no argument of this type.
-        LuauType::Nothing => of.to_owned(),
+        LuauType::Number | LuauType::Boolean | LuauType::Text => of.to_owned(),
+        // `luau-vm` only gives these, and takes no argument of such a type.
+        LuauType::Nothing | LuauType::Texts => of.to_owned(),
     };
     match &parameter.name {
         Some(name) if is_luau_name(name) => format!("{name}: {of}"),
@@ -152,7 +156,9 @@ fn name_of(luau: LuauType) -> &'static str {
     match luau {
         LuauType::Nothing => "()",
         LuauType::Number => "number",
+        LuauType::Boolean => "boolean",
         LuauType::Text => "string",
+        LuauType::Texts => "{string}",
         LuauType::U64 => "u64",
         LuauType::I64 => "i64",
     }

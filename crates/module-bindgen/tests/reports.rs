@@ -124,7 +124,9 @@ fn signature_in_luau(binding: &Binding) -> String {
     let (parameters, result) = signature[1..].split_once(") -> ").unwrap();
     let in_luau = |of: &str, is_parameter| match (of, is_parameter) {
         ("()", false) => "()",
-        ("&str" | "String", _) => "string",
+        ("bool", _) => "boolean",
+        ("&str" | "&[u8]" | "String" | "Vec<u8>", _) => "string",
+        ("Vec<String>" | "Vec<Vec<u8>>", false) => "{string}",
         ("u64", true) => "number | u64",
         ("i64", true) => "number | i64",
         ("u64", false) => "u64",

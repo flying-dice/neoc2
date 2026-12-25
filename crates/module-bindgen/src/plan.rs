@@ -70,7 +70,10 @@ pub struct Type {
 pub enum LuauType {
     Nothing,
     Number,
+    Boolean,
+    /// Bytes too: Luau's texts need not be UTF-8.
     Text,
+    Texts,
     U64,
     I64,
 }
