@@ -1,4 +1,4 @@
-//! Compares whole reports with the expected ones. After a change that is meant, `ACCEPT=1` writes the new
+//! Compares whole reports and Luau types with the expected ones. After a change that is meant, `ACCEPT=1` writes the new
 //! ones, and the difference shows what it does.
 
 #![feature(rustc_private)]
@@ -6,7 +6,12 @@ extern crate rustc_driver;
 
 mod common;
 
-use std::{collections::BTreeMap, env, fs, path::Path, process::Command};
+use std::{
+    collections::BTreeMap,
+    env, fs,
+    path::Path,
+    process::{Command, Output},
+};
 
 use module_bindgen::{
     cargo,
@@ -14,7 +19,7 @@ use module_bindgen::{
 };
 use tempfile::TempDir;
 
-use common::{LUAU_VM, SYSROOT, ask, compile};
+use common::{LUAU_VM, SYSROOT, ask, ask_for_types, check_types, compile, install_types};
 
 const SAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sample");
 
@@ -95,6 +100,100 @@ fn a_crate_that_denies_warnings_can_have_bindings() {
     assert!(output.status.success(), "{output:?}");
 }
 
+/// The report says it in Rust, the types in Luau.
+#[test]
+fn the_types_of_std_have_the_functions_of_its_report() {
+    let plan = module_bindgen::plan("std", &LUAU_VM).unwrap();
+    let mut in_report = Vec::new();
+    for item in &plan.items {
+        if let Answer::Offered(Offer::Function(bindings)) = &item.answer {
+            let signatures: Vec<_> = bindings.iter().map(signature_in_luau).collect();
+            in_report.push((item.path_in_report(), signatures));
+        }
+    }
+    assert!(!in_report.is_empty(), "std offers nothing");
+    let types = plan.luau_types();
+    assert_eq!(functions_in(&types, "std"), in_report);
+    check_with_both_checkers("std", &types);
+}
+
+/// From what the report prints, and without the names of the parameters.
+fn signature_in_luau(binding: &Binding) -> String {
+    let report = binding.to_string();
+    let signature = report.split(", or ").next().unwrap();
+    let (parameters, result) = signature[1..].split_once(") -> ").unwrap();
+    let in_luau = |of: &str, is_parameter| match (of, is_parameter) {
+        ("()", false) => "()",
+        ("bool", _) => "boolean",
+        ("&str" | "&[u8]" | "String" | "Vec<u8>", _) => "string",
+        ("Vec<String>" | "Vec<Vec<u8>>", false) => "{string}",
+        ("u64", true) => "number | u64",
+        ("i64", true) => "number | i64",
+        ("u64", false) => "u64",
+        ("i64", false) => "i64",
+        ("f64" | "u8" | "u16" | "u32" | "i8" | "i16" | "i32" | "usize" | "isize", _) => "number",
+        _ => panic!("std has no such type for scripts yet: {of}"),
+    };
+    let parameters = parameters.split(", ").filter(|of| !of.is_empty());
+    let parameters: Vec<_> = parameters.map(|of| in_luau(of, true)).collect();
+    format!("({}) -> {}", parameters.join(", "), in_luau(result, false))
+}
+
+/// The functions of a file of types, in its order, each with its path and its signatures.
+fn functions_in(types: &str, crate_name: &str) -> Vec<(String, Vec<String>)> {
+    let mut functions = Vec::new();
+    let mut path = vec![crate_name.to_owned()];
+    let lines = types.lines().map(str::trim);
+    for line in lines
+        .skip_while(|line| !line.starts_with("return "))
+        .skip(1)
+    {
+        if line.starts_with("---") {
+            continue;
+        }
+        let Some((name, of)) = line.split_once(": ") else {
+            path.pop();
+            continue;
+        };
+        path.push(name.trim_matches(['[', ']', '"']).to_owned());
+        if of != "{" {
+            let signatures = of.trim_end_matches(',').split(" & ");
+            let signatures = signatures.map(without_names).collect();
+            functions.push((path.join("::"), signatures));
+            path.pop();
+        }
+    }
+    functions
+}
+
+fn without_names(signature: &str) -> String {
+    // One of several is in parentheses of its own.
+    let signature = signature
+        .strip_prefix('(')
+        .filter(|inside| inside.starts_with('('))
+        .map_or(signature, |inside| inside.strip_suffix(')').unwrap());
+    let (parameters, result) = signature[1..].split_once(") -> ").unwrap();
+    let parameters = parameters.split(", ");
+    let parameters = parameters.map(|one| one.split_once(": ").map_or(one, |(_, of)| of));
+    format!(
+        "({}) -> {result}",
+        parameters.collect::<Vec<_>>().join(", ")
+    )
+}
+
+/// Luau has two checkers, and an editor can use the older one.
+fn check_with_both_checkers(crate_name: &str, types: &str) {
+    let folder = TempDir::new().unwrap();
+    install_types(folder.path(), crate_name, types.as_bytes());
+    let script = format!("--!strict\nprint(require(\"@rust/{crate_name}\"))");
+    fs::write(folder.path().join("main.luau"), script).unwrap();
+    for solver in ["--solver=new", "--solver=old"] {
+        let output = check_types(folder.path(), &[solver, "main.luau"]);
+        assert!(output.status.success(), "{solver}: {output:?}");
+        assert_eq!(output.stderr, b"", "{solver}: {output:?}");
+    }
+}
+
 /// For each path in one of Rust's own crates the functions that scripts get there, each with its signatures.
 fn signatures_in(crate_name: &str) -> BTreeMap<(&'static str, String), Vec<Vec<String>>> {
     let mut signatures: BTreeMap<_, Vec<_>> = BTreeMap::new();
@@ -115,29 +214,40 @@ fn check_sample(name: &str) {
         compile(&source, folder.path(), arguments);
     }
     let folder = format!("-L{}", folder.path().display());
-    check(name, &report(name, &[&LUAU_VM[..], &[folder]].concat()));
+    let arguments = [&LUAU_VM[..], &[folder]].concat();
+    check(name, &report(name, &arguments));
+    let types = printed(ask_for_types(name, &arguments));
+    check_file(&format!("expected-{name}.luau"), &types);
+    check_with_both_checkers(name, &types);
 }
 
 fn report(crate_name: &str, arguments: &[String]) -> String {
-    let output = ask(crate_name, arguments);
+    printed(ask(crate_name, arguments))
+}
+
+fn printed(output: Output) -> String {
     assert!(output.status.success(), "{output:?}");
     String::from_utf8(output.stdout).unwrap()
 }
 
 fn check(name: &str, report: &str) {
-    let file = Path::new(SAMPLES).join(format!("expected-{name}.md"));
+    check_file(&format!("expected-{name}.md"), report);
+}
+
+fn check_file(name: &str, printed: &str) {
+    let file = Path::new(SAMPLES).join(name);
     if env::var_os("ACCEPT").is_some_and(|accept| accept == "1") {
-        fs::write(&file, report).unwrap();
+        fs::write(&file, printed).unwrap();
     }
     let expected = fs::read_to_string(&file).unwrap().replace("\r\n", "\n");
-    let lines = report.lines().zip(expected.lines());
+    let lines = printed.lines().zip(expected.lines());
     let same = lines.take_while(|(line, other)| line == other).count();
-    let differences: Vec<_> = lines_only_in(report, &expected, '+')
-        .chain(lines_only_in(&expected, report, '-'))
+    let differences: Vec<_> = lines_only_in(printed, &expected, '+')
+        .chain(lines_only_in(&expected, printed, '-'))
         .collect();
     assert!(
-        expected == report,
-        "the report of {name} has changed from line {} on. Lines that only one of the two has:\n{}",
+        expected == printed,
+        "{name} has changed from line {} on. Lines that only one of the two has:\n{}",
         same + 1,
         differences.join("\n")
     );
