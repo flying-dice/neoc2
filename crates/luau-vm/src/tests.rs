@@ -974,7 +974,6 @@ fn large_objects_that_no_script_can_reach_do_not_pile_up() {
             Large::new(Vec::with_capacity(size as usize * MB))
         })
         .unwrap();
-        // As a map does.
         vm.offer(c"grow", |large: &mut Large, size: u32| {
             large.0 = Vec::with_capacity(size as usize * MB);
         })
@@ -996,18 +995,36 @@ fn large_objects_that_no_script_can_reach_do_not_pile_up() {
         vm
     };
     let sources = [
-        "for n = 1, 2000 do make(1) end",
-        "for n = 1, 2000 do grow(make(0), 1) end",
-        "for n = 1, 2000 do received() end",
-        "for n = 1, 2000 do take(received()) end for n = 1, 2000 do make(1) end",
-        "for n = 1, 100 do send() end for n = 1, 2000 do make(1) end",
-        "assert(too_much()) for n = 1, 2000 do make(1) end",
-        "take(make(4000)) for n = 1, 2000 do make(1) end",
+        ("nothing special", "for n = 1, 2000 do make(1) end"),
+        (
+            "values that grow later, as a map does",
+            "for n = 1, 2000 do grow(make(0), 1) end",
+        ),
+        (
+            "memory that another thread asked for",
+            "for n = 1, 2000 do received() end",
+        ),
+        (
+            "such memory, given back before",
+            "for n = 1, 2000 do take(received()) end for n = 1, 2000 do make(1) end",
+        ),
+        (
+            "memory that another thread gave back before",
+            "for n = 1, 100 do send() end for n = 1, 2000 do make(1) end",
+        ),
+        (
+            "an allocation that failed",
+            "assert(too_much()) for n = 1, 2000 do make(1) end",
+        ),
+        (
+            "a threshold from a large value that is gone",
+            "take(make(4000)) for n = 1, 2000 do make(1) end",
+        ),
     ];
-    for source in sources {
+    for (what, source) in sources {
         MOST.set(0);
         new_vm().run(c"=test", source.as_bytes()).unwrap();
-        assert!(MOST.get() < 200, "{} at once: {source}", MOST.get());
+        assert!(MOST.get() < 200, "{} at once with {what}", MOST.get());
     }
 
     // Another VM of the thread collects only its own, and does not keep this one from doing so.

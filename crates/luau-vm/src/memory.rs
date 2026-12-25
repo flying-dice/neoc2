@@ -3,12 +3,14 @@
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     cell::Cell,
-    ffi::{c_int, c_void},
+    ffi::c_void,
     ptr,
     sync::atomic::{AtomicIsize, Ordering},
 };
 
 use luau_sys::*;
+
+use crate::tags;
 
 /// Rust's own allocator, which also counts what the program holds. One that gives scripts
 /// [objects](crate::Object) needs it:
@@ -39,8 +41,6 @@ thread_local! {
 const MOST_UNCOUNTED: isize = 4 << 10;
 /// To collect for less would cost more time than the memory is worth.
 const LEAST_GARBAGE: isize = 64 << 20;
-/// Under which each VM has its threshold in Luau's registry. Not one of the tags in `object`.
-const THRESHOLD_KEY: c_int = 4;
 
 #[inline]
 fn count(change: isize) {
@@ -150,7 +150,8 @@ unsafe fn threshold(l: *mut lua_State) -> *const Cell<isize> {
     // needs no destructor.
     unsafe {
         let is_there =
-            lua_rawgetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), THRESHOLD_KEY) != LUA_TNIL;
+            lua_rawgetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), tags::THRESHOLD_KEY)
+                != LUA_TNIL;
         if !is_there {
             lua_settop(l, -2);
             let threshold = lua_newuserdatatagged(l, size_of::<Cell<isize>>(), 0);
@@ -162,7 +163,7 @@ unsafe fn threshold(l: *mut lua_State) -> *const Cell<isize> {
                 l,
                 LUA_REGISTRYINDEX,
                 ptr::null_mut::<c_void>(),
-                THRESHOLD_KEY,
+                tags::THRESHOLD_KEY,
             );
         }
         let threshold = lua_touserdata(l, -1).cast();

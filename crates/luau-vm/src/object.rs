@@ -1,6 +1,6 @@
 //! Rust values that scripts hold, as userdata.
 //!
-//! A userdata with the tag [`OBJECT`] has a [`Stored`] in it. Only this file makes such userdata, and all `unsafe`
+//! A userdata with the tag [`tags::OBJECT`] has a [`Stored`] in it. Only this file makes such userdata, and all `unsafe`
 //! code for them is here. A `RefCell` says whether somebody uses the value already.
 
 use std::{
@@ -18,13 +18,9 @@ use luau_sys::*;
 use crate::{
     memory::collect_if_due,
     state::{Returned, State},
+    tags,
     typed::{Argument, Value, drop_panic},
 };
-
-/// The tag of the userdata. Scripts cannot make any with a tag.
-const OBJECT: c_int = 1;
-/// The tag of the keys in Luau's registry under which the metatables are. Not one of `integer::Kind`.
-const TYPE_KEY: c_int = 3;
 
 /// A Rust value that a script holds. A function returns one to give it away, and takes one to have it for
 /// itself, after which the script's is gone. To only use what a script holds, a function takes a `&T` or `&mut T`.
@@ -190,7 +186,7 @@ pub(crate) unsafe fn prepare(l: *mut lua_State) {
     }
 
     // SAFETY: as above.
-    unsafe { lua_setuserdatadtor(l, OBJECT, Some(drop_object)) };
+    unsafe { lua_setuserdatadtor(l, tags::OBJECT, Some(drop_object)) };
 }
 
 /// # Safety
@@ -205,7 +201,7 @@ pub(crate) unsafe fn push<T: 'static>(l: *mut lua_State, value: T) {
     // SAFETY: as above. Luau aligns the memory for any type of C. If there is none, this raises, and drops the
     // value. Nothing can raise between getting the memory and filling it.
     unsafe {
-        lua_newuserdatatagged(l, size_of::<Stored>(), OBJECT)
+        lua_newuserdatatagged(l, size_of::<Stored>(), tags::OBJECT)
             .cast::<Stored>()
             .write(value);
         push_metatable(l, ObjectType::of::<T>());
@@ -221,7 +217,7 @@ unsafe fn push_metatable(l: *mut lua_State, of: ObjectType) {
     let key = of.key();
     // SAFETY: as above. Only this file uses keys with this tag, and only for tables.
     unsafe {
-        if lua_rawgetptagged(l, LUA_REGISTRYINDEX, key, TYPE_KEY) != LUA_TNIL {
+        if lua_rawgetptagged(l, LUA_REGISTRYINDEX, key, tags::TYPE_KEY) != LUA_TNIL {
             return;
         }
         lua_settop(l, -2);
@@ -231,7 +227,7 @@ unsafe fn push_metatable(l: *mut lua_State, of: ObjectType) {
         lua_setfield(l, -2, c"__type".as_ptr());
         lua_setreadonly(l, -1, 1);
         lua_pushvalue(l, -1);
-        lua_rawsetptagged(l, LUA_REGISTRYINDEX, key, TYPE_KEY);
+        lua_rawsetptagged(l, LUA_REGISTRYINDEX, key, tags::TYPE_KEY);
     }
 }
 
@@ -262,7 +258,7 @@ pub(crate) unsafe fn stored<'a>(l: *mut lua_State, argument: c_int) -> Option<&'
     // SAFETY: as above. Only `push` makes userdata with this tag. Luau never moves it, and keeps it as long as it
     // is on the stack.
     unsafe {
-        lua_touserdatatagged(l, argument, OBJECT)
+        lua_touserdatatagged(l, argument, tags::OBJECT)
             .cast::<Stored>()
             .as_ref()
     }
@@ -299,7 +295,7 @@ fn content_or_refuse<'call, T: 'static>(
 
 /// The value cannot be taken while the result is there, nor changed. That ends with the call.
 #[inline]
-fn read<'call, T: 'static>(state: &State<'call>, argument: c_int) -> Ref<'call, T> {
+fn borrow_shared<'call, T: 'static>(state: &State<'call>, argument: c_int) -> Ref<'call, T> {
     let Ok(content) = content_or_refuse::<T>(state, argument).try_borrow() else {
         refuse_used::<T>(state, argument)
     };
@@ -310,7 +306,7 @@ fn read<'call, T: 'static>(state: &State<'call>, argument: c_int) -> Ref<'call, 
     .unwrap_or_else(|content| refuse_taken(state, argument, &content))
 }
 
-/// As [`read`], but nobody else can use the value at all. The result is always `Here`, because a value that is gone
+/// As [`borrow_shared`], but nobody else can use the value at all. The result is always `Here`, because a value that is gone
 /// raises an error. The caller asks for it again, which is 3 instructions a call less than `RefMut::filter_map`.
 #[inline]
 fn borrow_exclusively<'call, T: 'static>(
@@ -331,18 +327,16 @@ fn refuse_used<T>(state: &State<'_>, argument: c_int) -> ! {
     state.refuse(argument, &about_used::<T>())
 }
 
+fn shown_name<T>() -> String {
+    name::<T>().to_string_lossy().into_owned()
+}
+
 fn about_used<T>() -> String {
-    format!(
-        "this call uses the {} already",
-        name::<T>().to_string_lossy()
-    )
+    format!("this call uses the {} already", shown_name::<T>())
 }
 
 fn about_taken<T>(taker: &str) -> String {
-    format!(
-        "the {} is gone, '{taker}' took it",
-        name::<T>().to_string_lossy()
-    )
+    format!("the {} is gone, '{taker}' took it", shown_name::<T>())
 }
 
 #[cold]
@@ -364,7 +358,7 @@ impl<T: 'static> Argument for &T {
 
     #[inline]
     fn hold<'state>(state: &State<'state>, argument: c_int) -> Ref<'state, T> {
-        read(state, argument)
+        borrow_shared(state, argument)
     }
 
     #[inline]

@@ -19,6 +19,7 @@ mod memory;
 mod object;
 mod require;
 mod state;
+mod tags;
 #[cfg(test)]
 mod tests;
 mod typed;
