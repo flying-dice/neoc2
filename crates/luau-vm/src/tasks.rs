@@ -122,8 +122,8 @@ pub fn task_functions() -> Vec<Offer> {
 }
 
 /// # Safety
-/// `l` must be running a protected call in a VM where nothing has run, and `tasks` must live as long as the VM. Only this file
-/// may use it from now on.
+/// `l` must be running a protected call in a VM where nothing has run, and `tasks` must live as long as the VM. From now on,
+/// only `with_tasks` may use it while a script runs, and only `Vm` while it is idle.
 pub(crate) unsafe fn install(l: *mut lua_State, tasks: *mut Tasks) {
     // SAFETY: as above. There is room for the few values pushed here.
     unsafe {
@@ -726,7 +726,7 @@ unsafe fn check_can_schedule(l: *mut lua_State, coroutine: Coroutine) {
     }
 }
 
-/// Anchors the running coroutine. It gives up any other turn that it had, because one that was
+/// Anchors the running coroutine, and leaves its stack as it is, because an async call borrows its arguments from there. It gives up any other turn that it had, because one that was
 /// deferred, and then resumed by something else, could not wait otherwise.
 ///
 /// # Safety

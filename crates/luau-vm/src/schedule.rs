@@ -65,8 +65,9 @@ enum ResumeWhen {
     AfterCall(Option<StartedCall>),
 }
 
-/// The runtime would only drop a call that is aborted when the script waits. So the schedule has a part in it, and drops it at once.
-/// The call can borrow what is on the stack of its coroutine.
+/// The task of the runtime and the schedule share the call. The runtime drops what is aborted only when the script waits, but the schedule can take
+/// the call out and drop it at once. It has to: a call can borrow what is on the stack of its coroutine, so it must be gone before anything
+/// releases the anchor of that, resumes it or closes it.
 struct StartedCall {
     call: Rc<RefCell<Option<Call>>>,
     task: AbortHandle,
@@ -98,10 +99,11 @@ impl StartedCall {
         }
     }
 
-    fn cancel(self, runtime: &LocalRuntime) {
+    /// Needs what it was started with.
+    fn cancel(self, calls: Option<&Calls>) {
         self.task.abort();
-        // What the call holds may need it to be dropped.
-        let _entered = runtime.enter();
+        // What the call holds may need the runtime to be dropped.
+        let _entered = calls.map(|calls| calls.runtime.enter());
         let call = self.call.take();
         if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(call))) {
             drop_panic(panic);
@@ -214,7 +216,7 @@ impl Schedule {
         debug_assert!(before.is_none(), "a coroutine is scheduled twice");
     }
 
-    /// Takes a coroutine out. If it waits for a call, that is dropped at once.
+    /// Takes a coroutine out. If it waits for a call, that is gone when this returns, as [`StartedCall`] requires.
     pub fn remove(&mut self, coroutine: Coroutine) -> Option<Anchor> {
         let entry = self.entries.remove(&coroutine)?;
         match entry.resume_when {
@@ -227,11 +229,7 @@ impl Schedule {
             ResumeWhen::AfterCall(None) => {
                 self.new_calls.remove(&entry.entry_id);
             }
-            ResumeWhen::AfterCall(Some(call)) => {
-                if let Some(calls) = &self.calls {
-                    call.cancel(&calls.runtime);
-                }
-            }
+            ResumeWhen::AfterCall(Some(call)) => call.cancel(self.calls.as_ref()),
         }
         Some(entry.anchor)
     }
@@ -393,12 +391,17 @@ impl Schedule {
     /// Drops everything, and gives what kept the coroutines alive. Work that a call has given to another thread goes on there, because
     /// nothing can stop it.
     pub fn end(&mut self) -> Vec<Anchor> {
-        let coroutines: Vec<_> = self.entries.keys().copied().collect();
-        let anchors: Vec<_> = coroutines
-            .into_iter()
-            .filter_map(|coroutine| self.remove(coroutine))
-            .collect();
         let ended = mem::take(self);
+        let anchors = ended
+            .entries
+            .into_values()
+            .map(|entry| {
+                if let ResumeWhen::AfterCall(Some(call)) = entry.resume_when {
+                    call.cancel(ended.calls.as_ref());
+                }
+                entry.anchor
+            })
+            .collect();
         if let Some(calls) = ended.calls {
             calls.runtime.shutdown_background();
         }

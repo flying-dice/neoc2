@@ -82,7 +82,7 @@ unsafe extern "C-unwind" {
     /// fails only if a part of that does, or if the results of `from` are too many. Returns how many arguments there are. Nothing is left on `from`.
     ///
     /// # Safety
-    /// `l` must be running a call, with room for two values. `from` must have ended, and `to` be new. Both must be of the same VM as `l`.
+    /// `l` must be running a call, with room for two values. `from` must have ended, with its results on its stack, or its error on top. `to` must be new. Both must be of the same VM as `l`.
     pub fn move_finalizers(l: *mut lua_State, from: *mut lua_State, to: *mut lua_State) -> c_int;
 
     pub fn lua_callbacks(l: *mut lua_State) -> *mut lua_Callbacks;
@@ -134,15 +134,15 @@ unsafe extern "C-unwind" {
     pub fn lua_rawcheckstack(l: *mut lua_State, size: c_int);
     pub fn lua_rawgetfield(l: *mut lua_State, table_index: c_int, name: *const c_char) -> c_int;
     pub fn lua_rawgeti(l: *mut lua_State, table_index: c_int, key: c_int) -> c_int;
-    pub fn lua_rawseti(l: *mut lua_State, table_index: c_int, key: c_int);
-    pub fn lua_ref(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_rawgetptagged(
         l: *mut lua_State,
         table_index: c_int,
         key: *mut c_void,
         tag: c_int,
     ) -> c_int;
+    pub fn lua_rawseti(l: *mut lua_State, table_index: c_int, key: c_int);
     pub fn lua_rawsetptagged(l: *mut lua_State, table_index: c_int, key: *mut c_void, tag: c_int);
+    pub fn lua_ref(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_remove(l: *mut lua_State, index: c_int);
     pub fn lua_replace(l: *mut lua_State, index: c_int);
     pub fn lua_resume(l: *mut lua_State, from: *mut lua_State, arguments: c_int) -> c_int;
@@ -152,8 +152,8 @@ unsafe extern "C-unwind" {
     pub fn lua_setreadonly(l: *mut lua_State, index: c_int, enabled: c_int);
     pub fn lua_setthreaddata(l: *mut lua_State, data: *mut c_void);
     pub fn lua_settop(l: *mut lua_State, index: c_int);
-    pub fn lua_tocfunction(l: *mut lua_State, index: c_int) -> Option<lua_CFunction>;
     pub fn lua_setuserdatadtor(l: *mut lua_State, tag: c_int, destructor: Option<lua_Destructor>);
+    pub fn lua_tocfunction(l: *mut lua_State, index: c_int) -> Option<lua_CFunction>;
     pub fn lua_tolightuserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
     pub fn lua_tolstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;
     pub fn lua_tothread(l: *mut lua_State, index: c_int) -> *mut lua_State;

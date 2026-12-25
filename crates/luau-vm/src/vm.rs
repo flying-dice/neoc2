@@ -227,7 +227,10 @@ impl Vm {
         unsafe {
             self.set_global_function(
                 name,
-                async_c_function(move |state: &State<'_>| function.prepare(state)),
+                async_c_function(move |state: &State<'_>| {
+                    // SAFETY: the C function gives this to `wait_for_call`.
+                    unsafe { function.prepare(state) }
+                }),
             )
         }
     }
@@ -445,7 +448,10 @@ impl Offer {
     where
         F: AsyncFunction<A, R> + 'static,
     {
-        let native = async_c_function(move |state: &State<'_>| function.prepare(state));
+        let native = async_c_function(move |state: &State<'_>| {
+            // SAFETY: the C function gives this to `wait_for_call`.
+            unsafe { function.prepare(state) }
+        });
         // SAFETY: `async_c_function` makes one that is sound to call from any script.
         unsafe { Self::from_native_function(name, native, F::NEEDS_INTEGER_TYPES) }
     }

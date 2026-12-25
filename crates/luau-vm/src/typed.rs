@@ -1,5 +1,5 @@
 //! What lets [`Vm::offer`](crate::Vm::offer) take an ordinary Rust function, and [`Vm::offer_async`](crate::Vm::offer_async) an `async` one.
-//! Such a one goes on after the call, so it borrows from what is kept for that long: see [`AsyncArgument`].
+//! Such a one borrows its arguments from the stack of the coroutine that waits for it: see [`AsyncArgument`].
 //!
 //! Nearly all of it is safe code on top of [`State`]. A Luau error must not reach `catch_unwind`, which
 //! would end the process, so only the function itself runs in there, and what it returns is made
@@ -81,7 +81,10 @@ pub trait AsyncFunction<A, R> {
     const NEEDS_INTEGER_TYPES: bool;
 
     /// Reads the arguments. The function itself runs when the call is polled for the first time.
-    fn prepare(&self, state: &State<'_>) -> Call;
+    ///
+    /// # Safety
+    /// What this returns must be gone before the running call of Luau is. That is so if `wait_for_call` gets it.
+    unsafe fn prepare(&self, state: &State<'_>) -> Call;
 }
 
 /// The later, the better.
@@ -113,13 +116,17 @@ pub trait Argument {
     fn lend<'call>(held: &'call mut Self::Held<'_>) -> Self::During<'call>;
 }
 
-/// An [`Argument`] that an async function can take too, because it can outlive the call.
+/// An [`Argument`] that an async function can take too. Luau keeps it on the stack of the coroutine while that waits, so it stays valid until
+/// the function has ended or is dropped.
 pub trait AsyncArgument: Argument {
     /// The same type, for as long as an async function runs.
     type Kept: 'static;
 
     /// Reads the argument, as [`Argument::hold`] does.
-    fn keep(state: &State<'_>, argument: c_int) -> Self::Kept;
+    ///
+    /// # Safety
+    /// What this returns must be gone before the running call of Luau is. That is so in the future of `wait_for_call`.
+    unsafe fn keep(state: &State<'_>, argument: c_int) -> Self::Kept;
 
     fn lend_kept(kept: &Self::Kept) -> Self::During<'_>;
 }
@@ -318,7 +325,7 @@ where
 {
     const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
 
-    fn prepare(&self, _: &State<'_>) -> Call {
+    unsafe fn prepare(&self, _: &State<'_>) -> Call {
         let function = *self;
         finish_later(async move { function().await })
     }
@@ -336,9 +343,10 @@ macro_rules! async_function {
             const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
 
             #[allow(non_snake_case)]
-            fn prepare(&self, state: &State<'_>) -> Call {
+            unsafe fn prepare(&self, state: &State<'_>) -> Call {
                 let function = *self;
-                $(let $Argument = $Argument::keep(state, $index);)*
+                // SAFETY: as for this function. Only the future has them.
+                $(let $Argument = unsafe { $Argument::keep(state, $index) };)*
                 finish_later(async move { function($($Argument::lend_kept(&$Argument)),*).await })
             }
         }
@@ -452,7 +460,7 @@ macro_rules! async_by_copy {
         impl AsyncArgument for $Type {
             type Kept = $Type;
 
-            fn keep(state: &State<'_>, argument: c_int) -> $Type {
+            unsafe fn keep(state: &State<'_>, argument: c_int) -> $Type {
                 Self::hold(state, argument)
             }
 
@@ -469,8 +477,8 @@ macro_rules! async_by_reference {
         impl AsyncArgument for &$Type {
             type Kept = KeptText<$Type>;
 
-            fn keep(state: &State<'_>, argument: c_int) -> KeptText<$Type> {
-                // SAFETY: the text is that of the argument, and only the future of this call gets what this returns.
+            unsafe fn keep(state: &State<'_>, argument: c_int) -> KeptText<$Type> {
+                // SAFETY: the text is that of the argument, and the rest is as for this function.
                 unsafe { KeptText::new(Self::hold(state, argument)) }
             }
 

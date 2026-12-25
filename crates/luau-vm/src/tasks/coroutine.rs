@@ -18,7 +18,7 @@ pub(super) unsafe fn replace(l: *mut lua_State) {
     // SAFETY: as above. There is room for the few values pushed here.
     unsafe {
         lua_getfield(l, LUA_GLOBALSINDEX, c"coroutine".as_ptr());
-        for (name, call, resume) in [
+        for (name, call, continuation) in [
             (
                 c"close",
                 close as lua_CFunction,
@@ -28,7 +28,7 @@ pub(super) unsafe fn replace(l: *mut lua_State) {
             (c"wrap", wrap, None),
         ] {
             lua_getfield(l, -1, name.as_ptr());
-            lua_pushcclosurek(l, Some(call), name.as_ptr(), 1, resume);
+            lua_pushcclosurek(l, Some(call), name.as_ptr(), 1, continuation);
             lua_setfield(l, -2, name.as_ptr());
         }
         lua_settop(l, -2);
