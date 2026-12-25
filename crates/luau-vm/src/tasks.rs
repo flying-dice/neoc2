@@ -476,7 +476,7 @@ unsafe fn text_of_error(l: *mut lua_State) -> String {
         lua_pushcclosurek(l, Some(show), c"show".as_ptr(), 0, None);
         lua_pushvalue(l, -3);
         lua_xmove(l, formatter, 2);
-        // Unlike a protected call, this counts on from `l`: what formatter an error can fail with an error that formatter itself, and so on. It
+        // Unlike a protected call, this counts on from `l`: what shows an error can fail with an error that shows itself, and so on. It
         // cannot wait, because `luaL_tolstring` calls the script. If it fails, there is the error of that instead, which need not be a text.
         lua_resume(formatter, l, 1);
         let text = if lua_type(formatter, -1) == LUA_TSTRING {
