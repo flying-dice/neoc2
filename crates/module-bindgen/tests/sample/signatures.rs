@@ -179,7 +179,7 @@ pub mod held {
         of
     }
 
-    /// Two types with one name in Luau.
+    /// The paths of two types give one name in Luau, so the second one gets a `_` behind it.
     pub mod end {
         pub struct Of;
         pub fn give() -> Of {

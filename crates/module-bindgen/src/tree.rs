@@ -16,7 +16,7 @@ const NOTHING_INSIDE: &str = "scripts can use nothing in it";
 pub struct Entry<'a> {
     pub documentation: &'a str,
     /// Systems can have different bindings.
-    pub functions: Vec<(&'a Systems, &'a [Binding])>,
+    pub functions: Vec<(Systems, &'a [Binding])>,
     pub members: BTreeMap<&'a str, Entry<'a>>,
     /// The type that this table belongs to, if scripts can hold values of it, with the systems where
     /// a function has them. Elsewhere it can be a module.
@@ -48,7 +48,7 @@ impl Plan {
                 Answer::Offered(offer) => {
                     entry.documentation = &item.documentation;
                     if let Offer::Function(bindings) = offer {
-                        entry.functions.push((&item.systems, bindings));
+                        entry.functions.push((item.systems.clone(), bindings));
                     }
                 }
                 Answer::NotAvailable(reason) => entry.not_available.push((&item.systems, reason)),
@@ -87,8 +87,36 @@ impl<'a> Entry<'a> {
             entry.find_where_offered();
             self.table_on.extend(entry.offered_on.iter().cloned());
         }
-        let of_functions = self.functions.iter().flat_map(|(systems, _)| *systems);
+        let of_functions = self.functions.iter().flat_map(|(systems, _)| systems);
         self.offered_on = of_functions.chain(&self.table_on).cloned().collect();
+    }
+
+    /// What scripts find there on these systems.
+    pub fn only_on(&self, on: &Systems) -> Self {
+        let functions = self.functions.iter().map(|(systems, bindings)| {
+            let systems: Systems = systems.intersection(on).cloned().collect();
+            (systems, *bindings)
+        });
+        let members = self.members.iter();
+        let mut restricted = Self {
+            documentation: self.documentation,
+            functions: functions.filter(|(on, _)| !on.is_empty()).collect(),
+            members: members
+                .map(|(name, one)| (*name, one.only_on(on)))
+                .collect(),
+            held_type: self.held_type.clone(),
+            exists_on: self.exists_on.intersection(on).cloned().collect(),
+            not_available: self.not_available.clone(),
+            ..Self::default()
+        };
+        restricted.find_where_offered();
+        restricted
+    }
+
+    /// Whether it is that of a type that scripts can hold, wherever it is a table, and not also a module elsewhere.
+    pub fn is_always_of_held_type(&self) -> bool {
+        let held_on = self.held_type.as_ref().map(|(_, systems)| systems);
+        held_on.is_some_and(|held_on| self.table_on.is_subset(held_on))
     }
 
     pub fn is_table(&self) -> bool {
