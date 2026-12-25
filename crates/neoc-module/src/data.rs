@@ -181,15 +181,22 @@ impl<T: Into<Self>> From<Option<T>> for Data {
 #[doc(hidden)]
 #[derive(Default)]
 pub struct KeptData {
+    texts: Vec<Box<[u8]>>,
     lists: Vec<Vec<interface::Data>>,
     maps: Vec<Vec<NamedData>>,
 }
 
 impl KeptData {
-    /// For the payload of a [`kind::DATA`].
-    pub fn one(&mut self, data: interface::Data) -> *const interface::Data {
+    /// For the payload of a [`kind::DATA`]. The pointer is valid until this is dropped.
+    pub fn pointer_to(&mut self, data: interface::Data) -> *const interface::Data {
         self.lists.push(vec![data]);
         self.lists[self.lists.len() - 1].as_ptr()
+    }
+
+    /// A copy, for a text that may not stay as long as this.
+    pub fn text(&mut self, text: &[u8]) -> interface::Text {
+        self.texts.push(text.into());
+        List::new(&self.texts[self.texts.len() - 1])
     }
 
     pub fn list(&mut self, items: Vec<interface::Data>) -> interface::Data {

@@ -37,8 +37,8 @@ pub const LUA_GLOBALSINDEX: c_int = -10002;
 pub const FIRST_UPVALUE: c_int = LUA_GLOBALSINDEX - 1;
 pub const LUA_MINSTACK: c_int = 20;
 pub const LUA_OK: c_int = 0;
-pub const LUA_REGISTRYINDEX: c_int = -10000;
 pub const LUA_TNONE: c_int = -1;
+pub const LUA_REGISTRYINDEX: c_int = -10000;
 pub const LUA_TNIL: c_int = 0;
 pub const LUA_TBOOLEAN: c_int = 1;
 pub const LUA_TNUMBER: c_int = 3;
@@ -83,6 +83,7 @@ unsafe extern "C-unwind" {
     pub fn lua_pushnumber(l: *mut lua_State, number: f64);
     pub fn lua_pushstring(l: *mut lua_State, text: *const c_char);
     pub fn lua_pushvalue(l: *mut lua_State, index: c_int);
+    pub fn lua_rawset(l: *mut lua_State, table_index: c_int);
     pub fn lua_rawgetfield(l: *mut lua_State, table_index: c_int, name: *const c_char) -> c_int;
     pub fn lua_rawgeti(l: *mut lua_State, table_index: c_int, key: c_int) -> c_int;
     pub fn lua_rawgetptagged(
@@ -91,7 +92,6 @@ unsafe extern "C-unwind" {
         key: *mut c_void,
         tag: c_int,
     ) -> c_int;
-    pub fn lua_rawset(l: *mut lua_State, table_index: c_int);
     pub fn lua_rawseti(l: *mut lua_State, table_index: c_int, key: c_int);
     pub fn lua_rawsetptagged(l: *mut lua_State, table_index: c_int, key: *mut c_void, tag: c_int);
     pub fn lua_remove(l: *mut lua_State, index: c_int);
@@ -102,8 +102,8 @@ unsafe extern "C-unwind" {
     pub fn lua_setreadonly(l: *mut lua_State, index: c_int, enabled: c_int);
     pub fn lua_setthreaddata(l: *mut lua_State, data: *mut c_void);
     pub fn lua_settop(l: *mut lua_State, index: c_int);
-    pub fn lua_setuserdatadtor(l: *mut lua_State, tag: c_int, destructor: Option<lua_Destructor>);
     pub fn lua_toboolean(l: *mut lua_State, index: c_int) -> c_int;
+    pub fn lua_setuserdatadtor(l: *mut lua_State, tag: c_int, destructor: Option<lua_Destructor>);
     pub fn lua_tolightuserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
     pub fn lua_tonumberx(l: *mut lua_State, index: c_int, is_number: *mut c_int) -> f64;
     pub fn lua_tolstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;

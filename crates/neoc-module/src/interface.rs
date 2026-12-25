@@ -13,7 +13,7 @@
 
 use std::{ffi::c_void, ptr};
 
-/// The one symbol of a library, an [`Entry`].
+/// The one symbol of a library, an [`Entry`]. [`export`](crate::export) must define a function with this name.
 pub const ENTRY: &str = "neoc_module_v1";
 
 /// Returns the same library each time, which is there until the process ends. Null if it has a bug.

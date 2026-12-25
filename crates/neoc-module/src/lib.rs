@@ -27,6 +27,6 @@ pub use data::Data;
 #[doc(hidden)]
 pub use data::KeptData;
 pub use module::Module;
-#[doc(hidden)]
-pub use typed::message_of_panic;
 pub use typed::{Argument, ErrorCode, Function, Object, Outcome, Value};
+#[doc(hidden)]
+pub use typed::{drop_panic, message_of_panic};

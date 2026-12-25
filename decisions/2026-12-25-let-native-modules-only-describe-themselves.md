@@ -29,7 +29,7 @@ At the owner's request, [a panel of experts](../.debates/2026-12-25-native-modul
 - **A module only describes its functions, and never calls `neoc` or Luau.** Its library has one symbol, `neoc_module_v1`, which leads to a table of
   names, kinds of arguments, a kind of result, and C functions. [`interface.rs`](../crates/neoc-module/src/interface.rs) is all of it.
 - **`neoc` checks the arguments** by these kinds, before the call. So a script gets the same errors as for a function of `neoc` itself.
-- **Texts are borrowed for one call.** What a result needs in memory belongs to the module, which gives a function to free it.
+- **Arguments that are texts are borrowed for one call.** What a result needs in memory belongs to the module, which gives a function to free it.
 - **A module can name types of objects,** each with its methods and a destructor. A script holds such an object as one of `neoc`'s own: it has the type's
   name, `neoc` refuses one that is in use, gone or of another type, and Luau's collector drops it. A script that passes it to another function lends it, or
   gives it away if the function asks for that.
@@ -50,9 +50,10 @@ At the owner's request, [a panel of experts](../.debates/2026-12-25-native-modul
 - A call takes about 150 instructions more than one of `neoc`'s own functions, and loading a library about 80,000, once.
 - `neoc` is about 25 KB larger, and a script without a native module starts with 0.1% more instructions.
 - Plain data and objects go from one to the other.
-- A function that waits blocks the whole script today. Later it says so in its `flags`, and `neoc` calls it on another thread, so the module stays as it is. A
+- A function that waits blocks the whole script today. Later it says so in its `flags`, and `neoc` calls it on another thread. Its code stays as it is, but the module must be built again to say so. A
   stream is an object with a method that blocks until the next part is there. Whoever waits for thousands of things at once needs a new symbol, and so do callbacks.
 - `neoc` says for plain data only that it is some. What is missing or wrong in it, the module must say.
+- An error of `neoc-module` has only a code and a message yet. A module that is written against the interface itself can add more.
 - `neoc` cannot see how much memory the objects of a module have, so many small objects with much behind them are dropped later than they should be.
 - A module cannot keep something for one VM. What it keeps is there for all of them, and it must be ready for several threads.
 - Nobody checks what a module says about itself. A wrong pointer ends `neoc`, and one that was allowed can do whatever the user can.

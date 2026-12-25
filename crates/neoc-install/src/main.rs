@@ -20,6 +20,7 @@ mod lock;
 mod luau_data;
 mod manifest;
 mod names;
+mod package_names;
 mod project;
 mod release;
 mod select;

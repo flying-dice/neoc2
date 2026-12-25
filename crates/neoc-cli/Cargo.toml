@@ -13,6 +13,7 @@ libloading = "0.9"
 luau-vm = { path = "../luau-vm" }
 lute = { path = "../lute" }
 neoc-module = { path = "../neoc-module" }
+rust-std = { path = "../rust-std" }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", default-features = false, features = ["process"] }

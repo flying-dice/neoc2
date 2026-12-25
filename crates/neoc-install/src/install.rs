@@ -17,7 +17,7 @@ use crate::{
     lock::{self, Lock, Package, Packages},
     manifest::{self, Manifest},
     names::{self, Dependencies},
-    project::{Project, in_file},
+    project::{Project, check_readable, in_file},
     release::{Release, ReleaseLine, Repository, parse_version},
     select::select,
 };
@@ -77,14 +77,12 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     // Nothing in the project changes before all of it is ready.
     let mut prepared = Prepared::new(&project)?;
     let mut report = prepare_packages(&missing, &lock.packages, &mut downloads, &mut prepared)?;
-    if !lock_fits {
-        report.extend(warnings_for_native_code(&lock));
-    }
     prepare_files(&project, &before, &lock, &mut prepared)?;
     if matches!(request, Request::Package(_)) {
         prepared.add_file(Path::new(manifest::FILE), manifest.text())?;
     }
     if !lock_fits {
+        report.extend(warnings_for_native_code(&lock));
         prepared.add_file(Path::new(lock::FILE), &lock.text())?;
     }
     report.extend(change_project(
@@ -379,7 +377,7 @@ fn prepare_files(
 
 /// Files and folders that are ready to be moved into the project.
 struct Prepared {
-    /// They are in `new` in it.
+    /// Has them in [`Self::folder`].
     temporary: TempDir,
     /// Where each of them is now, and its place in the project.
     moves: Vec<(PathBuf, PathBuf)>,
@@ -387,12 +385,16 @@ struct Prepared {
 
 impl Prepared {
     fn new(project: &Project) -> Result<Self, Error> {
-        let temporary = project.temporary_folder()?;
-        create_folder(&temporary.path().join("new"))?;
-        Ok(Self {
-            temporary,
+        let prepared = Self {
+            temporary: project.temporary_folder()?,
             moves: Vec::new(),
-        })
+        };
+        create_folder(&prepared.folder())?;
+        Ok(prepared)
+    }
+
+    fn folder(&self) -> PathBuf {
+        self.temporary.path().join("new")
     }
 
     fn add_file(&mut self, place: &Path, text: &str) -> Result<(), Error> {
@@ -404,8 +406,7 @@ impl Prepared {
     }
 
     fn add(&mut self, place: &Path) -> PathBuf {
-        let folder = self.temporary.path().join("new");
-        let path = folder.join(self.moves.len().to_string());
+        let path = self.folder().join(self.moves.len().to_string());
         self.moves.push((path.clone(), place.to_owned()));
         path
     }
@@ -416,8 +417,10 @@ fn create_folder(folder: &Path) -> Result<PathBuf, Error> {
     Ok(folder.to_owned())
 }
 
+/// Nothing that the next run would refuse to read.
 fn write_file(file: &Path, text: &str) -> Result<(), Error> {
-    fs::write(file, text).map_err(|error| in_file(file, &error))
+    let written = check_readable(text.len()).and_then(|()| fs::write(file, text));
+    written.map_err(|error| in_file(file, &error))
 }
 
 fn installed_line(package: &Package) -> String {

@@ -243,11 +243,16 @@ pub fn message_of_panic(panic: Box<dyn Any + Send>) -> String {
     let text = panic.downcast_ref::<&str>().copied();
     let text = text.or(panic.downcast_ref::<String>().map(String::as_str));
     let message = text.unwrap_or("panicked").to_owned();
-    // What a function panics with can panic again when dropped. Then that is not dropped.
+    drop_panic(panic);
+    message
+}
+
+/// What a function panics with can panic again when dropped. Then that is not dropped.
+#[doc(hidden)]
+pub fn drop_panic(panic: Box<dyn Any + Send>) {
     if let Err(again) = catch_unwind(AssertUnwindSafe(|| drop(panic))) {
         mem::forget(again);
     }
-    message
 }
 
 /// A payload that needs no memory of its own.
@@ -326,7 +331,7 @@ impl Value for Data {
     fn give(value: Self) -> Returned {
         let mut kept = KeptData::default();
         let data = value.to_interface(&mut kept);
-        let data = kept.one(data);
+        let data = kept.pointer_to(data);
         // Moving a text, a list or a map does not move what it has.
         owned(kind::DATA, (value, kept), |_| Payload { data })
     }

@@ -1,4 +1,5 @@
-# Generated files that are too large for a review. Add only files that a test makes again and compares: nobody sees a change by hand in them.
+# Generated files that are too large for a review. Add only files that a test makes again and compares: the review skips these
+# paths, so that test is the only one to notice a change by hand.
 
 # `cargo test --package module-bindgen --test committed` compares these.
 /crates/rust-std/generated/

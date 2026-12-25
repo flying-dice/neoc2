@@ -10,16 +10,19 @@ use std::{
     hash::{Hash, Hasher},
     mem::{self, ManuallyDrop},
     panic::{AssertUnwindSafe, catch_unwind},
-    ptr, thread,
+    ptr,
+    str::Chars,
+    thread,
 };
 
 use luau_sys::*;
+use neoc_module::drop_panic;
 
 use crate::{
     memory::collect_if_due,
     state::{Returned, State},
     tags,
-    typed::{Argument, Value, drop_panic},
+    typed::{Argument, Value},
 };
 
 /// A Rust value that a script holds. A function returns one to give it away, and takes one to have it for
@@ -47,9 +50,11 @@ use crate::{
 /// the buffer of a `Vec`. The place of the `T` itself stays until the collector comes, so box what is large there.
 ///
 /// If several values panic when a function drops them, the script gets the first panic as its error. That is no longer
-/// so for one that was taken [out of the object](Object::into_inner): there Rust ends the process, as it does anywhere.
+/// so for one that was taken [out of the object](Object::into_inner): if it panics while another panic unwinds, Rust ends the
+/// process, as it does anywhere.
 ///
-/// The `T` must own all that it has, because a script can keep it for as long as the VM is there:
+/// The `T` must be `'static`, because a script can keep it for as long as the VM is there. So it can have references to what is
+/// always there, but not to what a call passes:
 ///
 /// ```compile_fail
 /// # let mut vm = luau_vm::Vm::new().unwrap();
@@ -122,7 +127,7 @@ impl ObjectType {
     pub const fn of<T: 'static>() -> Self {
         Self {
             id: TypeId::of::<T>,
-            name: name::<T>,
+            name: short_name_for_luau::<T>,
         }
     }
 
@@ -155,18 +160,25 @@ impl ObjectType {
 
 /// As in `Duration`: without its path and type parameters. What has no path, such as `(String, u32)`, keeps all of its name.
 #[cold]
-fn name<T>() -> CString {
-    // No name in Rust source has a zero.
-    CString::new(short_name(type_name::<T>())).unwrap_or_default()
+fn short_name<T>() -> String {
+    without_path(type_name::<T>())
 }
 
-fn short_name(whole: &str) -> String {
+/// The same as a text of C.
+fn short_name_for_luau<T>() -> CString {
+    // No name in Rust source has a zero.
+    CString::new(short_name::<T>()).unwrap_or_default()
+}
+
+fn without_path(whole: &str) -> String {
     // A path can have such a group in front of it too, as in `<App as Shop>::open::Basket`.
     let mut groups = 0;
     let mut before = ' ';
     let mut path = String::new();
-    for character in whole.chars() {
+    let mut characters = whole.chars();
+    while let Some(character) = characters.next() {
         match character {
+            '\'' if groups > 0 => skip_character(&mut characters),
             '<' => groups += 1,
             '>' if before != '-' => groups -= 1,
             _ if groups == 0 => path.push(character),
@@ -181,6 +193,19 @@ fn short_name(whole: &str) -> String {
     path.rsplit_once("::")
         .map_or(path.as_str(), |(_, name)| name)
         .to_owned()
+}
+
+/// Skips what is behind the first `'` of a character among the parameters of a type, as in `Delimiter<'>'>`. It can also be
+/// `'\''` or `'\u{..}'`. The `'` of a lifetime, as in `App<'_>`, has no other to end it.
+fn skip_character(characters: &mut Chars<'_>) {
+    let mut rest = characters.clone();
+    if rest.next() == Some('\\') {
+        rest.next();
+        rest.find(|&end| end == '\'');
+    } else if rest.next() != Some('\'') {
+        return;
+    }
+    *characters = rest;
 }
 
 /// Makes objects possible in a new VM.
@@ -257,7 +282,7 @@ pub(crate) unsafe fn set_methods(l: *mut lua_State, of: ObjectType) {
     }
 }
 
-/// Does all of [`set_methods`] that can run out of memory.
+/// Does all of [`set_methods`] that can run out of memory, and notes the type for [`forget_methods`].
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for a few values.
@@ -336,7 +361,8 @@ pub(crate) unsafe fn content<'a, T: 'static>(
     Some(unsafe { &*value.cast::<RefCell<Content<T>>>() })
 }
 
-fn content_or_refuse<'call, T: 'static>(
+/// Has Luau collect first, if that is due.
+fn collect_then_content_or_refuse<'call, T: 'static>(
     state: &State<'call>,
     argument: c_int,
 ) -> &'call RefCell<Content<T>> {
@@ -346,14 +372,14 @@ fn content_or_refuse<'call, T: 'static>(
     }
     state
         .object(argument)
-        .unwrap_or_else(|| state.refuse_type(argument, &name::<T>()))
+        .unwrap_or_else(|| state.refuse_type(argument, &short_name_for_luau::<T>()))
 }
 
 /// The value cannot be taken while the result is there, nor changed. That ends with the call.
 #[inline]
 fn read<'call, T: 'static>(state: &State<'call>, argument: c_int) -> Ref<'call, T> {
-    let Ok(content) = content_or_refuse::<T>(state, argument).try_borrow() else {
-        refuse_used(state, argument, &name::<T>().to_string_lossy())
+    let Ok(content) = collect_then_content_or_refuse::<T>(state, argument).try_borrow() else {
+        refuse_used(state, argument, &short_name::<T>())
     };
     Ref::filter_map(content, |content| match content {
         Content::Here(value) => Some(value),
@@ -369,8 +395,8 @@ fn borrow_exclusively<'call, T: 'static>(
     state: &State<'call>,
     argument: c_int,
 ) -> RefMut<'call, Content<T>> {
-    let Ok(content) = content_or_refuse::<T>(state, argument).try_borrow_mut() else {
-        refuse_used(state, argument, &name::<T>().to_string_lossy())
+    let Ok(content) = collect_then_content_or_refuse::<T>(state, argument).try_borrow_mut() else {
+        refuse_used(state, argument, &short_name::<T>())
     };
     if matches!(*content, Content::TakenBy(_)) {
         refuse_gone(state, argument, &content)
@@ -383,7 +409,7 @@ fn refuse_gone<T>(state: &State<'_>, argument: c_int, content: &Content<T>) -> !
     let Content::TakenBy(taker) = content else {
         unreachable!("only for a value that is gone")
     };
-    refuse_taken(state, argument, &name::<T>().to_string_lossy(), taker)
+    refuse_taken(state, argument, &short_name::<T>(), taker)
 }
 
 #[cold]

@@ -37,7 +37,6 @@ outcome yet.
 
 ### Versions
 
-- Lute has renamed the file to `pkg.luau` after 1.0.0, [says a change there](https://github.com/luau-lang/lute/pull/1415). When neoc moves to a newer Lute, this needs a new look.
 - A dependency on a branch or a commit is refused, because a version is a tag such as `v1.2.0`. Loom and the old neoc take both.
 - A fix in a package reaches a project only when somebody names the new version.
 - Whoever names a version gets its tag, also if the author has made no release of it. GitHub tells the two apart only in its API, which allows few questions
@@ -45,6 +44,8 @@ outcome yet.
 - A tag can be moved and a repository deleted. The lock file notices the first if that changes the files, and nothing helps against the second but a copy. GitHub's
   [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) rule out the first. Authors should turn them on.
 - When packages change, neoc asks again about an older version that somebody names but nobody gets. If that one is gone from GitHub, it fails.
+  `neoc.lock` has no checksum of it. If its tag was moved, it can ask for other packages than before, which the changes in `neoc.lock` show. Go keeps checksums of
+  these too, which would make the file longer for something that whoever reviews it sees anyway.
 
 ### Names
 
@@ -61,7 +62,8 @@ outcome yet.
 - If `neoc install` itself is killed, a folder `.neoc-install-…` stays behind, and a project can be changed in part. Running it again repairs that. The files of the
   user are there at every moment, and a package is there completely or not at all.
 - neoc notices if somebody changes `loom.config.luau`, `neoc.lock` or the file with the aliases while it prepares. Only a save in the moment between keeping the old file and
-  putting the new one in its place is lost: no call that every system has does both.
+  putting the new one in its place is lost: no call that every system has does both. The same is true in the moment in
+  which a run that failed puts a file back.
 - All of the project must be on one disk, also `neoc_packages`. neoc moves files into place, and fails otherwise.
 - Two runs in one project at once change it one after the other, by a lock on `neoc_packages/.lock`, a file that stays. The second one stops if the first has changed
   `loom.config.luau`, `neoc.lock` or the file with the aliases, or has installed what the second was about to, and must be run again. A network drive without locks does not keep them apart.
@@ -72,11 +74,12 @@ outcome yet.
 
 ### Native modules
 
-- Two versions of a native module can be in one process. Its author must not count on being there once, and `neoc install` warns when it installs a second one.
+- Two versions of a native module can be in one process. Its author must not count on being there once, and `neoc install` warns when it writes a second one into `neoc.lock`.
 - A native module that needs a newer C library than the system has fails when a script loads it, not when it is installed.
 
 ### Everything else
 
+- Lute has renamed the manifest to `pkg.luau` after 1.0.0, [says a change there](https://github.com/luau-lang/lute/pull/1415). When neoc moves to a newer Lute, this needs a new look.
 - `neoc` and `neoc-install` must be shipped together.
 - Open: other hosts than GitHub, and private repositories. How a script calls a native module is
   [a decision of its own](2026-12-25-let-native-modules-only-describe-themselves.md).

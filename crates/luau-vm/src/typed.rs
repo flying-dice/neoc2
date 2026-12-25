@@ -7,7 +7,6 @@
 use std::{
     any::Any,
     ffi::c_int,
-    mem,
     panic::{AssertUnwindSafe, catch_unwind},
     str,
 };
@@ -291,13 +290,6 @@ fn return_or_raise<'call, R: Outcome>(
 fn raise_panic(state: &State<'_>, panic: Box<dyn Any + Send>) -> ! {
     let message = format!("{}: {}", state.function_name(), message_of_panic(panic));
     state.raise(&message)
-}
-
-/// What a function panics with can panic again when dropped. Then that is not dropped.
-pub(crate) fn drop_panic(panic: Box<dyn Any + Send>) {
-    if let Err(again) = catch_unwind(AssertUnwindSafe(|| drop(panic))) {
-        mem::forget(again);
-    }
 }
 
 impl Argument for f64 {

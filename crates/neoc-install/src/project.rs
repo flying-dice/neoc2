@@ -1,7 +1,7 @@
 use std::{
     env,
     fs::{self, File, OpenOptions},
-    io::{self, ErrorKind},
+    io::{self, ErrorKind, Read},
     path::{Path, PathBuf},
 };
 
@@ -19,7 +19,7 @@ use crate::{
 const ACCESS_LOCK: &str = ".lock";
 
 /// In bytes, for files of the user and `neoc.lock`.
-const LARGEST_FILE: u64 = 1 << 24;
+const LARGEST_FILE: usize = 1 << 24;
 
 /// A folder with a manifest, or the one to get it.
 pub struct Project {
@@ -66,13 +66,13 @@ impl Project {
             if !has_file(&path)? {
                 return Ok(None);
             }
-            if fs::metadata(&path)?.len() > LARGEST_FILE {
-                return Err(io::Error::other(format!(
-                    "it has more than {} MB",
-                    LARGEST_FILE >> 20
-                )));
-            }
-            fs::read_to_string(&path).map(Some)
+            let mut text = Vec::new();
+            let file = File::open(&path)?;
+            // One byte more tells a file that is too large.
+            file.take(LARGEST_FILE as u64 + 1).read_to_end(&mut text)?;
+            check_readable(text.len())?;
+            let text = String::from_utf8(text);
+            text.map(Some).map_err(io::Error::other)
         };
         read().map_err(|error| in_file(&path, &error))
     }
@@ -137,6 +137,17 @@ impl Project {
             .tempdir_in(&self.folder);
         folder.map_err(|error| in_file(&self.folder, &error))
     }
+}
+
+/// For a file of the user or `neoc.lock`, when it is read or written.
+pub fn check_readable(length: usize) -> io::Result<()> {
+    if length > LARGEST_FILE {
+        return Err(io::Error::other(format!(
+            "it has more than {} MB",
+            LARGEST_FILE >> 20
+        )));
+    }
+    Ok(())
 }
 
 /// Whether there is a file. Anything else with that name is an error, so that neoc reads and changes nothing outside of

@@ -5,6 +5,7 @@ use std::{
     cell::Cell,
     ffi::{CString, c_void},
     fmt, io,
+    marker::PhantomData,
     panic::panic_any,
     ptr,
     sync::atomic::{AtomicBool, AtomicU32, Ordering},
@@ -1034,8 +1035,15 @@ fn large_objects_that_no_script_can_reach_do_not_pile_up() {
     for (what, source) in sources {
         MOST.set(0);
         new_vm().run(c"=test", source.as_bytes()).unwrap();
-        assert!(MOST.get() < 200, "{} at once with {what}", MOST.get());
+        assert!(MOST.get() < 140, "{} at once with {what}", MOST.get());
     }
+
+    // A new VM collects for the first time once the program holds 64 MB, and not 64 MB later.
+    MOST.set(0);
+    new_vm()
+        .run(c"=test", b"for n = 1, 100 do make(1) end")
+        .unwrap();
+    assert!(MOST.get() < 80, "{} at once in a new VM", MOST.get());
 
     // Another VM of the thread collects only its own, and does not keep this one from doing so.
     let (mut one, mut other) = (new_vm(), new_vm());
@@ -1109,8 +1117,8 @@ fn the_name_of_a_type_is_without_its_path() {
     trait Shop {
         fn open() -> Object<impl Sized>;
     }
-    struct App;
-    impl Shop for App {
+    struct App<'a>(PhantomData<&'a ()>);
+    impl Shop for App<'_> {
         fn open() -> Object<impl Sized> {
             struct Basket;
             Object::new(Basket)
@@ -1134,6 +1142,24 @@ fn the_name_of_a_type_is_without_its_path() {
         assert(typeof(of_functions()) == 'Vec')
         assert(typeof(in_a_method()) == 'Basket')
         assert(typeof(in_a_closure()) == 'Basket')",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_character_can_be_a_parameter_of_a_type() {
+    struct Delimiter<const CHARACTER: char>;
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"greater", || Object::new(Delimiter::<'>'>))
+        .unwrap();
+    vm.offer(c"less", || Object::new(Delimiter::<'<'>)).unwrap();
+    vm.offer(c"quote", || Object::new(Delimiter::<'\''>))
+        .unwrap();
+    vm.offer(c"escape", || Object::new(Delimiter::<'\u{1b}'>))
+        .unwrap();
+    vm.run(
+        c"=test",
+        b"for _, make in { greater, less, quote, escape } do assert(typeof(make()) == 'Delimiter') end",
     )
     .unwrap();
 }

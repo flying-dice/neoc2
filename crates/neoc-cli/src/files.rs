@@ -10,12 +10,6 @@ use crate::native;
 /// The paths and sources of Lute's library, in the order of the paths.
 const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"));
 
-/// Where `neoc install` puts packages, and how many folders are around each there, with its own: the host, the owner, and the
-/// name with the version. That program is one of its own, and says the same in its `layout.rs`. The scenario "A package does not find
-/// what only I name" fails if the two differ.
-const PACKAGES: &str = "neoc_packages";
-const DEPTH_OF_PACKAGES: usize = 3;
-
 /// The files on the disk, and Lute's library, whose paths start with `@`.
 pub struct FilesAndLibrary {
     /// Empty if the system does not say, such as when it was deleted.
@@ -210,12 +204,27 @@ impl Files for FilesAndLibrary {
     /// and get whatever they call by that name.
     fn outermost_configuration_folder(&self, file: &Path) -> Option<PathBuf> {
         let mut folders = file.ancestors().skip(1);
-        let is_package = |folder: &&Path| {
-            let packages = folder.ancestors().nth(DEPTH_OF_PACKAGES);
-            packages.and_then(Path::file_name) == Some(PACKAGES.as_ref())
-        };
-        folders.find(is_package).map(Path::to_owned)
+        folders
+            .find(|folder| is_package(folder))
+            .map(Path::to_owned)
     }
+}
+
+/// Whether `neoc install` puts a package into a folder with this path, such as `neoc_packages/github.com/example/pears@v1.2.0`. In
+/// upper and lower case, because some systems find it by both.
+///
+/// That program is one of its own, and says the same in its `layout.rs`. The scenario "A package does not find what only I name"
+/// fails if the two differ.
+fn is_package(folder: &Path) -> bool {
+    let names = folder.iter().rev();
+    let names: Vec<_> = names
+        .take(4)
+        .map(|name| name.to_string_lossy().to_ascii_lowercase())
+        .collect();
+    let [package, _owner, host, packages] = names.as_slice() else {
+        return false;
+    };
+    packages == "neoc_packages" && host == "github.com" && package.contains("@v")
 }
 
 /// `None` also for an empty or relative `HOME`, which would lead into the current directory.
@@ -244,4 +253,29 @@ fn has_library_prefix(path: &Path) -> bool {
 fn library_file(path: &Path) -> Option<(&'static str, &'static str)> {
     let index = LIBRARY.binary_search_by_key(&path, |(file, _)| Path::new(file));
     Some(LIBRARY[index.ok()?])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_folder_that_neoc_installs_into_is_a_package() {
+        let is_package = |folder: &str| is_package(Path::new(folder));
+        assert!(is_package(
+            "/shop/neoc_packages/github.com/example/pears@v1.2.0"
+        ));
+        assert!(is_package(
+            "/shop/NEOC_PACKAGES/GitHub.com/Example/Pears@V1.2.0"
+        ));
+        for folder in [
+            "/work/neoc_packages/shop/src/lib",
+            "/shop/neoc_packages/github.com/example/pears",
+            "/shop/github.com/example/pears@v1.2.0",
+            "/shop/neoc_packages/github.com/pears@v1.2.0",
+            "/shop/neoc_packages/github.com/example/pears@v1.2.0/pears",
+        ] {
+            assert!(!is_package(folder), "{folder}");
+        }
+    }
 }

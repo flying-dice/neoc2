@@ -132,8 +132,7 @@ fn a_native_module(world: &mut World, folder: String) {
 fn an_unusable_library(world: &mut World, library: String, what: String) {
     match what.as_str() {
         "for another system" => {
-            let other = ["so", "dll"].map(|suffix| format!(".{suffix}"));
-            let other = other.iter().find(|suffix| *suffix != DLL_SUFFIX).unwrap();
+            let other = if DLL_SUFFIX == ".so" { ".dll" } else { ".so" };
             world.write(&format!("{library}{other}"), "");
         }
         "damaged" => world.write(&format!("{library}{DLL_SUFFIX}"), "pears"),

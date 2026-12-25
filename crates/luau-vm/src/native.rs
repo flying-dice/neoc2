@@ -28,7 +28,9 @@ use crate::{
 use object::Held;
 pub(crate) use object::{Stored, prepare, push as push_object, stored};
 
-/// All kinds of values: what each is in Rust, and how a payload has it. Everything about kinds is made from this one list.
+/// All kinds of values: what each is in Rust, and how a payload has it. Everything about kinds is made from this one list,
+/// but for `DATA`, which the macro handles itself, for `ERROR` and `PANIC`, which only `give_or_raise` handles, and for the
+/// kinds of objects, which need their type.
 macro_rules! kinds {
     (
         arguments { $($KIND:ident, $Type:ty, $to_payload:expr, $from_payload:expr;)* }
@@ -111,7 +113,8 @@ kinds! {
 pub struct NativeModule(&'static Library);
 
 impl NativeModule {
-    /// Returns an error if there is no library, if a name in it is no text, if a function takes too many arguments, or if this
+    /// Returns an error if there is no library, if a name in it is not UTF-8 or has a zero byte, if a function takes too many
+    /// arguments, or if this
     /// program is too old for it.
     ///
     /// # Safety
@@ -209,7 +212,7 @@ unsafe fn name_of(text: &Text) -> Result<&'static str, String> {
     // SAFETY: as above.
     match str::from_utf8(unsafe { text.items() }) {
         Ok(name) if !name.contains('\0') => Ok(name),
-        _ => Err("a name in it is no text".into()),
+        _ => Err("a name in it is not UTF-8 or has a zero byte".into()),
     }
 }
 
@@ -269,7 +272,8 @@ fn call(state: State<'_>) -> state::Returned<'_> {
     let mut kept = KeptData::default();
     let mut arguments = [Payload { unsigned: 0 }; MAX_PARAMETERS];
     read_all(&state, parameters, &mut arguments, &mut kept);
-    // SAFETY: the arguments are of the kinds that the function asks for. Luau keeps the texts until this call ends.
+    // SAFETY: the arguments are of the kinds that the function asks for. Until this call ends, Luau keeps the
+    // arguments themselves, and `kept` has all of plain data.
     unsafe { call_with(state, function, &arguments) }
 }
 
@@ -295,20 +299,15 @@ fn call_with_objects(state: State<'_>) -> state::Returned<'_> {
 }
 
 /// Reads all arguments but the objects.
-///
-/// Plain data comes last. Making a text of a number can let Luau collect garbage, and a table with weak values does not keep
-/// what is in it. Reading plain data makes nothing in Luau.
 fn read_all(
     state: &State<'_>,
     parameters: &[Type],
     arguments: &mut [Payload; MAX_PARAMETERS],
     kept: &mut KeptData,
 ) {
-    for is_data in [false, true] {
-        for ((payload, of), index) in arguments.iter_mut().zip(parameters).zip(1..) {
-            if (of.kind == kind::DATA) == is_data && !is_object(of.kind) {
-                *payload = read(state, index, of.kind, kept);
-            }
+    for ((payload, of), index) in arguments.iter_mut().zip(parameters).zip(1..) {
+        if !is_object(of.kind) {
+            *payload = read(state, index, of.kind, kept);
         }
     }
 }
