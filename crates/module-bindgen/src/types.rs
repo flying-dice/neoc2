@@ -22,8 +22,8 @@ impl Plan {
         let root = self.root();
         let mut text = START.to_owned();
         let printer = SignaturePrinter::new(self);
-        for of in printer.names.keys() {
-            self.write_held_type(&mut text, of, &root, &printer);
+        for (of, held_on) in self.held_types() {
+            self.write_held_type(&mut text, of, &held_on, &root, &printer);
         }
         write_documentation(&mut text, "", root.documentation);
         text += "return (nil :: any) :: ";
@@ -35,13 +35,16 @@ impl Plan {
         &self,
         text: &mut String,
         of: &HeldType,
+        held_on: &Systems,
         root: &Entry<'_>,
         printer: &SignaturePrinter<'_>,
     ) {
         let name = &printer.names[of];
         let functions = root.find(&self.crate_name, &of.path);
-        let functions = functions.filter(|entry| entry.is_table());
-        if let Some(functions) = functions {
+        // Elsewhere, a module can have the path, whose functions are no methods.
+        let functions = functions.map(|entry| entry.only_on(held_on));
+        let functions = functions.filter(Entry::is_table);
+        if let Some(functions) = &functions {
             *text += &format!("type {name}{FUNCTIONS} = ");
             functions.write_table(text, "", printer);
             text.push('\n');
@@ -254,8 +257,10 @@ impl Entry<'_> {
                 *text += " & ";
             }
             match &self.held_type {
-                Some((of, _)) => *text += &format!("{}{FUNCTIONS}", printer.names[of]),
-                None => self.write_table(text, indentation, printer),
+                Some((of, _)) if self.is_always_of_held_type() => {
+                    *text += &format!("{}{FUNCTIONS}", printer.names[of]);
+                }
+                _ => self.write_table(text, indentation, printer),
             }
         }
         *text += ",\n";

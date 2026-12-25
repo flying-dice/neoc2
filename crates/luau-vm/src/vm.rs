@@ -106,7 +106,9 @@ impl Vm {
     /// - [`Item`](crate::Item) for a type that the script chooses, [`Key`](crate::Key) for an `Item` that the function
     ///   compares, and [`Anything`](crate::Anything) for a value that it only takes
     ///
-    /// It returns one of these:
+    /// A script that passes something else gets an error.
+    ///
+    /// The function returns one of these:
     ///
     /// - nothing, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its arguments, a whole number, a `Vec` of
     ///   `String` or `Vec<u8>`, an `Object<T>`, or an `Item`
@@ -114,8 +116,7 @@ impl Vm {
     /// - a pair of any of these, also of pairs, whose results follow each other: `((1.0, 2.0), 3.0)` gives three
     /// - a `Result` of any of these and an error that implements [`ErrorCode`](crate::ErrorCode)
     ///
-    /// A script that passes something else gets an error, as it does for an `Err`, and for a panic. When Rust itself runs
-    /// out of memory, the process ends.
+    /// The script gets an error for an `Err`, and for a panic. When Rust itself runs out of memory, the process ends.
     ///
     /// A closure must name the types of its arguments, and cannot return a `&str`: only a `fn` can.
     ///

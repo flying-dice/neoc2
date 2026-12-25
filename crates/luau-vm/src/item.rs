@@ -16,7 +16,8 @@ use crate::{
 };
 
 /// A boolean, a number, a text or a 64-bit integer from a script. A module is compiled before anybody has written a
-/// script, so this stands for every type that a script could choose, as in `BTreeMap<Item, Item>`.
+/// script, so this stands for whichever of these the script chooses, as in `BTreeMap<Item, Item>`. It cannot be a table,
+/// a function, an [`Object`] or `nil`.
 ///
 /// Items have one order: booleans, numbers, texts by their bytes. Numbers and integers are ordered together by their
 /// exact value, and equal ones are one item: `5` is `5`, whatever its type, and `-0` is `0`. NaN comes after all other
@@ -211,7 +212,7 @@ impl Argument for Anything {
     }
 
     fn lend(held: &mut Self::Held<'_>) -> Self {
-        Self(held.as_mut().map(|taker| Object::new(taker.take())))
+        Self(held.as_mut().map(|taker| Object::new(taker.take_boxed())))
     }
 }
 

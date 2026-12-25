@@ -95,12 +95,12 @@ trait Slot {
 
 /// Takes a value of any type out of an object.
 pub trait Taker {
-    fn take(&mut self) -> Box<dyn Any>;
+    fn take_boxed(&mut self) -> Box<dyn Any>;
 }
 
 /// A value that a function is about to take. Nobody else can use it.
 pub struct HeldToTake<'a, T> {
-    /// It is there.
+    /// Always `Here` until [`HeldToTake::take`]: whoever makes this has checked it.
     content: RefMut<'a, Content<T>>,
     /// The name of the function.
     function: String,
@@ -122,14 +122,14 @@ impl<T: 'static> Slot for RefCell<Content<T>> {
         let content = self.try_borrow_mut().map_err(|_| about_used::<T>())?;
         match &*content {
             Content::Here(_) => Ok(Box::new(HeldToTake { content, function })),
-            Content::TakenBy(function) => Err(about_taken::<T>(function)),
+            Content::TakenBy(earlier) => Err(about_taken::<T>(earlier)),
         }
     }
 }
 
 impl<T: 'static> Taker for HeldToTake<'_, T> {
-    fn take(&mut self) -> Box<dyn Any> {
-        Box::new(Self::take(self))
+    fn take_boxed(&mut self) -> Box<dyn Any> {
+        Box::new(self.take())
     }
 }
 
@@ -139,6 +139,8 @@ pub(crate) fn hold_any<'state>(
     argument: c_int,
 ) -> Option<Box<dyn Taker + 'state>> {
     let slot = &**state.stored(argument)?.value;
+    // As in `content_or_refuse`. Here nothing says whether the type has something to drop.
+    state.collect_if_due();
     let taker = slot.taker(state.function_name());
     Some(taker.unwrap_or_else(|problem| state.refuse(argument, &problem)))
 }
@@ -202,12 +204,16 @@ impl ObjectType {
 }
 
 /// As in `Duration`: without its path and type parameters.
-fn name<T>() -> CString {
+fn short_name<T>() -> &'static str {
     let name = type_name::<T>();
     let name = name.split_once('<').map_or(name, |(name, _)| name);
-    let name = name.rsplit_once("::").map_or(name, |(_, name)| name);
+    name.rsplit_once("::").map_or(name, |(_, name)| name)
+}
+
+/// The same for Luau.
+fn name<T>() -> CString {
     // No name in Rust source has a zero.
-    CString::new(name).unwrap_or_default()
+    CString::new(short_name::<T>()).unwrap_or_default()
 }
 
 /// Makes objects possible in a new VM.
@@ -443,16 +449,12 @@ fn refuse_used<T>(state: &State<'_>, argument: c_int) -> ! {
     state.refuse(argument, &about_used::<T>())
 }
 
-fn shown_name<T>() -> String {
-    name::<T>().to_string_lossy().into_owned()
-}
-
 fn about_used<T>() -> String {
-    format!("this call uses the {} already", shown_name::<T>())
+    format!("this call uses the {} already", short_name::<T>())
 }
 
 fn about_taken<T>(function: &str) -> String {
-    format!("the {} is gone, '{function}' took it", shown_name::<T>())
+    format!("the {} is gone, '{function}' took it", short_name::<T>())
 }
 
 #[cold]

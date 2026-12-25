@@ -226,13 +226,21 @@ fn a_type_is_the_same_one_whatever_name_a_crate_has_for_it() {
 fn two_types_with_one_path_stay_two() {
     let functions = [
         ("shop::old", "dep::Token", "::Token"),
-        ("shop::new", "dep::Token", "::Token2"),
+        ("shop::new", "dep::Token", "::Token"),
     ];
-    let on = |os| plan_with_types(os, &functions);
+    let on = |os| {
+        let mut plan = plan_with_types(os, &functions);
+        for (of, id) in plan.held_types_mut().zip([0xa1, 0xb2]) {
+            let mut definition = of.definitions.pop_first().unwrap();
+            definition.0.crate_id = Some(id);
+            of.definitions.extend([definition]);
+        }
+        plan
+    };
     let types = Plan::merge([on("linux"), on("windows")])
         .unwrap()
         .luau_types();
-    let expected = BTreeSet::from(["dep::Token", "dep::Token2"]);
+    let expected = BTreeSet::from(["dep#a1::Token", "dep#b2::Token"]);
     assert_eq!(brands(&types), expected, "{types}");
     assert_eq!(types.matches("export type dep_Token").count(), 2, "{types}");
 }
@@ -289,4 +297,14 @@ fn what_a_call_gives_can_differ_between_systems() {
         types.contains("price: (number | u64) -> (nil | string),"),
         "{types}"
     );
+}
+
+#[test]
+fn the_functions_of_a_module_are_no_methods_of_a_type_on_another_system() {
+    let on_linux = plan_with_types("linux", &[("shop::open", "shop::Handle", "::Handle")]);
+    let on_windows = plan("windows", &["shop::Handle"], &["shop::Handle::list"]);
+    let types = Plan::merge([on_linux, on_windows]).unwrap().luau_types();
+    let (of_type, of_module) = types.split_once("\nreturn ").unwrap();
+    assert!(!of_type.contains("list"), "{types}");
+    assert!(of_module.contains("        list: () -> (),"), "{types}");
 }

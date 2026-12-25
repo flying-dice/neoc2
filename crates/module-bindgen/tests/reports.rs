@@ -173,18 +173,7 @@ fn functions_in(types: &str, crate_name: &str) -> Vec<(String, Vec<String>)> {
     let mut functions = Vec::new();
     let mut path = vec![crate_name.to_owned()];
     for line in returned.lines().skip(1) {
-        let line = line.trim();
-        if let Some((name, of)) = line.split_once(": ")
-            && let Some(inside) = tables.get(of.trim_end_matches(','))
-        {
-            enter(name, &mut path);
-            for line in inside {
-                read_line(line.trim(), &mut path, &mut functions);
-            }
-            path.pop();
-        } else {
-            read_line(line, &mut path, &mut functions);
-        }
+        read_line(line, &tables, &mut path, &mut functions);
     }
     functions
 }
@@ -204,7 +193,13 @@ fn tables_of_types(types: &str) -> BTreeMap<&str, Vec<&str>> {
 }
 
 /// `path` is that of the table that the line is in, and then that of the next line.
-fn read_line(line: &str, path: &mut Vec<String>, functions: &mut Vec<(String, Vec<String>)>) {
+fn read_line(
+    line: &str,
+    tables: &BTreeMap<&str, Vec<&str>>,
+    path: &mut Vec<String>,
+    functions: &mut Vec<(String, Vec<String>)>,
+) {
+    let line = line.trim();
     if line.starts_with("---") {
         return;
     }
@@ -212,17 +207,19 @@ fn read_line(line: &str, path: &mut Vec<String>, functions: &mut Vec<(String, Ve
         path.pop();
         return;
     };
-    enter(name, path);
-    if of != "{" {
-        let signatures = of.trim_end_matches(',').split(" & ");
+    path.push(name.trim_matches(['[', ']', '"']).to_owned());
+    let of = of.trim_end_matches(',');
+    if let Some(inside) = tables.get(of) {
+        for line in inside {
+            read_line(line, tables, path, functions);
+        }
+        path.pop();
+    } else if of != "{" {
+        let signatures = of.split(" & ");
         let signatures = signatures.map(without_names).collect();
         functions.push((path.join("::"), signatures));
         path.pop();
     }
-}
-
-fn enter(name: &str, path: &mut Vec<String>) {
-    path.push(name.trim_matches(['[', ']', '"']).to_owned());
 }
 
 fn without_names(signature: &str) -> String {
