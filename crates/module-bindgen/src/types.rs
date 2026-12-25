@@ -87,6 +87,7 @@ impl Plan {
             other => &[other],
         };
         let is_there = |definition: &Definition| crates.contains(&&*definition.crate_name);
+        // One is enough. Where the type comes from another crate, this one has the same name for it, and its module the methods.
         of.definitions.keys().any(is_there)
     }
 }

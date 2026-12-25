@@ -219,6 +219,7 @@ impl<'tcx> Calls<'tcx> {
         functions.any(|&other| {
             tcx.item_name(other) == Symbol::intern("try_reserve")
                 && tcx.def_kind(other) == DefKind::AssocFn
+                && tcx.visibility(other).is_public()
                 && self.fails_without_memory(other)
         })
     }
@@ -233,11 +234,17 @@ impl<'tcx> Calls<'tcx> {
 
     /// That of the `Result` that a function gives.
     fn error_of(&self, id: DefId) -> Option<Ty<'tcx>> {
-        let ty::Adt(result, of) = *self.written(id).output().kind() else {
-            return None;
-        };
-        let is_result = self.tcx.is_diagnostic_item(sym::Result, result.did());
-        is_result.then(|| of.type_at(1))
+        self.value_and_error(self.written(id).output()).1
+    }
+
+    /// The parts of a `Result`, or the whole for another type.
+    fn value_and_error(&self, output: Ty<'tcx>) -> (Ty<'tcx>, Option<Ty<'tcx>>) {
+        match *output.kind() {
+            ty::Adt(result, of) if self.tcx.is_diagnostic_item(sym::Result, result.did()) => {
+                (of.type_at(0), Some(of.type_at(1)))
+            }
+            _ => (output, None),
+        }
     }
 
     /// The signature as the crate has it, with type parameters and aliases.
@@ -364,8 +371,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }
         let signature = self.signature(arguments, chosen)?;
         let written = self.calls.written(self.id);
-        let (value, error) = self.value_and_error(signature.output());
-        let (written_value, written_error) = self.value_and_error(written.output());
+        let (value, error) = self.calls.value_and_error(signature.output());
+        let (written_value, written_error) = self.calls.value_and_error(written.output());
         let parameters = self.parameters(signature, written)?;
         if value.is_ty_var() || error.is_some_and(|error| error.has_non_region_infer()) {
             self.check_inferred(arguments)?;
@@ -604,15 +611,6 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         match self.tcx.def_kind(self.id) {
             DefKind::Fn | DefKind::AssocFn => self.tcx.fn_arg_idents(self.id),
             _ => &[],
-        }
-    }
-
-    fn value_and_error(&self, output: Ty<'tcx>) -> (Ty<'tcx>, Option<Ty<'tcx>>) {
-        match *output.kind() {
-            ty::Adt(result, of) if self.tcx.is_diagnostic_item(sym::Result, result.did()) => {
-                (of.type_at(0), Some(of.type_at(1)))
-            }
-            _ => (output, None),
         }
     }
 
