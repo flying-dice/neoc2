@@ -5,8 +5,8 @@ use crate::{Error, release::Release};
 /// What a project or a package calls the packages that it uses, as in `require("@pears")`.
 pub type Dependencies = BTreeMap<String, Release>;
 
-/// The aliases that neoc and Luau have themselves.
-const TAKEN: [&str; 6] = ["batteries", "lute", "neoc", "rust", "self", "std"];
+/// The aliases that neoc and Luau have themselves. `@batteries` is not one: neoc has them only for Lute's own library.
+const TAKEN: [&str; 5] = ["lute", "neoc", "rust", "self", "std"];
 
 pub fn is_taken(name: &str) -> bool {
     TAKEN.iter().any(|taken| taken.eq_ignore_ascii_case(name))
@@ -61,7 +61,9 @@ pub fn collect<'a>(
 }
 
 fn cannot_be(name: &str) -> Error {
-    format!("`{name}` cannot be the name of a package: use letters, digits, `-`, `_` and `.`")
+    format!(
+        "`{name}` cannot be the name of a package: use letters from a to z, digits, `-`, `_` and `.`, and not only dots"
+    )
 }
 
 /// For a name that neoc chooses, which must become an alias.

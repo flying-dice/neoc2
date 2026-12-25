@@ -82,8 +82,8 @@ pub trait Files {
     /// the folder of that.
     fn alias(&self, name: &str, from: &Path) -> Option<PathBuf>;
 
-    /// The folder around this script or module that its aliases must be configured in, such as the one of an installed
-    /// package. Configurations further out are not for it. `None` if all of them are.
+    /// The last folder, on the way out from this script or module, whose configuration has aliases for it, such as the one of an
+    /// installed package. `None` if there is no such limit.
     fn outermost_configuration_folder(&self, _file: &Path) -> Option<PathBuf> {
         None
     }
