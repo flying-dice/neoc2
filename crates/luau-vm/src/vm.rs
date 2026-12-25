@@ -346,8 +346,8 @@ impl Vm {
     /// script and its other tasks go on. The result is an error then too.
     ///
     /// On a thread of tokio, a script fails when an `async` function that it called is to start, or when all
-    /// that is left of it waits for a time, because tokio cannot wait inside itself. That
-    /// includes `tokio::task::spawn_blocking`, whose threads also have too little stack. Such a program calls this on a thread of its own.
+    /// that is left of it waits for a time, because tokio cannot wait inside itself.
+    /// `tokio::task::spawn_blocking` is refused too: we cannot tell it from async code, and by default its threads have too little stack. Such a program calls this on a thread of its own.
     ///
     /// Luau shows a `name` that starts with `=` or `@` as it is, without that sign.
     ///

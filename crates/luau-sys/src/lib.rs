@@ -204,7 +204,8 @@ unsafe extern "C" {
     /// From `continuation.cpp`: what Luau calls when the C function at this index can go on.
     pub fn continuation_at(l: *mut lua_State, index: c_int) -> Option<lua_Continuation>;
     /// From `finalizers.cpp`: moves what a coroutine that has ended left for its end to another one, as the arguments of [`run_finalizers`].
-    /// Returns how many these are.
+    /// Returns how many these are. That is 0 if there is no room, which `run_finalizers` then makes an error. The first one has nothing left in any
+    /// case, not even a result.
     pub fn move_finalizers(from: *mut lua_State, to: *mut lua_State) -> c_int;
     /// From C, for what `luau_compile` and `realloc` return.
     pub fn free(memory: *mut c_void);

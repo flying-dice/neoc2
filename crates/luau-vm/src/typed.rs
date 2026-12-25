@@ -71,12 +71,12 @@ where
     state.call_with(held, |held, state| function.call(held, state))
 }
 
-/// An `async` function that takes these `Arguments`, a tuple, and returns an `R`.
+/// An `async` function that takes `A`, a tuple of [`AsyncArgument`]s, and returns an `R`.
 #[diagnostic::on_unimplemented(
     message = "scripts cannot call `{Self}` as an async function",
     note = "it can take and return what other functions can, except that a text or bytes that it returns must be owned, such as a `String` or `Vec<u8>`, and that it cannot take an object"
 )]
-pub trait AsyncFunction<Arguments, R> {
+pub trait AsyncFunction<A, R> {
     /// As in the [`Value`] it returns.
     const NEEDS_INTEGER_TYPES: bool;
 
