@@ -3,13 +3,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Why the system did not do what a script asked for, or did not say what it wanted to know.
+/// Why a function of this crate failed: the system refused it, or a script passed what it cannot use.
 #[derive(Debug)]
 pub enum Error {
     Closed,
     CurrentDirectory(io::Error),
     ExecutablePath(io::Error),
-    NoHandleLeft,
+    HandlesExhausted,
     NoHomeDirectory,
     NotUtf8(PathBuf),
     /// What failed, at which path, and why.
@@ -41,7 +41,7 @@ impl Error {
             | Self::Paths { error, .. }
             | Self::Reading(error)
             | Self::Writing(error) => error.kind(),
-            Self::NoHandleLeft => io::ErrorKind::QuotaExceeded,
+            Self::HandlesExhausted => io::ErrorKind::QuotaExceeded,
             Self::NoHomeDirectory => io::ErrorKind::NotFound,
             Self::NotUtf8(_) => io::ErrorKind::InvalidFilename,
             Self::Closed | Self::UnknownMode(_) => io::ErrorKind::InvalidInput,
@@ -57,7 +57,9 @@ impl fmt::Display for Error {
                 write!(f, "failed to get current working directory: {error}")
             }
             Self::ExecutablePath(error) => write!(f, "failed to get executable path: {error}"),
-            Self::NoHandleLeft => f.write_str("This thread has opened too many files"),
+            Self::HandlesExhausted => f.write_str(
+                "This thread has no number left for another file, even after closing some",
+            ),
             Self::NoHomeDirectory => f.write_str("failed to get home directory"),
             Self::NotUtf8(path) => write!(f, "not UTF-8: {}", path.display()),
             Self::Path {

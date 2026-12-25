@@ -106,6 +106,7 @@ fn a_file_is_only_open_for_what_it_was_opened_for() {
     close(file).unwrap();
     let file = open_to_read(&path).unwrap();
     assert!(write(file, b"no").is_err());
+    assert!(write(file, b"").is_err());
     close(file).unwrap();
     let file = open_to_read_and_write(&path, "r+").unwrap();
     write(file, b"yes").unwrap();
@@ -128,17 +129,6 @@ fn a_closed_handle_never_leads_to_another_file() {
     );
     assert_eq!(kind_of_error(close(closed)), Some(ErrorKind::InvalidInput));
     close(other).unwrap();
-}
-
-#[test]
-fn a_file_that_is_open_to_read_does_not_even_take_nothing() {
-    let folder = TempDir::new().unwrap();
-    let path = within(&folder, "file");
-    put(&path, b"content");
-    let file = open_to_read(&path).unwrap();
-    assert!(write(file, b"").is_err());
-    assert!(write(file, b"more").is_err());
-    close(file).unwrap();
 }
 
 #[test]
