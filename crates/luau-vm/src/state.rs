@@ -296,11 +296,11 @@ impl<'call> State<'call> {
 
     /// Returns the arguments, and then what came from another VM.
     pub(crate) fn return_after_arguments(self, values: &Copied) -> Returned<'call> {
-        let count = self.argument_count() + values.count();
+        let arguments = self.argument_count();
         // SAFETY: the call is running, and these are the arguments, which it left where they were, and what this pushes.
         unsafe {
-            values.push(self.0);
-            self.return_pushed(count)
+            let results = values.push(self.0);
+            self.return_pushed(arguments + results)
         }
     }
 

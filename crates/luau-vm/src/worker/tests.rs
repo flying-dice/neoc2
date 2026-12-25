@@ -7,7 +7,7 @@ use std::{
     ptr,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -42,7 +42,22 @@ const MODULES: &[Module] = &[
     },
 ];
 
-const FILES: [(&str, &str); 10] = [
+/// Holds up the worker of the module `gate` until it is open.
+static GATE: AtomicBool = AtomicBool::new(false);
+
+const FILES: [(&str, &str); 12] = [
+    (
+        "gate",
+        "local calls = 0
+        return {
+            wait = function() while not is_gate_open() do end end,
+            count = function() calls += 1 return calls end,
+        }",
+    ),
+    (
+        "fails_at_end",
+        "return function() coroutine.finally(coroutine.running(), function() error('at the end') end) end",
+    ),
     (
         "echo",
         "local calls = 0
@@ -51,12 +66,12 @@ const FILES: [(&str, &str); 10] = [
             count = function() calls += 1 return calls end,
             larger = function(number) return number + 1 end,
             fail = function(error_) error(error_) end,
-            print = function() return print end,
+            give_function = function() return print end,
             say = function(...) print(...) end,
             cancel = function() task.delay(0, coroutine.close, coroutine.running()) coroutine.yield() end,
             finish = function(seconds) task.wait(seconds) return 'done' end,
             hostile = function() setfenv(3, {}) for name in getfenv(0) do error(name) end return 'answered' end,
-            fail_at_end = function() coroutine.finally(coroutine.running(), function() error('at the end') end) end,
+            fail_at_end = require('./fails_at_end'),
             fail_badly = function() error(setmetatable({}, { __tostring = function() error() end })) end,
             fail_with_function = function() error(setmetatable({ print }, { __tostring = function() return 'as text' end })) end,
             fail_with_bytes = function() error(setmetatable({ print }, { __tostring = function() return '\\255' end })) end,
@@ -126,6 +141,14 @@ impl Files for Shop {
 
 const PRELUDE: &str = "local task, vm = require('@neoc/task'), require('@neoc/vm') ";
 
+fn add_shop(vm: &mut Vm, counted: Arc<()>) -> Result<(), Error> {
+    vm.add_require(
+        Shop { _counted: counted },
+        MODULES,
+        Permissions::everything(),
+    )
+}
+
 fn worker_vm() -> Result<Vm, Error> {
     worker_vm_with(Arc::default())
 }
@@ -133,11 +156,8 @@ fn worker_vm() -> Result<Vm, Error> {
 fn worker_vm_with(counted: Arc<()>) -> Result<Vm, Error> {
     // Without native code, which takes long to make under valgrind.
     let mut vm = Vm::without_native_code()?;
-    vm.add_require(
-        Shop { _counted: counted },
-        MODULES,
-        Permissions::everything(),
-    )?;
+    add_shop(&mut vm, counted)?;
+    vm.offer(c"is_gate_open", || GATE.load(Ordering::Relaxed))?;
     vm.add_workers(worker_vm);
     Ok(vm)
 }
@@ -249,7 +269,7 @@ fn an_error_of_a_call_reaches_its_caller() {
         why(worker.fail, { code = 'gone' })
         why(worker.fail, nil)
         why(worker.cancel)
-        why(worker.print)
+        why(worker.give_function)
         why(worker.fail_badly)
         why(worker.fail_with_function)
         why(worker.fail_and_change)
@@ -336,27 +356,26 @@ fn a_call_gets_its_own_answer() {
 
 #[test]
 fn a_call_that_is_cancelled_before_its_turn_never_runs() {
-    let source = "
-        local worker = vm.create('./echo')
-        local blocks = task.spawn(worker.block, 0.2)
-        task.wait()
-        local queued = task.spawn(worker.count)
-        task.wait(0.02)
-        coroutine.close(queued)
-        task.wait(0.02)
-        note(`{worker.count()}`)";
-    assert_eq!(notes(source), "1");
-    // Also if the script goes on without waiting until the worker has time for it.
-    let source = "
-        local worker = vm.create('./echo')
-        local blocks = task.spawn(worker.block, 0.05)
-        local queued = task.spawn(worker.count)
-        task.wait(0.02)
-        coroutine.close(queued)
-        local start = os.clock()
-        while os.clock() - start < 0.2 do end
-        note(`{worker.count()}`)";
-    assert_eq!(notes(source), "1");
+    let mut vm = with_notes(worker_vm().unwrap());
+    vm.offer(c"open_gate", || GATE.store(true, Ordering::Relaxed))
+        .unwrap();
+    // Also if the script goes on without waiting until the worker has had time for the call.
+    for goes_on in [
+        "",
+        "local start = os.clock() while os.clock() - start < 0.1 do end",
+    ] {
+        GATE.store(false, Ordering::Relaxed);
+        let source = format!(
+            "local worker = vm.create('./gate')
+            local blocks = task.spawn(worker.wait)
+            local queued = task.spawn(worker.count)
+            task.wait()
+            coroutine.close(queued)
+            open_gate() {goes_on}
+            note(`{{worker.count()}}`)"
+        );
+        assert_eq!(run_in(&mut vm, &source), ("1".into(), Ok(())));
+    }
 }
 
 /// All end soon, whatever they are doing.
@@ -419,7 +438,7 @@ fn an_error_ends_its_task_and_the_worker_goes_on() {
     assert_eq!(run_in(&mut vm, source).1, Err("ends".into()));
     assert_eq!(
         *REPORTED.lock().unwrap(),
-        ["broken", "echo.luau:12: at the end"]
+        ["broken", "fails_at_end.luau:1: at the end"]
     );
 }
 
@@ -494,14 +513,7 @@ fn an_idle_worker_finds_the_call_that_it_forgot() {
 #[test]
 fn a_vm_without_workers_says_so() {
     let mut vm = Vm::without_native_code().unwrap();
-    vm.add_require(
-        Shop {
-            _counted: Arc::default(),
-        },
-        MODULES,
-        Permissions::everything(),
-    )
-    .unwrap();
+    add_shop(&mut vm, Arc::default()).unwrap();
     let error = vm.run(c"@main.luau", b"require('@neoc/vm').create('./echo')");
     assert_eq!(
         error.unwrap_err(),
@@ -515,14 +527,7 @@ fn running_out_of_memory_leaves_the_vm_in_order() {
     // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
     let vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) };
     let mut vm = with_notes(vm.unwrap());
-    vm.add_require(
-        Shop {
-            _counted: Arc::default(),
-        },
-        MODULES,
-        Permissions::everything(),
-    )
-    .unwrap();
+    add_shop(&mut vm, Arc::default()).unwrap();
     vm.add_workers(worker_vm);
     vm.offer(c"refuse_after", |allocations: u32| {
         ALLOCATIONS_LEFT.set(Some(allocations));

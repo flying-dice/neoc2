@@ -32,9 +32,10 @@ use crate::{
         Tasks, bytes_of_error, cannot_wait, check_can_wait, finish_wait_for_call,
         finish_with_arguments, spawn, wait_for_call, with_tasks,
     },
+    typed::drop_panic,
     vm::{Error, Offer, Vm},
     worker::{
-        queue::Queue,
+        queue::{Full, Queue},
         stop::{STOPPED, Stop},
     },
 };
@@ -49,7 +50,8 @@ pub(crate) type NewVm = Arc<dyn Fn() -> Result<Vm, Error> + Send + Sync>;
 /// `create(path)` loads the module at `path`, as `require` would, but in a new VM on a new thread. It holds up all tasks of the
 /// script until then. It returns a table with a function for each one that the module returns, under its name. A call of it waits for the one in
 /// the other VM, and others go on. As in Lute, it returns its arguments, which are the same values as before, and then the results. All of them
-/// together can be up to 7,000 values. A table can hold more.
+/// together can be up to 7,000 values. A table can hold more. If a worker is busy, the calls that wait for it can have arguments of 1 GB
+/// together, and another one is an error.
 ///
 /// Arguments and results are copied: `nil`, booleans, numbers, `u64`, `i64`, texts, and tables of these, without their
 /// metatables, and not frozen. Everything else, such as a function, is an error.
@@ -101,13 +103,17 @@ type EndReason = Arc<OnceLock<Error>>;
 /// More would not fit on the stack of Luau's C functions, together with what the worker puts there.
 const MAX_VALUES: c_int = 7000;
 
+/// What the arguments of all calls that a worker has not begun can have, unless there is only one. They are copies, which Luau does not
+/// count as memory of the script.
+const MOST_WAITING_BYTES: usize = 1 << 30;
+
 /// What the functions of a worker have in the VM of its caller, and each call. The worker can end when all of them are gone.
-struct Caller {
+struct WorkerHandle {
     queue: Arc<Queue<Request>>,
     end_reason: EndReason,
 }
 
-impl Drop for Caller {
+impl Drop for WorkerHandle {
     fn drop(&mut self) {
         self.queue.close();
     }
@@ -169,10 +175,16 @@ impl Workers {
             .find_map(|worker| worker.end_reason.get().cloned());
         let threads: Vec<_> = self.running.into_iter().map(Worker::stop).collect();
         for thread in threads {
-            // It has nothing to say but a panic, which Rust has shown.
-            let _ = thread.join();
+            join(thread);
         }
         failure.map_or(Ok(()), Err)
+    }
+}
+
+/// Rust has shown the panic already, if there was one.
+fn join(thread: JoinHandle<()>) {
+    if let Err(panic) = thread.join() {
+        drop_panic(panic);
     }
 }
 
@@ -184,13 +196,13 @@ unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
     abort_on_panic(|| unsafe {
         luaL_checklstring(l, 1, ptr::null_mut());
         let path = bytes_at(l, 1).to_vec();
-        let (caller, names) = match start_worker(l, path) {
+        let (handle, names) = match start_worker(l, path) {
             Ok(worker) => worker,
             Err(problem) => raise(l, &problem),
         };
         lua_settop(l, 0);
         lua_createtable(l, 0, names.len().try_into().unwrap_or(0));
-        push_caller(l, caller);
+        push_worker_handle(l, handle);
         for (index, name) in names.iter().enumerate() {
             // `State::function_name` takes the name from the first upvalue, as for all functions.
             lua_pushlstring(l, name.as_ptr().cast(), name.len());
@@ -213,7 +225,10 @@ unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
 
 /// # Safety
 /// `l` must be running a call.
-unsafe fn start_worker(l: *mut lua_State, path: Vec<u8>) -> Result<(Arc<Caller>, Names), String> {
+unsafe fn start_worker(
+    l: *mut lua_State,
+    path: Vec<u8>,
+) -> Result<(Arc<WorkerHandle>, Names), String> {
     // SAFETY: as above.
     unsafe {
         let new_vm =
@@ -235,18 +250,18 @@ unsafe fn start_worker(l: *mut lua_State, path: Vec<u8>) -> Result<(Arc<Caller>,
         };
         let Started {
             worker,
-            caller,
+            handle,
             names,
         } = spawn_worker(new_vm, origin, failures)?;
         let outer_stop = with_tasks(l, |tasks| tasks.role.stop.clone());
         match wait_until_ready(&names, outer_stop.as_deref()) {
             Ok(names) => {
                 with_tasks(l, |tasks| tasks.workers.add(worker));
-                Ok((caller, names))
+                Ok((handle, names))
             }
             Err(problem) => {
                 // Its module can have started tasks before it was refused.
-                let _ = worker.stop().join();
+                join(worker.stop());
                 Err(problem)
             }
         }
@@ -268,7 +283,7 @@ fn failures_of(tasks: &mut Tasks) -> io::Result<UnboundedSender<Error>> {
 
 struct Started {
     worker: Worker,
-    caller: Arc<Caller>,
+    handle: Arc<WorkerHandle>,
     names: mpsc::Receiver<Result<Names, String>>,
 }
 
@@ -279,7 +294,7 @@ fn spawn_worker(
 ) -> Result<Started, String> {
     let end_reason = EndReason::default();
     let stop = Arc::new(Stop::default());
-    let queue = Arc::new(Queue::new());
+    let queue = Arc::new(Queue::new(MOST_WAITING_BYTES));
     let (alive, starter) = oneshot::channel();
     let (ready, names) = mpsc::channel();
     let serve_and_report = {
@@ -313,7 +328,7 @@ fn spawn_worker(
             _alive: alive,
             end_reason: end_reason.clone(),
         },
-        caller: Arc::new(Caller { queue, end_reason }),
+        handle: Arc::new(WorkerHandle { queue, end_reason }),
         names,
     })
 }
@@ -493,16 +508,11 @@ fn serve(
         .schedule
         .watch(stopped)
         .map_err(|error| cannot_wait(&error));
-    // SAFETY: the VM is open, and stays so until this is replaced below. The functions are sound in any script of a worker.
+    // SAFETY: the VM is open, and stays so until this is replaced below. `add_globals` gets the state that it needs.
     let result = watched.and_then(|()| unsafe {
         stop.set(vm.callbacks());
         let result = vm.run_with(&origin.script, include_bytes!("worker.luau"), |l| {
-            lua_setuserdatadtor(l, tags::PENDING_CALL, Some(drop_pending_call));
-            lua_pushlstring(l, origin.path.as_ptr().cast(), origin.path.len());
-            lua_setfield(l, LUA_GLOBALSINDEX, c"path".as_ptr());
-            for (name, call, resume) in FUNCTIONS {
-                set_function(l, LUA_GLOBALSINDEX, name, NativeFunction { call, resume });
-            }
+            add_globals(l, &origin.path);
         });
         stop.set(ptr::null_mut());
         result
@@ -526,6 +536,22 @@ const FUNCTIONS: [(&CStr, lua_CFunction, Option<lua_Continuation>); 6] = [
     (c"fail", fail, None),
     (c"spawn", spawn, None),
 ];
+
+/// Gives `worker.luau` these, and the path of the module.
+///
+/// # Safety
+/// `l` must be the new state for that script, running a protected call.
+unsafe fn add_globals(l: *mut lua_State, path: &[u8]) {
+    // SAFETY: as above, and the functions are sound in any script of a worker.
+    unsafe {
+        lua_setuserdatadtor(l, tags::PENDING_CALL, Some(drop_pending_call));
+        lua_pushlstring(l, path.as_ptr().cast(), path.len());
+        lua_setfield(l, LUA_GLOBALSINDEX, c"path".as_ptr());
+        for (name, call, resume) in FUNCTIONS {
+            set_function(l, LUA_GLOBALSINDEX, name, NativeFunction { call, resume });
+        }
+    }
+}
 
 /// # Safety
 /// `l` must be running a script of a worker.
@@ -621,20 +647,27 @@ unsafe fn read(l: *mut lua_State, first: c_int, what: &str) -> Result<Copied, St
     }
 }
 
-/// A function of a worker, for the script that started it. Its upvalues are its name, a [`Caller`], and its place.
+/// A function of a worker, for the script that started it. Its upvalues are its name, a [`WorkerHandle`], and its place.
 unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, and `create` made the upvalues.
     unsafe {
         // Before the worker gets something to do.
         check_can_wait(l);
         let arguments = read(l, 1, "arguments").unwrap_or_else(|problem| raise(l, &problem));
-        let caller = (*lua_touserdata(l, FIRST_UPVALUE - 1).cast::<Arc<Caller>>()).clone();
+        let handle = (*lua_touserdata(l, FIRST_UPVALUE - 1).cast::<Arc<WorkerHandle>>()).clone();
         let (reply, answer) = oneshot::channel();
         // If the worker has ended, this drops the request, and so there is no answer.
-        let place = caller.queue.add(Request {
+        let bytes = arguments.bytes();
+        let request = Request {
             function: luaL_checknumber(l, FIRST_UPVALUE - 2) as usize,
             arguments,
             reply,
+        };
+        let place = handle.queue.add(request, bytes).unwrap_or_else(|Full| {
+            raise(
+                l,
+                "the calls that this worker has not begun already have arguments of 1 GB: wait for some of them first",
+            )
         });
         wait_for_call(
             l,
@@ -642,7 +675,7 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
                 // Dropped with this call, so a cancelled one never runs unless it has begun.
                 let _place = place;
                 let answer = answer.await.unwrap_or_else(|_| {
-                    let reason = caller
+                    let reason = handle
                         .end_reason
                         .get()
                         .map_or("nothing in the worker goes on with this call", |error| {
@@ -669,16 +702,22 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
 
 /// # Safety
 /// `l` must be running a call, with room for one value.
-unsafe fn push_caller(l: *mut lua_State, caller: Arc<Caller>) {
-    unsafe extern "C-unwind" fn drop_caller(_: *mut lua_State, caller: *mut c_void) {
+unsafe fn push_worker_handle(l: *mut lua_State, handle: Arc<WorkerHandle>) {
+    unsafe extern "C-unwind" fn drop_worker_handle(_: *mut lua_State, handle: *mut c_void) {
         // SAFETY: Luau calls this once, for what is written below.
-        abort_on_panic(|| unsafe { caller.cast::<Arc<Caller>>().drop_in_place() });
+        abort_on_panic(|| unsafe { handle.cast::<Arc<WorkerHandle>>().drop_in_place() });
     }
-    const { assert!(align_of::<Arc<Caller>>() <= 8, "Luau aligns to 8 bytes") };
+    const {
+        assert!(
+            align_of::<Arc<WorkerHandle>>() <= 8,
+            "Luau aligns to 8 bytes"
+        )
+    };
     // SAFETY: as above, and Luau gives it as much memory as this needs.
     unsafe {
-        let memory = lua_newuserdatadtor(l, size_of::<Arc<Caller>>(), Some(drop_caller));
-        memory.cast::<Arc<Caller>>().write(caller);
+        let memory =
+            lua_newuserdatadtor(l, size_of::<Arc<WorkerHandle>>(), Some(drop_worker_handle));
+        memory.cast::<Arc<WorkerHandle>>().write(handle);
     }
 }
 
