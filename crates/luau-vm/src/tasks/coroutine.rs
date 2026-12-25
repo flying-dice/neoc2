@@ -8,7 +8,7 @@ use std::{
 use luau_sys::*;
 
 use super::{has_ended, is_script, is_waiting, resume_script, set_waiting, unschedule};
-use crate::state::raise;
+use crate::{schedule::Coroutine, state::raise};
 
 /// Puts these in the place of Luau's own.
 ///
@@ -56,17 +56,37 @@ unsafe extern "C-unwind" fn resume(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     unsafe {
         let coroutine = lua_tothread(l, 1);
-        if !coroutine.is_null() {
-            if is_waiting(coroutine) {
-                lua_pushboolean(l, 0);
-                lua_pushstring(l, CANNOT_RESUME_WAITING.as_ptr());
-                return 2;
-            }
-            if is_script(l, coroutine) && lua_costatus(l, coroutine) == LUA_COSUS {
-                return resume_script(l, coroutine);
-            }
+        if coroutine.is_null() {
+            // Luau raises an error.
+            return call_in_place(l, FIRST_UPVALUE);
         }
-        call_in_place(l, FIRST_UPVALUE)
+        if is_waiting(coroutine) {
+            lua_pushboolean(l, 0);
+            lua_pushstring(l, CANNOT_RESUME_WAITING.as_ptr());
+            return 2;
+        }
+        let is_suspended_script =
+            is_script(l, coroutine) && lua_costatus(l, coroutine) == LUA_COSUS;
+        let count = if is_suspended_script {
+            resume_script(l, coroutine)
+        } else {
+            call_in_place(l, FIRST_UPVALUE)
+        };
+        unschedule_if_ended(l, coroutine);
+        count
+    }
+}
+
+/// A turn that a coroutine still has when it has ended would keep its arguments in memory until then.
+///
+/// # Safety
+/// `l` must be running a call, and the coroutine must be alive.
+unsafe fn unschedule_if_ended(l: *mut lua_State, coroutine: Coroutine) {
+    // SAFETY: as above.
+    unsafe {
+        if has_ended(l, coroutine) {
+            unschedule(l, coroutine);
+        }
     }
 }
 
@@ -84,10 +104,13 @@ unsafe extern "C-unwind" fn wrap(l: *mut lua_State) -> c_int {
     unsafe extern "C-unwind" fn resume_wrapped(l: *mut lua_State) -> c_int {
         // SAFETY: called by Luau, with these upvalues.
         unsafe {
-            if is_waiting(lua_tothread(l, FIRST_UPVALUE)) {
+            let coroutine = lua_tothread(l, FIRST_UPVALUE);
+            if is_waiting(coroutine) {
                 raise(l, &CANNOT_RESUME_WAITING.to_string_lossy());
             }
-            call_in_place(l, LUAU_FUNCTION)
+            let count = call_in_place(l, LUAU_FUNCTION);
+            unschedule_if_ended(l, coroutine);
+            count
         }
     }
     unsafe extern "C-unwind" fn finish_wrapped(l: *mut lua_State, status: c_int) -> c_int {

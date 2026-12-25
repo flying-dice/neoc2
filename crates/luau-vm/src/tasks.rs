@@ -152,7 +152,7 @@ pub(crate) unsafe fn run(main: *mut lua_State, script: Coroutine) -> Result<(), 
         let result = protect(main, |l| {
             lua_pushthread(script);
             lua_xmove(script, l, 1);
-            let anchor = anchor_with_arguments(l);
+            let anchor = anchor_with_arguments(l, 1);
             with_tasks(l, |tasks| {
                 tasks.schedule.add(script, anchor);
                 tasks.script = script;
@@ -161,8 +161,9 @@ pub(crate) unsafe fn run(main: *mut lua_State, script: Coroutine) -> Result<(), 
         })
         .and_then(|()| run_turns(main));
         let result = result.and_then(|()| {
-            let script = with_tasks(main, |tasks| tasks.script);
-            if lua_costatus(main, script) == LUA_COSUS {
+            // By now, that can be the one that runs what the script left for its end.
+            let last = with_tasks(main, |tasks| tasks.script);
+            if lua_costatus(main, last) == LUA_COSUS {
                 return Err("the script waits for something that never happens".into());
             }
             if with_tasks(main, |tasks| tasks.has_failed_task) {
@@ -186,7 +187,7 @@ unsafe fn release_all(main: *mut lua_State) {
             tasks.finish = None;
             tasks.script = ptr::null_mut();
             (
-                // The text of an error can come from a function of the script, which can start others that fail.
+                // Making the text of the error of the script can record another one, after `run_turn` took the first.
                 tasks.script_error.take(),
                 tasks.finalizer_reference.take(),
                 tasks.schedule.end(),
@@ -234,7 +235,7 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
     }
 }
 
-/// Fails if the script ends with it.
+/// Fails if there is no memory for it, if the script did not catch an error, or if a limit has stopped it.
 ///
 /// # Safety
 /// As for [`run`].
@@ -304,9 +305,9 @@ unsafe fn resume_within_limits(l: *mut lua_State, coroutine: Coroutine, argument
     // SAFETY: as above.
     unsafe {
         let limiter = with_tasks(l, |tasks| tasks.limiter.clone());
-        let before = limiter.enter(coroutine);
+        let before = limiter.attribute_memory_to(coroutine);
         let status = lua_resume(coroutine, l, arguments);
-        limiter.leave(before);
+        limiter.restore_memory_attribution(before);
         status
     }
 }
@@ -491,10 +492,32 @@ unsafe fn text_of_error(l: *mut lua_State) -> String {
             "an error that cannot be shown".into()
         };
         // It has ended, whatever the script has planned for it.
-        lua_settop(formatter, 0);
         unschedule(l, formatter);
+        if lua_hasfinalizers(formatter) != 0 {
+            schedule_finalizers(l, formatter);
+        }
+        lua_settop(formatter, 0);
         lua_settop(l, -2);
         text
+    }
+}
+
+/// Runs what a coroutine that has ended left for its end in a task of its own. If it ran at once, an error of it that leaves something again when it
+/// is shown, and so on, would fill the stack of the thread.
+///
+/// # Safety
+/// As for [`make_finalizer`], but with room for a few values.
+unsafe fn schedule_finalizers(l: *mut lua_State, coroutine: Coroutine) {
+    // SAFETY: as above.
+    unsafe {
+        let (finalizer, arguments) = make_finalizer(l, coroutine);
+        let index = lua_gettop(l);
+        // Its function stays on its own stack, as for each coroutine that has not started.
+        luaL_checkstack(l, arguments, c"arguments".as_ptr());
+        lua_xmove(finalizer, l, arguments);
+        let anchor = anchor_with_arguments(l, index);
+        with_tasks(l, |tasks| tasks.schedule.add(finalizer, anchor));
+        lua_settop(l, -2);
     }
 }
 
@@ -737,7 +760,7 @@ unsafe fn prepare_to_schedule(
         }
         check_can_schedule(l, coroutine);
         release_ended(l);
-        (coroutine, anchor_with_arguments(l))
+        (coroutine, anchor_with_arguments(l, 1))
     }
 }
 
@@ -832,26 +855,26 @@ pub(crate) unsafe fn unschedule(l: *mut lua_State, coroutine: Coroutine) {
     }
 }
 
-/// Anchors the coroutine that is the first value on the stack, with those above it as its arguments. Leaves only the coroutine.
+/// Anchors the coroutine at this index, with the values above it as its arguments. Leaves only the coroutine there.
 ///
 /// # Safety
-/// `l` must be running a call.
-unsafe fn anchor_with_arguments(l: *mut lua_State) -> Anchor {
+/// `l` must be running a call. The index must be positive, and that of a coroutine.
+unsafe fn anchor_with_arguments(l: *mut lua_State, index: c_int) -> Anchor {
     // SAFETY: as above.
     unsafe {
-        let arguments = lua_gettop(l) - 1;
+        let arguments = lua_gettop(l) - index;
         if arguments > 0 {
             luaL_checkstack(l, 1, c"arguments".as_ptr());
             lua_createtable(l, arguments + 1, 0);
-            lua_insert(l, 1);
+            lua_insert(l, index);
             for place in (1..=arguments + 1).rev() {
-                lua_rawseti(l, 1, place);
+                lua_rawseti(l, index, place);
             }
         }
-        let reference = lua_ref(l, 1);
+        let reference = lua_ref(l, index);
         if arguments > 0 {
-            lua_rawgeti(l, 1, 1);
-            lua_remove(l, 1);
+            lua_rawgeti(l, index, 1);
+            lua_remove(l, index);
         }
         Anchor {
             reference,

@@ -947,6 +947,46 @@ fn a_script_with_too_many_results_for_who_resumes_it_has_ended() {
 }
 
 #[test]
+fn what_shows_an_error_can_leave_something_for_its_end() {
+    let source = "
+        local function show(text, at_end)
+            return setmetatable({}, { __tostring = function()
+                coroutine.finally(coroutine.running(), at_end)
+                return text
+            end })
+        end
+        task.spawn(error, show('first', function(how) note(how) task.wait() note('waited') end))
+        note('goes on')
+        task.wait(0.01)
+        local left = 1000
+        local again
+        again = show('again', function() left -= 1 if left > 0 then error(again) end end)
+        task.spawn(error, again)
+        while left > 0 do task.wait() end";
+    let (notes, _) = failure(source);
+    assert!(
+        notes.starts_with("!first goes on finished waited !again !again"),
+        "{notes}"
+    );
+}
+
+#[test]
+fn what_ends_before_its_turn_lets_go_of_its_arguments() {
+    let mut vm = vm();
+    vm.limit(Limits {
+        memory: Some(8 << 20),
+        ..Limits::default()
+    });
+    let source = "
+        for i = 1, 60 do
+            local delayed = task.delay(60, function() end, string.rep(tostring(i), 200000))
+            assert(coroutine.resume(delayed))
+        end
+        note('done')";
+    assert_eq!(run_in(&mut vm, source), ("done".into(), Ok(())));
+}
+
+#[test]
 fn a_script_that_ended_well_does_not_fail_when_it_is_resumed_again() {
     let source = "
         task.defer(function(script) note(select(2, coroutine.resume(script))) end, coroutine.running())";

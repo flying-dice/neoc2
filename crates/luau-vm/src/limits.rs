@@ -182,11 +182,11 @@ impl Limiter {
         }
     }
 
-    /// Names the line of this coroutine from here on if it needs too much memory. Returns what [`leave`](Self::leave) takes.
+    /// Names the line of this coroutine from here on if it needs too much memory. Returns what [`Self::restore_memory_attribution`] takes.
     ///
     /// # Safety
     /// The coroutine must be alive until then.
-    pub unsafe fn enter(&self, coroutine: *mut lua_State) -> *mut lua_State {
+    pub unsafe fn attribute_memory_to(&self, coroutine: *mut lua_State) -> *mut lua_State {
         let before = self.memory_limited_coroutine.get();
         if !before.is_null() {
             self.memory_limited_coroutine.set(coroutine);
@@ -194,7 +194,7 @@ impl Limiter {
         before
     }
 
-    pub fn leave(&self, before: *mut lua_State) {
+    pub fn restore_memory_attribution(&self, before: *mut lua_State) {
         self.memory_limited_coroutine.set(before);
     }
 

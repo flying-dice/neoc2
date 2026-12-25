@@ -455,7 +455,7 @@ pub(crate) fn drop_quietly<T>(value: T) {
 }
 
 /// What a function panics with can panic again when dropped. Then that is not dropped.
-fn drop_panic(panic: Box<dyn Any + Send>) {
+fn drop_panic(panic: Panic) {
     if let Err(again) = catch_unwind(AssertUnwindSafe(|| drop(panic))) {
         mem::forget(again);
     }

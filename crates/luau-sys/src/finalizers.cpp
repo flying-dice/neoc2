@@ -47,6 +47,7 @@ extern "C" int move_finalizers(lua_State* L, lua_State* from, lua_State* to)
     {
         lua_settop(from, 0);
         from->finalizers = nullptr;
+        // Without arguments, `run_finalizers` raises an error.
         return 0;
     }
     int before = lua_gettop(to);
