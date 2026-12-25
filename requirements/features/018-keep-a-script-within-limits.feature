@@ -13,12 +13,16 @@ Feature: Keep a script within limits
   Up to that point, a Rust function that is an error handler or a metamethod of the script may still run. A script that ends by itself, but after
   its time, has failed too.
 
-  This does not make a hostile script safe to run. These do not stop at a limit:
+  This does not make a hostile script safe to run. The time limit does not stop these, but the script fails after them if they took too long:
   - a Rust function, or one of Luau's own, until it returns. To find a long text in a longer one with `string.find(text, long, 1, true)` can take
     many seconds
-  - what a Rust function holds in memory of its own
   - compiling the script and its native code, so a program should limit the size of the source
-  - a `.config.luau` beside the script: it runs in a VM of its own, for up to 2 seconds whatever the limit is
+  - a `.config.luau` beside the script, which has up to 2 seconds of its own
+
+  The memory limit does not count these:
+  - what a Rust function holds in memory of its own
+  - what it takes to compile the script, and its native code
+  - a `.config.luau` beside the script, which runs in a VM of its own
 
   Scenario: A script that never ends is stopped
     Given a time limit of 100 ms

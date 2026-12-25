@@ -123,7 +123,8 @@ impl Vm {
     /// script stops. So does one of Luau's own, and to find one long text in another, as
     /// `string.find(text, long, 1, true)` does, can take many seconds.
     pub fn limit(&mut self, limits: Limits) {
-        self.limiter.set(limits);
+        // SAFETY: the VM is open, and `open` attached its main state.
+        unsafe { self.limiter.set(limits) };
     }
 
     /// Gives every script that runs from now on an ordinary Rust function as a global.
@@ -269,7 +270,8 @@ impl Vm {
         if thread::panicking() {
             return Err("cannot run a script while the thread is panicking".into());
         }
-        self.limiter.within(|| self.run_script(name, source))
+        // SAFETY: the VM is open, and `&mut self` means it is idle. `run_script` has Luau catch all errors.
+        unsafe { self.limiter.within(|| self.run_script(name, source)) }
     }
 
     fn run_script(&self, name: &CStr, source: &[u8]) -> Result<(), Error> {

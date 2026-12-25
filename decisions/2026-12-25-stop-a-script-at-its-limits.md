@@ -52,8 +52,9 @@ There the VM may change, but an error is not possible.
   [#5](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/5).
 - If memory runs out in a coroutine or a module, the line can be the one that resumed or required it.
 - Until its next loop turn, call or return, a stopped script may still reach a Rust function as an error handler or metamethod.
-- Not limited: a Rust function until it returns, what Rust holds in memory of its own, the time and memory it takes to compile, the memory for
-  native code, and a `.config.luau`, which has a VM of its own.
+- The time to compile counts, but nothing stops the compiler: a script that takes too long to compile fails as it starts. The same goes for a
+  Rust function until it returns, and for a `.config.luau`, which has up to 2 seconds of its own.
+- The memory limit does not count what Rust holds in memory of its own, what it takes to compile, native code, and the VM of a `.config.luau`.
 - One of Luau's own functions runs to its end too. To find a text of 0.5 MB in one of 1 MB took 5 seconds, since `string.find` without patterns
   compares again at each place and never looks at `interrupt`. To close that gap needs a change in Luau, or a `string.find` of our own.
 - Against hostile scripts, a program needs a process around them.

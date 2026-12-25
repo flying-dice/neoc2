@@ -2,7 +2,10 @@
 //! `program [--time MS] [--memory MIB] low-level|ordinary FILE...` runs the files, one after the
 //! other in one VM.
 
-use std::{env, error::Error, ffi::CString, fmt, fs, process::ExitCode, thread, time::Duration};
+use std::{
+    env, error::Error, ffi::CString, fmt, fs, iter::Peekable, process::ExitCode, thread,
+    time::Duration,
+};
 
 use luau_vm::{ErrorCode, Limits, Vm};
 
@@ -16,19 +19,7 @@ fn main() -> Outcome {
 fn run() -> Outcome {
     let mut vm = Vm::new()?;
     let mut arguments = env::args().skip(1).peekable();
-    let mut limits = Limits::default();
-    while let Some(flag) = arguments.next_if(|argument| argument.starts_with("--")) {
-        let value = arguments.next().ok_or("a limit needs a value")?;
-        match &*flag {
-            "--time" => limits.time = Some(Duration::from_millis(value.parse()?)),
-            "--memory" => {
-                let bytes = value.parse::<usize>()?.checked_mul(1 << 20);
-                limits.memory = Some(bytes.ok_or("the limit is more than memory can be")?);
-            }
-            _ => return Err(format!("no limit {flag}").into()),
-        }
-    }
-    vm.limit(limits);
+    vm.limit(limits_from(&mut arguments)?);
     match arguments.next().as_deref() {
         Some("low-level") => register_low_level(&mut vm)?,
         Some("ordinary") => offer_ordinary(&mut vm)?,
@@ -48,6 +39,25 @@ fn run() -> Outcome {
         }
     }
     Ok(status)
+}
+
+/// Takes the flags at the start of the arguments.
+fn limits_from(
+    arguments: &mut Peekable<impl Iterator<Item = String>>,
+) -> Result<Limits, Box<dyn Error + Send + Sync>> {
+    let mut limits = Limits::default();
+    while let Some(flag) = arguments.next_if(|argument| argument.starts_with("--")) {
+        let value = arguments.next().ok_or("a limit needs a value")?;
+        match &*flag {
+            "--time" => limits.time = Some(Duration::from_millis(value.parse()?)),
+            "--memory" => {
+                let bytes = value.parse::<usize>()?.checked_mul(1 << 20);
+                limits.memory = Some(bytes.ok_or("the limit is more than memory can be")?);
+            }
+            _ => return Err(format!("no limit {flag}").into()),
+        }
+    }
+    Ok(limits)
 }
 
 fn offer_ordinary(vm: &mut Vm) -> Result<(), luau_vm::Error> {
