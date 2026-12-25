@@ -37,7 +37,7 @@ const MODULES: &[Module] = &[
     Module::of_functions(c"@neoc/vm", worker_functions),
 ];
 
-const FILES: [(&str, &str); 16] = [
+const FILES: [(&str, &str); 17] = [
     (
         "gate",
         "local calls = 0
@@ -120,6 +120,7 @@ const FILES: [(&str, &str); 16] = [
         "task.defer(function() local all = {} while true do table.insert(all, string.rep('x', 100000) .. #all) end end)
         return 1",
     ),
+    ("refused_and_failing", "task.defer(error, 'late') return 1"),
     ("nothing", "return 1"),
     ("nothing_but_busy", "task.defer(function() while true do end end) return 1"),
     ("long_name", "return { [string.rep('x', 2000000)] = print }"),
@@ -654,31 +655,45 @@ fn running_out_of_memory_leaves_the_vm_in_order() {
     assert!(refused > 20, "{refused}");
 }
 
-/// Its thread is there until the function of Rust returns, which can take for ever.
-#[test]
-fn a_worker_that_blocks_is_left_behind_but_counts() {
-    static HAS_BEGUN: AtomicBool = AtomicBool::new(false);
-    static IS_RELEASED: AtomicBool = AtomicBool::new(false);
+const ONE_WORKER: WorkerLimits = WorkerLimits {
+    workers: 1,
+    copied_bytes: 1 << 20,
+};
 
-    fn blocking_vm() -> Result<Vm, Error> {
-        let mut vm = worker_vm()?;
-        vm.offer(c"is_gate_open", || {
-            HAS_BEGUN.store(true, Ordering::Relaxed);
-            while !IS_RELEASED.load(Ordering::Relaxed) {
-                thread::sleep(Duration::from_millis(1));
-            }
-            true
-        })?;
-        Ok(vm)
+/// What a function of Rust waits for, which can take for ever.
+struct Gate {
+    is_reached: AtomicBool,
+    is_open: AtomicBool,
+}
+
+/// One for each test that needs one, because a function for scripts cannot hold anything.
+static GATES: [Gate; 2] = [const {
+    Gate {
+        is_reached: AtomicBool::new(false),
+        is_open: AtomicBool::new(false),
     }
+}; 2];
+
+fn blocking_vm<const GATE: usize>() -> Result<Vm, Error> {
+    let mut vm = worker_vm()?;
+    vm.offer(c"is_gate_open", || {
+        GATES[GATE].is_reached.store(true, Ordering::Relaxed);
+        while !GATES[GATE].is_open.load(Ordering::Relaxed) {
+            thread::sleep(Duration::from_millis(1));
+        }
+        true
+    })?;
+    Ok(vm)
+}
+
+/// Its script has ended without its only worker, which is there until the gate opens.
+fn vm_with_blocked_worker<const GATE: usize>() -> Vm {
     let mut vm = with_notes(worker_vm().unwrap());
-    let limits = WorkerLimits {
-        workers: 1,
-        ..WorkerLimits::default()
-    };
-    vm.add_workers(limits, blocking_vm);
-    vm.offer(c"has_begun", || HAS_BEGUN.load(Ordering::Relaxed))
-        .unwrap();
+    vm.add_workers(ONE_WORKER, blocking_vm::<GATE>);
+    vm.offer(c"has_begun", || {
+        GATES[GATE].is_reached.load(Ordering::Relaxed)
+    })
+    .unwrap();
     let source = "
         local blocks = task.spawn(vm.create('./gate').wait)
         for _ = 1, 10000 do
@@ -688,9 +703,15 @@ fn a_worker_that_blocks_is_left_behind_but_counts() {
         coroutine.close(blocks)";
     assert_eq!(run_in(&mut vm, source).1, Ok(()));
     assert_eq!(vm.count_workers(), 1);
+    vm
+}
+
+#[test]
+fn a_worker_that_blocks_is_left_behind_but_counts() {
+    let mut vm = vm_with_blocked_worker::<0>();
     assert!(!vm.wait_for_workers(Duration::ZERO));
     // It counts for new limits too.
-    vm.add_workers(limits, blocking_vm);
+    vm.add_workers(ONE_WORKER, blocking_vm::<0>);
     // The next script does not get its place, and does not wait for it at its end.
     let start = Instant::now();
     let source = "note(select(2, pcall(function() vm.create('./echo') end)))";
@@ -702,22 +723,27 @@ fn a_worker_that_blocks_is_left_behind_but_counts() {
         )
     );
     assert!(start.elapsed() < Duration::from_secs(4));
-    // Nor does one wait for room where there can be none.
-    let no_workers = WorkerLimits {
-        workers: 0,
-        ..limits
-    };
-    vm.add_workers(no_workers, blocking_vm);
-    let start = Instant::now();
-    let source = "for _ = 1, 100 do assert(not pcall(function() vm.create('./echo') end)) end";
-    assert_eq!(run_in(&mut vm, source).1, Ok(()));
-    assert!(start.elapsed() < Duration::from_secs(5));
-    vm.add_workers(limits, blocking_vm);
-    IS_RELEASED.store(true, Ordering::Relaxed);
+    GATES[0].is_open.store(true, Ordering::Relaxed);
     assert!(vm.wait_for_workers(Duration::MAX));
     assert_eq!(vm.count_workers(), 0);
     let source = "note(tostring(vm.create('./echo').count()))";
     assert_eq!(run_in(&mut vm, source), ("1".into(), Ok(())));
+}
+
+/// Also while one from before is still there: when that ends, it makes no room.
+#[test]
+fn a_script_that_can_have_no_workers_hears_of_it_at_once() {
+    let mut vm = vm_with_blocked_worker::<1>();
+    let no_workers = WorkerLimits {
+        workers: 0,
+        ..ONE_WORKER
+    };
+    vm.add_workers(no_workers, blocking_vm::<1>);
+    let start = Instant::now();
+    let source = "for _ = 1, 100 do assert(not pcall(function() vm.create('./echo') end)) end";
+    assert_eq!(run_in(&mut vm, source).1, Ok(()));
+    assert!(start.elapsed() < Duration::from_secs(5));
+    GATES[1].is_open.store(true, Ordering::Relaxed);
 }
 
 #[test]
@@ -751,12 +777,16 @@ fn a_script_has_failed_if_a_worker_of_a_worker_has() {
     assert!(error.contains("needs more memory"), "{error}");
 }
 
-/// Its module has started a task that fails after that.
+/// Its module has started a task that would fail after that, or use up its memory.
 #[test]
-fn a_worker_that_was_refused_fails_nothing_more() {
+fn a_worker_that_was_refused_does_nothing_more() {
     let mut vm = with_notes(vm_with_memory_limit().unwrap());
     let source = "
-        for _ = 1, 5 do assert(not pcall(function() vm.create('./refused_and_filling') end)) end
+        for _ = 1, 5 do
+            assert(not pcall(function() vm.create('./refused_and_failing') end))
+            assert(not pcall(function() vm.create('./refused_and_filling') end))
+            task.wait(0.01)
+        end
         note('goes on')";
     assert_eq!(run_in(&mut vm, source), ("goes on".into(), Ok(())));
 }

@@ -36,24 +36,14 @@ use crate::{
 /// What a worker has of its calls.
 pub(crate) struct Serving {
     queue: Arc<Queue<Request>>,
-    start_state: Cell<StartState>,
+    /// For the names of the functions, once.
+    ready: Cell<Option<mpsc::Sender<Reply>>>,
     /// The error that ends this worker.
     own_failure: WorkerFailure,
     outcome: Arc<Outcome>,
     worker: Member,
     /// Has a clone in each call without an answer.
     open_calls: Rc<()>,
-}
-
-/// It goes from the first of these to one of the others, and stays there.
-#[derive(Default)]
-enum StartState {
-    /// With who waits for the names of the functions.
-    Starting(mpsc::Sender<Reply>),
-    Started,
-    /// All that goes wrong later is no matter of the script any more. It has the reason, and can go on.
-    #[default]
-    Refused,
 }
 
 /// What a worker does next.
@@ -84,7 +74,7 @@ impl Serving {
     ) -> Self {
         Self {
             queue,
-            start_state: Cell::new(StartState::Starting(ready)),
+            ready: Cell::new(Some(ready)),
             own_failure,
             outcome,
             worker,
@@ -92,34 +82,24 @@ impl Serving {
         }
     }
 
-    /// Tells whoever starts this. Does nothing if that has its answer.
+    /// Tells whoever starts this. Does nothing if that has its answer. A worker that cannot start ends here, whatever its module has begun: the
+    /// script has the reason, and nothing that goes wrong later is a matter of it.
     fn report_start(&self, result: impl FnOnce() -> Reply) {
-        self.start_state.set(match self.start_state.take() {
-            StartState::Starting(ready) => {
-                let result = result();
-                let state = match result {
-                    Ok(_) => StartState::Started,
-                    Err(_) => StartState::Refused,
-                };
-                // It fails if the script was stopped while it waited for this.
-                let _ = ready.send(result);
-                state
+        if let Some(ready) = self.ready.take() {
+            let result = result();
+            if result.is_err() {
+                self.worker.stop.stop();
             }
-            known => known,
-        });
+            // It fails if the script was stopped while it waited for this.
+            let _ = ready.send(result);
+        }
     }
 
     /// Tells why the worker ends. The first reason counts. For one that has not started, that is an error of `create`. Otherwise its callers get it,
-    /// and the script has failed too, also if it ends as soon as a caller has heard of it. A worker that was told to end has not failed.
+    /// and the script has failed too, also if it ends as soon as a caller has heard of it. A worker that [is stopped](Self::is_stopped) has not failed.
     pub fn fail(&self, error: &Error) {
         let copy = || Failure::of_text(error, self.copy_budget());
         self.report_start(|| Err(copy()));
-        let state = self.start_state.take();
-        let has_started = matches!(state, StartState::Started);
-        self.start_state.set(state);
-        if !has_started {
-            return;
-        }
         if self.is_stopped() {
             let _ = self.own_failure.set(Failure::Fixed(STOPPED).into());
             return;
@@ -150,7 +130,7 @@ impl Serving {
         self.worker.scope.stop_below(self.worker.id);
     }
 
-    /// Whether this has been told to end: its script has ended, or nobody waits for its start any more.
+    /// Whether this has been told to end: its script has ended, nobody waits for its start any more, or it could not start.
     pub fn is_stopped(&self) -> bool {
         self.worker.stop.is_stopped()
     }
