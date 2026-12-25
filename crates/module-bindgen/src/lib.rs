@@ -5,6 +5,7 @@
 //! in `.cargo/config.toml`. Otherwise it does not link.
 #![feature(rustc_private)]
 
+extern crate rustc_attr_ir;
 extern crate rustc_data_structures;
 extern crate rustc_driver;
 extern crate rustc_errors;
@@ -15,6 +16,7 @@ extern crate rustc_interface;
 extern crate rustc_lexer;
 extern crate rustc_lint_defs;
 extern crate rustc_middle;
+extern crate rustc_resolve;
 extern crate rustc_session;
 extern crate rustc_span;
 extern crate rustc_structures;
@@ -30,6 +32,7 @@ mod rustc;
 mod source;
 #[cfg(test)]
 mod tests;
+mod types;
 
 use std::error::Error;
 
@@ -39,6 +42,7 @@ use rustc_hir::{
     def_id::{CrateNum, DefId},
 };
 use rustc_middle::ty::TyCtxt;
+use rustc_resolve::rustdoc;
 
 use calls::Calls;
 use names::{Named, Target};
@@ -67,10 +71,11 @@ pub fn plan(crate_name: &str, rustc_arguments: &[String]) -> Result<Plan, Box<dy
         .collect();
     let unbuilt = rustc.analyze(&crates, |tcx| find_items(tcx, crate_name))??;
     let mut built = build::build(&rustc, &crates, unbuilt.calls)?.into_iter();
-    let items = unbuilt.items.into_iter().map(|(path, kind, found)| Item {
-        path,
-        kind,
-        answer: match found {
+    let items = unbuilt.items.into_iter().map(|item| Item {
+        path: item.path,
+        kind: item.kind,
+        documentation: item.documentation,
+        answer: match item.found {
             Found::Table => Answer::Offered(Offer::Table),
             Found::Calls(count) => answer_of_function(built.by_ref().take(count)),
             Found::Nothing(reason) => Answer::NotAvailable(reason),
@@ -104,9 +109,16 @@ fn answer_of_function(built: impl Iterator<Item = Result<Binding, String>>) -> A
 
 /// What rustc knows of the crate, before it has built anything.
 struct Unbuilt {
-    /// Each with its path and what rustc calls it.
-    items: Vec<(String, &'static str, Found)>,
+    items: Vec<UnbuiltItem>,
     calls: Vec<Alternatives>,
+}
+
+/// As in an [`Item`], but without an answer.
+struct UnbuiltItem {
+    path: String,
+    kind: &'static str,
+    documentation: String,
+    found: Found,
 }
 
 enum Found {
@@ -138,14 +150,31 @@ fn find_items(tcx: TyCtxt<'_>, crate_name: &str) -> Result<Unbuilt, String> {
         calls: Vec::new(),
     };
     for named in names::public_items(tcx, find_crate(tcx, crate_name)?, crate_name) {
-        let kind = match named.target {
-            Target::Defined(id) => tcx.def_descr(id),
-            Target::Primitive(_) => "primitive type",
+        let (kind, documentation) = match named.target {
+            Target::Defined(id) => (tcx.def_descr(id), documentation(tcx, id)),
+            Target::Primitive(_) => ("primitive type", String::new()),
         };
         let found = add_calls(tcx, &calls, &named, &mut unbuilt.calls);
-        unbuilt.items.push((named.path, kind, found));
+        unbuilt.items.push(UnbuiltItem {
+            path: named.path,
+            kind,
+            documentation,
+            found,
+        });
     }
     Ok(unbuilt)
+}
+
+/// As rustdoc reads it, so without the spaces that all lines begin with.
+fn documentation(tcx: TyCtxt<'_>, id: DefId) -> String {
+    let attributes = tcx.attrs_for_def(id).iter();
+    let attributes = attributes.map(|attribute| (attribute, None));
+    let (fragments, _) = rustdoc::attrs_to_doc_fragments(attributes, true);
+    let mut documentation = String::new();
+    for fragment in &fragments {
+        rustdoc::add_doc_fragment(&mut documentation, fragment);
+    }
+    documentation
 }
 
 /// Says what there is of an item. If it is a function, its calls go to the end of `all`.

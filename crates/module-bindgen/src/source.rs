@@ -1,6 +1,6 @@
 //! Writes a binding: the Rust expression that `Vm::offer` takes.
 
-use crate::plan::{Binding, CodeSource};
+use crate::plan::{Binding, CodeSource, Parameter, Type};
 
 /// The bindings for one choice of types.
 pub struct Alternatives {
@@ -12,8 +12,8 @@ pub struct Alternatives {
 /// A call whose types `luau-vm` takes and gives.
 pub struct Fitting<'a> {
     pub path: &'a str,
-    pub parameters: Vec<String>,
-    pub result_for_people: String,
+    pub parameters: Vec<Parameter>,
+    pub result: Type,
     pub result_in_source: Returns,
     /// The name of the error's type as a code, if the function can fail.
     pub code: Option<String>,
@@ -38,7 +38,7 @@ impl Fitting<'_> {
         let typed = names
             .iter()
             .zip(&self.parameters)
-            .map(|(name, of)| format!("{name}: {of}"));
+            .map(|(name, parameter)| format!("{name}: {}", parameter.of.rust));
         let typed = typed.collect::<Vec<_>>().join(", ");
         let call = format!("::{}({})", self.path, names.join(", "));
         match &self.code {
@@ -94,7 +94,7 @@ impl Fitting<'_> {
     fn binding(&self, error: Option<CodeSource>, source: String) -> Binding {
         Binding {
             parameters: self.parameters.clone(),
-            result: self.result_for_people.clone(),
+            result: self.result.clone(),
             error,
             source,
         }

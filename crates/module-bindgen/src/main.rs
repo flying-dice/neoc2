@@ -1,4 +1,5 @@
-//! `module-bindgen CRATE` prints the report of a crate that the package in this folder uses.
+//! `module-bindgen CRATE` prints the report of a crate that the package in this folder uses, and
+//! `module-bindgen --types CRATE` its Luau types.
 //!
 //! The driver does the work. It does not start without rustc's libraries, so this program, which needs
 //! none of them, finds them for it.
@@ -34,9 +35,10 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<ExitCode, Box<dyn Error>> {
-    let mut arguments = env::args_os().skip(1);
+    let mut arguments = env::args_os().skip(1).peekable();
+    let types = arguments.next_if(|argument| argument == "--types");
     let (Some(crate_name), None) = (arguments.next(), arguments.next()) else {
-        return Err("usage: module-bindgen CRATE".into());
+        return Err("usage: module-bindgen [--types] CRATE".into());
     };
     let folder = Path::new(".");
     refuse_another_rustc(folder)?;
@@ -46,6 +48,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
     let lines = cargo::rustc_arguments(folder)?.join("\n");
     rustc_arguments.write_all(lines.as_bytes())?;
     let status = driver(folder)?
+        .args(types)
         // As in Rust source, where the crate of the package `my-shop` is `my_shop`.
         .arg(crate_name.to_string_lossy().replace('-', "_"))
         .arg(format!("@{}", rustc_arguments.path().display()))
