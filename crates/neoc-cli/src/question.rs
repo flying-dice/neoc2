@@ -10,7 +10,7 @@ use std::{
 use luau_vm::flush_output;
 
 use crate::{
-    terminal::{Terminal, size, wait_until_shown},
+    terminal::{Terminal, output, size, wait_until_shown},
     warn,
 };
 
@@ -38,6 +38,8 @@ const RESET: &str = concat!(
 /// Asks for the answer, behind the question.
 const MARK: &str = "> ";
 
+const NO_ANSWER: &str = "Please answer with one of the letters in brackets.\n";
+
 /// How many characters are shown of the line of a script, and of a path. A long one could push the rest off the screen.
 const LONGEST_LINE: usize = 80;
 const LONGEST_PATH: usize = 160;
@@ -59,8 +61,8 @@ pub enum Question<'a> {
         place: &'a str,
         /// What the script has there, if that is known.
         line: Option<&'a str>,
-        /// The project's file, to which the answer "always" adds the module.
-        project_file: &'a Path,
+        /// The project's file, to which the answer "always" adds the module. `None` if there is no place to accept it.
+        project_file: Option<&'a Path>,
     },
     /// Whether what a project's file lists counts.
     ProjectFile {
@@ -90,16 +92,15 @@ impl Question<'_> {
         rows(&self.text(), columns)
     }
 
-    /// Asks on stderr and reads from stdin, which must both be a terminal. It is a no if that fails.
+    /// Asks at the terminal of stdin and stderr. It is a no if that fails.
     pub fn ask(&self) -> Answer {
         flush_output();
+        let mut note = "";
         loop {
-            match self.show_and_read() {
-                Ok(Some(answer)) => return answer,
+            match self.show_and_read(note) {
+                Ok(Ok(answer)) => return answer,
                 // The whole question comes again, because each try moves it up on the screen.
-                Ok(None) => {
-                    let _ = writeln!(io::stderr(), "Please answer n, o or a.");
-                }
+                Ok(Err(why_again)) => note = why_again,
                 Err(error) => {
                     warn(format_args!("neoc could not ask: {error}"));
                     return Answer::No;
@@ -108,13 +109,15 @@ impl Question<'_> {
         }
     }
 
-    /// `None` if what was typed is not one of the answers, or the names were not on the screen any more.
-    fn show_and_read(&self) -> io::Result<Option<Answer>> {
-        let text = self.text();
+    /// The note is a line in front of the question. The inner error is the one for the next try, if there was no answer that
+    /// counts.
+    fn show_and_read(&self, note: &str) -> io::Result<Result<Answer, &'static str>> {
+        let text = note.to_owned() + &self.text();
+        let mut output = output()?;
         let terminal = Terminal::silenced()?;
         // What was typed until the question is there is dropped, and only then comes the mark that asks for an answer.
         terminal.drop_input()?;
-        write!(io::stderr(), "{RESET}{text}")?;
+        write!(output, "{RESET}{text}")?;
         wait_until_shown()?;
         terminal.drop_input()?;
         // Only now, because somebody could have made the window smaller.
@@ -122,11 +125,24 @@ impl Question<'_> {
             return Err(io::Error::other("the terminal is too small"));
         }
         let input = terminal.into_input()?;
-        write!(io::stderr(), "{MARK}")?;
-        io::stderr().flush()?;
+        write!(output, "{MARK}")?;
         let answer = read_answer(&mut BufReader::new(input))?;
-        // Somebody can also change the size while neoc waits.
-        Ok(answer.filter(|answer| *answer == Answer::No || self.fits(&text)))
+        Ok(match answer {
+            Some(Answer::No) => Ok(Answer::No),
+            Some(Answer::Always) if self.written_by_always().is_none() => Err(NO_ANSWER),
+            // Somebody can also change the size while neoc waits.
+            Some(_) if !self.fits(&text) => Err("The window has changed, so this asks again.\n"),
+            Some(answer) => Ok(answer),
+            None => Err(NO_ANSWER),
+        })
+    }
+
+    /// The file that the answer "always" goes to, if there is that answer.
+    fn written_by_always(&self) -> Option<&Path> {
+        match *self {
+            Self::Module { project_file, .. } => project_file,
+            Self::ProjectFile { store, .. } => Some(store),
+        }
     }
 
     /// Whether all names are on the screen. If there is only one, the last line has it, and a terminal that does not say
@@ -145,12 +161,9 @@ impl Question<'_> {
 
     /// All but [`RESET`] in front of it and [`MARK`] behind it.
     fn text(&self) -> String {
-        let (text, what, file) = match *self {
+        let (mut text, what) = match *self {
             Self::Module {
-                name,
-                place,
-                line,
-                project_file,
+                name, place, line, ..
             } => {
                 let name = visible(name);
                 let mut text = format!("A script wants to load {name}\n");
@@ -166,9 +179,9 @@ impl Question<'_> {
                     }
                     text.push('\n');
                 }
-                (text, name, project_file)
+                (text, name)
             }
-            Self::ProjectFile { path, names, store } => {
+            Self::ProjectFile { path, names, .. } => {
                 let mut text = format!("{} asks for:\n", visible_path(path));
                 for name in names {
                     text += &format!("  {}\n", visible(name));
@@ -177,13 +190,15 @@ impl Question<'_> {
                     [name] => visible(name),
                     _ => format!("these {}", names.len()),
                 };
-                (text, what + " for all that runs", store)
+                (text, what + " for all that runs")
             }
         };
-        let file = visible_path(file);
-        format!(
-            "{text}(allow always writes {file})\nAllow {what}? [n]o / allow [o]nce / allow [a]lways "
-        )
+        let mut answers = "[n]o / allow [o]nce".to_owned();
+        if let Some(file) = self.written_by_always() {
+            text += &format!("(allow always writes {})\n", visible_path(file));
+            answers += " / allow [a]lways";
+        }
+        format!("{text}Allow {what}? {answers} ")
     }
 }
 
@@ -252,6 +267,21 @@ mod tests {
     }
 
     #[test]
+    fn always_is_only_offered_if_it_can_be_kept() {
+        let text_with = |project_file| {
+            let question = Question::Module {
+                name: "pears",
+                place: "",
+                line: None,
+                project_file,
+            };
+            question.text()
+        };
+        assert!(text_with(Some(Path::new("neoc.json"))).contains("[a]lways"));
+        assert!(!text_with(None).contains("always"));
+    }
+
+    #[test]
     fn long_names_and_paths_take_more_rows_but_not_without_end() {
         let long_path = format!("{}/pears/neoc.json", "/\u{e9}".repeat(500));
         let question = |names| Question::ProjectFile {
@@ -277,7 +307,7 @@ mod tests {
                 name: odd,
                 place: odd,
                 line: Some(odd),
-                project_file: Path::new(odd),
+                project_file: Some(Path::new(odd)),
             },
             Question::ProjectFile {
                 path: Path::new(odd),

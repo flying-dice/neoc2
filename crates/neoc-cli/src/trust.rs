@@ -16,16 +16,13 @@ use crate::{
 /// By the path of each `neoc.json`.
 type Accepted = BTreeMap<String, BTreeSet<String>>;
 
-/// Where the answers are kept: in `$XDG_CONFIG_HOME`, or on Windows in `%APPDATA%`, if that is set, else in `~/.config`.
+/// Where the answers are kept: in `$XDG_CONFIG_HOME` if that is set, else in `~/.config`. Nowhere on Windows, because
+/// [`private_store`] does not know yet who can write there.
 pub fn store() -> Result<PathBuf, String> {
-    // Not `XDG_CONFIG_HOME` on Windows: `private_store` checks nothing there, so it would not notice a folder that others can
-    // write to.
-    let variable = if cfg!(windows) {
-        "APPDATA"
-    } else {
-        "XDG_CONFIG_HOME"
-    };
-    let configuration = env::var_os(variable).map(PathBuf::from);
+    if cfg!(not(unix)) {
+        return Err("neoc cannot keep answers on Windows yet".into());
+    }
+    let configuration = env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
     // One from the current folder could be in the project.
     let configuration = configuration
         .filter(|folder| folder.is_absolute())
@@ -127,10 +124,9 @@ fn private_store(store: &Path) -> io::Result<PathBuf> {
     }
 }
 
-/// Nothing is checked on Windows yet. `%APPDATA%` is private only as long as nobody changes who can write to it.
 #[cfg(not(unix))]
-fn private_store(store: &Path) -> io::Result<PathBuf> {
-    Ok(store.to_owned())
+fn private_store(_: &Path) -> io::Result<PathBuf> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 /// With all around it that is missing.

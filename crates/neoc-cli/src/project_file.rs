@@ -38,19 +38,24 @@ impl ProjectFile {
         // A path from the current folder also works where the full one is too long for the system.
         let mut path = PathBuf::from(NAME);
         for _ in current_folder.ancestors() {
-            let is_here = match fs::symlink_metadata(&path) {
-                Ok(found) => found.is_file() || found.is_symlink(),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+            let found = match fs::symlink_metadata(&path) {
+                Ok(found) if found.is_file() || found.is_symlink() => read(&path).map(Some),
+                Ok(_) => Ok(None),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+                Err(error) => Err(error),
+            };
+            match found {
+                Ok(Some(text)) => {
+                    let listed = names_in(&text).map_err(|problem| error_at(&path, problem))?;
+                    return Ok(Self::new(path, listed));
+                }
+                Ok(None) => {}
                 Err(error) => {
-                    // One that nobody can see could allow less than those further up.
+                    // One that nobody can read could list less than those further up. `-A` must still work.
                     let problem = error_at(&path, error);
                     warn(format_args!("{problem}. No {NAME} is used."));
                     break;
                 }
-            };
-            if is_here {
-                let listed = listed_in(&path)?;
-                return Ok(Self::new(path, listed));
             }
             path = Path::new("..").join(path);
         }
@@ -85,7 +90,8 @@ impl ProjectFile {
     /// Leaves a file that lists the module already as it is, because that one can be only for reading.
     pub fn add(&self, module: &str) -> Result<(), String> {
         let is_listed = |listed: Vec<String>| listed.iter().any(|name| name == module);
-        if listed_in(self.full_path()?).is_ok_and(is_listed) {
+        let text = read(self.full_path()?);
+        if text.is_ok_and(|text| names_in(&text).is_ok_and(is_listed)) {
             return Ok(());
         }
         change(self.full_path()?, 0o666, |text| {
@@ -94,10 +100,8 @@ impl ProjectFile {
     }
 }
 
-fn listed_in(path: &Path) -> Result<Vec<String>, String> {
-    let text = read(path).map_err(|error| error_at(path, error))?;
-    let listed = Members::parse(&text).and_then(|members| members.allow());
-    listed.map_err(|problem| error_at(path, problem))
+fn names_in(text: &str) -> Result<Vec<String>, String> {
+    Members::parse(text)?.allow()
 }
 
 /// The names and values of the object that the file is, in order.

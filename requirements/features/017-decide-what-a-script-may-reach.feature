@@ -147,10 +147,9 @@ Feature: Decide what a script may reach
     the list, as many modules at a time as fit on the screen, and asks: `no`, `once` for this run, or `always`. It keeps that last answer in your own configuration, and
     asks again only for what is added to the list. Without a terminal, such as in CI, use `NEOC_ALLOW` or `--allow`.
 
-    Your answers are in `neoc/trust.json`, in the folder `$XDG_CONFIG_HOME`, or on Windows `%APPDATA%`, if that is a full path, else in `~/.config`. To take
-    one back, delete it there. None of them counts if others than you and the administrator can change the file or a folder on the way to it, or if the
-    file or its folder `neoc` is a link. On Windows neoc does not check this yet, so keep
-    `%APPDATA%` where only you can write, as it is from the start.
+    Your answers are in `neoc/trust.json`, in the folder `$XDG_CONFIG_HOME` if that is a full path, else in `~/.config`. To take one back, delete it
+    there. None of them counts if others than you and the administrator can change the file or a folder on the way to it, or if the file or its folder
+    `neoc` is a link. On Windows neoc cannot check this yet, so it keeps no answers there: `always` is missing, and the list of a project does not count.
 
     Scenario: What a project lists does not count until I accept it
       Given a file `neoc.json` containing:

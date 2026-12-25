@@ -76,15 +76,10 @@ impl World {
 
     /// What the one who runs the tests has allowed does not count.
     fn isolate_command(&mut self) {
-        let variable = if cfg!(windows) {
-            "APPDATA"
-        } else {
-            "XDG_CONFIG_HOME"
-        };
         let configuration = self.configuration();
         self.command
             .env_remove("NEOC_ALLOW")
-            .env(variable, configuration);
+            .env("XDG_CONFIG_HOME", configuration);
     }
 
     fn run_scripts(&mut self, files: &[&str]) {
@@ -290,7 +285,11 @@ fn run_lutes_tests(world: &mut World, file: String) {
     let runner = include_str!("lute-test.luau").replace("FILE", module);
     world.write("lute-test.luau", &runner);
     let runner = world.dir.path().join("lute-test.luau");
-    world.run_in(&lute, "neoc", &["-A", runner.to_str().unwrap()]);
+    // One of them reads a file by its path from there. No `neoc.json` around the repository counts here.
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(lute.join("tests"), world.dir.path().join("tests")).unwrap();
+    let folder = if cfg!(unix) { world.dir.path() } else { &lute }.to_path_buf();
+    world.run_in(&folder, "neoc", &["-A", runner.to_str().unwrap()]);
 }
 
 #[when("I run the script")]

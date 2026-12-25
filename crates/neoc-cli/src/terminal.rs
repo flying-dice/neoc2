@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub use system::{Terminal, size, wait_until_shown};
+pub use system::{Terminal, output, size, wait_until_shown};
 
 /// Whether somebody can see a question and answer it, both at the same terminal. What a script wrote into a pipe can come to the same terminal after the
 /// question, such as with `| tee log`, and look like another one. So nobody is asked then.
@@ -63,6 +63,7 @@ mod system {
         event::{PollFd, PollFlags, poll},
         fs::fstat,
         process::getsid,
+        pty::ptsname,
         termios::{
             LocalModes, OptionalActions, QueueSelector, SpecialCodeIndex, Termios, tcdrain,
             tcflush, tcgetattr, tcgetsid, tcgetwinsize, tcsetattr,
@@ -135,7 +136,10 @@ mod system {
             let is_ours = |found| found == Ok(ours);
             Some(is_ours(tcgetsid(io::stdin())) && is_ours(tcgetsid(io::stderr())))
         };
-        is_same_file() == Some(true) || is_of_our_session() == Some(true)
+        // For the end that a terminal program has, as opposed to the programs in it, the two above say nothing.
+        let is_other_end =
+            ptsname(io::stdin(), Vec::new()).is_ok() || ptsname(io::stderr(), Vec::new()).is_ok();
+        !is_other_end && (is_same_file() == Some(true) || is_of_our_session() == Some(true))
     }
 
     /// Also for a socket, or if the system does not say.
@@ -145,6 +149,11 @@ mod system {
         found.map_or(true, |found| {
             !found.is_file() && !found.file_type().is_char_device()
         })
+    }
+
+    /// Where to write a question.
+    pub fn output() -> io::Result<File> {
+        Ok(io::stderr().as_fd().try_clone_to_owned()?.into())
     }
 
     pub fn size() -> Option<Size> {
@@ -180,17 +189,24 @@ mod system {
     pub struct Terminal {
         /// Not `io::stdin`, which can still hold what it read for the script.
         input: File,
+        output: File,
         mode_before: u32,
     }
 
     impl Terminal {
         pub fn silenced() -> io::Result<Self> {
             let input = File::from(io::stdin().as_handle().try_clone_to_owned()?);
+            let output = output()?;
             let mut mode_before = 0;
             // SAFETY: the handle is open, and the call only writes the mode.
-            check(unsafe { GetConsoleMode(io::stderr().as_raw_handle(), &mut mode_before) })?;
-            let result = Self { input, mode_before };
-            set_mode(mode_before | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING)?;
+            check(unsafe { GetConsoleMode(output.as_raw_handle(), &mut mode_before) })?;
+            let result = Self {
+                input,
+                output,
+                mode_before,
+            };
+            let mode = mode_before | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+            result.set_mode(mode)?;
             Ok(result)
         }
 
@@ -210,17 +226,17 @@ mod system {
         pub fn into_input(self) -> io::Result<File> {
             self.input.try_clone()
         }
+
+        fn set_mode(&self, mode: u32) -> io::Result<()> {
+            // SAFETY: the handle is open.
+            check(unsafe { SetConsoleMode(self.output.as_raw_handle(), mode) })
+        }
     }
 
     impl Drop for Terminal {
         fn drop(&mut self) {
-            let _ = set_mode(self.mode_before);
+            let _ = self.set_mode(self.mode_before);
         }
-    }
-
-    fn set_mode(mode: u32) -> io::Result<()> {
-        // SAFETY: the handle is open.
-        check(unsafe { SetConsoleMode(io::stderr().as_raw_handle(), mode) })
     }
 
     fn check(is_done: i32) -> io::Result<()> {
@@ -242,11 +258,16 @@ mod system {
         found.map_or(true, |found| !found.is_file())
     }
 
+    /// Where to write a question: what the console shows now. `stderr` can lead to something that it could show instead.
+    pub fn output() -> io::Result<File> {
+        File::options().read(true).write(true).open("CONOUT$")
+    }
+
     pub fn size() -> Option<Size> {
+        let output = output().ok()?;
         let mut found = CONSOLE_SCREEN_BUFFER_INFO::default();
         // SAFETY: the handle is open, and the call only writes the size.
-        check(unsafe { GetConsoleScreenBufferInfo(io::stderr().as_raw_handle(), &mut found) })
-            .ok()?;
+        check(unsafe { GetConsoleScreenBufferInfo(output.as_raw_handle(), &mut found) }).ok()?;
         let window = found.srWindow;
         let length = |first, last| usize::try_from(i32::from(last) - i32::from(first) + 1).ok();
         Size::new(

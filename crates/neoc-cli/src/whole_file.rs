@@ -23,9 +23,9 @@ pub fn read(path: &Path) -> io::Result<String> {
     let file = options.open(path)?;
     check_is_file(&file)?;
     match wait_for_lock(|| file.try_lock_shared()) {
-        Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Err(error),
-        // Some disks on a network have no locks. A project there must still run, and `change` writes nothing without one.
-        _ => {}
+        // Some disks on a network have no locks. `change` writes nothing there.
+        Err(error) if error.kind() == io::ErrorKind::Unsupported => {}
+        other => other?,
     }
     let text = text_of(&file)?;
     Ok(if text.is_empty() { "{}".into() } else { text })
@@ -89,8 +89,7 @@ fn open_to_change(path: &Path, mode_of_new: u32) -> io::Result<File> {
     options.open(path)
 }
 
-/// Waits up to a second for another `neoc`. Only the error after that is [`io::ErrorKind::WouldBlock`]. Any other one means
-/// that the system cannot lock the file. It gets a few tries, because it can also have too many locks for a moment.
+/// Waits up to a second for another `neoc`. If the system fails to lock the file, it gets a few tries, because it can also have too many locks for a moment.
 fn wait_for_lock(try_lock: impl Fn() -> Result<(), TryLockError>) -> io::Result<()> {
     const MOST_FAILURES: usize = 10;
 
@@ -108,8 +107,7 @@ fn wait_for_lock(try_lock: impl Fn() -> Result<(), TryLockError>) -> io::Result<
         }
         thread::sleep(Duration::from_millis(10));
     }
-    let problem = "another program holds it";
-    Err(io::Error::new(io::ErrorKind::WouldBlock, problem))
+    Err(io::Error::other("another program holds it"))
 }
 
 /// Has `open` return at once, where a pipe would wait until somebody opens its other end, and fail for a link if it

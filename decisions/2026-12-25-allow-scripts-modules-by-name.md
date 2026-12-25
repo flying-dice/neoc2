@@ -34,8 +34,9 @@ anything finer.
 **Who says so**
 - **What a project lists is a request.** The nearest `neoc.json`, in the current folder or above it, has names in `allow`. They count once the person
   who runs neoc has accepted them at a terminal. That answer is kept in the person's own configuration: `neoc/trust.json` in
-  `$XDG_CONFIG_HOME`, or on Windows in `%APPDATA%`, else in `~/.config`. A variable that is no full path is ignored, because it could lead into the
-  project. The answer is for the folder of the file and for those names. So a name that is added later asks again.
+  `$XDG_CONFIG_HOME`, else in `~/.config`. A variable that is no full path is ignored, because it could lead into the project. The answer is for the
+  folder of the file and for those names. So a name that is added later asks again.
+- **On Windows neoc keeps no answers yet**, because it cannot check there who else could write them. `--allow` and `NEOC_ALLOW` work.
 - **At a terminal, neoc asks for any other module**: no, once, or always, which goes into `neoc.json` and is accepted with that.
 - **Without a terminal, or with `--no-prompt`, neoc refuses** what nobody has accepted. CI uses `--allow` or `NEOC_ALLOW`.
 - **What an installed package lists grants nothing**, because a permission is for the whole run. `neoc install` prints it (still to
