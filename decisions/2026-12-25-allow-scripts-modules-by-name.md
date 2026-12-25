@@ -32,7 +32,7 @@ anything finer.
 
 **Who says so**
 - **What a project lists is a request.** The nearest `neoc.json`, in the current folder or above it, has names in `allow`. They count once the person
-  who runs neoc has accepted them at a terminal. That answer is kept in `~/.config/neoc/trust.json`, for the real path of the file and for those names.
+  who runs neoc has accepted them at a terminal. That answer is kept in `~/.config/neoc/trust.json`, for the folder of the file and for those names.
   So a name that is added later asks again.
 - **At a terminal, neoc asks for any other module**: no, once, or always, which goes into `neoc.json` and is accepted with that.
 - **Without a terminal, or with `--no-prompt`, neoc refuses** what nobody has accepted. CI uses `--allow` or `NEOC_ALLOW`.

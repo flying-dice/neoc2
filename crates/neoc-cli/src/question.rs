@@ -13,13 +13,15 @@ use luau_vm::flush_output;
 /// Ends what the script may have begun, undoes how text looks and where it goes, and starts on a clear line. All below
 /// is cleared too, because the script can have written something there and gone back up.
 const RESET: &str = concat!(
-    "\x1b\\",         // The end of a longer sequence, such as a title for the window.
-    "\x1b[!p",        // The whole screen again, and a visible cursor.
-    "\x1b[0m",        // No color, and nothing hidden.
-    "\x1b(B\x0f",     // The usual characters.
-    "\x1b]104\x1b\\", // The usual colors of the palette,
-    "\x1b]110\x1b\\", // of text,
-    "\x1b]111\x1b\\", // and behind it.
+    "\x1b\\",             // The end of a longer sequence, such as a title for the window.
+    "\x1b<",              // No VT52, in which all below would mean something else.
+    "\x1b[!p\x1b[?2026l", // The whole screen again, a visible cursor, and nothing held back.
+    "\x1b[0m",            // No color, and nothing hidden.
+    "\x1b(B\x0f",         // The usual characters.
+    "\x1b]R\x1b\\",       // The usual colors of the palette on the Linux console,
+    "\x1b]104\x1b\\",     // and elsewhere,
+    "\x1b]110\x1b\\",     // of text,
+    "\x1b]111\x1b\\",     // and behind it.
     "\n\x1b[J",
 );
 
@@ -77,7 +79,7 @@ impl Question<'_> {
                 file,
             } => {
                 let name = visible(name);
-                let mut text = format!("\u{26a0} A script wants to load {name}\n");
+                let mut text = format!("A script wants to load {name}\n");
                 if !place.is_empty() {
                     text += &format!("  at {}", visible(place));
                     if let Some(line) = line {
@@ -89,7 +91,7 @@ impl Question<'_> {
                 (text, name, file)
             }
             Self::ProjectFile { path, names, store } => {
-                let mut text = format!("\u{26a0} {} asks for:\n", visible_path(path));
+                let mut text = format!("{} asks for:\n", visible_path(path));
                 for name in names {
                     text += &format!("  {}\n", visible(name));
                 }
@@ -98,7 +100,7 @@ impl Question<'_> {
         };
         let file = visible_path(file);
         let answers = format!("[n]o / allow [o]nce / allow [a]lways (writes {file})");
-        format!("{RESET}{text}Allow {what}? {answers} \u{203a} ")
+        format!("{RESET}{text}Allow {what}? {answers} > ")
     }
 }
 
@@ -183,10 +185,10 @@ fn terminal_without_typed_input() -> io::Result<File> {
 }
 
 /// A script could write what a terminal obeys or does not show, and so make the question look like another one. So
-/// only spaces, visible ASCII characters, and the letters and digits of any script stay as they are.
+/// only ASCII stays as it is. To a terminal that does not read UTF-8, a part of any other letter can be a command.
 fn visible(text: &str) -> String {
     let show = |letter: char| {
-        if letter == ' ' || letter.is_ascii_graphic() || letter.is_alphanumeric() {
+        if letter == ' ' || letter.is_ascii_graphic() {
             letter.to_string()
         } else {
             letter.escape_unicode().to_string()
@@ -208,7 +210,7 @@ fn read_answer(input: &mut impl BufRead, output: &mut impl Write) -> Answer {
             "o" | "once" => return Answer::Once,
             "a" | "always" => return Answer::Always,
             _ => {
-                let _ = write!(output, "Please answer n, o or a \u{203a} ");
+                let _ = write!(output, "Please answer n, o or a > ");
             }
         }
     }
@@ -251,8 +253,10 @@ mod tests {
         for question in questions {
             let text = question.text();
             let text = text.strip_prefix(RESET).unwrap();
-            assert!(!text.contains(['\u{1b}', '\r', '\u{61c}']), "{text}");
-            assert!(text.contains("a\\u{1b}[2J\\u{d}b\\u{61c}é"), "{text}");
+            let is_plain =
+                |letter: char| letter == '\n' || letter == ' ' || letter.is_ascii_graphic();
+            assert!(text.chars().all(is_plain), "{text}");
+            assert!(text.contains("a\\u{1b}[2J\\u{d}b\\u{61c}\\u{e9}"), "{text}");
         }
     }
 }

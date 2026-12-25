@@ -15,9 +15,14 @@ use rustix::{
 };
 use tempfile::TempDir;
 
-/// Runs `neoc main.luau` in the folder `shop`, and gives these answers, one for each question. Returns what the
-/// terminal showed, which ends without a question.
+/// Runs `neoc main.luau` in the project `shop`.
 fn run(dir: &Path, answers: &[&str]) -> String {
+    run_in("shop", dir, answers)
+}
+
+/// Runs `neoc main.luau` in the project, and gives these answers, one for each question. Returns what the
+/// terminal showed, which ends without a question.
+fn run_in(project: &str, dir: &Path, answers: &[&str]) -> String {
     let ours = pty::openpt(pty::OpenptFlags::RDWR | pty::OpenptFlags::NOCTTY).unwrap();
     pty::grantpt(&ours).unwrap();
     pty::unlockpt(&ours).unwrap();
@@ -31,7 +36,7 @@ fn run(dir: &Path, answers: &[&str]) -> String {
     let its = File::from(its);
 
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
-    neoc.arg("main.luau").current_dir(dir.join("shop"));
+    neoc.arg("main.luau").current_dir(dir.join(project));
     neoc.env_remove("NEOC_ALLOW")
         .env("XDG_CONFIG_HOME", dir.join("configuration"));
     neoc.stdin(its.try_clone().unwrap())
@@ -48,7 +53,7 @@ fn run(dir: &Path, answers: &[&str]) -> String {
     // Linux reports the end as an error.
     while let Ok(size @ 1..) = ours.read(&mut part) {
         shown.extend(&part[..size]);
-        if shown.ends_with("\u{203a} ".as_bytes()) {
+        if shown.ends_with(b"> ") {
             let answer = answers.next().map_or("\n", |answer| answer);
             ours.write_all(answer.as_bytes()).unwrap();
         }
@@ -173,4 +178,20 @@ fn a_script_in_another_folder_still_asks_for_its_own_project() {
     assert_eq!(fs::read_to_string(other.join("neoc.json")).unwrap(), "{}");
     let ours = fs::read_to_string(dir.path().join("neoc.json")).unwrap();
     assert!(ours.contains("@lute/process"), "{ours}");
+}
+
+#[test]
+fn a_link_to_the_list_of_another_project_is_not_accepted_with_it() {
+    let dir = shop(
+        "require('@lute/process')",
+        Some(r#"{ "allow": ["@lute/process"] }"#),
+    );
+    run(dir.path(), &["a\n"]);
+    let other = dir.path().join("other");
+    fs::create_dir(&other).unwrap();
+    fs::copy(dir.path().join("shop/main.luau"), other.join("main.luau")).unwrap();
+    symlink("../shop/neoc.json", other.join("neoc.json")).unwrap();
+    let shown = run_in("other", dir.path(), &["n\n", "n\n"]);
+    assert!(shown.contains("other/neoc.json asks for:"), "{shown}");
+    assert!(shown.contains("permission denied"), "{shown}");
 }

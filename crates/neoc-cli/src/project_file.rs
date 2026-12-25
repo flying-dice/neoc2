@@ -133,7 +133,7 @@ impl<'de> Deserialize<'de> for Members<'de> {
                 let mut members = Vec::new();
                 while let Some((name, value)) = map.next_entry::<String, _>()? {
                     if !names.insert(name.clone()) {
-                        let problem = format!("`{name}` is there twice");
+                        let problem = format!("`{}` is there twice", name.escape_debug());
                         return Err(serde::de::Error::custom(problem));
                     }
                     members.push((name, value));

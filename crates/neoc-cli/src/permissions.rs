@@ -215,7 +215,8 @@ fn check_name(name: &str, known: &[String]) -> Result<(), String> {
     }
     let known = known.join(", ");
     Err(format!(
-        "there is no module `{name}` to allow, only: {known}"
+        "there is no module `{}` to allow, only: {known}",
+        name.escape_debug()
     ))
 }
 

@@ -3,13 +3,14 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    env, fs, io,
+    env, fs,
+    io::{self, Write},
     path::{Path, PathBuf},
 };
 
 use crate::whole_file::{change, error_at};
 
-/// By the real path of each `neoc.json`.
+/// By the path of each `neoc.json`.
 type Accepted = BTreeMap<String, BTreeSet<String>>;
 
 /// Where the answers are kept: in the folder for configuration that the XDG convention names, or on Windows in
@@ -30,13 +31,25 @@ pub fn store() -> Result<PathBuf, String> {
 
 /// The names that were accepted from this file.
 pub fn accepted_from(store: &Path, project_file: &Path) -> Result<BTreeSet<String>, String> {
+    use io::ErrorKind::{NotADirectory, NotFound};
+
     // Nothing can be kept for a file without a key, so there is nothing to find either.
     let Ok(key) = key(project_file) else {
         return Ok(BTreeSet::new());
     };
     let text = match fs::read_to_string(store) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
-        other => other.map_err(|error| error_at(store, error))?,
+        Ok(text) => text,
+        Err(error) => {
+            // An account for a service can have a home folder that is not there, or `/dev/null`.
+            if !matches!(error.kind(), NotFound | NotADirectory) {
+                let problem = error_at(store, error);
+                let _ = writeln!(
+                    io::stderr(),
+                    "warning: {problem}. No earlier answer counts."
+                );
+            }
+            return Ok(BTreeSet::new());
+        }
     };
     let mut accepted = parse(&text).map_err(|problem| error_at(store, problem))?;
     Ok(accepted.remove(&key).unwrap_or_default())
@@ -60,11 +73,11 @@ fn parse(text: &str) -> Result<Accepted, String> {
     serde_json::from_str(text).map_err(|error| error.to_string())
 }
 
-/// Fails for a path that is too long for the system, or that JSON cannot hold.
+/// The path must be a full one without links, but the file itself can be a link: what one project accepted must not
+/// count for another one that has a link to its file. Fails for a path that JSON cannot hold.
 fn key(project_file: &Path) -> Result<String, String> {
-    let path = fs::canonicalize(project_file).map_err(|error| error_at(project_file, error))?;
-    let path = path.into_os_string().into_string();
-    path.map_err(|_| error_at(project_file, "its path is not UTF-8"))
+    let path = project_file.to_str().map(str::to_owned);
+    path.ok_or_else(|| error_at(project_file, "its path is not UTF-8"))
 }
 
 #[cfg(test)]
@@ -85,6 +98,23 @@ mod tests {
         let accepted = accepted_from(&store, &shop).unwrap();
         assert!(accepted.iter().eq(["@lute/fs", "pears"]));
         assert!(accepted_from(&store, &other).unwrap().is_empty());
+    }
+
+    #[test]
+    fn without_a_place_for_it_nothing_was_accepted() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let file = dir.path().join("home");
+        fs::write(&file, "").unwrap();
+        for store in [
+            file.join("trust.json"),
+            dir.path().join("trust.json"),
+            dir.path().into(),
+        ] {
+            assert!(
+                accepted_from(&store, &file).unwrap().is_empty(),
+                "{store:?}"
+            );
+        }
     }
 
     #[test]
