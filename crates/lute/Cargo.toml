@@ -6,3 +6,4 @@ publish.workspace = true
 
 [dev-dependencies]
 module-bindgen = { path = "../module-bindgen" }
+tempfile = "3"

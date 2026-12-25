@@ -26,7 +26,6 @@ Feature: Run my Lute project
       | std/stringext.test.luau               |
       | std/tableext.test.luau                |
 
-    @next
     Examples: `@lute/fs`
       | file                     |
       | batteries/glob.test.luau |
@@ -62,6 +61,35 @@ Feature: Run my Lute project
       | lute/vm.test.luau   |
       | std/fs.test.luau    |
       | std/net.test.luau   |
+
+  Scenario: A script writes, reads and lists files
+    Given a file `main.luau` containing:
+      """
+      local fs = require("@std/fs")
+      fs.createDirectory("shop/fruit", { makeParents = true })
+      fs.writeStringToFile("shop/prices", "pears\0\xff")
+      print(fs.readFileToString("shop/prices") == "pears\0\xff")
+      for _, entry in fs.listDirectory("shop") do print(entry.name, entry.type) end
+      fs.removeDirectory("shop", { recursive = true })
+      print(fs.exists("shop"))
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      true
+      fruit	dir
+      prices	file
+      false
+      """
+
+  Scenario: A script can tell why a file does not open
+    Given a file `main.luau` containing:
+      """
+      local ok, problem = pcall(require("@lute/fs").open, "no such file")
+      print(ok, problem.code, string.find(problem.message, "Error opening file no such file", 1, true) == 1)
+      """
+    When I run `neoc main.luau`
+    Then stdout is "false	not_found	true"
 
   Scenario: Lute's library is there without installing anything
     Given a file `main.luau` containing:
@@ -165,13 +193,15 @@ Feature: Run my Lute project
     Given a file `main.luau` containing:
       """
       print(require("@lute/process").run)
-      print(pcall(require, "@lute/fs") == false)
+      print(require("@lute/fs").watch)
+      print(pcall(require, "@lute/net") == false)
       print(type(require("@std/process").run))
       print(pcall(require("@std/process").run, { "ls" }) == false)
       """
     When I run `neoc main.luau`
     Then stdout is:
       """
+      nil
       nil
       true
       function
