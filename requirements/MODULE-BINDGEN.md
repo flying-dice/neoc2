@@ -66,8 +66,8 @@ name of the crate is for rustc, which must find the crate, `luau_vm`, and those 
 
     rustup run VERSION module-bindgen-driver shop --extern=shop=SHOP_RLIB --extern=luau_vm=LUAU_VM_RLIB -Ldependency=FOLDER
 
-The version is the one of our `rust-toolchain.toml`. Both crates are `.rlib` files. `-Ldependency` is there once for each folder with crates that they
-use.
+The version is the one of our `rust-toolchain.toml`. Here, both crates are `.rlib` files. `-Ldependency` is there once for each folder with crates
+that they use.
 
 A line of the report says one of these:
 
