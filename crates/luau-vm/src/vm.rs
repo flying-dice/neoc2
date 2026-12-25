@@ -191,8 +191,9 @@ impl Vm {
     /// use it: what follows is its path.
     ///
     /// If several modules have the same name, scripts get them as one, and so with the modules inside them. Each
-    /// changes those before it: its functions take the place of theirs, and what it refuses is gone. So a host
-    /// can take a generated module, and decide on some functions itself.
+    /// changes those before it: its functions take the place of theirs, and to read a name that it
+    /// [refuses](Module::refused) is an error with its reason. So a host can take a generated module, and decide on
+    /// some functions itself.
     ///
     /// Each VM can try this once. If that fails, such as for too little memory, it stays without
     /// `require`. A second call returns an error, and changes nothing.

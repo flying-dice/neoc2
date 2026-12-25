@@ -112,7 +112,7 @@ pub struct Module {
     /// It is a function, like the others here, so that a program starts no slower with a large module: the
     /// system has to correct each address in its data first. It must give the same each time, because it is called
     /// again for a name that is not there.
-    pub refused: fn() -> Vec<Refused>,
+    pub refused: RefusedNames,
 }
 
 /// Luau keeps one as an address, so what reads that must have the same type as what wrote it.
@@ -466,8 +466,15 @@ struct Table {
     refused: Vec<RefusedNames>,
 }
 
+/// How many modules can be inside each other. That of the crate is the first.
+const DEEPEST_MODULE: usize = 100;
+
 impl Table {
-    fn add(&mut self, module: &Module) {
+    /// Fails at a module that is too deep, as one that has itself inside would always be.
+    fn add(&mut self, module: &Module, depth: usize) -> Result<(), &'static str> {
+        if depth > DEEPEST_MODULE {
+            return Err("too many modules inside each other");
+        }
         let refused = (module.refused)();
         let is_not_refused = |name: &CStr| refusal(&refused, name.to_bytes()).is_none();
         let (functions, modules) = ((module.functions)(), (module.modules)());
@@ -481,16 +488,17 @@ impl Table {
         for module in modules {
             let mut inside = self.inside.iter_mut();
             if let Some((_, table)) = inside.find(|(name, _)| *name == module.name) {
-                table.add(&module);
+                table.add(&module, depth + 1)?;
             } else {
                 let mut table = Self::default();
-                table.add(&module);
+                table.add(&module, depth + 1)?;
                 self.inside.push((module.name, table));
             }
         }
         if !refused.is_empty() {
             self.refused.push(module.refused);
         }
+        Ok(())
     }
 }
 
@@ -500,9 +508,14 @@ impl Table {
 /// `l` must be running a protected call.
 unsafe fn push_module(l: *mut lua_State, layers: &[&'static Module]) {
     let mut table = Table::default();
-    abort_on_panic(|| layers.iter().for_each(|module| table.add(module)));
-    // SAFETY: as above.
-    unsafe { push_table(l, table) };
+    let added = abort_on_panic(|| layers.iter().try_for_each(|module| table.add(module, 1)));
+    // SAFETY: as above. Raising drops the table.
+    unsafe {
+        match added {
+            Ok(()) => push_table(l, table),
+            Err(problem) => raise(l, problem),
+        }
+    }
 }
 
 /// # Safety

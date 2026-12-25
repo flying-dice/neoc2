@@ -3,10 +3,8 @@
 use crate::{
     plan::{Binding, Plan},
     systems::{Systems, condition},
-    tree::Entry,
+    tree::{Entry, INDENTATION},
 };
-
-const INDENTATION: &str = "    ";
 
 impl Plan {
     /// A file for a package that uses the crate and `luau-vm`.

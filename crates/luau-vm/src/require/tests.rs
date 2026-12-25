@@ -927,3 +927,29 @@ fn a_module_brings_the_types_of_its_integers() {
         assert(typeof(largest) == 'u64' and largest - 1 < largest)";
     vm.run(c"@main.luau", source).unwrap();
 }
+
+#[test]
+fn a_module_that_has_itself_inside_is_an_error() {
+    fn endless() -> Vec<Module> {
+        vec![Module {
+            name: c"again",
+            functions: Vec::new,
+            modules: endless,
+            refused: Vec::new,
+        }]
+    }
+    const MODULES: &[Module] = &[Module {
+        name: c"@rust/mirror",
+        functions: Vec::new,
+        modules: endless,
+        refused: Vec::new,
+    }];
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory::new(&[]), MODULES).unwrap();
+    let error = vm.run(c"@main.luau", b"require('@rust/mirror')");
+    let error = error.unwrap_err();
+    assert!(
+        error.contains("too many modules inside each other"),
+        "{error}"
+    );
+}

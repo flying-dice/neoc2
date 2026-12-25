@@ -7,6 +7,8 @@ use crate::{
     systems::{Systems, restriction},
 };
 
+/// Of the files that are printed from it.
+pub const INDENTATION: &str = "    ";
 const NOTHING_INSIDE: &str = "scripts can use nothing in it";
 
 /// What scripts find under a name: a function or a table. It can be one on some systems and the other elsewhere.

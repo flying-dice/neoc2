@@ -1,5 +1,6 @@
 use crate::plan::{
-    Answer, Binding, CodeSource, Item, LUAU_KEYWORDS, LuauType, Offer, Plan, System, Systems, Type,
+    Answer, Binding, CodeSource, Item, LUAU_KEYWORDS, LuauType, Offer, Parameter, Plan, System,
+    Systems, Type,
 };
 
 /// Of the crate `shop` on a system, with these modules and functions.
@@ -136,4 +137,53 @@ fn luau_has_the_same_keywords() {
     let (words, _) = words.split_once('}').unwrap();
     let words: Vec<_> = words.split('"').skip(1).step_by(2).collect();
     assert_eq!(words, LUAU_KEYWORDS);
+}
+
+#[test]
+fn plans_of_two_crates_cannot_be_merged() {
+    let mut inventory = plan("windows", &[], &["inventory::count"]);
+    inventory.crate_name = "inventory".to_owned();
+    let error = Plan::merge([plan("linux", &[], &["shop::price"]), inventory]).err();
+    assert_eq!(
+        error.as_deref(),
+        Some("the plans are for two crates, `shop` and `inventory`")
+    );
+}
+
+/// As with C's `long`. A script that is right on one system only is not right.
+#[test]
+fn what_a_call_gives_can_differ_between_systems() {
+    let on = |os, takes, gives| {
+        let mut plan = plan(os, &[], &["shop::price"]);
+        let Answer::Offered(Offer::Function(bindings)) = &mut plan.items[0].answer else {
+            unreachable!()
+        };
+        let of = |luau| Type {
+            rust: "_".to_owned(),
+            luau,
+        };
+        bindings[0].parameters = vec![Parameter {
+            name: None,
+            of: of(takes),
+        }];
+        bindings[0].result = of(gives);
+        plan
+    };
+    let types_of = |plans: [Plan; 2]| Plan::merge(plans).unwrap().luau_types();
+    let types = types_of([
+        on("linux", LuauType::I64, LuauType::I64),
+        on("windows", LuauType::Number, LuauType::Number),
+    ]);
+    assert!(
+        types.contains("price: (number) -> (number | i64),"),
+        "{types}"
+    );
+    let types = types_of([
+        on("linux", LuauType::U64, LuauType::Nothing),
+        on("windows", LuauType::U64, LuauType::Text),
+    ]);
+    assert!(
+        types.contains("price: (number | u64) -> (nil | string),"),
+        "{types}"
+    );
 }
