@@ -6,6 +6,7 @@ description: Ask Barricade's models what Barricade would ask them, before you pu
 # Local Barricade review
 
 Each round with Barricade costs a pipeline. The same models can read the change here first, with the same prompts and rules, in about a minute.
+They see only the change here. In CI they also explore the repository, its history, the threads and the web, so Barricade can find more.
 
 This is a suggestion. With only Claude or only Codex, use that one. With neither, only [the second round](#from-the-second-round-on) is for you.
 
@@ -40,9 +41,9 @@ bash .claude/skills/local-barricade-review/request.sh style |
 Codex that is `codex exec resume` both times. On [!25](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/merge_requests/25) Astra at high
 effort found four of the five fixes that Barricade required in one session, but only two when each round started a new one.
 
-**Check each finding against the code before you fix it.** If one is wrong, leave the code as it is and say there why it is right, because Barricade
-does not read answers in threads. If the same wrong finding keeps coming, propose a rule for [BARRICADE.md](../../../BARRICADE.md) in a merge request
-of its own.
+**Check each finding against the code before you fix it.** If one is wrong, leave the code as it is and say why, in the code if a reader needs it
+and else in the thread, which Barricade reads. If the same wrong finding keeps coming, propose a rule for [BARRICADE.md](../../../BARRICADE.md) in a
+merge request of its own.
 
 ## From the second round on
 
