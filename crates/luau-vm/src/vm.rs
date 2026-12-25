@@ -1,7 +1,9 @@
 use std::{
     ffi::{CStr, c_char, c_int},
     marker::PhantomData,
-    ptr, thread,
+    ptr,
+    rc::Rc,
+    thread,
 };
 
 use luau_sys::*;
@@ -167,8 +169,8 @@ impl Vm {
     /// ```
     ///
     /// It runs on the thread of the VM, in a tokio runtime with everything that the program has enabled in tokio. So it
-    /// must not block that thread: `tokio::task::spawn_blocking` is for what does. It gets a text as a copy, and what it returns
-    /// cannot borrow from that.
+    /// must not block that thread: `tokio::task::spawn_blocking` is for what does. A text that it gets stays in the memory of the VM
+    /// until the call is over. What it returns must be its own, such as a `String` and not a `&str`.
     ///
     /// A script always waits for it, also if it has nothing to wait for itself. If the script ends or closes the coroutine
     /// before that, the future is dropped. If it resumes the coroutine by other means, that is an error at the call.
@@ -279,12 +281,30 @@ impl Vm {
         }
     }
 
+    /// Calls `report` with each error that ends a task but not the script, when it happens. Without this, they go to stderr. A
+    /// panic in `report` ends the process.
+    ///
+    /// ```
+    /// # use std::{cell::RefCell, rc::Rc};
+    /// let mut vm = luau_vm::Vm::new()?;
+    /// let errors = Rc::new(RefCell::new(vec![]));
+    /// let log = errors.clone();
+    /// vm.report_failed_tasks(move |error| log.borrow_mut().push(error.to_owned()));
+    /// # let _ = errors;
+    /// # Ok::<(), luau_vm::Error>(())
+    /// ```
+    pub fn report_failed_tasks(&mut self, report: impl Fn(&str) + 'static) {
+        // SAFETY: the tasks live as long as the VM, which is idle, so nothing else is using them.
+        unsafe { (*self.tasks).report = Rc::new(report) };
+    }
+
     /// Runs a script with globals and modules of its own, until neither it nor anything that it started has something left to do.
     ///
-    /// The first error that nothing in the script catches ends all of it, also one in a task that the script has started. The
-    /// task that failed still runs what it left for its end, until that waits. If another one has started or resumed it
-    /// with `spawn` or `resume`, that goes on until it waits or ends too, because no error comes up in the middle of its code. All
-    /// others just stop where they wait, and what they left for their end does not run.
+    /// An error that nothing in the script catches ends it. It still runs what it left for its end, until that waits. Its tasks
+    /// just stop where they wait, and what they left for their end does not run.
+    ///
+    /// An error that nothing in a task catches ends only that task. It is [reported](Self::report_failed_tasks), and the
+    /// script and its other tasks go on. The result is an error then too.
     ///
     /// On a thread that is running tokio already, a script fails when an `async` function that it called is to start, or when all
     /// that is left of it waits for a time, because tokio cannot wait inside itself. Such a program calls this on a thread of

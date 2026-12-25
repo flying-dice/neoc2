@@ -21,8 +21,10 @@ Lute expect its `task`. [We compared](../.journal/2026-12-25-consult-waiting.md)
 - **A call of such a function always lets others go on**, also if its result is there at once. So whether they do never depends on how fast it was. Those that wait for
   results go on in the order in which these arrive.
 - **A script ends when nothing is left to do.** If its main coroutine still waits then, for something that can never happen, that is an error.
-- **An error that nothing catches ends the whole script**, whichever task it is in. This differs from Lute, which prints it and goes on. Go, Deno, Bun and
-  Node.js do as we do: a script that has lost a part of its work must not end as if all were well.
+- **A failed task ends alone.** As in the first neoc, its error is reported at once, on stderr unless the host wants it elsewhere, the others go on, and the
+  script has failed when it ends. An error that the script itself does not catch ends everything at once. In Lute the first may still count as a success.
+- **Where Lute and we could differ otherwise, we do as the first neoc does.** Its scenarios for `@lute/task` pass here, but for those that need `@lute/time`, and two texts of
+  errors that begin with the name of a file.
 
 ## Consequences
 
@@ -33,9 +35,10 @@ Lute expect its `task`. [We compared](../.journal/2026-12-25-consult-waiting.md)
 - The futures need not be safe to share between threads. A Rust function that blocks holds up the script, unless it uses
   `tokio::task::spawn_blocking`, and nothing can stop such work once it runs.
 - Cancelling a coroutine drops the future that it waits for.
-- When a script fails, the coroutine that failed still runs what it left for its end, until that waits. One that started it with `task.spawn` goes on until
-  it waits or ends too: an error must not come up in the middle of code that did nothing wrong. All others just stop, and what they left for their end does not run.
+- When a script fails, it still runs what it left for its end, until that waits. Its tasks just stop, and what they left for their end does not run.
   Go, Deno, Bun and Node.js do the same. We first closed the others one by one, but what they run then can start, resume and wait for more, without an end.
+- We first let the error of a task end the script, as Go, Deno, Bun and Node.js do. But one bad request must not end a server, so there each task would have to
+  catch its own errors.
 - `coroutine.resume` leaves a coroutine the turn it had from `defer` or `delay`, until it ends or waits itself. `task.spawn` and `task.resume` take that turn.
 - A host that is async itself runs scripts on another thread, such as with `spawn_blocking`. Otherwise a script fails when an `async` function that it called is to start, or when all
   that is left of it waits for a time.

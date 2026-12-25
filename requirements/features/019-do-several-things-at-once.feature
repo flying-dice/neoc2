@@ -49,15 +49,27 @@ Feature: Do several things at once
       closed
       """
 
-  Scenario: An error that nothing catches ends the script, whichever task it is in
+  Scenario: An error that nothing in a task catches is told, and the others go on
     Given a file `main.luau` containing:
       """
       local task = require("@std/task")
       task.delay(0.05, function()
         error("no pears")
       end)
-      task.wait(60)
+      task.wait(0.1)
       print("closed")
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stdout is "closed"
+    And stderr contains "main.luau:3: no pears"
+
+  Scenario: An error of the script ends it, whatever its tasks still wait for
+    Given a file `main.luau` containing:
+      """
+      local task = require("@std/task")
+      task.delay(60, print, "closed")
+      error("no pears")
       """
     When I run `neoc main.luau`
     Then it exits with status 1
