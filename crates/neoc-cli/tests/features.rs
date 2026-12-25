@@ -9,7 +9,7 @@ use std::{
     path::Path,
     process::{Command, Output},
     sync::atomic::{AtomicUsize, Ordering},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use cucumber::{World as _, gherkin::Step, given, then, when, writer::Stats as _};
@@ -85,6 +85,18 @@ fn normalized_output(text: &str) -> String {
 #[given(regex = "^a file `(.+)` containing:$")]
 fn a_file(world: &mut World, file: String, step: &Step) {
     world.write(&file, text_of(step));
+}
+
+#[given(regex = "^a file `(.+)` that was last changed in 1960$")]
+fn an_old_file(world: &mut World, file: String) {
+    const TEN_YEARS: Duration = Duration::from_secs(10 * 365 * 24 * 60 * 60);
+
+    world.write(&file, "");
+    let file = fs::File::options()
+        .write(true)
+        .open(world.dir.path().join(&file));
+    let time = SystemTime::UNIX_EPOCH - TEN_YEARS;
+    file.and_then(|file| file.set_modified(time)).unwrap();
 }
 
 fn text_of(step: &Step) -> &str {

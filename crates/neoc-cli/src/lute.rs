@@ -414,29 +414,14 @@ pub const MODULE: Module = Module {
                         })
                     }),
                     Offer::new(c"operating_system", ::lute::system::operating_system),
-                    Offer::new(c"processor", |a0: usize| {
-                        ::std::result::Result::map_err(
-                            ::lute::system::processor(a0),
-                            |mut error| {
-                                ::luau_vm::Coded::of_kind(
-                                    ::std::string::ToString::to_string(&error),
-                                    &error.kind(),
-                                    "error",
-                                )
-                            },
-                        )
-                    }),
-                    Offer::new(c"processor_count", || {
-                        ::std::result::Result::map_err(
-                            ::lute::system::processor_count(),
-                            |mut error| {
-                                ::luau_vm::Coded::of_kind(
-                                    ::std::string::ToString::to_string(&error),
-                                    &error.kind(),
-                                    "error",
-                                )
-                            },
-                        )
+                    Offer::new(c"processors", || {
+                        ::std::result::Result::map_err(::lute::system::processors(), |mut error| {
+                            ::luau_vm::Coded::of_kind(
+                                ::std::string::ToString::to_string(&error),
+                                &error.kind(),
+                                "error",
+                            )
+                        })
                     }),
                     Offer::new(c"temporary_directory", || {
                         ::std::result::Result::map_err(

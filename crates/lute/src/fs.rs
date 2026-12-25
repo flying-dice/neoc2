@@ -133,6 +133,8 @@ pub fn metadata(path: &[u8]) -> Result<Metadata, Error> {
     found.map_err(failed("Error getting metadata of file", path))
 }
 
+/// `(type, size, read_only, created, accessed, modified)`: the type as [`file_type`] says it, the size in bytes, and the
+/// times in nanoseconds since 1970.
 pub type Metadata = (String, f64, bool, Option<i64>, i64, i64);
 
 /// As far as an `i64` reaches, which is the year 2262.
@@ -221,70 +223,68 @@ fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
     }
 }
 
-/// Copies what is in the file, and who may use it. Replaces a file that is there. A file copied onto itself stays as
-/// it is, whatever names it has.
+/// Copies what is in the file. A new file can be used by whoever may use the source. A file that is there is replaced in
+/// place, as `cp` does it: it keeps its owner, who may use it, and its other names. Unlike this, Lute then gives it the
+/// permissions of the source. A file copied onto itself stays as it is, whatever names it has.
 pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
     let (source, target) = (path_of(source)?, path_of(target)?);
     copy_file(source, target).map_err(failed_between("Error copying file", source, "to", target))
 }
 
 /// Not with `fs::copy`, which empties the target before anyone can see that it is the source. As libuv, which Lute has it
-/// from, this compares the open files first. It is stricter than libuv about what it copies, and about who can read the
-/// target meanwhile.
+/// from, this compares the open files first.
 fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
-    // Before it is opened, because that waits for whoever writes to a pipe.
-    let is_regular_file = fs::metadata(source)?.is_file();
-    if !is_regular_file {
+    let mut source = open_copy_source(source)?;
+    let about_source = source.metadata()?;
+    if !about_source.is_file() {
         let problem = "the source is not a regular file";
         return Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
     }
-    let mut source = File::open(source)?;
-    let permissions = source.metadata()?.permissions();
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(false);
     // From the start, or others could open a new file before it has the permissions of the source.
     #[cfg(unix)]
     {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        options.mode(permissions.mode());
+        options.mode(about_source.permissions().mode());
     }
     let source_identity = Handle::from_file(source.try_clone()?)?;
     let mut target = match options.open(target) {
         Ok(target) => target,
         // Nobody needs to write to a file that is copied onto itself.
-        Err(_) if is_file_with_identity(target, &source_identity) => return Ok(()),
+        Err(_) if leads_to(target, &source_identity) => return Ok(()),
         Err(error) => return Err(error),
     };
     if Handle::from_file(target.try_clone()?)? == source_identity {
         return Ok(());
     }
-    // A pipe or a device can be neither emptied nor given to someone else.
+    // A pipe or a device cannot be emptied.
     if target.metadata()?.is_file() {
-        // First what can fail, while the target still has its contents. Until these are gone, nobody new may read them.
-        target.set_permissions(shared_permissions(&target.metadata()?, &permissions))?;
         target.set_len(0)?;
-        target.set_permissions(permissions)?;
     }
     io::copy(&mut source, &mut target).map(|_| ())
 }
 
-/// What both the file and these permissions allow.
+/// On Unix this does not wait at a pipe until someone writes to it, so that its type can be looked at. Other systems have
+/// no pipes among their files.
+fn open_copy_source(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
+    options.read(true).open(path)
+}
+
+/// Without opening what is there, which could wait.
 #[cfg(unix)]
-fn shared_permissions(file: &fs::Metadata, permissions: &fs::Permissions) -> fs::Permissions {
-    use std::os::unix::fs::PermissionsExt;
+fn leads_to(path: &Path, file: &Handle) -> bool {
+    use std::os::unix::fs::MetadataExt;
 
-    fs::Permissions::from_mode(file.permissions().mode() & permissions.mode())
+    fs::metadata(path).is_ok_and(|found| (found.dev(), found.ino()) == (file.dev(), file.ino()))
 }
 
-/// These only say whether the file can be written.
 #[cfg(not(unix))]
-fn shared_permissions(_: &fs::Metadata, permissions: &fs::Permissions) -> fs::Permissions {
-    permissions.clone()
-}
-
-fn is_file_with_identity(path: &Path, identity: &Handle) -> bool {
-    let is_file = fs::metadata(path).is_ok_and(|found| found.is_file());
-    is_file && Handle::from_path(path).is_ok_and(|found| found == *identity)
+fn leads_to(path: &Path, file: &Handle) -> bool {
+    Handle::from_path(path).is_ok_and(|found| found == *file)
 }
 
 fn failed(action: &'static str, path: &Path) -> impl FnOnce(io::Error) -> Error {

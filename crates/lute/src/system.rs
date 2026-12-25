@@ -10,7 +10,7 @@ use sysinfo::System;
 
 use crate::error::{Error, utf8_path};
 
-pub use processors::{Processor, processor, processor_count};
+pub use processors::processors;
 
 /// The system's name for itself: what `uname` gives on Linux and macOS, `Windows_NT` on Windows, and
 /// Rust's name for any other.
