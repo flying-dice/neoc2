@@ -39,6 +39,9 @@ pub trait Function<'call, Arguments, R> {
     /// As in the [`Value`] it returns.
     const NEEDS_INTEGER_TYPES: bool;
 
+    /// Whether the script passed the kinds of values that this function takes.
+    fn fits(state: &State<'call>) -> bool;
+
     fn call(&self, state: State<'call>) -> Returned<'call>;
 }
 
@@ -46,6 +49,10 @@ pub trait Function<'call, Arguments, R> {
 pub trait Argument {
     /// The same type, borrowed for one call.
     type During<'call>;
+
+    /// Whether this is the kind of value that the type is for. Unlike `read`, it does not take a text for a
+    /// number, or a number for a text.
+    fn fits(state: &State<'_>, argument: c_int) -> bool;
 
     /// Raises an error in the script if it passed something else.
     fn read<'call>(state: &State<'call>, argument: c_int) -> Self::During<'call>;
@@ -90,8 +97,51 @@ where
     const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
 
     #[inline]
+    fn fits(_: &State<'call>) -> bool {
+        true
+    }
+
+    #[inline]
     fn call(&self, state: State<'call>) -> Returned<'call> {
         return_or_raise::<R>(state, self)
+    }
+}
+
+/// Two functions with one name, for a Rust function whose caller chooses a type. A script gets the first one
+/// whose arguments are of the kinds that it passed: numbers, integers or texts. If neither fits, the first one
+/// gets them, as if it were alone. For more than two, one of them is an `Either` too.
+///
+/// ```
+/// use luau_vm::{Either, Vm};
+///
+/// let mut vm = Vm::new()?;
+/// vm.offer(c"double", Either(|number: f64| number * 2.0, |text: &str| text.repeat(2)))?;
+/// vm.run(c"=example", br#"assert(double(4) == 8 and double("4") == "44")"#)?;
+/// # Ok::<(), luau_vm::Error>(())
+/// ```
+pub struct Either<A, B>(pub A, pub B);
+
+impl<'call, A, B, ArgumentsOfA, ArgumentsOfB, ResultOfA, ResultOfB>
+    Function<'call, Either<ArgumentsOfA, ArgumentsOfB>, Either<ResultOfA, ResultOfB>>
+    for Either<A, B>
+where
+    A: Function<'call, ArgumentsOfA, ResultOfA>,
+    B: Function<'call, ArgumentsOfB, ResultOfB>,
+{
+    const NEEDS_INTEGER_TYPES: bool = A::NEEDS_INTEGER_TYPES || B::NEEDS_INTEGER_TYPES;
+
+    #[inline]
+    fn fits(state: &State<'call>) -> bool {
+        A::fits(state) || B::fits(state)
+    }
+
+    #[inline]
+    fn call(&self, state: State<'call>) -> Returned<'call> {
+        if !A::fits(&state) && B::fits(&state) {
+            self.1.call(state)
+        } else {
+            self.0.call(state)
+        }
     }
 }
 
@@ -105,6 +155,11 @@ macro_rules! function {
             R: Outcome,
         {
             const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
+
+            #[inline]
+            fn fits(state: &State<'call>) -> bool {
+                $($Argument::fits(state, $index))&&*
+            }
 
             #[inline]
             #[allow(non_snake_case)]
@@ -157,6 +212,11 @@ impl Argument for f64 {
     type During<'call> = f64;
 
     #[inline]
+    fn fits(state: &State<'_>, argument: c_int) -> bool {
+        state.is_number(argument)
+    }
+
+    #[inline]
     fn read(state: &State<'_>, argument: c_int) -> f64 {
         state.number(argument)
     }
@@ -164,6 +224,11 @@ impl Argument for f64 {
 
 impl Argument for &str {
     type During<'call> = &'call str;
+
+    #[inline]
+    fn fits(state: &State<'_>, argument: c_int) -> bool {
+        state.is_text(argument)
+    }
 
     #[inline]
     fn read<'call>(state: &State<'call>, argument: c_int) -> &'call str {
@@ -221,6 +286,11 @@ macro_rules! whole_number {
             type During<'call> = $Number;
 
             #[inline]
+            fn fits(state: &State<'_>, argument: c_int) -> bool {
+                state.is_number(argument)
+            }
+
+            #[inline]
             fn read(state: &State<'_>, argument: c_int) -> $Number {
                 let number = state.number(argument);
                 let whole = number as $Number;
@@ -249,6 +319,11 @@ macro_rules! integer {
     ($($Number:ident $kind:expr),*) => {$(
         impl Argument for $Number {
             type During<'call> = $Number;
+
+            #[inline]
+            fn fits(state: &State<'_>, argument: c_int) -> bool {
+                state.is_number(argument) || state.integer_of($kind, argument).is_some()
+            }
 
             #[inline]
             fn read(state: &State<'_>, argument: c_int) -> $Number {
@@ -298,6 +373,11 @@ macro_rules! position {
     ($($Number:ident)*) => {$(
         impl Argument for $Number {
             type During<'call> = $Number;
+
+            #[inline]
+            fn fits(state: &State<'_>, argument: c_int) -> bool {
+                state.is_number(argument)
+            }
 
             #[inline]
             fn read(state: &State<'_>, argument: c_int) -> $Number {

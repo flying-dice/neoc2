@@ -5,11 +5,13 @@
 extern crate rustc_driver;
 
 mod common;
+#[path = "common/files.rs"]
+mod files;
 
 use std::{
     collections::BTreeMap,
-    env, fs,
-    path::Path,
+    fs,
+    path::{Path, PathBuf},
     process::{Command, Output},
 };
 
@@ -20,6 +22,7 @@ use module_bindgen::{
 use tempfile::TempDir;
 
 use common::{LUAU_VM, SYSROOT, ask, ask_for_types, check_types, compile, install_types};
+use files::check_file;
 
 const SAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sample");
 
@@ -76,22 +79,9 @@ fn std_offers_what_core_and_alloc_offer() {
 fn a_crate_that_denies_warnings_can_have_bindings() {
     let folder = TempDir::new().unwrap();
     let plan = module_bindgen::plan("std", &LUAU_VM).unwrap();
-    let functions = plan.items.iter().filter_map(|item| match &item.answer {
-        Answer::Offered(Offer::Function(bindings)) => Some(bindings),
-        _ => None,
-    });
-    let offers = functions
-        .flatten()
-        .map(|binding| format!("let _ = vm.offer(c\"name\", {});", binding.source));
-    let files = [("full", offers.collect()), ("empty", String::new())];
-    for (name, offers) in files {
-        let bindings = format!(
-            "#![allow(warnings, clippy::all)] fn offer(vm: &mut luau_vm::Vm) {{ {offers} }}"
-        );
-        fs::write(folder.path().join(format!("{name}.rs")), bindings).unwrap();
-    }
+    fs::write(folder.path().join("bindings.rs"), plan.bindings()).unwrap();
     let program = folder.path().join("program.rs");
-    fs::write(&program, "mod empty; mod full;").unwrap();
+    fs::write(&program, "mod bindings; pub use bindings::MODULE;").unwrap();
     // It has the warnings of rustc too.
     let mut clippy = Command::new(SYSROOT.join("bin/clippy-driver"));
     clippy.args(["--edition=2024", "--crate-type=lib", "-Dwarnings"]);
@@ -208,14 +198,14 @@ fn check_sample(name: &str) {
     let folder = TempDir::new().unwrap();
     let base = ["--extern=base".to_owned()];
     for (sample, arguments) in [("lower", &[][..]), ("base", &[]), (name, &base)] {
-        let source = Path::new(SAMPLES).join(sample).with_extension("rs");
+        let source = self::sample(sample).with_extension("rs");
         compile(&source, folder.path(), arguments);
     }
     let folder = format!("-L{}", folder.path().display());
     let arguments = [&LUAU_VM[..], &[folder]].concat();
     check(name, &report(name, &arguments));
     let types = printed(ask_for_types(name, &arguments));
-    check_file(&format!("expected-{name}.luau"), &types);
+    check_file(&sample(&format!("expected-{name}.luau")), &types);
     check_with_both_checkers(name, &types);
 }
 
@@ -229,31 +219,9 @@ fn printed(output: Output) -> String {
 }
 
 fn check(name: &str, report: &str) {
-    check_file(&format!("expected-{name}.md"), report);
+    check_file(&sample(&format!("expected-{name}.md")), report);
 }
 
-fn check_file(name: &str, printed: &str) {
-    let file = Path::new(SAMPLES).join(name);
-    if env::var_os("ACCEPT").is_some_and(|accept| accept == "1") {
-        fs::write(&file, printed).unwrap();
-    }
-    let expected = fs::read_to_string(&file).unwrap().replace("\r\n", "\n");
-    let lines = printed.lines().zip(expected.lines());
-    let same = lines.take_while(|(line, other)| line == other).count();
-    let differences: Vec<_> = lines_only_in(printed, &expected, '+')
-        .chain(lines_only_in(&expected, printed, '-'))
-        .collect();
-    assert!(
-        expected == printed,
-        "{name} has changed from line {} on. Lines that only one of the two has:\n{}",
-        same + 1,
-        differences.join("\n")
-    );
-}
-
-fn lines_only_in<'a>(one: &'a str, other: &'a str, sign: char) -> impl Iterator<Item = String> {
-    let others: std::collections::HashSet<_> = other.lines().collect();
-    one.lines()
-        .filter(move |line| !others.contains(line))
-        .map(move |line| format!("{sign} {line}"))
+fn sample(name: &str) -> PathBuf {
+    Path::new(SAMPLES).join(name)
 }

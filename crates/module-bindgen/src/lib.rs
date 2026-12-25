@@ -22,6 +22,7 @@ extern crate rustc_span;
 extern crate rustc_structures;
 extern crate rustc_trait_selection;
 
+mod bindings;
 mod build;
 mod calls;
 pub mod cargo;
@@ -30,8 +31,10 @@ pub mod plan;
 mod report;
 mod rustc;
 mod source;
+mod systems;
 #[cfg(test)]
 mod tests;
+mod tree;
 mod types;
 
 use std::error::Error;
@@ -46,14 +49,14 @@ use rustc_resolve::rustdoc;
 
 use calls::Calls;
 use names::{Named, Target};
-use plan::{Answer, Binding, Item, Offer, Plan};
+use plan::{Answer, Binding, Item, Offer, Plan, System, Systems};
 use rustc::Rustc;
 use source::Alternatives;
 
 const LUAU_VM: &str = "luau_vm";
 
 /// Plans the module of a compiled crate. The arguments are for rustc, which must find the crate,
-/// `luau_vm`, and those that they use.
+/// `luau_vm`, and those that they use. They also say for which system.
 pub fn plan(crate_name: &str, rustc_arguments: &[String]) -> Result<Plan, Box<dyn Error>> {
     if !rustc_lexer::is_ident(crate_name) {
         return Err(format!("`{crate_name}` cannot be the name of a crate").into());
@@ -71,10 +74,12 @@ pub fn plan(crate_name: &str, rustc_arguments: &[String]) -> Result<Plan, Box<dy
         .collect();
     let unbuilt = rustc.analyze(&crates, |tcx| find_items(tcx, crate_name))??;
     let mut built = build::build(&rustc, &crates, unbuilt.calls)?.into_iter();
+    let systems = Systems::from([unbuilt.system]);
     let items = unbuilt.items.into_iter().map(|item| Item {
         path: item.path,
         kind: item.kind,
         documentation: item.documentation,
+        systems: systems.clone(),
         answer: match item.found {
             Found::Table => Answer::Offered(Offer::Table),
             Found::Calls(count) => answer_of_function(built.by_ref().take(count)),
@@ -86,6 +91,7 @@ pub fn plan(crate_name: &str, rustc_arguments: &[String]) -> Result<Plan, Box<dy
     items.sort_by(|one, other| one.names().cmp(other.names()));
     Ok(Plan {
         crate_name: crate_name.to_owned(),
+        systems,
         items,
     })
 }
@@ -109,6 +115,7 @@ fn answer_of_function(built: impl Iterator<Item = Result<Binding, String>>) -> A
 
 /// What rustc knows of the crate, before it has built anything.
 struct Unbuilt {
+    system: System,
     items: Vec<UnbuiltItem>,
     calls: Vec<Alternatives>,
 }
@@ -145,7 +152,12 @@ fn check_crates(tcx: TyCtxt<'_>) -> Result<(), String> {
 fn find_items(tcx: TyCtxt<'_>, crate_name: &str) -> Result<Unbuilt, String> {
     check_crates(tcx)?;
     let calls = Calls::new(tcx, find_crate(tcx, LUAU_VM)?)?;
+    let target = &tcx.sess.target;
     let mut unbuilt = Unbuilt {
+        system: System {
+            os: target.os.desc_symbol().to_string(),
+            arch: target.arch.desc_symbol().to_string(),
+        },
         items: Vec::new(),
         calls: Vec::new(),
     };

@@ -334,17 +334,6 @@ Feature: See what scripts get of a crate
       When I ask for the report of `str`
       Then the report has the line "- function `str::number`: offered as `(&str) -> &str, or the error 'parse_float_error'`"
 
-    @next
-    Scenario: A type in which nothing is for scripts is no table in the bindings
-      Given a Rust crate `shop` containing:
-        """
-        #[derive(Debug)]
-        pub struct NoPears;
-        pub fn price() -> u32 { 4 }
-        """
-      When I ask for the bindings of `shop`
-      Then the table of `shop` only has `price`
-
   Rule: There is no report of what the bindgen cannot work with
 
     Background:

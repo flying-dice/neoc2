@@ -413,10 +413,35 @@ fn another_program(world: &mut World, name: String, question: String, answer: St
     world.settings.insert(variable, program);
 }
 
+#[given(regex = r"^the package has the bindings of `(\w+)`, and offers them to scripts$")]
+fn a_package_with_bindings(world: &mut World, name: String) {
+    run_in_the_package(world, format!("--bindings {name}"));
+    world.write("package/src/bindings.rs", world.printed());
+    world.write("package/src/main.rs", include_str!("sample/program.rs"));
+}
+
+#[when(regex = r"^the package runs a script `main\.luau` containing:$")]
+fn run_a_script_in_the_package(world: &mut World, step: &Step) {
+    let script = step.docstring().expect("the step has no text");
+    world.write("package/main.luau", script.trim_start());
+    let mut cargo = Command::new(env::var_os("CARGO").unwrap());
+    // Where the program with the bindings has the crates from, so they are not built again.
+    cargo.args([
+        "run",
+        "--quiet",
+        "--target",
+        env!("SYSTEM"),
+        "--target-dir",
+        TARGET,
+    ]);
+    cargo.current_dir(world.dir.path().join("package"));
+    world.output = Some(cargo.output().unwrap());
+}
+
 /// As in a shell, nothing says where rustc's libraries are. Cargo and rustup have told it to this test. Where
 /// rustc is, only cargo's settings say, and nothing from outside changes what cargo and rustc do.
 #[when(regex = "^I run `module-bindgen (.+)` in this folder$")]
-fn run_in_the_package(world: &mut World, crate_name: String) {
+fn run_in_the_package(world: &mut World, arguments: String) {
     let programs = SYSROOT.join("bin");
     let mut program = Command::new(env!("CARGO_BIN_EXE_module-bindgen"));
     for variable in ["PATH", "LD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH"] {
@@ -432,7 +457,7 @@ fn run_in_the_package(world: &mut World, crate_name: String) {
         }
     }
     program
-        .arg(crate_name)
+        .args(arguments.split_whitespace())
         .current_dir(world.dir.path().join("package"))
         .env("CARGO", programs.join("cargo"))
         .env("CARGO_TARGET_DIR", TARGET)
@@ -549,6 +574,13 @@ fn it_reports_only_the_line(world: &mut World, line: usize) {
     assert!(!reported.is_empty());
     let is_there = |mistake: &str| mistake.contains(&format!("main.luau({line},"));
     assert!(reported.lines().all(is_there), "{reported}");
+}
+
+#[then("it prints:")]
+fn it_prints(world: &mut World, step: &Step) {
+    let expected = step.docstring().expect("the step has no text").trim();
+    let printed = world.printed().replace("\r\n", "\n");
+    assert_eq!(printed.trim_end(), expected);
 }
 
 #[then(regex = "^it fails with \"(.+)\"$")]

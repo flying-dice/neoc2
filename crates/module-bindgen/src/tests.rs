@@ -1,4 +1,79 @@
-use crate::plan::{Answer, Item, LUAU_KEYWORDS, Offer};
+use crate::plan::{
+    Answer, Binding, Item, LUAU_KEYWORDS, LuauType, Offer, Plan, System, Systems, Type,
+};
+
+/// Of the crate `shop` on a system, with these modules and functions.
+fn plan(os: &str, modules: &[&str], functions: &[&str]) -> Plan {
+    let systems = Systems::from([System {
+        os: os.to_owned(),
+        arch: "x86_64".to_owned(),
+    }]);
+    let nothing = Type {
+        rust: "()".to_owned(),
+        luau: LuauType::Nothing,
+    };
+    let function = |path: &str| {
+        Offer::Function(vec![Binding {
+            parameters: Vec::new(),
+            result: nothing.clone(),
+            error: None,
+            source: format!("::{path}"),
+        }])
+    };
+    let modules = modules.iter().map(|path| (*path, Offer::Table));
+    let functions = functions.iter().map(|path| (*path, function(path)));
+    let items = modules.chain(functions).map(|(path, offer)| Item {
+        path: path.to_owned(),
+        kind: "item",
+        documentation: String::new(),
+        systems: systems.clone(),
+        answer: Answer::Offered(offer),
+    });
+    Plan {
+        crate_name: "shop".to_owned(),
+        items: items.collect(),
+        systems: systems.clone(),
+    }
+}
+
+#[test]
+fn a_system_can_have_nothing_of_a_crate() {
+    let plans = [
+        plan("linux", &[], &["shop::price"]),
+        plan("windows", &[], &[]),
+    ];
+    let plan = Plan::merge(plans).unwrap();
+    let bindings = plan.bindings();
+    for line in [
+        r#"#[cfg(target_os = "linux")] ::luau_vm::Offer::new(c"price", ::shop::price),"#,
+        r#"#[cfg(target_os = "windows")] ::luau_vm::Refused { reason: "scripts only get it on linux", names: "price" },"#,
+    ] {
+        assert!(bindings.contains(line), "{bindings}");
+    }
+    assert!(
+        plan.luau_types()
+            .contains("--- Scripts only get it on linux.")
+    );
+}
+
+#[test]
+fn a_name_can_be_a_function_on_one_system_and_a_module_on_another() {
+    let plans = [
+        plan("linux", &[], &["shop::pears"]),
+        plan("windows", &["shop::pears"], &["shop::pears::price"]),
+    ];
+    let plan = Plan::merge(plans).unwrap();
+    let bindings = plan.bindings();
+    for line in [
+        r#"#[cfg(target_os = "linux")] ::luau_vm::Offer::new(c"pears", ::shop::pears),"#,
+        r#"#[cfg(target_os = "windows")] ::luau_vm::Module {"#,
+        r#"        ::luau_vm::Offer::new(c"price", ::shop::pears::price),"#,
+    ] {
+        assert!(bindings.contains(line), "{bindings}");
+    }
+    let types = plan.luau_types();
+    assert!(types.contains("pears: (() -> ()) & {"), "{types}");
+}
 
 #[test]
 fn luau_takes_some_names_after_a_dot() {
@@ -7,6 +82,7 @@ fn luau_takes_some_names_after_a_dot() {
             path: path.to_owned(),
             kind: "field",
             documentation: String::new(),
+            systems: Systems::new(),
             answer: Answer::Offered(Offer::Table),
         };
         item.is_luau_name()

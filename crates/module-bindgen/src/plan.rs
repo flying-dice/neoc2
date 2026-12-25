@@ -2,9 +2,14 @@
 //!
 //! Everything that is printed comes from here, so that it cannot disagree.
 
+use std::{collections::BTreeMap, iter};
+
+pub use crate::systems::{System, Systems};
+
 /// The answers for one crate.
 pub struct Plan {
     pub crate_name: String,
+    pub systems: Systems,
     /// Sorted by path.
     pub items: Vec<Item>,
 }
@@ -18,9 +23,12 @@ pub struct Item {
     pub kind: &'static str,
     /// As the crate has it, in Markdown.
     pub documentation: String,
+    /// Where this is the answer: some or all of those of the plan.
+    pub systems: Systems,
     pub answer: Answer,
 }
 
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Answer {
     /// Scripts get it.
     Offered(Offer),
@@ -28,6 +36,7 @@ pub enum Answer {
     NotAvailable(String),
 }
 
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Offer {
     /// A module or a type: a table with the names of what is inside.
     Table,
@@ -36,6 +45,7 @@ pub enum Offer {
 }
 
 /// How a script calls a function. Only `source` is there to be compiled.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Binding {
     pub parameters: Vec<Parameter>,
     pub result: Type,
@@ -49,7 +59,7 @@ pub struct Binding {
     pub source: String,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Parameter {
     /// `None` for a pattern, as in `(x, y): (f64, f64)`, and for `_`.
     pub name: Option<String>,
@@ -57,7 +67,7 @@ pub struct Parameter {
 }
 
 /// A type that `luau-vm` takes or gives.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Type {
     /// For people, with names as short as rustc can make them. That of a parameter is also in the source of a
     /// closure, so it must stay valid Rust.
@@ -66,7 +76,7 @@ pub struct Type {
 }
 
 /// What a value of Rust is in a script.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LuauType {
     Nothing,
     Number,
@@ -76,7 +86,7 @@ pub enum LuauType {
 }
 
 /// Where the code of a function's error comes from. Every code is a name as in `not_found`.
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CodeSource {
     /// From what the error's method `kind()` returns, if that has a name. Otherwise from the name of the
     /// error's type.
@@ -90,6 +100,40 @@ pub(crate) const LUAU_KEYWORDS: &[&str] = &[
     "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in", "local",
     "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
 ];
+
+impl Plan {
+    /// One plan from those of the same crate for several systems. Where they do not agree, there is an item for
+    /// each answer.
+    pub fn merge(plans: impl IntoIterator<Item = Self>) -> Option<Self> {
+        let mut plans = plans.into_iter();
+        let first = plans.next()?;
+        let mut merged = Self {
+            crate_name: first.crate_name.clone(),
+            systems: Systems::new(),
+            items: Vec::new(),
+        };
+        let mut items = BTreeMap::new();
+        for plan in iter::once(first).chain(plans) {
+            merged.systems.extend(plan.systems);
+            let mut same = BTreeMap::new();
+            for item in plan.items {
+                let names: Vec<_> = item.names().map(str::to_owned).collect();
+                let key = (names, item.kind, item.answer.clone());
+                // A crate can have several items with the same path and answer.
+                let place = same.entry(key.clone()).or_insert(0);
+                *place += 1;
+                let systems = item.systems.clone();
+                items
+                    .entry((key, *place))
+                    .or_insert(item)
+                    .systems
+                    .extend(systems);
+            }
+        }
+        merged.items = items.into_values().collect();
+        Some(merged)
+    }
+}
 
 impl Item {
     /// With the names that scripts have, so without the `r#` of keywords, but with the `::` of Rust.

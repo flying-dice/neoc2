@@ -1,20 +1,14 @@
 //! Prints the offered functions of a plan as Luau types, for Luau's checker and editors.
 
-use std::collections::BTreeMap;
-
-use crate::plan::{Answer, Binding, CodeSource, LuauType, Offer, Parameter, Plan, is_luau_name};
+use crate::{
+    plan::{Binding, CodeSource, LuauType, Parameter, Plan, is_luau_name},
+    systems::restriction,
+    tree::Place,
+};
 
 /// The start of every file: the types that `luau-vm` adds to Luau's own.
 const START: &str = include_str!("types.luau");
 const INDENTATION: &str = "    ";
-
-/// What scripts find under a name: a function if there are bindings, and otherwise a table.
-#[derive(Default)]
-struct Place<'a> {
-    documentation: &'a str,
-    bindings: &'a [Binding],
-    inside: BTreeMap<&'a str, Place<'a>>,
-}
 
 impl Plan {
     /// A file for the checker only: a script that runs gets the module itself under the same name.
@@ -26,52 +20,29 @@ impl Plan {
         root.write_table(&mut text, "");
         text + "\n"
     }
-
-    /// The table of the crate.
-    fn root(&self) -> Place<'_> {
-        let mut root = Place::default();
-        for item in &self.items {
-            let Answer::Offered(offer) = &item.answer else {
-                continue;
-            };
-            let mut place = &mut root;
-            // The first name is the one of the crate.
-            for name in item.names().skip(1) {
-                place = place.inside.entry(name).or_default();
-            }
-            place.documentation = &item.documentation;
-            if let Offer::Function(bindings) = offer {
-                place.bindings = bindings;
-            }
-        }
-        root
-    }
 }
 
 impl Place<'_> {
-    fn has_functions(&self) -> bool {
-        !self.bindings.is_empty() || self.inside.values().any(Place::has_functions)
-    }
-
     fn write_table(&self, text: &mut String, indentation: &str) {
         *text += "{\n";
         let deeper = format!("{indentation}{INDENTATION}");
-        for (name, place) in &self.inside {
-            // A module or a type in which nothing is for scripts is no table in the bindings either.
-            if place.has_functions() {
-                place.write(text, &deeper, name);
-            }
+        for (name, place) in self.offered() {
+            let restriction = restriction(&place.offered_on, &self.table_on);
+            place.write(text, &deeper, name, restriction);
         }
         *text += &format!("{indentation}}}");
     }
 
-    fn write(&self, text: &mut String, indentation: &str, name: &str) {
-        write_documentation(text, indentation, self.documentation);
-        let errors = about_errors(self.bindings);
-        if !self.documentation.is_empty() && !errors.is_empty() {
-            *text += &format!("{indentation}---\n");
-        }
-        write_documentation(text, indentation, &errors);
+    fn write(&self, text: &mut String, indentation: &str, name: &str, restriction: Option<String>) {
+        let signatures = self.signatures();
+        let own = self.documentation.trim_end().to_owned();
+        let restriction =
+            restriction.map_or(String::new(), |on| format!("Scripts only get it {on}."));
+        let errors = about_errors(&signatures).trim_end().to_owned();
+        let paragraphs = [own, errors, restriction];
+        let paragraphs = paragraphs.into_iter().filter(|text| !text.is_empty());
+        let documentation = paragraphs.collect::<Vec<_>>().join("\n\n");
+        write_documentation(text, indentation, &documentation);
         *text += indentation;
         if is_luau_name(name) {
             *text += name;
@@ -79,17 +50,40 @@ impl Place<'_> {
             *text += &format!("[\"{name}\"]");
         }
         *text += ": ";
-        match self.bindings {
-            [] => self.write_table(text, indentation),
-            [only] => *text += &signature(only),
-            all => {
-                let all = all
-                    .iter()
-                    .map(|binding| format!("({})", signature(binding)));
-                *text += &all.collect::<Vec<_>>().join(" & ");
+        let mut signatures: Vec<_> = signatures.into_iter().map(signature).collect();
+        // Luau takes no other type beside one without parentheses.
+        if signatures.len() > 1 || self.is_table() {
+            for signature in &mut signatures {
+                *signature = format!("({signature})");
             }
         }
+        *text += &signatures.join(" & ");
+        if self.is_table() {
+            if !signatures.is_empty() {
+                *text += " & ";
+            }
+            self.write_table(text, indentation);
+        }
         *text += ",\n";
+    }
+
+    /// One binding for each signature that any system has.
+    fn signatures(&self) -> Vec<&Binding> {
+        let mut signatures: Vec<&Binding> = Vec::new();
+        for binding in self.functions.iter().flat_map(|(_, bindings)| *bindings) {
+            let is_same = |other: &&Binding| {
+                let types = |binding: &Binding| {
+                    let parameters = binding.parameters.iter();
+                    let parameters = parameters.map(|parameter| parameter.of.luau);
+                    (parameters.collect::<Vec<_>>(), binding.result.luau)
+                };
+                types(other) == types(binding) && other.error == binding.error
+            };
+            if !signatures.iter().any(is_same) {
+                signatures.push(binding);
+            }
+        }
+        signatures
     }
 }
 
@@ -103,7 +97,7 @@ fn write_documentation(text: &mut String, indentation: &str, documentation: &str
 }
 
 /// Luau's types have no word for errors. Each choice of types can have an error of its own, or none.
-fn about_errors(bindings: &[Binding]) -> String {
+fn about_errors(bindings: &[&Binding]) -> String {
     let [first, others @ ..] = bindings else {
         return String::new();
     };
