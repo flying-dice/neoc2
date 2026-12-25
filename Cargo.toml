@@ -1,8 +1,8 @@
 [workspace]
-members = ["crates/luau-analyze", "crates/luau-sys", "crates/luau-vm", "crates/lute", "crates/module-bindgen", "crates/neoc-cli", "crates/neoc-install", "crates/neoc-module", "crates/rust-std", "bench"]
+members = ["crates/luau-analyze", "crates/luau-sys", "crates/luau-vm", "crates/lute", "crates/module-bindgen", "crates/neoc-cli", "crates/neoc-install", "crates/neoc-module", "crates/neoc-packages", "crates/rust-std", "bench"]
 # Without `module-bindgen`: on Windows, rustc's own libraries do not link with `lto`. Nobody needs the bindgen as a
 # release build, since rustc does the work. And without `luau-analyze`, which only its tests run.
-default-members = ["crates/luau-sys", "crates/luau-vm", "crates/lute", "crates/neoc-cli", "crates/neoc-install", "crates/neoc-module", "crates/rust-std", "bench"]
+default-members = ["crates/luau-sys", "crates/luau-vm", "crates/lute", "crates/neoc-cli", "crates/neoc-install", "crates/neoc-module", "crates/neoc-packages", "crates/rust-std", "bench"]
 resolver = "3"
 
 [workspace.package]

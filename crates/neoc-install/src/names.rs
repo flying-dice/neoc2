@@ -21,7 +21,10 @@ pub fn is_valid(name: &str) -> bool {
 /// Whether every system can have a file or folder with this name.
 pub fn is_portable(name: &str) -> bool {
     let is_refused = |letter: char| letter.is_control() || r#"/\:*?"<>|"#.contains(letter);
-    !name.contains(is_refused) && !name.ends_with(['.', ' ']) && !is_device(name)
+    !name.is_empty()
+        && !name.contains(is_refused)
+        && !name.ends_with(['.', ' '])
+        && !is_device(name)
 }
 
 /// Whether Windows takes this name for a device, whatever is behind a dot, as in `aux.luau`.
@@ -36,12 +39,12 @@ fn is_device(name: &str) -> bool {
             .any(|port| stem.strip_prefix(port).is_some_and(has_number))
 }
 
-/// Puts packages together by names that somebody has chosen. `Err` if a name is not valid, or is there twice in upper or lower
+/// Checks names that somebody has chosen for packages, and puts those together. `Err` if a name is not valid, or is there twice in upper or lower
 /// case.
 ///
 /// A name can be [taken](is_taken), because packages for Lute do that. Then the package gets no alias, and `@lute` stays the
 /// one of neoc.
-pub fn collect<'a>(
+pub fn checked_dependencies<'a>(
     named: impl Iterator<Item = Result<(&'a str, Release), Error>>,
 ) -> Result<Dependencies, Error> {
     let mut known = BTreeSet::new();
@@ -88,7 +91,7 @@ mod tests {
         let release: Release = "a/pears@v1.0.0".parse().unwrap();
         let collect = |names: &[&'static str]| {
             let named = names.iter().map(|name| Ok((*name, release.clone())));
-            collect(named).map(|dependencies| dependencies.len())
+            checked_dependencies(named).map(|dependencies| dependencies.len())
         };
         // A package can use Lute's sources, but `@lute` stays what it is.
         assert_eq!(collect(&["Lute", "pears"]), Ok(2));

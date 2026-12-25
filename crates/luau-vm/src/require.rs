@@ -597,8 +597,8 @@ unsafe fn push_table(l: *mut lua_State, path: &[&CStr], table: &Table, permissio
     }
 }
 
-/// Gives the types their methods, from the table on top of the stack. It comes after all that can fail in a module, so
-/// one that fails leaves the types as they were.
+/// Gives the types their methods, from the table on top of the stack. It comes last in a module. What can fail here comes before
+/// the first type gets anything, so a module that fails leaves the types as they were.
 ///
 /// # Safety
 /// `l` must be running a protected call, with the result of `push_table` for the same table on top.

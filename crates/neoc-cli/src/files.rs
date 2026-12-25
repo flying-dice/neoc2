@@ -211,29 +211,9 @@ impl Files for FilesAndLibrary {
     fn outermost_configuration_folder(&self, file: &Path) -> Option<PathBuf> {
         let mut folders = file.ancestors().skip(1);
         folders
-            .find(|folder| is_package(folder))
+            .find(|folder| neoc_packages::is_package(folder))
             .map(Path::to_owned)
     }
-}
-
-/// Whether `neoc install` puts a package into a folder with this path, such as `neoc_packages/github.com/example/pears@v1.2.0`. In
-/// upper and lower case, because some systems find it by both.
-///
-/// That program is one of its own, and says the same in its `layout.rs`. The scenario "A package does not find what only I name"
-/// fails if the two differ.
-fn is_package(folder: &Path) -> bool {
-    let mut names = folder.iter().rev();
-    let (Some(package), Some(_owner), Some(host), Some(packages)) =
-        (names.next(), names.next(), names.next(), names.next())
-    else {
-        return false;
-    };
-    packages.eq_ignore_ascii_case("neoc_packages")
-        && host.eq_ignore_ascii_case("github.com")
-        && package
-            .to_string_lossy()
-            .to_ascii_lowercase()
-            .contains("@v")
 }
 
 /// `None` also for an empty or relative `HOME`, which would lead into the current directory.
@@ -262,29 +242,4 @@ fn has_library_prefix(path: &Path) -> bool {
 fn library_file(path: &Path) -> Option<(&'static str, &'static str)> {
     let index = LIBRARY.binary_search_by_key(&path, |(file, _)| Path::new(file));
     Some(LIBRARY[index.ok()?])
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_a_folder_that_neoc_installs_into_is_a_package() {
-        let is_package = |folder: &str| is_package(Path::new(folder));
-        assert!(is_package(
-            "/shop/neoc_packages/github.com/example/pears@v1.2.0"
-        ));
-        assert!(is_package(
-            "/shop/NEOC_PACKAGES/GitHub.com/Example/Pears@V1.2.0"
-        ));
-        for folder in [
-            "/work/neoc_packages/shop/src/lib",
-            "/shop/neoc_packages/github.com/example/pears",
-            "/shop/github.com/example/pears@v1.2.0",
-            "/shop/neoc_packages/github.com/pears@v1.2.0",
-            "/shop/neoc_packages/github.com/example/pears@v1.2.0/pears",
-        ] {
-            assert!(!is_package(folder), "{folder}");
-        }
-    }
 }

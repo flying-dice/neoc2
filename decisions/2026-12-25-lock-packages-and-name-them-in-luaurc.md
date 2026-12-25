@@ -21,7 +21,8 @@ outcome yet.
   and never runs it. A project that computes something there is refused.
 - **`neoc.lock` has what everyone gets**: every package with a checksum of its files, and one for its native module on each system.
 - **No version ranges.** `v1.2.0` means this version or a newer compatible one, and neoc takes the newest that anyone in the project names, as Go
-  does. Compatible means the same up to and with the first number that is not 0. Versions that are not compatible are there side by side.
+  does. Compatible means the same up to and with the first number that is not 0. A pre-release such as `v1.3.0-rc.1` counts as any
+  other version once somebody names it, so it also replaces `v1.2.0`. Versions that are not compatible are there side by side.
 - **One command, `neoc install`.** Without a package it installs what the manifest names, with `--locked` without ever changing `neoc.lock`. With one, it adds that
   package or changes its version. Whoever deletes a line in the manifest and runs it again removes that package, unless another one still needs it.
 - **Every package has its own names.** neoc writes them as aliases into a `.luaurc` around the package, and those of the project into the project's. So Luau,
@@ -70,8 +71,8 @@ outcome yet.
 - `.luaurc`, `.config.luau`, `loom.config.luau`, `neoc.lock`, `neoc_packages` and the folders in that cannot be links, so that no project that somebody downloads changes files elsewhere.
 - Whoever can write to the project while `neoc install` runs is trusted. neoc looks for links and then acts, and does not notice one that somebody
   puts there in between, which can lead it to read, move or delete files elsewhere with the rights of whoever runs it. So do not run it in a folder where people
-  write whom you do not trust. They could also change the scripts that you run there. On Windows, the copies that neoc makes in the project meanwhile have the
-  permissions of the project's folder, not those of the files. Only handles of folders and lists of access rights would change this, and Rust's library has them for some systems only.
+  write whom you do not trust. They could also change the scripts that you run there. On Windows, a file that neoc changes gets the
+  permissions of the project's folder, instead of its own if it had any. Only handles of folders and lists of access rights would change this, and Rust's library has them for some systems only.
 - neoc checks a package when it gets it, and not again on later runs, as Cargo does with a crate that it has unpacked. Whoever has changed or deleted files in
   `neoc_packages` deletes the folder and runs `neoc install`.
 - Everything in `neoc_packages` belongs to neoc, which can replace or delete it at any time.

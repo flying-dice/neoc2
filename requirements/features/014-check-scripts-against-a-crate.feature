@@ -152,6 +152,140 @@ Feature: Check scripts against a crate
         | shop.weigh()   |
         | shop.initial() |
 
+  Rule: A value that scripts hold has a type of its own, with its methods
+
+    Background:
+      Given a Rust crate `shop` containing:
+        """
+        pub struct Basket(Vec<String>);
+        impl Basket {
+            /// An empty one.
+            pub fn new() -> Self { Self(Vec::new()) }
+            pub fn put(&mut self, fruit: &str) { self.0.push(fruit.to_owned()) }
+            pub fn count(&self) -> usize { self.0.len() }
+            pub fn pour(&mut self, other: Self) { self.0.extend(other.0) }
+        }
+        pub struct Till(());
+        impl Till { pub fn new() -> Self { Self(()) } }
+        pub fn age(_: &Basket) -> std::time::Duration { std::time::Duration::ZERO }
+        pub fn wait(_: std::time::Duration) {}
+        """
+      And the Luau types of `shop` are in my project
+
+    Scenario: A correct script is accepted, and can name the type
+      Given a file `main.luau` containing:
+        """
+        --!strict
+        local shop = require("@rust/shop")
+        local function fill(basket: shop.Basket)
+          basket:put("pear")
+        end
+        local mine = shop.Basket.new()
+        fill(mine)
+        mine:pour(shop.Basket.new())
+        local count: number = mine:count() + shop.Basket.count(mine)
+        shop.wait(shop.age(mine))
+        print(count, mine)
+        """
+      When I check `main.luau` with Luau's type checker
+      Then it finds nothing
+
+    Scenario Outline: A mistake is reported with its line
+      Given a file `main.luau` containing:
+        """
+        --!strict
+        local shop = require("@rust/shop")
+        local mine = shop.Basket.new()
+        <mistake>
+        """
+      When I check `main.luau` with Luau's type checker
+      Then it reports line 4, and no other
+
+      Examples:
+        | mistake                    |
+        | mine:push("pear")          |
+        | mine:put(5)                |
+        | mine:count():upper()       |
+        | mine:pour(shop.Till.new()) |
+        | mine:pour({})              |
+        | mine:pour(shop.age(mine))  |
+        | print(mine["@type"])       |
+
+  Rule: A type of another crate is the same one in the types of both
+
+    Background:
+      Given a Rust crate `shop` containing:
+        """
+        pub use std::time::Duration as Age;
+        pub struct Till(());
+        impl Till { pub fn new() -> Self { Self(()) } }
+        pub fn age() -> std::time::Duration { std::time::Duration::ZERO }
+        pub fn wait(_: std::time::Duration) {}
+        pub fn opened() -> std::time::Instant { std::time::Instant::now() }
+        """
+      And the Luau types of `shop` are in my project
+      And the Luau types of `std` are in my project
+
+    Scenario: A correct script is accepted
+      Given a file `main.luau` containing:
+        """
+        --!strict
+        local shop = require("@rust/shop")
+        local std = require("@rust/std")
+        shop.wait(std.time.Duration.from_secs(1))
+        std.thread.sleep(shop.age())
+        local seconds = std.time.Duration.as_secs(shop.age())
+        print(seconds, shop.opened():elapsed(), std.time.Instant.elapsed(shop.opened()))
+        """
+      When I check `main.luau` with Luau's type checker
+      Then it finds nothing
+
+    Scenario Outline: A mistake is reported with its line
+      Given a file `main.luau` containing:
+        """
+        --!strict
+        local shop = require("@rust/shop")
+        local std = require("@rust/std")
+        <mistake>
+        """
+      When I check `main.luau` with Luau's type checker
+      Then it reports line 4, and no other
+
+      Examples:
+        | mistake                           |
+        | shop.wait(std.time.Instant.now()) |
+        | std.thread.sleep(shop.opened())   |
+        | std.thread.sleep(shop.Till.new()) |
+
+  Rule: If a crate uses two versions of another one, their types are different types
+
+    Scenario: A value of the old version is a mistake for a function that takes the new one
+      Given a Rust crate `prices`, which `inventory` calls `old`, containing:
+        """
+        pub struct Price(());
+        impl Price { pub fn new() -> Self { Self(()) } }
+        """
+      And a Rust crate `prices`, which `inventory` calls `new`, containing:
+        """
+        pub struct Price(());
+        impl Price { pub fn new() -> Self { Self(()) } }
+        """
+      And a Rust crate `inventory` containing:
+        """
+        pub use old::Price as Old;
+        pub use new::Price as New;
+        pub fn add(_: New) {}
+        """
+      And the Luau types of `inventory` are in my project
+      And a file `main.luau` containing:
+        """
+        --!strict
+        local inventory = require("@rust/inventory")
+        inventory.add(inventory.Old.new())
+        """
+      When I check `main.luau` with Luau's type checker
+      Then it reports line 3, and no other
+
   Rule: Rust's standard library goes the same way
 
     Background:

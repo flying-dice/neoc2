@@ -1009,6 +1009,7 @@ dependencies = [
  "luau-vm",
  "lute",
  "neoc-module",
+ "neoc-packages",
  "rust-std",
  "rustix",
  "serde_json",
@@ -1024,6 +1025,7 @@ dependencies = [
  "futures",
  "jsonc-parser",
  "neoc-module",
+ "neoc-packages",
  "rustls",
  "same-file",
  "semver",
@@ -1036,6 +1038,10 @@ dependencies = [
 
 [[package]]
 name = "neoc-module"
+version = "0.1.0"
+
+[[package]]
+name = "neoc-packages"
 version = "0.1.0"
 
 [[package]]

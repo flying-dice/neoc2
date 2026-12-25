@@ -7,7 +7,7 @@ use super::{Entry, Field, Reader, Table, Value, is_name};
 /// In bytes. A longer one is not taken over for new entries.
 const LONGEST_INDENT: usize = 100;
 
-/// Another text for one place in a file.
+/// Another text for one place in a file. Nothing changes before [`apply`].
 pub struct Edit {
     place: Range<usize>,
     text: String,
@@ -49,7 +49,9 @@ pub fn remove(file: &str, field: &Field) -> Edit {
     }
     let line_start = file[..place.start].trim_end_matches([' ', '\t']);
     let rest = after.trim_start_matches([' ', '\t']);
-    let place = match rest.strip_prefix(line_end(file)) {
+    // Not `line_end`, which looks at the whole file: this is called for each of many fields.
+    let next_line = rest.strip_prefix("\r\n").or(rest.strip_prefix('\n'));
+    let place = match next_line {
         Some(next_line) if line_start.ends_with('\n') => {
             line_start.len()..file.len() - next_line.len()
         }
@@ -84,10 +86,10 @@ fn comments_before(file: &str, entry: &Entry, end: usize) -> String {
     kept
 }
 
-/// Returns the file with entries such as `pears = 1` at the end of a table, laid out as the others there.
-pub fn insert(file: &str, table: &Table, entries: &[String]) -> String {
+/// Puts entries such as `pears = 1` at the end of a table, laid out as the others there.
+pub fn insert(file: &str, table: &Table, entries: &[String]) -> Vec<Edit> {
     if entries.is_empty() {
-        return file.to_owned();
+        return Vec::new();
     }
     let mut edits = Vec::new();
     if let Some(Entry {
@@ -122,7 +124,7 @@ pub fn insert(file: &str, table: &Table, entries: &[String]) -> String {
             text: line_end(file).to_owned() + &lines(file, table, indent, entries),
         }
     });
-    apply(file, edits)
+    edits
 }
 
 /// A line for each entry, and `indent` for the end of the table.
@@ -204,7 +206,8 @@ mod tests {
             format!("return {{\n{indent}b = 2,\n}}"),
             format!("return {{\n{indent}}}"),
         ] {
-            let after = insert(&before, &parse(&before).unwrap(), &["a = 1".to_owned()]);
+            let table = parse(&before).unwrap();
+            let after = apply(&before, insert(&before, &table, &["a = 1".to_owned()]));
             assert!(after.contains("\n\ta = 1,\n"), "{after}");
         }
     }
@@ -231,13 +234,14 @@ mod tests {
             ),
         ] {
             let table = parse(before).unwrap();
-            assert_eq!(insert(before, &table, &["a = 1".to_owned()]), after);
+            let edits = insert(before, &table, &["a = 1".to_owned()]);
+            assert_eq!(apply(before, edits), after);
             parse(after).unwrap();
         }
         let table = parse("return {}").unwrap();
         let entries = ["a = 1", "b = 2"].map(str::to_owned);
         assert_eq!(
-            insert("return {}", &table, &entries),
+            apply("return {}", insert("return {}", &table, &entries)),
             "return {\n\ta = 1,\n\tb = 2,\n}"
         );
     }

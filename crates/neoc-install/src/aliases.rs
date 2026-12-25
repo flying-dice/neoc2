@@ -33,7 +33,12 @@ impl ConfigurationFile {
     /// comments too.
     ///
     /// `Err` if one of the names is an alias for something else there, or if a `.config.luau` is more than plain data.
-    pub fn replace(self, text: &str, folder: &str, aliases: &Aliases) -> Result<String, Error> {
+    pub fn replace_aliases(
+        self,
+        text: &str,
+        folder: &str,
+        aliases: &Aliases,
+    ) -> Result<String, Error> {
         let changed = match self {
             Self::Json => replace_in_json(text, folder, aliases),
             Self::Luau => replace_in_luau(text, folder, aliases),
@@ -44,7 +49,7 @@ impl ConfigurationFile {
     }
 
     /// The names that such a file has aliases for.
-    pub fn names(self, text: &str) -> Result<Vec<String>, Error> {
+    pub fn alias_names(self, text: &str) -> Result<Vec<String>, Error> {
         Ok(match self {
             Self::Json => {
                 let object = parse(text)?.object_value();
@@ -75,7 +80,7 @@ fn replace_in_json(text: &str, folder: &str, aliases: &Aliases) -> Result<String
         .ok_or("its `aliases` are not an object")?;
     let mut wanted = Wanted::new(folder, aliases);
     for property in table.properties() {
-        match wanted.change_of(&name_of(&property), path_of(&property).as_deref())? {
+        match wanted.visit(&name_of(&property), path_of(&property).as_deref())? {
             Change::Nothing => {}
             Change::Remove => property.remove(),
             Change::LeadTo(path) => property.set_value(CstInputValue::String(path.to_owned())),
@@ -96,7 +101,7 @@ fn replace_in_luau(text: &str, folder: &str, aliases: &Aliases) -> Result<String
     let mut edits = Vec::new();
     let file = luau_data::parse(text)?;
     for field in aliases_in(&file)? {
-        match wanted.change_of(&field.name, field.value.text())? {
+        match wanted.visit(&field.name, field.value.text())? {
             Change::Nothing => {}
             Change::Remove => edits.push(luau_data::remove(text, field)),
             Change::LeadTo(path) => {
@@ -120,10 +125,16 @@ fn replace_in_luau(text: &str, folder: &str, aliases: &Aliases) -> Result<String
             None => (&file, "luau"),
             Some(luau) => match table_in(luau, "aliases")? {
                 None => (luau, "aliases"),
-                Some(aliases) => return Ok(luau_data::insert(&text, aliases, &missing)),
+                Some(aliases) => {
+                    return Ok(luau_data::apply(
+                        &text,
+                        luau_data::insert(&text, aliases, &missing),
+                    ));
+                }
             },
         };
-        text = luau_data::insert(&text, table, &[format!("{name} = {{}}")]);
+        let edits = luau_data::insert(&text, table, &[format!("{name} = {{}}")]);
+        text = luau_data::apply(&text, edits);
     }
 }
 
@@ -173,9 +184,9 @@ impl<'a> Wanted<'a> {
         }
     }
 
-    /// Called for each alias that the file has. `path` is `None` if it is not a text. `Err` if a wanted one has this name, and
+    /// Returns what an alias of the file needs, and remembers that the file has it. Called for each. `path` is `None` if it is not a text. `Err` if a wanted one has this name, and
     /// this one is not of neoc.
-    fn change_of(&mut self, name: &str, path: Option<&str>) -> Result<Change<'a>, Error> {
+    fn visit(&mut self, name: &str, path: Option<&str>) -> Result<Change<'a>, Error> {
         let is_ours = path.is_some_and(|path| leads_into(path, self.folder));
         let wanted = self.names.get(&name.to_ascii_lowercase()).copied();
         Ok(match wanted {
@@ -199,7 +210,7 @@ impl<'a> Wanted<'a> {
         })
     }
 
-    /// Those that the file does not have.
+    /// Those that the file does not have, once [`Self::visit`] has seen all that it has.
     fn missing(&self) -> impl Iterator<Item = (&'a String, &'a String)> {
         let aliases = self.aliases.iter();
         aliases.filter(|(name, _)| !self.found.contains(name.as_str()))
@@ -257,9 +268,12 @@ mod tests {
         ] {
             let text = |length| format!("{start}{}", "x".repeat(length));
             let fits = text((1 << 20) - 200);
-            assert!(file.replace(&fits, "./neoc_packages/", &aliases).is_ok());
+            assert!(
+                file.replace_aliases(&fits, "./neoc_packages/", &aliases)
+                    .is_ok()
+            );
             let nearly_too_large = text((1 << 20) - start.len());
-            let error = file.replace(&nearly_too_large, "./neoc_packages/", &aliases);
+            let error = file.replace_aliases(&nearly_too_large, "./neoc_packages/", &aliases);
             assert!(error.unwrap_err().contains("larger than"));
         }
     }

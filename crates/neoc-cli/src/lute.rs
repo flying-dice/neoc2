@@ -9,6 +9,24 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
     methods_of: ::std::option::Option::None,
     modules: || ::std::vec![
         ::luau_vm::Module {
+            name: c"Error",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"CurrentDirectory", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::CurrentDirectory(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"ExecutablePath", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::ExecutablePath(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"NotUtf8", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::NotUtf8(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"Reading", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::Reading(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"Writing", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::Writing(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"kind", |a0: &::lute::Error| ::luau_vm::Object::new(::lute::Error::kind(a0))),
+            ],
+            methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::lute::Error>()),
+            modules: || ::std::vec![
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "it takes `String`", names: "UnknownMode" },
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "Closed HandlesExhausted NoHomeDirectory Path Paths" },
+            ],
+        },
+        ::luau_vm::Module {
             name: c"fs",
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"close", |a0: usize| ::std::result::Result::map_err(::lute::fs::close(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
@@ -61,6 +79,5 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         },
     ],
     refused: || ::std::vec![
-        ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Error" },
     ],
 };

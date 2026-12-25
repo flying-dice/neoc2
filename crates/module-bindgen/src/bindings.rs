@@ -1,7 +1,7 @@
 //! Prints the bindings of a plan as Rust source: the module that a program passes to `luau-vm`.
 
 use crate::{
-    plan::{Binding, Plan},
+    plan::{Binding, HeldType, Plan},
     systems::{Systems, condition},
     tree::{Entry, INDENTATION},
 };
@@ -37,9 +37,9 @@ fn write_module(text: &mut String, indentation: &str, name: &str, entry: &Entry<
             *text += &format!("{start}::luau_vm::Offer::new(c{name:?}, {binding}),\n");
         }
     }
-    *text += &format!(
-        "{deeper}],\n{deeper}methods_of: ::std::option::Option::None,\n{deeper}modules: || ::std::vec![\n"
-    );
+    *text += &format!("{deeper}],\n");
+    *text += &methods_of(entry, &deeper);
+    *text += &format!("{deeper}modules: || ::std::vec![\n");
     for (name, table) in entry.offered().filter(|(_, entry)| entry.is_table()) {
         *text += &line_start(&table.table_on);
         write_module(text, &deepest, name, table);
@@ -52,6 +52,24 @@ fn write_module(text: &mut String, indentation: &str, name: &str, entry: &Entry<
             &format!("{start}::luau_vm::Refused {{ reason: {reason:?}, names: {names:?} }},\n");
     }
     *text += &format!("{deeper}],\n{indentation}}}");
+}
+
+/// The field with the type whose values have the functions as methods.
+fn methods_of(entry: &Entry<'_>, indentation: &str) -> String {
+    let none = "methods_of: ::std::option::Option::None,\n";
+    let Some((HeldType { path, .. }, systems)) = &entry.held_type else {
+        return format!("{indentation}{none}");
+    };
+    let object_type = format!("::luau_vm::ObjectType::of::<::{path}>()");
+    let some = format!("methods_of: ::std::option::Option::Some({object_type}),\n");
+    match condition(systems, &entry.table_on) {
+        Some(condition) => {
+            format!(
+                "{indentation}#[cfg({condition})] {some}{indentation}#[cfg(not({condition}))] {none}"
+            )
+        }
+        None => format!("{indentation}{some}"),
+    }
 }
 
 /// If Rust lets the caller choose a type, the arguments decide which binding a script gets.

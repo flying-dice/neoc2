@@ -1,24 +1,24 @@
 //! Finds what a file of Luau loads, without running it.
 
-use std::collections::BTreeSet;
+use std::iter;
 
 use super::{Mistake, Reader};
 
 /// The names of all aliases that the file gives to `require` as a constant text, as in `require("@pears/seeds")`. What it
 /// computes stays unknown, and so does everything behind a mistake.
-pub fn required_names(file: &str) -> BTreeSet<String> {
-    let mut names = BTreeSet::new();
+///
+/// Limit: this finds calls as people write them, and not each that Luau takes, such as `(require)("@pears")`. It is for a warning, which
+/// helps an author who has forgotten something, and promises nothing.
+pub fn required_names(file: &str) -> impl Iterator<Item = String> {
     let mut search = Search {
         reader: Reader::new(file, 0),
         braces: Vec::new(),
     };
-    while let Ok(Some(found)) = search.next() {
-        let name = found
-            .strip_prefix('@')
-            .and_then(|name| name.split('/').next());
-        names.extend(name.map(str::to_owned));
-    }
-    names
+    let texts = iter::from_fn(move || search.next().ok().flatten());
+    texts.filter_map(|text| {
+        let name = text.strip_prefix('@')?.split('/').next()?;
+        Some(name.to_owned())
+    })
 }
 
 /// What a `{` belongs to.
@@ -71,8 +71,10 @@ impl Search<'_> {
                     match next {
                         '`' => self.skip_text_with_code(),
                         '{' => self.braces.push(Brace::Code),
-                        '}' if matches!(self.braces.pop(), Some(Brace::Text)) => {
-                            self.skip_text_with_code();
+                        '}' => {
+                            if let Some(Brace::Text) = self.braces.pop() {
+                                self.skip_text_with_code();
+                            }
                         }
                         _ => {}
                     }
