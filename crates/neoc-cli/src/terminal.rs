@@ -207,39 +207,39 @@ mod system {
 
     use super::{QUIET, Size, drop_until_quiet, unusable_settings};
 
-    /// The console. While this is there, it obeys escape sequences, which it does not always do. It only shows what
-    /// people type once somebody reads it.
+    /// The console. Until [`Self::start_input`], it obeys escape sequences, which it does not always do. It only shows
+    /// what people type once somebody reads it.
     pub struct Terminal {
         /// Not `io::stdin`, which can still hold what it read for the script.
         input: File,
         output: File,
-        mode_before: u32,
+        input_mode_before: u32,
+        output_mode_before: u32,
     }
 
     impl Terminal {
         pub fn silenced() -> io::Result<Self> {
             let input = File::from(io::stdin().as_handle().try_clone_to_owned()?);
             let output = output()?;
-            let mut mode_before = 0;
-            // SAFETY: the handle is open, and the call only writes the mode.
-            check(unsafe { GetConsoleMode(output.as_raw_handle(), &mut mode_before) })?;
-            let mut input_mode = 0;
-            // SAFETY: the handle is open, and the call only writes the mode.
-            check(unsafe { GetConsoleMode(input.as_raw_handle(), &mut input_mode) })?;
+            let input_mode_before = mode(&input)?;
+            let output_mode_before = mode(&output)?;
             let usual = ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT;
-            if input_mode & usual != usual {
+            if input_mode_before & usual != usual {
                 return Err(unusable_settings());
             }
             let result = Self {
                 input,
                 output,
-                mode_before,
+                input_mode_before,
+                output_mode_before,
             };
+            // Ctrl+C would leave the console like this. It works again a moment later.
+            set_mode(&result.input, input_mode_before & !ENABLE_PROCESSED_INPUT)?;
             // Without the one before, because that can have a new line that does not start on the left.
-            let mode = ENABLE_PROCESSED_OUTPUT
+            let output_mode = ENABLE_PROCESSED_OUTPUT
                 | ENABLE_WRAP_AT_EOL_OUTPUT
                 | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
-            result.set_mode(mode)?;
+            set_mode(&result.output, output_mode)?;
             Ok(result)
         }
 
@@ -257,19 +257,34 @@ mod system {
         }
 
         pub fn start_input(&self) -> io::Result<File> {
+            self.restore()?;
             self.input.try_clone()
         }
 
-        fn set_mode(&self, mode: u32) -> io::Result<()> {
-            // SAFETY: the handle is open.
-            check(unsafe { SetConsoleMode(self.output.as_raw_handle(), mode) })
+        /// Both, also if one fails. The input comes last, because Ctrl+C works from then on.
+        fn restore(&self) -> io::Result<()> {
+            let output_result = set_mode(&self.output, self.output_mode_before);
+            set_mode(&self.input, self.input_mode_before)?;
+            output_result
         }
     }
 
     impl Drop for Terminal {
         fn drop(&mut self) {
-            let _ = self.set_mode(self.mode_before);
+            let _ = self.restore();
         }
+    }
+
+    fn mode(console: &File) -> io::Result<u32> {
+        let mut mode = 0;
+        // SAFETY: the handle is open, and the call only writes the mode.
+        check(unsafe { GetConsoleMode(console.as_raw_handle(), &mut mode) })?;
+        Ok(mode)
+    }
+
+    fn set_mode(console: &File, mode: u32) -> io::Result<()> {
+        // SAFETY: the handle is open.
+        check(unsafe { SetConsoleMode(console.as_raw_handle(), mode) })
     }
 
     fn check(is_done: i32) -> io::Result<()> {

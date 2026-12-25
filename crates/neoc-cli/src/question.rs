@@ -100,7 +100,8 @@ impl Question<'_> {
 
     /// Whether the last line, which has the name, is on the screen. A terminal that does not say its size is large enough.
     fn fits(&self) -> bool {
-        let length = self.last_line().len() + MARK.len();
+        // One more, because some terminals go on in the next line as soon as one is full.
+        let length = self.last_line().len() + MARK.len() + 1;
         size().is_none_or(|size| length <= size.rows * size.columns)
     }
 

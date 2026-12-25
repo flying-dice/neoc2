@@ -162,10 +162,14 @@ fn the_question_shows_the_line_of_a_module_behind_a_link() {
 
 #[test]
 fn a_question_that_does_not_fit_is_a_no() {
-    let dir = shop("require('@lute/process')");
-    let shown = run_on((2, 20), dir.path(), &[]);
+    let dir = shop("require('@lute/fs')");
+    // The last line takes 38 characters, and the cursor one more.
+    let shown = run_on((2, 19), dir.path(), &[]);
     assert!(shown.contains("the terminal is too small"), "{shown}");
     assert!(shown.contains("permission denied"), "{shown}");
+    let shown = run_on((3, 13), dir.path(), &["o\n"]);
+    assert!(shown.contains("Allow @lute/fs?"), "{shown}");
+    assert!(!shown.contains("permission denied"), "{shown}");
 }
 
 #[test]
