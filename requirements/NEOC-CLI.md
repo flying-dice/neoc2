@@ -34,10 +34,15 @@ A package is a public repository on GitHub with an `init.luau`. For a new versio
 uses others, commit the `neoc.toml` that `neoc install` has written. In `init.luau`, `@self/file` is a file next to it.
 
 To try a version before others get it, release `v1.2.0-rc.1` as a pre-release and install it by that version. To take a bad version back, mark another one as
-the latest. Never change a release: a project that has locked it gets an error the next time it downloads it. GitHub's immutable releases make sure of that.
+the latest. Never change a release: a project that has locked it gets an error the next time it downloads it. GitHub's immutable
+releases make sure of that, if you turn them on.
 
 In `init.luau`, load your own files with `@self` only: Luau does not look at the `.luaurc` next to it. Other files can use names from that `.luaurc`,
-if they lead to folders inside the package.
+if they lead to folders inside the package. For the same reason, an `init.luau` finds the packages that it uses only where it is installed. To try it, load
+it as a package from another project.
+
+GitHub leaves some files out of a release, and neoc does not notice: those of submodules, those in Git LFS, and what `.gitattributes` excludes. With `export-subst`
+there, files can change after the release, which every project then refuses.
 
 A package can also bring native modules, which scripts cannot load yet. [What a release needs for that](../decisions/2026-12-25-lock-packages-and-name-them-in-luaurc.md)
 is in the decision.

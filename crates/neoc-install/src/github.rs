@@ -16,7 +16,7 @@ use crate::{
 /// Where packages come from instead of `https://github.com`, such as a mirror inside a company.
 const MIRROR: &str = "NEOC_GITHUB_URL";
 /// In bytes, for one download.
-const LARGEST: u64 = 1 << 28;
+const LARGEST_DOWNLOAD: u64 = 1 << 28;
 
 /// The public pages of GitHub. Unlike its API, they need no account and have no low limit for each hour.
 pub struct GitHub {
@@ -38,7 +38,8 @@ impl GitHub {
             .timeout_connect(Some(Duration::from_secs(30)))
             .timeout_recv_response(Some(Duration::from_secs(60)))
             .timeout_global(Some(Duration::from_secs(600)));
-        let url = env::var(MIRROR).unwrap_or_else(|_| "https://github.com".to_owned());
+        let mirror = env::var(MIRROR).ok().filter(|url| !url.is_empty());
+        let url = mirror.unwrap_or_else(|| "https://github.com".to_owned());
         Self {
             agent: config.build().into(),
             url: url.trim_end_matches('/').to_owned(),
@@ -95,7 +96,7 @@ impl GitHub {
             return Ok(None);
         };
         let mut body = response.into_body();
-        let content = body.with_config().limit(LARGEST).read_to_vec();
+        let content = body.with_config().limit(LARGEST_DOWNLOAD).read_to_vec();
         content.map(Some).map_err(|error| self.failed(path, &error))
     }
 

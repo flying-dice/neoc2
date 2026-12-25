@@ -40,7 +40,7 @@ impl Lock {
     pub fn parse(text: &str, origin: &Path) -> Result<Self, Error> {
         let in_origin = |error: Error| {
             let repair = "Take it from version control again, or delete it and run `neoc install`";
-            format!("{}: {error}. {repair}", origin.display())
+            format!("{}: {}. {repair}", origin.display(), error.trim_end())
         };
         let document: DocumentMut = text
             .parse()

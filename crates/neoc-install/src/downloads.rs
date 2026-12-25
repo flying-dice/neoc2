@@ -85,9 +85,10 @@ impl Downloads {
         let of_system = |system: &String| {
             let asset = system::asset(system);
             let checksum = checksum::find(&list, &asset);
-            let checksum =
-                checksum.ok_or_else(|| format!("{CHECKSUMS} of `{release}` has no `{asset}`"))?;
-            Ok((system.clone(), checksum.to_owned()))
+            let checksum = checksum.ok_or_else(|| {
+                format!("{CHECKSUMS} of `{release}` has no checksum for `{asset}`")
+            })?;
+            Ok((system.clone(), checksum))
         };
         systems.iter().map(of_system).collect()
     }
@@ -139,9 +140,11 @@ impl Downloads {
 /// The author of a package installs what it uses in the same way. Those aliases lead to folders that are not here, and
 /// would hide the ones that neoc writes for the package.
 fn hide_aliases_of_author(files: &Files, folder: &Path) -> Result<(), Error> {
-    let Some(text) = files.text(aliases::FILE) else {
+    if !files.has(aliases::FILE) {
         return Ok(());
-    };
+    }
+    let text = files.text(aliases::FILE);
+    let text = text.ok_or_else(|| format!("{}: it is not a text in UTF-8", aliases::FILE))?;
     let text = aliases::replace(text, FROM_PROJECT, &Aliases::new())
         .map_err(|error| format!("{}: {error}", aliases::FILE))?;
     let file = folder.join(aliases::FILE);

@@ -9,7 +9,7 @@ pub fn find(files: &Files, package: &Package) -> BTreeSet<String> {
         // Luau looks in the folder where it starts, and in those around it.
         let around = |(path, _): &(&str, &str)| start.starts_with(parent_of(path));
         // A `.config.luau` is a program, so nobody knows here which names it has.
-        files.named(aliases::OTHER_FILE).any(|file| around(&file))
+        files.named(aliases::LUAU_FILE).any(|file| around(&file))
             || files.named(aliases::FILE).filter(around).any(|(_, text)| {
                 let mut known = aliases::names_of_others(text, FROM_PROJECT).into_iter();
                 known.any(|known| known.eq_ignore_ascii_case(name))

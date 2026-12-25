@@ -62,8 +62,10 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     let mut prepared = Prepared::new(&temporary.path().join("new"))?;
     let mut report = prepare_packages(&project, &lock.packages, &mut downloads, &mut prepared)?;
     prepare_files(&project, &lock, &mut prepared)?;
-    if !lock_fits {
+    if matches!(request, Request::Package(_)) {
         prepared.add_file(Path::new(manifest::FILE), &manifest.text())?;
+    }
+    if !lock_fits {
         prepared.add_file(Path::new(lock::FILE), &lock.text())?;
     }
     if read_files() != before {
@@ -258,7 +260,7 @@ fn installed_line(package: &Package) -> String {
 
 /// `None` if the project has no such file and needs none. Luau does not take an empty one.
 fn project_aliases(project: &Project, lock: &Lock) -> Result<Option<String>, Error> {
-    let other = project.path(aliases::OTHER_FILE);
+    let other = project.path(aliases::LUAU_FILE);
     if other.exists() {
         return Err(format!(
             "{}: neoc adds the names of packages to a {} only, and Luau does not take both. Move the settings there",
@@ -290,10 +292,15 @@ fn remove_unneeded(project: &Project, packages: &Packages, changes: &mut Changes
         .values()
         .map(|package| project.path("").join(folder_of(&package.release)))
         .collect();
+    // To some systems, `v1.0.0-RC.1` and `v1.0.0-rc.1` are one folder.
+    let is_needed = |folder: &PathBuf| {
+        let mut needed = needed.iter();
+        needed.any(|needed| needed.as_os_str().eq_ignore_ascii_case(folder))
+    };
     let unneeded = project
         .installed()
         .into_iter()
-        .filter(|folder| !needed.contains(folder));
+        .filter(|folder| !is_needed(folder));
     unneeded
         .map(|folder| match changes.remove(&folder) {
             Ok(()) => format!("removed {}", folder.display()),

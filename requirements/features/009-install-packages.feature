@@ -93,6 +93,14 @@ Feature: Install packages
       Then my project has no packages
       And `.luaurc` does not contain "pears"
 
+    Scenario: A line that I deleted by mistake comes back with the package
+      Given I ran `neoc install example/pears`
+      And a file `neoc.toml` containing:
+        """
+        """
+      When I run `neoc install example/pears`
+      Then `neoc.toml` contains "example/pears@v1.2.0"
+
     Scenario: Without packages, no `.luaurc` is made
       Given I ran `neoc install example/pears`
       And I deleted `.luaurc`

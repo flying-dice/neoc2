@@ -23,7 +23,11 @@ mod select;
 mod system;
 mod undeclared;
 
-use std::{env, process::ExitCode};
+use std::{
+    env,
+    io::{self, Write},
+    process::ExitCode,
+};
 
 use install::{Request, install};
 
@@ -37,9 +41,8 @@ fn main() -> ExitCode {
     };
     match install(&request) {
         Ok(report) => {
-            for line in report {
-                println!("{line}");
-            }
+            // The packages are installed, also if nobody reads this.
+            let _ = writeln!(io::stdout(), "{}", report.join("\n"));
             ExitCode::SUCCESS
         }
         Err(error) => {

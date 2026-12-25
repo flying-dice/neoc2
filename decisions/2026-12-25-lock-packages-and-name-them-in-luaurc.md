@@ -23,7 +23,7 @@ installed, and [both hurt](../.journal/2026-12-23-the-old-package-manager.md). [
 - **Every package has its own names.** neoc writes them as aliases into a `.luaurc` around the package, and those of the project into the project's. So Luau,
   its checker, editors and Lute find packages without knowing about neoc.
 - **Packages are in the project**, in `neoc_packages`, which is not in version control.
-- **A version is a tag on GitHub** in a public repository. Its files are all files of that tag, except links. To publish, push a tag and make a release of it.
+- **A version is a tag on GitHub** in a public repository. Its files are those in GitHub's archive of that tag, except links. To publish, push a tag and make a release of it.
 - **A native module is a file of the release** for each system, `native-SYSTEM.so`, `.dylib` or `.dll`, by Rust's name for the system. `SHA256SUMS` has their
   checksums, `native.systems` in the package's `neoc.toml` the systems, and `native.luau` the types. It is installed next to those.
 - **Checksums, no signatures.** The first install trusts GitHub and the package's author. From then on the lock file refuses anything else.
@@ -39,6 +39,10 @@ installed, and [both hurt](../.journal/2026-12-23-the-old-package-manager.md). [
 - When packages change, neoc asks again about an older version that somebody names but nobody gets. If that one is gone from GitHub, it fails.
 - If `neoc install` itself is killed, a folder `.neoc-install-…` stays behind, and a project can be changed in part. Running it again repairs that. The files of the
   user are there at every moment, and a package is there completely or not at all.
+- All of the project must be on one disk, also `neoc_packages` and what a linked `.luaurc` leads to. neoc moves files into place, and fails otherwise.
+- Two runs in one project at once are not kept apart. Neither takes away what the other has installed, but `neoc.toml` and `neoc.lock` can end up from
+  different ones. The next run repairs that, or says it with `--locked`.
+- Every alias of a project that leads into `neoc_packages` belongs to neoc, which removes it if no package has that name.
 - A project with a `.config.luau` must move its settings to a `.luaurc`, because Luau does not take both, and neoc does not change a program.
 - `neoc` and `neoc-install` must be shipped together.
 - A native module that needs a newer C library than the system has fails when a script loads it, not when it is installed.

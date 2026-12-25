@@ -16,9 +16,10 @@ target/release/neoc main.luau
 Where Luau can, neoc compiles a script to native code before it runs. `neoc --no-native main.luau` leaves that out: a large script then starts sooner,
 but a busy one takes longer.
 
-`target/release/neoc install example/pears` adds a package from GitHub to a project. Then `require("@pears")` loads it.
+`target/release/neoc install example/pears` adds a package from GitHub to a project. Then `require("@pears")` loads it, except in an
+`init.luau` next to the `neoc.toml`: Luau looks for the names of that one outside of its folder.
 
-`cargo test` runs the unit tests, then the spec against release builds, and prints the times the spec limits.
+`cargo test` runs the unit tests, then the spec, against release builds where it has time limits, and prints those times.
 `cargo test --workspace` also tests the bindgen, and `crates/lute` with its bindings.
 
 To work on neoc, use the [dev container](.devcontainer/), which has all of this in it. Cargo builds into `/home/dev/target` there, not into `target`.

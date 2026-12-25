@@ -1,7 +1,8 @@
 //! Changes a project completely or not at all.
 
 use std::{
-    fs, io,
+    fs,
+    io::{self, ErrorKind, Write},
     path::{Path, PathBuf},
 };
 
@@ -23,7 +24,12 @@ pub struct Changes {
 
 enum Undo {
     Remove(PathBuf),
-    MoveBack { from: PathBuf, to: PathBuf },
+    /// Stays if something is in it, such as what another `neoc install` has put there.
+    RemoveEmptyFolder(PathBuf),
+    MoveBack {
+        from: PathBuf,
+        to: PathBuf,
+    },
 }
 
 impl Changes {
@@ -42,8 +48,12 @@ impl Changes {
     /// content stays.
     pub fn put(&mut self, new: &Path, place: &Path) -> Result<(), Error> {
         let place = self.project.join(place);
-        // A link stays, and what it leads to changes.
-        let place = fs::canonicalize(&place).unwrap_or(place);
+        // If a file is a link, that stays, and what it leads to changes. A folder may be outside of the project.
+        let place = if new.is_file() {
+            fs::canonicalize(&place).unwrap_or(place)
+        } else {
+            place
+        };
         let content = fs::read(new).ok();
         if content.is_some() && content == fs::read(&place).ok() {
             return Ok(());
@@ -58,6 +68,7 @@ impl Changes {
         if place.is_file() && new.is_file() {
             let kept = self.old.join(self.undo.len().to_string());
             fs::copy(place, &kept)?;
+            fs::set_permissions(new, fs::metadata(place)?.permissions())?;
             fs::rename(new, place)?;
             self.undo.push(Undo::MoveBack {
                 from: kept,
@@ -96,8 +107,11 @@ impl Changes {
             .take_while(|folder| !folder.exists())
             .collect();
         for folder in missing.into_iter().rev() {
-            fs::create_dir(folder)?;
-            self.undo.push(Undo::Remove(folder.to_owned()));
+            match fs::create_dir(folder) {
+                Ok(()) => self.undo.push(Undo::RemoveEmptyFolder(folder.to_owned())),
+                Err(error) if error.kind() == ErrorKind::AlreadyExists && folder.is_dir() => {}
+                Err(error) => return Err(error),
+            }
         }
         Ok(())
     }
@@ -111,17 +125,33 @@ impl Changes {
 impl Drop for Changes {
     fn drop(&mut self) {
         for undo in self.undo.drain(..).rev() {
-            let result = match &undo {
-                Undo::Remove(path) if path.is_dir() => fs::remove_dir_all(path),
-                Undo::Remove(path) => fs::remove_file(path),
-                Undo::MoveBack { from, to } => fs::rename(from, to),
+            let (path, result) = match &undo {
+                Undo::Remove(path) if path.is_dir() => (path, fs::remove_dir_all(path)),
+                Undo::Remove(path) => (path, fs::remove_file(path)),
+                Undo::RemoveEmptyFolder(path) => {
+                    let result = fs::remove_dir(path);
+                    let is_used = |error: &io::Error| error.kind() == ErrorKind::DirectoryNotEmpty;
+                    (
+                        path,
+                        result.or_else(|error| if is_used(&error) { Ok(()) } else { Err(error) }),
+                    )
+                }
+                Undo::MoveBack { from, to } => (to, fs::rename(from, to)),
             };
-            if let (Err(error), Undo::Remove(path) | Undo::MoveBack { to: path, .. }) =
-                (result, &undo)
-            {
-                eprintln!("cannot put this back as it was: {}", in_file(path, &error));
+            if let Err(error) = result {
+                // Not `eprintln`, which panics if nobody can read this. The rest must be taken back too.
+                let mut stderr = io::stderr();
+                let _ = writeln!(
+                    stderr,
+                    "cannot put this back as it was: {}",
+                    in_file(path, &error)
+                );
                 if let Some(temporary) = self.temporary.take() {
-                    eprintln!("what was there is in {}", temporary.keep().display());
+                    let _ = writeln!(
+                        stderr,
+                        "what was there is in {}",
+                        temporary.keep().display()
+                    );
                 }
             }
         }
@@ -166,5 +196,40 @@ mod tests {
         assert_eq!(fs::read(path("project/file")).unwrap(), b"old");
         assert!(!path("project/sub").exists());
         assert!(path("project/figs").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_a_linked_folder_has_is_left_alone() {
+        let folder = TempDir::new().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        for name in ["project", "mine", "new"] {
+            fs::create_dir(path(name)).unwrap();
+        }
+        fs::write(path("mine/a"), "mine").unwrap();
+        std::os::unix::fs::symlink(path("mine"), path("project/pears")).unwrap();
+        let project = Project::in_folder(path("project"));
+        let temporary = project.temporary_folder().unwrap();
+        let mut changes = Changes::new(&project, temporary).unwrap();
+        changes.put(&path("new"), Path::new("pears")).unwrap();
+        changes.keep();
+        assert_eq!(fs::read(path("mine/a")).unwrap(), b"mine");
+        assert!(!path("project/pears").is_symlink());
+    }
+
+    #[test]
+    fn what_somebody_else_puts_into_a_new_folder_stays() {
+        let folder = TempDir::new().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        fs::create_dir(path("project")).unwrap();
+        fs::write(path("new"), "new").unwrap();
+        let project = Project::in_folder(path("project"));
+        let temporary = project.temporary_folder().unwrap();
+        let mut changes = Changes::new(&project, temporary).unwrap();
+        changes.put(&path("new"), Path::new("sub/ours")).unwrap();
+        fs::write(path("project/sub/theirs"), "").unwrap();
+        drop(changes);
+        assert!(!path("project/sub/ours").exists());
+        assert!(path("project/sub/theirs").exists());
     }
 }

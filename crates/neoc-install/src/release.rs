@@ -22,14 +22,19 @@ impl FromStr for Repository {
 
     fn from_str(text: &str) -> Result<Self, Error> {
         match text.split_once('/') {
-            // Both are names of folders in a project.
-            Some((owner, name)) if ![owner, name].into_iter().all(names::is_portable) => Err(
-                format!("`{text}` has a name that not every system can have for a folder"),
-            ),
-            Some((owner, name)) if names::is_valid(owner) && names::is_valid(name) => Ok(Self {
-                owner: owner.to_ascii_lowercase(),
-                name: name.to_ascii_lowercase(),
-            }),
+            Some((owner, name)) if names::is_valid(owner) && names::is_valid(name) => {
+                // neoc has files of its own next to the folder, whose names start with a dot.
+                if !names::is_portable(owner) || !names::is_portable(name) || name.starts_with('.')
+                {
+                    return Err(format!(
+                        "`{text}` cannot be a package, because not every system can have a folder with its name"
+                    ));
+                }
+                Ok(Self {
+                    owner: owner.to_ascii_lowercase(),
+                    name: name.to_ascii_lowercase(),
+                })
+            }
             _ => Err(format!(
                 "`{text}` is not a repository on GitHub, such as `example/pears`"
             )),
@@ -136,6 +141,7 @@ mod tests {
             "https://x/y",
             "example/aux",
             "con/pears",
+            "example/.luaurc",
         ] {
             assert!(name.parse::<Repository>().is_err(), "{name}");
         }

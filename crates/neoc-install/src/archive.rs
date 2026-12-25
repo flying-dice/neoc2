@@ -11,7 +11,7 @@ use tar::{Archive, EntryType};
 use crate::{Error, checksum, names};
 
 /// A package that is larger once unpacked is refused, because all of it is in memory.
-const LARGEST: u64 = 1 << 29;
+const LARGEST_UNPACKED: u64 = 1 << 29;
 
 /// The files of a package by their paths, which have `/` on every system.
 pub struct Files(BTreeMap<String, Vec<u8>>);
@@ -20,10 +20,10 @@ impl Files {
     /// Unpacks what GitHub makes of a tag: all files, in one folder that is left out here. Links are left out too, because
     /// not every system has them, and no file is marked as a program.
     pub fn unpack(archive: &[u8]) -> Result<Self, Error> {
-        let mut unpacked = GzDecoder::new(archive).take(LARGEST);
+        let mut unpacked = GzDecoder::new(archive).take(LARGEST_UNPACKED);
         let files = Self::read(&mut unpacked);
         if unpacked.limit() == 0 {
-            return Err(format!("it has more than {} MB", LARGEST >> 20));
+            return Err(format!("it has more than {} MB", LARGEST_UNPACKED >> 20));
         }
         files
     }
@@ -114,13 +114,23 @@ fn path_in_package(path: &Path) -> Result<String, Error> {
     Ok(parts.join("/"))
 }
 
-/// On Windows and most Macs, one of two such files would replace the other.
-fn check_names<'a>(paths: impl Iterator<Item = &'a String>) -> Result<(), Error> {
-    let mut seen = BTreeSet::new();
+/// On Windows and most Macs, one of two such files would replace the other, or stand where the other needs a folder.
+fn check_names<'a>(paths: impl Iterator<Item = &'a String> + Clone) -> Result<(), Error> {
+    let lower_case = |path: &'a String| path.to_lowercase();
+    let folders: BTreeSet<_> = paths
+        .clone()
+        .map(lower_case)
+        .flat_map(|path| {
+            let ends = path.match_indices('/').map(|(end, _)| end);
+            ends.map(|end| path[..end].to_owned()).collect::<Vec<_>>()
+        })
+        .collect();
+    let mut files = BTreeSet::new();
     for path in paths {
-        if !seen.insert(path.to_lowercase()) {
+        let name = lower_case(path);
+        if folders.contains(&name) || !files.insert(name) {
             return Err(format!(
-                "it has two files with the name `{path}`, in upper and lower case"
+                "it has two files or folders with the name `{path}`, in upper and lower case"
             ));
         }
     }
