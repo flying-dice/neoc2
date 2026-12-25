@@ -25,6 +25,7 @@ mod vm;
 
 pub use coded::Coded;
 pub use native::NativeModule;
+/// [`Coded`] gives a code to an error of another crate.
 pub use neoc_module::ErrorCode;
 pub use permissions::{Permission, Permissions};
 pub use require::{Files, Module, Refused};

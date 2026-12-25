@@ -29,7 +29,7 @@ At the owner's request, [a panel of experts](../.debates/2026-12-25-native-modul
 - **A module only describes its functions, and never calls `neoc` or Luau.** Its library has one symbol, `neoc_module_v1`, which leads to a table of
   names, kinds of arguments, a kind of result, and C functions. [`interface.rs`](../crates/neoc-module/src/interface.rs) is all of it.
 - **`neoc` checks the arguments** by these kinds, before the call. So a script gets the same errors as for a function of `neoc` itself.
-- **Texts are borrowed for one call.** What a result needs in memory belongs to the module, which gives a function to free it.
+- **Arguments that are texts are borrowed for one call.** What a result needs in memory belongs to the module, which gives a function to free it.
 - **Tables and optional values are one kind, plain data:** nothing, booleans, numbers, texts, bytes, lists, and maps with texts as names, up to 100 in each other. They
   are copied. An empty table is a list for the module, which takes it for an empty map where it wants one.
 - **An error or a panic is a result too.** An error is a map with a code, a message, and whatever else the module adds. Nothing unwinds from one side to the other.
@@ -50,6 +50,7 @@ At the owner's request, [a panel of experts](../.debates/2026-12-25-native-modul
 - A function that waits blocks the whole script today. Later it says so in its `flags`, and `neoc` calls it on another thread, so the module stays as it is. A
   stream is an object with a method that blocks until the next part is there. Whoever waits for thousands of things at once needs a new symbol, and so do callbacks.
 - `neoc` says for plain data only that it is some. What is missing or wrong in it, the module must say.
+- An error of `neoc-module` has only a code and a message yet. A module that is written against the interface itself can add more.
 - A module cannot keep something for one VM. What it keeps is there for all of them, and it must be ready for several threads.
 - Nobody checks what a module says about itself. A wrong pointer ends `neoc`, and one that was allowed can do whatever the user can.
 - `neoc-module` is not published. Until then, authors outside of this group cannot use it.

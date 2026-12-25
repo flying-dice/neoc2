@@ -87,6 +87,10 @@ fn module_with(
         flags: 0,
         call,
     }]);
+    module_of(functions)
+}
+
+fn module_of(functions: &'static [Function]) -> &'static Module {
     keep(Module {
         name: List::new(b""),
         functions: List::new(functions),
@@ -337,6 +341,56 @@ fn plain_data_gets_through() {
 }
 
 #[test]
+fn a_result_can_point_into_an_argument_that_luau_does_not_keep() {
+    /// The list of the items, and the items.
+    type Kept = (interface::Data, Vec<interface::Data>);
+
+    unsafe extern "C" fn free(kept: *mut c_void) {
+        // SAFETY: `same_after_many` made it, and this is called once.
+        drop(unsafe { Box::from_raw(kept.cast::<Kept>()) });
+    }
+
+    /// Luau makes so many tables before it gets the argument back that it collects garbage meanwhile.
+    unsafe extern "C" fn same_after_many(arguments: *const Payload, result: *mut Returned) {
+        let list = |items: &[interface::Data]| interface::Data {
+            kind: kind::LIST,
+            payload: Payload {
+                list: List::new(items),
+            },
+        };
+        let mut items: Vec<_> = (0..20_000).map(|_| list(&[])).collect();
+        // SAFETY: there is one argument, and room for the result.
+        unsafe {
+            items.push((*arguments).data.read());
+            let owner = Box::into_raw(Box::new((list(&items), items)));
+            result.write(Returned {
+                kind: kind::DATA,
+                payload: Payload {
+                    data: &raw const (*owner).0,
+                },
+                free: Some(free),
+                owner: owner.cast(),
+            });
+        }
+    }
+
+    run(
+        module_with(b"f", &[kind::DATA], kind::DATA, same_after_many),
+        r#"
+        local fruits = setmetatable({}, { __mode = "v" })
+        for i = 1, 1000 do
+            fruits["fruit" .. i] = { `pear {i}` }
+        end
+        local result = native.f(fruits)
+        for name, fruit in result[#result] do
+            assert(`pear {name:sub(6)}` == fruit[1], fruit[1])
+        end
+        "#,
+    )
+    .unwrap();
+}
+
+#[test]
 fn a_flag_that_this_program_does_not_know_is_refused() {
     let functions = keep([Function {
         name: List::new(b"f"),
@@ -345,12 +399,7 @@ fn a_flag_that_this_program_does_not_know_is_refused() {
         flags: 1,
         call: no_call,
     }]);
-    let module = keep(Module {
-        name: List::new(b""),
-        functions: List::new(functions),
-        modules: List::new(&[]),
-    });
-    let error = run(module, "").unwrap_err();
+    let error = run(module_of(functions), "").unwrap_err();
     assert!(
         error.contains("'f' needs a newer version of neoc"),
         "{error}"
@@ -386,7 +435,10 @@ fn a_name_that_is_no_text_is_refused() {
     for name in [&b"\xff"[..], b"a\0b"] {
         let module = module_with(name, &[], kind::NOTHING, no_call);
         let error = run(module, "").unwrap_err();
-        assert!(error.contains("a name in it is no text"), "{error}");
+        assert!(
+            error.contains("a name in it is not UTF-8 or has a zero byte"),
+            "{error}"
+        );
     }
 }
 

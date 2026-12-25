@@ -49,7 +49,8 @@ pub fn load(file: &Path) -> Result<NativeModule, String> {
     }
 }
 
-/// A system looks for a name alone in folders of its own. This is one if the system does not say what the current directory is.
+/// `file` is only a name if the current directory is not known. A system would look for that in folders of its own, but not with
+/// `.` before it.
 fn with_folder(file: &Path) -> PathBuf {
     Path::new(".").join(file)
 }

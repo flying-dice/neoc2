@@ -97,7 +97,7 @@ kinds! {
 pub struct NativeModule(&'static Module);
 
 impl NativeModule {
-    /// Returns an error if there is no module, if a name in it is no text, if a function takes too many arguments, or if this
+    /// Returns an error if there is no module, if a name in it is not UTF-8 or has a zero byte, if a function takes too many arguments, or if this
     /// program is too old for it.
     ///
     /// # Safety
@@ -156,7 +156,7 @@ unsafe fn name_of(text: &Text) -> Result<&'static str, String> {
     // SAFETY: as above.
     match str::from_utf8(unsafe { text.items() }) {
         Ok(name) if !name.contains('\0') => Ok(name),
-        _ => Err("a name in it is no text".into()),
+        _ => Err("a name in it is not UTF-8 or has a zero byte".into()),
     }
 }
 
@@ -213,14 +213,8 @@ fn call(state: State<'_>) -> state::Returned<'_> {
     // SAFETY: as above.
     let parameters = unsafe { function.parameters.items() };
     let mut kept = KeptData::default();
-    // Plain data comes last. Making a text of a number can let Luau collect garbage, and a table with weak values does not keep
-    // what is in it. Reading plain data makes nothing in Luau.
-    for is_data in [false, true] {
-        for ((payload, kind), index) in arguments.iter_mut().zip(parameters).zip(1..) {
-            if (*kind == kind::DATA) == is_data {
-                *payload = read(&state, index, *kind, &mut kept);
-            }
-        }
+    for ((payload, kind), index) in arguments.iter_mut().zip(parameters).zip(1..) {
+        *payload = read(&state, index, *kind, &mut kept);
     }
     let mut result = FreedLater(Returned {
         kind: kind::NOTHING,
@@ -228,7 +222,8 @@ fn call(state: State<'_>) -> state::Returned<'_> {
         free: None,
         owner: std::ptr::null_mut::<c_void>(),
     });
-    // SAFETY: the arguments are of the kinds that the function asks for. Luau keeps the texts until this call ends.
+    // SAFETY: the arguments are of the kinds that the function asks for. Until this call ends, Luau keeps the
+    // arguments themselves, and `kept` has all of plain data.
     unsafe { (function.call)(arguments.as_ptr(), &mut result.0) };
     // SAFETY: the module says which kind the payload is, and it is there until `result` is dropped.
     unsafe { give_or_raise(state, function, &result.0) }

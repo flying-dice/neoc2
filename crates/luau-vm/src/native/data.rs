@@ -5,7 +5,7 @@ use std::ffi::{CStr, c_int};
 use luau_sys::*;
 use neoc_module::{
     KeptData,
-    interface::{self, DEEPEST_DATA, List, NamedData, Payload, kind},
+    interface::{self, DEEPEST_DATA, NamedData, Payload, kind},
 };
 
 use crate::state::{self, State, bytes_at, push_text, raise};
@@ -19,8 +19,7 @@ const STACK_FOR_TABLE: c_int = 3;
 
 /// Raises an error in the script if there is something in the argument that is no data. Metatables do not count.
 ///
-/// The data points to texts in Luau. The caller must let Luau make nothing before the data is no longer used, because a table with
-/// weak values does not keep them.
+/// The data is a copy, also of the texts. Luau would not keep those that are in a table with weak values.
 pub fn read(state: &State<'_>, argument: c_int, kept: &mut KeptData) -> Payload {
     let l = state.stack();
     let mut reader = Reader { l, kept, values: 0 };
@@ -75,11 +74,11 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
-    /// Returns what the script must leave out if it is no data. The texts are those of Luau.
+    /// Returns what the script must leave out if it is no data.
     ///
     /// # Safety
     /// `l` must be running a call, with room for the tables that can still come. `index` must count from the start of the
-    /// stack, and what is there must stay until the data is no longer used.
+    /// stack.
     unsafe fn read(&mut self, index: c_int, depth: usize) -> Result<interface::Data, String> {
         self.values += 1;
         if self.values > MOST_VALUES {
@@ -102,7 +101,7 @@ impl Reader<'_> {
                     let bytes = bytes_at(l, index);
                     let is_text = str::from_utf8(bytes).is_ok();
                     let kind = if is_text { kind::TEXT } else { kind::BYTES };
-                    let text = List::new(bytes);
+                    let text = self.kept.text(bytes);
                     (kind, Payload { text })
                 }
                 LUA_TTABLE if depth == DEEPEST_DATA => {
@@ -125,7 +124,7 @@ impl Reader<'_> {
         let mut items = Vec::new();
         let mut named = Vec::new();
         // SAFETY: as above. Each round takes the last key and leaves the next one with its value, or neither at the end. Nothing
-        // changes the table meanwhile. A text in it stays, because Luau collects no garbage before the call ends.
+        // changes the table meanwhile, and what is on the stack stays.
         unsafe {
             lua_pushnil(l);
             while lua_next(l, table) != 0 {
@@ -141,7 +140,7 @@ impl Reader<'_> {
                         if str::from_utf8(name).is_err() {
                             return Err("a name that is not UTF-8".to_owned());
                         }
-                        let name = List::new(name);
+                        let name = self.kept.text(name);
                         let value = self.read(value, depth)?;
                         named.push(NamedData { name, value });
                     }
