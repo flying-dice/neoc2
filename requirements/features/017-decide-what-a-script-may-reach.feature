@@ -149,7 +149,8 @@ Feature: Decide what a script may reach
 
     Your answers are in `neoc/trust.json`, in the folder `$XDG_CONFIG_HOME`, or on Windows `%APPDATA%`, if that is a full path, else in `~/.config`. To take
     one back, delete it there. None of them counts if others than you and the administrator can change the file or a folder on the way to it, or if the
-    file or its folder `neoc` is a link. On Windows neoc does not check this, because `%APPDATA%` is for you alone.
+    file or its folder `neoc` is a link. On Windows neoc does not check this yet, so keep
+    `%APPDATA%` where only you can write, as it is from the start.
 
     Scenario: What a project lists does not count until I accept it
       Given a file `neoc.json` containing:
@@ -207,8 +208,8 @@ Feature: Decide what a script may reach
 
   Rule: At a terminal, neoc asks
 
-    neoc asks the same about each other module when a script loads it, once per run. This includes modules of a list that you said no to. Here `always`
-    also writes the module into `neoc.json`.
+    When a script loads a module that is not allowed yet, neoc asks for it once per run: `no`, `once` or `always`. This includes modules of a list that you
+    said no to. Here `always` also writes the module into `neoc.json`.
 
     Without a terminal nobody could answer, so neoc refuses at once. It also does that where the question could be hidden: if the terminal is too small
     for it, if stdin and stderr are different terminals, or if what a script prints goes through a pipe.
@@ -216,7 +217,7 @@ Feature: Decide what a script may reach
     Scenario: Without a terminal a script does not wait for an answer
       When I run `neoc main.luau`
       Then it exits with status 1
-      And stderr contains "permission denied for module `@lute/process`"
+      And stderr does not contain "[n]o"
 
   Rule: A script cannot give itself permissions
 

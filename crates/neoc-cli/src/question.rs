@@ -92,13 +92,23 @@ impl Question<'_> {
     /// Asks on stderr and reads from stdin, which must both be a terminal. It is a no if that fails.
     pub fn ask(&self) -> Answer {
         flush_output();
-        self.show_and_read().unwrap_or_else(|error| {
-            warn(format_args!("neoc could not ask: {error}"));
-            Answer::No
-        })
+        loop {
+            match self.show_and_read() {
+                Ok(Some(answer)) => return answer,
+                // The whole question comes again, because each try moves it up on the screen.
+                Ok(None) => {
+                    let _ = writeln!(io::stderr(), "Please answer n, o or a.");
+                }
+                Err(error) => {
+                    warn(format_args!("neoc could not ask: {error}"));
+                    return Answer::No;
+                }
+            }
+        }
     }
 
-    fn show_and_read(&self) -> io::Result<Answer> {
+    /// `None` for an answer that is none.
+    fn show_and_read(&self) -> io::Result<Option<Answer>> {
         let text = self.text();
         let terminal = Terminal::silenced()?;
         // What was typed until the question is there is dropped, and only then comes the mark that asks for an answer.
@@ -107,19 +117,26 @@ impl Question<'_> {
         wait_until_shown()?;
         terminal.drop_input()?;
         // Only now, because somebody could have made the window smaller.
-        if size().is_some_and(|size| rows(self.needed_on_screen(&text), size.columns) > size.rows) {
+        if !self.fits(&text) {
             return Err(io::Error::other("the terminal is too small"));
         }
         let input = terminal.into_input()?;
         write!(io::stderr(), "{MARK}")?;
-        read_answer(&mut BufReader::new(input), &mut io::stderr())
+        io::stderr().flush()?;
+        read_answer(&mut BufReader::new(input))
     }
 
-    /// The part of the text with the names. If there is only one, the last line has it.
-    fn needed_on_screen<'t>(&self, text: &'t str) -> &'t str {
+    /// Whether all names are on the screen. If there is only one, the last line has it, and a terminal that does not say
+    /// its size is large enough for that.
+    fn fits(&self, text: &str) -> bool {
+        let size = size();
         match self {
-            Self::ProjectFile { names, .. } if names.len() > 1 => text,
-            _ => text.lines().last().unwrap_or_default(),
+            Self::ProjectFile { names, .. } if names.len() > 1 => {
+                size.is_some_and(|size| rows(text, size.columns) <= size.rows)
+            }
+            _ => size.is_none_or(|size| {
+                rows(text.lines().last().unwrap_or_default(), size.columns) <= size.rows
+            }),
         }
     }
 
@@ -201,57 +218,34 @@ fn visible_characters(text: &str) -> impl Iterator<Item = char> {
     })
 }
 
-/// Asks again for what is no answer. The end of the input is a no, also right behind an answer without a line ending.
-fn read_answer(input: &mut impl BufRead, output: &mut impl Write) -> io::Result<Answer> {
-    loop {
-        output.flush()?;
-        let mut answer = String::new();
-        input.read_line(&mut answer)?;
-        if !answer.ends_with('\n') {
-            return Ok(Answer::No);
-        }
-        match answer.trim().to_ascii_lowercase().as_str() {
-            "" | "n" | "no" => return Ok(Answer::No),
-            "o" | "once" => return Ok(Answer::Once),
-            "a" | "always" => return Ok(Answer::Always),
-            _ => write!(output, "Please answer n, o or a {MARK}")?,
-        }
+/// `None` for what is no answer. The end of the input is a no, also right behind an answer without a line ending.
+fn read_answer(input: &mut impl BufRead) -> io::Result<Option<Answer>> {
+    let mut answer = String::new();
+    input.read_line(&mut answer)?;
+    if !answer.ends_with('\n') {
+        return Ok(Some(Answer::No));
     }
+    Ok(match answer.trim().to_ascii_lowercase().as_str() {
+        "" | "n" | "no" => Some(Answer::No),
+        "o" | "once" => Some(Answer::Once),
+        "a" | "always" => Some(Answer::Always),
+        _ => None,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn answer_to(input: &str) -> Answer {
-        read_answer(&mut input.as_bytes(), &mut Vec::new()).unwrap()
-    }
-
     #[test]
     fn only_a_clear_answer_allows() {
-        for no in ["", "\n", "n\n", "NO\n", "yes\n", "y\n\n", "a", "yes\no"] {
-            assert_eq!(answer_to(no), Answer::No, "{no:?}");
+        let answer_to = |mut input: &[u8]| read_answer(&mut input).unwrap();
+        for no in ["", "\n", "n\n", "NO\n", "a", "yes"] {
+            assert_eq!(answer_to(no.as_bytes()), Some(Answer::No), "{no:?}");
         }
-        assert_eq!(answer_to("o\n"), Answer::Once);
-        assert_eq!(answer_to("yes\nOnce\n"), Answer::Once);
-        assert_eq!(answer_to("always\n"), Answer::Always);
-    }
-
-    #[test]
-    fn nobody_is_asked_again_who_cannot_see_it() {
-        struct Broken;
-
-        impl Write for Broken {
-            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
-                Err(io::ErrorKind::BrokenPipe.into())
-            }
-
-            fn flush(&mut self) -> io::Result<()> {
-                Ok(())
-            }
-        }
-
-        assert!(read_answer(&mut "yes\no\n".as_bytes(), &mut Broken).is_err());
+        assert_eq!(answer_to(b"Once\n"), Some(Answer::Once));
+        assert_eq!(answer_to(b"always\n"), Some(Answer::Always));
+        assert_eq!(answer_to(b"yes\no\n"), None);
     }
 
     #[test]
@@ -268,10 +262,8 @@ mod tests {
         assert!(text.contains("Allow these 8 "), "{text}");
         // Three for each path, two for each name, and one for the answers.
         assert_eq!(question(&names).rows(80), 23, "{text}");
-        assert_eq!(question(&names).needed_on_screen(&text), text);
-        let one = question(&names[..1]);
-        let text = one.text();
-        assert!(one.needed_on_screen(&text).starts_with("Allow ppp"));
+        let text = question(&names[..1]).text();
+        assert!(text.lines().last().unwrap().starts_with("Allow ppp"));
     }
 
     #[test]

@@ -86,9 +86,9 @@ impl Grants {
     /// Whoever wrote the project does not decide what its scripts get. So what its file lists only counts once the
     /// person who runs it has accepted it.
     fn add_project_file(&mut self) -> Result<(), String> {
-        // A set, so that a name that is there twice is asked about once.
-        let listed: BTreeSet<_> = self.file.listed().iter().cloned().collect();
-        let mut pending: Vec<_> = listed.into_iter().collect();
+        let mut pending = self.file.listed().to_vec();
+        pending.sort_unstable();
+        pending.dedup();
         pending.retain(|name| !self.is_allowed(name));
         if pending.is_empty() {
             return Ok(());
@@ -162,7 +162,7 @@ impl Grants {
         refusal
     }
 
-    /// Whether the project's file does, and nobody accepted it.
+    /// Whether the project's file lists the module, or one that it is inside of, and nobody accepted that.
     fn is_listed_but_not_accepted(&self, module: &str) -> bool {
         is_covered(module, &self.not_accepted)
     }

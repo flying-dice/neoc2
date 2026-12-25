@@ -18,7 +18,8 @@ type Accepted = BTreeMap<String, BTreeSet<String>>;
 
 /// Where the answers are kept: in `$XDG_CONFIG_HOME`, or on Windows in `%APPDATA%`, if that is set, else in `~/.config`.
 pub fn store() -> Result<PathBuf, String> {
-    // On Windows, others could write to a folder that somebody chose, and nothing here would notice.
+    // Not `XDG_CONFIG_HOME` on Windows: `private_store` checks nothing there, so it would not notice a folder that others can
+    // write to.
     let variable = if cfg!(windows) {
         "APPDATA"
     } else {
@@ -90,10 +91,10 @@ fn private_store(store: &Path) -> io::Result<PathBuf> {
     const STICKY: u32 = 0o1000;
 
     let us = rustix::process::geteuid().as_raw();
-    let check = |path: &Path| {
+    let check = |path: &Path, can_be_sticky: bool| {
         let found = fs::metadata(path)?;
         let is_shared = found.mode() & OTHERS_CAN_WRITE != 0;
-        let is_guarded = found.is_dir() && found.mode() & STICKY != 0;
+        let is_guarded = can_be_sticky && found.mode() & STICKY != 0;
         if ![0, us].contains(&found.uid()) || is_shared && !is_guarded {
             let problem = format!("others than you can change {}", path.display());
             return Err(io::Error::other(problem));
@@ -102,17 +103,20 @@ fn private_store(store: &Path) -> io::Result<PathBuf> {
     };
     // From the root on, because what is checked later cannot change once those around it are fine.
     let around: Vec<_> = store.ancestors().skip(1).collect();
-    around.iter().rev().try_for_each(|path| check(path))?;
+    around.iter().rev().try_for_each(|path| check(path, true))?;
     let folder = store.parent().unwrap_or(store);
     let real_folder = fs::canonicalize(folder)?;
-    real_folder.ancestors().try_for_each(check)?;
+    let mut around = real_folder.ancestors().skip(1);
+    around.try_for_each(|path| check(path, true))?;
+    // Here others could add the file, if there is none yet.
+    check(&real_folder, false)?;
     let real_store = real_folder.join(store.file_name().unwrap_or_default());
     for path in [folder, &real_store] {
         if fs::symlink_metadata(path).is_ok_and(|found| found.is_symlink()) {
             return Err(io::Error::other(format!("{} is a link", path.display())));
         }
     }
-    match check(&real_store) {
+    match check(&real_store, false) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         _ => Ok(real_store),
     }
@@ -191,6 +195,10 @@ mod tests {
             set_mode(private | 0o020);
             assert!(accepted_from(&store, &project_file).unwrap().is_empty());
             assert!(accept(&store, &project_file, &["pears"]).is_err());
+            // Only around the folder is it enough that nobody can replace what is there.
+            set_mode(private | 0o1020);
+            let count = accepted_from(&store, &project_file).unwrap().len();
+            assert_eq!(count, usize::from(path == dir.path()), "{path:?}");
             set_mode(private);
             assert_eq!(accepted_from(&store, &project_file).unwrap().len(), 1);
         }

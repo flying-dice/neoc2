@@ -19,13 +19,13 @@ const LARGEST: usize = 1_000_000;
 pub fn read(path: &Path) -> io::Result<String> {
     let mut options = File::options();
     options.read(true);
-    open_at_once(&mut options, false);
+    set_flags(&mut options, false);
     let file = options.open(path)?;
     check_is_file(&file)?;
     match wait_for_lock(|| file.try_lock_shared()) {
-        Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Err(error),
         // Some disks on a network cannot do it. Nothing changes a file there, see `change`.
-        _ => {}
+        Err(error) if error.kind() == io::ErrorKind::Unsupported => {}
+        other => other?,
     }
     let text = text_of(&file)?;
     Ok(if text.is_empty() { "{}".into() } else { text })
@@ -81,7 +81,7 @@ fn open_to_change(path: &Path, mode_of_new: u32) -> io::Result<File> {
     }
     let mut options = File::options();
     options.read(true).write(true).create(true).truncate(false);
-    open_at_once(&mut options, true);
+    set_flags(&mut options, true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, mode_of_new);
     #[cfg(not(unix))]
@@ -89,7 +89,7 @@ fn open_to_change(path: &Path, mode_of_new: u32) -> io::Result<File> {
     options.open(path)
 }
 
-/// Waits up to a second for another `neoc`. Only the error after that is [`io::ErrorKind::WouldBlock`].
+/// Waits up to a second for another `neoc`.
 fn wait_for_lock(try_lock: impl Fn() -> Result<(), TryLockError>) -> io::Result<()> {
     for _ in 0..100 {
         match try_lock() {
@@ -98,14 +98,13 @@ fn wait_for_lock(try_lock: impl Fn() -> Result<(), TryLockError>) -> io::Result<
             Ok(()) => return Ok(()),
         }
     }
-    let problem = "another program holds it";
-    Err(io::Error::new(io::ErrorKind::WouldBlock, problem))
+    Err(io::Error::other("another program holds it"))
 }
 
 /// To open a pipe can take for ever, until somebody opens its other end. `refuses_links` is for one that somebody makes
 /// between the look at the path and this.
 #[cfg(unix)]
-fn open_at_once(options: &mut OpenOptions, refuses_links: bool) {
+fn set_flags(options: &mut OpenOptions, refuses_links: bool) {
     use std::os::unix::fs::OpenOptionsExt;
 
     use rustix::fs::OFlags;
@@ -115,9 +114,17 @@ fn open_at_once(options: &mut OpenOptions, refuses_links: bool) {
     options.custom_flags(flags.bits().cast_signed());
 }
 
-/// Windows has no files that make others wait.
+/// Windows has no files that make others wait. A link that it opens itself is no file, so [`check_is_file`] refuses it.
 #[cfg(windows)]
-fn open_at_once(_: &mut OpenOptions, _refuses_links: bool) {}
+fn set_flags(options: &mut OpenOptions, refuses_links: bool) {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+
+    if refuses_links {
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+}
 
 /// A pipe or a device could have no end.
 fn check_is_file(file: &File) -> io::Result<()> {

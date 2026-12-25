@@ -511,7 +511,7 @@ struct Table {
     functions: Vec<Offer>,
     methods_of: Option<ObjectType>,
     inside: Vec<(&'static CStr, Table)>,
-    /// The last module comes first, because its reason counts.
+    /// In the order of the modules.
     refused: Vec<RefusedNames>,
 }
 
@@ -882,6 +882,7 @@ unsafe fn push_refused(l: *mut lua_State, layers: &[RefusedNames]) {
     // SAFETY: as above.
     unsafe {
         lua_createtable(l, 0, 0);
+        // The reason of the last module counts.
         for (place, &refused) in (1..).zip(layers.iter().rev()) {
             lua_pushlightuserdatatagged(l, refused as *mut c_void, 0);
             lua_rawseti(l, -2, place);

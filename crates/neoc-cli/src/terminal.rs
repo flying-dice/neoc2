@@ -10,11 +10,11 @@ pub use system::{Terminal, size, wait_until_shown};
 /// Whether somebody can see a question and answer it, both at the same terminal. What a script wrote into a pipe can come to the same terminal after the
 /// question, such as with `| tee log`, and look like another one. So nobody is asked then.
 pub fn can_prompt() -> bool {
-    let is_output_apart = || io::stdout().is_terminal() || !system::is_stdout_a_pipe();
+    let comes_no_output_later = || io::stdout().is_terminal() || !system::is_stdout_a_pipe();
     io::stdin().is_terminal()
         && io::stderr().is_terminal()
         && system::is_one_terminal()
-        && is_output_apart()
+        && comes_no_output_later()
 }
 
 /// Without input for this long, a paste is over.
@@ -62,6 +62,7 @@ mod system {
     use rustix::{
         event::{PollFd, PollFlags, poll},
         fs::fstat,
+        process::getsid,
         termios::{
             LocalModes, OptionalActions, QueueSelector, SpecialCodeIndex, Termios, tcdrain,
             tcflush, tcgetattr, tcgetsid, tcgetwinsize, tcsetattr,
@@ -124,13 +125,17 @@ mod system {
 
     /// Whether stdin and stderr are the same.
     pub fn is_one_terminal() -> bool {
-        let is_same_device = || {
+        let is_same_file = || {
             let [input, output] = [fstat(io::stdin()).ok()?, fstat(io::stderr()).ok()?];
-            Some(input.st_rdev == output.st_rdev)
+            Some((input.st_dev, input.st_ino) == (output.st_dev, output.st_ino))
         };
         // One of them can be `/dev/tty`, which is the terminal of our session by another name. A session has only one.
-        let is_of_our_session = || tcgetsid(io::stdin()).is_ok() && tcgetsid(io::stderr()).is_ok();
-        is_same_device() == Some(true) || is_of_our_session()
+        let is_of_our_session = || {
+            let ours = getsid(None).ok()?;
+            let is_ours = |found| found == Ok(ours);
+            Some(is_ours(tcgetsid(io::stdin())) && is_ours(tcgetsid(io::stderr())))
+        };
+        is_same_file() == Some(true) || is_of_our_session() == Some(true)
     }
 
     /// Also for a socket, or if the system does not say.

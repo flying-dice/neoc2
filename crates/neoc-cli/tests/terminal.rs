@@ -261,6 +261,18 @@ fn nobody_is_asked_if_the_output_could_come_later() {
 }
 
 #[test]
+fn after_what_is_no_answer_the_whole_question_comes_again() {
+    let dir = shop("require('@lute/process') print('loaded')", None);
+    let shown = run(dir.path(), &["yes\n", "o\n"]);
+    assert_eq!(
+        shown.matches("A script wants to load").count(),
+        2,
+        "{shown}"
+    );
+    assert!(shown.ends_with("loaded\r\n"), "{shown}");
+}
+
+#[test]
 fn nobody_is_asked_at_another_terminal() {
     let dir = shop("require('@lute/process')", None);
     let (mut other, path) = open_terminal();
@@ -275,7 +287,8 @@ fn nobody_is_asked_at_another_terminal() {
     let _open = File::options()
         .write(true)
         .custom_flags(OFlags::NOCTTY.bits().cast_signed())
-        .open(path.to_str().unwrap());
+        .open(path.to_str().unwrap())
+        .unwrap();
     let shown = talk(shell, "shop", dir.path(), SCREEN, |_, _| {});
     assert_eq!(shown, "");
     let mut part = [0; 1024];

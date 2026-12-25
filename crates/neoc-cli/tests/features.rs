@@ -357,6 +357,11 @@ fn stderr_contains(world: &mut World, text: String) {
     assert!(world.stderr().contains(&text), "{world:?}");
 }
 
+#[then(regex = "^stderr does not contain \"(.+)\"$")]
+fn stderr_does_not_contain(world: &mut World, text: String) {
+    assert!(!world.stderr().contains(&text), "{world:?}");
+}
+
 #[then(regex = "^it finishes within ([0-9]+) ms$")]
 fn finishes_within(world: &mut World, limit: u64) {
     let run = |_| {
