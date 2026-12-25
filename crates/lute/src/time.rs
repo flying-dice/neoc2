@@ -12,14 +12,17 @@ const NANOSECONDS_PER_SECOND: u128 = 1_000_000_000;
 
 /// A duration times `factor`, as whole seconds and the nanoseconds on top of them. A part of a nanosecond is left out if
 /// the factor is a whole number, and rounded if not, because 0.7 is stored as a little less than that. Below 0 if the
-/// factor is, and infinite or no number if the result is.
+/// factor is and the duration is not 0, and infinite or no number if the result is.
 pub fn multiply(seconds: f64, nanoseconds: f64, factor: f64) -> (f64, f64) {
     let exact = || {
         let nanoseconds = in_nanoseconds(seconds, nanoseconds)?;
         let (numerator, denominator) = fraction(factor)?;
         rounded(nanoseconds.checked_mul(numerator)?, denominator)
     };
-    exact().unwrap_or_else(|| carry(seconds * factor, nanoseconds * factor))
+    exact().unwrap_or_else(|| {
+        let is_rounded = factor.fract() != 0.0;
+        carry(seconds * factor, nanoseconds * factor, is_rounded)
+    })
 }
 
 /// As [`multiply`], for a duration that is divided.
@@ -32,7 +35,10 @@ pub fn divide(seconds: f64, nanoseconds: f64, divisor: f64) -> (f64, f64) {
         }
         rounded(nanoseconds.checked_mul(denominator)?, numerator)
     };
-    exact().unwrap_or_else(|| carry(seconds / divisor, nanoseconds / divisor))
+    exact().unwrap_or_else(|| {
+        let is_rounded = divisor.fract() != 0.0;
+        carry(seconds / divisor, nanoseconds / divisor, is_rounded)
+    })
 }
 
 fn in_nanoseconds(seconds: f64, nanoseconds: f64) -> Option<u128> {
@@ -48,9 +54,12 @@ fn whole(number: f64) -> Option<u128> {
 /// The two whole numbers that this one is exactly, as a numerator and a denominator. Nothing if it is below 0 or needs
 /// large ones.
 fn fraction(number: f64) -> Option<(u128, u128)> {
+    /// Until then, the denominator fits into a `u128`.
+    const MAX_HALVINGS: i32 = 126;
+
     // A number is stored as a whole one, and how often to halve it.
     let doubled = |times| number * 2_f64.powi(times);
-    let halvings = (0..127).find(|&times| doubled(times).fract() == 0.0)?;
+    let halvings = (0..=MAX_HALVINGS).find(|&times| doubled(times).fract() == 0.0)?;
     Some((whole(doubled(halvings))?, 1 << halvings))
 }
 
@@ -70,12 +79,21 @@ fn split(nanoseconds: u128) -> (f64, f64) {
 }
 
 /// The part of a second in the seconds becomes nanoseconds, and a billion of those a second.
-fn carry(seconds: f64, nanoseconds: f64) -> (f64, f64) {
+fn carry(seconds: f64, nanoseconds: f64, is_rounded: bool) -> (f64, f64) {
+    // Below 0 it only matters whether it is infinite. What is just below would become 0.
+    if seconds < 0.0 || nanoseconds < 0.0 {
+        return (seconds.min(nanoseconds).min(-1.0), 0.0);
+    }
     let per_second = NANOSECONDS_PER_SECOND as f64;
-    let nanoseconds = (seconds.rem_euclid(1.0) * per_second + nanoseconds).floor();
+    let nanoseconds = seconds.fract() * per_second + nanoseconds;
+    let nanoseconds = if is_rounded {
+        nanoseconds.round()
+    } else {
+        nanoseconds.floor()
+    };
     (
         seconds.floor() + (nanoseconds / per_second).floor(),
-        nanoseconds.rem_euclid(per_second),
+        nanoseconds % per_second,
     )
 }
 
@@ -101,6 +119,7 @@ mod tests {
             (multiply(9e15, 0.0, 0.1), (9e14, 0.0)),
             (divide(1.0, 0.0, 1e300), (0.0, 0.0)),
             (multiply(1.0, 0.0, 1e-300), (0.0, 0.0)),
+            (multiply(1e15, 0.0, 6e-25), (0.0, 1.0)),
         ];
         for (result, expected) in results {
             assert_eq!(result, expected);
@@ -110,7 +129,11 @@ mod tests {
     #[test]
     fn what_is_no_duration_is_below_0_or_not_finite() {
         assert!(multiply(1.0, 0.0, -1.0).0 < 0.0);
+        assert!(multiply(1.0, 0.0, -1e-20).0 < 0.0);
+        assert!(divide(0.0, 1.0, -1e300).0 < 0.0);
         assert!(!divide(1.0, 0.0, 0.0).0.is_finite());
+        assert!(!divide(1.0, 0.0, -0.0).0.is_finite());
+        assert!(!divide(0.0, 1.0, -0.0).0.is_finite());
         assert!(multiply(0.0, 0.0, f64::INFINITY).0.is_nan());
         assert!(multiply(9e15, 0.0, 9e15).0 > 9e15);
     }

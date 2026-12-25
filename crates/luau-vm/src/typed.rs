@@ -6,6 +6,7 @@
 
 use std::{
     any::Any,
+    collections::HashMap,
     ffi::c_int,
     fmt::Display,
     mem,
@@ -495,13 +496,24 @@ impl Argument for Vec<&str> {
     }
 
     fn read<'call>(state: &State<'call>, argument: c_int) -> Vec<&'call str> {
-        let texts = (1..).zip(state.texts(argument));
-        let texts = texts.map(|(place, text): (usize, _)| {
-            str::from_utf8(text).unwrap_or_else(|_| {
-                state.refuse(argument, &format!("UTF-8 text expected at {place}"))
-            })
-        });
-        texts.collect()
+        /// Looking such a text up takes longer than checking it again.
+        const SHORT: usize = 256;
+
+        // A table can name the same text at each place, and to check a long one so often would take hours.
+        let mut checked: HashMap<_, &'call str> = HashMap::new();
+        let mut result = Vec::new();
+        for (place, text) in (1..).zip(state.texts(argument)) {
+            let known = checked.get(&text.as_ptr()).copied();
+            let text = known.or_else(|| str::from_utf8(text).ok());
+            let Some(text) = text else {
+                state.refuse(argument, &format!("UTF-8 text expected at {place}"));
+            };
+            if text.len() > SHORT {
+                checked.insert(text.as_ptr(), text);
+            }
+            result.push(text);
+        }
+        result
     }
 }
 
