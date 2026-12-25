@@ -95,7 +95,9 @@ type held_CoinFunctions = {
 export type held_Coin = typeof(setmetatable({} :: { ["@type"]: "signatures::held::Coin" }, {} :: { __index: held_CoinFunctions }))
 
 type held_HidingFunctions = {
+    Give: (number) -> held_Hiding,
     Make: (number) -> held_Hiding,
+    Names: (number) -> held_Hiding,
 }
 export type held_Hiding = typeof(setmetatable({} :: { ["@type"]: "signatures::held::Hiding" }, {} :: { __index: held_HidingFunctions }))
 
@@ -217,10 +219,10 @@ return (nil :: any) :: {
     held: {
         --- Both the table and the type have this name.
         Basket: held_BasketFunctions,
-        --- The constructor of a variant is a function.
+        --- The constructor of a tuple variant, such as `Holds`, is a function.
         Choice: held_ChoiceFunctions,
         Coin: held_CoinFunctions,
-        --- The path of its function leads to the variant.
+        --- The path of each function leads to the variant, except for `Names`: that variant is no function.
         Hiding: held_HidingFunctions,
         --- The paths of two types give one name in Luau, so the second one gets a `_` behind it.
         ["end"]: {

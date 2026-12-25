@@ -11,9 +11,9 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Module {
             name: c"Error",
             functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"CurrentDirectory", |a0: ::luau_vm::Object<::std::io::Error>| ::luau_vm::Object::<::lute::Error>::new(::lute::Error::CurrentDirectory(a0.into_inner()))),
-                ::luau_vm::Offer::new(c"ExecutablePath", |a0: ::luau_vm::Object<::std::io::Error>| ::luau_vm::Object::<::lute::Error>::new(::lute::Error::ExecutablePath(a0.into_inner()))),
-                ::luau_vm::Offer::new(c"NotUtf8", |a0: ::luau_vm::Object<::std::path::PathBuf>| ::luau_vm::Object::<::lute::Error>::new(::lute::Error::NotUtf8(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"CurrentDirectory", |a0: ::luau_vm::Object<::std::io::Error>| ::luau_vm::Object::new(::lute::Error::CurrentDirectory(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"ExecutablePath", |a0: ::luau_vm::Object<::std::io::Error>| ::luau_vm::Object::new(::lute::Error::ExecutablePath(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"NotUtf8", |a0: ::luau_vm::Object<::std::path::PathBuf>| ::luau_vm::Object::new(::lute::Error::NotUtf8(a0.into_inner()))),
             ],
             methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::lute::Error>()),
             modules: || ::std::vec![
