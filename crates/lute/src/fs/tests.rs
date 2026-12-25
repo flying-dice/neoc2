@@ -171,16 +171,19 @@ fn a_file_with_more_than_a_text_can_have_is_an_error() {
     }
 }
 
+#[cfg(unix)]
+fn make_pipe(path: &Path) {
+    let made = std::process::Command::new("mkfifo").arg(path).status();
+    assert!(made.unwrap().success());
+}
+
 /// Nobody writes to it, so opening it would wait for ever.
 #[cfg(unix)]
 #[test]
 fn a_pipe_is_not_copied() {
     let folder = TempDir::new().unwrap();
     let pipe = within(&folder, "pipe");
-    let made = std::process::Command::new("mkfifo")
-        .arg(path_of(&pipe).unwrap())
-        .status();
-    assert!(made.unwrap().success());
+    make_pipe(path_of(&pipe).unwrap());
     let refused = kind_of_error(copy(&pipe, &within(&folder, "copy")));
     assert_eq!(refused, Some(ErrorKind::InvalidInput));
 }
@@ -247,8 +250,7 @@ fn a_file_is_copied_to_a_pipe_that_someone_reads() {
     let folder = TempDir::new().unwrap();
     let (source, pipe) = (folder.path().join("file"), folder.path().join("pipe"));
     std::fs::write(&source, "content").unwrap();
-    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
-    assert!(made.unwrap().success());
+    make_pipe(&pipe);
     let reader = std::thread::spawn({
         let pipe = pipe.clone();
         move || std::fs::read(pipe).unwrap()

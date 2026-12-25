@@ -7,6 +7,9 @@ publish.workspace = true
 [dependencies]
 same-file = "1"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 module-bindgen = { path = "../module-bindgen" }
 tempfile = "3"

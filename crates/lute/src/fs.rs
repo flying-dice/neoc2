@@ -199,17 +199,19 @@ pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
 }
 
 /// Not with `fs::copy`, which empties the target before anyone can see that it is the source. As libuv, which Lute has it
-/// from, this compares the open files first. It is stricter than libuv about what it copies, and about who can read the
+/// from, this compares the open files first. It is stricter than libuv about what it copies, and about who can open the
 /// target meanwhile.
+///
+/// As with libuv and `cp`, a target that is there stays the same file, with its owner and all its names. So whoever has
+/// opened it before can read what comes into it.
 fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
-    // Before it is opened, because that waits for whoever writes to a pipe.
-    let is_regular_file = fs::metadata(source)?.is_file();
-    if !is_regular_file {
+    let mut source = open_without_waiting(source)?;
+    let about_source = source.metadata()?;
+    if !about_source.is_file() {
         let problem = "the source is not a regular file";
         return Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
     }
-    let mut source = File::open(source)?;
-    let permissions = source.metadata()?.permissions();
+    let permissions = about_source.permissions();
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(false);
     // From the start, or others could open a new file before it has the permissions of the source.
@@ -222,20 +224,29 @@ fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
     let mut target = match options.open(target) {
         Ok(target) => target,
         // Nobody needs to write to a file that is copied onto itself.
-        Err(_) if is_file_with_identity(target, &source_identity) => return Ok(()),
+        Err(_) if leads_to(target, &source_identity) => return Ok(()),
         Err(error) => return Err(error),
     };
     if Handle::from_file(target.try_clone()?)? == source_identity {
         return Ok(());
     }
     // A pipe or a device can be neither emptied nor given to someone else.
-    if target.metadata()?.is_file() {
+    let about_target = target.metadata()?;
+    if about_target.is_file() {
         // First what can fail, while the target still has its contents. Until these are gone, nobody new may read them.
-        target.set_permissions(shared_permissions(&target.metadata()?, &permissions))?;
+        target.set_permissions(shared_permissions(&about_target, &permissions))?;
         target.set_len(0)?;
         target.set_permissions(permissions)?;
     }
     io::copy(&mut source, &mut target).map(|_| ())
+}
+
+/// Even a pipe that nobody writes to.
+fn open_without_waiting(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
+    options.read(true).open(path)
 }
 
 /// What both the file and these permissions allow.
@@ -252,9 +263,17 @@ fn shared_permissions(_: &fs::Metadata, permissions: &fs::Permissions) -> fs::Pe
     permissions.clone()
 }
 
-fn is_file_with_identity(path: &Path, identity: &Handle) -> bool {
-    let is_file = fs::metadata(path).is_ok_and(|found| found.is_file());
-    is_file && Handle::from_path(path).is_ok_and(|found| found == *identity)
+/// Without opening what is there, which could wait.
+#[cfg(unix)]
+fn leads_to(path: &Path, file: &Handle) -> bool {
+    use std::os::unix::fs::MetadataExt;
+
+    fs::metadata(path).is_ok_and(|found| (found.dev(), found.ino()) == (file.dev(), file.ino()))
+}
+
+#[cfg(not(unix))]
+fn leads_to(path: &Path, file: &Handle) -> bool {
+    Handle::from_path(path).is_ok_and(|found| found == *file)
 }
 
 fn failed(action: &'static str, path: &Path) -> impl FnOnce(io::Error) -> Error {
