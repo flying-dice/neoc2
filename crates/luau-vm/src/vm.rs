@@ -1,13 +1,16 @@
 use std::{
     ffi::{CStr, c_char, c_int},
     marker::PhantomData,
-    ptr, thread,
+    ptr,
+    rc::Rc,
+    thread,
 };
 
 use luau_sys::*;
 
 use crate::{
     integer::add_types,
+    limits::{Limiter, Limits},
     object::{self, forget_methods},
     permissions::Permissions,
     require::{Files, Module, Navigator, push_require},
@@ -18,6 +21,8 @@ use crate::{
 /// One Luau VM, for one thread.
 pub struct Vm {
     main: *mut lua_State,
+    /// In an `Rc` for its fixed address, which Luau has.
+    limiter: Rc<Limiter>,
     /// From a `Box`, or null. `require` uses it for as long as the VM is open. Not a `Box` here, because
     /// moving the VM would move that too, and Rust then takes the pointer that Luau has as no longer valid.
     navigator: *mut Navigator,
@@ -44,28 +49,20 @@ impl Vm {
     /// Like [`new`](Self::new), but the interpreter runs everything. A large script starts sooner,
     /// and a busy one takes longer.
     pub fn without_native_code() -> Result<Self, Error> {
-        // SAFETY: needs nothing, and nobody else has the new state.
-        unsafe { Self::open(luaL_newstate()) }
-    }
-
-    /// Whether Luau can make native code on this machine.
-    pub fn supports_native_code() -> bool {
-        // SAFETY: it only looks at the processor.
-        unsafe { luau_codegen_supported() != 0 }
-    }
-
-    /// # Safety
-    /// `l` must be null or a new main state, which this VM then owns.
-    pub(crate) unsafe fn open(l: *mut lua_State) -> Result<Self, Error> {
+        let limiter = Rc::new(Limiter::new());
+        // SAFETY: the `Rc` keeps the limiter in place, and the VM drops it after the state is closed.
+        let l = unsafe { limiter.new_state() };
         if l.is_null() {
             return Err("not enough memory".into());
         }
         let vm = Self {
             main: l,
+            limiter,
             navigator: ptr::null_mut(),
         };
         // SAFETY: the VM is open and idle, and `l` is running a protected call.
         unsafe {
+            vm.limiter.attach(vm.main);
             protect(l, |l| {
                 object::prepare(l);
                 luaL_openlibs(l);
@@ -75,7 +72,13 @@ impl Vm {
         Ok(vm)
     }
 
-    pub(crate) fn with_native_code(self) -> Result<Self, Error> {
+    /// Whether Luau can make native code on this machine.
+    pub fn supports_native_code() -> bool {
+        // SAFETY: it only looks at the processor.
+        unsafe { luau_codegen_supported() != 0 }
+    }
+
+    fn with_native_code(self) -> Result<Self, Error> {
         // SAFETY: the VM is open, and owning it means it is idle. `l` is running a protected call.
         unsafe {
             protect(self.main, |l| {
@@ -85,6 +88,37 @@ impl Vm {
             })?;
         }
         Ok(self)
+    }
+
+    /// Limits every script that runs from now on. Without this, there is no limit.
+    ///
+    /// ```
+    /// use std::time::Duration;
+    ///
+    /// let mut vm = luau_vm::Vm::new()?;
+    /// vm.limit(luau_vm::Limits {
+    ///     time: Some(Duration::from_millis(20)),
+    ///     memory: Some(64 << 20),
+    /// });
+    /// let error = vm.run(c"=example", b"while true do pcall(error) end").unwrap_err();
+    /// assert_eq!(error, "example:1: the script takes longer than its limit of 20ms");
+    /// # Ok::<(), luau_vm::Error>(())
+    /// ```
+    ///
+    /// A script that goes over a limit is stopped at its next loop turn, call or return, and cannot
+    /// catch that. An error handler or metamethod in Rust may still run before. Destructors in Rust
+    /// run. The VM can then run the next script. A script that ends by itself, but after its time, is
+    /// an error too, although it ran to its end.
+    ///
+    /// Another thread watches the time, so a script can go on for as long as the operating system
+    /// takes to wake that.
+    ///
+    /// The limits are no wall around hostile scripts. A Rust function runs to its end before the
+    /// script stops, and so does one of Luau's own, which can take many seconds. What the
+    /// limits leave out is in `requirements/features/018-keep-a-script-within-limits.feature`.
+    pub fn limit(&mut self, limits: Limits) {
+        // SAFETY: the VM is open, and its main state is attached.
+        unsafe { self.limiter.set_limits(limits) };
     }
 
     /// Gives every script that runs from now on an ordinary Rust function as a global.
@@ -253,27 +287,52 @@ impl Vm {
         if thread::panicking() {
             return Err("cannot run a script while the thread is panicking".into());
         }
+        // SAFETY: the VM is open, and `&mut self` means it is idle. `run_script` has Luau catch all errors.
+        unsafe { self.limiter.within(|| self.run_script(name, source)) }
+    }
+
+    /// # Safety
+    /// The VM must be open and idle. Call this from within [`Limiter::within`].
+    unsafe fn run_script(&self, name: &CStr, source: &[u8]) -> Result<(), Error> {
         let mut result = Ok(());
-        // SAFETY: the VM is open, and `&mut self` means it is idle. The stack of `main` keeps
-        // `script` alive, which is new, and runs `run_or_raise` in a protected call.
+        // SAFETY: as above. The stack of `main` keeps `script` alive, which is new, and runs `run_or_raise`
+        // in a protected call.
         unsafe {
             protect(self.main, |main| {
                 // Modules are kept for the VM, and this script must not find what others did to them.
-                if !self.navigator.is_null() {
-                    luarequire_clearcache(main);
-                    forget_methods(main);
-                }
+                self.forget_modules(main);
                 // A script can replace the globals of the state it runs on, so none runs on `main`.
                 let script = lua_newthread(main);
-                result = protect(script, |script| run_or_raise(script, name, source));
+                self.limiter.start_script(script);
+                result = protect(script, |script| {
+                    run_or_raise(script, name, source, &self.limiter)
+                });
             })?;
+            self.limiter.end_script();
+            if self.limiter.was_stopped() {
+                // Before `Limiter::within` collects, so that what its modules hold is released too.
+                protect(self.main, |main| self.forget_modules(main))?;
+            }
         }
         result
+    }
+
+    /// # Safety
+    /// `main` must be the main state, running a protected call.
+    unsafe fn forget_modules(&self, main: *mut lua_State) {
+        if !self.navigator.is_null() {
+            // SAFETY: as above.
+            unsafe {
+                luarequire_clearcache(main);
+                forget_methods(main);
+            }
+        }
     }
 }
 
 impl Drop for Vm {
     fn drop(&mut self) {
+        self.limiter.detach();
         // SAFETY: the VM is open, and nobody can use it after this. Then nobody can use the
         // navigator either, which came from a `Box`.
         unsafe {
@@ -342,11 +401,13 @@ unsafe fn protect<F: FnMut(*mut lua_State)>(l: *mut lua_State, mut body: F) -> R
 ///
 /// # Safety
 /// `l` must be a new script state that is running a protected call.
-unsafe fn run_or_raise(l: *mut lua_State, name: &CStr, source: &[u8]) {
+unsafe fn run_or_raise(l: *mut lua_State, name: &CStr, source: &[u8], limiter: &Limiter) {
     // SAFETY: `l` is running a protected call, and has room for the few values pushed here.
     unsafe {
         luaL_sandboxthread(l);
-        if !load_source(l, name, source) || lua_pcall(l, 0, 0, 0) != LUA_OK {
+        let is_loaded = load_source(l, name, source);
+        limiter.stop_if_too_late(l);
+        if !is_loaded || lua_pcall(l, 0, 0, 0) != LUA_OK {
             luaL_tolstring(l, -1, ptr::null_mut());
             lua_error(l);
         }

@@ -15,10 +15,12 @@ compile_error!(
 mod coded;
 mod integer;
 mod item;
+mod limits;
 mod loops;
 mod memory;
 mod object;
 mod permissions;
+mod place;
 mod require;
 mod state;
 mod tags;
@@ -26,9 +28,11 @@ mod tags;
 mod tests;
 mod typed;
 mod vm;
+mod watchdog;
 
 pub use coded::Coded;
 pub use item::{Anything, Item, Key};
+pub use limits::Limits;
 pub use memory::CountingAllocator;
 pub use object::{Object, ObjectType};
 pub use permissions::{Permission, Permissions};
