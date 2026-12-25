@@ -77,7 +77,8 @@ and goes on. Three things differ:
 ## Left open
 
 - How much a script may print has no limit.
-- Files, connections and tasks have none either: scripts cannot open any yet. Each can get one with the module that opens it.
+- How many files, connections and tasks a script may have open has none either. [Permissions](2026-12-25-refuse-what-a-script-was-not-allowed.md)
+  say what it may reach, not how much. Each kind can get a limit with the module that opens it.
 - What an app gets by default, and how many VMs: with NeoCloud. The original has 10 seconds for a call, 64 MiB for a VM and 2 VMs for an app on a node
   ([its decision 028](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc/-/blob/main/crates/neocloud/requirements/decisions/028-set-fixed-default-limits.md)).
 - A kind of error that a program can read, instead of the text: when a program needs to tell the limits apart. Until then, none should rely on the

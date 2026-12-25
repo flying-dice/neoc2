@@ -18,6 +18,7 @@ use crate::{place::line_prefix, vm::Error, watchdog::Alarm};
 pub struct Limits {
     /// How long one [`run`](crate::Vm::run) may take, also while the script waits. Compiling the
     /// script counts too, but cannot be interrupted: if that takes too long, the script fails as it starts.
+    /// So does a call of a Rust function or of one of Luau's own: the script stops once it returns.
     pub time: Option<Duration>,
     /// How many bytes the VM may hold while a script runs, its own libraries included: about 0.35 MB.
     /// What Rust functions hold themselves, compiling, native code and the VM of a `.config.luau` do not count.
@@ -90,13 +91,13 @@ impl Limiter {
     pub fn detach(&self) {
         // Without a limit, nothing asks for a collection.
         // SAFETY: the default has no limit, so no main state is needed.
-        unsafe { self.set(Limits::default()) };
+        unsafe { self.set_limits(Limits::default()) };
         self.main.set(ptr::null_mut());
     }
 
     /// # Safety
     /// A main state must be [attached](Self::attach), unless `limits` has none.
-    pub unsafe fn set(&self, limits: Limits) {
+    pub unsafe fn set_limits(&self, limits: Limits) {
         self.limits.set(limits);
         self.plan_collection();
     }
@@ -337,15 +338,8 @@ impl Limiter {
 /// # Safety
 /// `l` must be running a call in a [`Vm`](crate::Vm).
 pub(crate) unsafe fn collect(l: *mut lua_State) {
-    let mut limiter = ptr::null_mut();
-    // SAFETY: as above. Such a VM is from `new_state`, or has an allocator without data.
-    unsafe {
-        lua_getallocf(l, &mut limiter);
-        match limiter.cast::<Limiter>().as_ref() {
-            Some(limiter) => limiter.collect(l),
-            None => _ = lua_gc(l, LUA_GCCOLLECT, 0),
-        }
-    }
+    // SAFETY: as above. The state of every `Vm` is from `new_state`.
+    unsafe { limiter_of(l).collect(l) };
 }
 
 /// Luau's allocator, as `luaL_newstate` has it, but counted.
@@ -355,6 +349,10 @@ unsafe extern "C-unwind" fn allocate(
     old_size: usize,
     new_size: usize,
 ) -> *mut c_void {
+    #[cfg(test)]
+    if new_size > old_size && crate::tests::is_allocation_refused() {
+        return ptr::null_mut();
+    }
     // SAFETY: `new_state` gave Luau this address. `memory` is null or comes from here. There is only a
     // limit while a main state is attached, and a script for it only while that script is alive.
     unsafe {

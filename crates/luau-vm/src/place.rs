@@ -8,8 +8,7 @@ use std::{
 use luau_sys::*;
 
 /// The line that runs, as Luau puts it before an error, such as `file:12: `, or nothing: in `l`, or in what
-/// that has resumed.
-/// Needs no memory of Luau's.
+/// that has resumed. Needs no memory of Luau's.
 ///
 /// # Safety
 /// `l` must be alive.
@@ -79,6 +78,7 @@ unsafe fn function_at(l: *mut lua_State, level: c_int) -> Option<Function> {
             return None;
         }
         let function = function.assume_init_ref();
+        // As `luaL_where` does: -1 is a function in C. 0 would be Luau code compiled without lines, which ours never is.
         if function.currentline <= 0 {
             return Some(Function::C);
         }
