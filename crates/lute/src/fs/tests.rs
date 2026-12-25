@@ -166,7 +166,7 @@ fn a_file_with_more_than_a_text_can_have_is_an_error() {
     put(&path, b"content");
     for (size, expected) in [(6, Some(ErrorKind::FileTooLarge)), (7, None)] {
         let file = open_to_read(&path).unwrap();
-        assert_eq!(kind_of_error(read_at_most(file, size)), expected);
+        assert_eq!(kind_of_error(read_all_within(file, size)), expected);
         close(file).unwrap();
     }
 }

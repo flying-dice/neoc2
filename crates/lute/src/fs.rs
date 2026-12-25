@@ -67,10 +67,10 @@ const MAX_TEXT_SIZE: usize = 1 << 30;
 /// What is in the file from where the last call has stopped to its end. An error if that is more than a script can have
 /// in a text, as it is for a device that never ends.
 pub fn read(handle: usize) -> Result<Vec<u8>, Error> {
-    read_at_most(handle, MAX_TEXT_SIZE)
+    read_all_within(handle, MAX_TEXT_SIZE)
 }
 
-fn read_at_most(handle: usize, size: usize) -> Result<Vec<u8>, Error> {
+fn read_all_within(handle: usize, size: usize) -> Result<Vec<u8>, Error> {
     let mut contents = Vec::new();
     let file = handles::get(handle)?;
     let mut up_to_one_too_many = (&*file).take(size as u64 + 1);
@@ -198,8 +198,9 @@ pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
     copy_file(source, target).map_err(failed_between("Error copying file", source, "to", target))
 }
 
-/// In the steps of libuv, which Lute has it from. Not with `fs::copy`, which empties the target before anyone can see that
-/// it is the source.
+/// Not with `fs::copy`, which empties the target before anyone can see that it is the source. As libuv, which Lute has it
+/// from, this compares the open files first. It is stricter than libuv about what it copies, and about who can read the
+/// target meanwhile.
 fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
     // Before it is opened, because that waits for whoever writes to a pipe.
     let is_regular_file = fs::metadata(source)?.is_file();
@@ -229,11 +230,26 @@ fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
     }
     // A pipe or a device can be neither emptied nor given to someone else.
     if target.metadata()?.is_file() {
-        // First what can fail, while the target still has its contents.
-        target.set_permissions(permissions)?;
+        // First what can fail, while the target still has its contents. Until these are gone, nobody new may read them.
+        target.set_permissions(shared_permissions(&target.metadata()?, &permissions))?;
         target.set_len(0)?;
+        target.set_permissions(permissions)?;
     }
     io::copy(&mut source, &mut target).map(|_| ())
+}
+
+/// What both the file and these permissions allow.
+#[cfg(unix)]
+fn shared_permissions(file: &fs::Metadata, permissions: &fs::Permissions) -> fs::Permissions {
+    use std::os::unix::fs::PermissionsExt;
+
+    fs::Permissions::from_mode(file.permissions().mode() & permissions.mode())
+}
+
+/// These only say whether the file can be written.
+#[cfg(not(unix))]
+fn shared_permissions(_: &fs::Metadata, permissions: &fs::Permissions) -> fs::Permissions {
+    permissions.clone()
 }
 
 fn is_file_with_identity(path: &Path, identity: &Handle) -> bool {
