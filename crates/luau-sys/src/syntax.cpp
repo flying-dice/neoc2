@@ -13,7 +13,7 @@
 // - A `|` behind several `?` is behind the last of them, where it is in the source.
 // - What is behind an expression belongs to its last token. Lute leaves it out, because only a whole source has an end.
 //   A comment there that has no end is an error.
-// - A script that replaces a global after `load` also replaces it for what was loaded. See `load_luau`.
+// - A script that replaces a global after `load` also replaces it for what was loaded. See `load_luau` in `compile.cpp`.
 //
 // Everything else is as in Lute, so that the two can be compared, and so that a script gets the same tree from both. That
 // goes for odd locations too: the one of a text in quotes ends as if the quotes were not there. And it goes for the kinds
@@ -21,8 +21,6 @@
 
 #include "Luau/Ast.h"
 #include "Luau/Common.h"
-#include "Luau/BytecodeBuilder.h"
-#include "Luau/Compiler.h"
 #include "Luau/Cst.h"
 #include "Luau/Location.h"
 #include "Luau/ParseOptions.h"
@@ -32,7 +30,7 @@
 #include "lua.h"
 #include "lualib.h"
 
-#include "memory_aside.h"
+#include "script_values.h"
 #include "syntax_depth.h"
 #include "syntax_tokens.h"
 
@@ -49,7 +47,6 @@
 namespace
 {
 
-constexpr const char kCompileResultType[] = "CompileResult";
 constexpr const char kSpanCreateName[] = "span.create";
 
 // Freezes the table on top of the stack and all that are in it. With a list of what is left to freeze and not by calling
@@ -87,21 +84,6 @@ struct SourceResult
 
     Luau::ParseResult parseResult;
 };
-
-// Nothing that we have found needs more: `{a'',a'',` takes 120.
-constexpr size_t kTreePerByte = 128;
-
-// Leaves a value on the stack, which must stay there as long as anything made of the source is in use.
-static std::string checkSource(lua_State* L, int index)
-{
-    size_t size = 0;
-    const char* source = luaL_checklstring(L, index, &size);
-    // Luau's parser takes one for the end, so what is behind it would get lost.
-    if (memchr(source, 0, size))
-        luaL_argerror(L, index, "a source cannot have a zero byte");
-    setMemoryAside(L, size, kTreePerByte);
-    return std::string(source, size);
-}
 
 static Luau::ParseOptions parseOptions()
 {
@@ -2457,128 +2439,6 @@ int luau_parseexpr(lua_State* L)
     return 1;
 }
 
-// The bytecode is in the memory of the VM, as the whole of a value of this type.
-static std::string_view checkCompileResult(lua_State* L, int index)
-{
-    const char* bytecode = static_cast<const char*>(luaL_checkudata(L, index, kCompileResultType));
-    return {bytecode, size_t(lua_objlen(L, index))};
-}
-
-static int indexCompileResult(lua_State* L)
-{
-    std::string_view bytecode = checkCompileResult(L, 1);
-    size_t size = 0;
-    const char* name = luaL_checklstring(L, 2, &size);
-
-    if (std::string_view(name, size) != "bytecode")
-        return 0;
-    lua_pushlstring(L, bytecode.data(), bytecode.size());
-    return 1;
-}
-
-static void pushCompileResultMetatable(lua_State* L)
-{
-    pushMetatable(
-        L,
-        kCompileResultType,
-        [](lua_State* L)
-        {
-            lua_pushstring(L, kCompileResultType);
-            lua_setfield(L, -2, "__type");
-
-            lua_pushcfunction(L, indexCompileResult, "CompileResult.__index");
-            lua_setfield(L, -2, "__index");
-        }
-    );
-}
-
-inline int check_int_field(lua_State* L, int obj_idx, const char* field_name, int default_value)
-{
-    bool is_nil = lua_getfield(L, obj_idx, field_name) == LUA_TNIL;
-
-    int is_num;
-    int value = lua_tointegerx(L, -1, &is_num);
-    lua_pop(L, 1);
-
-    if (is_nil)
-        return default_value;
-    if (!is_num)
-        luaL_errorL(L, "Expected number for field \"%s\"", field_name);
-
-    return value;
-}
-
-// As `Luau::compile`, with a look at the tree before the compiler gets it.
-static std::string compile(lua_State* L, const std::string& source, const Luau::CompileOptions& options)
-{
-    auto errorAt = [](const Luau::Location& location, const char* message)
-    {
-        return Luau::BytecodeBuilder::getError(":" + std::to_string(location.begin.line + 1) + ": " + message);
-    };
-
-    Luau::Allocator allocator;
-    Luau::AstNameTable names(allocator);
-    Luau::ParseResult result = Luau::Parser::parse(source.data(), source.size(), names, allocator);
-    if (!result.errors.empty())
-        return errorAt(result.errors.front().getLocation(), result.errors.front().what());
-    checkDepth(L, result.root);
-
-    try
-    {
-        Luau::BytecodeBuilder bytecode;
-        Luau::compileOrThrow(bytecode, result, names, options);
-        return bytecode.getBytecode();
-    }
-    catch (const Luau::CompileError& error)
-    {
-        return errorAt(error.getLocation(), error.what());
-    }
-}
-
-int compile_luau(lua_State* L)
-{
-    Luau::CompileOptions opts{};
-
-    if (lua_type(L, 2) == LUA_TTABLE)
-    {
-        opts.optimizationLevel = check_int_field(L, 2, "optimizationlevel", 1);
-        opts.debugLevel = check_int_field(L, 2, "debuglevel", 1);
-        opts.coverageLevel = check_int_field(L, 2, "coveragelevel", 1);
-    }
-
-    // Only copied now, because a metamethod of the options can call this again.
-    std::string source = checkSource(L, 1);
-    std::string bytecode = compile(L, source, opts);
-
-    memcpy(lua_newuserdata(L, bytecode.size()), bytecode.data(), bytecode.size());
-
-    pushCompileResultMetatable(L);
-    lua_setmetatable(L, -2);
-
-    return 1;
-}
-
-int load_luau(lua_State* L)
-{
-    std::string_view bytecode = checkCompileResult(L, 1);
-    size_t size = 0;
-    const char* chunkname = luaL_checklstring(L, 2, &size);
-    if (memchr(chunkname, 0, size))
-        luaL_argerror(L, 2, "a name cannot have a zero byte");
-    int envIndex = lua_isnoneornil(L, 3) ? 0 : 3;
-    if (envIndex)
-        luaL_checktype(L, envIndex, LUA_TTABLE);
-    else
-        // Luau may keep what is in a global, or call its own function of that name, as long as only one compiled source
-        // uses the globals. It cannot see in one that the other replaces them.
-        lua_setsafeenv(L, LUA_GLOBALSINDEX, false);
-
-    if (luau_load(L, chunkname, bytecode.data(), bytecode.size(), envIndex) != 0)
-        lua_error(L);
-
-    return 1;
-}
-
 } // namespace
 
 // The functions behind these keep the names that they have in Lute, so that the two files can be compared.
@@ -2598,15 +2458,5 @@ int lute_parse_expression(lua_State* L)
 int lute_create_span(lua_State* L)
 {
     return createSpan(L);
-}
-
-int lute_compile(lua_State* L)
-{
-    return compile_luau(L);
-}
-
-int lute_load(lua_State* L)
-{
-    return load_luau(L);
 }
 }
