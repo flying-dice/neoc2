@@ -520,13 +520,13 @@ impl Table {
         let is_not_refused = |name: &CStr| refusal(&refused, name.to_bytes()).is_none();
         let (mut functions, modules) = ((module.functions)(), (module.modules)());
         let is_module = |name: &CStr| modules.iter().any(|module| module.name == name);
+        // Else a script would get the function for a module that it has to ask for.
+        functions.retain(|offer| !is_module(offer.name));
         let is_function = |name: &CStr| functions.iter().any(|offer| offer.name == name);
         self.functions
             .retain(|offer| is_not_refused(offer.name) && !is_module(offer.name));
         self.inside
             .retain(|(name, _)| is_not_refused(name) && !is_function(name));
-        // Else a script would get the function for a module that it has to ask for.
-        functions.retain(|offer| !is_module(offer.name));
         self.functions.extend(functions);
         self.methods_of = module.methods_of.or(self.methods_of);
         for module in modules {

@@ -2,9 +2,9 @@
 #![cfg(unix)]
 
 use std::{
-    fs::{self, File},
+    fs::{self, File, Permissions},
     io::{Read, Write},
-    os::unix::fs::symlink,
+    os::unix::fs::{PermissionsExt, symlink},
     path::Path,
     process::Command,
 };
@@ -27,7 +27,9 @@ fn run(dir: &Path, answers: &[&str]) -> String {
 /// The same in any project and on a screen of any size, in rows and columns.
 fn run_in(project: &str, dir: &Path, size: (u16, u16), answers: &[&str]) -> String {
     let mut answers = answers.iter();
-    let shown = talk(project, dir, size, |shown, terminal| {
+    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
+    neoc.arg("main.luau");
+    let shown = talk(neoc, project, dir, size, |shown, terminal| {
         if shown.ends_with(b"> ") {
             let answer = answers.next().map_or("\n", |answer| answer);
             terminal.write_all(answer.as_bytes()).unwrap();
@@ -37,9 +39,10 @@ fn run_in(project: &str, dir: &Path, size: (u16, u16), answers: &[&str]) -> Stri
     shown
 }
 
-/// Runs `neoc main.luau` in the project, and calls `react` with all that the terminal has shown each time that there is
+/// Runs this command for `neoc` in the project, and calls `react` with all that the terminal has shown each time that there is
 /// more. What that writes to the terminal is typed. Returns what the terminal showed in the end.
 fn talk(
+    mut neoc: Command,
     project: &str,
     dir: &Path,
     (rows, columns): (u16, u16),
@@ -64,8 +67,7 @@ fn talk(
     };
     tcsetwinsize(&its, size).unwrap();
 
-    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
-    neoc.arg("main.luau").current_dir(dir.join(project));
+    neoc.current_dir(dir.join(project));
     neoc.env_remove("NEOC_ALLOW")
         .env("XDG_CONFIG_HOME", dir.join("configuration"));
     neoc.stdin(its.try_clone().unwrap())
@@ -90,6 +92,8 @@ fn talk(
 /// A folder with the project `shop`.
 fn shop(script: &str, project_file: Option<&str>) -> TempDir {
     let dir = TempDir::new().unwrap();
+    // Answers do not count where others can write.
+    fs::set_permissions(dir.path(), Permissions::from_mode(0o700)).unwrap();
     fs::create_dir(dir.path().join("shop")).unwrap();
     fs::write(dir.path().join("shop/main.luau"), script).unwrap();
     // So that none around the folder for temporary files counts.
@@ -231,6 +235,23 @@ fn a_question_that_does_not_fit_is_a_no() {
     let shown = run_in("shop", dir.path(), (2, 20), &[]);
     assert!(shown.contains("the terminal is too small"), "{shown}");
     assert!(shown.contains("permission denied"), "{shown}");
+}
+
+#[test]
+fn nobody_is_asked_if_the_output_could_come_later() {
+    let dir = shop("print('loaded') require('@lute/process')", None);
+    let neoc = env!("CARGO_BIN_EXE_neoc");
+    for (redirection, asks) in [("| cat", false), ("> log", true), ("> /dev/null", true)] {
+        let mut shell = Command::new("sh");
+        shell.args(["-c", &format!("\"$0\" main.luau {redirection}"), neoc]);
+        let shown = talk(shell, "shop", dir.path(), SCREEN, |shown, terminal| {
+            if shown.ends_with(b"> ") {
+                terminal.write_all(b"n\n").unwrap();
+            }
+        });
+        assert_eq!(shown.contains("A script wants"), asks, "{shown}");
+        assert!(shown.contains("permission denied"), "{shown}");
+    }
 }
 
 #[test]

@@ -113,7 +113,12 @@ fn i_accepted(world: &mut World, module: String, file: String) {
     let accepted = serde_json::json!({ file.to_str().unwrap(): [module] });
     world.write("configuration/neoc/trust.json", &accepted.to_string());
     #[cfg(unix)]
-    for (path, mode) in [("neoc", 0o700), ("neoc/trust.json", 0o600)] {
+    for (path, mode) in [
+        ("..", 0o700),
+        (".", 0o700),
+        ("neoc", 0o700),
+        ("neoc/trust.json", 0o600),
+    ] {
         use std::os::unix::fs::PermissionsExt;
 
         // Whatever the one who runs the tests has set, others cannot change it.

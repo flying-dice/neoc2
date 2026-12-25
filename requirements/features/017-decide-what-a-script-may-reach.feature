@@ -145,8 +145,8 @@ Feature: Decide what a script may reach
     asks again only for what is added to the list. Without a terminal, such as in CI, use `NEOC_ALLOW` or `--allow`.
 
     Your answers are in `neoc/trust.json`, in the folder `$XDG_CONFIG_HOME` if that is a full path, else on Windows in `%APPDATA%` if that is one, else in
-    `~/.config`. To take one back, delete it there. None of them counts if others than you can
-    change the file.
+    `~/.config`. To take one back, delete it there. None of them counts if others than you and
+    the administrator can change the file or a folder on the way to it, or if the file or its folder `neoc` is a link.
 
     Scenario: What a project lists does not count until I accept it
       Given a file `neoc.json` containing:
@@ -206,6 +206,9 @@ Feature: Decide what a script may reach
 
     At a terminal, neoc asks the same for each other module that a script loads, but only once per run, also if you said no to a list with it. Here
     `always` also writes the module into `neoc.json`. Elsewhere nobody could answer, so a script does not wait.
+
+    neoc also does not ask, and refuses, where the question could be hidden: if the terminal is too small for it, or if what a script prints goes
+    through a pipe, as in `neoc main.luau | tee log`.
 
     Scenario: Flags behind the script are for the script, and allow nothing
       When I run `neoc main.luau -A`

@@ -6,7 +6,7 @@ use std::{
     cell::{LazyCell, RefCell},
     collections::BTreeSet,
     env,
-    io::{self, IsTerminal, Write},
+    io::{self, Write},
     path::Path,
 };
 
@@ -18,7 +18,7 @@ use crate::{
     project_file::{self, ProjectFile},
     question::{Answer, Question},
     sources::Sources,
-    trust,
+    terminal, trust,
 };
 
 /// The same names as for `--allow`. A program that a script starts gets it too, unlike the flag.
@@ -70,7 +70,7 @@ impl Grants {
             let result = names.iter().try_for_each(check);
             result.map_err(|problem| format!("{place}: {problem}"))?;
         }
-        let can_ask = arguments.can_ask && io::stdin().is_terminal() && io::stderr().is_terminal();
+        let can_ask = arguments.can_ask && terminal::is_there();
         let mut grants = Self {
             everything: arguments.allows_everything,
             sources_to_show: can_ask.then(Sources::new),
@@ -141,11 +141,11 @@ impl Grants {
     /// Adds the module to the project's file, and accepts it there.
     fn always_allow(&self, module: &str) -> Result<(), String> {
         let store = trust::store()?;
-        if !self.file.allowed().iter().any(|name| name == module) {
-            self.file.add(module)?;
-        }
-        // Last, so that nothing counts later if this fails.
-        trust::accept(&store, self.file.full_path()?, &[module])
+        let path = self.file.full_path()?;
+        trust::check_can_keep(&store, path)?;
+        self.file.add(module)?;
+        // Last, so that nothing counts later if something above fails.
+        trust::accept(&store, path, &[module])
     }
 
     fn refusal_for(&self, module: &str) -> String {

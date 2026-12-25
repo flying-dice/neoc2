@@ -26,7 +26,9 @@ const RESET: &str = concat!(
     // Each of these again, for terminals such as that of tmux, which do not know the short way above.
     "\x1b[?6l\x1b[?69l\x1b[r", // The whole screen,
     "\x1b[4l\x1b[?7h",         // where text replaces what is there, and goes on in the next line.
-    "\x1b[999;1H",             // Below all that is there.
+    "\x1b[<99u\x1b[>4;0m",     // Keys that come as letters,
+    "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?2004l", // and nothing for the mouse or a paste.
+    "\x1b[999;1H",                                             // Below all that is there.
     "\n\x1b[J",
 );
 
@@ -95,17 +97,18 @@ impl Question<'_> {
 
     fn show_and_read(&self) -> io::Result<Answer> {
         let text = self.text();
-        // The last line has the name of the module, or how many there are.
-        let last_line = text.lines().last().unwrap_or_default();
-        if size().is_some_and(|size| rows(last_line, size.columns) > size.rows) {
-            return Err(io::Error::other("the terminal is too small"));
-        }
         let terminal = Terminal::silenced()?;
         // What was typed until the question is there is dropped, and only then comes the mark that asks for an answer.
         terminal.drop_input()?;
         write!(io::stderr(), "{text}")?;
         wait_until_shown()?;
         terminal.drop_input()?;
+        // The last line has the name of the module, or how many there are. Only now, because the script could have made
+        // the window smaller.
+        let last_line = text.lines().last().unwrap_or_default();
+        if size().is_some_and(|size| rows(last_line, size.columns) > size.rows) {
+            return Err(io::Error::other("the terminal is too small"));
+        }
         let input = terminal.into_input()?;
         write!(io::stderr(), "{MARK}")?;
         read_answer(&mut BufReader::new(input), &mut io::stderr())

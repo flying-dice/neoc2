@@ -1,11 +1,18 @@
 //! What a question needs of the terminal, which is a different system on Windows.
 
 use std::{
-    io,
+    io::{self, IsTerminal},
     time::{Duration, Instant},
 };
 
 pub use system::{Terminal, size, wait_until_shown};
+
+/// Whether somebody can answer a question. What a script wrote into a pipe can come to the same terminal after the
+/// question, such as with `| tee log`, and look like another one. So nobody is asked then.
+pub fn is_there() -> bool {
+    let is_output_apart = || io::stdout().is_terminal() || !system::is_stdout_a_pipe();
+    io::stdin().is_terminal() && io::stderr().is_terminal() && is_output_apart()
+}
 
 /// Without input for this long, a paste is over.
 const QUIET: Duration = Duration::from_millis(50);
@@ -43,7 +50,11 @@ impl Size {
 
 #[cfg(unix)]
 mod system {
-    use std::{fs::File, io, os::fd::AsFd};
+    use std::{
+        fs::File,
+        io,
+        os::{fd::AsFd, unix::fs::FileTypeExt},
+    };
 
     use rustix::{
         event::{PollFd, PollFlags, poll},
@@ -66,6 +77,9 @@ mod system {
     impl Terminal {
         pub fn silenced() -> io::Result<Self> {
             let input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
+            // Before anything else, because this waits if neoc runs in the background of a shell. The settings are those
+            // for the shell until neoc is in front.
+            tcflush(&input, QueueSelector::IFlush)?;
             let before = tcgetattr(&input)?;
             let mut silent = before.clone();
             // Without lines, so that `poll` sees each letter. Without signals, because Ctrl+C would leave the terminal
@@ -102,6 +116,15 @@ mod system {
         fn drop(&mut self) {
             let _ = tcsetattr(&self.input, OptionalActions::Now, &self.before);
         }
+    }
+
+    /// Also for a socket, or if the system does not say.
+    pub fn is_stdout_a_pipe() -> bool {
+        let stdout = io::stdout().as_fd().try_clone_to_owned();
+        let found = stdout.and_then(|stdout| File::from(stdout).metadata());
+        found.map_or(true, |found| {
+            !found.is_file() && !found.file_type().is_char_device()
+        })
     }
 
     pub fn size() -> Option<Size> {
@@ -185,6 +208,13 @@ mod system {
             return Err(io::Error::last_os_error());
         }
         Ok(())
+    }
+
+    /// Also if the system does not say, as for `NUL`.
+    pub fn is_stdout_a_pipe() -> bool {
+        let stdout = io::stdout().as_handle().try_clone_to_owned();
+        let found = stdout.and_then(|stdout| File::from(stdout).metadata());
+        found.map_or(true, |found| !found.is_file())
     }
 
     pub fn size() -> Option<Size> {

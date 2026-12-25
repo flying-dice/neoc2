@@ -403,14 +403,33 @@ fn the_reason_of_the_last_module_counts_whatever_is_allowed() {
 
 #[test]
 fn a_module_comes_before_a_function_with_the_same_name() {
-    const MODULES: &[Module] = &[Module {
+    const BOTH: Module = Module {
         functions: || vec![Offer::new(c"numbers", || 4.0)],
         ..SHOP
-    }];
+    };
+    const MORE: Module = Module {
+        modules: || {
+            vec![Module {
+                name: c"numbers",
+                functions: || vec![Offer::new(c"half", |number: f64| number / 2.0)],
+                methods_of: None,
+                modules: Vec::new,
+                refused: Vec::new,
+            }]
+        },
+        ..BOTH
+    };
+    const MODULES: &[Module] = &[BOTH, MORE];
     let host = Host {
         allows: &["@rust/shop"],
         ..Host::default()
     };
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory::new(&[]), MODULES, Everything)
+        .unwrap();
+    let source = b"local numbers = require('@rust/shop').numbers
+        assert(numbers.half(4) == 2 and numbers.double(4) == 8)";
+    vm.run(c"@main.luau", source).unwrap();
     let mut vm = Vm::new().unwrap();
     vm.add_require(Memory::new(&[]), MODULES, host.clone())
         .unwrap();

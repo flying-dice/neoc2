@@ -50,9 +50,7 @@ impl ProjectFile {
                 }
             };
             if is_here {
-                let text = read(&path).map_err(|error| error_at(&path, error))?;
-                let allowed = Members::parse(&text).and_then(|members| members.allow());
-                let allowed = allowed.map_err(|problem| error_at(&path, problem))?;
+                let allowed = allowed_in(&path)?;
                 return Ok(Self::new(path, allowed));
             }
             path = Path::new("..").join(path);
@@ -85,12 +83,22 @@ impl ProjectFile {
         &self.allowed
     }
 
+    /// Leaves a file that lists the module already as it is, because that one can be only for reading.
     pub fn add(&self, module: &str) -> Result<(), String> {
-        // Whoever can look into the project can read it.
-        change(self.full_path()?, 0o644, |text| {
+        let is_listed = |allowed: Vec<String>| allowed.iter().any(|name| name == module);
+        if allowed_in(self.full_path()?).is_ok_and(is_listed) {
+            return Ok(());
+        }
+        change(self.full_path()?, 0o666, |text| {
             with_allowed(text.unwrap_or("{}"), module)
         })
     }
+}
+
+fn allowed_in(path: &Path) -> Result<Vec<String>, String> {
+    let text = read(path).map_err(|error| error_at(path, error))?;
+    let allowed = Members::parse(&text).and_then(|members| members.allow());
+    allowed.map_err(|problem| error_at(path, problem))
 }
 
 /// The names and values of the object that the file is, in order.

@@ -57,17 +57,7 @@ pub fn accepted_from(store: &Path, project_file: &Path) -> Result<BTreeSet<Strin
 }
 
 pub fn accept(store: &Path, project_file: &Path, names: &[&str]) -> Result<(), String> {
-    let key = key(project_file)?;
-    if let Some(folder) = store.parent() {
-        create_private_folder(folder).map_err(|error| error_at(folder, error))?;
-    }
-    // Otherwise the answer would not count later.
-    match check_private(store) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => {
-            return Err(error_at(store, error));
-        }
-        _ => {}
-    }
+    let key = check_can_keep(store, project_file)?;
     change(store, 0o600, |text| {
         let mut accepted = parse(text.unwrap_or("{}"))?;
         let names = names.iter().map(|&name| name.to_owned());
@@ -77,22 +67,51 @@ pub fn accept(store: &Path, project_file: &Path, names: &[&str]) -> Result<(), S
     })
 }
 
-/// Whoever else could change the file, or put another one in its place, could answer for the person who runs neoc.
+/// Fails if an answer about this file could not be kept, or would not count later. Gives the key for it.
+pub fn check_can_keep(store: &Path, project_file: &Path) -> Result<String, String> {
+    let key = key(project_file)?;
+    if let Some(folder) = store.parent() {
+        create_private_folder(folder).map_err(|error| error_at(folder, error))?;
+    }
+    match check_private(store) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error_at(store, error)),
+        _ => Ok(key),
+    }
+}
+
+/// Whoever else could change the file, or put another one in its place, could answer for the person who runs neoc. That
+/// takes a folder on the way to it, or a link to where somebody else can write. Fails also if there is no file.
 #[cfg(unix)]
 fn check_private(store: &Path) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
 
     const OTHERS_CAN_WRITE: u32 = 0o022;
+    /// In such a folder, as in `/tmp`, nobody can replace what belongs to somebody else.
+    const STICKY: u32 = 0o1000;
+
     let us = rustix::process::geteuid().as_raw();
-    // The folder first, because nobody else can change what is in it after that.
-    for path in store.parent().into_iter().chain([store]) {
+    let check = |path: &Path| {
         let found = fs::metadata(path)?;
-        if ![0, us].contains(&found.uid()) || found.mode() & OTHERS_CAN_WRITE != 0 {
+        let is_shared = found.mode() & OTHERS_CAN_WRITE != 0;
+        let is_guarded = found.is_dir() && found.mode() & STICKY != 0;
+        if ![0, us].contains(&found.uid()) || is_shared && !is_guarded {
             let problem = format!("others than you can change {}", path.display());
             return Err(io::Error::other(problem));
         }
+        Ok(())
+    };
+    // From the root on, because what is checked later cannot change once those around it are fine.
+    let around: Vec<_> = store.ancestors().skip(1).collect();
+    around.iter().rev().try_for_each(|path| check(path))?;
+    let folder = store.parent().unwrap_or(store);
+    let real_folder = fs::canonicalize(folder)?;
+    real_folder.ancestors().try_for_each(check)?;
+    for path in [folder, store] {
+        if fs::symlink_metadata(path)?.is_symlink() {
+            return Err(io::Error::other(format!("{} is a link", path.display())));
+        }
     }
-    Ok(())
+    check(store)
 }
 
 /// On Windows, the folder for configuration belongs to one person.
@@ -122,12 +141,21 @@ fn key(project_file: &Path) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    use tempfile::TempDir;
+
     use super::*;
+
+    /// Also if the one who runs the tests lets a group change all new files.
+    fn private(dir: &TempDir) -> &Path {
+        #[cfg(unix)]
+        fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        dir.path()
+    }
 
     #[test]
     fn what_was_accepted_counts_for_that_file_only() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let store = dir.path().join("neoc/trust.json");
+        let dir = TempDir::new().unwrap();
+        let store = private(&dir).join("neoc/trust.json");
         let [shop, other] = ["shop.json", "other.json"].map(|name| dir.path().join(name));
         for file in [&shop, &other] {
             fs::write(file, "{}").unwrap();
@@ -145,8 +173,8 @@ mod tests {
     fn nobody_else_can_change_what_was_accepted() {
         use std::{fs::Permissions, os::unix::fs::PermissionsExt};
 
-        let dir = tempfile::TempDir::new().unwrap();
-        let store = dir.path().join("neoc/trust.json");
+        let dir = TempDir::new().unwrap();
+        let store = private(&dir).join("neoc/trust.json");
         accept(&store, &dir.path().join("neoc.json"), &["pears"]).unwrap();
         let folder = store.parent().unwrap();
         for (path, expected) in [(&*store, 0o600), (folder, 0o700)] {
@@ -154,7 +182,7 @@ mod tests {
             assert_eq!(mode & 0o777, expected);
         }
         let project_file = dir.path().join("neoc.json");
-        for (path, private) in [(&*store, 0o600), (folder, 0o700)] {
+        for (path, private) in [(&*store, 0o600), (folder, 0o700), (dir.path(), 0o700)] {
             let set_mode = |mode| fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
             set_mode(private | 0o020);
             assert!(accepted_from(&store, &project_file).unwrap().is_empty());
@@ -166,14 +194,12 @@ mod tests {
 
     #[test]
     fn without_a_place_for_it_nothing_was_accepted() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let file = dir.path().join("home");
+        let dir = TempDir::new().unwrap();
+        let file = private(&dir).join("home");
         fs::write(&file, "").unwrap();
-        for store in [
-            file.join("trust.json"),
-            dir.path().join("trust.json"),
-            dir.path().into(),
-        ] {
+        fs::create_dir_all(dir.path().join("neoc/trust.json")).unwrap();
+        for store in ["home/trust.json", "trust.json", "neoc/trust.json"] {
+            let store = dir.path().join(store);
             assert!(
                 accepted_from(&store, &file).unwrap().is_empty(),
                 "{store:?}"
@@ -181,10 +207,29 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_other_answers_does_not_count() {
+        use std::os::unix::fs::symlink;
+
+        let dir = TempDir::new().unwrap();
+        let store = private(&dir).join("neoc/trust.json");
+        accept(&store, &store, &["pears"]).unwrap();
+        assert_eq!(accepted_from(&store, &store).unwrap().len(), 1);
+        let ours = dir.path().join("ours");
+        fs::create_dir(&ours).unwrap();
+        symlink("../neoc", ours.join("neoc")).unwrap();
+        for ours in [ours.join("neoc/trust.json"), ours.join("trust.json")] {
+            let _ = symlink("../neoc/trust.json", &ours);
+            assert!(accepted_from(&ours, &store).unwrap().is_empty());
+            assert!(accept(&ours, &store, &["pears"]).is_err());
+        }
+    }
+
     #[test]
     fn a_store_that_is_not_right_is_an_error() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let store = dir.path().join("trust.json");
+        let dir = TempDir::new().unwrap();
+        let store = private(&dir).join("neoc/trust.json");
         accept(&store, &store, &["pears"]).unwrap();
         fs::write(&store, "[]").unwrap();
         assert!(accepted_from(&store, &store).is_err());
