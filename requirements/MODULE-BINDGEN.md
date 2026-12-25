@@ -65,7 +65,8 @@ And this prints its bindings, for a file `bindings.rs` of the package:
 
     module-bindgen --bindings shop
 
-The package passes them to `luau-vm`, and then `require("@rust/shop")` works in its scripts:
+The package passes them to `luau-vm`, and then `require("@rust/shop")` works in its scripts. This gives every script of the VM
+every function, so it is for scripts that you trust:
 
     vm.add_require(files, &[bindings::MODULE], luau_vm::Permissions::everything())?;
 

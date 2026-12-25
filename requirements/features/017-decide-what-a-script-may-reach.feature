@@ -5,7 +5,7 @@ Feature: Decide what a script may reach
 
   A script can calculate, print, and load any Luau file that you can read, from which it also learns whether a file is there. It can ask
   about the program that runs it: its arguments, the system and its processor, and the paths of neoc, the current folder, the home folder
-  and the folder for temporary files. For anything else it needs a permission:
+  and the folder for temporary files. It can end that program with a status of its own. For anything else it needs a permission:
 
   | permission    | what the script can do with it                                        | what else that means                                              |
   | `read`        | read files and folders                                                | on Linux, also the environment variables, in `/proc/self/environ` |
