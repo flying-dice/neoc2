@@ -150,12 +150,13 @@ fn in_luau(rust: &str, luau: &LuauType, is_parameter: bool) -> String {
         assert!(path.ends_with(name.trim_start_matches("mut ")));
         return path.trim_start_matches("std::").replace("::", "_");
     }
-    text_in_luau(rust, is_parameter)
+    type_in_luau(rust, is_parameter)
 }
 
-fn text_in_luau(of: &str, is_parameter: bool) -> String {
+/// Of a type that is not held.
+fn type_in_luau(of: &str, is_parameter: bool) -> String {
     if let Some(of) = inside(of, "Option<", ">") {
-        let of = text_in_luau(of, is_parameter);
+        let of = type_in_luau(of, is_parameter);
         return if of.contains('|') {
             format!("({of})?")
         } else {
@@ -163,7 +164,7 @@ fn text_in_luau(of: &str, is_parameter: bool) -> String {
         };
     }
     if let Some(several) = inside(of, "(", ")").filter(|several| !several.is_empty()) {
-        let several = several.split(", ").map(|of| text_in_luau(of, is_parameter));
+        let several = several.split(", ").map(|of| type_in_luau(of, is_parameter));
         return format!("({})", several.collect::<Vec<_>>().join(", "));
     }
     let luau = match (of, is_parameter) {

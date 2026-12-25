@@ -314,8 +314,15 @@ fn raise_panic(state: &State<'_>, panic: Box<dyn Any + Send>) -> ! {
     state.raise(&message)
 }
 
+/// What a panic of the value says is on stderr.
+pub(crate) fn drop_quietly<T>(value: T) {
+    if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(value))) {
+        drop_panic(panic);
+    }
+}
+
 /// What a function panics with can panic again when dropped. Then that is not dropped.
-pub(crate) fn drop_panic(panic: Box<dyn Any + Send>) {
+fn drop_panic(panic: Box<dyn Any + Send>) {
     if let Err(again) = catch_unwind(AssertUnwindSafe(|| drop(panic))) {
         mem::forget(again);
     }
@@ -544,6 +551,46 @@ macro_rules! borrowed_text {
 
 borrowed_text!(str, [u8]);
 
+/// `nil` in place of `None`.
+impl<T: Value> Value for Option<T> {
+    type During<'call> = Option<T::During<'call>>;
+    const NEEDS_INTEGER_TYPES: bool = T::NEEDS_INTEGER_TYPES;
+
+    #[inline]
+    fn give<'call>(value: Self::During<'call>, state: State<'call>) -> Returned<'call> {
+        match value {
+            Some(value) => T::give(value, state),
+            None => state.return_nil(),
+        }
+    }
+}
+
+/// The results of `A` and then those of `B`: `(f64, f64)` gives two, and `((f64, f64), f64)` three.
+impl<A: Value, B: Value> Value for (A, B) {
+    type During<'call> = (A::During<'call>, B::During<'call>);
+    const NEEDS_INTEGER_TYPES: bool = A::NEEDS_INTEGER_TYPES || B::NEEDS_INTEGER_TYPES;
+
+    #[inline]
+    fn give<'call>((a, b): Self::During<'call>, state: State<'call>) -> Returned<'call> {
+        let mut b = Pending(Some(b));
+        state.return_both(
+            |state| A::give(a, state),
+            move |state| B::give(b.0.take().expect("only this takes it"), state),
+        )
+    }
+}
+
+/// A result that waits while another one is given. That can raise an error of Luau, which nothing may panic during.
+struct Pending<T>(Option<T>);
+
+impl<T> Drop for Pending<T> {
+    fn drop(&mut self) {
+        if mem::needs_drop::<T>() {
+            drop_quietly(self.0.take());
+        }
+    }
+}
+
 impl Value for () {
     type During<'call> = ();
 
@@ -581,6 +628,7 @@ macro_rules! several {
                 ($first, $($next),+): Self::During<'call>,
                 state: State<'call>,
             ) -> Returned<'call> {
+                // Each `give` below first calls the one before it, so the results come in their order.
                 let give = |state| $First::give($first, state);
                 $(let give = |state: State<'call>| {
                     state.return_both(give, |state| $Next::give($next, state))

@@ -23,10 +23,12 @@ pub fn multiply(seconds: f64, nanoseconds: f64, factor: f64) -> (f64, f64) {
         halved(nanoseconds, numerator, halvings)
     };
     let inexact = inexact_seconds(seconds, nanoseconds) * factor;
-    let clamp_overflow = [seconds, nanoseconds, factor]
+    let is_result_finite = [seconds, nanoseconds, factor]
         .into_iter()
         .all(f64::is_finite);
-    exact().map_or_else(|| inexact_parts(inexact, clamp_overflow, true), in_parts)
+    let inexact = clamped_if(is_result_finite, inexact);
+    let is_rounded = true;
+    exact().map_or_else(|| inexact_parts(inexact, is_rounded), in_parts)
 }
 
 /// As [`multiply`], for a duration that is divided. A part of a nanosecond is left out if the divisor is a whole number.
@@ -37,21 +39,19 @@ pub fn divide(seconds: f64, nanoseconds: f64, divisor: f64) -> (f64, f64) {
         divided(nanoseconds, numerator, halvings)
     };
     let inexact = inexact_seconds(seconds, nanoseconds) / divisor;
-    let clamp_overflow = seconds.is_finite() && nanoseconds.is_finite() && divisor != 0.0;
+    let is_result_finite = seconds.is_finite() && nanoseconds.is_finite() && divisor != 0.0;
+    let inexact = clamped_if(is_result_finite, inexact);
     let is_rounded = divisor.fract() != 0.0;
-    exact().map_or_else(
-        || inexact_parts(inexact, clamp_overflow, is_rounded),
-        in_parts,
-    )
+    exact().map_or_else(|| inexact_parts(inexact, is_rounded), in_parts)
 }
 
-/// How many of the `units_per_second` are in a duration, without a part of one. The units are at most a second long, and
-/// at least a nanosecond.
+/// How many units a duration has, if a second has `units_per_second`, without a part of a unit. No number for what is no
+/// duration.
 pub fn count(seconds: f64, nanoseconds: f64, units_per_second: u32) -> f64 {
-    let units_per_second = u128::from(units_per_second.clamp(1, 1_000_000_000));
-    in_nanoseconds(seconds, nanoseconds).map_or(f64::NAN, |nanoseconds| {
-        (nanoseconds / (NANOSECONDS_PER_SECOND / units_per_second)) as f64
-    })
+    let in_units = |number| Some(whole(number)?.checked_mul(units_per_second.into())?);
+    let units = in_units(seconds).zip(in_units(nanoseconds));
+    let units = units.and_then(|(units, more)| units.checked_add(more / NANOSECONDS_PER_SECOND));
+    units.map_or(f64::NAN, |units| units as f64)
 }
 
 fn inexact_seconds(seconds: f64, nanoseconds: f64) -> f64 {
@@ -139,14 +139,18 @@ fn in_parts(nanoseconds: u128) -> (f64, f64) {
     (seconds as f64, rest as f64)
 }
 
-/// For a number below 0, of 2^97 or more, or none at all, and for a result that is longer than any duration: as exact as an
-/// `f64` is. `clamp_overflow` is for a finite result, which only has no room in an `f64`: this gives the largest instead.
-fn inexact_parts(seconds: f64, clamp_overflow: bool, is_rounded: bool) -> (f64, f64) {
-    let seconds = if clamp_overflow {
+/// A finite result can have no room in an `f64`. Then this gives the largest instead.
+fn clamped_if(is_result_finite: bool, seconds: f64) -> f64 {
+    if is_result_finite {
         seconds.clamp(f64::MIN, f64::MAX)
     } else {
         seconds
-    };
+    }
+}
+
+/// For a number below 0, of 2^97 or more, or none at all, and for a result that is longer than any duration: as exact as an
+/// `f64` is.
+fn inexact_parts(seconds: f64, is_rounded: bool) -> (f64, f64) {
     if !(seconds.is_finite() && seconds > 0.0) {
         return (seconds.floor(), 0.0);
     }
@@ -226,6 +230,8 @@ mod tests {
         );
         assert_eq!(count(1.0, 999_999_999.0, 1_000_000), 1_999_999.0);
         assert_eq!(count(1.0, 999_999_999.0, 1000), 1999.0);
+        assert_eq!(count(1.0, 0.0, 600_000_000), 600_000_000.0);
+        assert!(count(-1.0, 0.0, 1000).is_nan());
         let seconds = 2_f64.powi(53) - 1.0;
         assert_eq!(
             count(seconds, 999_999_999.0, 1000),

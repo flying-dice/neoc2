@@ -1,6 +1,6 @@
 //! Rust values that scripts hold, as userdata.
 //!
-//! A userdata with the tag [`tags::OBJECT`] has a [`Stored`] in it. Only this file makes such userdata, and all `unsafe`
+//! A userdata with the tag [`tags::userdata::OBJECT`] has a [`Stored`] in it. Only this file makes such userdata, and all `unsafe`
 //! code for them is here. A `RefCell` says whether somebody uses the value already.
 
 use std::{
@@ -9,7 +9,6 @@ use std::{
     ffi::{CString, c_int, c_void},
     hash::{Hash, Hasher},
     mem::{self, ManuallyDrop},
-    panic::{AssertUnwindSafe, catch_unwind},
     ptr,
     str::Chars,
     thread,
@@ -21,7 +20,7 @@ use crate::{
     memory::collect_if_due,
     state::{Returned, State},
     tags,
-    typed::{Argument, Single, Value, drop_panic},
+    typed::{Argument, Single, Value, drop_quietly},
 };
 
 /// A Rust value that a script holds. A function returns one to give it away, and takes one to have it for
@@ -69,6 +68,7 @@ impl<T> Object<T> {
         Self(Some(value))
     }
 
+    /// Gives the value out. If it panics when dropped, `Object` no longer catches that while another panic unwinds.
     pub fn into_inner(mut self) -> T {
         self.0.take().expect("only this takes it")
     }
@@ -84,19 +84,70 @@ impl<T> Drop for Object<T> {
     }
 }
 
-/// What a panic of the value says is on stderr.
-fn drop_quietly<T>(value: T) {
-    if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(value))) {
-        drop_panic(panic);
-    }
-}
-
 /// What is in the userdata.
-struct Stored {
+pub(crate) struct Stored {
     /// Of the `T`. It is here so that asking for it needs no call.
     id: TypeId,
     /// A `RefCell<Content<T>>`.
-    value: ManuallyDrop<Box<dyn Any>>,
+    value: ManuallyDrop<Box<dyn Slot>>,
+}
+
+/// A `RefCell<Content<T>>` of any type.
+trait Slot {
+    /// Nobody else can use the value while the result is there.
+    fn taker(&self, function: String) -> Result<Box<dyn Taker + '_>, String>;
+}
+
+/// Takes a value of any type out of an object.
+pub trait Taker {
+    fn take_boxed(&mut self) -> Box<dyn Any>;
+}
+
+/// A value that a function is about to take. Nobody else can use it.
+pub struct HeldToTake<'a, T> {
+    /// Always `Here` until [`HeldToTake::take`]: whoever makes this has checked it.
+    content: RefMut<'a, Content<T>>,
+    /// The name of the function.
+    function: String,
+}
+
+impl<T> HeldToTake<'_, T> {
+    /// To be called once.
+    fn take(&mut self) -> T {
+        let taken = Content::TakenBy(mem::take(&mut self.function));
+        match mem::replace(&mut *self.content, taken) {
+            Content::Here(value) => value,
+            Content::TakenBy(_) => unreachable!("only what is there is held to be taken"),
+        }
+    }
+}
+
+impl<T: 'static> Slot for RefCell<Content<T>> {
+    fn taker(&self, function: String) -> Result<Box<dyn Taker + '_>, String> {
+        let content = self.try_borrow_mut().map_err(|_| about_used::<T>())?;
+        match &*content {
+            Content::Here(_) => Ok(Box::new(HeldToTake { content, function })),
+            Content::TakenBy(earlier) => Err(about_taken::<T>(earlier)),
+        }
+    }
+}
+
+impl<T: 'static> Taker for HeldToTake<'_, T> {
+    fn take_boxed(&mut self) -> Box<dyn Any> {
+        Box::new(self.take())
+    }
+}
+
+/// The value of an object of any type, for a function that takes it, or `None` if it is something else.
+pub(crate) fn hold_any<'state>(
+    state: &State<'state>,
+    argument: c_int,
+) -> Option<Box<dyn Taker + 'state>> {
+    let slot = &**state.stored(argument)?.value;
+    // As in `collect_then_content_or_refuse`. Here nothing says whether the type has something to drop.
+    state.collect_if_due();
+    let taker = slot.taker(state.function_name());
+    Some(taker.unwrap_or_else(|problem| state.refuse(argument, &problem)))
 }
 
 /// Luau's collector drops these, and so does an error of Luau that unwinds. Neither could pass on a panic. What it
@@ -219,7 +270,7 @@ pub(crate) unsafe fn prepare(l: *mut lua_State) {
     }
 
     // SAFETY: as above.
-    unsafe { lua_setuserdatadtor(l, tags::OBJECT, Some(drop_object)) };
+    unsafe { lua_setuserdatadtor(l, tags::userdata::OBJECT, Some(drop_object)) };
 }
 
 /// # Safety
@@ -234,7 +285,7 @@ pub(crate) unsafe fn push<T: 'static>(l: *mut lua_State, value: T) {
     // SAFETY: as above. Luau aligns the memory for any type of C. If there is none, this raises, and drops the
     // value. Nothing can raise between getting the memory and filling it.
     unsafe {
-        lua_newuserdatatagged(l, size_of::<Stored>(), tags::OBJECT)
+        lua_newuserdatatagged(l, size_of::<Stored>(), tags::userdata::OBJECT)
             .cast::<Stored>()
             .write(value);
         push_metatable(l, ObjectType::of::<T>());
@@ -250,7 +301,7 @@ unsafe fn push_metatable(l: *mut lua_State, of: ObjectType) {
     let key = of.key();
     // SAFETY: as above. Only this file uses keys with this tag, and only for tables.
     unsafe {
-        if lua_rawgetptagged(l, LUA_REGISTRYINDEX, key, tags::TYPE_KEY) != LUA_TNIL {
+        if lua_rawgetptagged(l, LUA_REGISTRYINDEX, key, tags::light::TYPE_KEY) != LUA_TNIL {
             return;
         }
         lua_settop(l, -2);
@@ -260,7 +311,7 @@ unsafe fn push_metatable(l: *mut lua_State, of: ObjectType) {
         lua_setfield(l, -2, c"__type".as_ptr());
         lua_setreadonly(l, -1, 1);
         lua_pushvalue(l, -1);
-        lua_rawsetptagged(l, LUA_REGISTRYINDEX, key, tags::TYPE_KEY);
+        lua_rawsetptagged(l, LUA_REGISTRYINDEX, key, tags::light::TYPE_KEY);
     }
 }
 
@@ -270,7 +321,7 @@ unsafe fn push_metatable(l: *mut lua_State, of: ObjectType) {
 /// # Safety
 /// `l` must be running a protected call, with room for a few values and a table on top. [`prepare_methods`] must have
 /// been called for the type, and not `forget_methods` since then.
-pub(crate) unsafe fn set_methods(l: *mut lua_State, of: ObjectType) {
+pub(crate) unsafe fn publish_methods(l: *mut lua_State, of: ObjectType) {
     // SAFETY: as above. The metatable is there and has room for both of its fields, whose names Luau keeps, so
     // nothing here needs memory.
     unsafe {
@@ -281,18 +332,29 @@ pub(crate) unsafe fn set_methods(l: *mut lua_State, of: ObjectType) {
     }
 }
 
-/// Does all of [`set_methods`] that can run out of memory, and notes the type for [`forget_methods`].
+/// Does all of [`publish_methods`] that can run out of memory, and notes the type for [`forget_methods`].
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for a few values.
 pub(crate) unsafe fn prepare_methods(l: *mut lua_State, of: ObjectType) {
     // SAFETY: as above.
     unsafe {
-        if lua_rawgetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), tags::METHODS_KEY) == LUA_TNIL {
+        if lua_rawgetptagged(
+            l,
+            LUA_REGISTRYINDEX,
+            ptr::null_mut(),
+            tags::light::METHODS_KEY,
+        ) == LUA_TNIL
+        {
             lua_settop(l, -2);
             lua_createtable(l, 0, 0);
             lua_pushvalue(l, -1);
-            lua_rawsetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), tags::METHODS_KEY);
+            lua_rawsetptagged(
+                l,
+                LUA_REGISTRYINDEX,
+                ptr::null_mut(),
+                tags::light::METHODS_KEY,
+            );
         }
         push_metatable(l, of);
         lua_rawseti(l, -2, lua_objlen(l, -2) + 1);
@@ -307,7 +369,13 @@ pub(crate) unsafe fn prepare_methods(l: *mut lua_State, of: ObjectType) {
 pub(crate) unsafe fn forget_methods(l: *mut lua_State) {
     // SAFETY: as above. Only `prepare_methods` uses the key, for a list of metatables.
     unsafe {
-        if lua_rawgetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), tags::METHODS_KEY) != LUA_TNIL {
+        if lua_rawgetptagged(
+            l,
+            LUA_REGISTRYINDEX,
+            ptr::null_mut(),
+            tags::light::METHODS_KEY,
+        ) != LUA_TNIL
+        {
             for place in 1..=lua_objlen(l, -1) {
                 lua_rawgeti(l, -1, place);
                 lua_pushnil(l);
@@ -315,7 +383,12 @@ pub(crate) unsafe fn forget_methods(l: *mut lua_State) {
                 lua_settop(l, -2);
             }
             lua_pushnil(l);
-            lua_rawsetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), tags::METHODS_KEY);
+            lua_rawsetptagged(
+                l,
+                LUA_REGISTRYINDEX,
+                ptr::null_mut(),
+                tags::light::METHODS_KEY,
+            );
         }
         lua_settop(l, -2);
     }
@@ -335,7 +408,23 @@ unsafe fn set_index(l: *mut lua_State) {
     }
 }
 
-/// What a script passed, if it is an object of this type.
+/// What a script passed, if it is an object of any type.
+///
+/// # Safety
+/// `l` must be running a call, the index must be one that Luau allows, and what is there must stay there for as
+/// long as the result is in use.
+#[inline]
+pub(crate) unsafe fn stored<'a>(l: *mut lua_State, argument: c_int) -> Option<&'a Stored> {
+    // SAFETY: as above. Only `push` makes userdata with this tag. Luau never moves it, and keeps it as long as it
+    // is on the stack.
+    unsafe {
+        lua_touserdatatagged(l, argument, tags::userdata::OBJECT)
+            .cast::<Stored>()
+            .as_ref()
+    }
+}
+
+/// As [`stored`], but only an object of this type.
 ///
 /// # Safety
 /// `l` must be running a call, the index must be one that Luau allows, and what is there must stay there for as
@@ -345,17 +434,12 @@ pub(crate) unsafe fn content<'a, T: 'static>(
     l: *mut lua_State,
     argument: c_int,
 ) -> Option<&'a RefCell<Content<T>>> {
-    // SAFETY: as above. Only `push` makes userdata with this tag. Luau never moves it, and keeps it as long as it
-    // is on the stack.
-    let stored = unsafe {
-        lua_touserdatatagged(l, argument, tags::OBJECT)
-            .cast::<Stored>()
-            .as_ref()
-    }?;
+    // SAFETY: as above.
+    let stored = unsafe { stored(l, argument) }?;
     if stored.id != TypeId::of::<T>() {
         return None;
     }
-    let value: *const dyn Any = &**stored.value;
+    let value: *const dyn Slot = &**stored.value;
     // SAFETY: `push` only stores this type beside its `id`.
     Some(unsafe { &*value.cast::<RefCell<Content<T>>>() })
 }
@@ -376,7 +460,7 @@ fn collect_then_content_or_refuse<'call, T: 'static>(
 
 /// The value cannot be taken while the result is there, nor changed. That ends with the call.
 #[inline]
-fn read<'call, T: 'static>(state: &State<'call>, argument: c_int) -> Ref<'call, T> {
+fn borrow_shared<'call, T: 'static>(state: &State<'call>, argument: c_int) -> Ref<'call, T> {
     let Ok(content) = collect_then_content_or_refuse::<T>(state, argument).try_borrow() else {
         refuse_used::<T>(state, argument)
     };
@@ -387,8 +471,10 @@ fn read<'call, T: 'static>(state: &State<'call>, argument: c_int) -> Ref<'call, 
     .unwrap_or_else(|content| refuse_taken(state, argument, &content))
 }
 
-/// As [`read`], but nobody else can use the value at all. The result is always `Here`, because a value that is gone
+/// As [`borrow_shared`], but nobody else can use the value at all. The result is always `Here`, because a value that is gone
 /// raises an error. The caller asks for it again, which is 3 instructions a call less than `RefMut::filter_map`.
+///
+/// `Slot::taker` does the same with an error as its result. To share that costs each call of a method 3 instructions.
 #[inline]
 fn borrow_exclusively<'call, T: 'static>(
     state: &State<'call>,
@@ -405,17 +491,23 @@ fn borrow_exclusively<'call, T: 'static>(
 
 #[cold]
 fn refuse_used<T>(state: &State<'_>, argument: c_int) -> ! {
-    let name = short_name::<T>();
-    state.refuse(argument, &format!("this call uses the {name} already"))
+    state.refuse(argument, &about_used::<T>())
+}
+
+fn about_used<T>() -> String {
+    format!("this call uses the {} already", short_name::<T>())
+}
+
+fn about_taken<T>(function: &str) -> String {
+    format!("the {} is gone, '{function}' took it", short_name::<T>())
 }
 
 #[cold]
 fn refuse_taken<T>(state: &State<'_>, argument: c_int, content: &Content<T>) -> ! {
-    let name = short_name::<T>();
-    let Content::TakenBy(taker) = content else {
+    let Content::TakenBy(function) = content else {
         unreachable!("only for a value that is gone")
     };
-    state.refuse(argument, &format!("the {name} is gone, '{taker}' took it"))
+    state.refuse(argument, &about_taken::<T>(function))
 }
 
 impl<T: 'static> Argument for &T {
@@ -429,7 +521,7 @@ impl<T: 'static> Argument for &T {
 
     #[inline]
     fn hold<'state>(state: &State<'state>, argument: c_int) -> Ref<'state, T> {
-        read(state, argument)
+        borrow_shared(state, argument)
     }
 
     #[inline]
@@ -466,8 +558,7 @@ impl<T: 'static> Argument for &mut T {
 
 impl<T: 'static> Argument for Object<T> {
     type During<'call> = Self;
-    /// With the name of the function.
-    type Held<'state> = (RefMut<'state, Content<T>>, String);
+    type Held<'state> = HeldToTake<'state, T>;
 
     #[inline]
     fn fits(state: &State<'_>, argument: c_int) -> bool {
@@ -475,16 +566,15 @@ impl<T: 'static> Argument for Object<T> {
     }
 
     fn hold<'state>(state: &State<'state>, argument: c_int) -> Self::Held<'state> {
-        (borrow_exclusively(state, argument), state.function_name())
+        HeldToTake {
+            content: borrow_exclusively(state, argument),
+            function: state.function_name(),
+        }
     }
 
     /// Only now it is taken: every other argument is a right one too.
-    fn lend((content, function): &mut Self::Held<'_>) -> Self {
-        let taken = Content::TakenBy(mem::take(function));
-        match mem::replace(&mut **content, taken) {
-            Content::Here(value) => Self::new(value),
-            Content::TakenBy(_) => unreachable!("`borrow_exclusively` refuses it"),
-        }
+    fn lend(held: &mut Self::Held<'_>) -> Self {
+        Self::new(held.take())
     }
 }
 

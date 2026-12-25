@@ -29,7 +29,7 @@ local function refuse_type(place: number, caller: string, value: unknown): never
 end
 
 -- A text from inside a table, for which Lute's errors have the place -1. A number counts as its text.
-local function check_text(value: unknown, caller: string): string
+local function to_text(value: unknown, caller: string): string
 	if type(value) == "number" then
 		return tostring(value)
 	elseif type(value) ~= "string" then
@@ -38,8 +38,8 @@ local function check_text(value: unknown, caller: string): string
 	return value
 end
 
-local function check_optional_text(value: unknown, caller: string): string?
-	return if value == nil then nil else check_text(value, caller)
+local function to_optional_text(value: unknown, caller: string): string?
+	return if value == nil then nil else to_text(value, caller)
 end
 
 type NormalizedOptions = { cwd: string?, stdio: string, extra_variables: { string } }
@@ -49,8 +49,8 @@ local function read_environment(env: unknown, caller: string): { string }
 	local names_and_values = {}
 	if type(env) == "table" then
 		for name, value in env :: { [unknown]: unknown } do
-			table.insert(names_and_values, check_text(name, caller))
-			table.insert(names_and_values, check_text(value, caller))
+			table.insert(names_and_values, to_text(name, caller))
+			table.insert(names_and_values, to_text(value, caller))
 		end
 	elseif env ~= nil then
 		error("process option 'env' must be a table", 0)
@@ -64,12 +64,12 @@ local function read_options(options: unknown, caller: string): NormalizedOptions
 		error("process options must be a table", 0)
 	end
 	local given = (options or {}) :: { [string]: unknown }
-	local cwd = check_optional_text(given.cwd, caller)
-	local stdio = check_optional_text(given.stdio, caller)
+	local cwd = to_optional_text(given.cwd, caller)
+	local stdio = to_optional_text(given.stdio, caller)
 	return { cwd = cwd, stdio = stdio or "default", extra_variables = read_environment(given.env, caller) }
 end
 
-local function result(status: number?, signal: number?, stdout: string, stderr: string): ProcessResult
+local function to_process_result(status: number?, signal: number?, stdout: string, stderr: string): ProcessResult
 	return {
 		ok = status == 0,
 		-- For a program that a signal has ended, Lute has 0 here.
@@ -115,10 +115,10 @@ return table.freeze({
 		if #command == 0 then
 			error("process.run requires a non-empty table of arguments", 0)
 		end
-		local name = check_text(command[1], "run")
+		local name = to_text(command[1], "run")
 		local arguments = {}
 		for place = 2, #command do
-			table.insert(arguments, check_text(command[place], "run"))
+			table.insert(arguments, to_text(command[place], "run"))
 		end
 		if name == "" then
 			error("process.run requires a non-empty command as the first argument", 0)
@@ -126,7 +126,7 @@ return table.freeze({
 		local settings = read_options(options, "run")
 		-- The program can write to the same place, after what this script has printed so far.
 		program.flush_output()
-		return result(process.run(name, arguments, settings.cwd, settings.extra_variables, settings.stdio))
+		return to_process_result(process.run(name, arguments, settings.cwd, settings.extra_variables, settings.stdio))
 	end,
 	system = function(command: string, options: ProcessSystemOptions?): ProcessResult
 		if type(command) ~= "string" then
@@ -135,8 +135,8 @@ return table.freeze({
 			error("process.system requires a non-empty string as the command", 0)
 		end
 		local settings = read_options(options, "system")
-		local shell = if options then check_optional_text(options.system, "system") else nil
+		local shell = if options then to_optional_text(options.system, "system") else nil
 		program.flush_output()
-		return result(process.run_in_shell(command, shell, settings.cwd, settings.extra_variables, settings.stdio))
+		return to_process_result(process.run_in_shell(command, shell, settings.cwd, settings.extra_variables, settings.stdio))
 	end,
 })

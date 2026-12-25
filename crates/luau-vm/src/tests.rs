@@ -2,6 +2,7 @@
 
 use std::{
     cell::Cell,
+    collections::{BTreeMap, HashMap},
     ffi::{CString, c_int},
     fmt, io,
     marker::PhantomData,
@@ -18,7 +19,7 @@ use luau_sys::{
 };
 
 use crate::{
-    Coded, Either, ErrorCode, Limits, Object, Vm,
+    Anything, Coded, Either, ErrorCode, Item, Key, Limits, Object, Vm,
     limits::Limiter,
     state::{Returned, State},
     typed::Value,
@@ -1232,6 +1233,22 @@ fn a_script_gets_the_function_for_what_it_passes() {
     .unwrap();
 }
 
+/// What tells the functions apart must know the same types as what reads an item.
+#[test]
+fn every_item_is_one_among_several_functions_too() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"u64", |number: u64| number).unwrap();
+    vm.offer(c"same", Either(|_: f64, _: f64| 0.0, |item: Item| item))
+        .unwrap();
+    vm.run(
+        c"=test",
+        b"for _, item in { true, 1.5, 'a', u64(1) } :: { any } do assert(same(item) == item) end
+        local _, message = pcall(same, {})
+        assert(string.find(message, 'got table'), message)",
+    )
+    .unwrap();
+}
+
 /// Counts how often one of them is dropped.
 struct Counted;
 
@@ -1321,12 +1338,13 @@ fn large_objects_that_no_script_can_reach_do_not_pile_up() {
             Large::new(Vec::with_capacity(size as usize * MB))
         })
         .unwrap();
-        // As a map does.
         vm.offer(c"grow", |large: &mut Large, size: u32| {
             large.0 = Vec::with_capacity(size as usize * MB);
         })
         .unwrap();
         vm.offer(c"take", |_: Object<Large>| {}).unwrap();
+        vm.offer(c"drop", |_: Anything| {}).unwrap();
+        vm.offer(c"alive", || ALIVE.get() as u32).unwrap();
         vm.offer(c"received", || {
             Large::new(elsewhere(|| Vec::with_capacity(MB)))
         })
@@ -1361,7 +1379,7 @@ fn large_objects_that_no_script_can_reach_do_not_pile_up() {
             "for n = 1, 2000 do received() end",
         ),
         (
-            "such memory, given back before",
+            "memory that another thread asked for and this one gave back before",
             "for n = 1, 2000 do take(received()) end for n = 1, 2000 do make(1) end",
         ),
         (
@@ -1381,6 +1399,19 @@ fn large_objects_that_no_script_can_reach_do_not_pile_up() {
         MOST.set(0);
         new_vm().run(c"=test", source.as_bytes()).unwrap();
         assert!(MOST.get() < 140, "{} at once with {what}", MOST.get());
+    }
+
+    // A function that takes any object does not know whether it has something to drop, so it collects first if that is due.
+    // The 100 MB are above the 64 MB of a new VM.
+    for function in ["take", "drop"] {
+        let source = format!(
+            "local function leave(size) grow(make(0), size) end
+            local small = make(0)
+            leave(100)
+            {function}(small)
+            assert(alive() == 0, alive())"
+        );
+        new_vm().run(c"=test", source.as_bytes()).unwrap();
     }
 
     // A new VM collects for the first time once the program holds 64 MB, and not 64 MB later.
@@ -1415,12 +1446,21 @@ fn a_panic_while_an_object_is_dropped_is_no_crash() {
     vm.offer(c"take", |_: Object<Bomb>| {}).unwrap();
     vm.offer(c"take_both", |_: Object<Bomb>, _: Object<Bomb>| {})
         .unwrap();
+    vm.offer(c"drop_both", |_: Anything, _: Anything| {})
+        .unwrap();
+    // The number is too large for a script, which is an error of Luau while the other result waits.
+    vm.offer(c"get_both", || (usize::MAX, Object::new(Bomb)))
+        .unwrap();
     vm.run(
         c"=test",
         b"make() local _, message = pcall(take, make())
         assert(string.find(message, 'take: no'), message)
         local _, message = pcall(take_both, make(), make())
-        assert(string.find(message, 'take_both: no'), message)",
+        assert(string.find(message, 'take_both: no'), message)
+        local _, message = pcall(drop_both, make(), make())
+        assert(string.find(message, 'drop_both: no'), message)
+        local _, message = pcall(get_both)
+        assert(string.find(message, '2^53', 1, true), message)",
     )
     .unwrap();
 }
@@ -1559,6 +1599,131 @@ fn a_script_cannot_change_what_all_objects_of_a_type_have() {
         b"assert(not pcall(function() getmetatable(make()).__index = {} end))
         assert(not pcall(setmetatable, make(), {}))
         assert(not pcall(function() make().name = 1 end))",
+    )
+    .unwrap();
+}
+
+type Map = BTreeMap<Item, Item>;
+
+fn vm_with_maps() -> Vm {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"map", || Object::new(Map::new())).unwrap();
+    vm.offer(c"insert", |map: &mut Map, key: Key, value: Item| {
+        map.insert(key.0, value)
+    })
+    .unwrap();
+    vm.offer(c"get", |map: &Map, key: Key| map.get(&key.0).cloned())
+        .unwrap();
+    vm.offer(c"pop", |map: &mut Map| map.pop_first()).unwrap();
+    vm.offer(c"hashed", |map: &Map, key: Key| {
+        let hashed: HashMap<_, _> = map.iter().collect();
+        hashed.get(&key.0).map(|&value| value.clone())
+    })
+    .unwrap();
+    vm.offer(c"drop", |_: Anything| {}).unwrap();
+    vm.offer(c"drop_beside", |_: Anything, _: Anything| {})
+        .unwrap();
+    vm.offer(c"u64", |number: u64| number).unwrap();
+    vm.offer(c"i64", |number: i64| number).unwrap();
+    vm
+}
+
+#[test]
+fn items_have_one_order_and_come_back_as_they_were() {
+    let source = br##"
+        local all = {
+            false, true, -math.huge, i64(-9007199254740992) - i64(1), -2.5, i64(-2), -0.5, 0, 0.5, u64(1), 1.5,
+            9007199254740992, u64(9007199254740992) + u64(1), u64(0) + 18446744073709549568, 1e300, math.huge,
+            "", "\0", "a", "a\0", "b", "\xff",
+        }
+        local map = map()
+        for place = #all, 1, -1 do assert(insert(map, all[place], place) == nil) end
+        for place, item in all do
+            assert(get(map, item) == place and hashed(map, item) == place, tostring(item))
+        end
+        for place, item in all do
+            local key, value = pop(map)
+            assert(rawequal(key, item) and value == place, tostring(item))
+        end
+        assert(select("#", pop(map)) == 1 and pop(map) == nil)
+
+        for _, same in { { 5, u64(5) }, { i64(5), u64(5) }, { 0, -0 }, { -3, i64(-3) } } do
+            insert(map, same[1], "first")
+            assert(get(map, same[2]) == "first" and hashed(map, same[2]) == "first")
+            assert(insert(map, same[2], "second") == "first")
+        end
+        insert(map, "nan", 0 / 0)
+        assert(get(map, "nan") ~= get(map, "nan"))
+    "##;
+    vm_with_maps().run(c"=test", source).unwrap();
+}
+
+#[test]
+fn what_cannot_be_an_item_says_so() {
+    for (source, expected) in [
+        (
+            "insert(map(), 0 / 0, 1)",
+            "test:1: invalid argument #2 to 'insert' (NaN cannot be compared)",
+        ),
+        (
+            "insert(map(), 'a', {})",
+            "test:1: invalid argument #3 to 'insert' (boolean, number, string, u64 or i64 expected, got table)",
+        ),
+        (
+            "insert(map(), nil, 1)",
+            "test:1: invalid argument #2 to 'insert' (boolean, number, string, u64 or i64 expected, got nil)",
+        ),
+    ] {
+        let error = vm_with_maps().run(c"=test", source.as_bytes()).unwrap_err();
+        assert_eq!(error, expected);
+    }
+}
+
+#[test]
+fn anything_can_be_dropped_but_an_object_only_once() {
+    let source = b"drop(nil) drop(3) drop('a') drop({}) drop(print) drop(newproxy())";
+    vm_with_maps().run(c"=test", source).unwrap();
+    for (source, expected) in [
+        ("drop()", "test:1: missing argument #1"),
+        (
+            "local map = map() drop(map) get(map, 1)",
+            "test:1: invalid argument #1 to 'get' (the BTreeMap is gone, 'drop' took it)",
+        ),
+        (
+            "local map = map() drop(map) drop(map)",
+            "test:1: invalid argument #1 to 'drop' (the BTreeMap is gone, 'drop' took it)",
+        ),
+        (
+            "local map = map() drop_beside(map, map)",
+            "test:1: invalid argument #2 to 'drop_beside' (this call uses the BTreeMap already)",
+        ),
+    ] {
+        let error = vm_with_maps().run(c"=test", source.as_bytes()).unwrap_err();
+        assert_eq!(error, expected);
+    }
+}
+
+/// Luau only has room for 20 values in a call, unless it is asked for more.
+#[test]
+fn a_call_can_have_more_results_than_luau_has_room_for() {
+    type Two<T> = (T, T);
+    type Eight<T> = Two<Two<Two<T>>>;
+    fn two<T: Clone>(value: T) -> Two<T> {
+        (value.clone(), value)
+    }
+
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"many", || -> Eight<Eight<f64>> {
+        two(two(two(two(two(two(1.0))))))
+    })
+    .unwrap();
+    vm.run(
+        c"=test",
+        b"local function deep(n)
+            if n > 0 then return deep(n - 1) + 0 end
+            return select('#', many())
+        end
+        for n = 0, 200 do assert(deep(n) == 64) end",
     )
     .unwrap();
 }

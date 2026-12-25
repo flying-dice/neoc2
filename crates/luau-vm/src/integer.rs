@@ -23,8 +23,8 @@ use crate::{
 /// The type of an [`Integer`]. Its number is the tag.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Kind {
-    U64 = tags::U64 as isize,
-    I64 = tags::I64 as isize,
+    U64 = tags::light::U64 as isize,
+    I64 = tags::light::I64 as isize,
 }
 
 impl Kind {

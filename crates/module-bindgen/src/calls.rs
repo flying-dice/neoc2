@@ -273,9 +273,41 @@ fn result_in_source(value: Ty<'_>, luau: &LuauType) -> Returns {
     match value.kind() {
         ty::Never => Returns::Never,
         ty::Ref(..) => Returns::Text,
+        _ if let Some(owned) = without_references(value) => Returns::TextInside(owned),
         // The short name can be one that only the crate has for it.
         ty::Adt(..) => Returns::Other(format!("::{}", with_no_trimmed_paths!(value.to_string()))),
         _ => Returns::Other(value.to_string()),
+    }
+}
+
+/// Makes a `value` with texts in it own them, if it has any. All that `luau-vm` gives beside texts has no references.
+fn without_references(of: Ty<'_>) -> Option<String> {
+    match *of.kind() {
+        ty::Ref(..) => Some("::std::borrow::ToOwned::to_owned(value)".to_owned()),
+        // No other type with parameters can have a reference here.
+        ty::Adt(_, arguments) => {
+            let inside = without_references(arguments.types().next()?)?;
+            Some(format!(
+                "::std::option::Option::map(value, |value| {inside})"
+            ))
+        }
+        ty::Tuple(members) => {
+            let owned: Vec<_> = members.iter().map(without_references).collect();
+            owned.iter().any(Option::is_some).then(|| {
+                let names: Vec<_> = (0..owned.len()).map(|place| format!("v{place}")).collect();
+                let owned = owned.iter().zip(&names).map(|(owned, name)| match owned {
+                    Some(owned) => format!("{{ let value = {name}; {owned} }}"),
+                    None => name.clone(),
+                });
+                let owned: Vec<_> = owned.collect();
+                format!(
+                    "{{ let ({}) = value; ({}) }}",
+                    names.join(", "),
+                    owned.join(", ")
+                )
+            })
+        }
+        _ => None,
     }
 }
 

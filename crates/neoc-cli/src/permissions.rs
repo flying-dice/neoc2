@@ -36,17 +36,22 @@ pub fn needed_for(function: &[&str]) -> Option<&'static [Permission]> {
             "crypto",
             "digest" | "hash_password" | "is_password" | "new_key" | "open" | "seal",
         ]
-        | ["@rust/lute", "time", "divide" | "multiply" | "now"] => Some(&[]),
+        | [
+            "@rust/lute",
+            "time",
+            "count" | "divide" | "multiply" | "now",
+        ] => Some(&[]),
         // What a script prints, and what people type or send to neoc.
         ["@rust/lute", "io", "read" | "write"] => Some(&[]),
         ["@rust/lute", "environment", "all" | "get" | "set"] => Some(&[Environment]),
         ["@rust/lute", "process", "run" | "run_in_shell"] => Some(&[Programs]),
-        // They only say where the program runs, and on what.
+        // They only say where the program runs.
         [
             "@rust/lute",
             "process",
             "current_directory" | "executable_path" | "home_directory",
         ] => Some(&[]),
+        // The name of the computer, its memory, its processors, and how long it has been running. Feature 017 names them as open.
         [
             "@rust/lute",
             "system",

@@ -5,7 +5,7 @@ Feature: Decide what a script may reach
 
   A script can calculate, print, read what you type or send to it, and load any Luau file that you can read, from which it also learns
   whether a file is there. It can ask about the program that runs it: its arguments and process ID, the system with the name of the computer,
-  its memory and its processors, and the paths of neoc, the current folder, the home folder and the folder for temporary files. It can end
+  how long it has been running, its memory and its processors, and the paths of neoc, the current folder, the home folder and the folder for temporary files. It can end
   that program with a status of its own. For anything else it needs a permission:
 
   | permission    | what the script can do with it                                        | what else that means                                              |
@@ -89,9 +89,15 @@ Feature: Decide what a script may reach
         local stock = require("@rust/std").collections.BTreeMap.new()
         stock:insert("pears", 3)
         print(stock:len())
+        local minute = require("@lute/time").duration.minutes(1)
+        print(minute:toMilliseconds(), minute:toMicroseconds(), minute:toNanoseconds())
         """
       When I run `neoc main.luau`
-      Then stdout is "1"
+      Then stdout is:
+        """
+        1
+        60000	60000000	60000000000
+        """
 
   Rule: Only the person who runs neoc gives permissions
 
