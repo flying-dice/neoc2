@@ -1,6 +1,7 @@
 //! One thread for the whole process that sets a pointer when a time has come.
 //!
-//! So a script with a time limit does not have to look at the clock.
+//! So a script with a time limit does not have to look at the clock. The pointer is Luau's `interrupt`, the
+//! one callback that Luau lets any thread set while a script runs: see `interrupt_of` in `limits.rs`.
 
 use std::{
     collections::BTreeMap,

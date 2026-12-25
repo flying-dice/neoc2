@@ -28,7 +28,7 @@ CHECK_FIELD(lua_Callbacks, 1, interrupt, void (*)(lua_State*, int));
 CHECK_FIELD(lua_Callbacks, 2, panic, void (*)(lua_State*, int));
 CHECK_FIELD(lua_Callbacks, 3, userthread, void (*)(lua_State*, lua_State*));
 
-static_assert(offsetof(lua_Debug, short_src) == 3 * sizeof(void*));
+CHECK_FIELD(lua_Debug, 3, short_src, const char*);
 static_assert(offsetof(lua_Debug, currentline) == 4 * sizeof(void*) + sizeof(int));
 static_assert(offsetof(lua_Debug, userdata) == 4 * sizeof(void*) + 4 * sizeof(int) + sizeof(void*)); // after 3 `char`
 static_assert(sizeof(lua_Debug) == offsetof(lua_Debug, ssbuf) + 256 && LUA_IDSIZE == 256);

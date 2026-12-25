@@ -13,7 +13,7 @@ Nothing stops a script that never ends, or that takes all memory. A program that
 [Six consultants](../.journal/2026-12-25-consult-limits.md) told us how others do it. V8, which Node.js and Deno use, and JavaScriptCore in Bun stop
 a busy script from another thread, with an error that it cannot catch. Go collects garbage harder the nearer a program is to its memory limit.
 
-Luau has a callback, `interrupt`, that another thread may set. It looks for it in loops, calls and returns anyway, in native code too. An error
+Luau has a callback, `interrupt`, that is "safe to set from an arbitrary thread" while a script runs (`lua.h`). It looks for it in loops, calls and returns anyway, in native code too. An error
 from there is safe in native code: Luau stores where the script is before it calls, "in case interrupt errors". Anything else that changes the VM is
 not: the optimiser relies on it that "interrupt handlers must never change state". Luau also calls it before and after each step of a collection.
 There the VM may change, but an error is not possible.
@@ -37,11 +37,11 @@ and goes on. Three things differ:
 - **Memory** is what Luau's allocator holds for one VM, never more than the limit while a script runs. The program itself is
   not limited.
 - **One thread for the whole process** watches the time. It sets `interrupt` when a deadline has passed, and never after the run has ended.
-  So a script can go on for as long as the operating system takes to wake that thread. To ask the clock at every loop turn, call and return instead
-  made a loop 16 times slower.
+  So a script can go on for as long as the operating system takes to wake that thread. A callback that is
+  always set, and only looks at a flag, would slow down every loop too: see the consequences.
 - **We collect garbage before the limit is reached.** It counts until then. When half of what was free is used up, we have Luau call
   `interrupt` at its next step of a collection, and collect everything there. We also collect before a script, if more than a sixteenth of the limit is in use.
-  While a script runs, at least a sixteenth of the limit must be used between two collections, so that a script near its limit does not only collect.
+  Luau goes on to collect by itself too. Between two of our own collections, a script must use at least a sixteenth of the limit, so that a script near its limit does not only collect.
 - **Over a limit, the script ends.** Each turn of a loop, call and return raises again, so catching it does not help. The script gets no time to
   clean up, and no warning before. The error names the limit, its value and the line. If no line runs, because the script has already ended or
   not begun yet, there is none to name.
