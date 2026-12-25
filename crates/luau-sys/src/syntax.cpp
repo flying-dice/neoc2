@@ -1,4 +1,5 @@
-// What `@lute/luau` needs of Luau's parser and compiler, in the shape that Lute 1.0.0 gives it.
+// What `@lute/luau` needs of Luau's parser, in the shape that Lute 1.0.0 gives it. `compile` and `load` are in `compile.cpp`,
+// and the differences below are those of both files.
 //
 // This is `lute/luau/src/luau.cpp` of https://github.com/luau-lang/lute at version 1.0.0, under the MIT license, see
 // `vendor/lute/LICENSE`. Lute has it for Luau 0.716, and it does not compile with ours. So this copy differs where
@@ -2383,7 +2384,7 @@ static void raiseErrors(lua_State* L, const std::vector<Luau::ParseError>& error
 
 int luau_parse(lua_State* L)
 {
-    std::string source = checkSource(L, 1);
+    std::string source = checkSourceAndSetMemoryAside(L, 1);
 
     SourceResult result = parse(source);
 
@@ -2422,7 +2423,7 @@ int luau_parse(lua_State* L)
 
 int luau_parseexpr(lua_State* L)
 {
-    std::string source = checkSource(L, 1);
+    std::string source = checkSourceAndSetMemoryAside(L, 1);
 
     ExprResult result = parseExpr(source);
 

@@ -7,7 +7,7 @@ use std::{
 
 use luau_sys::*;
 
-use super::{Navigator, configure, module_files, start, with_navigator, write_name};
+use super::{Navigator, configure, go_to_named_script, module_files, with_navigator, write_name};
 use crate::state::{bytes_at, raise};
 
 /// Where the VM keeps Luau's function for this. Scripts cannot get at it.
@@ -57,6 +57,7 @@ unsafe extern "C-unwind" fn configure_to_resolve(configuration: *mut luarequire_
     unsafe {
         configure(configuration);
         (*configuration).reset = Some(reset);
+        // `load` does not use it, but Luau's library needs one.
         (*configuration).get_loadname = Some(get_cache_key);
         (*configuration).get_cache_key = Some(get_cache_key);
         (*configuration).load = Some(load);
@@ -69,7 +70,7 @@ unsafe extern "C-unwind" fn reset(
     script: *const c_char,
 ) -> NavigateResult {
     // SAFETY: called by Luau's library.
-    unsafe { start(context, script, Navigator::start_to_resolve) }
+    unsafe { go_to_named_script(context, script, Navigator::start_to_resolve) }
 }
 
 unsafe extern "C-unwind" fn get_cache_key(

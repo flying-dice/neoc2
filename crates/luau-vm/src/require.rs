@@ -237,14 +237,14 @@ unsafe extern "C-unwind" fn reset(
     script: *const c_char,
 ) -> NavigateResult {
     // SAFETY: called by Luau's library.
-    unsafe { start(context, script, Navigator::start_at_script) }
+    unsafe { go_to_named_script(context, script, Navigator::start_at_script) }
 }
 
 /// Has the navigator go to the script with this name, in one of the ways that it has for that.
 ///
 /// # Safety
 /// As for [`with_navigator`] and [`script_name`].
-unsafe fn start(
+unsafe fn go_to_named_script(
     context: *mut c_void,
     script: *const c_char,
     go_to_script: fn(&mut Navigator, &Path) -> NavigateResult,

@@ -435,6 +435,50 @@ mod tests {
             local before = gcinfo()
             local compiled = luau.compile(source)
             assert(gcinfo() - before > 2 * #compiled.bytecode // 1024)");
+        // Each is in the text 1000 times.
+        for constant in [
+            "text",
+            "(text :: string)",
+            "all.text",
+            "if true then text else x",
+            "x and text",
+            "part .. part",
+        ] {
+            run(&format!(
+                "local long, part = string.rep('%', 4000), string.rep('a', 2000)
+                local lines = {{
+                    `local text, part = '{{long}}', '{{part}}'`,
+                    'local all = {{ text = text }}',
+                    'print(`' .. string.rep('{{{constant}}}', 1000) .. '`)',
+                }}
+                local before = gcinfo()
+                luau.compile(table.concat(lines, '\\n'))
+                assert(gcinfo() - before > 20000, gcinfo() - before)"
+            ));
+        }
+    }
+
+    /// Each part is looked at once, and not again for each join that it is in.
+    #[test]
+    fn a_long_chain_before_a_large_table_compiles() {
+        run(
+            "local source = `return {string.rep('a..', 900)}\\{{string.rep('x,', 200000)}\\}`
+            local start = os.clock()
+            luau.compile(source)
+            assert(os.clock() - start < 5)",
+        );
+    }
+
+    /// Otherwise a limit on the memory would stop ordinary scripts.
+    #[test]
+    fn joining_what_is_not_constant_counts_for_nothing() {
+        run(
+            "local source = `local long = '{string.rep('a', 4000)}'\\nlocal function join(x, y)\\n`
+                .. string.rep('print(x .. y.name .. `{x} {y.name}`)\\n', 1000) .. 'end'
+            local before = gcinfo()
+            luau.compile(source)
+            assert(gcinfo() - before < 10000, gcinfo() - before)",
+        );
     }
 
     #[test]

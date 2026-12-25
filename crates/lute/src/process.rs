@@ -1,17 +1,18 @@
 use std::{
     env,
     ffi::OsStr,
-    io::{self, Read},
-    process::{Child, Command, ExitStatus, Stdio},
-    sync::mpsc::{self, SyncSender},
-    thread,
+    process::{Command, ExitStatus, Stdio},
 };
+
+use output::Outputs;
 
 use crate::{
     MAX_TEXT_SIZE, environment,
     error::{Error, utf8_path},
     os_text,
 };
+
+mod output;
 
 /// The folder that the program runs in. [`Error::NotUtf8`] if its path is not UTF-8.
 pub fn current_directory() -> Result<String, Error> {
@@ -134,75 +135,26 @@ fn finish(
         .stdin(kind_of_stdio())
         .stdout(kind_of_stdio())
         .stderr(kind_of_stdio());
-    let status = command.status().map_err(Error::Spawning)?;
+    let mut program = command.spawn().map_err(Error::Spawning)?;
+    let status = program.wait().map_err(Error::Waiting)?;
     Ok((status.code(), signal(status), Vec::new(), Vec::new()))
 }
 
 /// The program finds nothing in its stdin.
 fn finish_with_output(mut command: Command) -> Result<Finished, Error> {
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    command.stdin(Stdio::null());
+    let outputs = Outputs::of(&mut command).map_err(Error::Spawning)?;
     let mut program = command.spawn().map_err(Error::Spawning)?;
-    let output = output_within(&mut program, MAX_TEXT_SIZE);
+    // It would keep the pipes open.
+    drop(command);
+    let output = outputs.read(MAX_TEXT_SIZE);
     if output.is_err() {
         // If it has ended already, that is just as good.
         let _ = program.kill();
     }
     let status = program.wait().map_err(Error::Waiting)?;
-    let [stdout, stderr] = output?.map(with_unix_lines);
+    let [stdout, stderr] = output.map_err(Error::ProgramOutput)?.map(with_unix_lines);
     Ok((status.code(), signal(status), stdout, stderr))
-}
-
-/// What the program writes to stdout and to stderr until it closes them. An error as soon as one is longer than `size`.
-fn output_within(program: &mut Child, size: usize) -> Result<[Vec<u8>; 2], Error> {
-    // The threads wait if this one cannot keep up.
-    let (sender, receiver) = mpsc::sync_channel(1);
-    let read = |place, source: Box<dyn Read + Send>| {
-        let sender = sender.clone();
-        thread::Builder::new().spawn(move || send_parts(source, &sender, place))
-    };
-    let is_piped = "both are piped";
-    read(0, Box::new(program.stdout.take().expect(is_piped))).map_err(Error::ProgramOutput)?;
-    read(1, Box::new(program.stderr.take().expect(is_piped))).map_err(Error::ProgramOutput)?;
-    drop(sender);
-    let mut both = [Vec::new(), Vec::new()];
-    for (place, part) in receiver {
-        let output = &mut both[place];
-        let part = part.map_err(Error::ProgramOutput)?;
-        if part.len() > size - output.len() {
-            return Err(Error::ProgramOutput(io::ErrorKind::FileTooLarge.into()));
-        }
-        let has_room = output.try_reserve(part.len());
-        has_room.map_err(|_| Error::ProgramOutput(io::ErrorKind::OutOfMemory.into()))?;
-        output.extend(part);
-    }
-    Ok(both)
-}
-
-/// Sends what comes from there until its end, or until nobody receives it any more. After an error nobody does. What the
-/// program has started can then still keep the pipe open, and the thread with it, but no more than a part of the output.
-fn send_parts(
-    mut source: impl Read,
-    sender: &SyncSender<(usize, io::Result<Vec<u8>>)>,
-    place: usize,
-) {
-    const SIZE_OF_PART: usize = 64 << 10;
-
-    let mut part = vec![0; SIZE_OF_PART];
-    loop {
-        let read = match source.read(&mut part) {
-            Ok(0) => return,
-            Ok(size) => Ok(part[..size].to_vec()),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => Err(error),
-        };
-        let has_failed = read.is_err();
-        if sender.send((place, read)).is_err() || has_failed {
-            return;
-        }
-    }
 }
 
 /// In place, because the text can be most of the memory that there is.
