@@ -170,7 +170,7 @@ impl Schedule {
         let sender = calls.sender.clone();
         calls.runtime.spawn_local(async move {
             if let Err(error) = watch.await {
-                // As for a call.
+                // It fails only when the script is over.
                 let _ = sender.send(Event::Failed(error));
             }
         });

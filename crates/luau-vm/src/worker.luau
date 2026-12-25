@@ -2,14 +2,9 @@
 
 -- The functions that it calls could reach the globals of this script, and change or use them, but not its locals.
 local path, ready, refuse, next_call, answer, fail, spawn = path, ready, refuse, next_call, answer, fail, spawn
-local pcall, type, tostring, require, next = pcall, type, tostring, require, next
+local pcall, type, require, next = pcall, type, require, next
 local finally, running = coroutine.finally, coroutine.running
 table.clear(getfenv())
-
-local function text_of(problem)
-	local is_shown, text = pcall(tostring, problem)
-	return if is_shown then text else "an error that cannot be shown"
-end
 
 -- The words of Lute, whose stack is always empty here.
 local is_loaded, module = pcall(require, path)
@@ -36,7 +31,7 @@ local function reply(call, is_ok, ...)
 	if is_ok then
 		answer(call, ...)
 	else
-		fail(call, text_of(...), (...))
+		fail(call, (...))
 	end
 end
 
@@ -50,8 +45,8 @@ end
 
 local collections = 0
 
--- `next_call` returns `false` after a collection, and nothing at the end.
-local function start(call, place, ...)
+-- Takes what `next_call` returns: a call, `false` after a collection, or nothing at the end. Returns whether the worker goes on.
+local function handle(call, place, ...)
 	if call then
 		collections = 0
 		spawn(run, call, functions[place], ...)
@@ -61,5 +56,5 @@ local function start(call, place, ...)
 	return call ~= nil
 end
 
-while start(next_call(collections)) do
+while handle(next_call(collections)) do
 end

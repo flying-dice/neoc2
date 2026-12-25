@@ -24,7 +24,7 @@ use crate::{
     schedule::{Anchor, Call, Coroutine, Finish, Schedule, Turn},
     state::{NativeFunction, abort_on_panic, finish_call, raise, text_at},
     vm::{Error, Offer, protect},
-    worker::{NewVm, Serving, Workers},
+    worker::{NewVm, Role, Serving, Workers},
 };
 
 pub(crate) struct Tasks {
@@ -49,6 +49,7 @@ pub(crate) struct Tasks {
     pub new_vm: Option<NewVm>,
     /// Those that the script has started.
     pub workers: Workers,
+    pub role: Role,
     /// If the script is a worker itself.
     pub serving: Option<Rc<Serving>>,
 }
@@ -68,6 +69,7 @@ impl Tasks {
             start: Instant::now(),
             new_vm: None,
             workers: Workers::default(),
+            role: Role::default(),
             serving: None,
         }
     }
@@ -511,7 +513,7 @@ unsafe fn end_with_failure(l: *mut lua_State, is_script: bool) {
     // SAFETY: as above.
     unsafe {
         // What stops a worker can come up in any of its coroutines.
-        if is_script || with_tasks(l, |tasks| tasks.workers.is_stopped()) {
+        if is_script || with_tasks(l, |tasks| tasks.role.is_stopped()) {
             if with_tasks(l, |tasks| tasks.failure.is_none()) {
                 let error = lua_ref(l, -1);
                 with_tasks(l, |tasks| tasks.failure = Some(error));
@@ -531,7 +533,7 @@ unsafe fn end_with_failure(l: *mut lua_State, is_script: bool) {
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for three more values.
-unsafe fn text_of_error(l: *mut lua_State) -> String {
+pub(crate) unsafe fn text_of_error(l: *mut lua_State) -> String {
     unsafe extern "C-unwind" fn show(l: *mut lua_State) -> c_int {
         // SAFETY: called by Luau, with the error.
         unsafe { luaL_tolstring(l, 1, ptr::null_mut()) };

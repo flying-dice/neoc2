@@ -253,17 +253,12 @@ impl<'call> State<'call> {
         }
     }
 
-    /// Returns the arguments, and then what came from another VM. Raises an error if there are more than `limit` together.
-    pub(crate) fn return_after_arguments(self, values: &Copied, limit: c_int) -> Returned<'call> {
-        if self.argument_count() + values.count() > limit {
-            self.raise(&format!(
-                "a call of a worker has room for {limit} arguments and results together"
-            ));
-        }
+    /// Returns the arguments, and then what came from another VM.
+    pub(crate) fn return_after_arguments(self, values: &Copied) -> Returned<'call> {
+        let count = self.argument_count() + values.count();
         // SAFETY: the call is running, and these are the arguments, which it left where they were, and what this pushes.
         unsafe {
             values.push(self.0);
-            let count = self.argument_count();
             self.return_pushed(count)
         }
     }
@@ -525,6 +520,8 @@ unsafe extern "C-unwind" fn start<F: Fn(&State<'_>) -> Call + 'static>(l: *mut l
     // SAFETY: as above, and `l` is running this call.
     unsafe {
         let call = abort_on_panic(|| forgotten::<F>()(&State(l, PhantomData)));
+        // What it needs of its arguments is in the call. Nothing else should stay in memory until it ends.
+        lua_settop(l, 0);
         wait_for_call(l, call)
     }
 }

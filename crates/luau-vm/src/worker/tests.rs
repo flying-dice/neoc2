@@ -40,7 +40,7 @@ const MODULES: &[Module] = &[
     },
 ];
 
-const FILES: [(&str, &str); 9] = [
+const FILES: [(&str, &str); 10] = [
     (
         "echo",
         "local calls = 0
@@ -57,6 +57,10 @@ const FILES: [(&str, &str); 9] = [
             fail_at_end = function() coroutine.finally(coroutine.running(), function() error('at the end') end) end,
             fail_badly = function() error(setmetatable({}, { __tostring = function() error() end })) end,
             fail_with_function = function() error(setmetatable({ print }, { __tostring = function() return 'as text' end })) end,
+            fail_and_change = function()
+                error(setmetatable({ code = 'changes' }, { __tostring = function(self) self.f = print return 'changed' end }))
+            end,
+            block = function(seconds) local start = os.clock() while os.clock() - start < seconds do end end,
             nest = function(depth) return if depth == 0 then 0 else 1 + select(2, vm.create('./echo').nest(depth - 1)) end,
             count_all = function(...) return select('#', ...) end,
             give = function(count) return table.unpack(table.create(count, 1)) end,
@@ -76,6 +80,7 @@ const FILES: [(&str, &str); 9] = [
     ("starts_itself", "return vm.create('./starts_itself')"),
     ("starts_busy", "local busy = vm.create('./busy') return { spin = function() busy.spin() end }"),
     ("nothing", "return 1"),
+    ("nothing_but_busy", "task.defer(function() while true do end end) return 1"),
     ("list", "return { print }"),
     ("fails", "error({ code = 'closed' })"),
     ("fails_badly", "error(setmetatable({}, { __tostring = function() error() end }))"),
@@ -107,7 +112,7 @@ impl Files for Shop {
         FILES
             .iter()
             .find(|(name, _)| file == Path::new("/shop").join(name).with_extension("luau"))
-            .map(|(_, source)| [MODULES_OF_ALL, source].concat().into())
+            .map(|(_, source)| [PRELUDE, source].concat().into())
             .ok_or_else(|| io::ErrorKind::NotFound.into())
     }
 
@@ -116,7 +121,7 @@ impl Files for Shop {
     }
 }
 
-const MODULES_OF_ALL: &str = "local task, vm = require('@neoc/task'), require('@neoc/vm') ";
+const PRELUDE: &str = "local task, vm = require('@neoc/task'), require('@neoc/vm') ";
 
 fn worker_vm() -> Result<Vm, Error> {
     worker_vm_with(Arc::default())
@@ -144,7 +149,7 @@ fn with_notes(mut vm: Vm) -> Vm {
 
 fn run_in(vm: &mut Vm, source: &str) -> (String, Result<(), Error>) {
     NOTES.take();
-    let source = format!("{MODULES_OF_ALL}{source}");
+    let source = format!("{PRELUDE}{source}");
     let result = vm.run(c"@main.luau", source.as_bytes());
     (NOTES.take().join(" "), result)
 }
@@ -215,15 +220,28 @@ fn a_worker_keeps_what_it_has() {
     assert_eq!(notes(source), "121");
 }
 
-#[test]
-fn every_call_gets_one_answer() {
-    let source = "
-        local worker = vm.create('./echo')
+/// Runs a script that can use `why` to note the error of a call. Its notes must have these texts, in this order.
+fn check_notes(source: &str, expected: &[&str]) {
+    let notes = notes(&format!(
+        "local worker = vm.create('./echo')
         local function create(path) return vm.create(path) end
         local function why(...)
             local _, problem = pcall(...)
-            note(`{if type(problem) == 'table' then problem.code or '-' else ''}{tostring(problem)};`)
+            note(`{{if type(problem) == 'table' then problem.code or '-' else ''}}{{tostring(problem)}};`)
         end
+        {source}"
+    ));
+    let mut rest = notes.as_str();
+    for expected in expected {
+        let found = rest.find(expected);
+        assert!(found.is_some(), "{expected} is not in {rest}, of {notes}");
+        rest = &rest[found.unwrap() + expected.len()..];
+    }
+}
+
+#[test]
+fn an_error_of_a_call_reaches_its_caller() {
+    let source = "
         why(worker.fail, 'text')
         why(worker.fail, { code = 'gone' })
         why(worker.fail, nil)
@@ -231,63 +249,98 @@ fn every_call_gets_one_answer() {
         why(worker.print)
         why(worker.fail_badly)
         why(worker.fail_with_function)
-        note(worker.hostile())
+        why(worker.fail_and_change)
+        why(worker.echo, print)
+        why(worker.echo, { { print } })
+        note(worker.hostile())";
+    check_notes(
+        source,
+        &[
+            "text;",
+            "gonetable: ",
+            "nil;",
+            "the call was cancelled;",
+            "Failed to copy arguments between VMs;",
+            "an error that cannot be shown;",
+            "as text;",
+            "changeschanged;",
+            "Failed to copy arguments between VMs;",
+            "Failed to copy arguments between VMs;",
+            "answered",
+        ],
+    );
+}
+
+#[test]
+fn a_call_has_room_for_so_many_values() {
+    let source = "
         why(worker.count_all, table.unpack(table.create(7001, 1)))
         note(select(7000, worker.count_all(table.unpack(table.create(6999, 1)))) .. ';')
         why(worker.count_all, table.unpack(table.create(7000, 1)))
         why(worker.give, 7000)
         why(worker.give, 7001)
         why(worker.give, 7990)
-        note(select('#', worker.give(6999)) .. ';')
-        note(worker.forge() .. ';')
-        note(select(2, worker.nest(25)) .. ';')
+        note(select('#', worker.give(6999)) .. ';')";
+    check_notes(
+        source,
+        &[
+            "a worker has room for 7000 arguments;",
+            "6999;",
+            "a call of a worker has room for 7000 arguments and results together;",
+            "a call of a worker has room for 7000 arguments and results together;",
+            "a worker has room for 7000 results;",
+            "a worker has room for 7000 results;",
+            "7000;",
+        ],
+    );
+}
+
+#[test]
+fn a_worker_that_cannot_start_says_why() {
+    let source = "
         why(create, './fails')
         why(create, './fails_badly')
-        why(worker.echo, print)
-        why(worker.echo, { { print } })
         why(create, './nothing')
         assert(next(vm.create('./list')) == nil)
         why(create, './missing')
         why(create, './starts_itself')
         why(vm.create, './echo')
-        why(vm.create)
+        why(vm.create)";
+    check_notes(
+        source,
+        &[
+            "main.luau:2: Failed to spawn, target module error: unknown error while running module\nstacktrace:\n;",
+            "Failed to spawn, target module error: unknown error while running module\nstacktrace:\n;",
+            "Module ./nothing did not return a table;",
+            "could not resolve child component \"missing\"\nstacktrace:\n;",
+            "too many workers that start another one while they load\nstacktrace:\n",
+            "Failed to spawn, target module error: require is not supported in this context\nstacktrace:\n;",
+            "missing argument #1 to 'create' (string expected);",
+        ],
+    );
+}
+
+#[test]
+fn a_call_gets_its_own_answer() {
+    let source = "
+        note(worker.forge() .. ';')
+        note(select(2, worker.nest(25)) .. ';')
         note(select(2, worker.finish(0.01)))";
-    let notes = notes(source);
-    let expected = [
-        "text;",
-        "gonetable: ",
-        "nil;",
-        "the call was cancelled;",
-        "Failed to copy arguments between VMs;",
-        "an error that cannot be shown;",
-        "as text;",
-        "answered",
-        "a worker has room for 7000 arguments;",
-        "6999;",
-        "a call of a worker has room for 7000 arguments and results together;",
-        "a call of a worker has room for 7000 arguments and results together;",
-        "a worker has room for 7000 results;",
-        "a worker has room for 7000 results;",
-        "7000;",
-        "mine;",
-        "25;",
-        "main.luau:3: Failed to spawn, target module error: unknown error while running module\nstacktrace:\n;",
-        "Failed to spawn, target module error: unknown error while running module\nstacktrace:\n;",
-        "Failed to copy arguments between VMs;",
-        "Failed to copy arguments between VMs;",
-        "Module ./nothing did not return a table;",
-        "could not resolve child component \"missing\"\nstacktrace:\n;",
-        "too many workers that start another one while they load\nstacktrace:\n",
-        "Failed to spawn, target module error: require is not supported in this context\nstacktrace:\n;",
-        "missing argument #1 to 'create' (string expected);",
-        "done",
-    ];
-    let mut rest = notes.as_str();
-    for expected in expected {
-        let found = rest.find(expected);
-        assert!(found.is_some(), "{expected} is not in {rest}, of {notes}");
-        rest = &rest[found.unwrap() + expected.len()..];
-    }
+    check_notes(source, &["mine;", "25;", "done"]);
+}
+
+#[test]
+fn a_call_that_is_cancelled_before_its_turn_never_runs() {
+    let source = "
+        local worker = vm.create('./echo')
+        local blocks = task.spawn(worker.block, 0.2)
+        task.wait()
+        local queued = task.spawn(worker.count)
+        task.wait(0.02)
+        coroutine.close(queued)
+        task.wait(0.02)
+        note(`{worker.count()}`)";
+    assert_eq!(notes(source), "1");
 }
 
 /// All end soon, whatever they are doing.
@@ -365,6 +418,9 @@ fn a_worker_that_nobody_can_call_ends() {
     })
     .unwrap();
     let source = "
+        -- One that is refused is stopped, whatever it has started.
+        assert(not pcall(function() vm.create('./nothing_but_busy') end))
+        assert(workers() == 0)
         for _ = 1, 20 do vm.create('./echo').count() end
         assert(workers() > 0)
         local start = os.clock()
