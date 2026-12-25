@@ -379,7 +379,7 @@ fn prepare_files(
 
 /// Files and folders that are ready to be moved into the project.
 struct Prepared {
-    /// They are in `new` in it.
+    /// Has them in [`Self::folder`].
     temporary: TempDir,
     /// Where each of them is now, and its place in the project.
     moves: Vec<(PathBuf, PathBuf)>,
@@ -387,12 +387,16 @@ struct Prepared {
 
 impl Prepared {
     fn new(project: &Project) -> Result<Self, Error> {
-        let temporary = project.temporary_folder()?;
-        create_folder(&temporary.path().join("new"))?;
-        Ok(Self {
-            temporary,
+        let prepared = Self {
+            temporary: project.temporary_folder()?,
             moves: Vec::new(),
-        })
+        };
+        create_folder(&prepared.folder())?;
+        Ok(prepared)
+    }
+
+    fn folder(&self) -> PathBuf {
+        self.temporary.path().join("new")
     }
 
     fn add_file(&mut self, place: &Path, text: &str) -> Result<(), Error> {
@@ -404,8 +408,7 @@ impl Prepared {
     }
 
     fn add(&mut self, place: &Path) -> PathBuf {
-        let folder = self.temporary.path().join("new");
-        let path = folder.join(self.moves.len().to_string());
+        let path = self.folder().join(self.moves.len().to_string());
         self.moves.push((path.clone(), place.to_owned()));
         path
     }
