@@ -225,22 +225,22 @@ fn nobody_is_asked_at_another_terminal() {
 #[test]
 fn a_question_works_however_the_terminal_was_set() {
     let dir = shop("require('@lute/fs') print('loaded')");
-    let mut shell = Command::new("sh");
-    // A new line does not start on the left, Enter ends no line, and nothing waits for one.
-    let command = "stty -onlcr -icrnl igncr -icanon -echo && \"$0\" main.luau; stty -a";
-    shell.args(["-c", command, env!("CARGO_BIN_EXE_neoc")]);
-    let shown = talk(shell, dir.path(), SCREEN, |shown, controller| {
-        if shown.ends_with(b"> ") {
-            controller.write_all(b"o\r").unwrap();
-        }
-    });
-    assert!(
-        shown.contains("load @lute/fs\r\n  at main.luau:1"),
-        "{shown}"
-    );
-    assert!(shown.contains("loaded\n"), "{shown}");
-    // It is as before then.
-    for setting in ["-icrnl", " igncr", "-icanon", "-echo "] {
-        assert!(shown.contains(setting), "{setting}: {shown}");
+    // Enter ends no line, or nothing waits for the end of one. In both, a new line does not start on the left.
+    for settings in ["-onlcr -icrnl igncr", "-onlcr -icrnl -icanon -echo"] {
+        let mut shell = Command::new("sh");
+        let command = format!(
+            "stty {settings} && before=$(stty -g) && \"$0\" main.luau && [ $before = $(stty -g) ] && echo same"
+        );
+        shell.args(["-c", &command, env!("CARGO_BIN_EXE_neoc")]);
+        let shown = talk(shell, dir.path(), SCREEN, |shown, controller| {
+            if shown.ends_with(b"> ") {
+                controller.write_all(b"o\r").unwrap();
+            }
+        });
+        assert!(
+            shown.contains("load @lute/fs\r\n  at main.luau:1"),
+            "{shown}"
+        );
+        assert!(shown.ends_with("loaded\nsame\n"), "{shown}");
     }
 }

@@ -89,9 +89,9 @@ impl Question<'_> {
         if !self.fits() {
             return Err(io::Error::other("the terminal is too small"));
         }
-        let input = terminal.input()?;
+        let input = terminal.start_input()?;
         write!(output, "{MARK}")?;
-        Ok(match read_answer(&mut BufReader::new(input))? {
+        Ok(match read_answer(BufReader::new(input))? {
             // Somebody can also change the size while neoc waits.
             Reply::Allow if !self.fits() => {
                 Reply::AskAgain("The window has changed, so this asks again.\n")
@@ -157,17 +157,24 @@ fn visible_characters(text: &str) -> impl Iterator<Item = char> {
 }
 
 /// The end of the input is a no, also right behind an answer without a line ending.
-fn read_answer(input: &mut impl BufRead) -> io::Result<Reply> {
-    let mut answer = String::new();
-    input.read_line(&mut answer)?;
-    if !answer.ends_with('\n') {
-        return Ok(Reply::Deny);
+fn read_answer(input: impl BufRead) -> io::Result<Reply> {
+    let mut answer = Vec::new();
+    for byte in input.bytes() {
+        match byte? {
+            // Enter is the second one if the terminal gives each key as it is typed.
+            b'\n' | b'\r' => return Ok(reply_for(&String::from_utf8_lossy(&answer))),
+            byte => answer.push(byte),
+        }
     }
-    Ok(match answer.trim().to_ascii_lowercase().as_str() {
+    Ok(Reply::Deny)
+}
+
+fn reply_for(answer: &str) -> Reply {
+    match answer.trim().to_ascii_lowercase().as_str() {
         "" | "n" | "no" => Reply::Deny,
         "o" | "once" => Reply::Allow,
         _ => Reply::AskAgain("Please answer with one of the letters in brackets.\n"),
-    })
+    }
 }
 
 #[cfg(test)]
@@ -176,11 +183,13 @@ mod tests {
 
     #[test]
     fn only_a_clear_answer_allows() {
-        let answer_to = |mut input: &[u8]| read_answer(&mut input).unwrap();
+        let answer_to = |input: &[u8]| read_answer(input).unwrap();
         for no in ["", "\n", "n\n", "NO\n", "o", "yes"] {
             assert!(matches!(answer_to(no.as_bytes()), Reply::Deny), "{no:?}");
         }
-        assert!(matches!(answer_to(b"Once\n"), Reply::Allow));
+        for yes in ["Once\n", "o\r\n", "o\r"] {
+            assert!(matches!(answer_to(yes.as_bytes()), Reply::Allow), "{yes:?}");
+        }
         assert!(matches!(answer_to(b"yes\no\n"), Reply::AskAgain(_)));
     }
 

@@ -72,7 +72,7 @@ mod system {
 
     use super::{QUIET, Size, drop_until_quiet};
 
-    /// The terminal behind stdin. Until [`Self::input`], it does not show what people type. That would come between the
+    /// The terminal behind stdin. Until [`Self::start_input`], it does not show what people type. That would come between the
     /// question and its answer, and a script can make the terminal itself type by asking it something.
     pub struct Terminal {
         /// Not `io::stdin`, which can still hold what it read for the script.
@@ -111,13 +111,13 @@ mod system {
             })
         }
 
-        /// Shows again what people type, and gives it line by line, also if the terminal did not do that before.
-        pub fn input(&self) -> io::Result<File> {
-            let mut lines = self.before.clone();
-            lines.input_modes -= InputModes::IGNCR | InputModes::INLCR;
-            lines.input_modes |= InputModes::ICRNL;
-            lines.local_modes |= LocalModes::ICANON | LocalModes::ECHO;
-            tcsetattr(&self.input, OptionalActions::Flush, &lines)?;
+        /// From now on people see what they type again, if they did before. Enter ends a line until this is dropped. If a
+        /// signal ends neoc before that, only this change stays, which does no harm.
+        pub fn start_input(&self) -> io::Result<File> {
+            let mut settings = self.before.clone();
+            settings.input_modes -= InputModes::IGNCR | InputModes::INLCR;
+            settings.input_modes |= InputModes::ICRNL;
+            tcsetattr(&self.input, OptionalActions::Flush, &settings)?;
             self.input.try_clone()
         }
     }
@@ -227,7 +227,7 @@ mod system {
             })
         }
 
-        pub fn input(&self) -> io::Result<File> {
+        pub fn start_input(&self) -> io::Result<File> {
             self.input.try_clone()
         }
 
