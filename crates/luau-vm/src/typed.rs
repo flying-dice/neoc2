@@ -80,7 +80,8 @@ pub trait Argument {
     /// The same type, for as long as an async function runs.
     type Kept: 'static;
 
-    fn keep(argument: Self::During<'_>) -> Self::Kept;
+    /// `None` if there is not enough memory.
+    fn keep(argument: Self::During<'_>) -> Option<Self::Kept>;
 
     fn lend(kept: &Self::Kept) -> Self::During<'_>;
 
@@ -262,7 +263,8 @@ macro_rules! async_function {
             #[allow(non_snake_case)]
             fn start(&self, state: &State<'_>) -> Call {
                 let function = *self;
-                $(let $Argument = $Argument::keep($Argument::read(state, $index));)*
+                $(let $Argument = $Argument::keep($Argument::read(state, $index))
+                    .unwrap_or_else(|| state.raise("not enough memory"));)*
                 finish_later(async move { function($($Argument::lend(&$Argument)),*).await })
             }
         }
@@ -372,8 +374,8 @@ macro_rules! copied {
         type During<'call> = $Type;
         type Kept = $Type;
 
-        fn keep(argument: $Type) -> $Type {
-            argument
+        fn keep(argument: $Type) -> Option<$Type> {
+            Some(argument)
         }
 
         fn lend(kept: &$Type) -> $Type {
@@ -414,8 +416,11 @@ impl Argument for &str {
     type During<'call> = &'call str;
     type Kept = String;
 
-    fn keep(argument: &str) -> String {
-        argument.to_owned()
+    fn keep(argument: &str) -> Option<String> {
+        let mut kept = String::new();
+        kept.try_reserve_exact(argument.len()).ok()?;
+        kept.push_str(argument);
+        Some(kept)
     }
 
     fn lend(kept: &String) -> &str {
@@ -438,8 +443,11 @@ impl Argument for &[u8] {
     type During<'call> = &'call [u8];
     type Kept = Vec<u8>;
 
-    fn keep(argument: &[u8]) -> Vec<u8> {
-        argument.to_owned()
+    fn keep(argument: &[u8]) -> Option<Vec<u8>> {
+        let mut kept = Vec::new();
+        kept.try_reserve_exact(argument.len()).ok()?;
+        kept.extend_from_slice(argument);
+        Some(kept)
     }
 
     fn lend(kept: &Vec<u8>) -> &[u8] {

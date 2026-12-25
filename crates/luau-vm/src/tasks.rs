@@ -44,8 +44,8 @@ impl Tasks {
 /// - `spawn(f, ...)` runs a function or coroutine at once, until it waits. `resume` does so with a coroutine only.
 /// - `defer(f, ...)` runs it after everything whose turn it is already, and `delay(seconds, f, ...)` after a time. All of
 ///   these return the coroutine.
-/// - `wait(seconds?)` lets others run for that time, and returns how long it took. `deferSelf()` lets those run whose turn it
-///   is already.
+/// - `wait(seconds?)` lets others run for that time, and returns how long it took. That is shorter if something resumes the
+///   coroutine before. `deferSelf()` lets those run whose turn it is already.
 ///
 /// `coroutine.close` cancels one, and drops what it waits for.
 ///

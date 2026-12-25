@@ -174,7 +174,7 @@ impl Vm {
     /// before that, the future is dropped. If it resumes the coroutine by other means, that is an error at the call.
     ///
     /// A metamethod, the function given to `table.sort` or `string.gsub`, and a module while it loads cannot wait. A call from
-    /// there is an error. One inside `pcall` is not.
+    /// there is an error. A `pcall` around the call changes nothing about that, and is no hindrance elsewhere.
     pub fn offer_async<F, Arguments, R>(&mut self, name: &CStr, function: F) -> Result<(), Error>
     where
         F: AsyncFunction<Arguments, R> + 'static,
