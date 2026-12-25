@@ -48,19 +48,19 @@ local function check(is_right: boolean, message: string)
 end
 
 -- Makes durations from a number of this unit, which is at least a second long.
-local function from_unit(length: number): (count: number) -> Duration
+local function from_unit(seconds_per_unit: number): (count: number) -> Duration
 	return function(count)
 		check(count >= 0, "duration cannot be negative")
-		local seconds = count * length
+		local seconds = count * seconds_per_unit
 		return from_parts(seconds // 1, seconds % 1 * NANOSECONDS_PER_SECOND // 1)
 	end
 end
 
 local function from_part_of_second(parts_per_second: number): (number) -> Duration
-	local length = NANOSECONDS_PER_SECOND / parts_per_second
+	local nanoseconds_per_part = NANOSECONDS_PER_SECOND / parts_per_second
 	return function(count)
 		check(count >= 0, "duration cannot be negative")
-		return from_parts(count // parts_per_second, count % parts_per_second * length // 1)
+		return from_parts(count // parts_per_second, count % parts_per_second * nanoseconds_per_part // 1)
 	end
 end
 
@@ -83,12 +83,8 @@ local function in_seconds(span: Span): number
 	return span.seconds + span.nanoseconds / NANOSECONDS_PER_SECOND
 end
 
-local function in_nanoseconds(span: Span): number
-	return span.seconds * NANOSECONDS_PER_SECOND + span.nanoseconds
-end
-
 function duration_methods.toNanoseconds(self: Duration): number
-	return in_nanoseconds(self)
+	return self.seconds * NANOSECONDS_PER_SECOND + self.nanoseconds
 end
 
 function duration_methods.toMicroseconds(self: Duration): number

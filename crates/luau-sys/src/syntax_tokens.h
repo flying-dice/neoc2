@@ -121,8 +121,9 @@ struct TokenSerialize : Luau::AstVisitor
     Luau::Position currentPosition{0, 0};
     std::vector<size_t> lineOffsets;
     std::vector<Luau::Comment> commentLocations;
-    // Where there is something else than space and comments between two tokens.
-    std::unordered_set<size_t> leftOut;
+    // Places in the source with a character that is neither space nor comment, but is not in the tree on purpose.
+    // `extractWhitespace` lets these pass between two tokens.
+    std::unordered_set<size_t> offsetsAllowedInTrivia;
 
     // absolute index for the table where we're storing locals
     int localTableIndex;
@@ -208,7 +209,7 @@ struct TokenSerialize : Luau::AstVisitor
         std::string_view trivia = source.substr(startOffset, endOffset - startOffset);
         // Lute has semicolons between statements in the whitespace too.
         for (size_t i = trivia.find_first_not_of(kSpace); i != std::string_view::npos; i = trivia.find_first_not_of(kSpace, i + 1))
-            if (leftOut.count(startOffset + i) == 0)
+            if (offsetsAllowedInTrivia.count(startOffset + i) == 0)
                 refuse(currentPosition);
 
         // Tokenize whitespace into smaller parts. Whitespace is separated by `\n` characters

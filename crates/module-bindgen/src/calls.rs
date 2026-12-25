@@ -558,14 +558,16 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 let is_text = matches!(self.luau_type(of.type_at(0)), Some(LuauType::Text));
                 is_text.then_some(LuauType::Texts)
             }
-            ty::Adt(option, of) if self.tcx.is_diagnostic_item(sym::Option, option.did()) => {
-                let of = self.luau_type(of.type_at(0))?;
-                Some(LuauType::Optional(Box::new(of)))
+            ty::Adt(option, arguments)
+                if self.tcx.is_diagnostic_item(sym::Option, option.did()) =>
+            {
+                let inner = self.luau_type(arguments.type_at(0))?;
+                Some(LuauType::Optional(Box::new(inner)))
             }
             ty::Tuple(of) if of.is_empty() => Some(LuauType::Nothing),
-            ty::Tuple(of) => {
-                let of = of.iter().map(|of| self.luau_type(of));
-                Some(LuauType::Several(of.collect::<Option<_>>()?))
+            ty::Tuple(members) => {
+                let members = members.iter().map(|member| self.luau_type(member));
+                Some(LuauType::Several(members.collect::<Option<_>>()?))
             }
             _ => None,
         }
