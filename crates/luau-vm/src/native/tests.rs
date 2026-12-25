@@ -236,24 +236,24 @@ fn what_a_result_needed_is_given_back_once() {
 
     let module = module_with(b"f", &[kind::U32], kind::TEXT, give);
     let cases = [
-        (kind::TEXT, "assert(native.f(5) == 'pears')"),
+        (kind::TEXT, "assert(native.f(kind) == 'pears')"),
         (
             kind::ERROR,
-            "local _, error = pcall(native.f, 1)
+            "local _, error = pcall(native.f, kind)
             assert(error.message == 'no pears' and error.code == 'sold_out' and error.count == 2)",
         ),
         (
             kind::PANIC,
-            "assert(select(2, pcall(native.f, 2)) == 'f: pears')",
+            "assert(select(2, pcall(native.f, kind)) == 'f: pears')",
         ),
         (
             kind::F64,
-            "assert(select(2, pcall(native.f, 3)):find('did not return what its module says'))",
+            "assert(select(2, pcall(native.f, kind)):find('did not return what its module says'))",
         ),
     ];
     for (kind, script) in cases {
         FREED.store(0, Ordering::Relaxed);
-        run(module, script).unwrap();
+        run(module, &format!("local kind = {kind}\n{script}")).unwrap();
         assert_eq!(FREED.load(Ordering::Relaxed), 1, "kind {kind}");
     }
 }
@@ -317,7 +317,17 @@ fn plain_data_gets_through() {
             return select(2, pcall(...))
         end
         assert(native.same(nested(100)) and native.deep(100))
+        -- Reading this one each time would take minutes.
+        local large = table.create(1000000)
+        local often = large
+        for _ = 1, 11 do often = { often, often } end
+        assert(#native.same(often) == 2)
+        -- Each place of a table counts, however often it is there.
+        local text = { string.rep("x", 100000) }
+        assert(#native.same({ text, text })[2][1] == 100000)
+        assert(message(native.same, table.create(11, text)):find("bytes of text", 1, true))
         assert(message(native.deep, 101):find("the native module made more than 100 tables in each other", 1, true))
+        assert(message(native.deep, 1000000):find("more than 100 tables in each other", 1, true))
         local wide = {}
         for _ = 1, 99 do wide = { wide, wide } end
         local itself = {}
@@ -429,6 +439,24 @@ fn a_module_that_this_program_does_not_understand_is_refused() {
 
     let many = refused(module_with(b"f", &[kind::F64; 9], kind::NOTHING, no_call));
     assert!(many.contains("'f' takes more than 8 arguments"), "{many}");
+}
+
+#[test]
+fn modules_are_only_so_deep_in_each_other() {
+    let nested = |depth| {
+        let innermost = neoc_module::Module::new().function("f", || 3);
+        let module = (1..depth).fold(innermost, |module, _| {
+            neoc_module::Module::new().module("inner", module)
+        });
+        module.into_library()
+    };
+    let script = "for _ = 2, 100 do native = native.inner end assert(native.f() == 3)";
+    run(nested(100), script).unwrap();
+    let error = run(nested(101), "").unwrap_err();
+    assert!(
+        error.contains("it has more than 100 modules in each other"),
+        "{error}"
+    );
 }
 
 #[test]

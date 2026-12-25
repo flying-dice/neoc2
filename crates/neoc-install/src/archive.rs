@@ -72,7 +72,7 @@ impl Files {
         self.0.contains_key(path)
     }
 
-    pub fn has_luau(&self) -> bool {
+    pub fn has_scripts(&self) -> bool {
         self.0.keys().any(|path| is_script(path))
     }
 

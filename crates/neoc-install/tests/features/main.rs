@@ -174,6 +174,19 @@ fn has_released_with_dependency(
     release(world, &repository, &tag, files);
 }
 
+#[given(regex = "^`(.+)` has released `(.+)` with a file that loads ([0-9]+) unknown names$")]
+fn has_released_with_unknown_names(world: &mut World, repository: String, tag: String, count: u32) {
+    let load = |number| format!("require(\"@unknown{number}\"),");
+    let loads: String = (0..count).map(load).collect();
+    let script = format!("return {{ {loads} }}");
+    release(
+        world,
+        &repository,
+        &tag,
+        vec![("many.luau".to_owned(), script)],
+    );
+}
+
 /// Changes the version if the project uses that already.
 #[given(regex = "^my project uses `(.+)` as `(.+)`$")]
 fn my_project_uses(world: &mut World, used: String, name: String) {
@@ -354,6 +367,13 @@ fn prints_a_line_containing(world: &mut World, expected: String) {
         stdout.lines().any(|line| line.contains(&expected)),
         "{world:?}"
     );
+}
+
+#[then(regex = "^stdout has ([0-9]+) lines containing \"(.+)\"$")]
+fn stdout_has_lines_containing(world: &mut World, count: usize, expected: String) {
+    let stdout = world.stdout();
+    let lines = stdout.lines().filter(|line| line.contains(&expected));
+    assert_eq!(lines.count(), count, "{world:?}");
 }
 
 #[then(regex = "^stderr contains \"(.+)\"$")]

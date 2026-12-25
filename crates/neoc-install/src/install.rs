@@ -9,17 +9,20 @@ use tempfile::TempDir;
 
 use crate::{
     Error,
+    add::add,
     aliases::ConfigurationFile,
     changes::Changes,
+    disk::{check_readable, in_file},
     downloads::Downloads,
     github::GitHub,
     layout::{FROM_PACKAGE, FROM_PROJECT, PACKAGES, aliases_for, folder_from_project},
     lock::{self, Lock, Package, Packages},
     manifest::{self, Manifest},
-    names::{self, Dependencies},
-    project::{Project, check_readable, in_file},
-    release::{Release, ReleaseLine, Repository, parse_version},
+    names::Dependencies,
+    project::Project,
+    release::{Release, ReleaseLine},
     select::select,
+    user_files::{Settings, UserFiles},
 };
 
 const IGNORE_ALL: &str = "# Written by `neoc install`, which gets all of this again.\n*\n";
@@ -47,6 +50,7 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     if let Request::Package(wanted) = request {
         add(&mut manifest, wanted, &old_lock, &mut downloads)?;
     }
+    // Also without `neoc.lock` if the manifest names nothing: there is nothing to lock then, and neoc writes no such file.
     let lock_fits = old_lock.dependencies == manifest.dependencies;
     // An error here is a warning later, where old packages are removed.
     let nothing_is_installed = || {
@@ -129,155 +133,6 @@ fn missing_packages<'a>(project: &Project, packages: &'a Packages) -> BTreeSet<&
         .values()
         .filter(|package| !project.has_matching_record(package));
     missing.map(|package| &package.release).collect()
-}
-
-/// What everything is prepared from. It is read again and compared before the project changes, because these files are
-/// read one after the other, and somebody can change them in the meantime.
-#[derive(PartialEq)]
-struct UserFiles {
-    manifest: Option<String>,
-    lock: Option<String>,
-    settings: Settings,
-}
-
-/// The file with the aliases of the project, or the one to get them.
-#[derive(PartialEq)]
-struct Settings {
-    file: ConfigurationFile,
-    text: Option<String>,
-}
-
-impl Settings {
-    fn read(project: &Project) -> Result<Self, Error> {
-        let text = project.read(ConfigurationFile::Json.name())?;
-        let luau_text = project.read(ConfigurationFile::Luau.name())?;
-        let (file, text) = match (text, luau_text) {
-            (Some(_), Some(_)) => {
-                return Err(format!(
-                    "{}: there is a {} too, and Luau does not take both",
-                    project.path(ConfigurationFile::Luau.name()).display(),
-                    ConfigurationFile::Json.name()
-                ));
-            }
-            (None, Some(text)) => (ConfigurationFile::Luau, Some(text)),
-            (text, None) => (ConfigurationFile::Json, text),
-        };
-        Ok(Self { file, text })
-    }
-}
-
-impl UserFiles {
-    fn read(project: &Project) -> Result<Self, Error> {
-        Ok(Self {
-            manifest: project.read(manifest::FILE)?,
-            lock: project.read(lock::FILE)?,
-            settings: Settings::read(project)?,
-        })
-    }
-
-    /// By their places in the project.
-    fn contents(&self) -> [(&'static str, Option<&str>); 3] {
-        [
-            (manifest::FILE, self.manifest.as_deref()),
-            (lock::FILE, self.lock.as_deref()),
-            (self.settings.file.name(), self.settings.text.as_deref()),
-        ]
-    }
-
-    fn manifest(&self, project: &Project) -> Result<Manifest, Error> {
-        let text = self.manifest.as_deref();
-        text.map_or_else(
-            || Ok(Manifest::new(project.name())),
-            |text| Manifest::parse(text, &project.path(manifest::FILE)),
-        )
-    }
-
-    fn lock(&self, project: &Project) -> Result<Lock, Error> {
-        let text = self.lock.as_deref();
-        text.map_or_else(
-            || Ok(Lock::default()),
-            |text| Lock::parse(text, &project.path(lock::FILE)),
-        )
-    }
-}
-
-/// Names a package in the manifest.
-fn add(
-    manifest: &mut Manifest,
-    wanted: &str,
-    lock: &Lock,
-    downloads: &mut Downloads,
-) -> Result<(), Error> {
-    let (repository, version) = match wanted.split_once('@') {
-        Some((repository, version)) => (repository, Some(parse_version(version)?)),
-        None => (wanted, None),
-    };
-    let repository: Repository = repository.parse()?;
-    let known = known_name(&repository, &manifest.dependencies)?;
-    let version = match version {
-        Some(version) => version,
-        None => downloads.latest(&repository)?,
-    };
-    let release = Release {
-        repository,
-        version,
-    };
-    let name = match known {
-        Some(name) => name,
-        None => new_name(&release, &manifest.dependencies, lock, downloads)?,
-    };
-    manifest.set_dependency(&name, &release)
-}
-
-/// The name that a repository has in the manifest.
-fn known_name(
-    repository: &Repository,
-    dependencies: &Dependencies,
-) -> Result<Option<String>, Error> {
-    let known: Vec<_> = dependencies
-        .iter()
-        .filter(|(_, release)| release.repository == *repository)
-        .map(|(name, _)| name.as_str())
-        .collect();
-    match known.as_slice() {
-        [] => Ok(None),
-        [name] => Ok(Some((*name).to_owned())),
-        several => {
-            let names = several.join("` and `");
-            Err(format!(
-                "{} names `{repository}` as `{names}`. Change the version there",
-                manifest::FILE
-            ))
-        }
-    }
-}
-
-/// What the package calls itself, or else its repository.
-fn new_name(
-    release: &Release,
-    dependencies: &Dependencies,
-    lock: &Lock,
-    downloads: &mut Downloads,
-) -> Result<String, Error> {
-    let own_name = downloads.name(release, lock.locked(release))?;
-    let name = match own_name.filter(|name| names::check_free(name).is_ok()) {
-        Some(name) => name,
-        None => {
-            let name = release.repository.name();
-            names::check_free(name)?;
-            name.to_owned()
-        }
-    };
-    if let Some((_, other)) = dependencies
-        .iter()
-        .find(|(other, _)| other.eq_ignore_ascii_case(&name))
-    {
-        return Err(format!(
-            "`{name}` is already the name of `{other}`. Give one of them another name in {}",
-            manifest::FILE
-        ));
-    }
-    Ok(name)
 }
 
 /// Versions that were locked keep their checksums, so nobody can change one unnoticed.

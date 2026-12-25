@@ -49,8 +49,8 @@ outcome yet.
 
 ### Names
 
-- A package gets the name in its manifest, or that of its repository. If neoc has an alias with that name itself, as for `@lute`, a package that names it so
-  gets no alias.
+- `neoc install example/pears` calls a package by the name in its manifest. If neoc has an alias with that name itself, as for `@lute`, it takes the name of the
+  repository. A manifest can still name a package `lute`. Then it is installed, but gets no alias.
 - neoc does not look outside of a package for a name that this does not explain, and `neoc install` warns about one that it sees in a `require`. Luau's checker and
   editors do look there, so they can accept what neoc refuses. Tests and examples in a package can cause warnings that matter to nobody.
 - Every alias of a project that leads into `neoc_packages` by a relative path belongs to neoc, which removes it if no package has that name.

@@ -7,7 +7,7 @@ use crate::{
 #[derive(Default)]
 pub struct Module {
     functions: Vec<interface::Function>,
-    modules: Vec<interface::Module>,
+    modules: Vec<(&'static str, Self)>,
 }
 
 impl Module {
@@ -19,7 +19,7 @@ impl Module {
     ///
     /// It takes up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, whole numbers of up to 64 bits, and [`Data`](crate::Data) for
     /// tables and what can be left out. It returns nothing, one of these, `String`, `Vec<u8>`, a `Vec` of `String` or `Vec<u8>`, an
-    /// `Option` of what `Data` can be made from, or a `Result` of one of these with an error that implements
+    /// `Option` of `f64`, `bool`, a text or `Data`, or a `Result` of one of these with an error that implements
     /// [`ErrorCode`](crate::ErrorCode). A script that passes something else gets an error, as it does for an `Err`, and for a
     /// panic.
     ///
@@ -54,15 +54,20 @@ impl Module {
 
     /// Adds a module, which scripts get as a table in this one.
     pub fn module(mut self, name: &'static str, module: Self) -> Self {
-        self.modules.push(module.into_interface(name));
+        self.modules.push((name, module));
         self
     }
 
+    /// What it returns is never freed, so this is only for a library that is complete.
     fn into_interface(self, name: &'static str) -> interface::Module {
+        let modules = self.modules.into_iter();
+        let modules: Vec<_> = modules
+            .map(|(name, module)| module.into_interface(name))
+            .collect();
         interface::Module {
             name: text(name),
             functions: List::new(self.functions.leak()),
-            modules: List::new(self.modules.leak()),
+            modules: List::new(modules.leak()),
         }
     }
 
@@ -86,11 +91,17 @@ macro_rules! export {
         pub extern "C" fn neoc_module_v1() -> *const $crate::interface::Module {
             static MODULE: ::std::sync::OnceLock<&$crate::interface::Module> =
                 ::std::sync::OnceLock::new();
-            // A panic must not leave this function. Rust has printed it, and `neoc` refuses a library without a module.
-            ::std::panic::catch_unwind(|| {
+            let module = ::std::panic::catch_unwind(|| {
                 *MODULE.get_or_init(|| $crate::Module::into_library(($module)()))
-            })
-            .map_or(::std::ptr::null(), ::std::ptr::from_ref)
+            });
+            match module {
+                Ok(module) => module,
+                // A panic must not leave this function. Rust has printed it, and `neoc` refuses a library without a module.
+                Err(panic) => {
+                    $crate::drop_panic(panic);
+                    ::std::ptr::null()
+                }
+            }
         }
     };
 }

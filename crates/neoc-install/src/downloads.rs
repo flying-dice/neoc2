@@ -13,12 +13,14 @@ use crate::{
     Error,
     archive::Files,
     checksum,
+    disk::in_file,
     github::GitHub,
     layout::{files_in, library_in, write_record},
     lock::{self, Package},
     manifest::{self, Manifest},
-    package_names::{Configuration, configurations_without_aliases_of_author, warnings_for_names},
-    project::in_file,
+    package_aliases::{
+        Configuration, configurations_without_aliases_of_author, warnings_for_names,
+    },
     release::{Release, Repository},
     system,
 };
@@ -187,7 +189,7 @@ impl Contents {
     fn unpack(release: &Release, archive: impl Read) -> Result<Self, Error> {
         let files = Files::unpack(archive).map_err(|error| format!("`{release}`: {error}"))?;
         // It can be of use without an `init.luau`: scripts can load its files one by one.
-        if !files.has_luau() {
+        if !files.has_scripts() {
             return Err(format!(
                 "`{release}` is not a package: it has no file of Luau"
             ));

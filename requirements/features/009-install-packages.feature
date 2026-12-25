@@ -189,6 +189,17 @@ Feature: Install packages
       And stderr contains "neoc.lock does not fit loom.config.luau"
       And my project is as it was
 
+    Scenario: A project without packages needs no `neoc.lock`
+      Given I deleted `neoc.lock`
+      And a file `loom.config.luau` containing:
+        """
+        return { package = { name = "shop", version = "1.0.0" } }
+        """
+      When I run `neoc install --locked`
+      Then it exits with status 0
+      And my project has no packages
+      And there is no `neoc.lock`
+
   Rule: Packages can use packages
 
     Scenario: A package finds what it uses, and I do not see it
@@ -222,28 +233,38 @@ Feature: Install packages
       When I run `neoc main.luau`
       Then it prints a line containing "not found"
 
-    Scenario: A name that a package does not explain is a warning
+    Scenario Outline: A name that a package does not explain is a warning
       Given `example/pears` has released `v1.2.0` with the files:
-        | src/test.luau | return require("@plums/seeds") |
+        | src/test.luau | return <require> |
       When I run `neoc install example/pears`
       Then it prints a line containing "installed example/pears@v1.2.0"
       And it prints a line containing "warning: src/test.luau of `example/pears@v1.2.0` loads `@plums`"
 
+      Examples:
+        | require                    |
+        | require("@plums/seeds")    |
+        | require(("@plums/seeds"))  |
+        | require(`@plums/seeds`)    |
+
     Scenario: A name that led into the author's own packages is a warning too
       Given `example/pears` has released `v1.2.0` with the files:
-        | .luaurc         | { "aliases": { "plums": "./neoc_packages/github.com/example/plums@v1.0.0/plums" } } |
-        | tests/.luaurc   | { "aliases": { "figs": "./figs" } }                                                   |
-        | tests/a.luau    | return require("@figs")                                                               |
-        | src/shop.luau   | return { require("@plums"), require("@figs") }                                        |
+        | .luaurc       | { "aliases": { "plums": "./neoc_packages/github.com/example/plums@v1.0.0/plums" } } |
+        | src/shop.luau | return require("@plums")                                                            |
       When I run `neoc install example/pears`
       Then it prints a line containing "warning: src/shop.luau of `example/pears@v1.2.0` loads `@plums`"
-      And it prints a line containing "warning: src/shop.luau of `example/pears@v1.2.0` loads `@figs`"
 
-    Scenario: Only the first of many names that a package does not explain are listed
+    Scenario: A name counts only where Luau looks for it
       Given `example/pears` has released `v1.2.0` with the files:
-        | many.luau | return { require("@a10"), require("@a11"), require("@a12"), require("@a13"), require("@a14"), require("@a15"), require("@a16"), require("@a17"), require("@a18"), require("@a19"), require("@a20"), require("@a21"), require("@a22"), require("@a23"), require("@a24"), require("@a25"), require("@a26"), require("@a27"), require("@a28"), require("@a29"), require("@a30"), require("@a31"), require("@a32") } |
+        | tests/.luaurc | { "aliases": { "figs": "./figs" } } |
+        | tests/a.luau  | return require("@figs")             |
+        | src/shop.luau | return require("@figs")             |
       When I run `neoc install example/pears`
-      Then it prints a line containing "loads `@a29`"
+      Then it prints a line containing "warning: src/shop.luau of `example/pears@v1.2.0` loads `@figs`"
+
+    Scenario: Only the first 20 names that a package does not explain are listed
+      Given `example/pears` has released `v1.2.0` with a file that loads 23 unknown names
+      When I run `neoc install example/pears`
+      Then stdout has 20 lines containing "but the package does not say what that is"
       And it prints a line containing "warning: `example/pears@v1.2.0` loads 3 more names"
 
     Scenario: A package can be called batteries

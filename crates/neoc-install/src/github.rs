@@ -53,7 +53,8 @@ impl GitHub {
     pub fn latest(&self, repository: &Repository) -> Result<Version, Error> {
         let path = format!("{repository}/releases/latest");
         let response = self.get(&path)?.ok_or_else(|| {
-            format!("GitHub has no public repository `{repository}` with a release")
+            let server = self.server();
+            format!("{server} has no public repository `{repository}` with a release")
         })?;
         // GitHub leads to `releases/tag/v1.2.0`, or without a release to `releases`.
         let (_, tag) = response
@@ -78,7 +79,8 @@ impl GitHub {
         ))?
         .ok_or_else(|| {
             format!(
-                "GitHub has no public `{release}`, with a tag `{}`",
+                "{} has no public `{release}`, with a tag `{}`",
+                self.server(),
                 release.tag()
             )
         })
@@ -115,12 +117,15 @@ impl GitHub {
     }
 
     fn failed(&self, path: &str, reason: &dyn std::fmt::Display) -> Error {
-        // The address of a mirror can have a password in it.
-        let server = if self.url == GITHUB {
-            GITHUB
+        format!("cannot get {path} from {}: {reason}", self.server())
+    }
+
+    /// For errors. The address of a mirror can have a password in it.
+    fn server(&self) -> String {
+        if self.url == GITHUB {
+            "GitHub".to_owned()
         } else {
-            &format!("the server in {MIRROR}")
-        };
-        format!("cannot get {path} from {server}: {reason}")
+            format!("the server in {MIRROR}")
+        }
     }
 }

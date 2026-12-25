@@ -15,6 +15,7 @@ Feature: Use a native module
       fn count() -> i32                                 // returns 3
       fn copies(text: &str, count: u8) -> String
       fn first_word(text: &str) -> &str
+      fn second_word(text: &str) -> Option<&str>
       fn sell(count: u32) -> Result<u32, SoldOut>       // of 3 pears
       fn list(options: Data) -> Data                    // the name and size of each pear, from the size `smallest` on
       fn size_of(name: &str) -> Option<f64>
@@ -39,6 +40,8 @@ Feature: Use a native module
       | pears.count()                     | 3                    |
       | pears.copies("ab", 3)             | ababab               |
       | pears.first_word("green pears")   | green                |
+      | pears.second_word("green pears")  | pears                |
+      | pears.second_word("pears")        | nil                  |
       | pears.sell(1)                     | 2                    |
       | pears.numbers.largest()           | 18446744073709551615 |
       | pears.numbers.position(7)         | 7                    |
@@ -86,6 +89,19 @@ Feature: Use a native module
       | library              | error                    |
       | for another system   | it is for another system |
       | not made for neoc    | made for another version of neoc, or is no module |
+
+  Scenario: A folder with the name of a library is none
+    Given a file `main.luau` containing:
+      """
+      print(require("./plums/native"))
+      """
+    And a file `plums/native.luau` containing:
+      """
+      return "plums"
+      """
+    And the library `plums/native` is a folder
+    When I run `neoc main.luau`
+    Then stdout is "plums"
 
   Scenario: A library that the system cannot open
     Given a file `plums/native.luau` containing:

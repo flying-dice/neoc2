@@ -38,7 +38,7 @@ const MOST_UPVALUES: c_int = u8::MAX as c_int;
 /// from one of those by adding names and taking them away. Such a path is empty where nothing is left to
 /// take away. Only [`Self::read`] and [`Self::native_library`] get another kind, the one from [`Self::real_path`].
 ///
-/// A path that these two return must have no `..`, and on Windows no name like `D:pears` in the middle. Nothing is
+/// A path that [`Self::locate`] or [`Self::alias`] returns must have no `..`, and on Windows no name like `D:pears` in the middle. Nothing is
 /// found by one that has.
 ///
 /// A panic in any of these functions ends the process. `read` and those for libraries can return an error instead.

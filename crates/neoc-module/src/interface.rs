@@ -12,8 +12,8 @@
 //! - What an argument points to is there until `neoc` has read the result and called its `free`, if it has one. What a
 //!   result points to is there as long, so it can point into an argument.
 //! - `neoc` may call a function on any thread, and on several at once. A library is never unloaded.
-//! - All texts have their length, and no zero at the end. They are UTF-8, unless their kind says
-//!   otherwise.
+//! - The length of a text is all of it. No zero needs to follow, and one inside belongs to the text. Texts are UTF-8, unless their
+//!   kind says otherwise.
 
 use std::ffi::c_void;
 
@@ -25,6 +25,9 @@ pub type Entry = extern "C" fn() -> *const Module;
 
 /// `neoc` refuses a function with more parameters.
 pub const MAX_PARAMETERS: usize = 8;
+
+/// `neoc` refuses a function that is in more modules than this, with the one of the library.
+pub const DEEPEST_MODULE: usize = 100;
 
 /// How many lists and maps can be around a [`Data`] in the end, for both directions.
 pub const DEEPEST_DATA: usize = 100;
@@ -89,11 +92,12 @@ pub union Payload {
 
 /// A value of a kind that only it says, such as what a script can put into a table. Each side copies what it keeps.
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct Data {
     /// [`kind::NOTHING`], [`kind::F64`], [`kind::BOOL`], [`kind::TEXT`], [`kind::BYTES`], [`kind::LIST`] or [`kind::MAP`].
     ///
-    /// `neoc` passes a text as `TEXT` if it is UTF-8, and else as `BYTES`. An empty table can be either, and `neoc` passes it as
-    /// a `LIST`: take that for an empty map where you want one. A module can return both.
+    /// `neoc` passes a text as `TEXT` if it is UTF-8, and else as `BYTES`. An empty table can be a
+    /// `LIST` or a `MAP`, and `neoc` passes it as a `LIST`: take that for an empty map where you want one. A module can return both.
     pub kind: u32,
     pub payload: Payload,
 }

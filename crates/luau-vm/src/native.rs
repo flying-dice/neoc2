@@ -9,7 +9,10 @@ mod tests;
 use luau_sys::*;
 use neoc_module::{
     KeptData,
-    interface::{Function, List, MAX_PARAMETERS, Module, NamedData, Payload, Returned, Text, kind},
+    interface::{
+        DEEPEST_MODULE, Function, List, MAX_PARAMETERS, Module, NamedData, Payload, Returned, Text,
+        kind,
+    },
 };
 
 use crate::{
@@ -103,7 +106,7 @@ kinds! {
 pub struct NativeModule(&'static Module);
 
 impl NativeModule {
-    /// Returns an error if there is no module, if a name in it is not UTF-8 or has a zero byte, if a function takes too many arguments, or if this
+    /// Returns an error if there is no module, if a name in it is not UTF-8 or has a zero byte, if a function takes too many arguments or is in too many modules, or if this
     /// program is too old for it.
     ///
     /// # Safety
@@ -113,7 +116,7 @@ impl NativeModule {
         // SAFETY: as above.
         unsafe {
             let module = module.as_ref().ok_or("it could not make its module")?;
-            check(module)?;
+            check(module, 1)?;
             Ok(Self(module))
         }
     }
@@ -128,9 +131,16 @@ impl NativeModule {
     }
 }
 
+/// `depth` counts this module and those around it.
+///
 /// # Safety
 /// The module must be as [`NativeModule::new`] asks for it.
-unsafe fn check(module: &Module) -> Result<(), String> {
+unsafe fn check(module: &Module, depth: usize) -> Result<(), String> {
+    if depth > DEEPEST_MODULE {
+        return Err(format!(
+            "it has more than {DEEPEST_MODULE} modules in each other"
+        ));
+    }
     // SAFETY: as above.
     unsafe {
         for function in module.functions.items() {
@@ -150,7 +160,7 @@ unsafe fn check(module: &Module) -> Result<(), String> {
         }
         for inner in module.modules.items() {
             name_of(&inner.name)?;
-            check(inner)?;
+            check(inner, depth + 1)?;
         }
     }
     Ok(())
