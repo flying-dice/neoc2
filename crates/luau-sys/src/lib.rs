@@ -71,6 +71,7 @@ unsafe extern "C-unwind" {
     pub fn lua_createtable(l: *mut lua_State, items: c_int, fields: c_int);
     pub fn lua_error(l: *mut lua_State) -> !;
     pub fn lua_gc(l: *mut lua_State, what: c_int, data: c_int) -> c_int;
+    pub fn lua_getallocf(l: *mut lua_State, data: *mut *mut c_void) -> Option<lua_Alloc>;
     pub fn lua_getinfo(
         l: *mut lua_State,
         level: c_int,

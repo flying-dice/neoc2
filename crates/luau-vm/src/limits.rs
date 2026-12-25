@@ -74,8 +74,6 @@ impl Limiter {
     /// [`detach`](Self::detach) first.
     pub unsafe fn attach(&self, main: *mut lua_State) {
         self.main.set(main);
-        // SAFETY: `main` is open.
-        unsafe { (*lua_callbacks(main)).userdata = ptr::from_ref(self).cast_mut().cast() };
     }
 
     /// Closing the main state frees it before the last of its memory, so it is not used from here on.
@@ -253,8 +251,13 @@ unsafe extern "C-unwind" fn interrupt(l: *mut lua_State, collecting: c_int) {
     /// Making something can take a while, and until then a loop is slower.
     const MOST_TURNS_TO_WAIT: u32 = 1000;
 
-    // SAFETY: only a limiter sets this, and `l` is running.
-    let limiter = unsafe { &*(*lua_callbacks(l)).userdata.cast::<Limiter>() };
+    let mut limiter = ptr::null_mut();
+    // SAFETY: `l` is running. Only a limiter sets this, and only a VM from `new_state` has one that
+    // does, which gave its address with the allocator.
+    let limiter = unsafe {
+        lua_getallocf(l, &mut limiter);
+        &*limiter.cast::<Limiter>()
+    };
     if collecting >= 0 {
         // Luau can take a collection here, but no error.
         if limiter.used.get() > limiter.collect_above.get() {

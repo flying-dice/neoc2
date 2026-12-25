@@ -51,6 +51,7 @@ CHECK(lua_concat, void (*)(lua_State*, int));
 CHECK(lua_cpcall, int (*)(lua_State*, lua_CFunction, void*));
 CHECK(lua_createtable, void (*)(lua_State*, int, int));
 CHECK(lua_gc, int (*)(lua_State*, int, int));
+CHECK(lua_getallocf, lua_Alloc (*)(lua_State*, void**));
 CHECK(lua_getinfo, int (*)(lua_State*, int, const char*, lua_Debug*));
 CHECK(lua_getlightuserdataname, const char* (*)(lua_State*, int));
 CHECK(lua_getthreaddata, void* (*)(lua_State*));
