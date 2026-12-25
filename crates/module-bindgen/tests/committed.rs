@@ -37,7 +37,8 @@ const SYSTEMS: [&str; 6] = [
 /// The crates that the bindings use.
 const CRATES: [&str; 2] = ["luau-vm", "lute"];
 
-/// The files that cargo has built for all systems. Only they say where cargo puts them.
+/// The files that cargo has built for all systems. Their paths come from cargo's messages in JSON: nothing else
+/// says where it puts them.
 static LIBRARIES: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
     let mut build = Command::new(env::var_os("CARGO").unwrap());
     build.args([

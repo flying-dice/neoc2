@@ -100,10 +100,10 @@ impl Entry<'_> {
         }
         let failing = bindings.iter().filter_map(|(binding, systems)| {
             let about = about_error(binding.error.as_ref()?);
-            let is_everywhere = signatures
+            let fails_wherever_it_is = signatures
                 .iter()
                 .any(|(other, on)| has_same_types(binding, other) && on == systems);
-            let on = restriction(systems, all).filter(|_| !is_everywhere);
+            let on = restriction(systems, all).filter(|_| !fails_wherever_it_is);
             let on = on.map_or(String::new(), |on| format!(" {on}"));
             Some(format!("If `{}` fails{on}, {about}", signature(binding)))
         });
