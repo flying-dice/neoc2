@@ -10,7 +10,7 @@ pub use system::{Terminal, output, size, wait_until_shown};
 /// Whether somebody can see a question and answer it, both at the same terminal. What a script wrote into a pipe can come to the same terminal after the
 /// question, such as with `| tee log`, and look like another one. So nobody is asked then.
 pub fn can_prompt() -> bool {
-    let comes_no_output_later = || io::stdout().is_terminal() || !system::is_stdout_a_pipe();
+    let comes_no_output_later = || io::stdout().is_terminal() || !system::stdout_may_delay_output();
     io::stdin().is_terminal()
         && io::stderr().is_terminal()
         && system::is_one_terminal()
@@ -36,6 +36,12 @@ fn drop_until_quiet(
         }
     }
     Err(io::Error::other("the terminal does not stop sending"))
+}
+
+/// For a terminal that does not show what people type, or does not give it line by line. A program that sets it like that
+/// reads the keys itself, and nobody expects a question of neoc then.
+fn unusual() -> io::Error {
+    io::Error::other("the terminal is set for another program")
 }
 
 /// Of what people see without going back.
@@ -70,7 +76,7 @@ mod system {
         },
     };
 
-    use super::{QUIET, Size, drop_until_quiet};
+    use super::{QUIET, Size, drop_until_quiet, unusual};
 
     /// The terminal behind stdin. Until [`Self::start_input`], it does not show what people type. That would come between the
     /// question and its answer, and a script can make the terminal itself type by asking it something.
@@ -87,6 +93,13 @@ mod system {
             // for the shell until neoc is in front.
             tcflush(&input, QueueSelector::IFlush)?;
             let before = tcgetattr(&input)?;
+            let (keys, lines) = (before.input_modes, before.local_modes);
+            let is_usual = lines.contains(LocalModes::ICANON | LocalModes::ECHO)
+                && keys.contains(InputModes::ICRNL)
+                && !keys.intersects(InputModes::IGNCR | InputModes::INLCR);
+            if !is_usual {
+                return Err(unusual());
+            }
             let mut silent = before.clone();
             // Without lines, so that `poll` sees each letter. Without signals, because Ctrl+C would leave the terminal
             // like this. It works again a moment later.
@@ -111,13 +124,9 @@ mod system {
             })
         }
 
-        /// From now on people see what they type again, if they did before. Enter ends a line until this is dropped. If a
-        /// signal ends neoc before that, only this change stays, which does no harm.
+        /// From now on people see what they type again.
         pub fn start_input(&self) -> io::Result<File> {
-            let mut settings = self.before.clone();
-            settings.input_modes -= InputModes::IGNCR | InputModes::INLCR;
-            settings.input_modes |= InputModes::ICRNL;
-            tcsetattr(&self.input, OptionalActions::Flush, &settings)?;
+            tcsetattr(&self.input, OptionalActions::Flush, &self.before)?;
             self.input.try_clone()
         }
     }
@@ -147,7 +156,7 @@ mod system {
     }
 
     /// Also for a socket, or if the system does not say.
-    pub fn is_stdout_a_pipe() -> bool {
+    pub fn stdout_may_delay_output() -> bool {
         let stdout = io::stdout().as_fd().try_clone_to_owned();
         let found = stdout.and_then(|stdout| File::from(stdout).metadata());
         found.map_or(true, |found| {
@@ -181,12 +190,12 @@ mod system {
     };
 
     use windows_sys::Win32::System::Console::{
-        CONSOLE_SCREEN_BUFFER_INFO, ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING,
-        FlushConsoleInputBuffer, GetConsoleMode, GetConsoleScreenBufferInfo,
-        GetNumberOfConsoleInputEvents, SetConsoleMode,
+        CONSOLE_SCREEN_BUFFER_INFO, ENABLE_ECHO_INPUT, ENABLE_LINE_INPUT, ENABLE_PROCESSED_INPUT,
+        ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, FlushConsoleInputBuffer,
+        GetConsoleMode, GetConsoleScreenBufferInfo, GetNumberOfConsoleInputEvents, SetConsoleMode,
     };
 
-    use super::{QUIET, Size, drop_until_quiet};
+    use super::{QUIET, Size, drop_until_quiet, unusual};
 
     /// The console. While this is there, it obeys escape sequences, which it does not always do. It only shows what
     /// people type once somebody reads it.
@@ -204,6 +213,13 @@ mod system {
             let mut mode_before = 0;
             // SAFETY: the handle is open, and the call only writes the mode.
             check(unsafe { GetConsoleMode(output.as_raw_handle(), &mut mode_before) })?;
+            let mut input_mode = 0;
+            // SAFETY: the handle is open, and the call only writes the mode.
+            check(unsafe { GetConsoleMode(input.as_raw_handle(), &mut input_mode) })?;
+            let usual = ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT;
+            if input_mode & usual != usual {
+                return Err(unusual());
+            }
             let result = Self {
                 input,
                 output,
@@ -256,7 +272,7 @@ mod system {
     }
 
     /// Also if the system does not say, as for `NUL`.
-    pub fn is_stdout_a_pipe() -> bool {
+    pub fn stdout_may_delay_output() -> bool {
         let stdout = io::stdout().as_handle().try_clone_to_owned();
         let found = stdout.and_then(|stdout| File::from(stdout).metadata());
         found.map_or(true, |found| !found.is_file())

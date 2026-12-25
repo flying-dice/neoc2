@@ -80,7 +80,7 @@ impl Question<'_> {
         let terminal = Terminal::silenced()?;
         // What was typed until the question is there is dropped, and only then comes the mark that asks for an answer.
         terminal.drop_input()?;
-        // A script can have set the terminal so that a new line does not start on the left.
+        // The terminal can be set so that a new line does not start on the left.
         let text = format!("{RESET}{note}{}", self.text()).replace('\n', "\r\n");
         output.write_all(text.as_bytes())?;
         wait_until_shown()?;
@@ -157,24 +157,17 @@ fn visible_characters(text: &str) -> impl Iterator<Item = char> {
 }
 
 /// The end of the input is a no, also right behind an answer without a line ending.
-fn read_answer(input: impl BufRead) -> io::Result<Reply> {
-    let mut answer = Vec::new();
-    for byte in input.bytes() {
-        match byte? {
-            // Enter is the second one if the terminal gives each key as it is typed.
-            b'\n' | b'\r' => return Ok(reply_for(&String::from_utf8_lossy(&answer))),
-            byte => answer.push(byte),
-        }
+fn read_answer(mut input: impl BufRead) -> io::Result<Reply> {
+    let mut answer = String::new();
+    input.read_line(&mut answer)?;
+    if !answer.ends_with('\n') {
+        return Ok(Reply::Deny);
     }
-    Ok(Reply::Deny)
-}
-
-fn reply_for(answer: &str) -> Reply {
-    match answer.trim().to_ascii_lowercase().as_str() {
+    Ok(match answer.trim().to_ascii_lowercase().as_str() {
         "" | "n" | "no" => Reply::Deny,
         "o" | "once" => Reply::Allow,
         _ => Reply::AskAgain("Please answer with one of the letters in brackets.\n"),
-    }
+    })
 }
 
 #[cfg(test)]
@@ -187,9 +180,7 @@ mod tests {
         for no in ["", "\n", "n\n", "NO\n", "o", "yes"] {
             assert!(matches!(answer_to(no.as_bytes()), Reply::Deny), "{no:?}");
         }
-        for yes in ["Once\n", "o\r\n", "o\r"] {
-            assert!(matches!(answer_to(yes.as_bytes()), Reply::Allow), "{yes:?}");
-        }
+        assert!(matches!(answer_to(b"Once\n"), Reply::Allow));
         assert!(matches!(answer_to(b"yes\no\n"), Reply::AskAgain(_)));
     }
 

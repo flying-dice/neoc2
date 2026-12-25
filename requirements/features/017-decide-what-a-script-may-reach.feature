@@ -161,7 +161,8 @@ Feature: Decide what a script may reach
     does not read what a project lists under `allow` in its `neoc.json`.
 
     Without a terminal nobody could answer, so neoc refuses at once. It also does that where the question could be hidden: if the terminal is too small
-    for it, if stdin and stderr are different terminals, or if what a script prints goes through a pipe.
+    for it, if stdin and stderr are different terminals, or if what a script prints goes through a pipe. And it does if another program has set the
+    terminal to read each key itself.
 
     Scenario: Without a terminal a script does not wait for an answer
       When I run `neoc main.luau`

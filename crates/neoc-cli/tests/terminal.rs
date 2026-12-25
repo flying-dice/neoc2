@@ -222,25 +222,35 @@ fn nobody_is_asked_at_another_terminal() {
     assert!(shown.contains("permission denied"), "{shown}");
 }
 
-#[test]
-fn a_question_works_however_the_terminal_was_set() {
+/// The same as [`run`], after `stty` with these settings. The answer is a yes.
+fn run_after_stty(settings: &str) -> String {
     let dir = shop("require('@lute/fs') print('loaded')");
-    // Enter ends no line, or nothing waits for the end of one. In both, a new line does not start on the left.
-    for settings in ["-onlcr -icrnl igncr", "-onlcr -icrnl -icanon -echo"] {
-        let mut shell = Command::new("sh");
-        let command = format!(
-            "stty {settings} && before=$(stty -g) && \"$0\" main.luau && [ $before = $(stty -g) ] && echo same"
-        );
-        shell.args(["-c", &command, env!("CARGO_BIN_EXE_neoc")]);
-        let shown = talk(shell, dir.path(), SCREEN, |shown, controller| {
-            if shown.ends_with(b"> ") {
-                controller.write_all(b"o\r").unwrap();
-            }
-        });
-        assert!(
-            shown.contains("load @lute/fs\r\n  at main.luau:1"),
-            "{shown}"
-        );
-        assert!(shown.ends_with("loaded\nsame\n"), "{shown}");
+    let mut shell = Command::new("sh");
+    let command = format!("stty {settings} && \"$0\" main.luau");
+    shell.args(["-c", &command, env!("CARGO_BIN_EXE_neoc")]);
+    talk(shell, dir.path(), SCREEN, |shown, controller| {
+        if shown.ends_with(b"> ") {
+            controller.write_all(b"o\n").unwrap();
+        }
+    })
+}
+
+#[test]
+fn each_line_of_a_question_starts_on_the_left() {
+    let shown = run_after_stty("-onlcr");
+    assert!(
+        shown.contains("load @lute/fs\r\n  at main.luau:1"),
+        "{shown}"
+    );
+    assert!(shown.ends_with("loaded\n"), "{shown}");
+}
+
+#[test]
+fn nobody_is_asked_at_a_terminal_that_is_set_for_another_program() {
+    for settings in ["-icanon min 0 time 0", "-echo", "-icrnl", "igncr", "inlcr"] {
+        let shown = run_after_stty(settings);
+        assert!(shown.contains("set for another program"), "{shown}");
+        assert!(shown.contains("permission denied"), "{shown}");
+        assert!(!shown.contains("[n]o"), "{shown}");
     }
 }
