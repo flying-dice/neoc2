@@ -23,7 +23,8 @@ are against a question in the terminal.
   both Deno and Node.js have had holes there.
 
 **Who says what a function can reach**
-- **Whoever gives functions to scripts marks each one**: it reaches nothing, or it needs these abilities. The bindgen does not guess.
+- **Whoever gives functions to scripts marks each one** with the permissions that it needs, which can be none. The bindgen does not guess. None are
+  needed by a function that reaches nothing, or that only tells what a script may always learn, as listed under Consequences.
 - **A function without a mark needs `all`.** So what nobody has looked at is refused, and not let through.
 - **Native code of a package needs `all`**, because it can do whatever the program can. A permission for single packages can come with the [package
   manager](2026-12-23-install-modules-as-packages.md).
@@ -51,5 +52,6 @@ are against a question in the terminal.
 - `require` needs no permission. So a script can load any Luau file that the user can read, and see from an error whether a file is there.
 - Without a permission a script also learns its arguments, the current and the home folder, where `neoc` is, and the system and its processor.
 - A project written for Lute runs with its files unchanged, but whoever runs it adds the permissions, or `--allow=all`.
-- #1 need not change before `@rust/std` ships, but each of its functions needs a mark, or it is only there with `all`.
-- To allow more by default later breaks nobody. To refuse more later would.
+- The bindgen for Rust's standard library ([issue #1](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/1)) need not change before
+  `@rust/std` ships, but each of its functions needs a mark, or it is only there with `all`.
+- To refuse more by default later would break scripts. To allow more would break none, but takes away what people count on, so it needs a decision too.
