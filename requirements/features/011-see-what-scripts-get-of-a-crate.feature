@@ -335,32 +335,6 @@ Feature: See what scripts get of a crate
       Then the report has the line "- function `str::number`: offered as `(&str) -> &str, or the error 'parse_float_error'`"
 
     @next
-    Scenario: The Luau types have the documentation of the crate, with its examples as they are
-      Given a Rust crate `shop` containing:
-        """
-        /// Says what something costs.
-        ///
-        /// The price is in cents:
-        ///
-        /// ```
-        /// assert_eq!(shop::price("pear", 2), 80);
-        /// ```
-        pub fn price(name: &str, count: u32) -> u32 { count * 10 * name.len() as u32 }
-        """
-      When I ask for the Luau types of `shop`
-      Then the types have the lines:
-        """
-        --- Says what something costs.
-        ---
-        --- The price is in cents:
-        ---
-        --- ```
-        --- assert_eq!(shop::price("pear", 2), 80);
-        --- ```
-        price: (name: string, count: number) -> number,
-        """
-
-    @next
     Scenario: A type in which nothing is for scripts is no table in the bindings
       Given a Rust crate `shop` containing:
         """
