@@ -340,9 +340,13 @@ fn refused<'tcx, T>(reason: String) -> Result<T, Stop<'tcx>> {
     Err(Stop::Refused(Stage::Whole, reason))
 }
 
+/// More than a script would want, and as many as the arguments that `luau-vm` passes.
+const MOST_RESULTS: usize = 8;
+
 /// What a script has for an `Option` of this type. Each of several results can be `nil` then.
 ///
-/// `None` if a script could not tell the `Option`'s `None` from what it can have inside: another `None`, or `()`.
+/// `None` if a script could not tell from the first result whether there is any: with another `None` or `()` in its place, whatever
+/// comes behind that.
 fn or_nil(of: LuauType) -> Option<LuauType> {
     match of {
         LuauType::Nothing | LuauType::Optional(_) => None,
@@ -860,11 +864,35 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             };
             return Ok((nothing, Returns::Never));
         }
+        if self.has_too_many_results(value) {
+            let reason = format!("it gives more than {MOST_RESULTS} results");
+            return Err(Stop::Refused(Stage::Result, reason));
+        }
         let Some((luau, returns)) = self.given(value, written) else {
             let reason = format!("it gives `{}`", self.short(value, written));
             return Err(Stop::Refused(Stage::Result, reason));
         };
         Ok((self.in_both_languages(value, written, luau), returns))
+    }
+
+    /// Whether the pairs in it have more parts than [`MOST_RESULTS`]. It stops there, since a short name can be for a type with
+    /// millions of them: a pair of twice the pair before, and so on.
+    fn has_too_many_results(&self, value: Ty<'tcx>) -> bool {
+        let mut results = 0;
+        let mut pending = vec![value];
+        while let Some(part) = pending.pop() {
+            match *part.kind() {
+                ty::Tuple(both) if both.len() == 2 => pending.extend(both),
+                ty::Adt(option, of) if self.tcx.is_diagnostic_item(sym::Option, option.did()) => {
+                    pending.push(of.type_at(0))
+                }
+                _ => results += 1,
+            }
+            if results > MOST_RESULTS {
+                return true;
+            }
+        }
+        false
     }
 
     /// What a script gets for a value, and how. `None` if it cannot have it.
