@@ -22,6 +22,9 @@ texts and [values of Rust](features/016-hold-rust-values.feature) such as `Durat
 [report](../crates/rust-std/generated/report.md) says which items it offers, and why it does not offer the others. `neoc` itself refuses a few more,
 such as `thread.park`, with a reason of its own.
 
+[Packages](features/009-install-packages.feature) made by others come into a project with `neoc install example/pears`, and a script loads one with `require("@pears")`.
+[How to publish one](../docs/publish-a-package.md).
+
 For files, the network, other programs and environment variables, a script needs a [permission](features/017-decide-what-a-script-may-reach.feature),
 as in `--allow=read,network`.
 
@@ -34,5 +37,5 @@ as in `--allow=read,network`.
 ## Later
 
 - Modules and Luau types for any Rust crate, your own included, from the same [bindgen](MODULE-BINDGEN.md)
-- [Packages](features/009-install-packages.feature), installed as with Node.js: the native module for your system, and its Luau types
+- The native modules of [packages](features/009-install-packages.feature). They can be installed already, but scripts cannot load them
 - Many threads

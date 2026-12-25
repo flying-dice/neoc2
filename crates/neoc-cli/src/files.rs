@@ -184,6 +184,15 @@ impl Files for FilesAndLibrary {
         let is_offered = name != "batteries" || has_library_prefix(from);
         (is_offered && self.is_directory(&folder)).then_some(folder)
     }
+
+    /// The folder of an installed package. Or else a package that does not say what it needs would work in some projects,
+    /// and get whatever they call by that name.
+    fn outermost_configuration_folder(&self, file: &Path) -> Option<PathBuf> {
+        let mut folders = file.ancestors().skip(1);
+        folders
+            .find(|folder| neoc_packages::is_package(folder))
+            .map(Path::to_owned)
+    }
 }
 
 /// `None` also for an empty or relative `HOME`, which would lead into the current directory.
