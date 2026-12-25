@@ -2,6 +2,12 @@
 
 #include <stdio.h>
 
+// In one piece, also if several threads do this.
+extern "C" void write_stdout(const char* text, size_t size)
+{
+    fwrite(text, 1, size, stdout);
+}
+
 extern "C" void flush_stdout()
 {
     fflush(stdout);

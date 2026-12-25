@@ -74,7 +74,6 @@ pub use require::*;
 unsafe extern "C-unwind" {
     pub fn lua_callbacks(l: *mut lua_State) -> *mut lua_Callbacks;
     pub fn lua_callyieldable(l: *mut lua_State, arguments: c_int, results: c_int) -> c_int;
-    pub fn lua_call(l: *mut lua_State, arguments: c_int, results: c_int);
     pub fn lua_checkstack(l: *mut lua_State, space: c_int) -> c_int;
     pub fn lua_close(l: *mut lua_State);
     pub fn lua_concat(l: *mut lua_State, n: c_int);
@@ -128,7 +127,6 @@ unsafe extern "C-unwind" {
     pub fn lua_ref(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_remove(l: *mut lua_State, index: c_int);
     pub fn lua_replace(l: *mut lua_State, index: c_int);
-    pub fn lua_resetthread(l: *mut lua_State);
     pub fn lua_resume(l: *mut lua_State, from: *mut lua_State, arguments: c_int) -> c_int;
     pub fn lua_setfield(l: *mut lua_State, index: c_int, name: *const c_char);
     pub fn lua_setlightuserdataname(l: *mut lua_State, tag: c_int, name: *const c_char);
@@ -147,6 +145,7 @@ unsafe extern "C-unwind" {
     pub fn lua_xmove(from: *mut lua_State, to: *mut lua_State, values: c_int);
     pub fn lua_yield(l: *mut lua_State, results: c_int) -> c_int;
 
+    pub fn luaL_checkboolean(l: *mut lua_State, index: c_int) -> c_int;
     pub fn luaL_checklstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;
     pub fn luaL_checkstack(l: *mut lua_State, space: c_int, message: *const c_char);
     pub fn luaL_checknumber(l: *mut lua_State, index: c_int) -> f64;
@@ -180,6 +179,8 @@ unsafe extern "C-unwind" {
 unsafe extern "C" {
     /// From `stdout.cpp`: writes out what C still holds of what Luau printed.
     pub fn flush_stdout();
+    /// From there too: writes a text behind what Luau printed, in one piece.
+    pub fn write_stdout(text: *const c_char, size: usize);
     /// From C, for what `luau_compile` returns.
     pub fn free(memory: *mut c_void);
 }

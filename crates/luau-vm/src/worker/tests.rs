@@ -33,7 +33,7 @@ const MODULES: &[Module] = &[
     },
 ];
 
-const FILES: [(&str, &str); 7] = [
+const FILES: [(&str, &str); 9] = [
     (
         "echo",
         "local calls = 0
@@ -45,6 +45,11 @@ const FILES: [(&str, &str); 7] = [
             print = function() return print end,
             cancel = function() task.delay(0, coroutine.close, coroutine.running()) coroutine.yield() end,
             finish = function(seconds) task.wait(seconds) return 'done' end,
+            hostile = function() setfenv(3, {}) for name in getfenv(0) do error(name) end return 'answered' end,
+            fail_at_end = function() coroutine.finally(coroutine.running(), function() error('at the end') end) end,
+            fail_badly = function() error(setmetatable({}, { __tostring = function() error() end })) end,
+            nest = function(depth) return if depth == 0 then 0 else 1 + vm.create('./echo').nest(depth - 1) end,
+            count_all = function(...) return select('#', ...) end,
             break_later = function() task.delay(0, error, 'broken') end,
             not_a_function = 1,
         }",
@@ -55,6 +60,8 @@ const FILES: [(&str, &str); 7] = [
     ("starts_one_that_loads_forever", "return vm.create('./loads_forever')"),
     ("starts_busy", "local busy = vm.create('./busy') return { spin = function() busy.spin() end }"),
     ("nothing", "return 1"),
+    ("fails", "error({ code = 'closed' })"),
+    ("fails_badly", "error(setmetatable({}, { __tostring = function() error() end }))"),
 ];
 
 struct Shop;
@@ -95,7 +102,7 @@ fn worker_vm() -> Result<Vm, Error> {
     // Without native code, which takes long to make under valgrind.
     let mut vm = Vm::without_native_code()?;
     vm.add_require(Shop, MODULES)?;
-    vm.add_workers(worker_vm);
+    vm.add_workers(worker_vm)?;
     Ok(vm)
 }
 
@@ -189,6 +196,13 @@ fn every_call_gets_one_answer() {
         why(worker.fail, nil)
         why(worker.cancel)
         why(worker.print)
+        why(worker.fail_badly)
+        note(worker.hostile())
+        why(worker.count_all, table.unpack(table.create(7001, 1)))
+        note(worker.count_all(table.unpack(table.create(7000, 1))) .. ';')
+        note(worker.nest(25) .. ';')
+        why(vm.create, './fails')
+        why(vm.create, './fails_badly')
         why(worker.echo, print)
         why(worker.echo, { { print } })
         why(vm.create, './nothing')
@@ -203,6 +217,13 @@ fn every_call_gets_one_answer() {
         "nil;",
         "the call was cancelled;",
         "a worker shares no memory, so a function cannot go to or from it;",
+        "an error that cannot be shown;",
+        "answered",
+        "too many arguments for a worker;",
+        "7000;",
+        "25;",
+        "closedtable: ",
+        "an error that cannot be shown;",
         "a worker shares no memory, so a function cannot go to or from it;",
         "a worker shares no memory, so a function cannot go to or from it;",
         "./nothing: a worker must return a table with functions;",
@@ -252,6 +273,8 @@ fn an_error_that_a_worker_does_not_catch_ends_the_script() {
         vm.create('./echo').break_later()
         task.wait(60)";
     assert_eq!(run(source).1.unwrap_err(), "broken");
+    let source = "vm.create('./echo').fail_at_end() task.wait(5)";
+    assert_eq!(run(source).1.unwrap_err(), "echo.luau:11: at the end");
     // The caller has one of its own to show, which must be the same.
     let source = "
         local worker = vm.create('./echo')
@@ -291,7 +314,7 @@ fn running_out_of_memory_leaves_the_vm_in_order() {
     let vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) };
     let mut vm = with_notes(vm.unwrap());
     vm.add_require(Shop, MODULES).unwrap();
-    vm.add_workers(worker_vm);
+    vm.add_workers(worker_vm).unwrap();
     vm.offer(c"refuse_after", |allocations: u32| {
         ALLOCATIONS_LEFT.set(Some(allocations));
     })

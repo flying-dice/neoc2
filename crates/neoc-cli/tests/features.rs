@@ -120,7 +120,7 @@ fn a_low_level_function(_: &mut World) {}
 
 /// The example has these too. Both sets have a `broken`, so each run picks one set.
 #[given(
-    regex = "^the Rust function `(?:async )?fn (?:copies|fetch|load|broken|largest|smallest|half|last_position)\\(.*$"
+    regex = "^the Rust function `(?:async )?fn (?:copies|fetch|load|broken|opposite|reversed|words|largest|smallest|half|last_position)\\(.*$"
 )]
 fn an_ordinary_function(world: &mut World) {
     world.functions = "ordinary";
@@ -280,6 +280,12 @@ fn prints_a_line_containing(world: &mut World, text: String) {
 #[then(regex = "^stderr contains \"(.+)\"$")]
 fn stderr_contains(world: &mut World, text: String) {
     assert!(world.stderr().contains(&text), "{world:?}");
+}
+
+#[then(regex = "^each line of stdout is \"(.+)\"$")]
+fn each_line_is(world: &mut World, expected: String) {
+    let stdout = world.stdout();
+    assert!(stdout.lines().all(|line| line == expected) && !stdout.is_empty());
 }
 
 #[then(regex = "^it finishes within ([0-9]+) ms$")]

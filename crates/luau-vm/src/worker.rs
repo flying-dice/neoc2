@@ -29,8 +29,8 @@ use tokio::sync::{
 use crate::{
     copied::{Copied, Value},
     schedule::Finish,
-    state::{NativeFunction, abort_on_panic, bytes_at, raise, set_function, text_at},
-    tasks::{cannot_wait, finish_wait_for_call, prepare_to_wait, wait_for_call, with_tasks},
+    state::{NativeFunction, abort_on_panic, bytes_at, raise, raise_copy, set_function},
+    tasks::{cannot_wait, finish_wait_for_call, prepare_to_wait, spawn, wait_for_call, with_tasks},
     vm::{Error, Offer, Vm},
 };
 
@@ -41,11 +41,12 @@ pub(crate) type NewVm = Arc<dyn Fn() -> Result<Vm, Error> + Send + Sync>;
 /// `create(path)` loads the module at `path`, as `require` would, but in a new VM on a new thread. It returns a table with a
 /// function for each one that the module returns. A call of it waits for the one in the other VM, and others go on.
 ///
-/// Arguments and results are copied: `nil`, booleans, numbers, texts, and tables of these, without their metatables. Everything else,
-/// such as a function, is an error.
+/// Arguments and results are copied: `nil`, booleans, numbers, texts, and tables of these, without their metatables, and not
+/// frozen. Everything else, such as a function, is an error.
 ///
-/// A worker ends with the script that started it, whatever it is doing. If nothing can call it any more before that, it ends when it has
-/// nothing left to do. An error that nothing in it catches ends the script too. An error in a call is one for the caller.
+/// A worker ends with the script that started it, whatever it is doing. If Luau finds earlier, when it collects garbage, that
+/// nothing can call the worker any more, it ends once it has nothing left to do. An error that nothing in it catches ends the
+/// script too. An error in a call is one for the caller.
 pub fn worker_functions() -> Vec<Offer> {
     vec![Offer::native(
         c"create",
@@ -54,6 +55,34 @@ pub fn worker_functions() -> Vec<Offer> {
             resume: None,
         },
     )]
+}
+
+/// Luau's `print`, but each line is written in one piece, because workers print too.
+pub(crate) const PRINT: (&CStr, NativeFunction) = (
+    c"print",
+    NativeFunction {
+        call: print,
+        resume: None,
+    },
+);
+
+unsafe extern "C-unwind" fn print(l: *mut lua_State) -> c_int {
+    // SAFETY: called by Luau, which gives each call room for a few values.
+    unsafe {
+        let mut line = Vec::new();
+        let last = lua_gettop(l);
+        for index in 1..=last {
+            if index > 1 {
+                line.push(b'\t');
+            }
+            luaL_tolstring(l, index, ptr::null_mut());
+            line.extend_from_slice(bytes_at(l, -1));
+            lua_settop(l, last);
+        }
+        line.push(b'\n');
+        write_stdout(line.as_ptr().cast(), line.len());
+    }
+    0
 }
 
 struct Request {
@@ -67,10 +96,22 @@ type Reply = Result<Copied, Failure>;
 
 /// An error on its way to another VM.
 struct Failure {
-    /// Nothing if it cannot be copied.
+    /// Nothing if it cannot be copied, or if it is only a text.
     value: Option<Copied>,
     text: Vec<u8>,
 }
+
+impl<Text: Into<Vec<u8>>> From<Text> for Failure {
+    fn from(text: Text) -> Self {
+        Self {
+            value: None,
+            text: text.into(),
+        }
+    }
+}
+
+/// More would not fit on the stack of Luau's C functions, together with what the worker puts there.
+const MAX_ARGUMENTS: c_int = 7000;
 
 /// What the functions of a worker have in the VM of its caller. The worker can end when all of them are gone.
 #[derive(Clone)]
@@ -84,7 +125,7 @@ struct Caller {
 #[derive(Default)]
 pub(crate) struct Workers {
     running: Vec<Worker>,
-    /// How many workers wait for each other to load.
+    /// How many workers wait for each other to load, this one included.
     depth: usize,
     /// If the script is a worker itself.
     stop: Option<Arc<Stop>>,
@@ -169,6 +210,13 @@ unsafe fn interrupt(callbacks: *mut lua_Callbacks) {
 }
 
 impl Workers {
+    /// Also forgets those that have ended, unless they failed.
+    fn add(&mut self, worker: Worker) {
+        self.running
+            .retain(|worker| !worker.thread.is_finished() || worker.end.get().is_some());
+        self.running.push(worker);
+    }
+
     /// Ends them, and waits for that. Returns the first error of those that had ended by themselves.
     pub fn end(self) -> Result<(), Error> {
         let failure = self
@@ -201,7 +249,8 @@ unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
         let path = bytes_at(l, 1).to_vec();
         let (caller, names) = match start_worker(l, path) {
             Ok(worker) => worker,
-            Err(error) => raise(l, &error),
+            Err(Failure { value: None, text }) => raise(l, &String::from_utf8_lossy(&text)),
+            Err(Failure { value, text }) => raise_copy(l, value.as_ref(), &text),
         };
         lua_settop(l, 0);
         lua_createtable(l, 0, names.len().try_into().unwrap_or(0));
@@ -228,7 +277,7 @@ unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
 
 /// # Safety
 /// `l` must be running a call.
-unsafe fn start_worker(l: *mut lua_State, path: Vec<u8>) -> Result<(Caller, Names), Error> {
+unsafe fn start_worker(l: *mut lua_State, path: Vec<u8>) -> Result<(Caller, Names), Failure> {
     // SAFETY: as above.
     unsafe {
         let new_vm =
@@ -279,34 +328,38 @@ unsafe fn start_worker(l: *mut lua_State, path: Vec<u8>) -> Result<(Caller, Name
             .stack_size(Vm::STACK_SIZE)
             .spawn(serve)
             .map_err(|error| format!("cannot start a thread: {error}"))?;
-        let outer_stop = with_tasks(l, |tasks| {
-            let workers = &mut tasks.workers;
-            workers
-                .running
-                .retain(|worker| !worker.thread.is_finished() || worker.end.get().is_some());
-            workers.running.push(Worker {
-                thread,
-                stop,
-                _alive: alive,
-                end: end.clone(),
-            });
-            workers.stop.clone()
-        });
-        let names = loop {
-            match is_ready.recv_timeout(Duration::from_millis(20)) {
-                Ok(result) => break result?,
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err("the worker ended before it was ready".into());
-                }
-                // Luau cannot interrupt this.
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    if outer_stop.as_ref().is_some_and(|stop| stop.is_stopped()) {
-                        return Err(STOPPED.into());
-                    }
-                }
-            }
+        let worker = Worker {
+            thread,
+            stop,
+            _alive: alive,
+            end: end.clone(),
         };
+        let outer_stop = with_tasks(l, |tasks| {
+            tasks.workers.add(worker);
+            tasks.workers.stop.clone()
+        });
+        let names = wait_until_ready(&is_ready, outer_stop.as_deref())?;
         Ok((Caller { requests, end }, names))
+    }
+}
+
+/// Holds up the script, unless that is a worker itself and gets stopped.
+fn wait_until_ready(
+    is_ready: &mpsc::Receiver<Result<Names, Failure>>,
+    stop: Option<&Stop>,
+) -> Result<Names, Failure> {
+    loop {
+        // Luau cannot interrupt this, so it looks for itself now and then.
+        match is_ready.recv_timeout(Duration::from_millis(20)) {
+            Ok(result) => return result,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err("the worker ended before it was ready".into());
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) if stop.is_some_and(Stop::is_stopped) => {
+                return Err(STOPPED.into());
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
     }
 }
 
@@ -331,10 +384,10 @@ pub(crate) struct Serving {
 
 /// Of the functions of a worker, in the order of their places.
 type Names = Vec<Box<[u8]>>;
-type Ready = mpsc::Sender<Result<Names, Error>>;
+type Ready = mpsc::Sender<Result<Names, Failure>>;
 
 impl Serving {
-    fn ready(&self, result: Result<Names, Error>) {
+    fn ready(&self, result: Result<Names, Failure>) {
         if let Some(ready) = self.ready.take() {
             // It fails if the script was stopped while it waited for this.
             let _ = ready.send(result);
@@ -373,7 +426,7 @@ fn serve(
     let mut vm = match new_vm() {
         Ok(vm) => vm,
         Err(error) => {
-            serving.ready(Err(error));
+            serving.ready(Err(error.into()));
             return Ok(());
         }
     };
@@ -405,20 +458,21 @@ fn serve(
         result
     });
     if let Err(error) = &result {
-        serving.ready(Err(error.clone()));
+        serving.ready(Err(error.clone().into()));
         // Before the VM drops the calls that have no answer yet, whose callers look for this.
         let _ = serving.end.set(error.clone());
     }
     result
 }
 
-/// What `worker.luau` uses. The module of the worker does not see them.
-const FUNCTIONS: [(&CStr, lua_CFunction, Option<lua_Continuation>); 5] = [
+/// What `worker.luau` uses. Nothing else sees them, because it takes them out of its globals before it loads a module.
+const FUNCTIONS: [(&CStr, lua_CFunction, Option<lua_Continuation>); 6] = [
     (c"ready", ready, None),
     (c"refuse", refuse, None),
     (c"next_call", next_call, Some(finish_wait_for_call)),
     (c"answer", answer, None),
     (c"fail", fail, None),
+    (c"spawn", spawn, None),
 ];
 
 /// # Safety
@@ -437,14 +491,16 @@ unsafe extern "C-unwind" fn ready(l: *mut lua_State) -> c_int {
             names.push(bytes_at(l, -1).into());
             lua_settop(l, 1);
         }
+        // What it starts from now on starts when it is called, and no longer while others wait for it to load.
+        with_tasks(l, |tasks| tasks.workers.depth = 0);
         serving(l).ready(Ok(names));
     }
     0
 }
 
 unsafe extern "C-unwind" fn refuse(l: *mut lua_State) -> c_int {
-    // SAFETY: called by Luau, with a text.
-    unsafe { serving(l).ready(Err(text_at(l, 1))) };
+    // SAFETY: called by Luau, with a text and maybe an error.
+    unsafe { serving(l).ready(Err(failure_at(l, 1))) };
     0
 }
 
@@ -469,22 +525,32 @@ unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
 unsafe extern "C-unwind" fn answer(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, with the number of the call and the results.
     unsafe {
-        let results = Copied::read(l, 2);
-        serving(l).reply(luaL_checknumber(l, 1), Ok(results));
+        let results = Copied::read(l, 2).map_err(Failure::from);
+        serving(l).reply(luaL_checknumber(l, 1), results);
     }
     0
 }
 
 unsafe extern "C-unwind" fn fail(l: *mut lua_State) -> c_int {
-    // SAFETY: called by Luau, with the number of the call, the text of the error, and the error if it can be copied.
-    unsafe {
-        let failure = Failure {
-            value: (lua_gettop(l) > 2).then(|| Copied::read(l, 3)),
-            text: bytes_at(l, 2).to_vec(),
-        };
-        serving(l).reply(luaL_checknumber(l, 1), Err(failure));
-    }
+    // SAFETY: called by Luau, with the number of the call, a text, and maybe an error.
+    unsafe { serving(l).reply(luaL_checknumber(l, 1), Err(failure_at(l, 2))) };
     0
+}
+
+/// The text at this index, and the error behind it that shows as that, if there is one and it can be copied.
+///
+/// # Safety
+/// `l` must be running a call.
+unsafe fn failure_at(l: *mut lua_State, index: c_int) -> Failure {
+    // SAFETY: as above. It is a text once this has checked it.
+    unsafe {
+        luaL_checklstring(l, index, ptr::null_mut());
+        let has_value = lua_gettop(l) > index;
+        Failure {
+            value: has_value.then(|| Copied::read(l, index + 1).ok()).flatten(),
+            text: bytes_at(l, index).to_vec(),
+        }
+    }
 }
 
 /// A function of a worker, for the script that started it. Its upvalues are its name, a [`Caller`], and its place.
@@ -493,7 +559,10 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
     unsafe {
         // Before the worker gets something to do.
         prepare_to_wait(l);
-        let arguments = Copied::read(l, 1);
+        if lua_gettop(l) > MAX_ARGUMENTS {
+            raise(l, "too many arguments for a worker");
+        }
+        let arguments = Copied::read(l, 1).unwrap_or_else(|problem| raise(l, &problem));
         let caller = (*lua_touserdata(l, FIRST_UPVALUE - 1).cast::<Caller>()).clone();
         let (reply, answer) = oneshot::channel();
         // It fails if the worker has ended, and so does the answer then.
@@ -507,10 +576,7 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
             Box::pin(async move {
                 let answer = answer.await.unwrap_or_else(|_| {
                     let end = caller.end.get().map_or("the worker has ended", |end| end);
-                    Err(Failure {
-                        value: None,
-                        text: end.into(),
-                    })
+                    Err(end.into())
                 });
                 let finish: Finish = Box::new(move |state| match answer {
                     Ok(results) => state.return_copy(&results),

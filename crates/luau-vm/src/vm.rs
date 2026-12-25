@@ -17,6 +17,7 @@ use crate::{
     },
     tasks::{self, Tasks},
     typed::{AsyncFunction, Function},
+    worker::PRINT,
 };
 
 /// One Luau VM, for one thread.
@@ -274,7 +275,7 @@ impl Vm {
     /// fn new_vm() -> Result<Vm, Error> {
     ///     let mut vm = Vm::new()?;
     ///     vm.offer(c"double", |number: f64| number * 2.0)?;
-    ///     vm.add_workers(new_vm);
+    ///     vm.add_workers(new_vm)?;
     ///     Ok(vm)
     /// }
     /// # new_vm()?;
@@ -282,11 +283,16 @@ impl Vm {
     /// ```
     ///
     /// A panic in `new_vm` is an error for the script.
+    ///
+    /// Also gives scripts a `print` that writes each line in one piece, so that the lines of several workers do not mix.
     pub fn add_workers(
         &mut self,
         new_vm: impl Fn() -> Result<Self, Error> + Send + Sync + 'static,
-    ) {
+    ) -> Result<(), Error> {
         self.tasks().new_vm = Some(Arc::new(new_vm));
+        let (name, print) = PRINT;
+        // SAFETY: any script may call it.
+        unsafe { self.set_global_function(name, print) }
     }
 
     pub(crate) fn tasks(&mut self) -> &mut Tasks {
@@ -303,9 +309,10 @@ impl Vm {
     /// Runs a script with globals and modules of its own, until neither it nor anything that it started has something left to do.
     ///
     /// The first error that nothing in the script catches ends all of it, also one in a task that the script has started. What
-    /// still waits then is closed, as by `coroutine.close`.
+    /// still waits then never goes on, and what it left for its end does not run.
     ///
-    /// A script cannot wait if this runs inside `async` code. Such a program calls this on a thread of its own, or with
+    /// Inside `async` code, a script gets an error when nothing can go on until some time has passed or an `async` function has
+    /// finished, because tokio cannot wait inside itself. Such a program calls this on a thread of its own, or with
     /// `tokio::task::spawn_blocking` if its runtime gives threads enough stack.
     ///
     /// Luau shows a `name` that starts with `=` or `@` as it is, without that sign.
@@ -330,8 +337,8 @@ impl Vm {
             return Err("cannot run a script while the thread is panicking".into());
         }
         let mut script = ptr::null_mut();
-        let mut pin = 0;
-        // SAFETY: the VM is open, and `&mut self` means it is idle. `pin` keeps the script alive, which is new. `protect` gets an
+        let mut reference = 0;
+        // SAFETY: the VM is open, and `&mut self` means it is idle. `reference` keeps the script alive, which is new. `protect` gets an
         // idle state each time.
         unsafe {
             protect(self.main, |main| {
@@ -341,11 +348,11 @@ impl Vm {
                 }
                 // A script can replace the globals of the state it runs on, so none runs on `main`.
                 script = lua_newthread(main);
-                pin = lua_ref(main, -1);
+                reference = lua_ref(main, -1);
             })?;
             let result = load_script(self.main, script, name, source, add_globals)
                 .and_then(|()| tasks::run(self.main, script));
-            lua_unref(self.main, pin);
+            lua_unref(self.main, reference);
             result
         }
     }

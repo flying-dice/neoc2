@@ -109,3 +109,21 @@ Feature: Use all cores
     When I run `neoc main.luau`
     Then it exits with status 1
     And stderr contains "no pears"
+
+  Scenario: Workers print whole lines
+    Given a file `main.luau` containing:
+      """
+      local task = require("@std/task")
+      local vm = require("@lute/vm")
+      for _ = 1, 2 do task.spawn(vm.create("./shop").open) end
+      """
+    And a file `shop.luau` containing:
+      """
+      local function open()
+        for _ = 1, 2000 do print("pears", "apples", "plums") end
+      end
+      return { open = open }
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 0
+    And each line of stdout is "pears	apples	plums"

@@ -89,6 +89,6 @@ fn new_vm(files: FilesAndLibrary, wants_native_code: bool) -> Result<Vm, luau_vm
         Vm::without_native_code()?
     };
     vm.add_require(files, MODULES)?;
-    vm.add_workers(move || new_vm(FilesAndLibrary::new(), wants_native_code));
+    vm.add_workers(move || new_vm(FilesAndLibrary::new(), wants_native_code))?;
     Ok(vm)
 }

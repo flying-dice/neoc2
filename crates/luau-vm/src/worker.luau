@@ -1,18 +1,31 @@
 -- What a worker runs: it loads its module, and then answers calls until nobody can call it any more.
-local is_loaded, module = pcall(require, path)
-if is_loaded and type(module) ~= "table" then
-	is_loaded, module = false, `{path}: a worker must return a table with functions`
+
+-- The functions that it calls could reach the globals of this script, and change or use them, but not its locals.
+local path, ready, refuse, next_call, answer, fail, spawn = path, ready, refuse, next_call, answer, fail, spawn
+local pcall, type, tostring, require = pcall, type, tostring, require
+local finally, running = coroutine.finally, coroutine.running
+table.clear(getfenv())
+
+local function text_of(problem)
+	local is_shown, text = pcall(tostring, problem)
+	return if is_shown then text else "an error that cannot be shown"
 end
+
+local is_loaded, module = pcall(require, path)
 if not is_loaded then
-	refuse(tostring(module))
+	refuse(text_of(module), module)
+	return
+end
+if type(module) ~= "table" then
+	refuse(`{path}: a worker must return a table with functions`)
 	return
 end
 
 local names, functions = {}, {}
 for name, value in next, module do
 	if type(name) == "string" and type(value) == "function" then
-		table.insert(names, name)
-		table.insert(functions, value)
+		names[#names + 1] = name
+		functions[#functions + 1] = value
 	end
 end
 ready(names)
@@ -21,30 +34,21 @@ local function reply(call, is_ok, ...)
 	if is_ok then
 		answer(call, ...)
 	else
-		local problem = ...
-		local text = tostring(problem)
-		-- Some errors cannot be copied, such as one with a function in it.
-		if not pcall(fail, call, text, problem) then
-			fail(call, text)
-		end
+		fail(call, text_of(...), (...))
 	end
 end
 
 local function run(call, called, ...)
 	-- Only the first answer counts, so this is for a call that closes its own coroutine.
-	coroutine.finally(coroutine.running(), function()
+	finally(running(), function()
 		fail(call, "the call was cancelled")
 	end)
-	local is_sent, problem = pcall(reply, call, pcall(called, ...))
-	if not is_sent then
-		fail(call, tostring(problem))
-	end
+	reply(call, pcall(called, ...))
 end
 
 local function start(call, place, ...)
 	if call then
-		-- Not `coroutine.wrap`, which cannot run what a coroutine leaves for its end.
-		coroutine.resume(coroutine.create(run), call, functions[place], ...)
+		spawn(run, call, functions[place], ...)
 	end
 	return call
 end

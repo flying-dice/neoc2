@@ -16,11 +16,11 @@ another thread, and gives the script its functions.
 ## Decision
 
 - **Scripts get Lute's `vm.create`.** A worker is one thread with one VM, which never moves to another thread. A script picks how many it wants.
-- **The two share nothing.** Arguments and results are copied: `nil`, booleans, numbers, `u64`, `i64`, texts, and tables of these without their metatables. A table that is
-  there twice, or inside itself, arrives that way. Anything else is an error.
+- **The two share nothing.** Arguments and results are copied: `nil`, booleans, numbers, `u64`, `i64`, texts, and tables of these without their metatables, and
+  not frozen. A table that is there twice, or inside itself, arrives that way. Anything else is an error.
 - **A call waits as any async function does**, and gets exactly one answer: the results, the error, or that the worker cancelled it.
-- **A worker ends with the script that started it**, whatever it is doing, and that waits until it is gone. If nothing can call it any more, it ends once it has nothing
-  left to do.
+- **A worker ends with the script that started it**, whatever it is doing, and that waits until it is gone. Once Luau has collected everything that could
+  call it, it ends when it has nothing left to do.
 - **An error that nothing in a worker catches ends the script**, as in any other task.
 - **The host makes the VM of a worker**, with the function that makes its own. So a worker may do what its script may do, and no more.
 
@@ -31,6 +31,8 @@ another thread, and gives the script its functions.
 - `vm.create` holds up the script until the module is loaded, as `require` does, so that modules can use it too.
 - To stop a worker that never waits, another thread sets Luau's `interrupt`, which Luau allows. It raises an error wherever the worker is, and
   again if the script catches that. A Rust function that blocks cannot be stopped, so the script only ends after it.
+- `print` writes each line in one piece where there can be workers, because Luau's own writes each value separately, and lines of two threads would mix.
+- A call takes up to 7,000 arguments, because that is what fits on Luau's stack. A table takes more.
 - A cancelled call goes on in the worker, and its answer is dropped.
 - A call whose coroutine nobody resumes any more waits for ever, unless its caller is cancelled.
 - In Lute, a worker with an error in a call ends the process, and one that waits answers with nothing. Neither was worth keeping.

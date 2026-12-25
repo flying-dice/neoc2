@@ -5,7 +5,7 @@ use std::{
     any::Any,
     collections::{BTreeMap, HashMap},
     ffi::c_int,
-    io,
+    io, mem,
     panic::{AssertUnwindSafe, catch_unwind},
     pin::{Pin, pin},
     time::Instant,
@@ -52,8 +52,12 @@ struct Entry {
 
 /// When a coroutine is resumed.
 enum Resumed {
-    /// With the result of a call if it waited for one. The number is its place in `turns`.
-    InTurn(u64, Option<Finish>),
+    InTurn {
+        /// The key in `turns`.
+        turn: u64,
+        /// If it waited for a call.
+        finish: Option<Finish>,
+    },
     At(Instant),
     /// Nothing if the call has not started.
     AfterCall(Option<AbortHandle>),
@@ -113,7 +117,15 @@ impl Schedule {
     pub fn add(&mut self, coroutine: Coroutine, anchor: Anchor) {
         let number = self.next_number();
         self.turns.insert(number, coroutine);
-        self.insert(number, coroutine, anchor, Resumed::InTurn(number, None));
+        self.insert(
+            number,
+            coroutine,
+            anchor,
+            Resumed::InTurn {
+                turn: number,
+                finish: None,
+            },
+        );
     }
 
     pub fn add_at(&mut self, time: Instant, coroutine: Coroutine, anchor: Anchor) {
@@ -184,14 +196,15 @@ impl Schedule {
         debug_assert!(before.is_none(), "a coroutine is scheduled twice");
     }
 
-    /// Takes a coroutine out. If it waits for a call, the call is dropped the next time that the script waits.
+    /// Takes a coroutine out. If it waits for a call, that is dropped: at once if it has not started, and else the next time that the
+    /// script waits.
     pub fn remove(&mut self, coroutine: Coroutine) -> Option<Anchor> {
         let entry = self.entries.remove(&coroutine)?;
         match entry.resumed {
             Resumed::At(time) => {
                 self.timers.remove(&(time, entry.number));
             }
-            Resumed::InTurn(turn, _) => {
+            Resumed::InTurn { turn, .. } => {
                 self.turns.remove(&turn);
             }
             Resumed::AfterCall(None) => {
@@ -200,16 +213,6 @@ impl Schedule {
             Resumed::AfterCall(Some(call)) => call.abort(),
         }
         Some(entry.anchor)
-    }
-
-    /// The coroutines that are scheduled, in the order in which that happened.
-    pub fn coroutines(&self) -> Vec<Coroutine> {
-        let mut entries: Vec<_> = self.entries.iter().collect();
-        entries.sort_by_key(|(_, entry)| entry.number);
-        entries
-            .into_iter()
-            .map(|(coroutine, _)| *coroutine)
-            .collect()
     }
 
     /// The coroutine that the script waits for next, if that is one with a time.
@@ -236,7 +239,7 @@ impl Schedule {
         let coroutine = first.remove();
         let entry = self.entries.remove(&coroutine)?;
         let finish = match entry.resumed {
-            Resumed::InTurn(_, finish) => finish,
+            Resumed::InTurn { finish, .. } => finish,
             _ => None,
         };
         Some(Turn {
@@ -313,7 +316,7 @@ impl Schedule {
     fn give_turn(&mut self, coroutine: Coroutine, finish: Option<Finish>) {
         let turn = self.next_number();
         if let Some(entry) = self.entries.get_mut(&coroutine) {
-            entry.resumed = Resumed::InTurn(turn, finish);
+            entry.resumed = Resumed::InTurn { turn, finish };
             self.turns.insert(turn, coroutine);
         }
     }
@@ -340,13 +343,14 @@ impl Schedule {
         Ok(self.calls.as_mut().expect("it was just made"))
     }
 
-    /// Drops all calls. Work that one has given to another thread goes on there, because nothing can stop it.
-    /// Expects that all coroutines were taken out.
-    pub fn end(&mut self) {
-        self.failure = None;
-        if let Some(calls) = self.calls.take() {
+    /// Drops everything, and gives what kept the coroutines alive. Work that a call has given to another thread goes on there, because
+    /// nothing can stop it.
+    pub fn end(&mut self) -> impl Iterator<Item = Anchor> + use<> {
+        let ended = mem::take(self);
+        if let Some(calls) = ended.calls {
             calls.runtime.shutdown_background();
         }
+        ended.entries.into_values().map(|entry| entry.anchor)
     }
 }
 
@@ -361,4 +365,35 @@ pub(crate) async fn catch_panic<T>(future: impl Future<Output = T>) -> Result<T,
         }
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{ptr, time::Duration};
+
+    use super::*;
+
+    /// Otherwise a script that never waits could fill the memory with them.
+    #[test]
+    fn what_is_taken_out_leaves_nothing() {
+        let mut schedule = Schedule::default();
+        let coroutine = ptr::null_mut();
+        let anchor = Anchor {
+            reference: 0,
+            arguments: 0,
+        };
+        let later = Instant::now() + Duration::from_secs(60);
+
+        schedule.add(coroutine, anchor);
+        assert!(schedule.remove(coroutine).is_some());
+        schedule.add_at(later, coroutine, anchor);
+        assert!(schedule.remove(coroutine).is_some());
+        schedule.add_after(Box::pin(std::future::pending()), coroutine, anchor);
+        assert!(schedule.remove(coroutine).is_some());
+
+        assert!(schedule.is_empty());
+        assert!(schedule.turns.is_empty());
+        assert!(schedule.timers.is_empty());
+        assert!(schedule.new_calls.is_empty());
+    }
 }

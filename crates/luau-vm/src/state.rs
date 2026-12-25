@@ -58,6 +58,13 @@ impl<'call> State<'call> {
         unsafe { luaL_checknumber(self.0, argument) }
     }
 
+    #[inline]
+    pub(crate) fn boolean(&self, argument: c_int) -> bool {
+        check_index(argument);
+        // SAFETY: as in `number`.
+        unsafe { luaL_checkboolean(self.0, argument) != 0 }
+    }
+
     /// The bytes of a text, which need not be UTF-8.
     #[inline]
     pub fn text(&self, argument: c_int) -> &'call [u8] {
@@ -118,6 +125,7 @@ impl<'call> State<'call> {
         Returned(1, PhantomData)
     }
 
+    #[inline]
     pub(crate) fn return_boolean(self, boolean: bool) -> Returned<'call> {
         // SAFETY: as in `return_number`.
         unsafe { lua_pushboolean(self.0, boolean.into()) };
@@ -146,9 +154,26 @@ impl<'call> State<'call> {
     }
 
     #[inline]
-    pub(crate) fn return_text(self, text: &str) -> Returned<'call> {
-        // SAFETY: as in `return_number`. Luau copies the text.
-        unsafe { lua_pushlstring(self.0, text.as_ptr().cast(), text.len()) };
+    pub(crate) fn return_text(self, text: &[u8]) -> Returned<'call> {
+        // SAFETY: as in `return_number`.
+        unsafe { push_text(self.0, text) };
+        Returned(1, PhantomData)
+    }
+
+    /// A table with these texts, in this order.
+    pub(crate) fn return_texts(self, texts: &[impl AsRef<[u8]>]) -> Returned<'call> {
+        let Ok(count) = c_int::try_from(texts.len()) else {
+            self.raise(&format!("{} texts are too many for a table", texts.len()))
+        };
+        // SAFETY: the call is running, and has room for these two values. The table is below the text on the
+        // stack.
+        unsafe {
+            lua_createtable(self.0, count, 0);
+            for (place, text) in (1..).zip(texts) {
+                push_text(self.0, text.as_ref());
+                lua_rawseti(self.0, -2, place);
+            }
+        }
         Returned(1, PhantomData)
     }
 
@@ -186,9 +211,9 @@ impl<'call> State<'call> {
         // of a table made here.
         unsafe {
             lua_createtable(l, 0, 2);
-            lua_pushlstring(l, code.as_ptr().cast(), code.len());
+            push_text(l, code.as_bytes());
             lua_setfield(l, -2, c"code".as_ptr());
-            lua_pushlstring(l, message.as_ptr().cast(), message.len());
+            push_text(l, message.as_bytes());
             lua_setfield(l, -2, c"message".as_ptr());
 
             push_with_place(l, message);
@@ -204,25 +229,33 @@ impl<'call> State<'call> {
 
     /// Raises an error that came from another VM: one value if it could be copied, and the text that it shows as.
     pub(crate) fn raise_copy(&self, value: Option<&Copied>, text: &[u8]) -> ! {
-        let l = self.0;
         // SAFETY: the call is running, and has room for these values.
-        unsafe {
-            let is_table =
-                value.is_some_and(|value| value.push(l) == 1 && lua_type(l, -1) == LUA_TTABLE);
-            if value.is_none() || is_table {
-                lua_pushlstring(l, text.as_ptr().cast(), text.len());
-            }
-            if is_table {
-                raise_table(l);
-            }
-            lua_error(l)
-        }
+        unsafe { raise_copy(self.0, value, text) }
     }
 
     /// The name that this function was registered with.
     pub(crate) fn function_name(&self) -> String {
         // SAFETY: the call is running, and `set_function` gave its function this upvalue, a text.
         unsafe { text_at(self.0, FIRST_UPVALUE) }
+    }
+}
+
+/// As [`State::raise_copy`].
+///
+/// # Safety
+/// `l` must be running a call, with room for a few values.
+pub(crate) unsafe fn raise_copy(l: *mut lua_State, value: Option<&Copied>, text: &[u8]) -> ! {
+    // SAFETY: as above.
+    unsafe {
+        let is_table =
+            value.is_some_and(|value| value.push(l) == 1 && lua_type(l, -1) == LUA_TTABLE);
+        if value.is_none() || is_table {
+            push_text(l, text);
+        }
+        if is_table {
+            raise_table(l);
+        }
+        lua_error(l)
     }
 }
 
@@ -250,6 +283,14 @@ unsafe fn raise_table(l: *mut lua_State) -> ! {
     }
 }
 
+/// # Safety
+/// `l` must be running a call, with room for this one value.
+#[inline]
+unsafe fn push_text(l: *mut lua_State, text: &[u8]) {
+    // SAFETY: as above. Luau copies the text.
+    unsafe { lua_pushlstring(l, text.as_ptr().cast(), text.len()) };
+}
+
 /// Raises an error at the line of the script that made the running call.
 ///
 /// # Safety
@@ -267,10 +308,10 @@ pub(crate) unsafe fn raise(l: *mut lua_State, message: &str) -> ! {
 /// # Safety
 /// `l` must be running a call, with room for two values.
 unsafe fn push_with_place(l: *mut lua_State, message: &str) {
-    // SAFETY: as above. Luau copies the message.
+    // SAFETY: as above.
     unsafe {
         luaL_where(l, 1);
-        lua_pushlstring(l, message.as_ptr().cast(), message.len());
+        push_text(l, message.as_bytes());
         lua_concat(l, 2);
     }
 }

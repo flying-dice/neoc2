@@ -9,7 +9,7 @@ use luau_sys::*;
 
 use crate::{
     integer::{Integer, Kind, add_types},
-    state::{bytes_at, integer_at, push_integer, raise},
+    state::{bytes_at, integer_at, push_integer},
 };
 
 /// A copy of some values. A table that is in there twice is one table again, also if it is inside itself.
@@ -30,14 +30,13 @@ pub(crate) enum Value {
 }
 
 impl Copied {
-    /// Copies the values on the stack from `first` on. Raises an error if one is of a type that cannot leave its VM, such as a
-    /// function.
+    /// Copies the values on the stack from `first` on. The error says which type cannot leave its VM, such as a function.
     ///
-    /// Like Lute, it leaves out metatables.
+    /// Like Lute, it leaves out metatables, and does not copy whether a table is frozen.
     ///
     /// # Safety
     /// `l` must be running a call.
-    pub unsafe fn read(l: *mut lua_State, first: c_int) -> Self {
+    pub unsafe fn read(l: *mut lua_State, first: c_int) -> Result<Self, String> {
         // SAFETY: as above. Each index is of something pushed here, or of one of the values.
         unsafe {
             luaL_checkstack(l, 5, c"values".as_ptr());
@@ -51,7 +50,7 @@ impl Copied {
             };
             let mut copied = Self::default();
             for index in first..=last {
-                copied.values.push(reader.value(index));
+                copied.values.push(reader.value(index)?);
             }
             // Each table can add others to the list.
             while copied.tables.len() < reader.found.len() {
@@ -64,14 +63,14 @@ impl Copied {
                         break;
                     }
                     let top = lua_gettop(l);
-                    fields.push((reader.value(top - 1), reader.value(top)));
+                    fields.push((reader.value(top - 1)?, reader.value(top)?));
                     lua_settop(l, top - 2);
                 }
                 lua_settop(l, reader.list);
                 copied.tables.push(fields);
             }
             lua_settop(l, last);
-            copied
+            Ok(copied)
         }
     }
 
@@ -129,11 +128,11 @@ struct Reader {
 impl Reader {
     /// # Safety
     /// The call must be running, with a value at this index, the list where this says, and room for one more value.
-    unsafe fn value(&mut self, index: c_int) -> Value {
+    unsafe fn value(&mut self, index: c_int) -> Result<Value, String> {
         let l = self.l;
         // SAFETY: as above.
         unsafe {
-            match lua_type(l, index) {
+            Ok(match lua_type(l, index) {
                 LUA_TNIL => Value::Nil,
                 LUA_TBOOLEAN => Value::Boolean(lua_toboolean(l, index) != 0),
                 LUA_TNUMBER => Value::Number(luaL_checknumber(l, index)),
@@ -153,16 +152,15 @@ impl Reader {
                     let integer = Kind::ALL
                         .into_iter()
                         .find_map(|kind| integer_at(l, kind, index));
-                    if let Some(integer) = integer {
-                        return Value::Integer(integer);
-                    }
-                    let name = CStr::from_ptr(luaL_typename(l, index)).to_string_lossy();
-                    raise(
-                        l,
-                        &format!("a worker shares no memory, so a {name} cannot go to or from it"),
-                    )
+                    let Some(integer) = integer else {
+                        let name = CStr::from_ptr(luaL_typename(l, index)).to_string_lossy();
+                        return Err(format!(
+                            "a worker shares no memory, so a {name} cannot go to or from it"
+                        ));
+                    };
+                    Value::Integer(integer)
                 }
-            }
+            })
         }
     }
 }
