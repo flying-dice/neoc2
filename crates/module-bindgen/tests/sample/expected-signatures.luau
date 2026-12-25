@@ -217,7 +217,7 @@ return (nil :: any) :: {
     },
     --- Scripts can hold the values of a type without parameters.
     held: {
-        --- Both the table and the type have this name.
+        --- In Luau, the table has this name, and the type has the path in front: `held_Basket`.
         Basket: held_BasketFunctions,
         --- The constructor of a tuple variant, such as `Holds`, is a function.
         Choice: held_ChoiceFunctions,
