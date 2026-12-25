@@ -196,8 +196,8 @@ fn an_async_function_returns_and_raises_as_any_other() {
 fn closing_a_coroutine_drops_what_it_waits_for() {
     let start = Instant::now();
     let source = "
-        for _, start in { never, function() task.wait(60) end, function() error('it ran') end } do
-            local waiting = if start == never or _ == 2 then task.spawn(start) else task.delay(60, start, 1)
+        for case, start in { never, function() task.wait(60) end, function() error('it ran') end } do
+            local waiting = if case < 3 then task.spawn(start) else task.delay(60, start, 1)
             coroutine.finally(waiting, function(how) note(how) end)
             task.wait()
             note(running())

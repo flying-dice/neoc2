@@ -271,10 +271,11 @@ fn check_index(argument: c_int) {
     );
 }
 
-/// What Luau calls for a function, and when the coroutine is resumed in which that yielded.
 #[derive(Clone, Copy)]
 pub(crate) struct NativeFunction {
+    /// Runs when a script calls the function.
     pub call: lua_CFunction,
+    /// Runs when the coroutine goes on after `call` suspended it. `None` if it never does.
     pub resume: Option<lua_Continuation>,
 }
 

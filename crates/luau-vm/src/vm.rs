@@ -154,8 +154,8 @@ impl Vm {
     ///
     /// ```
     /// # use std::time::Duration;
-    /// async fn brew(minutes: f64, what: &str) -> String {
-    ///     tokio::time::sleep(Duration::from_millis(minutes as u64)).await;
+    /// async fn brew(milliseconds: f64, what: &str) -> String {
+    ///     tokio::time::sleep(Duration::from_millis(milliseconds as u64)).await;
     ///     format!("{what} is ready")
     /// }
     ///
@@ -266,8 +266,8 @@ impl Vm {
     /// The first error that nothing in the script catches ends all of it, also one in a task that the script has started. What
     /// still waits then is closed, as by `coroutine.close`.
     ///
-    /// A script cannot wait if this runs inside `async` code. Such a program calls this with `tokio::task::spawn_blocking`, or on a thread
-    /// of its own.
+    /// A script cannot wait if this runs inside `async` code. Such a program calls this on a thread of its own, or with
+    /// `tokio::task::spawn_blocking` if its runtime gives threads enough stack.
     ///
     /// Luau shows a `name` that starts with `=` or `@` as it is, without that sign.
     ///

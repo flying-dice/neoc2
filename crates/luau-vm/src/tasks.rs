@@ -13,7 +13,7 @@ use std::{
 use luau_sys::*;
 
 use crate::{
-    schedule::{Call, Coroutine, Finish, Pin, Schedule, Turn},
+    schedule::{Anchor, Call, Coroutine, Finish, Schedule, Turn},
     state::{NativeFunction, abort_on_panic, finish_call, raise, text_at},
     vm::{Error, Offer, protect},
 };
@@ -109,8 +109,8 @@ pub(crate) unsafe fn run(main: *mut lua_State, script: Coroutine) -> Result<(), 
         let result = protect(main, |l| {
             lua_pushthread(script);
             lua_xmove(script, l, 1);
-            let pin = pin(l);
-            with_tasks(l, |tasks| tasks.schedule.add(script, pin));
+            let anchor = anchor(l);
+            with_tasks(l, |tasks| tasks.schedule.add(script, anchor));
         })
         .and_then(|()| run_turns(main));
         let result = result.and_then(|()| {
@@ -203,15 +203,15 @@ fn cannot_wait(error: &std::io::Error) -> Error {
 unsafe fn take_turn(l: *mut lua_State, turn: Turn) {
     let Turn {
         coroutine,
-        pin,
+        anchor,
         finish,
     } = turn;
-    // SAFETY: as above. The coroutine is alive because of its pin, and then because of what is on the stack.
+    // SAFETY: as above. The coroutine is alive because of its anchor, and then because of what is on the stack.
     unsafe {
-        let count = pin.arguments;
-        lua_rawgeti(l, LUA_REGISTRYINDEX, pin.reference);
+        let count = anchor.arguments;
+        lua_rawgeti(l, LUA_REGISTRYINDEX, anchor.reference);
         // First, because the rest can raise an error.
-        release(l, pin);
+        release(l, anchor);
         if count > 0 {
             luaL_checkstack(l, count + 1, c"arguments".as_ptr());
             for place in 1..=count + 1 {
@@ -223,10 +223,7 @@ unsafe fn take_turn(l: *mut lua_State, turn: Turn) {
         if lua_costatus(l, coroutine) != LUA_COSUS {
             return;
         }
-        if lua_checkstack(coroutine, count) == 0 {
-            raise(l, "too many arguments to resume");
-        }
-        lua_xmove(l, coroutine, count);
+        move_arguments(l, coroutine, count);
         lua_settop(l, 1);
         with_tasks(l, |tasks| tasks.finish = finish);
         go_on(l, coroutine, count);
@@ -255,16 +252,8 @@ unsafe fn go_on(l: *mut lua_State, mut coroutine: Coroutine, mut arguments: c_in
             if lua_hasfinalizers(coroutine) != 0 && (status == LUA_OK || has_failed) {
                 if has_failed {
                     lua_xmove(coroutine, l, 1);
-                    let error = lua_ref(l, -1);
+                    keep_first(l, |tasks| &mut tasks.error_before_end);
                     lua_xmove(l, coroutine, 1);
-                    let is_first = with_tasks(l, |tasks| {
-                        let is_first = tasks.error_before_end.is_none();
-                        tasks.error_before_end.get_or_insert(error);
-                        is_first
-                    });
-                    if !is_first {
-                        lua_unref(l, error);
-                    }
                 }
                 // They may wait, so they get a coroutine. It ends with the results or the error of this one.
                 let finalizer = lua_newthread(l);
@@ -279,14 +268,39 @@ unsafe fn go_on(l: *mut lua_State, mut coroutine: Coroutine, mut arguments: c_in
                 lua_settop(coroutine, 0);
             } else {
                 lua_xmove(coroutine, l, 1);
-                if with_tasks(l, |tasks| tasks.failure.is_none()) {
-                    let failure = lua_ref(l, -1);
-                    with_tasks(l, |tasks| tasks.failure = Some(failure));
-                }
+                keep_first(l, |tasks| &mut tasks.failure);
                 lua_settop(l, -2);
             }
             return;
         }
+    }
+}
+
+/// Keeps the error on top of the stack in this place, unless there is one already.
+///
+/// # Safety
+/// `l` must be running a protected call.
+unsafe fn keep_first(l: *mut lua_State, place: fn(&mut Tasks) -> &mut Option<c_int>) {
+    // SAFETY: as above.
+    unsafe {
+        if with_tasks(l, |tasks| place(tasks).is_none()) {
+            let error = lua_ref(l, -1);
+            with_tasks(l, |tasks| *place(tasks) = Some(error));
+        }
+    }
+}
+
+/// Moves the topmost values of `l` to a coroutine that is about to get them.
+///
+/// # Safety
+/// `l` must be running a call with so many values, and the coroutine must be alive and not running.
+unsafe fn move_arguments(l: *mut lua_State, coroutine: Coroutine, count: c_int) {
+    // SAFETY: as above.
+    unsafe {
+        if lua_checkstack(coroutine, count) == 0 {
+            raise(l, "too many arguments to resume");
+        }
+        lua_xmove(l, coroutine, count);
     }
 }
 
@@ -295,12 +309,12 @@ unsafe fn go_on(l: *mut lua_State, mut coroutine: Coroutine, mut arguments: c_in
 /// # Safety
 /// As for [`run`].
 unsafe fn close_all(main: *mut lua_State, script: Coroutine) {
-    // SAFETY: as for `run`. The pin keeps a coroutine alive until it is released.
+    // SAFETY: as for `run`. The anchor keeps a coroutine alive until it is released.
     unsafe {
         for coroutine in with_tasks(main, |tasks| tasks.schedule.coroutines()) {
-            if let Some(pin) = with_tasks(main, |tasks| tasks.schedule.remove(coroutine)) {
+            if let Some(anchor) = with_tasks(main, |tasks| tasks.schedule.remove(coroutine)) {
                 close_suspended(main, coroutine);
-                release(main, pin);
+                release(main, anchor);
             }
         }
         close_suspended(main, script);
@@ -347,9 +361,9 @@ pub(crate) unsafe fn wait_for_call(l: *mut lua_State, call: Call) -> c_int {
         prepare_to_wait(l);
         lua_settop(l, 0);
         lua_pushthread(l);
-        let pin = pin(l);
-        if let Err(error) = with_tasks(l, |tasks| tasks.schedule.add_after(call, l, pin)) {
-            release(l, pin);
+        let anchor = anchor(l);
+        if let Err(error) = with_tasks(l, |tasks| tasks.schedule.add_after(call, l, anchor)) {
+            release(l, anchor);
             raise(l, &cannot_wait(&error));
         }
         lua_yield(l, 0)
@@ -401,10 +415,7 @@ unsafe fn resume_with_arguments(l: *mut lua_State, coroutine: Coroutine) -> c_in
             raise(l, "cannot resume a coroutine that is not suspended");
         }
         let arguments = lua_gettop(l) - 1;
-        if lua_checkstack(coroutine, arguments) == 0 {
-            raise(l, "too many arguments to resume");
-        }
-        lua_xmove(l, coroutine, arguments);
+        move_arguments(l, coroutine, arguments);
         unschedule(l, coroutine);
         lua_pushvalue(l, 1);
         go_on(l, coroutine, arguments);
@@ -418,8 +429,8 @@ unsafe extern "C-unwind" fn defer(l: *mut lua_State) -> c_int {
     unsafe {
         let coroutine = coroutine_to_schedule(l);
         check_can_schedule(l, coroutine);
-        let pin = pin(l);
-        with_tasks(l, |tasks| tasks.schedule.add(coroutine, pin));
+        let anchor = anchor(l);
+        with_tasks(l, |tasks| tasks.schedule.add(coroutine, anchor));
     }
     1
 }
@@ -432,8 +443,8 @@ unsafe extern "C-unwind" fn defer_self(l: *mut lua_State) -> c_int {
         }
         prepare_to_wait(l);
         lua_pushthread(l);
-        let pin = pin(l);
-        with_tasks(l, |tasks| tasks.schedule.add(l, pin));
+        let anchor = anchor(l);
+        with_tasks(l, |tasks| tasks.schedule.add(l, anchor));
         lua_yield(l, 0)
     }
 }
@@ -452,9 +463,9 @@ unsafe extern "C-unwind" fn delay(l: *mut lua_State) -> c_int {
         lua_remove(l, 1);
         let coroutine = coroutine_to_schedule(l);
         check_can_schedule(l, coroutine);
-        let pin = pin(l);
+        let anchor = anchor(l);
         let time = Instant::now() + duration;
-        with_tasks(l, |tasks| tasks.schedule.add_at(time, coroutine, pin));
+        with_tasks(l, |tasks| tasks.schedule.add_at(time, coroutine, anchor));
     }
     1
 }
@@ -471,10 +482,10 @@ unsafe extern "C-unwind" fn wait(l: *mut lua_State) -> c_int {
         prepare_to_wait(l);
         lua_settop(l, 0);
         lua_pushthread(l);
-        let pin = pin(l);
+        let anchor = anchor(l);
         let now = Instant::now();
         let start = with_tasks(l, |tasks| {
-            tasks.schedule.add_at(now + duration, l, pin);
+            tasks.schedule.add_at(now + duration, l, anchor);
             now - tasks.start
         });
         lua_settop(l, 0);
@@ -594,17 +605,17 @@ unsafe fn prepare_to_wait(l: *mut lua_State) {
 pub(crate) unsafe fn unschedule(l: *mut lua_State, coroutine: Coroutine) {
     // SAFETY: as above.
     unsafe {
-        if let Some(pin) = with_tasks(l, |tasks| tasks.schedule.remove(coroutine)) {
-            release(l, pin);
+        if let Some(anchor) = with_tasks(l, |tasks| tasks.schedule.remove(coroutine)) {
+            release(l, anchor);
         }
     }
 }
 
-/// Pins the coroutine that is the first value on the stack, with those above it as its arguments. Leaves only the coroutine.
+/// Anchors the coroutine that is the first value on the stack, with those above it as its arguments. Leaves only the coroutine.
 ///
 /// # Safety
 /// `l` must be running a call.
-unsafe fn pin(l: *mut lua_State) -> Pin {
+unsafe fn anchor(l: *mut lua_State) -> Anchor {
     // SAFETY: as above.
     unsafe {
         let arguments = lua_gettop(l) - 1;
@@ -621,7 +632,7 @@ unsafe fn pin(l: *mut lua_State) -> Pin {
             lua_rawgeti(l, 1, 1);
             lua_remove(l, 1);
         }
-        Pin {
+        Anchor {
             reference,
             arguments,
         }
@@ -629,10 +640,10 @@ unsafe fn pin(l: *mut lua_State) -> Pin {
 }
 
 /// # Safety
-/// `l` must belong to the VM of the pin, which must not be used again.
-unsafe fn release(l: *mut lua_State, pin: Pin) {
+/// `l` must belong to the VM of the anchor, which must not be used again.
+unsafe fn release(l: *mut lua_State, anchor: Anchor) {
     // SAFETY: as above. This never raises an error.
-    unsafe { lua_unref(l, pin.reference) };
+    unsafe { lua_unref(l, anchor.reference) };
 }
 
 #[cfg(test)]

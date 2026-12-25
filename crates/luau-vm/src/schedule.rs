@@ -7,7 +7,7 @@ use std::{
     ffi::c_int,
     io,
     panic::{AssertUnwindSafe, catch_unwind},
-    pin::pin,
+    pin::{Pin, pin},
     time::Instant,
 };
 
@@ -21,13 +21,13 @@ use tokio::{
 
 use crate::state::{Returned, State};
 
-/// Only tells coroutines apart here. A [`Pin`] keeps it valid.
+/// Only tells coroutines apart here. An [`Anchor`] keeps it valid.
 pub(crate) type Coroutine = *mut lua_State;
 
 /// Keeps a scheduled coroutine alive, and what to resume it with.
 #[must_use = "Luau keeps what this refers to until it is released"]
 #[derive(Clone, Copy)]
-pub(crate) struct Pin {
+pub(crate) struct Anchor {
     /// In Luau's registry: the coroutine, or if it has arguments a table with it and them.
     pub reference: c_int,
     /// How many arguments there are. Luau does not count what is `nil` at the end of a table.
@@ -37,13 +37,13 @@ pub(crate) struct Pin {
 /// Gives the script what an async Rust function returned, or raises its error.
 pub(crate) type Finish = Box<dyn for<'call> FnOnce(State<'call>) -> Returned<'call>>;
 /// A call of an async Rust function.
-pub(crate) type Call = std::pin::Pin<Box<dyn Future<Output = Finish>>>;
+pub(crate) type Call = Pin<Box<dyn Future<Output = Finish>>>;
 pub(crate) type Panic = Box<dyn Any + Send>;
 
 struct Entry {
     /// No two entries have the same, so what belongs to one that is gone is never taken for another's.
     number: u64,
-    pin: Pin,
+    anchor: Anchor,
     resumed: Resumed,
 }
 
@@ -57,7 +57,7 @@ enum Resumed {
 
 pub(crate) struct Turn {
     pub coroutine: Coroutine,
-    pub pin: Pin,
+    pub anchor: Anchor,
     pub finish: Option<Finish>,
 }
 
@@ -97,20 +97,25 @@ impl Schedule {
     }
 
     /// Resumes it after those that already have their turn. It must not be scheduled yet, as for the next two.
-    pub fn add(&mut self, coroutine: Coroutine, pin: Pin) {
+    pub fn add(&mut self, coroutine: Coroutine, anchor: Anchor) {
         let number = self.next_number();
-        self.insert(number, coroutine, pin, Resumed::InTurn);
+        self.insert(number, coroutine, anchor, Resumed::InTurn);
         self.in_turn.push_back((coroutine, number));
     }
 
-    pub fn add_at(&mut self, time: Instant, coroutine: Coroutine, pin: Pin) {
+    pub fn add_at(&mut self, time: Instant, coroutine: Coroutine, anchor: Anchor) {
         let number = self.next_number();
-        self.insert(number, coroutine, pin, Resumed::At(time));
+        self.insert(number, coroutine, anchor, Resumed::At(time));
         self.timers.insert((time, number), coroutine);
     }
 
     /// Resumes it once the call has finished. The call starts when the script waits.
-    pub fn add_after(&mut self, call: Call, coroutine: Coroutine, pin: Pin) -> io::Result<()> {
+    pub fn add_after(
+        &mut self,
+        call: Call,
+        coroutine: Coroutine,
+        anchor: Anchor,
+    ) -> io::Result<()> {
         let number = self.next_number();
         let calls = self.calls()?;
         let sender = calls.sender.clone();
@@ -124,7 +129,7 @@ impl Schedule {
             });
         });
         let resumed = Resumed::AfterCall(task.abort_handle());
-        self.insert(number, coroutine, pin, resumed);
+        self.insert(number, coroutine, anchor, resumed);
         Ok(())
     }
 
@@ -133,10 +138,10 @@ impl Schedule {
         self.last_number
     }
 
-    fn insert(&mut self, number: u64, coroutine: Coroutine, pin: Pin, resumed: Resumed) {
+    fn insert(&mut self, number: u64, coroutine: Coroutine, anchor: Anchor, resumed: Resumed) {
         let entry = Entry {
             number,
-            pin,
+            anchor,
             resumed,
         };
         let before = self.entries.insert(coroutine, entry);
@@ -144,7 +149,7 @@ impl Schedule {
     }
 
     /// Takes a coroutine out. If it waits for a call, the call is dropped the next time that the script waits.
-    pub fn remove(&mut self, coroutine: Coroutine) -> Option<Pin> {
+    pub fn remove(&mut self, coroutine: Coroutine) -> Option<Anchor> {
         let entry = self.entries.remove(&coroutine)?;
         match entry.resumed {
             Resumed::At(time) => {
@@ -153,7 +158,7 @@ impl Schedule {
             Resumed::AfterCall(call) => call.abort(),
             Resumed::InTurn | Resumed::WithResult(_) => {}
         }
-        Some(entry.pin)
+        Some(entry.anchor)
     }
 
     /// The coroutines that are scheduled, in the order in which that happened.
@@ -195,7 +200,7 @@ impl Schedule {
         };
         Some(Turn {
             coroutine,
-            pin: entry.pin,
+            anchor: entry.anchor,
             finish,
         })
     }
