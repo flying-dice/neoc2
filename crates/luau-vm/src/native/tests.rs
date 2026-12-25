@@ -13,7 +13,7 @@ use std::{
 use neoc_module::interface::{self, Function, List, Module, Payload, Returned, kind};
 
 use super::NativeModule;
-use crate::{Files, Vm};
+use crate::{Files, Permission, Permissions, Vm};
 
 /// Every file is this module, and none has a content.
 struct Library(&'static Module);
@@ -39,9 +39,14 @@ impl Files for Library {
         unreachable!("the library takes the place of the file")
     }
 
-    fn native_module(&self, _: &Path) -> Result<Option<NativeModule>, String> {
+    fn native_library(&self, file: &Path) -> Result<Option<PathBuf>, String> {
+        Ok(Some(file.with_extension("so")))
+    }
+
+    fn load_native(&self, library: &Path) -> Result<NativeModule, String> {
+        assert_eq!(library, Path::new("/shop/native.so"));
         // SAFETY: the tests make modules as the interface says.
-        unsafe { NativeModule::new(self.0) }.map(Some)
+        unsafe { NativeModule::new(self.0) }
     }
 
     fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> {
@@ -50,8 +55,16 @@ impl Files for Library {
 }
 
 fn run(module: &'static Module, script: &str) -> Result<(), String> {
+    run_with(vec![Permission::All], module, script)
+}
+
+fn run_with(allowed: Vec<Permission>, module: &'static Module, script: &str) -> Result<(), String> {
     let mut vm = Vm::new()?;
-    vm.add_require(Library(module), &[])?;
+    let permissions = Permissions {
+        allowed,
+        how_to_allow: |missing| format!("ask for {missing}"),
+    };
+    vm.add_require(Library(module), &[], permissions)?;
     let script = format!("local native = require(\"./native\") {script}");
     vm.run(c"@main.luau", script.as_bytes())
 }
@@ -246,4 +259,17 @@ fn a_library_without_a_module_is_refused() {
     // SAFETY: null is what this must refuse.
     let result = unsafe { NativeModule::new(ptr::null()) };
     assert_eq!(result.err().unwrap(), "it could not make its module");
+}
+
+#[test]
+fn a_script_that_is_not_allowed_everything_loads_no_library() {
+    // Loading it would find a module that is refused for another reason.
+    let module = module_with(b"f", &[99], kind::NOTHING, no_call);
+    let allowed = Permission::EVERY.into_iter();
+    let allowed = allowed.filter(|permission| *permission != Permission::All);
+    let error = run_with(allowed.collect(), module, "").unwrap_err();
+    assert_eq!(
+        error,
+        "main.luau:1: could not load the native module of '/shop/native.luau': it needs a permission. ask for all"
+    );
 }

@@ -7,7 +7,7 @@ Feature: Use a native module
 
   The library and `neoc` are built apart. What both rely on follows the decision "Let native modules hand over only data", so a new version of `neoc`, Rust or Luau does not break a library.
 
-  A native module can do whatever a program can. A mistake in its unsafe code can end `neoc`.
+  A native module can do whatever a program can, so a script needs the permission `all` to load one. A mistake in its unsafe code can end `neoc`.
 
   Background:
     Given the folder `pears` has the native module with these functions:
@@ -29,7 +29,7 @@ Feature: Use a native module
       local pears = require("./pears/native")
       print(<call>)
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow=all main.luau`
     Then stdout is "<result>"
 
     Examples:
@@ -48,7 +48,7 @@ Feature: Use a native module
       local pears = require("./pears/native")
       <call>
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow=all main.luau`
     Then it exits with status 1
     And stderr contains "<error>"
 
@@ -70,7 +70,7 @@ Feature: Use a native module
       return nil
       """
     And the library `plums/native` is <library>
-    When I run `neoc main.luau`
+    When I run `neoc --allow=all main.luau`
     Then it exits with status 1
     And stderr contains "main.luau:1: could not load the native module of 'plums/native.luau'"
     And stderr contains "<error>"
@@ -90,6 +90,21 @@ Feature: Use a native module
       """
       require("./plums/native")
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow=all main.luau`
     Then it exits with status 1
     And stderr says what the system has against it
+
+  Scenario Outline: Without the permission for everything, no library is loaded
+    Given a file `main.luau` containing:
+      """
+      require("./pears/native")
+      """
+    When I run `neoc <arguments> main.luau`
+    Then it exits with status 1
+    And stderr contains "main.luau:1: could not load the native module of 'pears/native.luau': it needs a permission"
+    And stderr contains "--allow=all"
+
+    Examples:
+      | arguments                                          |
+      | --no-native                                        |
+      | --allow=read,write,network,environment,programs |

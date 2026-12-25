@@ -4,6 +4,7 @@ use std::{
     borrow::Cow,
     ffi::{CStr, OsStr, OsString},
     path::{Component, Path, PathBuf},
+    rc::Rc,
 };
 
 use luau_sys::{
@@ -12,7 +13,7 @@ use luau_sys::{
 };
 
 use super::{Files, Module};
-use crate::native::NativeModule;
+use crate::{native::NativeModule, permissions::Permissions};
 
 const SUFFIXES: [&str; 2] = ["luau", "lua"];
 /// A folder with this file is a module itself: `/shop/init.luau` is the module `/shop`.
@@ -25,6 +26,7 @@ const LUAU_CONFIGURATION: &str = ".config.luau";
 pub(crate) struct Navigator {
     files: Box<dyn Files>,
     modules: &'static [Module],
+    permissions: Rc<Permissions>,
     /// Its path, without the suffix of its file.
     path: PathBuf,
     place: Place,
@@ -65,16 +67,21 @@ enum Found {
 
 /// What a module is made from.
 pub(super) enum ModuleSource {
-    Rust(&'static Module),
+    Rust(&'static Module, Rc<Permissions>),
     Native(NativeModule),
     File(Vec<u8>),
 }
 
 impl Navigator {
-    pub(crate) fn new(files: Box<dyn Files>, modules: &'static [Module]) -> Self {
+    pub(crate) fn new(
+        files: Box<dyn Files>,
+        modules: &'static [Module],
+        permissions: Permissions,
+    ) -> Self {
         Self {
             files,
             modules,
+            permissions: Rc::new(permissions),
             path: PathBuf::new(),
             place: Place::Files,
             found: Found::Nothing,
@@ -324,15 +331,19 @@ impl Navigator {
     /// What to load for the module that was found, or why it cannot be loaded.
     pub(super) fn source(&self) -> Result<ModuleSource, String> {
         match &self.found {
-            Found::Rust(module) => Ok(ModuleSource::Rust(module)),
+            Found::Rust(module) => Ok(ModuleSource::Rust(module, Rc::clone(&self.permissions))),
             Found::File(File { path, real_path }) => {
-                let native = self.files.native_module(real_path);
-                let native = native.map_err(|error| {
-                    format!(
-                        "could not load the native module of '{}': {error}",
-                        self.files.name(path).display()
-                    )
-                })?;
+                let name = format!("the native module of '{}'", self.files.name(path).display());
+                let load = |library: PathBuf| {
+                    // Opening a library already runs its code.
+                    match self.permissions.refusal_of_native_code() {
+                        Some(refusal) => Err(refusal),
+                        None => self.files.load_native(&library),
+                    }
+                };
+                let library = self.files.native_library(real_path);
+                let native = library.and_then(|library| library.map(load).transpose());
+                let native = native.map_err(|error| format!("could not load {name}: {error}"))?;
                 if let Some(module) = native {
                     return Ok(ModuleSource::Native(module));
                 }

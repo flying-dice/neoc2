@@ -23,6 +23,7 @@ use navigator::{ModuleSource, path_of};
 use crate::{
     integer::add_types,
     native::NativeModule,
+    permissions::{Permissions, push_refused},
     state::{abort_on_panic, bytes_at, raise, set_function},
     vm::{Offer, load_source},
 };
@@ -31,12 +32,12 @@ use crate::{
 ///
 /// The paths that lead from one module to another come from [`Self::locate`] or [`Self::alias`], or are made
 /// from one of those by adding names and taking them away. Such a path is empty where nothing is left to
-/// take away. Only [`Self::read`] and [`Self::native_module`] get another kind, the one from [`Self::real_path`].
+/// take away. Only [`Self::read`] and [`Self::native_library`] get another kind, the one from [`Self::real_path`].
 ///
 /// A path that these two return must have no `..`, and on Windows no name like `D:pears` in the middle. Nothing is
 /// found by one that has.
 ///
-/// A panic in any of these functions ends the process. `read` and `native_module` can return an error instead.
+/// A panic in any of these functions ends the process. `read` and those for libraries can return an error instead.
 pub trait Files {
     /// The path of a script from its name, or of an alias in a configuration, which is absolute or starts
     /// with `~` for the home folder. Without one, that script cannot load files.
@@ -55,11 +56,18 @@ pub trait Files {
 
     fn read(&self, file: &Path) -> io::Result<Vec<u8>>;
 
-    /// The library that takes the place of this file, which then only has the types of its functions. The error says
-    /// why there is one that cannot be loaded.
-    fn native_module(&self, file: &Path) -> Result<Option<NativeModule>, String> {
+    /// The library that takes the place of this file, which then only has the types of its functions. This only finds it,
+    /// because a script may not be allowed to load it. The error says why there is one that cannot be loaded.
+    fn native_library(&self, file: &Path) -> Result<Option<PathBuf>, String> {
         let _ = file;
         Ok(None)
+    }
+
+    /// Loads a library from [`Self::native_library`]. This is called only for scripts that have
+    /// [`Permission::All`](crate::Permission::All), because a library can do whatever this program can.
+    fn load_native(&self, library: &Path) -> Result<NativeModule, String> {
+        let _ = library;
+        Err("this program loads none".to_owned())
     }
 
     /// The path behind an alias, which is in lower case and without its `@`: a folder, or a module without its
@@ -85,17 +93,21 @@ pub trait Files {
 /// #     fn read(&self, _: &Path) -> std::io::Result<Vec<u8>> { unreachable!() }
 /// #     fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> { None }
 /// # }
-/// use luau_vm::{Module, Offer};
+/// use luau_vm::{Module, Offer, Permissions};
 ///
 /// const NUMBERS: Module = Module {
 ///     name: c"@rust/numbers",
-///     functions: || vec![Offer::new(c"double", |number: f64| number * 2.0)],
+///     functions: || vec![Offer::new(c"double", |number: f64| number * 2.0).needs(&[])],
 ///     modules: &[],
 /// };
 ///
 /// let mut vm = luau_vm::Vm::new()?;
 /// # let files = NoFiles;
-/// vm.add_require(files, &[NUMBERS])?;
+/// let permissions = Permissions {
+///     allowed: vec![],
+///     how_to_allow: |missing| format!("Ask us for: {missing}"),
+/// };
+/// vm.add_require(files, &[NUMBERS], permissions)?;
 /// vm.run(c"@example", br#"assert(require("@rust/numbers").double(4) == 8)"#)?;
 /// # Ok::<(), luau_vm::Error>(())
 /// ```
@@ -384,7 +396,7 @@ unsafe extern "C-unwind" fn load(
     unsafe {
         // The library found this module just before, and has gone nowhere since.
         match with_navigator(context, |navigator| navigator.source()) {
-            Ok(ModuleSource::Rust(module)) => push_module(l, module),
+            Ok(ModuleSource::Rust(module, permissions)) => push_module(l, module, &permissions),
             Ok(ModuleSource::Native(module)) => module.push(l),
             Ok(ModuleSource::File(source)) => {
                 abort_on_panic(|| run_file(l, CStr::from_ptr(chunk_name), source));
@@ -438,7 +450,7 @@ unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: Vec<u8>) {
 
 /// # Safety
 /// `l` must be running a protected call.
-unsafe fn push_module(l: *mut lua_State, module: &Module) {
+unsafe fn push_module(l: *mut lua_State, module: &Module, permissions: &Permissions) {
     let functions = abort_on_panic(module.functions);
     // SAFETY: as above. Luau copies the names. Each level leaves its table on the stack.
     unsafe {
@@ -448,10 +460,16 @@ unsafe fn push_module(l: *mut lua_State, module: &Module) {
         }
         lua_createtable(l, 0, functions.len().try_into().unwrap_or(0));
         for offer in functions {
-            set_function(l, -2, offer.name, offer.function);
+            match abort_on_panic(|| permissions.refusal(&offer)) {
+                None => set_function(l, -2, offer.name, offer.function),
+                Some(refusal) => {
+                    push_refused(l, &refusal);
+                    lua_setfield(l, -2, offer.name.as_ptr());
+                }
+            }
         }
         for inner in module.modules {
-            push_module(l, inner);
+            push_module(l, inner, permissions);
             lua_setfield(l, -2, inner.name.as_ptr());
         }
         lua_setreadonly(l, -1, 1);

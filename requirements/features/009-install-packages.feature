@@ -269,7 +269,7 @@ Feature: Install packages
         print(require("@pears").count())
         """
       When I run `neoc install example/pears`
-      And I run `neoc main.luau`
+      And I run `neoc --allow=all main.luau`
       Then stdout is "3"
 
     @next

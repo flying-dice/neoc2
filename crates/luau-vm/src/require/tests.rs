@@ -14,7 +14,7 @@ use luau_sys::{
 
 use super::configuration;
 use crate::{
-    Error, Files, Module, Offer, Vm,
+    Error, Files, Module, Offer, Permission, Permissions, Vm,
     tests::{ALLOCATIONS_LEFT, allocate},
     vm::load_source,
 };
@@ -76,13 +76,24 @@ impl Files for Memory {
     }
 }
 
+fn nothing_allowed() -> Permissions {
+    allowed(&[])
+}
+
+fn allowed(permissions: &[Permission]) -> Permissions {
+    Permissions {
+        allowed: permissions.to_vec(),
+        how_to_allow: |missing| format!("Ask for {missing}."),
+    }
+}
+
 /// The numbers are a module inside `@rust/shop`.
 const SHOP: Module = Module {
     name: c"@rust/shop",
     functions: Vec::new,
     modules: &[Module {
         name: c"numbers",
-        functions: || vec![Offer::new(c"double", |number: f64| number * 2.0)],
+        functions: || vec![Offer::new(c"double", |number: f64| number * 2.0).needs(&[])],
         modules: &[],
     }],
 };
@@ -100,7 +111,7 @@ fn a_script_loads_a_file_that_loads_a_rust_module() {
         ),
     ]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[SHOP]).unwrap();
+    vm.add_require(files, &[SHOP], nothing_allowed()).unwrap();
     let source = b"assert(require('@stock/pears') == 8)";
     vm.run(c"@main.luau", source).unwrap();
     vm.run(c"@main.luau", source).unwrap();
@@ -111,7 +122,7 @@ fn a_script_loads_a_file_that_loads_a_rust_module() {
 fn a_file_in_the_root_can_be_named_init() {
     let files = Memory::new(&[("/init.luau", "return 3")]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[]).unwrap();
+    vm.add_require(files, &[], nothing_allowed()).unwrap();
     let source = b"assert(require('./init') == 3 and require('@top/init') == 3)";
     vm.run(c"@/main.luau", source).unwrap();
 }
@@ -121,7 +132,7 @@ fn a_file_in_the_root_can_be_named_init() {
 fn a_file_whose_path_has_a_zero_byte_is_an_error() {
     let files = Memory::new(&[("/home/shop/fruit\0/pears.luau", "return 3")]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[]).unwrap();
+    vm.add_require(files, &[], nothing_allowed()).unwrap();
     let source = b"assert(not pcall(require, '@cut'))";
     vm.run(c"@main.luau", source).unwrap();
 }
@@ -141,7 +152,8 @@ fn a_path_of_the_host_with_more_than_names_is_an_error() {
         ]);
     }
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory::new(&files), &[]).unwrap();
+    vm.add_require(Memory::new(&files), &[], nothing_allowed())
+        .unwrap();
     let source = b"assert(not pcall(require, '@above') and not pcall(require, '@drive'))";
     vm.run(c"@/main.luau", source).unwrap();
     // The script itself is found nowhere.
@@ -161,7 +173,7 @@ fn an_alias_can_end_with_a_separator() {
         ("/stand/.lua", "return 4"),
     ]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[]).unwrap();
+    vm.add_require(files, &[], nothing_allowed()).unwrap();
     let source = b"assert(require('@stand') == 3 and require('@same') == 3)";
     vm.run(c"@main.luau", source).unwrap();
 }
@@ -176,7 +188,7 @@ fn a_script_can_catch_the_error_of_a_file_and_go_on() {
         ("/home/shop/yielding.luau", "coroutine.yield()"),
     ]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[]).unwrap();
+    vm.add_require(files, &[], nothing_allowed()).unwrap();
     let source = b"for name, expected in {
             failing = 'no data', invalid = 'Expected identifier', missing = 'could not resolve',
             unreadable = 'could not read', yielding = 'can not yield',
@@ -192,7 +204,8 @@ fn a_script_can_catch_the_error_of_a_file_and_go_on() {
 #[test]
 fn a_script_cannot_change_a_rust_module() {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory::new(&[]), &[SHOP]).unwrap();
+    vm.add_require(Memory::new(&[]), &[SHOP], nothing_allowed())
+        .unwrap();
     let source = b"local shop = require('@rust/shop')
         assert(not pcall(function() shop.numbers = nil end))
         assert(not pcall(function() shop.numbers.double = nil end))";
@@ -202,8 +215,12 @@ fn a_script_cannot_change_a_rust_module() {
 #[test]
 fn only_a_script_from_a_file_can_require() {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory::new(&[("/home/shop/pears.luau", "return 3")]), &[])
-        .unwrap();
+    vm.add_require(
+        Memory::new(&[("/home/shop/pears.luau", "return 3")]),
+        &[],
+        nothing_allowed(),
+    )
+    .unwrap();
     vm.run(c"@main.luau", b"require('./pears')").unwrap();
     let error = vm.run(c"=stdin", b"require('./pears')").unwrap_err();
     assert!(error.contains("not supported"), "{error}");
@@ -212,8 +229,12 @@ fn only_a_script_from_a_file_can_require() {
 #[test]
 fn each_script_gets_modules_of_its_own() {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory::new(&[("/home/shop/pears.luau", "return {}")]), &[])
-        .unwrap();
+    vm.add_require(
+        Memory::new(&[("/home/shop/pears.luau", "return {}")]),
+        &[],
+        nothing_allowed(),
+    )
+    .unwrap();
     let source = b"local pears = require('./pears')
         assert(pears.count == nil)
         pears.count = 3
@@ -226,7 +247,8 @@ fn each_script_gets_modules_of_its_own() {
 #[test]
 fn an_alias_that_no_configuration_has_is_an_error() {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory::new(&[]), &[]).unwrap();
+    vm.add_require(Memory::new(&[]), &[], nothing_allowed())
+        .unwrap();
     let error = vm.run(c"@main.luau", b"require('@fruit')").unwrap_err();
     assert!(error.contains("@fruit is not a valid alias"), "{error}");
 }
@@ -240,6 +262,7 @@ fn a_path_that_is_not_utf_8_is_not_another_one() {
             ("/home/shop/\u{10000}.luau", "return 4"),
         ]),
         &[],
+        nothing_allowed(),
     )
     .unwrap();
     let source = br"assert(require('./\u{fffd}') == 3)
@@ -292,7 +315,7 @@ fn a_file_is_never_taken_for_a_rust_module() {
         ("pears.luau", "return 3"),
     ]));
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, MODULES).unwrap();
+    vm.add_require(files, MODULES, nothing_allowed()).unwrap();
     let source = b"assert(type(require('@rust/shop')) == 'table')
         assert(require('./@rust/main') == 'a file')
         assert(require('./pears') == 3)
@@ -308,7 +331,7 @@ fn run_with_configuration(configuration: &str) -> Result<(), Error> {
         ("/home/shop/pears.luau", "return 3"),
     ]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[]).unwrap();
+    vm.add_require(files, &[], nothing_allowed()).unwrap();
     vm.run(c"@main.luau", b"assert(require('@fruit') == 3)")
 }
 
@@ -451,7 +474,7 @@ fn an_alias_to_a_whole_file_is_that_file() {
         ("/shop/plums.luau", "return 7"),
     ]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[]).unwrap();
+    vm.add_require(files, &[], nothing_allowed()).unwrap();
     vm.run(
         c"@main.luau",
         b"assert(require('@pears') == 5)
@@ -466,8 +489,12 @@ fn an_alias_to_a_whole_file_is_that_file() {
 #[test]
 fn a_vm_gets_require_once() {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory::new(&[]), &[]).unwrap();
-    assert!(vm.add_require(Memory::new(&[]), &[]).is_err());
+    vm.add_require(Memory::new(&[]), &[], nothing_allowed())
+        .unwrap();
+    assert!(
+        vm.add_require(Memory::new(&[]), &[], nothing_allowed())
+            .is_err()
+    );
 }
 
 #[test]
@@ -477,7 +504,7 @@ fn a_script_in_the_root_of_a_disk_can_require() {
         ("/pears.luau", "return 3"),
         ("/.luaurc", r#"{ "aliases": { "fruit": "./pears" } }"#),
     ]);
-    vm.add_require(files, &[]).unwrap();
+    vm.add_require(files, &[], nothing_allowed()).unwrap();
     vm.run(
         c"@/main.luau",
         b"assert(require('./pears') == 3 and require('@fruit') == 3)",
@@ -499,7 +526,7 @@ fn a_file_can_have_a_name_of_dots() {
             ("/pears.luau", "return 'of another folder'"),
         ]);
         let mut vm = Vm::new().unwrap();
-        vm.add_require(files, &[]).unwrap();
+        vm.add_require(files, &[], nothing_allowed()).unwrap();
         let name = CString::new(format!("@{script}")).unwrap();
         let source = b"assert(require('./pears') == 'mine' and require('@dots') == 'mine')";
         vm.run(&name, source).unwrap();
@@ -511,7 +538,7 @@ fn a_file_can_have_a_name_of_dots() {
 fn an_init_file_in_the_root_of_a_disk_can_require() {
     let mut vm = Vm::new().unwrap();
     let files = Memory::new(&[("/pears.luau", "return 3"), ("/init.luau", "return 5")]);
-    vm.add_require(files, &[]).unwrap();
+    vm.add_require(files, &[], nothing_allowed()).unwrap();
     vm.run(
         c"@/init.luau",
         b"assert(require('./pears') == 3)
@@ -530,7 +557,7 @@ fn a_relative_alias_can_lead_up_but_not_above_the_root() {
         ("/home/pears.luau", "return 3"),
     ]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[]).unwrap();
+    vm.add_require(files, &[], nothing_allowed()).unwrap();
     let source = b"assert(require('@up/pears') == 3)
         assert(not pcall(require, '@above/home/pears'))";
     vm.run(c"@main.luau", source).unwrap();
@@ -550,7 +577,7 @@ fn a_folder_with_both_kinds_of_configuration_is_an_error() {
         ("/home/shop/pears.luau", "return 3"),
     ]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[]).unwrap();
+    vm.add_require(files, &[], nothing_allowed()).unwrap();
     let error = vm.run(c"@main.luau", b"require('@fruit')").unwrap_err();
     assert!(error.contains("ambiguous configuration file"), "{error}");
 }
@@ -558,8 +585,12 @@ fn a_folder_with_both_kinds_of_configuration_is_an_error() {
 #[test]
 fn an_alias_of_the_host_can_be_the_root_of_a_disk() {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory::new(&[("/shop/pears.luau", "return 3")]), &[])
-        .unwrap();
+    vm.add_require(
+        Memory::new(&[("/shop/pears.luau", "return 3")]),
+        &[],
+        nothing_allowed(),
+    )
+    .unwrap();
     vm.run(c"@main.luau", b"assert(require('@top/shop/pears') == 3)")
         .unwrap();
 }
@@ -574,7 +605,7 @@ fn an_alias_can_name_one_of_the_host() {
         ),
     ]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[]).unwrap();
+    vm.add_require(files, &[], nothing_allowed()).unwrap();
     // The host has a path for `@gone`, but nothing is there.
     let source = b"assert(require('@home/shop/yellow') == 7)
         assert(require('@gone') == 7)";
@@ -634,7 +665,8 @@ fn the_file_of_a_folder_can_be_in_upper_and_lower_case() {
         ("/home/shop/apples.luau", "return 5"),
     ];
     let mut vm = Vm::new().unwrap();
-    vm.add_require(AnyCase(Memory::new(&files)), &[]).unwrap();
+    vm.add_require(AnyCase(Memory::new(&files)), &[], nothing_allowed())
+        .unwrap();
     let source = b"assert(require('./fruit') == 8 and require('./Fruit') == 8)
         assert(require('@whole') == 8)
         for _, name in { 'init', 'INIT', '.config', '.CONFIG' } do
@@ -648,7 +680,8 @@ fn the_file_of_a_folder_can_be_in_upper_and_lower_case() {
         ("/home/shop/init/pears.luau", "return 3"),
     ];
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory::new(&files), &[]).unwrap();
+    vm.add_require(Memory::new(&files), &[], nothing_allowed())
+        .unwrap();
     vm.run(c"@main.luau", b"assert(require('./INIT') == 3)")
         .unwrap();
 }
@@ -656,8 +689,12 @@ fn the_file_of_a_folder_can_be_in_upper_and_lower_case() {
 #[test]
 fn a_script_without_a_suffix_is_not_the_file_of_its_folder() {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory::new(&[("/home/shop/pears.luau", "return 3")]), &[])
-        .unwrap();
+    vm.add_require(
+        Memory::new(&[("/home/shop/pears.luau", "return 3")]),
+        &[],
+        nothing_allowed(),
+    )
+    .unwrap();
     vm.run(c"@init", b"assert(require('./pears') == 3)")
         .unwrap();
 }
@@ -710,7 +747,7 @@ impl Files for Chain {
 fn deep_source_at_the_end_of_many_files_fits_the_stack() {
     let run = || {
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Chain, &[]).unwrap();
+        vm.add_require(Chain, &[], nothing_allowed()).unwrap();
         vm.run(c"@main.luau", b"require('./0')").unwrap_err()
     };
     let thread = thread::Builder::new().stack_size(Vm::STACK_SIZE);
@@ -727,7 +764,7 @@ fn a_configuration_is_no_module_but_its_name_can_be_a_folder() {
         ("/home/.config.luau", "return {}"),
     ]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[]).unwrap();
+    vm.add_require(files, &[], nothing_allowed()).unwrap();
     let source = b"assert(require('./.config/pears') == 3)
         assert(not pcall(require, '@top/home/.config'))";
     vm.run(c"@main.luau", source).unwrap();
@@ -736,8 +773,12 @@ fn a_configuration_is_no_module_but_its_name_can_be_a_folder() {
 #[test]
 fn a_path_with_a_zero_byte_is_an_error() {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory::new(&[("/home/shop/pears.luau", "return 3")]), &[])
-        .unwrap();
+    vm.add_require(
+        Memory::new(&[("/home/shop/pears.luau", "return 3")]),
+        &[],
+        nothing_allowed(),
+    )
+    .unwrap();
     let error = vm
         .run(c"@main.luau", br"require('./pears\0x')")
         .unwrap_err();
@@ -759,7 +800,7 @@ fn too_many_aliases_that_name_each_other_are_an_error() {
             ("/shop/pears.luau", "return 3"),
         ]);
         let mut vm = Vm::new().unwrap();
-        vm.add_require(files, &[]).unwrap();
+        vm.add_require(files, &[], nothing_allowed()).unwrap();
         vm
     };
     let source = b"assert(require('@a0/pears') == 3)";
@@ -787,7 +828,7 @@ fn an_alias_can_be_the_root_of_a_disk_or_a_folder_with_a_suffix() {
         ("/shop.lua/pears.luau", "return 5"),
     ]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(files, &[]).unwrap();
+    vm.add_require(files, &[], nothing_allowed()).unwrap();
     let source = b"assert(require('@root/shop/pears') == 3)
         assert(require('@folder/pears') == 5)";
     vm.run(c"@main.luau", source).unwrap();
@@ -797,12 +838,97 @@ fn an_alias_can_be_the_root_of_a_disk_or_a_folder_with_a_suffix() {
 fn a_module_brings_the_types_of_its_integers() {
     const MODULES: &[Module] = &[Module {
         name: c"@rust/numbers",
-        functions: || vec![Offer::new(c"largest", || u64::MAX)],
+        functions: || vec![Offer::new(c"largest", || u64::MAX).needs(&[])],
         modules: &[],
     }];
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Memory::new(&[]), MODULES).unwrap();
+    vm.add_require(Memory::new(&[]), MODULES, nothing_allowed())
+        .unwrap();
     let source = b"local largest = require('@rust/numbers').largest()
         assert(typeof(largest) == 'u64' and largest - 1 < largest)";
     vm.run(c"@main.luau", source).unwrap();
+}
+
+const DISK: &[Module] = &[Module {
+    name: c"@rust/disk",
+    functions: || {
+        vec![
+            Offer::new(c"read", || 3.0).needs(&[Permission::Read]),
+            Offer::new(c"copy", || 3.0).needs(&[Permission::Read, Permission::Write]),
+            Offer::new(c"unknown", || 3.0),
+        ]
+    },
+    modules: &[],
+}];
+
+/// Runs the source as `main.luau`, next to a module `helper`.
+fn run_with_disk(permissions: &[Permission], source: &str) -> Result<(), Error> {
+    let helper =
+        "local disk = require('@rust/disk')\nreturn { read = function() return (disk.read()) end }";
+    let files = Memory::new(&[("/home/shop/helper.luau", helper)]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, DISK, allowed(permissions)).unwrap();
+    vm.run(c"@main.luau", source.as_bytes())
+}
+
+#[test]
+fn a_function_works_only_with_all_the_permissions_that_it_needs() {
+    use Permission::*;
+    let is_allowed = |permissions: &[Permission], name| {
+        let source = format!("assert(require('@rust/disk').{name}() == 3)");
+        run_with_disk(permissions, &source).is_ok()
+    };
+    assert!(is_allowed(&[Read], "read"));
+    assert!(!is_allowed(&[], "read"));
+    assert!(!is_allowed(
+        &[Write, Network, Environment, Programs],
+        "read"
+    ));
+    assert!(is_allowed(&[Write, Read], "copy"));
+    assert!(!is_allowed(&[Read], "copy"));
+    // Nobody said what this one needs.
+    assert!(!is_allowed(
+        &[Read, Write, Network, Environment, Programs],
+        "unknown"
+    ));
+    for name in ["read", "copy", "unknown"] {
+        assert!(is_allowed(&[All], name));
+    }
+}
+
+#[test]
+fn a_refusal_names_the_function_the_missing_permissions_and_the_place() {
+    let source = "local disk = require('@rust/disk')\ndisk.copy()";
+    assert_eq!(
+        run_with_disk(&[], source).unwrap_err(),
+        "main.luau:2: 'copy' needs a permission. Ask for read,write."
+    );
+    assert_eq!(
+        run_with_disk(&[Permission::Write], source).unwrap_err(),
+        "main.luau:2: 'copy' needs a permission. Ask for read."
+    );
+}
+
+#[test]
+fn a_refusal_in_a_module_names_the_line_of_the_script_too() {
+    let source = "local helper = require('./helper')\nlocal number = helper.read()";
+    assert_eq!(
+        run_with_disk(&[], source).unwrap_err(),
+        "helper.luau:2: 'read' needs a permission. Ask for read.\n  called from main.luau:2"
+    );
+}
+
+#[test]
+fn a_script_can_catch_a_refusal() {
+    let source = "assert(not pcall(require('@rust/disk').read))";
+    run_with_disk(&[], source).unwrap();
+}
+
+#[test]
+fn a_permission_is_read_by_its_name() {
+    for permission in Permission::EVERY {
+        assert_eq!(permission.name().parse(), Ok(permission));
+    }
+    assert!("Read".parse::<Permission>().is_err());
+    assert!("".parse::<Permission>().is_err());
 }

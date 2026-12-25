@@ -17,15 +17,15 @@ use neoc_module::{
 /// The library for this file with types, if it is one. Without any library, it is a file as any other.
 ///
 /// `find` gives the path by which the system finds a file.
-pub fn load_next_to(
+pub fn find_next_to(
     types: &Path,
     find: impl Fn(&Path) -> io::Result<PathBuf>,
-) -> Result<Option<NativeModule>, String> {
+) -> Result<Option<PathBuf>, String> {
     if types.file_name().is_none_or(|name| name != files::TYPES) {
         return Ok(None);
     }
     match find(&types.with_file_name(files::library())) {
-        Ok(library) => return load(&library).map(Some),
+        Ok(library) => return Ok(Some(library)),
         Err(error) if error.kind() == ErrorKind::NotFound => {}
         Err(error) => return Err(error.to_string()),
     }
@@ -36,9 +36,8 @@ pub fn load_next_to(
     Ok(None)
 }
 
-fn load(file: &Path) -> Result<NativeModule, String> {
-    // SAFETY: running the code of a library is what its user asked for by installing it, and it can do anything a
-    // program can. The library is never unloaded.
+pub fn load(file: &Path) -> Result<NativeModule, String> {
+    // SAFETY: running the code of a library is what its user has allowed, and it can do anything a program can. The library is never unloaded.
     unsafe {
         let library = ManuallyDrop::new(open(file).map_err(|error| reason(&error))?);
         let entry = library.get::<Entry>(ENTRY).map_err(|_| {

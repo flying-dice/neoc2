@@ -180,13 +180,17 @@ impl Files for FilesAndLibrary {
         }
     }
 
-    fn native_module(&self, file: &Path) -> Result<Option<NativeModule>, String> {
+    fn native_library(&self, file: &Path) -> Result<Option<PathBuf>, String> {
         if has_library_prefix(file) {
             return Ok(None);
         }
-        native::load_next_to(file, |library| {
+        native::find_next_to(file, |library| {
             self.with_relative_fallback(library, |path| fs::metadata(&path).map(|_| path))
         })
+    }
+
+    fn load_native(&self, library: &Path) -> Result<NativeModule, String> {
+        native::load(library)
     }
 
     fn alias(&self, name: &str, from: &Path) -> Option<PathBuf> {
