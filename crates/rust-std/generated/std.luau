@@ -1188,6 +1188,34 @@ return (nil :: any) :: {
         ---
         --- If it fails, the `code` of the error is the name of its kind, or else `error`.
         create_dir_all: (path: string) -> (),
+        --- Returns `Ok(true)` if the path points at an existing entity.
+        ---
+        --- This function will traverse symbolic links to query information about the
+        --- destination file. In case of broken symbolic links this will return `Ok(false)`.
+        ---
+        --- As opposed to the [`Path::exists`] method, this will only return `Ok(true)` or `Ok(false)`
+        --- if the path was _verified_ to exist or not exist. If its existence can neither be confirmed
+        --- nor denied, an `Err(_)` will be propagated instead. This can be the case if e.g. listing
+        --- permission is denied on one of the parent directories.
+        ---
+        --- Note that while this avoids some pitfalls of the `exists()` method, it still can not
+        --- prevent time-of-check to time-of-use ([TOCTOU]) bugs. You should only use it in scenarios
+        --- where those bugs are not an issue.
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::fs;
+        ---
+        --- assert!(!fs::exists("does_not_exist.txt").expect("Can't check existence of file does_not_exist.txt"));
+        --- assert!(fs::exists("/root/secret_file.txt").is_err());
+        --- ```
+        ---
+        --- [`Path::exists`]: crate::path::Path::exists
+        --- [TOCTOU]: self#time-of-check-to-time-of-use-toctou
+        ---
+        --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+        exists: (path: string) -> boolean,
         --- Creates a new hard link on the filesystem.
         ---
         --- The `link` path will be a link pointing to the `original` path. Note that
@@ -1231,6 +1259,35 @@ return (nil :: any) :: {
         ---
         --- If it fails, the `code` of the error is the name of its kind, or else `error`.
         hard_link: (original: string, link: string) -> (),
+        --- Reads the entire contents of a file into a bytes vector.
+        ---
+        --- This is a convenience function for using [`File::open`] and [`read_to_end`]
+        --- with fewer imports and without an intermediate variable.
+        ---
+        --- [`read_to_end`]: Read::read_to_end
+        ---
+        --- # Errors
+        ---
+        --- This function will return an error if `path` does not already exist.
+        --- Other errors may also be returned according to [`OpenOptions::open`].
+        ---
+        --- While reading from the file, this function handles [`io::ErrorKind::Interrupted`]
+        --- with automatic retries. See [io::Read] documentation for details.
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::fs;
+        ---
+        --- fn main() -> Result<(), Box<dyn std::error::Error + 'static>> {
+        ---     let data: Vec<u8> = fs::read("image.jpg")?;
+        ---     assert_eq!(data[0..3], [0xFF, 0xD8, 0xFF]);
+        ---     Ok(())
+        --- }
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+        read: (path: string) -> string,
         --- Reads the entire contents of a file into a string.
         ---
         --- This is a convenience function for using [`File::open`] and [`read_to_string`]
@@ -1747,6 +1804,48 @@ return (nil :: any) :: {
         --- }
         --- ```
         cold_path: () -> (),
+        --- Returns either `true_val` or `false_val` depending on the value of
+        --- `condition`, with a hint to the compiler that `condition` is unlikely to be
+        --- correctly predicted by a CPU’s branch predictor.
+        ---
+        --- This method is functionally equivalent to
+        --- ```ignore (this is just for illustrative purposes)
+        --- fn select_unpredictable<T>(b: bool, true_val: T, false_val: T) -> T {
+        ---     if b { true_val } else { false_val }
+        --- }
+        --- ```
+        --- but might generate different assembly. In particular, on platforms with
+        --- a conditional move or select instruction (like `cmov` on x86 or `csel`
+        --- on ARM) the optimizer might use these instructions to avoid branches,
+        --- which can benefit performance if the branch predictor is struggling
+        --- with predicting `condition`, such as in an implementation of binary
+        --- search.
+        ---
+        --- Note however that this lowering is not guaranteed (on any platform) and
+        --- should not be relied upon when trying to write cryptographic constant-time
+        --- code. Also be aware that this lowering might *decrease* performance if
+        --- `condition` is well-predictable. It is advisable to perform benchmarks to
+        --- tell if this function is useful.
+        ---
+        --- # Examples
+        ---
+        --- Distribute values evenly between two buckets:
+        --- ```
+        --- use std::hash::BuildHasher;
+        --- use std::hint;
+        ---
+        --- fn append<H: BuildHasher>(hasher: &H, v: i32, bucket_one: &mut Vec<i32>, bucket_two: &mut Vec<i32>) {
+        ---     let hash = hasher.hash_one(&v);
+        ---     let bucket = hint::select_unpredictable(hash % 2 == 0, bucket_one, bucket_two);
+        ---     bucket.push(v);
+        --- }
+        --- # let hasher = std::collections::hash_map::RandomState::new();
+        --- # let mut bucket_one = Vec::new();
+        --- # let mut bucket_two = Vec::new();
+        --- # append(&hasher, 42, &mut bucket_one, &mut bucket_two);
+        --- # assert_eq!(bucket_one.len() + bucket_two.len(), 1);
+        --- ```
+        select_unpredictable: ((condition: boolean, true_val: number, false_val: number) -> number) & ((condition: boolean, true_val: string, false_val: string) -> string),
         --- Emits a machine instruction to signal the processor that it is running in
         --- a busy-wait spin-loop ("spin lock").
         ---
@@ -2842,6 +2941,122 @@ return (nil :: any) :: {
             --- assert!(abs_difference < 1e-10);
             --- ```
             hypot: (self: number, other: number) -> number,
+            --- Returns `true` if this number is neither infinite nor NaN.
+            ---
+            --- ```
+            --- let f = 7.0f64;
+            --- let inf: f64 = f64::INFINITY;
+            --- let neg_inf: f64 = f64::NEG_INFINITY;
+            --- let nan: f64 = f64::NAN;
+            ---
+            --- assert!(f.is_finite());
+            ---
+            --- assert!(!nan.is_finite());
+            --- assert!(!inf.is_finite());
+            --- assert!(!neg_inf.is_finite());
+            --- ```
+            is_finite: (self: number) -> boolean,
+            --- Returns `true` if this value is positive infinity or negative infinity, and
+            --- `false` otherwise.
+            ---
+            --- ```
+            --- let f = 7.0f64;
+            --- let inf = f64::INFINITY;
+            --- let neg_inf = f64::NEG_INFINITY;
+            --- let nan = f64::NAN;
+            ---
+            --- assert!(!f.is_infinite());
+            --- assert!(!nan.is_infinite());
+            ---
+            --- assert!(inf.is_infinite());
+            --- assert!(neg_inf.is_infinite());
+            --- ```
+            is_infinite: (self: number) -> boolean,
+            --- Returns `true` if this value is NaN.
+            ---
+            --- ```
+            --- let nan = f64::NAN;
+            --- let f = 7.0_f64;
+            ---
+            --- assert!(nan.is_nan());
+            --- assert!(!f.is_nan());
+            --- ```
+            is_nan: (self: number) -> boolean,
+            --- Returns `true` if the number is neither zero, infinite,
+            --- [subnormal], or NaN.
+            ---
+            --- ```
+            --- let min = f64::MIN_POSITIVE; // 2.2250738585072014e-308f64
+            --- let max = f64::MAX;
+            --- let lower_than_min = 1.0e-308_f64;
+            --- let zero = 0.0f64;
+            ---
+            --- assert!(min.is_normal());
+            --- assert!(max.is_normal());
+            ---
+            --- assert!(!zero.is_normal());
+            --- assert!(!f64::NAN.is_normal());
+            --- assert!(!f64::INFINITY.is_normal());
+            --- // Values between `0` and `min` are Subnormal.
+            --- assert!(!lower_than_min.is_normal());
+            --- ```
+            --- [subnormal]: https://en.wikipedia.org/wiki/Denormal_number
+            is_normal: (self: number) -> boolean,
+            --- Returns `true` if `self` has a negative sign, including `-0.0`, NaNs with
+            --- negative sign bit and negative infinity.
+            ---
+            --- Note that IEEE 754 doesn't assign any meaning to the sign bit in case of
+            --- a NaN, and as Rust doesn't guarantee that the bit pattern of NaNs are
+            --- conserved over arithmetic operations, the result of `is_sign_negative` on
+            --- a NaN might produce an unexpected or non-portable result. See the [specification
+            --- of NaN bit patterns](f32#nan-bit-patterns) for more info. Use `self.signum() == -1.0`
+            --- if you need fully portable behavior (will return NaN for all NaNs).
+            ---
+            --- ```
+            --- let f = 7.0_f64;
+            --- let g = -7.0_f64;
+            ---
+            --- assert!(!f.is_sign_negative());
+            --- assert!(g.is_sign_negative());
+            --- ```
+            is_sign_negative: (self: number) -> boolean,
+            --- Returns `true` if `self` has a positive sign, including `+0.0`, NaNs with
+            --- positive sign bit and positive infinity.
+            ---
+            --- Note that IEEE 754 doesn't assign any meaning to the sign bit in case of
+            --- a NaN, and as Rust doesn't guarantee that the bit pattern of NaNs are
+            --- conserved over arithmetic operations, the result of `is_sign_positive` on
+            --- a NaN might produce an unexpected or non-portable result. See the [specification
+            --- of NaN bit patterns](f32#nan-bit-patterns) for more info. Use `self.signum() == 1.0`
+            --- if you need fully portable behavior (will return NaN for all NaNs).
+            ---
+            --- ```
+            --- let f = 7.0_f64;
+            --- let g = -7.0_f64;
+            ---
+            --- assert!(f.is_sign_positive());
+            --- assert!(!g.is_sign_positive());
+            --- ```
+            is_sign_positive: (self: number) -> boolean,
+            --- Returns `true` if the number is [subnormal].
+            ---
+            --- ```
+            --- let min = f64::MIN_POSITIVE; // 2.2250738585072014e-308_f64
+            --- let max = f64::MAX;
+            --- let lower_than_min = 1.0e-308_f64;
+            --- let zero = 0.0_f64;
+            ---
+            --- assert!(!min.is_subnormal());
+            --- assert!(!max.is_subnormal());
+            ---
+            --- assert!(!zero.is_subnormal());
+            --- assert!(!f64::NAN.is_subnormal());
+            --- assert!(!f64::INFINITY.is_subnormal());
+            --- // Values between `0` and `min` are Subnormal.
+            --- assert!(lower_than_min.is_subnormal());
+            --- ```
+            --- [subnormal]: https://en.wikipedia.org/wiki/Denormal_number
+            is_subnormal: (self: number) -> boolean,
             --- Returns the natural logarithm of the number.
             ---
             --- This returns NaN when the number is negative, and negative infinity when number is zero.
@@ -3585,7 +3800,7 @@ return (nil :: any) :: {
             --- Parses an integer from a string slice with digits in a given base.
             ---
             --- The string is expected to be an optional
-            ---  `+` or `-`
+            ---  `+` or `-` 
             --- sign followed by only digits. Leading and trailing non-digit characters (including
             --- whitespace) represent an error. Underscores (which are accepted in Rust literals)
             --- also represent an error.
@@ -3660,6 +3875,26 @@ return (nil :: any) :: {
             --- assert_eq!(2i16.ilog2(), 1);
             --- ```
             ilog2: (self: number) -> number,
+            --- Returns `true` if `self` is negative and `false` if the number is zero or
+            --- positive.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!((-10i16).is_negative());
+            --- assert!(!10i16.is_negative());
+            --- ```
+            is_negative: (self: number) -> boolean,
+            --- Returns `true` if `self` is positive and `false` if the number is zero or
+            --- negative.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!(10i16.is_positive());
+            --- assert!(!(-10i16).is_positive());
+            --- ```
+            is_positive: (self: number) -> boolean,
             --- Returns `self` with only the most significant bit set, or `0` if
             --- the input is `0`.
             ---
@@ -4787,7 +5022,7 @@ return (nil :: any) :: {
             --- Parses an integer from a string slice with digits in a given base.
             ---
             --- The string is expected to be an optional
-            ---  `+` or `-`
+            ---  `+` or `-` 
             --- sign followed by only digits. Leading and trailing non-digit characters (including
             --- whitespace) represent an error. Underscores (which are accepted in Rust literals)
             --- also represent an error.
@@ -4862,6 +5097,26 @@ return (nil :: any) :: {
             --- assert_eq!(2i32.ilog2(), 1);
             --- ```
             ilog2: (self: number) -> number,
+            --- Returns `true` if `self` is negative and `false` if the number is zero or
+            --- positive.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!((-10i32).is_negative());
+            --- assert!(!10i32.is_negative());
+            --- ```
+            is_negative: (self: number) -> boolean,
+            --- Returns `true` if `self` is positive and `false` if the number is zero or
+            --- negative.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!(10i32.is_positive());
+            --- assert!(!(-10i32).is_positive());
+            --- ```
+            is_positive: (self: number) -> boolean,
             --- Returns `self` with only the most significant bit set, or `0` if
             --- the input is `0`.
             ---
@@ -5989,7 +6244,7 @@ return (nil :: any) :: {
             --- Parses an integer from a string slice with digits in a given base.
             ---
             --- The string is expected to be an optional
-            ---  `+` or `-`
+            ---  `+` or `-` 
             --- sign followed by only digits. Leading and trailing non-digit characters (including
             --- whitespace) represent an error. Underscores (which are accepted in Rust literals)
             --- also represent an error.
@@ -6064,6 +6319,26 @@ return (nil :: any) :: {
             --- assert_eq!(2i64.ilog2(), 1);
             --- ```
             ilog2: (self: number | i64) -> number,
+            --- Returns `true` if `self` is negative and `false` if the number is zero or
+            --- positive.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!((-10i64).is_negative());
+            --- assert!(!10i64.is_negative());
+            --- ```
+            is_negative: (self: number | i64) -> boolean,
+            --- Returns `true` if `self` is positive and `false` if the number is zero or
+            --- negative.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!(10i64.is_positive());
+            --- assert!(!(-10i64).is_positive());
+            --- ```
+            is_positive: (self: number | i64) -> boolean,
             --- Returns `self` with only the most significant bit set, or `0` if
             --- the input is `0`.
             ---
@@ -7191,7 +7466,7 @@ return (nil :: any) :: {
             --- Parses an integer from a string slice with digits in a given base.
             ---
             --- The string is expected to be an optional
-            ---  `+` or `-`
+            ---  `+` or `-` 
             --- sign followed by only digits. Leading and trailing non-digit characters (including
             --- whitespace) represent an error. Underscores (which are accepted in Rust literals)
             --- also represent an error.
@@ -7266,6 +7541,26 @@ return (nil :: any) :: {
             --- assert_eq!(2i8.ilog2(), 1);
             --- ```
             ilog2: (self: number) -> number,
+            --- Returns `true` if `self` is negative and `false` if the number is zero or
+            --- positive.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!((-10i8).is_negative());
+            --- assert!(!10i8.is_negative());
+            --- ```
+            is_negative: (self: number) -> boolean,
+            --- Returns `true` if `self` is positive and `false` if the number is zero or
+            --- negative.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!(10i8.is_positive());
+            --- assert!(!(-10i8).is_positive());
+            --- ```
+            is_positive: (self: number) -> boolean,
             --- Returns `self` with only the most significant bit set, or `0` if
             --- the input is `0`.
             ---
@@ -8393,7 +8688,7 @@ return (nil :: any) :: {
             --- Parses an integer from a string slice with digits in a given base.
             ---
             --- The string is expected to be an optional
-            ---  `+` or `-`
+            ---  `+` or `-` 
             --- sign followed by only digits. Leading and trailing non-digit characters (including
             --- whitespace) represent an error. Underscores (which are accepted in Rust literals)
             --- also represent an error.
@@ -8468,6 +8763,26 @@ return (nil :: any) :: {
             --- assert_eq!(2isize.ilog2(), 1);
             --- ```
             ilog2: (self: number) -> number,
+            --- Returns `true` if `self` is negative and `false` if the number is zero or
+            --- positive.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!((-10isize).is_negative());
+            --- assert!(!10isize.is_negative());
+            --- ```
+            is_negative: (self: number) -> boolean,
+            --- Returns `true` if `self` is positive and `false` if the number is zero or
+            --- negative.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!(10isize.is_positive());
+            --- assert!(!(-10isize).is_positive());
+            --- ```
+            is_positive: (self: number) -> boolean,
             --- Returns `self` with only the most significant bit set, or `0` if
             --- the input is `0`.
             ---
@@ -9459,6 +9774,16 @@ return (nil :: any) :: {
             wrapping_sub_unsigned: (self: number, rhs: number) -> number,
         },
         str: {
+            --- Converts a string slice to a byte slice. To convert the byte slice back
+            --- into a string slice, use the [`from_utf8`] function.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let bytes = "bors".as_bytes();
+            --- assert_eq!(b"bors", bytes);
+            --- ```
+            as_bytes: (self: string) -> string,
             --- Finds the closest `x` not below `index` where [`is_char_boundary(x)`] is `true`.
             ---
             --- If `index` is greater than the length of the string, this returns the length of the string.
@@ -9481,6 +9806,62 @@ return (nil :: any) :: {
             --- assert_eq!(&s[..closest], "❤️🧡💛");
             --- ```
             ceil_char_boundary: (self: string, index: number) -> number,
+            --- Returns `true` if the given pattern matches a sub-slice of
+            --- this string slice.
+            ---
+            --- Returns `false` if it does not.
+            ---
+            --- The [pattern] can be a `&str`, [`char`], a slice of [`char`]s, or a
+            --- function or closure that determines if a character matches.
+            ---
+            --- [`char`]: prim@char
+            --- [pattern]: self::pattern
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let bananas = "bananas";
+            ---
+            --- assert!(bananas.contains("nana"));
+            --- assert!(!bananas.contains("apples"));
+            --- ```
+            contains: (self: string, pat: string) -> boolean,
+            --- Returns `true` if the given pattern matches a suffix of this
+            --- string slice.
+            ---
+            --- Returns `false` if it does not.
+            ---
+            --- The [pattern] can be a `&str`, [`char`], a slice of [`char`]s, or a
+            --- function or closure that determines if a character matches.
+            ---
+            --- [`char`]: prim@char
+            --- [pattern]: self::pattern
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let bananas = "bananas";
+            ---
+            --- assert!(bananas.ends_with("anas"));
+            --- assert!(!bananas.ends_with("nana"));
+            --- ```
+            ends_with: (self: string, pat: string) -> boolean,
+            --- Checks that two strings are an ASCII case-insensitive match.
+            ---
+            --- Same as `to_ascii_lowercase(a) == to_ascii_lowercase(b)`,
+            --- but without allocating and copying temporaries.
+            ---
+            --- For Unicode-aware case-insensitive matching, consider
+            --- [`str::eq_ignore_case_unnormalized`].
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!("Ferris".eq_ignore_ascii_case("FERRIS"));
+            --- assert!("Ferrös".eq_ignore_ascii_case("FERRöS"));
+            --- assert!(!"Ferrös".eq_ignore_ascii_case("FERRÖS"));
+            --- ```
+            eq_ignore_ascii_case: (self: string, other: string) -> boolean,
             --- Finds the closest `x` not exceeding `index` where [`is_char_boundary(x)`] is `true`.
             ---
             --- This method can help you truncate a string so that it's still valid UTF-8, but doesn't
@@ -9503,6 +9884,130 @@ return (nil :: any) :: {
             --- assert_eq!(&s[..closest], "❤️🧡");
             --- ```
             floor_char_boundary: (self: string, index: number) -> number,
+            --- Converts a slice of bytes to a string slice.
+            ---
+            --- A string slice ([`&str`]) is made of bytes ([`u8`]), and a byte slice
+            --- ([`&[u8]`][byteslice]) is made of bytes, so this function converts between
+            --- the two. Not all byte slices are valid string slices, however: [`&str`] requires
+            --- that it is valid UTF-8. `from_utf8()` checks to ensure that the bytes are valid
+            --- UTF-8, and then does the conversion.
+            ---
+            --- [`&str`]: str
+            --- [byteslice]: prim@slice
+            ---
+            --- If you are sure that the byte slice is valid UTF-8, and you don't want to
+            --- incur the overhead of the validity check, there is an unsafe version of
+            --- this function, [`from_utf8_unchecked`], which has the same
+            --- behavior but skips the check.
+            ---
+            --- If you need a `String` instead of a `&str`, consider
+            --- [`String::from_utf8`][string].
+            ---
+            --- [string]: ../std/string/struct.String.html#method.from_utf8
+            ---
+            --- Because you can stack-allocate a `[u8; N]`, and you can take a
+            --- [`&[u8]`][byteslice] of it, this function is one way to have a
+            --- stack-allocated string. There is an example of this in the
+            --- examples section below.
+            ---
+            --- [byteslice]: slice
+            ---
+            --- # Errors
+            ---
+            --- Returns `Err` if the slice is not UTF-8 with a description as to why the
+            --- provided slice is not UTF-8.
+            ---
+            --- # Examples
+            ---
+            --- Basic usage:
+            ---
+            --- ```
+            --- // some bytes, in a vector
+            --- let sparkle_heart = vec![240, 159, 146, 150];
+            ---
+            --- // We can use the ? (try) operator to check if the bytes are valid
+            --- let sparkle_heart = str::from_utf8(&sparkle_heart)?;
+            ---
+            --- assert_eq!("💖", sparkle_heart);
+            --- # Ok::<_, std::str::Utf8Error>(())
+            --- ```
+            ---
+            --- Incorrect bytes:
+            ---
+            --- ```
+            --- // some invalid bytes, in a vector
+            --- let sparkle_heart = vec![0, 159, 146, 150];
+            ---
+            --- assert!(str::from_utf8(&sparkle_heart).is_err());
+            --- ```
+            ---
+            --- See the docs for [`Utf8Error`] for more details on the kinds of
+            --- errors that can be returned.
+            ---
+            --- A "stack allocated string":
+            ---
+            --- ```
+            --- // some bytes, in a stack-allocated array
+            --- let sparkle_heart = [240, 159, 146, 150];
+            ---
+            --- // We know these bytes are valid, so just use `unwrap()`.
+            --- let sparkle_heart: &str = str::from_utf8(&sparkle_heart).unwrap();
+            ---
+            --- assert_eq!("💖", sparkle_heart);
+            --- ```
+            ---
+            --- If it fails, the `code` of the error is `utf8_error`.
+            from_utf8: (v: string) -> string,
+            --- Checks if all characters in this string are within the ASCII range.
+            ---
+            --- An empty string returns `true`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let ascii = "hello!\n";
+            --- let non_ascii = "Grüße, Jürgen ❤";
+            ---
+            --- assert!(ascii.is_ascii());
+            --- assert!(!non_ascii.is_ascii());
+            --- ```
+            is_ascii: (self: string) -> boolean,
+            --- Checks that `index`-th byte is the first byte in a UTF-8 code point
+            --- sequence or the end of the string.
+            ---
+            --- The start and end of the string (when `index == self.len()`) are
+            --- considered to be boundaries.
+            ---
+            --- Returns `false` if `index` is greater than `self.len()`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let s = "Löwe 老虎 Léopard";
+            --- assert!(s.is_char_boundary(0));
+            --- // start of `老`
+            --- assert!(s.is_char_boundary(6));
+            --- assert!(s.is_char_boundary(s.len()));
+            ---
+            --- // second byte of `ö`
+            --- assert!(!s.is_char_boundary(2));
+            ---
+            --- // third byte of `老`
+            --- assert!(!s.is_char_boundary(8));
+            --- ```
+            is_char_boundary: (self: string, index: number) -> boolean,
+            --- Returns `true` if `self` has a length of zero bytes.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let s = "";
+            --- assert!(s.is_empty());
+            ---
+            --- let s = "not empty";
+            --- assert!(!s.is_empty());
+            --- ```
+            is_empty: (self: string) -> boolean,
             --- Returns the length of `self`.
             ---
             --- This length is in bytes, not [`char`]s or graphemes. In other words,
@@ -9585,6 +10090,39 @@ return (nil :: any) :: {
             --- assert_eq!(s, s.replacen("cookie monster", "little lamb", 10));
             --- ```
             replacen: (self: string, pat: string, to: string, count: number) -> string,
+            --- Returns `true` if the given pattern matches a prefix of this
+            --- string slice.
+            ---
+            --- Returns `false` if it does not.
+            ---
+            --- The [pattern] can be a `&str`, in which case this function will return true if
+            --- the `&str` is a prefix of this string slice.
+            ---
+            --- The [pattern] can also be a [`char`], a slice of [`char`]s, or a
+            --- function or closure that determines if a character matches.
+            --- These will only be checked against the first character of this string slice.
+            --- Look at the second example below regarding behavior for slices of [`char`]s.
+            ---
+            --- [`char`]: prim@char
+            --- [pattern]: self::pattern
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let bananas = "bananas";
+            ---
+            --- assert!(bananas.starts_with("bana"));
+            --- assert!(!bananas.starts_with("nana"));
+            --- ```
+            ---
+            --- ```
+            --- let bananas = "bananas";
+            ---
+            --- // Note that both of these assert successfully.
+            --- assert!(bananas.starts_with(&['b', 'a', 'n', 'a']));
+            --- assert!(bananas.starts_with(&['a', 'b', 'c', 'd']));
+            --- ```
+            starts_with: (self: string, pat: string) -> boolean,
             --- Returns a copy of this string where each character is mapped to its
             --- ASCII lower case equivalent.
             ---
@@ -10241,7 +10779,7 @@ return (nil :: any) :: {
             --- Parses an integer from a string slice with digits in a given base.
             ---
             --- The string is expected to be an optional
-            ---  `+`
+            ---  `+` 
             --- sign followed by only digits. Leading and trailing non-digit characters (including
             --- whitespace) represent an error. Underscores (which are accepted in Rust literals)
             --- also represent an error.
@@ -10315,6 +10853,31 @@ return (nil :: any) :: {
             --- assert_eq!(2u16.ilog2(), 1);
             --- ```
             ilog2: (self: number) -> number,
+            --- Returns `true` if `self` is an integer multiple of `rhs`, and false otherwise.
+            ---
+            --- This function is equivalent to `self % rhs == 0`, except that it will not panic
+            --- for `rhs == 0`. Instead, `0.is_multiple_of(0) == true`, and for any non-zero `n`,
+            --- `n.is_multiple_of(0) == false`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!(6_u16.is_multiple_of(2));
+            --- assert!(!5_u16.is_multiple_of(2));
+            ---
+            --- assert!(0_u16.is_multiple_of(0));
+            --- assert!(!6_u16.is_multiple_of(0));
+            --- ```
+            is_multiple_of: (self: number, rhs: number) -> boolean,
+            --- Returns `true` if and only if `self == 2^k` for some unsigned integer `k`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!(16u16.is_power_of_two());
+            --- assert!(!10u16.is_power_of_two());
+            --- ```
+            is_power_of_two: (self: number) -> boolean,
             --- Returns `self` with only the most significant bit set, or `0` if
             --- the input is `0`.
             ---
@@ -11387,7 +11950,7 @@ return (nil :: any) :: {
             --- Parses an integer from a string slice with digits in a given base.
             ---
             --- The string is expected to be an optional
-            ---  `+`
+            ---  `+` 
             --- sign followed by only digits. Leading and trailing non-digit characters (including
             --- whitespace) represent an error. Underscores (which are accepted in Rust literals)
             --- also represent an error.
@@ -11461,6 +12024,31 @@ return (nil :: any) :: {
             --- assert_eq!(2u32.ilog2(), 1);
             --- ```
             ilog2: (self: number) -> number,
+            --- Returns `true` if `self` is an integer multiple of `rhs`, and false otherwise.
+            ---
+            --- This function is equivalent to `self % rhs == 0`, except that it will not panic
+            --- for `rhs == 0`. Instead, `0.is_multiple_of(0) == true`, and for any non-zero `n`,
+            --- `n.is_multiple_of(0) == false`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!(6_u32.is_multiple_of(2));
+            --- assert!(!5_u32.is_multiple_of(2));
+            ---
+            --- assert!(0_u32.is_multiple_of(0));
+            --- assert!(!6_u32.is_multiple_of(0));
+            --- ```
+            is_multiple_of: (self: number, rhs: number) -> boolean,
+            --- Returns `true` if and only if `self == 2^k` for some unsigned integer `k`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!(16u32.is_power_of_two());
+            --- assert!(!10u32.is_power_of_two());
+            --- ```
+            is_power_of_two: (self: number) -> boolean,
             --- Returns `self` with only the most significant bit set, or `0` if
             --- the input is `0`.
             ---
@@ -12533,7 +13121,7 @@ return (nil :: any) :: {
             --- Parses an integer from a string slice with digits in a given base.
             ---
             --- The string is expected to be an optional
-            ---  `+`
+            ---  `+` 
             --- sign followed by only digits. Leading and trailing non-digit characters (including
             --- whitespace) represent an error. Underscores (which are accepted in Rust literals)
             --- also represent an error.
@@ -12607,6 +13195,31 @@ return (nil :: any) :: {
             --- assert_eq!(2u64.ilog2(), 1);
             --- ```
             ilog2: (self: number | u64) -> number,
+            --- Returns `true` if `self` is an integer multiple of `rhs`, and false otherwise.
+            ---
+            --- This function is equivalent to `self % rhs == 0`, except that it will not panic
+            --- for `rhs == 0`. Instead, `0.is_multiple_of(0) == true`, and for any non-zero `n`,
+            --- `n.is_multiple_of(0) == false`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!(6_u64.is_multiple_of(2));
+            --- assert!(!5_u64.is_multiple_of(2));
+            ---
+            --- assert!(0_u64.is_multiple_of(0));
+            --- assert!(!6_u64.is_multiple_of(0));
+            --- ```
+            is_multiple_of: (self: number | u64, rhs: number | u64) -> boolean,
+            --- Returns `true` if and only if `self == 2^k` for some unsigned integer `k`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!(16u64.is_power_of_two());
+            --- assert!(!10u64.is_power_of_two());
+            --- ```
+            is_power_of_two: (self: number | u64) -> boolean,
             --- Returns `self` with only the most significant bit set, or `0` if
             --- the input is `0`.
             ---
@@ -13679,7 +14292,7 @@ return (nil :: any) :: {
             --- Parses an integer from a string slice with digits in a given base.
             ---
             --- The string is expected to be an optional
-            ---  `+`
+            ---  `+` 
             --- sign followed by only digits. Leading and trailing non-digit characters (including
             --- whitespace) represent an error. Underscores (which are accepted in Rust literals)
             --- also represent an error.
@@ -13753,6 +14366,31 @@ return (nil :: any) :: {
             --- assert_eq!(2u8.ilog2(), 1);
             --- ```
             ilog2: (self: number) -> number,
+            --- Returns `true` if `self` is an integer multiple of `rhs`, and false otherwise.
+            ---
+            --- This function is equivalent to `self % rhs == 0`, except that it will not panic
+            --- for `rhs == 0`. Instead, `0.is_multiple_of(0) == true`, and for any non-zero `n`,
+            --- `n.is_multiple_of(0) == false`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!(6_u8.is_multiple_of(2));
+            --- assert!(!5_u8.is_multiple_of(2));
+            ---
+            --- assert!(0_u8.is_multiple_of(0));
+            --- assert!(!6_u8.is_multiple_of(0));
+            --- ```
+            is_multiple_of: (self: number, rhs: number) -> boolean,
+            --- Returns `true` if and only if `self == 2^k` for some unsigned integer `k`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!(16u8.is_power_of_two());
+            --- assert!(!10u8.is_power_of_two());
+            --- ```
+            is_power_of_two: (self: number) -> boolean,
             --- Returns `self` with only the most significant bit set, or `0` if
             --- the input is `0`.
             ---
@@ -14825,7 +15463,7 @@ return (nil :: any) :: {
             --- Parses an integer from a string slice with digits in a given base.
             ---
             --- The string is expected to be an optional
-            ---  `+`
+            ---  `+` 
             --- sign followed by only digits. Leading and trailing non-digit characters (including
             --- whitespace) represent an error. Underscores (which are accepted in Rust literals)
             --- also represent an error.
@@ -14899,6 +15537,31 @@ return (nil :: any) :: {
             --- assert_eq!(2usize.ilog2(), 1);
             --- ```
             ilog2: (self: number) -> number,
+            --- Returns `true` if `self` is an integer multiple of `rhs`, and false otherwise.
+            ---
+            --- This function is equivalent to `self % rhs == 0`, except that it will not panic
+            --- for `rhs == 0`. Instead, `0.is_multiple_of(0) == true`, and for any non-zero `n`,
+            --- `n.is_multiple_of(0) == false`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!(6_usize.is_multiple_of(2));
+            --- assert!(!5_usize.is_multiple_of(2));
+            ---
+            --- assert!(0_usize.is_multiple_of(0));
+            --- assert!(!6_usize.is_multiple_of(0));
+            --- ```
+            is_multiple_of: (self: number, rhs: number) -> boolean,
+            --- Returns `true` if and only if `self == 2^k` for some unsigned integer `k`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!(16usize.is_power_of_two());
+            --- assert!(!10usize.is_power_of_two());
+            --- ```
+            is_power_of_two: (self: number) -> boolean,
             --- Returns `self` with only the most significant bit set, or `0` if
             --- the input is `0`.
             ---
@@ -16112,6 +16775,93 @@ return (nil :: any) :: {
         --- ```
         id: () -> number,
     },
+    --- Utilities for the `str` primitive type.
+    ---
+    --- *[See also the `str` primitive type](str).*
+    str: {
+        --- Converts a slice of bytes to a string slice.
+        ---
+        --- This is an alias to [`str::from_utf8`].
+        ---
+        --- A string slice ([`&str`]) is made of bytes ([`u8`]), and a byte slice
+        --- ([`&[u8]`][byteslice]) is made of bytes, so this function converts between
+        --- the two. Not all byte slices are valid string slices, however: [`&str`] requires
+        --- that it is valid UTF-8. `from_utf8()` checks to ensure that the bytes are valid
+        --- UTF-8, and then does the conversion.
+        ---
+        --- [`&str`]: str
+        --- [byteslice]: slice
+        ---
+        --- If you are sure that the byte slice is valid UTF-8, and you don't want to
+        --- incur the overhead of the validity check, there is an unsafe version of
+        --- this function, [`from_utf8_unchecked`], which has the same
+        --- behavior but skips the check.
+        ---
+        --- If you need a `String` instead of a `&str`, consider
+        --- [`String::from_utf8`][string].
+        ---
+        --- [string]: ../../std/string/struct.String.html#method.from_utf8
+        ---
+        --- Because you can stack-allocate a `[u8; N]`, and you can take a
+        --- [`&[u8]`][byteslice] of it, this function is one way to have a
+        --- stack-allocated string. There is an example of this in the
+        --- examples section below.
+        ---
+        --- [byteslice]: slice
+        ---
+        --- # Errors
+        ---
+        --- Returns `Err` if the slice is not UTF-8 with a description as to why the
+        --- provided slice is not UTF-8.
+        ---
+        --- # Examples
+        ---
+        --- Basic usage:
+        ---
+        --- ```
+        --- use std::str;
+        ---
+        --- // some bytes, in a vector
+        --- let sparkle_heart = vec![240, 159, 146, 150];
+        ---
+        --- // We can use the ? (try) operator to check if the bytes are valid
+        --- let sparkle_heart = str::from_utf8(&sparkle_heart)?;
+        ---
+        --- assert_eq!("💖", sparkle_heart);
+        --- # Ok::<_, str::Utf8Error>(())
+        --- ```
+        ---
+        --- Incorrect bytes:
+        ---
+        --- ```
+        --- use std::str;
+        ---
+        --- // some invalid bytes, in a vector
+        --- let sparkle_heart = vec![0, 159, 146, 150];
+        ---
+        --- assert!(str::from_utf8(&sparkle_heart).is_err());
+        --- ```
+        ---
+        --- See the docs for [`Utf8Error`] for more details on the kinds of
+        --- errors that can be returned.
+        ---
+        --- A "stack allocated string":
+        ---
+        --- ```
+        --- use std::str;
+        ---
+        --- // some bytes, in a stack-allocated array
+        --- let sparkle_heart = [240, 159, 146, 150];
+        ---
+        --- // We know these bytes are valid, so just use `unwrap()`.
+        --- let sparkle_heart: &str = str::from_utf8(&sparkle_heart).unwrap();
+        ---
+        --- assert_eq!("💖", sparkle_heart);
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is `utf8_error`.
+        from_utf8: (v: string) -> string,
+    },
     --- A UTF-8–encoded, growable string.
     ---
     --- This module contains the [`String`] type, the [`ToString`] trait for
@@ -16435,6 +17185,100 @@ return (nil :: any) :: {
         --- [`Deref`]: core::ops::Deref "ops::Deref"
         --- [`as_str()`]: String::as_str
         String: {
+            --- Decode a UTF-16BE–encoded vector `v` into a `String`,
+            --- returning [`Err`] if `v` contains any invalid data.
+            ---
+            --- # Examples
+            ---
+            --- Basic usage:
+            ---
+            --- ```
+            --- // 𝄞music
+            --- let v = &[0xD8, 0x34, 0xDD, 0x1E, 0x00, 0x6d, 0x00, 0x75,
+            ---           0x00, 0x73, 0x00, 0x69, 0x00, 0x63];
+            --- assert_eq!(String::from("𝄞music"),
+            ---            String::from_utf16be(v).unwrap());
+            ---
+            --- // 𝄞mu<invalid>ic
+            --- let v = &[0xD8, 0x34, 0xDD, 0x1E, 0x00, 0x6d, 0x00, 0x75,
+            ---           0xD8, 0x00, 0x00, 0x69, 0x00, 0x63];
+            --- assert!(String::from_utf16be(v).is_err());
+            --- ```
+            ---
+            --- If it fails, the `code` of the error is `from_utf16_error`.
+            from_utf16be: (v: string) -> string,
+            --- Decode a UTF-16BE–encoded slice `v` into a `String`, replacing
+            --- invalid data with [the replacement character (`U+FFFD`)][U+FFFD].
+            ---
+            --- Unlike [`from_utf8_lossy`] which returns a [`Cow<'a, str>`],
+            --- `from_utf16le_lossy` returns a `String` since the UTF-16 to UTF-8
+            --- conversion requires a memory allocation.
+            ---
+            --- [`from_utf8_lossy`]: String::from_utf8_lossy
+            --- [`Cow<'a, str>`]: crate::borrow::Cow "borrow::Cow"
+            --- [U+FFFD]: char::REPLACEMENT_CHARACTER
+            ---
+            --- # Examples
+            ---
+            --- Basic usage:
+            ---
+            --- ```
+            --- // 𝄞mus<invalid>ic<invalid>
+            --- let v = &[0xD8, 0x34, 0xDD, 0x1E, 0x00, 0x6d, 0x00, 0x75,
+            ---           0x00, 0x73, 0xDD, 0x1E, 0x00, 0x69, 0x00, 0x63,
+            ---           0xD8, 0x34];
+            ---
+            --- assert_eq!(String::from("𝄞mus\u{FFFD}ic\u{FFFD}"),
+            ---            String::from_utf16be_lossy(v));
+            --- ```
+            from_utf16be_lossy: (v: string) -> string,
+            --- Decode a UTF-16LE–encoded vector `v` into a `String`,
+            --- returning [`Err`] if `v` contains any invalid data.
+            ---
+            --- # Examples
+            ---
+            --- Basic usage:
+            ---
+            --- ```
+            --- // 𝄞music
+            --- let v = &[0x34, 0xD8, 0x1E, 0xDD, 0x6d, 0x00, 0x75, 0x00,
+            ---           0x73, 0x00, 0x69, 0x00, 0x63, 0x00];
+            --- assert_eq!(String::from("𝄞music"),
+            ---            String::from_utf16le(v).unwrap());
+            ---
+            --- // 𝄞mu<invalid>ic
+            --- let v = &[0x34, 0xD8, 0x1E, 0xDD, 0x6d, 0x00, 0x75, 0x00,
+            ---           0x00, 0xD8, 0x69, 0x00, 0x63, 0x00];
+            --- assert!(String::from_utf16le(v).is_err());
+            --- ```
+            ---
+            --- If it fails, the `code` of the error is `from_utf16_error`.
+            from_utf16le: (v: string) -> string,
+            --- Decode a UTF-16LE–encoded slice `v` into a `String`, replacing
+            --- invalid data with [the replacement character (`U+FFFD`)][U+FFFD].
+            ---
+            --- Unlike [`from_utf8_lossy`] which returns a [`Cow<'a, str>`],
+            --- `from_utf16le_lossy` returns a `String` since the UTF-16 to UTF-8
+            --- conversion requires a memory allocation.
+            ---
+            --- [`from_utf8_lossy`]: String::from_utf8_lossy
+            --- [`Cow<'a, str>`]: crate::borrow::Cow "borrow::Cow"
+            --- [U+FFFD]: char::REPLACEMENT_CHARACTER
+            ---
+            --- # Examples
+            ---
+            --- Basic usage:
+            ---
+            --- ```
+            --- // 𝄞mus<invalid>ic<invalid>
+            --- let v = &[0x34, 0xD8, 0x1E, 0xDD, 0x6d, 0x00, 0x75, 0x00,
+            ---           0x73, 0x00, 0x1E, 0xDD, 0x69, 0x00, 0x63, 0x00,
+            ---           0x34, 0xD8];
+            ---
+            --- assert_eq!(String::from("𝄞mus\u{FFFD}ic\u{FFFD}"),
+            ---            String::from_utf16le_lossy(v));
+            --- ```
+            from_utf16le_lossy: (v: string) -> string,
             --- Creates a new empty `String`.
             ---
             --- Given that the `String` is empty, this will not allocate any initial
@@ -17067,6 +17911,53 @@ return (nil :: any) :: {
     --- [`with`]: LocalKey::with
     --- [`thread_local!`]: crate::thread_local
     thread: {
+        --- Determines whether the current thread is panicking.
+        ---
+        --- This returns `true` both when the thread is unwinding due to a panic,
+        --- or executing a panic hook. Note that the latter case will still happen
+        --- when `panic=abort` is set.
+        ---
+        --- A common use of this feature is to poison shared resources when writing
+        --- unsafe code, by checking `panicking` when the `drop` is called.
+        ---
+        --- This is usually not needed when writing safe code, as [`Mutex`es][Mutex]
+        --- already poison themselves when a thread panics while holding the lock.
+        ---
+        --- This can also be used in multithreaded applications, in order to send a
+        --- message to other threads warning that a thread has panicked (e.g., for
+        --- monitoring purposes).
+        ---
+        --- # Examples
+        ---
+        --- ```should_panic
+        --- use std::thread;
+        ---
+        --- struct SomeStruct;
+        ---
+        --- impl Drop for SomeStruct {
+        ---     fn drop(&mut self) {
+        ---         if thread::panicking() {
+        ---             println!("dropped while unwinding");
+        ---         } else {
+        ---             println!("dropped while not unwinding");
+        ---         }
+        ---     }
+        --- }
+        ---
+        --- {
+        ---     print!("a: ");
+        ---     let a = SomeStruct;
+        --- }
+        ---
+        --- {
+        ---     print!("b: ");
+        ---     let b = SomeStruct;
+        ---     panic!()
+        --- }
+        --- ```
+        ---
+        --- [Mutex]: crate::sync::Mutex
+        panicking: () -> boolean,
         --- Blocks unless or until the current thread's token is made available.
         ---
         --- A call to `park` does not guarantee that the thread will remain parked

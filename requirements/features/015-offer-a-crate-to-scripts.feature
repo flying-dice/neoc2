@@ -80,5 +80,5 @@ Feature: Offer a crate to scripts
       """
     Then it prints:
       """
-      label sales	nil
+      is_open label sales	nil
       """

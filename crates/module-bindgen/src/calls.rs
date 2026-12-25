@@ -549,13 +549,32 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             ty::Int(IntTy::I64) => Some(LuauType::I64),
             ty::Uint(UintTy::U64) => Some(LuauType::U64),
             ty::Int(_) | ty::Uint(_) | ty::Float(_) => Some(LuauType::Number),
-            ty::Ref(_, to, Mutability::Not) if to.is_str() => Some(LuauType::Text),
-            ty::Adt(text, _) if self.tcx.is_lang_item(text.did(), LangItem::String) => {
+            ty::Bool => Some(LuauType::Boolean),
+            ty::Ref(_, to, Mutability::Not) if to.is_str() || self.is_bytes(to) => {
                 Some(LuauType::Text)
+            }
+            ty::Adt(..) if self.is_owned_text(of) => Some(LuauType::Text),
+            ty::Adt(list, of) if self.tcx.is_diagnostic_item(sym::Vec, list.did()) => {
+                self.is_owned_text(of.type_at(0)).then_some(LuauType::Texts)
             }
             ty::Tuple(of) if of.is_empty() => Some(LuauType::Nothing),
             _ => None,
         }
+    }
+
+    /// `[u8]`.
+    fn is_bytes(&self, of: Ty<'tcx>) -> bool {
+        matches!(*of.kind(), ty::Slice(byte) if byte == self.tcx.types.u8)
+    }
+
+    /// `String` or `Vec<u8>`.
+    fn is_owned_text(&self, of: Ty<'tcx>) -> bool {
+        let ty::Adt(owned, inside) = *of.kind() else {
+            return false;
+        };
+        self.tcx.is_lang_item(owned.did(), LangItem::String)
+            || self.tcx.is_diagnostic_item(sym::Vec, owned.did())
+                && inside.type_at(0) == self.tcx.types.u8
     }
 
     /// A type as a reason has it.

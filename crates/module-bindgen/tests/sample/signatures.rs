@@ -37,8 +37,21 @@ pub mod offered {
     }
 
     #[doc = "Luau ends a comment here,\rnot_a_name: string,"]
+    #[doc = "two spaces are a line break,  "]
     #[doc = "and here,\0not_a_name: string,"]
     pub fn ends_of_comments() {}
+
+    pub fn yes_or_no(answer: bool) -> bool {
+        !answer
+    }
+
+    pub fn bytes(text: &[u8]) -> Vec<u8> {
+        text.to_vec()
+    }
+
+    pub fn several_texts() -> Vec<String> {
+        Vec::new()
+    }
 
     pub fn text_for_ever() -> &'static str {
         ""
@@ -649,10 +662,6 @@ pub mod not_yet {
     pub fn optional(_: Option<u32>) {}
 
     pub fn nested(_: Result<u32, u32>) {}
-
-    pub fn boolean() -> bool {
-        true
-    }
 
     pub fn character(_: char) {}
 

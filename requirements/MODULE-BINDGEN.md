@@ -28,7 +28,7 @@ It links rustc's own libraries, as Clippy and Miri do. So names, types and docum
 
 1. **Names:** rustc has already resolved which public names lead to which item.
 2. **Calls:** rustc knows whether the traits of `luau-vm` take and give the types of a function. Where Rust lets the caller choose a type, the bindgen
-   tries `f64` and `&str`, since a script has numbers and texts.
+   tries `f64` and `&str`, since a script has mostly numbers and texts.
 3. **Build:** rustc builds the bindings together, each as `vm.offer(c"..", BINDING)`, down to machine code. Only what it accepts is offered. If two
    cannot be in one program, the first one is.
 
@@ -69,10 +69,9 @@ The package passes them to `luau-vm`, and then `require("@rust/shop")` works in 
 
     vm.add_require(files, &[bindings::MODULE])?;
 
-All three take the name that the package has for the crate. `std`, `core` and `alloc` are always there. If the package calls another crate `core`, only
-that one gets a report under this name, and so with `alloc`. The package must have the Rust version of our `rust-toolchain.toml`. It must not rename
-`luau-vm`, and must not call another crate `std`, because the bindings use both names. What it prints is about the system on which you run
-it.
+All three take the name that the package has for the crate. `std`, `core` and `alloc` are always there. If the package calls another crate `core`,
+only that one gets a report under this name, and so with `alloc`. The package must have the Rust version of our `rust-toolchain.toml`. It must not
+rename `luau-vm`, and must not call another crate `std`, because the bindings use both names. What it prints is about the system on which you run it.
 
 These are two programs. `module-bindgen` has cargo build the package, which also runs its build script and macros, and
 [asks cargo](../decisions/2026-12-24-ask-cargo-for-its-build-plan.md) which crates the package uses, where they are, and which rustc it takes. Then it
@@ -122,7 +121,7 @@ These have no line:
 
 The bindings are a file of Rust source with one `luau_vm::Module` for the crate, and one inside it for each table.
 
-- To read a name that is not available is an error with the reason from the report, as in "`transmute` is not available: it is unsafe". Other names
+- To read a name that is not available is an error with the reason from the report, as in "transmute is not available: it is unsafe". Other names
   are `nil`, as in any table. What is inside a refused name, or in a type without a name, a script cannot even ask for.
 - If Rust lets the caller choose a type, what the script passes decides: a number, or a text.
 - A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones,
@@ -138,8 +137,8 @@ meant, this writes the new ones, in seconds:
 
 They are for Linux, Windows and macOS, on x86-64 and ARM, and it does not matter on which of them you run this. rustc only needs its std for each
 system, which `rust-toolchain.toml` names, and nothing is linked, so no C++ compiler for them. The plans of all systems become one. What only some
-have is behind a `#[cfg(..)]` in the bindings, and the types and the report say so in words. On the others, the name is an error such as "`unix` is
-not available: scripts only get it on linux and macos".
+have is behind a `#[cfg(..)]` in the bindings, and the types and the report say so in words, also of a
+single signature. On the others, the name is an error such as "unix is not available: scripts only get it on linux and macos".
 
 ## The Luau types
 
@@ -147,6 +146,8 @@ The Luau types are a file for Luau's checker and for editors, which find it thro
 by hand: save it as `rust/shop.luau`, and have this in `.luaurc`:
 
     { "aliases": { "rust": "./rust" } }
+
+A script then gets the module with `local shop = require("@rust/shop")`.
 
 - They have every function that the report offers, under the same path, and nothing else. A module or a type is only in there if it has one inside.
 - If Rust lets the caller choose a type, the function has all its signatures, as in `((value: number) -> string) & ((value: string) -> string)`.

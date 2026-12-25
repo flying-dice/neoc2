@@ -2,7 +2,7 @@
 
 use crate::{
     plan::{Binding, CodeSource, LuauType, Parameter, Plan, is_luau_name},
-    systems::restriction,
+    systems::{Systems, restriction},
     tree::Place,
 };
 
@@ -27,19 +27,17 @@ impl Place<'_> {
         *text += "{\n";
         let deeper = format!("{indentation}{INDENTATION}");
         for (name, place) in self.offered() {
-            let restriction = restriction(&place.offered_on, &self.table_on);
-            place.write(text, &deeper, name, restriction);
+            place.write(text, &deeper, name, &self.table_on);
         }
         *text += &format!("{indentation}}}");
     }
 
-    fn write(&self, text: &mut String, indentation: &str, name: &str, restriction: Option<String>) {
+    fn write(&self, text: &mut String, indentation: &str, name: &str, all: &Systems) {
         let signatures = self.signatures();
+        let bindings: Vec<_> = signatures.iter().map(|(binding, _)| *binding).collect();
         let own = self.documentation.trim_end().to_owned();
-        let restriction =
-            restriction.map_or(String::new(), |on| format!("Scripts only get it {on}."));
-        let errors = about_errors(&signatures).trim_end().to_owned();
-        let paragraphs = [own, errors, restriction];
+        let errors = about_errors(&bindings).trim_end().to_owned();
+        let paragraphs = [own, errors, self.about_systems(&signatures, all)];
         let paragraphs = paragraphs.into_iter().filter(|text| !text.is_empty());
         let documentation = paragraphs.collect::<Vec<_>>().join("\n\n");
         write_documentation(text, indentation, &documentation);
@@ -50,7 +48,7 @@ impl Place<'_> {
             *text += &format!("[\"{name}\"]");
         }
         *text += ": ";
-        let mut signatures: Vec<_> = signatures.into_iter().map(signature).collect();
+        let mut signatures: Vec<_> = bindings.into_iter().map(signature).collect();
         // Luau takes no other type beside one without parentheses.
         if signatures.len() > 1 || self.is_table() {
             for signature in &mut signatures {
@@ -67,11 +65,33 @@ impl Place<'_> {
         *text += ",\n";
     }
 
-    /// One binding for each signature that any system has.
-    fn signatures(&self) -> Vec<&Binding> {
-        let mut signatures: Vec<&Binding> = Vec::new();
-        for binding in self.functions.iter().flat_map(|(_, bindings)| *bindings) {
-            let is_same = |other: &&Binding| {
+    /// Luau's types are the same on all systems, so words say what only some of them have.
+    fn about_systems(&self, signatures: &[(&Binding, Systems)], all: &Systems) -> String {
+        let whole =
+            restriction(&self.offered_on, all).map(|on| format!("Scripts only get it {on}."));
+        let differs = |systems: &Systems| !systems.is_empty() && *systems != self.offered_on;
+        let calls = signatures
+            .iter()
+            .filter(|(_, systems)| differs(systems))
+            .filter_map(|(binding, systems)| {
+                let on = restriction(systems, all)?;
+                Some(format!("`{}` is only there {on}.", signature(binding)))
+            });
+        let table = Some(&self.table_on).filter(|systems| differs(systems));
+        let table = table.and_then(|systems| restriction(systems, all));
+        let table = table.map(|on| format!("It is only a table {on}."));
+        let sentences = whole.into_iter().chain(calls).chain(table);
+        sentences.collect::<Vec<_>>().join("\n")
+    }
+
+    /// One binding for each signature that any system has, with all systems that have it.
+    fn signatures(&self) -> Vec<(&Binding, Systems)> {
+        let mut signatures: Vec<(&Binding, Systems)> = Vec::new();
+        let all = self.functions.iter();
+        let all =
+            all.flat_map(|(systems, bindings)| bindings.iter().map(move |one| (*systems, one)));
+        for (systems, binding) in all {
+            let is_same = |other: &Binding| {
                 let types = |binding: &Binding| {
                     let parameters = binding.parameters.iter();
                     let parameters = parameters.map(|parameter| parameter.of.luau);
@@ -79,8 +99,9 @@ impl Place<'_> {
                 };
                 types(other) == types(binding) && other.error == binding.error
             };
-            if !signatures.iter().any(is_same) {
-                signatures.push(binding);
+            match signatures.iter_mut().find(|(other, _)| is_same(other)) {
+                Some((_, already)) => already.extend(systems.iter().cloned()),
+                None => signatures.push((binding, systems.clone())),
             }
         }
         signatures
@@ -91,8 +112,12 @@ impl Place<'_> {
 fn write_documentation(text: &mut String, indentation: &str, documentation: &str) {
     for line in documentation.lines() {
         let line = line.replace(['\r', '\0'], " ");
-        *text += format!("{indentation}--- {line}").trim_end();
-        text.push('\n');
+        // Two spaces at the end of a line are a line break in Markdown, so only an empty line loses its space.
+        if line.trim().is_empty() {
+            *text += &format!("{indentation}---\n");
+        } else {
+            *text += &format!("{indentation}--- {line}\n");
+        }
     }
 }
 
@@ -132,9 +157,12 @@ fn parameter(parameter: &Parameter) -> String {
     let of = match parameter.of.luau {
         // `luau-vm` takes whole numbers here too.
         LuauType::U64 | LuauType::I64 => format!("number | {of}"),
-        LuauType::Number | LuauType::Text => of.to_owned(),
-        // `luau-vm` only gives it, and takes no argument of this type.
-        LuauType::Nothing => of.to_owned(),
+        // `luau-vm` only gives the last two, and takes no argument of such a type.
+        LuauType::Number
+        | LuauType::Boolean
+        | LuauType::Text
+        | LuauType::Nothing
+        | LuauType::Texts => of.to_owned(),
     };
     match &parameter.name {
         Some(name) if is_luau_name(name) => format!("{name}: {of}"),
@@ -146,7 +174,9 @@ fn name_of(luau: LuauType) -> &'static str {
     match luau {
         LuauType::Nothing => "()",
         LuauType::Number => "number",
+        LuauType::Boolean => "boolean",
         LuauType::Text => "string",
+        LuauType::Texts => "{string}",
         LuauType::U64 => "u64",
         LuauType::I64 => "i64",
     }

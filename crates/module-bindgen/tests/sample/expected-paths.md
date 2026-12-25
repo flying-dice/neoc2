@@ -93,10 +93,10 @@
 - primitive type `paths::primitive::bool`: a table
 - associated function `paths::primitive::bool::count`: offered as `() -> u32`
 - associated function `paths::primitive::bool::count_below`: offered as `() -> u32`
-- method `paths::primitive::bool::ok_or`: not available: it takes `bool`
+- method `paths::primitive::bool::ok_or`: not available: it fails with `f64`, which is no `Error`
 - method `paths::primitive::bool::ok_or_else`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
 - method `paths::primitive::bool::then`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
-- method `paths::primitive::bool::then_some`: not available: it takes `bool`
+- method `paths::primitive::bool::then_some`: not available: it gives `Option<f64>`
 - method `paths::primitive::bool::toggle`: not available: it takes `&mut bool`
 - module `paths::private_loop`: a table
 - function `paths::reachable`: offered as `() -> ()`

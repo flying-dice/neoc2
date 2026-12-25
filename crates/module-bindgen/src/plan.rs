@@ -80,7 +80,10 @@ pub struct Type {
 pub enum LuauType {
     Nothing,
     Number,
+    Boolean,
+    /// Bytes too: Luau's texts need not be UTF-8.
     Text,
+    Texts,
     U64,
     I64,
 }
@@ -115,16 +118,16 @@ impl Plan {
         let mut items = BTreeMap::new();
         for plan in iter::once(first).chain(plans) {
             merged.systems.extend(plan.systems);
-            let mut same = BTreeMap::new();
+            let mut occurrences = BTreeMap::new();
             for item in plan.items {
                 let names: Vec<_> = item.names().map(str::to_owned).collect();
                 let key = (names, item.kind, item.answer.clone());
                 // A crate can have several items with the same path and answer.
-                let place = same.entry(key.clone()).or_insert(0);
-                *place += 1;
+                let occurrence = occurrences.entry(key.clone()).or_insert(0);
+                *occurrence += 1;
                 let systems = item.systems.clone();
                 items
-                    .entry((key, *place))
+                    .entry((key, *occurrence))
                     .or_insert(item)
                     .systems
                     .extend(systems);

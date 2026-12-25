@@ -14,9 +14,9 @@ impl fmt::Display for Plan {
         self.write_totals(f)?;
         writeln!(f, "\n## Every public item\n")?;
         self.items.iter().try_for_each(|item| {
-            let restriction = restriction(&item.systems, &self.systems);
-            let restriction = restriction.map_or(String::new(), |on| format!(" (only {on})"));
-            writeln!(f, "- {item}{restriction}")
+            let suffix = restriction(&item.systems, &self.systems)
+                .map_or(String::new(), |on| format!(" (only {on})"));
+            writeln!(f, "- {item}{suffix}")
         })
     }
 }

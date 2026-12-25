@@ -1,4 +1,7 @@
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 /// The parts of Luau that `luau-analyze` consists of, as in Luau's `CMakeLists.txt`.
 const PARTS: [&str; 8] = [
@@ -13,7 +16,7 @@ const PROGRAM: [&str; 5] = [
     "VfsNavigator.cpp",
 ];
 
-fn main() {
+fn main() -> Result<(), String> {
     let luau = Path::new("../../vendor/luau");
     let mut build = cc::Build::new();
     build
@@ -33,8 +36,7 @@ fn main() {
         let part = luau.join(part);
         println!("cargo::rerun-if-changed={}", part.display());
         build.include(part.join("include"));
-        for entry in fs::read_dir(part.join("src")).expect("run `git submodule update --init`") {
-            let file = entry.unwrap().path();
+        for file in files_in(&part.join("src"))? {
             if file.extension().is_some_and(|extension| extension == "cpp") {
                 build.file(file);
             }
@@ -47,4 +49,16 @@ fn main() {
     build
         .files(PROGRAM.map(|file| tools.join("src").join(file)))
         .compile("luau-analyze");
+    Ok(())
+}
+
+fn files_in(folder: &Path) -> Result<Vec<PathBuf>, String> {
+    fs::read_dir(folder)
+        .and_then(|entries| entries.map(|entry| Ok(entry?.path())).collect())
+        .map_err(|error| {
+            let folder = folder.display();
+            format!(
+                "cannot read {folder}: {error}. Without Luau, run `git submodule update --init`"
+            )
+        })
 }

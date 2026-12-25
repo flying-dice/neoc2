@@ -2,9 +2,9 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 1510 | 30099 |
+| all | 1555 | 30054 |
 | associated constant | 0 | 350 |
-| associated function | 53 | 2595 |
+| associated function | 58 | 2590 |
 | associated type | 0 | 74 |
 | attribute macro | 0 | 16 |
 | constant | 0 | 557 |
@@ -13,9 +13,9 @@
 | enum | 30 | 33 |
 | field | 0 | 419 |
 | foreign type | 0 | 1 |
-| function | 42 | 16693 |
+| function | 47 | 16688 |
 | macro | 0 | 80 |
-| method | 723 | 8232 |
+| method | 758 | 8197 |
 | module | 115 | 35 |
 | primitive type | 17 | 0 |
 | struct | 502 | 181 |
@@ -18488,8 +18488,8 @@
 - method `std::ffi::CStr::bytes`: not available: it is not in stable Rust (`cstr_bytes`)
 - method `std::ffi::CStr::count_bytes`: not available: it takes `&CStr`
 - method `std::ffi::CStr::display`: not available: it is not in stable Rust (`cstr_display`)
-- associated function `std::ffi::CStr::from_bytes_until_nul`: not available: it takes `&[u8]`
-- associated function `std::ffi::CStr::from_bytes_with_nul`: not available: it takes `&[u8]`
+- associated function `std::ffi::CStr::from_bytes_until_nul`: not available: it gives `&CStr`
+- associated function `std::ffi::CStr::from_bytes_with_nul`: not available: it gives `&CStr`
 - associated function `std::ffi::CStr::from_bytes_with_nul_unchecked`: not available: it is unsafe
 - associated function `std::ffi::CStr::from_ptr`: not available: it is unsafe
 - method `std::ffi::CStr::into_c_string`: not available: it takes `Box<CStr>`
@@ -18841,10 +18841,10 @@
 - function `std::fs::copy`: offered as `(&str, &str) -> u64, or an error by its kind, else 'error'`
 - function `std::fs::create_dir`: offered as `(&str) -> (), or an error by its kind, else 'error'`
 - function `std::fs::create_dir_all`: offered as `(&str) -> (), or an error by its kind, else 'error'`
-- function `std::fs::exists`: not available: it gives `bool`
+- function `std::fs::exists`: offered as `(&str) -> bool, or an error by its kind, else 'error'`
 - function `std::fs::hard_link`: offered as `(&str, &str) -> (), or an error by its kind, else 'error'`
 - function `std::fs::metadata`: not available: it gives `Metadata`
-- function `std::fs::read`: not available: it gives `Vec<u8>`
+- function `std::fs::read`: offered as `(&str) -> Vec<u8>, or an error by its kind, else 'error'`
 - function `std::fs::read_dir`: not available: it gives `ReadDir`
 - function `std::fs::read_link`: not available: it gives `PathBuf`
 - function `std::fs::read_to_string`: offered as `(&str) -> String, or an error by its kind, else 'error'`
@@ -18930,7 +18930,7 @@
 - function `std::hint::prefetch_read_non_temporal`: not available: it is not in stable Rust (`hint_prefetch`)
 - function `std::hint::prefetch_write`: not available: it is not in stable Rust (`hint_prefetch`)
 - function `std::hint::prefetch_write_non_temporal`: not available: it is not in stable Rust (`hint_prefetch`)
-- function `std::hint::select_unpredictable`: not available: it takes `bool`
+- function `std::hint::select_unpredictable`: offered as `(bool, f64, f64) -> f64` or `(bool, &str, &str) -> &str`
 - function `std::hint::spin_loop`: offered as `() -> ()`
 - function `std::hint::unlikely`: not available: it is not in stable Rust (`likely_unlikely`)
 - function `std::hint::unreachable_unchecked`: not available: it is unsafe
@@ -19478,7 +19478,7 @@
 - method `std::io::IoSlice::advance`: not available: it takes `&mut IoSlice<'_>`
 - associated function `std::io::IoSlice::advance_slices`: not available: it takes `&mut &mut [IoSlice<'_>]`
 - method `std::io::IoSlice::as_slice`: not available: it is not in stable Rust (`io_slice_as_bytes`)
-- associated function `std::io::IoSlice::new`: not available: it takes `&[u8]`
+- associated function `std::io::IoSlice::new`: not available: it gives `IoSlice<'_>`
 - struct `std::io::IoSliceMut`: a table
 - method `std::io::IoSliceMut::advance`: not available: it takes `&mut IoSliceMut<'_>`
 - associated function `std::io::IoSliceMut::advance_slices`: not available: it takes `&mut &mut [IoSliceMut<'_>]`
@@ -19905,7 +19905,7 @@
 - function `std::mem::forget_unsized`: not available: it is not in stable Rust (`forget_unsized`)
 - function `std::mem::min_align_of`: not available: nothing in a call tells rustc its type parameter `T`
 - function `std::mem::min_align_of_val`: offered as `(&str) -> usize`
-- function `std::mem::needs_drop`: not available: it gives `bool`
+- function `std::mem::needs_drop`: not available: nothing in a call tells rustc its type parameter `T`
 - macro `std::mem::offset_of`: not available: scripts only get functions
 - function `std::mem::replace`: not available: it takes `&mut f64`
 - function `std::mem::size_of`: not available: nothing in a call tells rustc its type parameter `T`
@@ -22626,10 +22626,10 @@
 - module `std::prelude::v1`: a table
 - module `std::primitive`: a table
 - primitive type `std::primitive::bool`: a table
-- method `std::primitive::bool::ok_or`: not available: it takes `bool`
+- method `std::primitive::bool::ok_or`: not available: it fails with `f64`, which is no `Error`
 - method `std::primitive::bool::ok_or_else`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
 - method `std::primitive::bool::then`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
-- method `std::primitive::bool::then_some`: not available: it takes `bool`
+- method `std::primitive::bool::then_some`: not available: it gives `Option<f64>`
 - method `std::primitive::bool::toggle`: not available: it takes `&mut bool`
 - primitive type `std::primitive::char`: a table
 - associated constant `std::primitive::char::MAX`: not available: scripts only get functions
@@ -22854,13 +22854,13 @@
 - associated function `std::primitive::f64::from_ne_bytes`: not available: it takes `[u8; 8]`
 - method `std::primitive::f64::gamma`: not available: it is not in stable Rust (`float_gamma`)
 - method `std::primitive::f64::hypot`: offered as `(f64, f64) -> f64`
-- method `std::primitive::f64::is_finite`: not available: it gives `bool`
-- method `std::primitive::f64::is_infinite`: not available: it gives `bool`
-- method `std::primitive::f64::is_nan`: not available: it gives `bool`
-- method `std::primitive::f64::is_normal`: not available: it gives `bool`
-- method `std::primitive::f64::is_sign_negative`: not available: it gives `bool`
-- method `std::primitive::f64::is_sign_positive`: not available: it gives `bool`
-- method `std::primitive::f64::is_subnormal`: not available: it gives `bool`
+- method `std::primitive::f64::is_finite`: offered as `(f64) -> bool`
+- method `std::primitive::f64::is_infinite`: offered as `(f64) -> bool`
+- method `std::primitive::f64::is_nan`: offered as `(f64) -> bool`
+- method `std::primitive::f64::is_normal`: offered as `(f64) -> bool`
+- method `std::primitive::f64::is_sign_negative`: offered as `(f64) -> bool`
+- method `std::primitive::f64::is_sign_positive`: offered as `(f64) -> bool`
+- method `std::primitive::f64::is_subnormal`: offered as `(f64) -> bool`
 - method `std::primitive::f64::ln`: offered as `(f64) -> f64`
 - method `std::primitive::f64::ln_1p`: offered as `(f64) -> f64`
 - method `std::primitive::f64::ln_gamma`: not available: it is not in stable Rust (`float_gamma`)
@@ -23109,8 +23109,8 @@
 - method `std::primitive::i16::ilog`: offered as `(i16, i16) -> u32`
 - method `std::primitive::i16::ilog10`: offered as `(i16) -> u32`
 - method `std::primitive::i16::ilog2`: offered as `(i16) -> u32`
-- method `std::primitive::i16::is_negative`: not available: it gives `bool`
-- method `std::primitive::i16::is_positive`: not available: it gives `bool`
+- method `std::primitive::i16::is_negative`: offered as `(i16) -> bool`
+- method `std::primitive::i16::is_positive`: offered as `(i16) -> bool`
 - method `std::primitive::i16::isolate_highest_one`: offered as `(i16) -> i16`
 - method `std::primitive::i16::isolate_lowest_one`: offered as `(i16) -> i16`
 - method `std::primitive::i16::isqrt`: offered as `(i16) -> i16`
@@ -23264,8 +23264,8 @@
 - method `std::primitive::i32::ilog`: offered as `(i32, i32) -> u32`
 - method `std::primitive::i32::ilog10`: offered as `(i32) -> u32`
 - method `std::primitive::i32::ilog2`: offered as `(i32) -> u32`
-- method `std::primitive::i32::is_negative`: not available: it gives `bool`
-- method `std::primitive::i32::is_positive`: not available: it gives `bool`
+- method `std::primitive::i32::is_negative`: offered as `(i32) -> bool`
+- method `std::primitive::i32::is_positive`: offered as `(i32) -> bool`
 - method `std::primitive::i32::isolate_highest_one`: offered as `(i32) -> i32`
 - method `std::primitive::i32::isolate_lowest_one`: offered as `(i32) -> i32`
 - method `std::primitive::i32::isqrt`: offered as `(i32) -> i32`
@@ -23419,8 +23419,8 @@
 - method `std::primitive::i64::ilog`: offered as `(i64, i64) -> u32`
 - method `std::primitive::i64::ilog10`: offered as `(i64) -> u32`
 - method `std::primitive::i64::ilog2`: offered as `(i64) -> u32`
-- method `std::primitive::i64::is_negative`: not available: it gives `bool`
-- method `std::primitive::i64::is_positive`: not available: it gives `bool`
+- method `std::primitive::i64::is_negative`: offered as `(i64) -> bool`
+- method `std::primitive::i64::is_positive`: offered as `(i64) -> bool`
 - method `std::primitive::i64::isolate_highest_one`: offered as `(i64) -> i64`
 - method `std::primitive::i64::isolate_lowest_one`: offered as `(i64) -> i64`
 - method `std::primitive::i64::isqrt`: offered as `(i64) -> i64`
@@ -23574,8 +23574,8 @@
 - method `std::primitive::i8::ilog`: offered as `(i8, i8) -> u32`
 - method `std::primitive::i8::ilog10`: offered as `(i8) -> u32`
 - method `std::primitive::i8::ilog2`: offered as `(i8) -> u32`
-- method `std::primitive::i8::is_negative`: not available: it gives `bool`
-- method `std::primitive::i8::is_positive`: not available: it gives `bool`
+- method `std::primitive::i8::is_negative`: offered as `(i8) -> bool`
+- method `std::primitive::i8::is_positive`: offered as `(i8) -> bool`
 - method `std::primitive::i8::isolate_highest_one`: offered as `(i8) -> i8`
 - method `std::primitive::i8::isolate_lowest_one`: offered as `(i8) -> i8`
 - method `std::primitive::i8::isqrt`: offered as `(i8) -> i8`
@@ -23729,8 +23729,8 @@
 - method `std::primitive::isize::ilog`: offered as `(isize, isize) -> u32`
 - method `std::primitive::isize::ilog10`: offered as `(isize) -> u32`
 - method `std::primitive::isize::ilog2`: offered as `(isize) -> u32`
-- method `std::primitive::isize::is_negative`: not available: it gives `bool`
-- method `std::primitive::isize::is_positive`: not available: it gives `bool`
+- method `std::primitive::isize::is_negative`: offered as `(isize) -> bool`
+- method `std::primitive::isize::is_positive`: offered as `(isize) -> bool`
 - method `std::primitive::isize::isolate_highest_one`: offered as `(isize) -> isize`
 - method `std::primitive::isize::isolate_lowest_one`: offered as `(isize) -> isize`
 - method `std::primitive::isize::isqrt`: offered as `(isize) -> isize`
@@ -23832,7 +23832,7 @@
 - primitive type `std::primitive::str`: a table
 - method `std::primitive::str::as_ascii`: not available: it is not in stable Rust (`ascii_char`)
 - method `std::primitive::str::as_ascii_unchecked`: not available: it is not in stable Rust (`ascii_char`)
-- method `std::primitive::str::as_bytes`: not available: it gives `&[u8]`
+- method `std::primitive::str::as_bytes`: offered as `(&str) -> &[u8]`
 - method `std::primitive::str::as_bytes_mut`: not available: it is unsafe
 - method `std::primitive::str::as_mut_ptr`: not available: it takes `&mut str`
 - method `std::primitive::str::as_ptr`: not available: it gives `*const u8`
@@ -23841,18 +23841,18 @@
 - method `std::primitive::str::ceil_char_boundary`: offered as `(&str, usize) -> usize`
 - method `std::primitive::str::char_indices`: not available: it gives `CharIndices<'_>`
 - method `std::primitive::str::chars`: not available: it gives `Chars<'_>`
-- method `std::primitive::str::contains`: not available: it gives `bool`
+- method `std::primitive::str::contains`: offered as `(&str, &str) -> bool`
 - method `std::primitive::str::copy_from_str`: not available: it is not in stable Rust (`str_copy_from_str`)
 - method `std::primitive::str::encode_utf16`: not available: it gives `EncodeUtf16<'_>`
-- method `std::primitive::str::ends_with`: not available: it gives `bool`
-- method `std::primitive::str::eq_ignore_ascii_case`: not available: it gives `bool`
+- method `std::primitive::str::ends_with`: offered as `(&str, &str) -> bool`
+- method `std::primitive::str::eq_ignore_ascii_case`: offered as `(&str, &str) -> bool`
 - method `std::primitive::str::eq_ignore_case_unnormalized`: not available: it is not in stable Rust (`casefold`)
 - method `std::primitive::str::escape_debug`: not available: it gives `std::str::EscapeDebug<'_>`
 - method `std::primitive::str::escape_default`: not available: it gives `std::str::EscapeDefault<'_>`
 - method `std::primitive::str::escape_unicode`: not available: it gives `std::str::EscapeUnicode<'_>`
 - method `std::primitive::str::find`: not available: it gives `Option<usize>`
 - method `std::primitive::str::floor_char_boundary`: offered as `(&str, usize) -> usize`
-- associated function `std::primitive::str::from_utf8`: not available: it takes `&[u8]`
+- associated function `std::primitive::str::from_utf8`: offered as `(&[u8]) -> &str, or the error 'utf8_error'`
 - associated function `std::primitive::str::from_utf8_mut`: not available: it takes `&mut [u8]`
 - associated function `std::primitive::str::from_utf8_unchecked`: not available: it is unsafe
 - associated function `std::primitive::str::from_utf8_unchecked_mut`: not available: it is unsafe
@@ -23862,9 +23862,9 @@
 - method `std::primitive::str::get_unchecked_mut`: not available: it is unsafe
 - method `std::primitive::str::into_boxed_bytes`: not available: it takes `Box<str>`
 - method `std::primitive::str::into_string`: not available: it takes `Box<str>`
-- method `std::primitive::str::is_ascii`: not available: it gives `bool`
-- method `std::primitive::str::is_char_boundary`: not available: it gives `bool`
-- method `std::primitive::str::is_empty`: not available: it gives `bool`
+- method `std::primitive::str::is_ascii`: offered as `(&str) -> bool`
+- method `std::primitive::str::is_char_boundary`: offered as `(&str, usize) -> bool`
+- method `std::primitive::str::is_empty`: offered as `(&str) -> bool`
 - method `std::primitive::str::len`: offered as `(&str) -> usize`
 - method `std::primitive::str::lines`: not available: it gives `std::str::Lines<'_>`
 - method `std::primitive::str::lines_any`: not available: it gives `LinesAny<'_>`
@@ -23896,7 +23896,7 @@
 - method `std::primitive::str::split_terminator`: not available: it gives `SplitTerminator<'_, &str>`
 - method `std::primitive::str::split_whitespace`: not available: it gives `SplitWhitespace<'_>`
 - method `std::primitive::str::splitn`: not available: it gives `std::str::SplitN<'_, &str>`
-- method `std::primitive::str::starts_with`: not available: it gives `bool`
+- method `std::primitive::str::starts_with`: offered as `(&str, &str) -> bool`
 - method `std::primitive::str::strip_circumfix`: not available: it gives `Option<&str>`
 - method `std::primitive::str::strip_prefix`: not available: it gives `Option<&str>`
 - method `std::primitive::str::strip_suffix`: not available: it gives `Option<&str>`
@@ -24084,8 +24084,8 @@
 - associated constant `std::primitive::u16::MIN`: not available: scripts only get functions
 - method `std::primitive::u16::abs_diff`: offered as `(u16, u16) -> u16`
 - method `std::primitive::u16::bit_width`: offered as `(u16) -> u32`
-- method `std::primitive::u16::borrowing_sub`: not available: it takes `bool`
-- method `std::primitive::u16::carrying_add`: not available: it takes `bool`
+- method `std::primitive::u16::borrowing_sub`: not available: it gives `(u16, bool)`
+- method `std::primitive::u16::carrying_add`: not available: it gives `(u16, bool)`
 - method `std::primitive::u16::carrying_carryless_mul`: not available: it is not in stable Rust (`uint_carryless_mul`)
 - method `std::primitive::u16::carrying_mul`: not available: it gives `(u16, u16)`
 - method `std::primitive::u16::carrying_mul_add`: not available: it gives `(u16, u16)`
@@ -24137,8 +24137,8 @@
 - method `std::primitive::u16::ilog`: offered as `(u16, u16) -> u32`
 - method `std::primitive::u16::ilog10`: offered as `(u16) -> u32`
 - method `std::primitive::u16::ilog2`: offered as `(u16) -> u32`
-- method `std::primitive::u16::is_multiple_of`: not available: it gives `bool`
-- method `std::primitive::u16::is_power_of_two`: not available: it gives `bool`
+- method `std::primitive::u16::is_multiple_of`: offered as `(u16, u16) -> bool`
+- method `std::primitive::u16::is_power_of_two`: offered as `(u16) -> bool`
 - method `std::primitive::u16::is_utf16_surrogate`: not available: it is not in stable Rust (`utf16_extra`)
 - method `std::primitive::u16::isolate_highest_one`: offered as `(u16) -> u16`
 - method `std::primitive::u16::isolate_lowest_one`: offered as `(u16) -> u16`
@@ -24243,8 +24243,8 @@
 - associated constant `std::primitive::u32::MIN`: not available: scripts only get functions
 - method `std::primitive::u32::abs_diff`: offered as `(u32, u32) -> u32`
 - method `std::primitive::u32::bit_width`: offered as `(u32) -> u32`
-- method `std::primitive::u32::borrowing_sub`: not available: it takes `bool`
-- method `std::primitive::u32::carrying_add`: not available: it takes `bool`
+- method `std::primitive::u32::borrowing_sub`: not available: it gives `(u32, bool)`
+- method `std::primitive::u32::carrying_add`: not available: it gives `(u32, bool)`
 - method `std::primitive::u32::carrying_carryless_mul`: not available: it is not in stable Rust (`uint_carryless_mul`)
 - method `std::primitive::u32::carrying_mul`: not available: it gives `(u32, u32)`
 - method `std::primitive::u32::carrying_mul_add`: not available: it gives `(u32, u32)`
@@ -24296,8 +24296,8 @@
 - method `std::primitive::u32::ilog`: offered as `(u32, u32) -> u32`
 - method `std::primitive::u32::ilog10`: offered as `(u32) -> u32`
 - method `std::primitive::u32::ilog2`: offered as `(u32) -> u32`
-- method `std::primitive::u32::is_multiple_of`: not available: it gives `bool`
-- method `std::primitive::u32::is_power_of_two`: not available: it gives `bool`
+- method `std::primitive::u32::is_multiple_of`: offered as `(u32, u32) -> bool`
+- method `std::primitive::u32::is_power_of_two`: offered as `(u32) -> bool`
 - method `std::primitive::u32::isolate_highest_one`: offered as `(u32) -> u32`
 - method `std::primitive::u32::isolate_lowest_one`: offered as `(u32) -> u32`
 - method `std::primitive::u32::isqrt`: offered as `(u32) -> u32`
@@ -24401,8 +24401,8 @@
 - associated constant `std::primitive::u64::MIN`: not available: scripts only get functions
 - method `std::primitive::u64::abs_diff`: offered as `(u64, u64) -> u64`
 - method `std::primitive::u64::bit_width`: offered as `(u64) -> u32`
-- method `std::primitive::u64::borrowing_sub`: not available: it takes `bool`
-- method `std::primitive::u64::carrying_add`: not available: it takes `bool`
+- method `std::primitive::u64::borrowing_sub`: not available: it gives `(u64, bool)`
+- method `std::primitive::u64::carrying_add`: not available: it gives `(u64, bool)`
 - method `std::primitive::u64::carrying_carryless_mul`: not available: it is not in stable Rust (`uint_carryless_mul`)
 - method `std::primitive::u64::carrying_mul`: not available: it gives `(u64, u64)`
 - method `std::primitive::u64::carrying_mul_add`: not available: it gives `(u64, u64)`
@@ -24454,8 +24454,8 @@
 - method `std::primitive::u64::ilog`: offered as `(u64, u64) -> u32`
 - method `std::primitive::u64::ilog10`: offered as `(u64) -> u32`
 - method `std::primitive::u64::ilog2`: offered as `(u64) -> u32`
-- method `std::primitive::u64::is_multiple_of`: not available: it gives `bool`
-- method `std::primitive::u64::is_power_of_two`: not available: it gives `bool`
+- method `std::primitive::u64::is_multiple_of`: offered as `(u64, u64) -> bool`
+- method `std::primitive::u64::is_power_of_two`: offered as `(u64) -> bool`
 - method `std::primitive::u64::isolate_highest_one`: offered as `(u64) -> u64`
 - method `std::primitive::u64::isolate_lowest_one`: offered as `(u64) -> u64`
 - method `std::primitive::u64::isqrt`: offered as `(u64) -> u64`
@@ -24561,8 +24561,8 @@
 - method `std::primitive::u8::as_ascii`: not available: it is not in stable Rust (`ascii_char`)
 - method `std::primitive::u8::as_ascii_unchecked`: not available: it is not in stable Rust (`ascii_char`)
 - method `std::primitive::u8::bit_width`: offered as `(u8) -> u32`
-- method `std::primitive::u8::borrowing_sub`: not available: it takes `bool`
-- method `std::primitive::u8::carrying_add`: not available: it takes `bool`
+- method `std::primitive::u8::borrowing_sub`: not available: it gives `(u8, bool)`
+- method `std::primitive::u8::carrying_add`: not available: it gives `(u8, bool)`
 - method `std::primitive::u8::carrying_carryless_mul`: not available: it is not in stable Rust (`uint_carryless_mul`)
 - method `std::primitive::u8::carrying_mul`: not available: it gives `(u8, u8)`
 - method `std::primitive::u8::carrying_mul_add`: not available: it gives `(u8, u8)`
@@ -24628,8 +24628,8 @@
 - method `std::primitive::u8::is_ascii_punctuation`: not available: it takes `&u8`
 - method `std::primitive::u8::is_ascii_uppercase`: not available: it takes `&u8`
 - method `std::primitive::u8::is_ascii_whitespace`: not available: it takes `&u8`
-- method `std::primitive::u8::is_multiple_of`: not available: it gives `bool`
-- method `std::primitive::u8::is_power_of_two`: not available: it gives `bool`
+- method `std::primitive::u8::is_multiple_of`: offered as `(u8, u8) -> bool`
+- method `std::primitive::u8::is_power_of_two`: offered as `(u8) -> bool`
 - method `std::primitive::u8::isolate_highest_one`: offered as `(u8) -> u8`
 - method `std::primitive::u8::isolate_lowest_one`: offered as `(u8) -> u8`
 - method `std::primitive::u8::isqrt`: offered as `(u8) -> u8`
@@ -24737,8 +24737,8 @@
 - associated constant `std::primitive::usize::MIN`: not available: scripts only get functions
 - method `std::primitive::usize::abs_diff`: offered as `(usize, usize) -> usize`
 - method `std::primitive::usize::bit_width`: offered as `(usize) -> u32`
-- method `std::primitive::usize::borrowing_sub`: not available: it takes `bool`
-- method `std::primitive::usize::carrying_add`: not available: it takes `bool`
+- method `std::primitive::usize::borrowing_sub`: not available: it gives `(usize, bool)`
+- method `std::primitive::usize::carrying_add`: not available: it gives `(usize, bool)`
 - method `std::primitive::usize::carrying_carryless_mul`: not available: it is not in stable Rust (`uint_carryless_mul`)
 - method `std::primitive::usize::carrying_mul`: not available: it gives `(usize, usize)`
 - method `std::primitive::usize::carrying_mul_add`: not available: it gives `(usize, usize)`
@@ -24790,8 +24790,8 @@
 - method `std::primitive::usize::ilog`: offered as `(usize, usize) -> u32`
 - method `std::primitive::usize::ilog10`: offered as `(usize) -> u32`
 - method `std::primitive::usize::ilog2`: offered as `(usize) -> u32`
-- method `std::primitive::usize::is_multiple_of`: not available: it gives `bool`
-- method `std::primitive::usize::is_power_of_two`: not available: it gives `bool`
+- method `std::primitive::usize::is_multiple_of`: offered as `(usize, usize) -> bool`
+- method `std::primitive::usize::is_power_of_two`: offered as `(usize) -> bool`
 - method `std::primitive::usize::isolate_highest_one`: offered as `(usize) -> usize`
 - method `std::primitive::usize::isolate_lowest_one`: offered as `(usize) -> usize`
 - method `std::primitive::usize::isqrt`: offered as `(usize) -> usize`
@@ -30066,7 +30066,7 @@
 - function `std::str::from_boxed_utf8_unchecked`: not available: it is unsafe
 - function `std::str::from_raw_parts`: not available: it is not in stable Rust (`str_from_raw_parts`)
 - function `std::str::from_raw_parts_mut`: not available: it is not in stable Rust (`str_from_raw_parts`)
-- function `std::str::from_utf8`: not available: it takes `&[u8]`
+- function `std::str::from_utf8`: offered as `(&[u8]) -> &str, or the error 'utf8_error'`
 - function `std::str::from_utf8_mut`: not available: it takes `&mut [u8]`
 - function `std::str::from_utf8_unchecked`: not available: it is unsafe
 - function `std::str::from_utf8_unchecked_mut`: not available: it is unsafe
@@ -30134,12 +30134,12 @@
 - associated function `std::string::String::from_raw_parts`: not available: it is unsafe
 - associated function `std::string::String::from_utf16`: not available: it takes `&[u16]`
 - associated function `std::string::String::from_utf16_lossy`: not available: it takes `&[u16]`
-- associated function `std::string::String::from_utf16be`: not available: it takes `&[u8]`
-- associated function `std::string::String::from_utf16be_lossy`: not available: it takes `&[u8]`
-- associated function `std::string::String::from_utf16le`: not available: it takes `&[u8]`
-- associated function `std::string::String::from_utf16le_lossy`: not available: it takes `&[u8]`
+- associated function `std::string::String::from_utf16be`: offered as `(&[u8]) -> String, or the error 'from_utf16_error'`
+- associated function `std::string::String::from_utf16be_lossy`: offered as `(&[u8]) -> String`
+- associated function `std::string::String::from_utf16le`: offered as `(&[u8]) -> String, or the error 'from_utf16_error'`
+- associated function `std::string::String::from_utf16le_lossy`: offered as `(&[u8]) -> String`
 - associated function `std::string::String::from_utf8`: not available: it takes `Vec<u8>`
-- associated function `std::string::String::from_utf8_lossy`: not available: it takes `&[u8]`
+- associated function `std::string::String::from_utf8_lossy`: not available: it gives `Cow<'_, str>`
 - associated function `std::string::String::from_utf8_lossy_owned`: not available: it takes `Vec<u8>`
 - associated function `std::string::String::from_utf8_unchecked`: not available: it is unsafe
 - method `std::string::String::insert`: not available: it takes `&mut String`
@@ -30792,7 +30792,7 @@
 - method `std::sync::atomic::AtomicBool::into_inner`: not available: it takes `Atomic<bool>`
 - method `std::sync::atomic::AtomicBool::load`: not available: it takes `&Atomic<bool>`
 - method `std::sync::atomic::AtomicBool::load_volatile`: not available: it is not in stable Rust (`atomic_volatile`)
-- associated function `std::sync::atomic::AtomicBool::new`: not available: it takes `bool`
+- associated function `std::sync::atomic::AtomicBool::new`: not available: it gives `Atomic<bool>`
 - method `std::sync::atomic::AtomicBool::store`: not available: it takes `&Atomic<bool>`
 - method `std::sync::atomic::AtomicBool::store_volatile`: not available: it is not in stable Rust (`atomic_volatile`)
 - method `std::sync::atomic::AtomicBool::swap`: not available: it takes `&Atomic<bool>`
@@ -31432,7 +31432,7 @@
 - function `std::thread::available_parallelism`: not available: it gives `NonZero<usize>`
 - function `std::thread::current`: not available: it gives `Thread`
 - function `std::thread::current_id`: not available: it is not in stable Rust (`current_thread_id`)
-- function `std::thread::panicking`: not available: it gives `bool`
+- function `std::thread::panicking`: offered as `() -> bool`
 - function `std::thread::park`: offered as `() -> ()`
 - function `std::thread::park_timeout`: not available: it takes `Duration`
 - function `std::thread::park_timeout_ms`: offered as `(u32) -> ()`

@@ -25,7 +25,7 @@ use serde_json::Value;
 use files::check_file;
 
 const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-/// As in `rust-toolchain.toml`.
+/// Those of `rust-toolchain.toml`. A test compares the two.
 const SYSTEMS: [&str; 6] = [
     "aarch64-apple-darwin",
     "aarch64-pc-windows-msvc",
@@ -78,6 +78,16 @@ fn std_is_up_to_date() {
     check_file(&folder.join("bindings.rs"), &plan.bindings());
     check_file(&folder.join("std.luau"), &plan.luau_types());
     check_file(&folder.join("report.md"), &plan.to_string());
+}
+
+#[test]
+fn the_toolchain_has_the_same_systems() {
+    let toolchain = include_str!("../../../rust-toolchain.toml");
+    let (_, targets) = toolchain.split_once("targets = [").unwrap();
+    let (targets, _) = targets.split_once(']').unwrap();
+    // Every second part is between quotation marks.
+    let targets: Vec<_> = targets.split('"').skip(1).step_by(2).collect();
+    assert_eq!(targets, SYSTEMS);
 }
 
 #[test]
