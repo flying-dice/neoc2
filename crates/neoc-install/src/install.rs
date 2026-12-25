@@ -52,8 +52,8 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
             .installed()
             .is_ok_and(|installed| installed.is_empty())
     };
-    let nothing_to_do = lock_fits && manifest.dependencies.is_empty() && nothing_is_installed();
-    if nothing_to_do
+    let has_no_packages = lock_fits && manifest.dependencies.is_empty() && nothing_is_installed();
+    if has_no_packages
         && updated_settings(&project, &before.settings, &old_lock)? == before.settings.text
     {
         return Ok(vec!["nothing to install".to_owned()]);

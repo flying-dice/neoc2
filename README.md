@@ -17,7 +17,7 @@ Where Luau can, neoc compiles a script to native code before it runs. `neoc --no
 but a busy one takes longer.
 
 `target/release/neoc install example/pears` adds a package from GitHub to a project. Then `require("@pears")` loads it, if the package does not name itself otherwise:
-`.luaurc` has the names. Give the script that
+the names are in `.luaurc`, or in `.config.luau` if the project has that. Give the script that
 you start another name than `init.luau`: Luau looks for the names in an `init.luau` in the folder above, and not next to it.
 
 A script needs a permission to reach files, the network, other programs or environment variables, as in `neoc --allow=read,network main.luau`.

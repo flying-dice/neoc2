@@ -111,7 +111,7 @@ pub fn parse(file: &str) -> Result<Table, Error> {
     })
 }
 
-/// For all files of settings that can come with a package.
+/// Refuses a file that is too large to be parsed. JSON needs the same limit, because each `1,` becomes a value there too.
 pub fn check_size(file: &str) -> Result<(), Error> {
     if file.len() > LARGEST {
         return Err(format!("it is larger than {LARGEST} bytes"));

@@ -33,42 +33,46 @@ pub fn replace(value: &Value, text: String) -> Edit {
 /// Takes a field out of its table, with its line if nothing else is on that. Its comments stay.
 pub fn remove(file: &str, field: &Field) -> Edit {
     let Entry {
-        place,
-        separator,
-        comments,
+        place, separator, ..
     } = &field.entry;
     let end = separator.map_or(place.end, |separator| separator + 1);
-    let (before, after) = (&file[..place.start], &file[end..]);
-    let line_start = before.trim_end_matches([' ', '\t']);
-    let rest = after.trim_start_matches([' ', '\t']);
-    let mut kept = String::new();
-    // Those behind it are not removed anyway.
-    for comment in comments.iter().filter(|comment| comment.end <= end) {
-        let ends_its_line = file[comment.end..].starts_with('\n');
-        kept += &file[comment.clone()];
-        kept += if ends_its_line { "\n" } else { " " };
-    }
-    if !kept.is_empty() {
-        // What comes next begins with a new line or a space of its own, or needs the one here.
-        let is_apart = after.starts_with(' ') && kept.ends_with(' ')
-            || rest.starts_with('\n')
-            || rest.starts_with("\r\n");
-        kept.truncate(kept.len() - usize::from(is_apart));
+    let after = &file[end..];
+    let text = comments_before(file, &field.entry, end);
+    if !text.is_empty() {
         return Edit {
             place: place.start..end,
-            text: kept,
+            text,
         };
     }
-    let place = match rest.strip_prefix('\n') {
+    let line_start = file[..place.start].trim_end_matches([' ', '\t']);
+    let place = match after.trim_start_matches([' ', '\t']).strip_prefix('\n') {
         Some(next_line) if line_start.ends_with('\n') => {
             line_start.len()..file.len() - next_line.len()
         }
         _ => place.start..file.len() - after.trim_start_matches(' ').len(),
     };
-    Edit {
-        place,
-        text: String::new(),
+    Edit { place, text }
+}
+
+/// The comments of an entry that are before `end`, so that what is behind that can follow them.
+fn comments_before(file: &str, entry: &Entry, end: usize) -> String {
+    let mut kept = String::new();
+    let comments = entry.comments.iter();
+    for comment in comments.filter(|comment| comment.end <= end) {
+        let ends_its_line = file[comment.end..].starts_with('\n');
+        kept += &file[comment.clone()];
+        kept += if ends_its_line { "\n" } else { " " };
     }
+    // What is behind may begin with a new line or a space of its own.
+    let after = &file[end..];
+    let rest = after.trim_start_matches([' ', '\t']);
+    if after.starts_with(' ') && kept.ends_with(' ')
+        || rest.starts_with('\n')
+        || rest.starts_with("\r\n")
+    {
+        kept.pop();
+    }
+    kept
 }
 
 /// Returns the file with entries such as `pears = 1` at the end of a table, laid out as the others there.

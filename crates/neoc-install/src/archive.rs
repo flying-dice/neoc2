@@ -139,16 +139,21 @@ fn path_in_package(path: &Path) -> Result<String, Error> {
 /// On Windows and most Macs, one of two such files would replace the other or stand where the other needs a folder, and two
 /// such folders would become one.
 fn refuse_names_that_collide<'a>(paths: impl Iterator<Item = &'a String>) -> Result<(), Error> {
-    let mut known = BTreeMap::new();
-    for path in paths {
-        let folders = path.match_indices('/').map(|(end, _)| (&path[..end], true));
-        for (name, is_folder) in folders.chain([(path.as_str(), false)]) {
-            let other = known.insert(name.to_lowercase(), (name, is_folder));
-            if other.is_some_and(|other| !is_folder || other != (name, is_folder)) {
-                return Err(format!(
-                    "it has two files or folders with the name `{name}`, in upper and lower case"
-                ));
-            }
+    let paths = paths.map(|path| (path.to_lowercase(), path));
+    let mut paths: Vec<_> = paths.collect();
+    // Those in one folder come one after the other, however it is written.
+    paths.sort_by(|(one, _), (other, _)| one.split('/').cmp(other.split('/')));
+    for pair in paths.windows(2) {
+        let (one, other) = (pair[0].1, pair[1].1);
+        let mut parts = one.split('/').zip(other.split('/'));
+        let is_apart = match parts.find(|(one, other)| one != other) {
+            Some((one, other)) => one.to_lowercase() != other.to_lowercase(),
+            None => false,
+        };
+        if !is_apart {
+            return Err(format!(
+                "it has two files or folders with one name, in upper and lower case: `{one}` and `{other}`"
+            ));
         }
     }
     Ok(())

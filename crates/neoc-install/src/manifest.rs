@@ -137,15 +137,19 @@ fn parse_release(dependency: &Table) -> Result<Release, Error> {
 
 /// As people copy it from a browser or for `git clone`: with or without `.git` or a `/` at the end.
 fn parse_source(source: &str) -> Result<Repository, Error> {
-    let (server, path) = source.split_at_checked(GITHUB.len()).unwrap_or_default();
-    let path = path.strip_prefix('/');
-    let path = path.filter(|_| server.eq_ignore_ascii_case(GITHUB));
-    let repository = path.map(|path| path.trim_end_matches('/'));
-    let repository = repository.map(str::parse);
+    let repository = path_on_github(source).and_then(|path| path.parse().ok());
     // Without the address: people also copy one with a password in it.
-    repository.and_then(Result::ok).ok_or_else(|| {
+    repository.ok_or_else(|| {
         format!("its `source` is not the address of a repository, such as `{GITHUB}/example/pears`")
     })
+}
+
+fn path_on_github(source: &str) -> Option<&str> {
+    let (server, path) = source.split_at_checked(GITHUB.len())?;
+    if !server.eq_ignore_ascii_case(GITHUB) {
+        return None;
+    }
+    Some(path.strip_prefix('/')?.trim_end_matches('/'))
 }
 
 fn parse_systems(native: &Value) -> Result<BTreeSet<String>, Error> {

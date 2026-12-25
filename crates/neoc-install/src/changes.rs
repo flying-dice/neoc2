@@ -20,6 +20,7 @@ pub struct Changes {
     /// Has what is replaced, until the end.
     temporary: Option<TempDir>,
     old: PathBuf,
+    /// What was in the files of the user when the changes were prepared. Nothing if there was no such file.
     expected: BTreeMap<PathBuf, Option<Vec<u8>>>,
     undo: Vec<Undo>,
 }
@@ -47,8 +48,7 @@ enum Undo {
 }
 
 impl Changes {
-    /// `expected` has the files of the user by their place in the project, and what was in each when the changes were prepared, or
-    /// nothing if there was none.
+    /// `expected` has the files of the user by their place in the project, and what was in each when the changes were prepared.
     pub fn new<'a>(
         project: &Project,
         temporary: TempDir,
