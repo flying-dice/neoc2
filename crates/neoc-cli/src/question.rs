@@ -80,7 +80,12 @@ impl Question<'_> {
         let terminal = Terminal::silenced()?;
         // What was typed until the question is there is dropped, and only then comes the mark that asks for an answer.
         terminal.drop_input()?;
-        write!(output, "{RESET}{note}{}", self.text())?;
+        let start = if terminal.obeys_escapes() {
+            RESET
+        } else {
+            "\n"
+        };
+        write!(output, "{start}{note}{}", self.text())?;
         wait_until_shown()?;
         terminal.drop_input()?;
         // Only now, because somebody could have made the window smaller.

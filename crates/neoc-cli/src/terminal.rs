@@ -119,6 +119,11 @@ mod system {
             })
         }
 
+        /// Whether escape sequences do something here, instead of being shown.
+        pub fn obeys_escapes(&self) -> bool {
+            true
+        }
+
         /// From now on people see what they type again.
         pub fn start_input(&self) -> io::Result<File> {
             tcsetattr(&self.input, OptionalActions::Flush, &self.before)?;
@@ -199,48 +204,39 @@ mod system {
     };
 
     use windows_sys::Win32::System::Console::{
-        CONSOLE_SCREEN_BUFFER_INFO, ENABLE_ECHO_INPUT, ENABLE_LINE_INPUT, ENABLE_PROCESSED_INPUT,
-        ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, ENABLE_WRAP_AT_EOL_OUTPUT,
-        FlushConsoleInputBuffer, GetConsoleMode, GetConsoleScreenBufferInfo,
-        GetNumberOfConsoleInputEvents, SetConsoleMode,
+        CONSOLE_SCREEN_BUFFER_INFO, DISABLE_NEWLINE_AUTO_RETURN, ENABLE_ECHO_INPUT,
+        ENABLE_LINE_INPUT, ENABLE_PROCESSED_INPUT, ENABLE_PROCESSED_OUTPUT,
+        ENABLE_VIRTUAL_TERMINAL_PROCESSING, ENABLE_WRAP_AT_EOL_OUTPUT, FlushConsoleInputBuffer,
+        GetConsoleMode, GetConsoleScreenBufferInfo, GetNumberOfConsoleInputEvents,
     };
 
     use super::{QUIET, Size, drop_until_quiet, unusable_settings};
 
-    /// The console. Until [`Self::start_input`], it obeys escape sequences, which it does not always do. It only shows
-    /// what people type once somebody reads it.
+    /// The console. It only shows what people type once somebody reads it. All programs in it share its modes, and those
+    /// stay as they are if a key ends neoc. So neoc changes none.
     pub struct Terminal {
         /// Not `io::stdin`, which can still hold what it read for the script.
         input: File,
-        output: File,
-        input_mode_before: u32,
-        output_mode_before: u32,
+        output_mode: u32,
     }
 
     impl Terminal {
         pub fn silenced() -> io::Result<Self> {
             let input = File::from(io::stdin().as_handle().try_clone_to_owned()?);
             let output = output()?;
-            let input_mode_before = mode(&input)?;
-            let output_mode_before = mode(&output)?;
-            let usual = ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT;
-            if input_mode_before & usual != usual {
+            let input_mode = mode(&input)?;
+            let output_mode = mode(&output)?;
+            let gives_lines = ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT;
+            let shows_lines = ENABLE_PROCESSED_OUTPUT | ENABLE_WRAP_AT_EOL_OUTPUT;
+            let is_usual = input_mode & gives_lines == gives_lines
+                && output_mode & shows_lines == shows_lines
+                // With it, a new line does not start on the left.
+                && output_mode & DISABLE_NEWLINE_AUTO_RETURN == 0
+                && shows_whole_lines(&output)?;
+            if !is_usual {
                 return Err(unusable_settings());
             }
-            let result = Self {
-                input,
-                output,
-                input_mode_before,
-                output_mode_before,
-            };
-            // Ctrl+C would leave the console like this. It works again a moment later.
-            set_mode(&result.input, input_mode_before & !ENABLE_PROCESSED_INPUT)?;
-            // Without the one before, because that can have a new line that does not start on the left.
-            let output_mode = ENABLE_PROCESSED_OUTPUT
-                | ENABLE_WRAP_AT_EOL_OUTPUT
-                | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
-            set_mode(&result.output, output_mode)?;
-            Ok(result)
+            Ok(Self { input, output_mode })
         }
 
         pub fn drop_input(&self) -> io::Result<()> {
@@ -256,22 +252,13 @@ mod system {
             })
         }
 
+        /// Without them, a script could not change how the console looks either.
+        pub fn obeys_escapes(&self) -> bool {
+            self.output_mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING != 0
+        }
+
         pub fn start_input(&self) -> io::Result<File> {
-            self.restore()?;
             self.input.try_clone()
-        }
-
-        /// Both, also if one fails. The input comes last, because Ctrl+C works from then on.
-        fn restore(&self) -> io::Result<()> {
-            let output_result = set_mode(&self.output, self.output_mode_before);
-            set_mode(&self.input, self.input_mode_before)?;
-            output_result
-        }
-    }
-
-    impl Drop for Terminal {
-        fn drop(&mut self) {
-            let _ = self.restore();
         }
     }
 
@@ -282,9 +269,18 @@ mod system {
         Ok(mode)
     }
 
-    fn set_mode(console: &File, mode: u32) -> io::Result<()> {
-        // SAFETY: the handle is open.
-        check(unsafe { SetConsoleMode(console.as_raw_handle(), mode) })
+    /// A line can be longer than the window is wide, and then a part of it is not visible.
+    fn shows_whole_lines(output: &File) -> io::Result<bool> {
+        let found = screen(output)?;
+        let window = found.srWindow;
+        Ok(i32::from(found.dwSize.X) == i32::from(window.Right) - i32::from(window.Left) + 1)
+    }
+
+    fn screen(output: &File) -> io::Result<CONSOLE_SCREEN_BUFFER_INFO> {
+        let mut found = CONSOLE_SCREEN_BUFFER_INFO::default();
+        // SAFETY: the handle is open, and the call only writes what it found.
+        check(unsafe { GetConsoleScreenBufferInfo(output.as_raw_handle(), &mut found) })?;
+        Ok(found)
     }
 
     fn check(is_done: i32) -> io::Result<()> {
@@ -312,11 +308,7 @@ mod system {
     }
 
     pub fn size() -> Option<Size> {
-        let output = output().ok()?;
-        let mut found = CONSOLE_SCREEN_BUFFER_INFO::default();
-        // SAFETY: the handle is open, and the call only writes the size.
-        check(unsafe { GetConsoleScreenBufferInfo(output.as_raw_handle(), &mut found) }).ok()?;
-        let window = found.srWindow;
+        let window = screen(&output().ok()?).ok()?.srWindow;
         let length = |first, last| usize::try_from(i32::from(last) - i32::from(first) + 1).ok();
         Size::new(
             length(window.Top, window.Bottom)?,
