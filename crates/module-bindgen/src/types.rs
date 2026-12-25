@@ -26,7 +26,7 @@ impl Plan {
         for (of, held_on) in &held_types {
             self.write_held_type(&mut text, of, held_on, &root, &printer);
         }
-        write_documentation(&mut text, "", root.documentation);
+        write_documentation(&mut text, "", root.documentation());
         text += "return (nil :: any) :: ";
         root.write_table(&mut text, "", &self.systems, &printer);
         text + "\n"
@@ -46,16 +46,19 @@ impl Plan {
         let functions = functions.map(|entry| entry.only_on(held_on));
         let functions = functions.filter(Entry::is_table);
         if let Some(functions) = &functions {
-            *text += &format!("type {name}{FUNCTIONS_SUFFIX} = ");
+            *text += &format!("type {} = ", printer.table_name(of));
             functions.write_table(text, "", held_on, printer);
             text.push('\n');
         }
-        let index = match functions {
-            // The module of the other crate gives it more methods, which this file does not know. With `any`, Luau
-            // also takes the type for the one in the file of that crate.
-            _ if !self.brings_methods_of(of) => ", __index: any".to_owned(),
-            Some(_) => format!(", __index: {name}{FUNCTIONS_SUFFIX}"),
-            None => String::new(),
+        let index = if !self.brings_methods_of(of) {
+            // The module of the other crate gives it more methods, which this file does not know. With `any`, Luau also takes
+            // the type for the one in the file of that crate. With the functions above, it does not: their first parameter is
+            // another type.
+            ", __index: any".to_owned()
+        } else if functions.is_some() {
+            format!(", __index: {}", printer.table_name(of))
+        } else {
+            String::new()
         };
         // What makes this type another one than all that have the same functions. A script cannot read it there.
         let brand = format!("[\"@type\"]: \"{}\"", of.identity());
@@ -96,6 +99,11 @@ impl<'a> SignaturePrinter<'a> {
         Self { names }
     }
 
+    /// That of the table with the functions of a type.
+    fn table_name(&self, of: &HeldType) -> String {
+        format!("{}{FUNCTIONS_SUFFIX}", self.names[of])
+    }
+
     fn name_of<'b>(&'b self, luau: &LuauType) -> &'b str {
         match luau {
             LuauType::Nothing => "()",
@@ -105,7 +113,7 @@ impl<'a> SignaturePrinter<'a> {
             LuauType::Texts => "{string}",
             LuauType::U64 => "u64",
             LuauType::I64 => "i64",
-            // It has the types of all bindings.
+            // `Plan::held_types` has those of all bindings, so it is there.
             LuauType::Held(of) => &self.names[of],
         }
     }
@@ -234,7 +242,7 @@ impl Entry<'_> {
     ) {
         let signatures = self.signatures();
         let paragraphs = [
-            self.documentation.trim_end().to_owned(),
+            self.documentation().trim_end().to_owned(),
             self.about_errors(&signatures, all, printer),
             self.about_systems(&signatures, all, printer),
         ];
@@ -262,7 +270,7 @@ impl Entry<'_> {
             }
             match &self.held_type {
                 Some((of, _)) if self.is_always_of_held_type() => {
-                    *text += &format!("{}{FUNCTIONS_SUFFIX}", printer.names[of]);
+                    *text += &printer.table_name(of);
                 }
                 _ => self.write_table(text, indentation, &self.table_on, printer),
             }

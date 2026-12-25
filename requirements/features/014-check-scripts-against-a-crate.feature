@@ -257,9 +257,9 @@ Feature: Check scripts against a crate
         | std.thread.sleep(shop.Till.new())    |
         | print(std, shop.Till.new()["@type"]) |
 
-  Rule: Types of two versions of a crate are different types
+  Rule: If a crate uses two versions of another one, their types are different types
 
-    Scenario: The types of two versions of a crate are two types
+    Scenario: A value of the old version is a mistake for a function that takes the new one
       Given a Rust crate `prices`, which `inventory` calls `old`, containing:
         """
         pub struct Price(());

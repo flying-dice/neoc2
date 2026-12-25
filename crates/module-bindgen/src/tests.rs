@@ -230,7 +230,7 @@ fn two_types_with_one_path_stay_two() {
     ];
     let on = |os| {
         let mut plan = plan_with_types(os, &functions);
-        for (of, id) in plan.held_types_mut().zip([0xa1, 0xb2]) {
+        for (of, id) in plan.each_held_type_mut().zip([0xa1, 0xb2]) {
             let mut definition = of.definitions.pop_first().unwrap();
             definition.0.crate_id = Some(id);
             of.definitions.extend([definition]);

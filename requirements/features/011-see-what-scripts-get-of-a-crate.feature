@@ -137,7 +137,7 @@ Feature: See what scripts get of a crate
         - function `shop::sleep`: offered as `(&Duration) -> ()`
         """
 
-    Scenario: A script can also hold a value of a crate that only the crate itself uses
+    Scenario: A script can hold a value of a dependency that the crate does not re-export
       Given a Rust crate `prices`, which `shop` calls `inner`, containing:
         """
         pub struct Price(pub u32);
@@ -147,11 +147,13 @@ Feature: See what scripts get of a crate
         pub fn price() -> inner::Price { inner::Price(3) }
         pub fn show(price: &inner::Price) -> u32 { price.0 }
         pub fn pay(price: inner::Price) -> u32 { price.0 }
+        pub type Priced<const N: usize> = inner::Price;
         """
       When I ask for the report of `shop`
       Then the report lists only:
         """
         - crate `shop`: a table
+        - type alias `shop::Priced`: not available: scripts only get functions
         - function `shop::pay`: offered as `(prices::Price) -> u32`
         - function `shop::price`: offered as `() -> prices::Price`
         - function `shop::show`: offered as `(&prices::Price) -> u32`
@@ -169,7 +171,10 @@ Feature: See what scripts get of a crate
             }
         }
         pub struct Till;
-        impl Till { pub fn reserve(&self, _: u32) {} }
+        impl Till {
+            pub fn reserve(&self, _: u32) {}
+            pub fn try_reserve(&self, _: u32) -> bool { false }
+        }
         """
       When I ask for the report of `shop`
       Then the report lists only:
@@ -181,6 +186,7 @@ Feature: See what scripts get of a crate
         - associated function `shop::Basket::with_capacity`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
         - struct `shop::Till`: a table
         - method `shop::Till::reserve`: offered as `(&Till, u32) -> ()`
+        - method `shop::Till::try_reserve`: offered as `(&Till, u32) -> bool`
         """
 
     Scenario: A borrowed result, or a value of a type with parameters, is not available
