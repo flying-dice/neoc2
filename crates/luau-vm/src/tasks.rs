@@ -339,7 +339,7 @@ pub(crate) unsafe extern "C-unwind" fn finish_wait_for_call(l: *mut lua_State, _
 unsafe extern "C-unwind" fn spawn(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     unsafe {
-        let coroutine = coroutine_to_schedule(l);
+        let coroutine = coroutine_to_schedule(l, 1);
         resume_with_arguments(l, coroutine)
     }
 }
@@ -375,7 +375,7 @@ unsafe fn resume_with_arguments(l: *mut lua_State, coroutine: Coroutine) -> c_in
 unsafe extern "C-unwind" fn defer(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     unsafe {
-        let (coroutine, anchor) = prepare_to_schedule(l);
+        let (coroutine, anchor) = prepare_to_schedule(l, 1);
         with_tasks(l, |tasks| tasks.schedule.add(coroutine, anchor));
     }
     1
@@ -404,9 +404,7 @@ unsafe extern "C-unwind" fn delay(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau. `luaL_checknumber` raises an error if the first argument is missing.
     unsafe {
         let duration = duration(luaL_checknumber(l, 1));
-        check_function_or_thread(l, 2);
-        lua_remove(l, 1);
-        let (coroutine, anchor) = prepare_to_schedule(l);
+        let (coroutine, anchor) = prepare_to_schedule(l, 2);
         let time = Instant::now() + duration;
         with_tasks(l, |tasks| tasks.schedule.add_at(time, coroutine, anchor));
     }
@@ -484,50 +482,53 @@ fn duration(seconds: f64) -> Duration {
     }
 }
 
-/// Replaces a function as the first argument by a new coroutine for it.
+/// Replaces a function as this argument by a new coroutine for it.
 ///
 /// # Safety
 /// `l` must be running a call.
-unsafe fn coroutine_to_schedule(l: *mut lua_State) -> Coroutine {
+unsafe fn coroutine_to_schedule(l: *mut lua_State, argument: c_int) -> Coroutine {
     // SAFETY: as above.
     unsafe {
-        check_function_or_thread(l, 1);
-        if lua_type(l, 1) == LUA_TFUNCTION {
-            luaL_checkstack(l, 2, c"arguments".as_ptr());
-            let coroutine = lua_newthread(l);
-            lua_pushvalue(l, 1);
-            lua_xmove(l, coroutine, 1);
-            lua_replace(l, 1);
+        match lua_type(l, argument) {
+            LUA_TTHREAD => {}
+            LUA_TFUNCTION => {
+                luaL_checkstack(l, 2, c"arguments".as_ptr());
+                let coroutine = lua_newthread(l);
+                lua_pushvalue(l, argument);
+                lua_xmove(l, coroutine, 1);
+                lua_replace(l, argument);
+            }
+            _ => luaL_typeerrorL(l, argument, c"function or thread".as_ptr()),
         }
-        lua_tothread(l, 1)
+        lua_tothread(l, argument)
     }
 }
 
-/// Raises an error about this argument if it is anything else.
+/// Anchors the function or coroutine that is this argument, with those behind it as its own. Leaves only the coroutine.
 ///
 /// # Safety
 /// `l` must be running a call.
-unsafe fn check_function_or_thread(l: *mut lua_State, argument: c_int) {
-    // SAFETY: as above.
+unsafe fn prepare_to_schedule(l: *mut lua_State, argument: c_int) -> (Coroutine, Anchor) {
+    // SAFETY: as above. The anchors come from the schedule, so nothing uses them again.
     unsafe {
-        if ![LUA_TFUNCTION, LUA_TTHREAD].contains(&lua_type(l, argument)) {
-            luaL_typeerrorL(l, argument, c"function or thread".as_ptr());
+        let coroutine = coroutine_to_schedule(l, argument);
+        for _ in 1..argument {
+            lua_remove(l, 1);
         }
-    }
-}
-
-/// Anchors the function or coroutine that is the first value on the stack, with the others as its arguments. Leaves only the
-/// coroutine.
-///
-/// # Safety
-/// `l` must be running a call.
-unsafe fn prepare_to_schedule(l: *mut lua_State) -> (Coroutine, Anchor) {
-    // SAFETY: as above.
-    unsafe {
-        let coroutine = coroutine_to_schedule(l);
         check_can_schedule(l, coroutine);
+        let ended = with_tasks(l, |tasks| tasks.schedule.sweep(|other| has_ended(l, other)));
+        for anchor in ended {
+            release(l, anchor);
+        }
         (coroutine, anchor(l))
     }
+}
+
+/// # Safety
+/// Both must be alive, and of the same VM.
+unsafe fn has_ended(l: *mut lua_State, coroutine: Coroutine) -> bool {
+    // SAFETY: as above.
+    [LUA_COFIN, LUA_COERR].contains(&unsafe { lua_costatus(l, coroutine) })
 }
 
 /// Refuses one that is scheduled, because two reasons to resume it would each take the other's turn, and one that has ended.
@@ -540,14 +541,14 @@ unsafe fn check_can_schedule(l: *mut lua_State, coroutine: Coroutine) {
         if with_tasks(l, |tasks| tasks.schedule.contains(coroutine)) {
             raise(l, "this coroutine is already waiting or deferred");
         }
-        if [LUA_COFIN, LUA_COERR].contains(&lua_costatus(l, coroutine)) {
+        if has_ended(l, coroutine) {
             raise(l, "cannot resume dead coroutine");
         }
     }
 }
 
-/// Empties the stack and anchors the running coroutine, which gives up any other turn that it had. Without this, one that was
-/// deferred, and then resumed by something else, could not wait.
+/// Anchors the running coroutine, and leaves only that on the stack. It gives up any other turn that it had, because one that was
+/// deferred, and then resumed by something else, could not wait otherwise.
 ///
 /// # Safety
 /// `l` must be running a call.

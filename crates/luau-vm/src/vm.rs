@@ -266,7 +266,7 @@ impl Vm {
     /// The first error that nothing in the script catches ends all of it, also one in a task that the script has started. What
     /// still waits then never goes on, and what it left for its end does not run.
     ///
-    /// Inside `async` code, a script fails as soon as it calls an `async` function, or when all that is left of it waits for a time,
+    /// On a thread that is running tokio already, a script fails as soon as it calls an `async` function, or when all that is left of it waits for a time,
     /// because tokio cannot wait inside itself. Such a program calls this on a thread of its own, or with
     /// `tokio::task::spawn_blocking` if its runtime gives threads enough stack.
     ///
