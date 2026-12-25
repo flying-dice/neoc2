@@ -161,6 +161,23 @@ mod tests {
     }
 
     #[test]
+    fn a_name_that_windows_takes_for_a_device_is_refused() {
+        for name in [
+            "p/aux.luau",
+            "p/NUL",
+            "p/com1.txt",
+            "p/lpt9",
+            "p/con .luau",
+            "p/a/prn",
+        ] {
+            assert!(unpack(&[(name, "")]).is_err(), "{name}");
+        }
+        for name in ["p/console.luau", "p/com10", "p/com", "p/a.aux"] {
+            assert!(unpack(&[(name, "")]).is_ok(), "{name}");
+        }
+    }
+
+    #[test]
     fn the_checksum_is_about_the_files_only() {
         let one = unpack(&[("pears-1/a", "1"), ("pears-1/b", "2")]).unwrap();
         let same = archive(&[("other/b", "2"), ("other/a", "1")], Compression::best());
