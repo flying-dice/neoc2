@@ -1,9 +1,13 @@
 //! Writes a binding: the Rust expression that `Vm::offer` takes.
 
+use rustc_hir::def_id::DefPathHash;
+
 use crate::plan::{Binding, CodeSource, Parameter, Type};
 
 /// The bindings for one choice of types.
 pub struct Alternatives {
+    /// What the path in the bindings must lead to.
+    pub function: DefPathHash,
     pub best: Binding,
     /// If rustc refuses the best one.
     pub otherwise: Option<Binding>,
@@ -11,6 +15,7 @@ pub struct Alternatives {
 
 /// A call whose types `luau-vm` takes and gives.
 pub struct Fitting<'a> {
+    pub function: DefPathHash,
     pub path: &'a str,
     pub parameters: Vec<(Parameter, Passed)>,
     pub result: Type,
@@ -93,11 +98,13 @@ impl Fitting<'_> {
         let closure = self.binding(None, closure);
         if needs_closure {
             return Alternatives {
+                function: self.function,
                 best: closure,
                 otherwise: None,
             };
         }
         Alternatives {
+            function: self.function,
             best: self.binding(None, format!("::{}", self.path)),
             otherwise: Some(closure),
         }
@@ -124,6 +131,7 @@ impl Fitting<'_> {
             otherwise: code.to_owned(),
         };
         Alternatives {
+            function: self.function,
             best: self.binding(Some(kind), by_kind),
             otherwise: Some(self.binding(Some(CodeSource::Fixed(code.to_owned())), by_type)),
         }

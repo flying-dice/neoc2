@@ -36,7 +36,7 @@ impl Plan {
         self.root_with(&self.held_types())
     }
 
-    /// The same for who has the types already.
+    /// Spares finding the types again. They must be all of [`Plan::held_types`].
     pub(crate) fn root_with<'a>(
         &'a self,
         held_types: &BTreeMap<&'a HeldType, Systems>,

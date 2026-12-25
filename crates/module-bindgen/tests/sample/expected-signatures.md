@@ -142,10 +142,10 @@
 - method `signatures::held::Coin::worth`: offered as `(Coin) -> u32`
 - enum `signatures::held::Hiding`: a table
 - variant `signatures::held::Hiding::Give`: offered as `(u32) -> Hiding`
-- associated function `signatures::held::Hiding::Give`: not available: in Rust, its path leads to the variant with the same name
+- associated function `signatures::held::Hiding::Give`: not available: rustc refuses it: its path leads to another item
 - field `signatures::held::Hiding::Give::0`: not available: scripts only get functions
 - variant `signatures::held::Hiding::Make`: offered as `(u32) -> Hiding`
-- associated function `signatures::held::Hiding::Make`: not available: in Rust, its path leads to the variant with the same name
+- associated function `signatures::held::Hiding::Make`: not available: rustc refuses it: its path leads to another item
 - field `signatures::held::Hiding::Make::0`: not available: scripts only get functions
 - variant `signatures::held::Hiding::Names`: not available: scripts only get functions
 - associated function `signatures::held::Hiding::Names`: offered as `(u32) -> Hiding`

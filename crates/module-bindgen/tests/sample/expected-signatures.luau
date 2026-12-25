@@ -222,7 +222,7 @@ return (nil :: any) :: {
         --- The constructor of a tuple variant, such as `Holds`, is a function.
         Choice: held_ChoiceFunctions,
         Coin: held_CoinFunctions,
-        --- The path of each function leads to the variant, except for `Names`: that variant is no function.
+        --- A tuple variant hides the associated function with its name, and a variant with named fields does not.
         Hiding: held_HidingFunctions,
         --- The paths of two types give one name in Luau, so the second one gets a `_` behind it.
         ["end"]: {
