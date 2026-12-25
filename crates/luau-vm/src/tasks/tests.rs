@@ -385,13 +385,14 @@ fn what_a_coroutine_leaves_for_its_end_runs() {
             error(setmetatable({}, { __tostring = function() coroutine.close(me) return 'closes' end }))
         end)
         local many = table.create(7990, 1)
-        task.spawn(function()
+        local ended = task.spawn(function()
             coroutine.finally(coroutine.running(), note)
             return table.unpack(many)
-        end)";
+        end)
+        note(coroutine.status(ended))";
     assert_eq!(
         failure(source).0,
-        "!same !same !closes error !too many results to invoke finalizer"
+        "!same !same !closes error !too many results to invoke finalizer dead"
     );
     // What the script leaves is a part of the script.
     let source = "
