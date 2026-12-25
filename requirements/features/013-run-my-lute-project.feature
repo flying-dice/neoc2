@@ -171,6 +171,7 @@ Feature: Run my Lute project
       local duration = require("@lute/time").duration
       print(tostring(duration.seconds(1.2)), tostring(duration.milliseconds(1200)))
       print(tostring(duration.create(10000000, 1) * 1))
+      print(tostring(duration.create(4, 2) / 3))
       print(duration.create(18143999, 999999999):toDays())
       """
     When I run `neoc main.luau`
@@ -178,6 +179,7 @@ Feature: Run my Lute project
       """
       1.199999999	1.200000000
       10000000.000000001
+      1.333333334
       209
       """
 

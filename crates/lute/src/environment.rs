@@ -24,6 +24,15 @@ struct Change {
     value: Option<OsString>,
 }
 
+/// For the names and values of all changes together. No system gives a program as much.
+const MAX_SIZE_OF_CHANGES: usize = 64 << 20;
+
+impl Change {
+    fn size(&self) -> usize {
+        self.name.len() + self.value.as_ref().map_or(0, |value| value.len())
+    }
+}
+
 thread_local! {
     static CHANGES: RefCell<Changes> = const { RefCell::new(Changes::new()) };
 }
@@ -41,15 +50,21 @@ pub fn get(name: &[u8]) -> Result<Option<Vec<u8>>, Error> {
 pub fn set(name: &[u8], value: Option<&[u8]>) -> Result<(), Error> {
     let name = checked_name(name)?.to_owned();
     let value = value.map(|value| checked_value(&name, value)).transpose()?;
-    let value = value.map(OsStr::to_owned);
     CHANGES.with_borrow_mut(|changes| {
-        if value == env::var_os(&name) {
-            changes.remove(&key(&name));
-        } else {
-            changes.insert(key(&name), Change { name, value });
+        let key = key(&name);
+        let others = changes.iter().filter(|&(other, _)| *other != key);
+        let size: usize = others.map(|(_, change)| change.size()).sum();
+        if size + name.len() + value.map_or(0, OsStr::len) > MAX_SIZE_OF_CHANGES {
+            return Err(Error::TooManyVariables);
         }
-    });
-    Ok(())
+        let value = value.map(OsStr::to_owned);
+        if value == env::var_os(&name) {
+            changes.remove(&key);
+        } else {
+            changes.insert(key, Change { name, value });
+        }
+        Ok(())
+    })
 }
 
 /// Every variable: each name, and behind it the value. Without those that Windows hides, such as `=C:`, because
@@ -153,12 +168,24 @@ mod tests {
         );
         set(b"LUTE_PEARS", None).unwrap();
         assert_eq!(get(b"LUTE_PEARS").unwrap(), None);
-        assert!(CHANGES.with_borrow(Changes::is_empty));
+        // Whoever runs the tests may have it.
+        let is_kept = CHANGES.with_borrow(|changes| !changes.is_empty());
+        assert_eq!(is_kept, env::var_os("LUTE_PEARS").is_some());
         assert_eq!(get(b"LUTE=PEARS").unwrap(), None);
         for (name, value) in [("", "3"), ("A=B", "3"), ("A\0B", "3"), ("A", "3\0")] {
             let refused = set(name.as_bytes(), Some(value.as_bytes())).unwrap_err();
             assert_eq!(refused.kind(), ErrorKind::InvalidInput, "{name:?}");
         }
+    }
+
+    #[test]
+    fn a_script_cannot_fill_the_memory_with_variables() {
+        let value = vec![b'x'; MAX_SIZE_OF_CHANGES / 2];
+        set(b"LUTE_A", Some(&value)).unwrap();
+        // It takes the place of the first one.
+        set(b"LUTE_A", Some(&value)).unwrap();
+        let refused = set(b"LUTE_B", Some(&value)).unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::QuotaExceeded);
     }
 
     /// On Windows, also in a console that has hidden ones.
