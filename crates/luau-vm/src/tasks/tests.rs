@@ -274,6 +274,11 @@ fn an_error_ends_its_task_and_the_others_go_on() {
         coroutine.yield()
         error('ends', 0)";
     assert_eq!(failure(source), (String::new(), "ends".into()));
+    let source = "
+        local function clean() task.spawn(note, 'cleans') task.spawn(error, 'badly', 0) note('up') end
+        coroutine.finally(coroutine.running(), clean)
+        error('ends', 0)";
+    assert_eq!(failure(source), ("cleans !badly up".into(), "ends".into()));
     // The next script starts afresh.
     let mut vm = vm();
     assert!(run_in(&mut vm, "task.spawn(error, 'lost')").1.is_err());

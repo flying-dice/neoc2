@@ -132,6 +132,8 @@ unsafe fn release_texts(l: *mut lua_State) {
 /// - `wait(seconds?)` lets others run for that time, and returns how long it took. That is shorter if something resumes the
 ///   coroutine before. `deferSelf()` lets those run whose turn it is already.
 ///
+/// If a coroutine ends the script with an error, `spawn` and `resume` do not return to who has resumed it.
+///
 /// A coroutine has one turn or time at most. `spawn` and `resume` use it up, and `defer` and `delay` refuse a coroutine that has one.
 /// A coroutine that waits by itself, such as in `wait`, also uses it up if `coroutine.resume` resumes it. For one from `defer` or `delay`, that
 /// leaves it as it is, so the coroutine is resumed again then, unless it waits for something else by then.
@@ -420,7 +422,7 @@ unsafe fn make_finalizer(
         // SAFETY: called by Luau, with these two.
         unsafe { lua_pcallyieldable(l, 0, 0, 0) }
     }
-    /// Such a number is not equal to itself.
+    /// Such a number is not equal to itself, so the known error would look like a new one.
     unsafe fn is_nan(l: *mut lua_State, index: c_int) -> bool {
         // SAFETY: only for `finish_after_error`, with an index of its stack.
         unsafe { lua_type(l, index) == LUA_TNUMBER && luaL_checknumber(l, index).is_nan() }
@@ -634,9 +636,11 @@ unsafe fn resume_with_arguments(l: *mut lua_State, coroutine: Coroutine) -> c_in
         move_arguments(l, coroutine, arguments);
         unschedule(l, coroutine);
         lua_pushvalue(l, 1);
+        // Then this is part of what the script has left for its end, which goes on.
+        let had_failed = with_tasks(l, |tasks| tasks.failure.is_some());
         resume_with_finalizers(l, coroutine, arguments);
         lua_settop(l, 1);
-        if with_tasks(l, |tasks| tasks.failure.is_some()) {
+        if !had_failed && with_tasks(l, |tasks| tasks.failure.is_some()) {
             // The script ends after this turn. Until then this coroutine waits, which it cannot catch as it could an error.
             check_can_wait(l);
             return lua_yield(l, 0);
