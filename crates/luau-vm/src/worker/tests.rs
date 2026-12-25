@@ -59,6 +59,7 @@ const FILES: [(&str, &str); 10] = [
             fail_at_end = function() coroutine.finally(coroutine.running(), function() error('at the end') end) end,
             fail_badly = function() error(setmetatable({}, { __tostring = function() error() end })) end,
             fail_with_function = function() error(setmetatable({ print }, { __tostring = function() return 'as text' end })) end,
+            fail_with_bytes = function() error(setmetatable({ print }, { __tostring = function() return '\\255' end })) end,
             fail_and_change = function()
                 error(setmetatable({ code = 'changes' }, { __tostring = function(self) self.f = print return 'changed' end }))
             end,
@@ -254,6 +255,7 @@ fn an_error_of_a_call_reaches_its_caller() {
         why(worker.fail_and_change)
         why(worker.echo, print)
         why(worker.echo, { { print } })
+        note(`{select(2, pcall(worker.fail_with_bytes)) == '\\255'};`)
         note(worker.hostile())";
     check_notes(
         source,
@@ -268,6 +270,7 @@ fn an_error_of_a_call_reaches_its_caller() {
             "changeschanged;",
             "Failed to copy arguments between VMs;",
             "Failed to copy arguments between VMs;",
+            "true;",
             "answered",
         ],
     );
@@ -341,6 +344,17 @@ fn a_call_that_is_cancelled_before_its_turn_never_runs() {
         task.wait(0.02)
         coroutine.close(queued)
         task.wait(0.02)
+        note(`{worker.count()}`)";
+    assert_eq!(notes(source), "1");
+    // Also if the script goes on without waiting until the worker has time for it.
+    let source = "
+        local worker = vm.create('./echo')
+        local blocks = task.spawn(worker.block, 0.05)
+        local queued = task.spawn(worker.count)
+        task.wait(0.02)
+        coroutine.close(queued)
+        local start = os.clock()
+        while os.clock() - start < 0.2 do end
         note(`{worker.count()}`)";
     assert_eq!(notes(source), "1");
 }

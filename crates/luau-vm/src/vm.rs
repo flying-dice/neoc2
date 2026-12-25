@@ -299,7 +299,7 @@ impl Vm {
     ///
     /// fn new_vm() -> Result<Vm, Error> {
     ///     let mut vm = Vm::new()?;
-    ///     vm.offer(c"double", |number: f64| number * 2.0)?;
+    ///     // Here also give it `require`, with a module of `worker_functions()`: see `add_require`.
     ///     vm.add_workers(new_vm);
     ///     Ok(vm)
     /// }

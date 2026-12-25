@@ -2,10 +2,15 @@
 //! calls Luau. A finished call of an async Rust function reaches it only through a channel.
 
 use std::{
+    cell::RefCell,
     collections::{BTreeMap, HashMap},
     ffi::c_int,
+    future::poll_fn,
     io, mem,
+    panic::{AssertUnwindSafe, catch_unwind},
     pin::Pin,
+    rc::Rc,
+    task::Poll,
     time::Instant,
 };
 
@@ -19,6 +24,7 @@ use tokio::{
 
 use crate::{
     state::{Returned, State},
+    typed::drop_panic,
     vm::Error,
 };
 
@@ -57,7 +63,50 @@ enum ResumeWhen {
     },
     At(Instant),
     /// Nothing if the call has not started.
-    AfterCall(Option<AbortHandle>),
+    AfterCall(Option<StartedCall>),
+}
+
+/// The runtime would only drop a call that is aborted when the script waits. So the schedule has a part in it, and drops it at once.
+struct StartedCall {
+    call: Rc<RefCell<Option<Call>>>,
+    task: AbortHandle,
+}
+
+impl StartedCall {
+    fn start(call: Call, coroutine: Coroutine, entry_id: u64, background: &Background) -> Self {
+        let call = Rc::new(RefCell::new(Some(call)));
+        let sender = background.sender.clone();
+        let running = call.clone();
+        let task = background.runtime.spawn_local(async move {
+            let finish = poll_fn(|context| match &mut *running.borrow_mut() {
+                Some(call) => call.as_mut().poll(context),
+                // Only until the runtime looks whether this was aborted.
+                None => Poll::Pending,
+            })
+            .await;
+            running.take();
+            // It fails only when the script is over.
+            let _ = sender.send(Event::Finished(Finished {
+                coroutine,
+                entry_id,
+                finish,
+            }));
+        });
+        Self {
+            call,
+            task: task.abort_handle(),
+        }
+    }
+
+    fn cancel(self, runtime: &LocalRuntime) {
+        self.task.abort();
+        // What the call holds may need it to be dropped.
+        let _entered = runtime.enter();
+        let call = self.call.take();
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(call))) {
+            drop_panic(panic);
+        }
+    }
 }
 
 pub(crate) struct Turn {
@@ -82,11 +131,11 @@ pub(crate) struct Schedule {
     /// The calls that have not started.
     new_calls: BTreeMap<u64, (Coroutine, Call)>,
     /// Made when a script first needs it, and gone at its end.
-    calls: Option<Calls>,
+    background: Option<Background>,
 }
 
 /// The async Rust functions that are running, and the futures of [`Schedule::watch`].
-struct Calls {
+struct Background {
     runtime: LocalRuntime,
     sender: UnboundedSender<Event>,
     receiver: UnboundedReceiver<Event>,
@@ -143,19 +192,10 @@ impl Schedule {
 
     fn start_new_calls(&mut self) -> io::Result<()> {
         while let Some((entry_id, (coroutine, call))) = self.new_calls.pop_first() {
-            let calls = self.calls_or_start()?;
-            let sender = calls.sender.clone();
-            let task = calls.runtime.spawn_local(async move {
-                let finish = call.await;
-                // It fails only when the script is over.
-                let _ = sender.send(Event::Finished(Finished {
-                    coroutine,
-                    entry_id,
-                    finish,
-                }));
-            });
+            let started =
+                StartedCall::start(call, coroutine, entry_id, self.background_or_start()?);
             if let Some(entry) = self.entries.get_mut(&coroutine) {
-                entry.resume_when = ResumeWhen::AfterCall(Some(task.abort_handle()));
+                entry.resume_when = ResumeWhen::AfterCall(Some(started));
             }
         }
         Ok(())
@@ -166,9 +206,9 @@ impl Schedule {
         &mut self,
         watch: impl Future<Output = Result<(), Error>> + 'static,
     ) -> io::Result<()> {
-        let calls = self.calls_or_start()?;
-        let sender = calls.sender.clone();
-        calls.runtime.spawn_local(async move {
+        let background = self.background_or_start()?;
+        let sender = background.sender.clone();
+        background.runtime.spawn_local(async move {
             if let Err(error) = watch.await {
                 // It fails only when the script is over.
                 let _ = sender.send(Event::Failed(error));
@@ -202,8 +242,7 @@ impl Schedule {
         debug_assert!(before.is_none(), "a coroutine is scheduled twice");
     }
 
-    /// Takes a coroutine out. If it waits for a call, that is dropped: at once if it has not started, and else the next time that the
-    /// script waits.
+    /// Takes a coroutine out. If it waits for a call, that is dropped at once.
     pub fn remove(&mut self, coroutine: Coroutine) -> Option<Anchor> {
         let entry = self.entries.remove(&coroutine)?;
         match entry.resume_when {
@@ -216,7 +255,11 @@ impl Schedule {
             ResumeWhen::AfterCall(None) => {
                 self.new_calls.remove(&entry.entry_id);
             }
-            ResumeWhen::AfterCall(Some(call)) => call.abort(),
+            ResumeWhen::AfterCall(Some(call)) => {
+                if let Some(background) = &self.background {
+                    call.cancel(&background.runtime);
+                }
+            }
         }
         Some(entry.anchor)
     }
@@ -292,19 +335,19 @@ impl Schedule {
         self.start_new_calls()?;
         self.wake_due();
         if !self.turns.is_empty() {
-            if let Some(calls) = &mut self.calls
-                && calls.runtime.metrics().num_alive_tasks() > 0
+            if let Some(background) = &mut self.background
+                && background.runtime.metrics().num_alive_tasks() > 0
             {
-                calls.runtime.block_on(tokio::task::yield_now());
+                background.runtime.block_on(tokio::task::yield_now());
             }
         } else if !self.entries.is_empty() {
             let deadline = self
                 .timers
                 .first_key_value()
                 .map(|((time, _), _)| (*time).into());
-            let Calls {
+            let Background {
                 runtime, receiver, ..
-            } = self.calls_or_start()?;
+            } = self.background_or_start()?;
             let event = runtime.block_on(async {
                 match deadline {
                     Some(deadline) => timeout_at(deadline, receiver.recv()).await.ok()?,
@@ -316,8 +359,8 @@ impl Schedule {
                 None => self.wake_due(),
             }
         }
-        while let Some(calls) = &mut self.calls
-            && let Ok(event) = calls.receiver.try_recv()
+        while let Some(background) = &mut self.background
+            && let Ok(event) = background.receiver.try_recv()
         {
             self.accept(event);
         }
@@ -361,8 +404,8 @@ impl Schedule {
     }
 
     /// Makes the runtime when it is first needed. That fails on a thread of tokio.
-    fn calls_or_start(&mut self) -> io::Result<&mut Calls> {
-        if self.calls.is_none() {
+    fn background_or_start(&mut self) -> io::Result<&mut Background> {
+        if self.background.is_none() {
             // Tokio would panic if this thread is already running something of another runtime. It only tells whether one is around, which is also
             // so in `spawn_blocking`.
             if Handle::try_current().is_ok() {
@@ -374,23 +417,28 @@ impl Schedule {
                 .enable_all()
                 .build_local(LocalOptions::default())?;
             let (sender, receiver) = unbounded_channel();
-            self.calls = Some(Calls {
+            self.background = Some(Background {
                 runtime,
                 sender,
                 receiver,
             });
         }
-        Ok(self.calls.as_mut().expect("it was just made"))
+        Ok(self.background.as_mut().expect("it was just made"))
     }
 
     /// Drops everything, and gives what kept the coroutines alive. Work that a call has given to another thread goes on there, because
     /// nothing can stop it.
-    pub fn end(&mut self) -> impl Iterator<Item = Anchor> + use<> {
+    pub fn end(&mut self) -> Vec<Anchor> {
+        let coroutines: Vec<_> = self.entries.keys().copied().collect();
+        let anchors: Vec<_> = coroutines
+            .into_iter()
+            .filter_map(|coroutine| self.remove(coroutine))
+            .collect();
         let ended = mem::take(self);
-        if let Some(calls) = ended.calls {
-            calls.runtime.shutdown_background();
+        if let Some(background) = ended.background {
+            background.runtime.shutdown_background();
         }
-        ended.entries.into_values().map(|entry| entry.anchor)
+        anchors
     }
 }
 

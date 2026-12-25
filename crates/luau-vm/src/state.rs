@@ -570,7 +570,7 @@ unsafe extern "C-unwind" fn start<F: Fn(&State<'_>) -> Call + 'static>(l: *mut l
 /// Runs what is left to do when the call of an async function has finished.
 ///
 /// # Safety
-/// `l` must be running a call, with an empty stack.
+/// `l` must be running a call, with the stack that this `finish` is for: an empty one, or for a call of a worker one with its arguments.
 pub(crate) unsafe fn finish_call(l: *mut lua_State, finish: Finish) -> c_int {
     abort_on_panic(|| finish(State(l, PhantomData)).0)
 }

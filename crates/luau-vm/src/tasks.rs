@@ -22,7 +22,7 @@ use luau_sys::*;
 
 use crate::{
     schedule::{Anchor, Call, Coroutine, Finish, Schedule, Turn},
-    state::{NativeFunction, abort_on_panic, finish_call, raise, text_at},
+    state::{NativeFunction, abort_on_panic, bytes_at, finish_call, raise},
     vm::{Error, Offer, protect},
     worker::{NewVm, Role, Serving, Workers},
 };
@@ -232,8 +232,9 @@ pub(crate) unsafe fn run(main: *mut lua_State, script: Coroutine) -> Result<(), 
             }
             Ok(())
         });
-        // They have nobody left to work for.
-        let result = result.and(with_tasks(main, |tasks| mem::take(&mut tasks.workers)).end());
+        // They have nobody left to work for, whatever the result is.
+        let end_of_workers = with_tasks(main, |tasks| mem::take(&mut tasks.workers)).end();
+        let result = result.and(end_of_workers);
         let result = result.and_then(|()| {
             let has_failed = with_tasks(main, |tasks| {
                 // A worker leaves it to the script to tell.
@@ -494,17 +495,17 @@ unsafe fn record_failure(l: *mut lua_State, is_script: bool) {
                 tasks.has_failed_task.store(true, Ordering::Relaxed);
                 tasks.report.clone()
             });
-            let text = text_of_error(l);
+            let text = String::from_utf8_lossy(&bytes_of_error(l)).into_owned();
             abort_on_panic(|| report(&text));
         }
     }
 }
 
-/// How the error on top of the stack shows itself. A script can have a part in that, which then runs with globals of its own.
+/// How the error on top of the stack shows itself, which need not be UTF-8. A script can have a part in that, which then runs with globals of its own.
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for three more values.
-pub(crate) unsafe fn text_of_error(l: *mut lua_State) -> String {
+pub(crate) unsafe fn bytes_of_error(l: *mut lua_State) -> Vec<u8> {
     unsafe extern "C-unwind" fn show(l: *mut lua_State) -> c_int {
         // SAFETY: called by Luau, with the error.
         unsafe { luaL_tolstring(l, 1, ptr::null_mut()) };
@@ -520,7 +521,7 @@ pub(crate) unsafe fn text_of_error(l: *mut lua_State) -> String {
         // cannot wait, because `luaL_tolstring` calls the script. If it fails, there is the error of that instead, which need not be a text.
         lua_resume(shows, l, 1);
         let text = if lua_type(shows, -1) == LUA_TSTRING {
-            text_at(shows, -1)
+            bytes_at(shows, -1).to_vec()
         } else {
             "an error that cannot be shown".into()
         };

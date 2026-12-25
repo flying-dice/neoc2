@@ -34,12 +34,15 @@ CHECK_FIELD(lua_Debug, 1, what, const char*);
 CHECK_FIELD(lua_Debug, 2, source, const char*);
 CHECK_FIELD(lua_Debug, 3, short_src, const char*);
 CHECK_FIELD(lua_Debug, 4, linedefined, int);
-static_assert(offsetof(lua_Debug, currentline) == offsetof(lua_Debug, linedefined) + 4);
-static_assert(offsetof(lua_Debug, protoid) == offsetof(lua_Debug, linedefined) + 8);
-static_assert(offsetof(lua_Debug, bytecodeid) == offsetof(lua_Debug, linedefined) + 12);
-static_assert(offsetof(lua_Debug, nupvals) == offsetof(lua_Debug, linedefined) + 16);
-static_assert(offsetof(lua_Debug, nparams) == offsetof(lua_Debug, linedefined) + 17);
-static_assert(offsetof(lua_Debug, isvararg) == offsetof(lua_Debug, linedefined) + 18);
+// These are smaller than a pointer, so they are counted from the first of them.
+#define CHECK_SMALL_FIELD(field, offset) \
+    static_assert(offsetof(lua_Debug, field) == offsetof(lua_Debug, linedefined) + offset)
+CHECK_SMALL_FIELD(currentline, 4);
+CHECK_SMALL_FIELD(protoid, 8);
+CHECK_SMALL_FIELD(bytecodeid, 12);
+CHECK_SMALL_FIELD(nupvals, 16);
+CHECK_SMALL_FIELD(nparams, 17);
+CHECK_SMALL_FIELD(isvararg, 18);
 CHECK_FIELD(lua_Debug, 7, userdata, void*);
 static_assert(sizeof(lua_Debug) == 8 * sizeof(void*) + 256);
 

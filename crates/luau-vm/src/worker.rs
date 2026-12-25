@@ -5,17 +5,11 @@
 //! worker's side is a script too, `worker.luau`, which waits for requests as any script waits for something.
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::Cell,
     ffi::{CStr, CString, c_int, c_void},
-    future::poll_fn,
-    io, mem,
-    ptr::{self, NonNull},
+    io, mem, ptr,
     rc::Rc,
-    sync::{
-        Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak,
-        atomic::{AtomicBool, AtomicPtr, Ordering},
-        mpsc,
-    },
+    sync::{Arc, OnceLock, atomic::AtomicBool, mpsc},
     thread::{self, JoinHandle},
     time::Duration,
 };
@@ -23,7 +17,7 @@ use std::{
 use luau_sys::*;
 use tokio::{
     sync::{
-        mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
+        mpsc::{UnboundedSender, unbounded_channel},
         oneshot,
     },
     time::timeout,
@@ -35,11 +29,18 @@ use crate::{
     state::{NativeFunction, abort_on_panic, bytes_at, raise, set_function, text_at},
     tags,
     tasks::{
-        Tasks, cannot_wait, check_can_wait, finish_wait_for_call, finish_with_arguments, spawn,
-        text_of_error, wait_for_call, with_tasks,
+        Tasks, bytes_of_error, cannot_wait, check_can_wait, finish_wait_for_call,
+        finish_with_arguments, spawn, wait_for_call, with_tasks,
     },
     vm::{Error, Offer, Vm},
+    worker::{
+        queue::Queue,
+        stop::{STOPPED, Stop},
+    },
 };
+
+mod queue;
+mod stop;
 
 pub(crate) type NewVm = Arc<dyn Fn() -> Result<Vm, Error> + Send + Sync>;
 
@@ -72,20 +73,8 @@ pub fn worker_functions() -> Vec<Offer> {
 struct Request {
     /// Its place among the functions of the worker, from 1.
     function: usize,
-    /// Gone once the caller is cancelled, so that calls in a row for a busy worker hold no memory for nobody.
-    arguments: Weak<Mutex<Option<Copied>>>,
+    arguments: Copied,
     reply: oneshot::Sender<Reply>,
-}
-
-impl Request {
-    /// Nothing if it was cancelled.
-    fn take_arguments(&self) -> Option<Copied> {
-        let arguments = self.arguments.upgrade()?;
-        arguments
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-    }
 }
 
 type Reply = Result<Copied, Failure>;
@@ -112,11 +101,16 @@ type EndReason = Arc<OnceLock<Error>>;
 /// More would not fit on the stack of Luau's C functions, together with what the worker puts there.
 const MAX_VALUES: c_int = 7000;
 
-/// What the functions of a worker have in the VM of its caller. The worker can end when all of them are gone.
-#[derive(Clone)]
+/// What the functions of a worker have in the VM of its caller, and each call. The worker can end when all of them are gone.
 struct Caller {
-    requests: UnboundedSender<Request>,
+    queue: Arc<Queue<Request>>,
     end_reason: EndReason,
+}
+
+impl Drop for Caller {
+    fn drop(&mut self) {
+        self.queue.close();
+    }
 }
 
 /// The workers of a script.
@@ -149,77 +143,6 @@ struct Worker {
     /// Wakes it if it waits. It ends when this is dropped.
     _alive: oneshot::Sender<()>,
     end_reason: EndReason,
-}
-
-/// Ends the script of a VM from another thread, also if it never waits.
-#[derive(Default)]
-struct Stop {
-    is_stopped: AtomicBool,
-    /// Nothing before the VM is there and after it has gone.
-    callbacks: Mutex<Option<Callbacks>>,
-}
-
-struct Callbacks(NonNull<lua_Callbacks>);
-
-// SAFETY: only `Stop::stop` uses it on another thread, for the one field that Luau lets other threads set.
-unsafe impl Send for Callbacks {}
-
-const STOPPED: &str = "the script that started this worker has ended";
-
-impl Stop {
-    fn stop(&self) {
-        let callbacks = self.lock();
-        self.is_stopped.store(true, Ordering::Relaxed);
-        if let Some(callbacks) = &*callbacks {
-            // SAFETY: the VM is there for as long as the lock is held.
-            unsafe { interrupt(callbacks.0.as_ptr()) };
-        }
-    }
-
-    /// Nothing panics halfway through a change.
-    fn lock(&self) -> MutexGuard<'_, Option<Callbacks>> {
-        self.callbacks
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn is_stopped(&self) -> bool {
-        self.is_stopped.load(Ordering::Relaxed)
-    }
-
-    /// # Safety
-    /// These must be of an open VM, or null. They must be replaced before it closes.
-    unsafe fn set(&self, new: *mut lua_Callbacks) {
-        let mut callbacks = self.lock();
-        *callbacks = NonNull::new(new).map(Callbacks);
-        if self.is_stopped() && !new.is_null() {
-            // SAFETY: as above.
-            unsafe { interrupt(new) };
-        }
-    }
-}
-
-/// Makes Luau raise an error wherever the script is, and again if it catches that.
-///
-/// # Safety
-/// The callbacks must be of an open VM.
-unsafe fn interrupt(callbacks: *mut lua_Callbacks) {
-    unsafe extern "C-unwind" fn raise_stopped(l: *mut lua_State, garbage_collection: c_int) {
-        // An error must not come in the middle of that.
-        if garbage_collection < 0 {
-            // SAFETY: Luau calls this in a call of the script.
-            unsafe {
-                luaL_checkstack(l, 2, c"error".as_ptr());
-                raise(l, STOPPED)
-            }
-        }
-    }
-    // SAFETY: as above. The script reads the field at the same time, so this writes it in one piece. An `Option` of a function is as
-    // large as a pointer.
-    unsafe {
-        let field = (&raw mut (*callbacks).interrupt).cast::<*mut ()>();
-        AtomicPtr::from_ptr(field).store(raise_stopped as *mut (), Ordering::Relaxed);
-    }
 }
 
 impl Worker {
@@ -290,7 +213,7 @@ unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
 
 /// # Safety
 /// `l` must be running a call.
-unsafe fn start_worker(l: *mut lua_State, path: Vec<u8>) -> Result<(Caller, Names), String> {
+unsafe fn start_worker(l: *mut lua_State, path: Vec<u8>) -> Result<(Arc<Caller>, Names), String> {
     // SAFETY: as above.
     unsafe {
         let new_vm =
@@ -345,7 +268,7 @@ fn failures_of(tasks: &mut Tasks) -> io::Result<UnboundedSender<Error>> {
 
 struct Started {
     worker: Worker,
-    caller: Caller,
+    caller: Arc<Caller>,
     names: mpsc::Receiver<Result<Names, String>>,
 }
 
@@ -356,15 +279,16 @@ fn spawn_worker(
 ) -> Result<Started, String> {
     let end_reason = EndReason::default();
     let stop = Arc::new(Stop::default());
-    let (requests, received) = unbounded_channel();
+    let queue = Arc::new(Queue::new());
     let (alive, starter) = oneshot::channel();
     let (ready, names) = mpsc::channel();
     let serve_and_report = {
         let stop = stop.clone();
         let end_reason = end_reason.clone();
+        let queue = queue.clone();
         move || {
             let serving = Serving {
-                requests: RefCell::new(received),
+                queue,
                 ready: Cell::new(Some(ready)),
                 has_failed_to_start: Cell::new(false),
                 end_reason,
@@ -389,10 +313,7 @@ fn spawn_worker(
             _alive: alive,
             end_reason: end_reason.clone(),
         },
-        caller: Caller {
-            requests,
-            end_reason,
-        },
+        caller: Arc::new(Caller { queue, end_reason }),
         names,
     })
 }
@@ -429,7 +350,7 @@ struct Origin {
 
 /// The worker's side of its calls.
 pub(crate) struct Serving {
-    requests: RefCell<UnboundedReceiver<Request>>,
+    queue: Arc<Queue<Request>>,
     /// For the names of the functions, once.
     ready: Cell<Option<Ready>>,
     has_failed_to_start: Cell<bool>,
@@ -440,7 +361,7 @@ pub(crate) struct Serving {
 
 /// What a worker does next.
 enum Next {
-    Serve(Request, Copied),
+    Serve(Request),
     /// Look for calls that nothing goes on with. Luau only does so when a script makes something, and an idle worker makes nothing.
     Collect,
     End,
@@ -453,6 +374,12 @@ const LONGEST_BETWEEN_COLLECTIONS: Duration = Duration::from_secs(60);
 /// Of the functions of a worker, in the order of their places.
 type Names = Vec<Box<[u8]>>;
 type Ready = mpsc::Sender<Result<Names, String>>;
+
+impl Drop for Serving {
+    fn drop(&mut self) {
+        self.queue.close_and_clear();
+    }
+}
 
 impl Serving {
     /// Returns `false` if there was a result before, or if nobody waits for one any more.
@@ -475,23 +402,16 @@ impl Serving {
 
     /// Waits for a call, or for the end when nobody can call any more.
     async fn next(&self, until_collection: Duration) -> Next {
-        loop {
-            let request = poll_fn(|context| self.requests.borrow_mut().poll_recv(context));
-            let request = if Rc::strong_count(&self.open_calls) > 1 {
-                match timeout(until_collection, request).await {
-                    Ok(request) => request,
-                    Err(_) => return Next::Collect,
-                }
-            } else {
-                request.await
-            };
-            let Some(request) = request else {
-                return Next::End;
-            };
-            if let Some(arguments) = request.take_arguments() {
-                return Next::Serve(request, arguments);
+        let request = self.queue.next();
+        let request = if Rc::strong_count(&self.open_calls) > 1 {
+            match timeout(until_collection, request).await {
+                Ok(request) => request,
+                Err(_) => return Next::Collect,
             }
-        }
+        } else {
+            request.await
+        };
+        request.map_or(Next::End, Next::Serve)
     }
 }
 
@@ -514,12 +434,7 @@ unsafe extern "C-unwind" fn drop_pending_call(_: *mut lua_State, call: *mut c_vo
 ///
 /// # Safety
 /// `l` must be running a call in the VM of a worker.
-unsafe fn push_request(
-    l: *mut lua_State,
-    request: Request,
-    arguments: &Copied,
-    open: Rc<()>,
-) -> c_int {
+unsafe fn push_request(l: *mut lua_State, request: Request, open: Rc<()>) -> c_int {
     const { assert!(align_of::<PendingCall>() <= 8, "Luau aligns to 8 bytes") };
     // SAFETY: as above, and Luau gives it as much memory as this needs.
     unsafe {
@@ -529,7 +444,7 @@ unsafe fn push_request(
             _open: open,
         })));
         lua_pushnumber(l, request.function as f64);
-        2 + arguments.push(l)
+        2 + request.arguments.push(l)
     }
 }
 
@@ -654,9 +569,8 @@ unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
                 let next = serving.next(until_collection).await;
                 let finish: Finish = Box::new(move |state| match next {
                     // SAFETY: the state is that of this call.
-                    Next::Serve(request, arguments) => {
-                        let count =
-                            push_request(state.0, request, &arguments, serving.open_calls.clone());
+                    Next::Serve(request) => {
+                        let count = push_request(state.0, request, serving.open_calls.clone());
                         state.return_pushed(count)
                     }
                     Next::Collect => {
@@ -687,7 +601,7 @@ unsafe extern "C-unwind" fn fail(l: *mut lua_State) -> c_int {
         lua_settop(l, 2);
         // First, because a function of the script can make the text, and could change the error.
         let value = Copied::read(l, 2).ok();
-        let text = text_of_error(l).into_bytes();
+        let text = bytes_of_error(l);
         reply(l, Err(Failure { value, text }));
     }
     0
@@ -714,20 +628,19 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
         // Before the worker gets something to do.
         check_can_wait(l);
         let arguments = read(l, 1, "arguments").unwrap_or_else(|problem| raise(l, &problem));
-        let arguments = Arc::new(Mutex::new(Some(arguments)));
-        let caller = (*lua_touserdata(l, FIRST_UPVALUE - 1).cast::<Caller>()).clone();
+        let caller = (*lua_touserdata(l, FIRST_UPVALUE - 1).cast::<Arc<Caller>>()).clone();
         let (reply, answer) = oneshot::channel();
-        // It fails if the worker has ended, and so does the answer then.
-        let _ = caller.requests.send(Request {
+        // If the worker has ended, this drops the request, and so there is no answer.
+        let place = caller.queue.add(Request {
             function: luaL_checknumber(l, FIRST_UPVALUE - 2) as usize,
-            arguments: Arc::downgrade(&arguments),
+            arguments,
             reply,
         });
         wait_for_call(
             l,
             Box::pin(async move {
-                // Dropped with this call.
-                let _arguments = arguments;
+                // Dropped with this call, so a cancelled one never runs unless it has begun.
+                let _place = place;
                 let answer = answer.await.unwrap_or_else(|_| {
                     let reason = caller
                         .end_reason
@@ -756,16 +669,16 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
 
 /// # Safety
 /// `l` must be running a call, with room for one value.
-unsafe fn push_caller(l: *mut lua_State, caller: Caller) {
+unsafe fn push_caller(l: *mut lua_State, caller: Arc<Caller>) {
     unsafe extern "C-unwind" fn drop_caller(_: *mut lua_State, caller: *mut c_void) {
         // SAFETY: Luau calls this once, for what is written below.
-        abort_on_panic(|| unsafe { caller.cast::<Caller>().drop_in_place() });
+        abort_on_panic(|| unsafe { caller.cast::<Arc<Caller>>().drop_in_place() });
     }
-    const { assert!(align_of::<Caller>() <= 8, "Luau aligns to 8 bytes") };
+    const { assert!(align_of::<Arc<Caller>>() <= 8, "Luau aligns to 8 bytes") };
     // SAFETY: as above, and Luau gives it as much memory as this needs.
     unsafe {
-        let memory = lua_newuserdatadtor(l, size_of::<Caller>(), Some(drop_caller));
-        memory.cast::<Caller>().write(caller);
+        let memory = lua_newuserdatadtor(l, size_of::<Arc<Caller>>(), Some(drop_caller));
+        memory.cast::<Arc<Caller>>().write(caller);
     }
 }
 

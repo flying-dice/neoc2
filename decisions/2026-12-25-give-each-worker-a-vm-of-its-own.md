@@ -18,7 +18,7 @@ another thread, and gives the script its functions.
 - **Scripts get Lute's `vm.create`.** A worker is one thread with one VM, which never moves to another thread. A script picks how many it wants.
 - **The two share nothing.** Arguments and results are copied: `nil`, booleans, numbers, `u64`, `i64`, texts, and tables of these without their metatables, and
   not frozen. A table that is there twice, or inside itself, arrives that way. Anything else is an error.
-- **A call waits as any async function does**, and gets exactly one answer: the results, the error, or that the worker cancelled it.
+- **A call waits as any async function does**, and gets exactly one answer: the results, the error, or why no other answer can come: the worker cancelled it, forgot it or has ended.
 - **A worker ends with the script that started it**, whatever it is doing, and that waits until it is gone. Once Luau has collected everything that could
   call it, it ends when it has nothing left to do. So work that must be finished needs a call that the script waits for.
 - **An error that nothing in a worker catches ends only its task**, as in the script. It is reported at once, and the script has failed when it ends.
@@ -35,7 +35,7 @@ another thread, and gives the script its functions.
 - To stop a worker that never waits, another thread sets Luau's `interrupt`, which Luau allows. It raises an error wherever the worker is, and
   again if the script catches that. A Rust function that blocks cannot be stopped, so the script only ends after it.
 - `print` writes each line in one piece, because Luau's own writes each value separately, and lines of two threads would mix.
-- A call has room for 7,000 values, arguments and results together, because that is what fits on Luau's stack. A table takes more.
+- A call has room for 7,000 values, arguments and results together, because that is what fits on Luau's stack. A table is one value, however much is in it.
 - A cancelled call goes on in the worker if that has begun it, and its answer is dropped. If not, it never runs, and its arguments are dropped at once.
 - A call whose coroutine nobody can resume any more fails, once Luau has collected that in the worker. An idle worker with open calls looks after a
   second, and then after twice as long each time, up to a minute.
