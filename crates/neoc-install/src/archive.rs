@@ -8,10 +8,10 @@ use std::{
 use flate2::read::GzDecoder;
 use tar::{Archive, EntryType};
 
-use crate::{Error, checksum, system};
+use crate::{Error, checksum, names, system};
 
 /// A package that is larger once unpacked is refused, because all of it is in memory.
-const LARGEST: u64 = 1 << 29;
+const LARGEST_UNPACKED: u64 = 1 << 29;
 
 /// The files of a package by their paths, which have `/` on every system.
 pub struct Files(BTreeMap<String, Vec<u8>>);
@@ -20,10 +20,10 @@ impl Files {
     /// Unpacks what GitHub makes of a tag: all files, in one folder that is left out here. Links are left out too, because
     /// not every system has them, and no file is marked as a program.
     pub fn unpack(archive: &[u8]) -> Result<Self, Error> {
-        let mut unpacked = GzDecoder::new(archive).take(LARGEST);
+        let mut unpacked = GzDecoder::new(archive).take(LARGEST_UNPACKED);
         let files = Self::read(&mut unpacked);
         if unpacked.limit() == 0 {
-            return Err(format!("it has more than {} MB", LARGEST >> 20));
+            return Err(format!("it has more than {} MB", LARGEST_UNPACKED >> 20));
         }
         files
     }
@@ -75,6 +75,12 @@ impl Files {
         paths.filter_map(|path| Some((path.as_str(), self.text(path)?)))
     }
 
+    /// The paths and texts of the files with this name, in any folder.
+    pub fn named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
+        let files = self.texts(name);
+        files.filter(move |(path, _)| path.rsplit('/').next() == Some(name))
+    }
+
     pub fn write(&self, folder: &Path) -> io::Result<()> {
         fs::create_dir_all(folder)?;
         for (path, content) in &self.0 {
@@ -96,44 +102,40 @@ fn path_in_package(path: &Path) -> Result<String, Error> {
             path.display()
         )
     };
-    let mut names = Vec::new();
+    let mut parts = Vec::new();
     for part in path.components().skip(1) {
         let Component::Normal(name) = part else {
             return Err(refused());
         };
         let name = name.to_str().ok_or_else(refused)?;
-        let is_portable =
-            !name.contains(|letter: char| letter.is_control() || r#"\:*?"<>|"#.contains(letter));
-        if !is_portable || name.ends_with(['.', ' ']) || is_device(name) {
+        if !names::is_portable(name) {
             return Err(refused());
         }
-        names.push(name);
+        parts.push(name);
     }
-    if names.is_empty() {
+    if parts.is_empty() {
         return Err(refused());
     }
-    Ok(names.join("/"))
+    Ok(parts.join("/"))
 }
 
-/// Whether Windows takes this name for a device, whatever is behind a dot, as in `aux.luau`.
-fn is_device(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or(name).trim_end();
-    let stem = stem.to_ascii_uppercase();
-    let has_number =
-        |rest: &str| ["1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³"].contains(&rest);
-    ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&stem.as_str())
-        || ["COM", "LPT"]
-            .iter()
-            .any(|port| stem.strip_prefix(port).is_some_and(has_number))
-}
-
-/// On Windows and most Macs, one of two such files would replace the other.
-fn check_names<'a>(paths: impl Iterator<Item = &'a String>) -> Result<(), Error> {
-    let mut seen = BTreeSet::new();
+/// On Windows and most Macs, one of two such files would replace the other, or stand where the other needs a folder.
+fn check_names<'a>(paths: impl Iterator<Item = &'a String> + Clone) -> Result<(), Error> {
+    let lower_case = |path: &'a String| path.to_lowercase();
+    let folders: BTreeSet<_> = paths
+        .clone()
+        .map(lower_case)
+        .flat_map(|path| {
+            let ends = path.match_indices('/').map(|(end, _)| end);
+            ends.map(|end| path[..end].to_owned()).collect::<Vec<_>>()
+        })
+        .collect();
+    let mut files = BTreeSet::new();
     for path in paths {
-        if !seen.insert(path.to_lowercase()) {
+        let name = lower_case(path);
+        if folders.contains(&name) || !files.insert(name) {
             return Err(format!(
-                "it has two files with the name `{path}`, in upper and lower case"
+                "it has two files or folders with the name `{path}`, in upper and lower case"
             ));
         }
     }

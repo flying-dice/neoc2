@@ -5,25 +5,21 @@ use crate::{aliases, archive::Files, lock::Package, names, project::FROM_PROJECT
 /// The names that a package loads others by, but that neither it nor its `neoc.toml` explains. Luau looks for them in the
 /// project then, so the package works for its author and perhaps for nobody else.
 pub fn find(files: &Files, package: &Package) -> BTreeSet<String> {
-    let own: Vec<_> = files
-        .texts(aliases::FILE)
-        .map(|(path, text)| {
-            (
-                folder_of(path),
-                aliases::names_of_others(text, FROM_PROJECT),
-            )
-        })
-        .collect();
-    let is_explained = |name: &str, start: Option<&Path>| {
+    let is_from_file = |name: &str, start: &Path| {
         // Luau looks in the folder where it starts, and in those around it.
-        let around = own
-            .iter()
-            .filter(|(folder, _)| start.is_some_and(|start| start.starts_with(folder)));
-        let mut known = package
-            .dependencies
-            .keys()
-            .chain(around.flat_map(|(_, names)| names));
-        names::is_taken(name) || known.any(|known| known.eq_ignore_ascii_case(name))
+        let around = |(path, _): &(&str, &str)| start.starts_with(parent_of(path));
+        // A `.config.luau` is a program, so nobody knows here which names it has.
+        files.named(aliases::LUAU_FILE).any(|file| around(&file))
+            || files.named(aliases::FILE).filter(around).any(|(_, text)| {
+                let mut known = aliases::names_of_others(text, FROM_PROJECT).into_iter();
+                known.any(|known| known.eq_ignore_ascii_case(name))
+            })
+    };
+    let is_explained = |name: &str, start: Option<&Path>| {
+        let mut dependencies = package.dependencies.keys();
+        names::is_taken(name)
+            || dependencies.any(|known| known.eq_ignore_ascii_case(name))
+            || start.is_some_and(|start| is_from_file(name, start))
     };
     let mut undeclared = BTreeSet::new();
     for (path, source) in files.texts(".luau").chain(files.texts(".lua")) {
@@ -37,7 +33,7 @@ pub fn find(files: &Files, package: &Package) -> BTreeSet<String> {
 /// The folder where Luau starts to look for the names in a file. An `init.luau` is the module that its folder is, so that
 /// is the folder around it, which is `None` for the one of the package.
 fn start_of(file: &str) -> Option<&Path> {
-    let folder = folder_of(file);
+    let folder = parent_of(file);
     let is_init = Path::new(file)
         .file_stem()
         .is_some_and(|stem| stem.eq_ignore_ascii_case("init"));
@@ -49,7 +45,7 @@ fn start_of(file: &str) -> Option<&Path> {
 }
 
 /// Empty for the folder of the package.
-fn folder_of(file: &str) -> &Path {
+fn parent_of(file: &str) -> &Path {
     Path::new(file).parent().unwrap_or(Path::new(""))
 }
 

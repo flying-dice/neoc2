@@ -30,6 +30,14 @@ macro_rules! kinds {
             is_argument(kind) || matches!(kind, $(kind::$KIND_OF_RESULT)|*)
         }
 
+        /// Whether the VM must know the types of integers for this result.
+        fn needs_integer_types(kind: u32) -> bool {
+            match kind {
+                $(kind::$KIND => <$Type as Value>::NEEDS_INTEGER_TYPES,)*
+                _ => false,
+            }
+        }
+
         /// Raises an error in the script if it passed something else.
         fn read(state: &State<'_>, argument: c_int, kind: u32) -> Payload {
             match kind {
@@ -85,7 +93,8 @@ kinds! {
 pub struct NativeModule(&'static Module);
 
 impl NativeModule {
-    /// Returns an error if this program is too old for the module.
+    /// Returns an error if there is no module, if a name in it is no text, if a function takes too many arguments, or if this
+    /// program is too old for it.
     ///
     /// # Safety
     /// The module must come from an [`Entry`](neoc_module::interface::Entry) that keeps every promise of the
@@ -155,7 +164,7 @@ unsafe fn push(l: *mut lua_State, module: &'static Module) {
         let functions = module.functions.items();
         if functions
             .iter()
-            .any(|function| [kind::U64, kind::I64].contains(&function.result))
+            .any(|function| needs_integer_types(function.result))
         {
             add_types(l);
         }

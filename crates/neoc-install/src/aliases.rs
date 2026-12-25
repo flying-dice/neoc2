@@ -10,7 +10,7 @@ use crate::Error;
 /// Where the aliases of packages are, for Luau.
 pub const FILE: &str = ".luaurc";
 /// Luau takes no folder that has both this and a `.luaurc`.
-pub const OTHER_FILE: &str = ".config.luau";
+pub const LUAU_FILE: &str = ".config.luau";
 
 /// Names, without the `@`, and the paths that they stand for.
 pub type Aliases = BTreeMap<String, String>;

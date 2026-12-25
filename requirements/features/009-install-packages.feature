@@ -93,6 +93,14 @@ Feature: Install packages
       Then my project has no packages
       And `.luaurc` does not contain "pears"
 
+    Scenario: A line that I deleted by mistake comes back with the package
+      Given I ran `neoc install example/pears`
+      And a file `neoc.toml` containing:
+        """
+        """
+      When I run `neoc install example/pears`
+      Then `neoc.toml` contains "example/pears@v1.2.0"
+
     Scenario: Without packages, no `.luaurc` is made
       Given I ran `neoc install example/pears`
       And I deleted `.luaurc`
@@ -221,6 +229,13 @@ Feature: Install packages
         | .luaurc   | { "aliases": { "plums": "./neoc_packages/github.com/example/plums@v1.0.0/plums", "src": "./src" } } |
       When I run `neoc install example/pears`
       Then it prints a line containing "warning: it loads `@plums`, which its neoc.toml does not name"
+
+    Scenario: The names of a `.config.luau` are not known, so nothing is said about them
+      Given `example/pears` has released `v1.0.0` with the files:
+        | a.luau       | return require("@src/b")                     |
+        | .config.luau | return { luau = { aliases = { src = "./src" } } } |
+      When I run `neoc install example/pears`
+      Then stdout is "installed example/pears@v1.0.0"
 
     Scenario: An `init.luau` does not see the names in the `.luaurc` next to it
       Given `example/pears` has released `v1.0.0` with the files:

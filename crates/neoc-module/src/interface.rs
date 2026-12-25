@@ -92,15 +92,23 @@ pub mod kind {
     pub const BYTES: u32 = 6;
     /// `unsigned`
     pub const U8: u32 = 7;
+    /// `unsigned`
     pub const U16: u32 = 8;
+    /// `unsigned`
     pub const U32: u32 = 9;
+    /// `unsigned`
     pub const U64: u32 = 10;
+    /// `unsigned`
     pub const USIZE: u32 = 11;
     /// `signed`
     pub const I8: u32 = 12;
+    /// `signed`
     pub const I16: u32 = 13;
+    /// `signed`
     pub const I32: u32 = 14;
+    /// `signed`
     pub const I64: u32 = 15;
+    /// `signed`
     pub const ISIZE: u32 = 16;
     /// Only a result: `texts`
     pub const LIST_OF_TEXT: u32 = 17;

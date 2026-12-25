@@ -76,7 +76,8 @@ impl Project {
         owners.flat_map(subfolders).collect()
     }
 
-    /// A new folder on the same disk, which goes away with the result.
+    /// A new folder in the project, from which files and folders can be moved to their places if the project is on one disk. It
+    /// goes away with the result.
     pub fn temporary_folder(&self) -> Result<TempDir, Error> {
         let folder = tempfile::Builder::new()
             .prefix(".neoc-install-")

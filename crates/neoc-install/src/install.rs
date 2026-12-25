@@ -39,38 +39,39 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     if let Request::Package(wanted) = request {
         add(&mut manifest, wanted, &github)?;
     }
-    let mut lock = read_lock(&project)?;
-    let lock_fits = lock.dependencies == manifest.dependencies;
-    if lock_fits && lock.dependencies.is_empty() && project.installed().is_empty() {
+    let old_lock = read_lock(&project)?;
+    let lock_fits = old_lock.dependencies == manifest.dependencies;
+    if lock_fits && manifest.dependencies.is_empty() && project.installed().is_empty() {
         return Ok(vec!["nothing to install".to_owned()]);
     }
     let mut downloads = Downloads::new(github);
-    if !lock_fits {
-        if matches!(request, Request::Locked) {
+    let lock = match request {
+        _ if lock_fits => old_lock,
+        Request::Locked => {
             return Err(format!(
                 "{} does not fit {}. Run `neoc install` and commit both",
                 lock::FILE,
                 manifest::FILE
             ));
         }
-        lock = update(&lock, &manifest, &mut downloads)?;
-    }
+        Request::All | Request::Package(_) => update(&old_lock, &manifest, &mut downloads)?,
+    };
 
-    let project_aliases = project_aliases(&project, &lock)?;
+    // Nothing in the project changes before all of it is ready.
     let temporary = project.temporary_folder()?;
     let mut prepared = Prepared::new(&temporary.path().join("new"))?;
     let mut report = prepare_packages(&project, &lock.packages, &mut downloads, &mut prepared)?;
-    prepared.add_file(&Path::new(PACKAGES).join(".gitignore"), IGNORE_ALL)?;
-    if let Some(project_aliases) = project_aliases {
-        prepared.add_file(Path::new(aliases::FILE), &project_aliases)?;
+    prepare_files(&project, &lock, &mut prepared)?;
+    if matches!(request, Request::Package(_)) {
+        prepared.add_file(Path::new(manifest::FILE), &manifest.text())?;
     }
     if !lock_fits {
-        prepared.add_file(Path::new(manifest::FILE), &manifest.text())?;
         prepared.add_file(Path::new(lock::FILE), &lock.text())?;
     }
     if read_files() != before {
         return Err("the project was changed in the meantime. Run `neoc install` again".to_owned());
     }
+
     let mut changes = Changes::new(&project, temporary)?;
     prepared.move_into(&mut changes)?;
     report.extend(remove_unneeded(&project, &lock.packages, &mut changes));
@@ -182,11 +183,24 @@ fn prepare_packages(
         write_file(&folder.join(aliases::FILE), &aliases)?;
         let undeclared = downloads.write(package, &folder)?;
         report.push(installed_line(package));
-        report.extend(undeclared.map(|names| {
-            format!("  warning: it loads {names}, which its neoc.toml does not name")
-        }));
+        if !undeclared.is_empty() {
+            let names: Vec<_> = undeclared.iter().map(|name| format!("`@{name}`")).collect();
+            report.push(format!(
+                "  warning: it loads {}, which its neoc.toml does not name",
+                names.join(", ")
+            ));
+        }
     }
     Ok(report)
+}
+
+/// Prepares what makes the packages known to Luau, and unknown to Git.
+fn prepare_files(project: &Project, lock: &Lock, prepared: &mut Prepared) -> Result<(), Error> {
+    prepared.add_file(&Path::new(PACKAGES).join(".gitignore"), IGNORE_ALL)?;
+    if let Some(aliases) = project_aliases(project, lock)? {
+        prepared.add_file(Path::new(aliases::FILE), &aliases)?;
+    }
+    Ok(())
 }
 
 /// Files and folders that are ready to be moved into the project.
@@ -246,7 +260,7 @@ fn installed_line(package: &Package) -> String {
 
 /// `None` if the project has no such file and needs none. Luau does not take an empty one.
 fn project_aliases(project: &Project, lock: &Lock) -> Result<Option<String>, Error> {
-    let other = project.path(aliases::OTHER_FILE);
+    let other = project.path(aliases::LUAU_FILE);
     if other.exists() {
         return Err(format!(
             "{}: neoc adds the names of packages to a {} only, and Luau does not take both. Move the settings there",
@@ -278,10 +292,15 @@ fn remove_unneeded(project: &Project, packages: &Packages, changes: &mut Changes
         .values()
         .map(|package| project.path("").join(folder_of(&package.release)))
         .collect();
+    // To some systems, `v1.0.0-RC.1` and `v1.0.0-rc.1` are one folder.
+    let is_needed = |folder: &PathBuf| {
+        let mut needed = needed.iter();
+        needed.any(|needed| needed.as_os_str().eq_ignore_ascii_case(folder))
+    };
     let unneeded = project
         .installed()
         .into_iter()
-        .filter(|folder| !needed.contains(folder));
+        .filter(|folder| !is_needed(folder));
     unneeded
         .map(|folder| match changes.remove(&folder) {
             Ok(()) => format!("removed {}", folder.display()),

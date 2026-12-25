@@ -32,9 +32,7 @@ fn broken() {
 
 neoc_module::export!(|| {
     let numbers = Module::new()
-        .function("add", |a: f64, b: f64| a + b)
         .function("largest", || u64::MAX)
-        .function("same", |number: i64| number)
         .function("position", |position: usize| position);
     Module::new()
         .function("count", || 3)
