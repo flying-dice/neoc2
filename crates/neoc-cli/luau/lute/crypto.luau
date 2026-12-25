@@ -21,17 +21,19 @@ local function text_of(message: string | buffer): string
 	return if type(message) == "buffer" then buffer.tostring(message) else message
 end
 
+local function keygen(): buffer
+	return buffer.fromstring(crypto.new_key())
+end
+
 return table.freeze({
 	hash = hashes,
 	digest = function(hash: Hash<any>, message: string | buffer): buffer
 		return buffer.fromstring(crypto.digest(hash.__hash, text_of(message)))
 	end,
 	secretbox = table.freeze({
-		keygen = function(): buffer
-			return buffer.fromstring(crypto.new_key())
-		end,
+		keygen = keygen,
 		seal = function(message: string | buffer, key: buffer?): SecretBox
-			local key = key or buffer.fromstring(crypto.new_key())
+			local key = key or keygen()
 			local ciphertext, nonce = crypto.seal(text_of(message), buffer.tostring(key))
 			return table.freeze({
 				ciphertext = buffer.fromstring(ciphertext),

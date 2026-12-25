@@ -23,23 +23,13 @@ namespace
 constexpr const char kSpace[] = " \t\r\n\v\f;";
 constexpr const char kSpanType[] = "span";
 
+// The lines as Luau's lexer counts them. Lute also starts one after a `\r` alone, and then reads tokens at wrong places.
 static std::vector<size_t> computeLineOffsets(std::string_view content)
 {
-    std::vector<size_t> result{};
-    result.emplace_back(0);
-
+    std::vector<size_t> result{0};
     for (size_t i = 0; i < content.size(); i++)
-    {
-        auto ch = content[i];
-        if (ch == '\r' || ch == '\n')
-        {
-            if (ch == '\r' && i + 1 < content.size() && content[i + 1] == '\n')
-            {
-                i++;
-            }
+        if (content[i] == '\n')
             result.push_back(i + 1);
-        }
-    }
     return result;
 }
 

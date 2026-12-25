@@ -36,7 +36,7 @@ pub enum Error {
     Reading(io::Error),
     Spawning(io::Error),
     /// What the system does not say about itself, and why.
-    Unknown {
+    SystemInformation {
         what: &'static str,
         error: sysinfo::Error,
     },
@@ -71,7 +71,7 @@ impl Error {
             Self::NoHandleLeft => io::ErrorKind::QuotaExceeded,
             Self::NoHomeDirectory => io::ErrorKind::NotFound,
             Self::NotUtf8(_) => io::ErrorKind::InvalidFilename,
-            Self::Unknown { .. } | Self::UnknownProcessor => io::ErrorKind::Unsupported,
+            Self::SystemInformation { .. } | Self::UnknownProcessor => io::ErrorKind::Unsupported,
             Self::Closed
             | Self::UnknownHash(_)
             | Self::UnknownMode(_)
@@ -120,7 +120,9 @@ impl fmt::Display for Error {
             Self::Random(error) => write!(f, "the system has no random bytes: {error}"),
             Self::Reading(error) => write!(f, "Error reading file: {error}"),
             Self::Spawning(error) => write!(f, "Failed to spawn process: {error}"),
-            Self::Unknown { what, error } => write!(f, "the system does not say {what}: {error}"),
+            Self::SystemInformation { what, error } => {
+                write!(f, "the system does not say {what}: {error}")
+            }
             Self::UnknownHash(name) => write!(f, "unknown hash function: {name}"),
             Self::UnknownMode(mode) => write!(f, "Error decoding mode: {mode}"),
             Self::UnknownOutput(kind) => write!(f, "Invalid stdio kind: {kind}"),

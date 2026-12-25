@@ -24,53 +24,60 @@ pub fn open_to_read(path: &[u8]) -> Result<usize, Error> {
 /// - `w` empties the file, `x` makes a new one, and `a` writes to its end.
 /// - `w` and `a` make the file if there is none.
 pub fn open_to_write(path: &[u8], mode: &str) -> Result<usize, Error> {
-    open(path, &options_for_mode(mode)?)
+    let options = options_for_mode(mode);
+    let options = options.ok_or_else(|| Error::UnknownMode(mode.to_owned()))?;
+    open(path, &options)
 }
 
 /// As [`open_to_write`], but to read the file too, and each mode has a `+` behind it. With the mode `r+`, the file must
 /// be there, and keeps what is in it.
 pub fn open_to_read_and_write(path: &[u8], mode: &str) -> Result<usize, Error> {
-    let mut options = match mode {
-        "r+" => {
-            let mut options = OpenOptions::new();
-            options.write(true);
-            options
-        }
-        "w+" => options_for_mode("w")?,
-        "x+" => options_for_mode("x")?,
-        "a+" => options_for_mode("a")?,
-        _ => return Err(Error::UnknownMode(mode.to_owned())),
+    let options = match mode.strip_suffix('+') {
+        Some("r") => Some(OpenOptions::new().write(true).clone()),
+        Some(mode) => options_for_mode(mode),
+        None => None,
     };
+    let mut options = options.ok_or_else(|| Error::UnknownMode(mode.to_owned()))?;
     open(path, options.read(true))
 }
 
-fn options_for_mode(mode: &str) -> Result<OpenOptions, Error> {
+fn options_for_mode(mode: &str) -> Option<OpenOptions> {
     let mut options = OpenOptions::new();
     match mode {
         "w" => options.write(true).create(true).truncate(true),
         "x" => options.write(true).create_new(true),
         "a" => options.append(true).create(true),
-        _ => return Err(Error::UnknownMode(mode.to_owned())),
+        _ => return None,
     };
-    Ok(options)
+    Some(options)
 }
 
 fn open(path: &[u8], options: &OpenOptions) -> Result<usize, Error> {
     let path = path_of(path)?;
-    handles::add_opened(|| {
+    handles::open_and_keep(|| {
         options
             .open(path)
             .map_err(failed("Error opening file", path))
     })
 }
 
-/// What is in the file from where the last call has stopped to its end.
+/// What a text in a script can have at most, `MAXSSIZE` in Luau.
+const MAX_TEXT_SIZE: usize = 1 << 30;
+
+/// What is in the file from where the last call has stopped to its end. An error if that is more than a script can have
+/// in a text, as it is for a device that never ends.
 pub fn read(handle: usize) -> Result<Vec<u8>, Error> {
+    read_all_within(handle, MAX_TEXT_SIZE)
+}
+
+fn read_all_within(handle: usize, size: usize) -> Result<Vec<u8>, Error> {
     let mut contents = Vec::new();
     let file = handles::get(handle)?;
-    (&*file)
-        .read_to_end(&mut contents)
-        .map_err(Error::Reading)?;
+    let mut up_to_one_too_many = (&*file).take(size as u64 + 1);
+    let read = up_to_one_too_many.read_to_end(&mut contents);
+    if read.map_err(Error::Reading)? > size {
+        return Err(Error::Reading(io::ErrorKind::FileTooLarge.into()));
+    }
     Ok(contents)
 }
 
@@ -221,32 +228,63 @@ pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
     copy_file(source, target).map_err(failed_between("Error copying file", source, "to", target))
 }
 
-/// Not with `fs::copy`, which empties the target before anyone can see that it is the source.
+/// Not with `fs::copy`, which empties the target before anyone can see that it is the source. As libuv, which Lute has it
+/// from, this compares the open files first. It is stricter than libuv about what it copies, and about who can read the
+/// target meanwhile.
 fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
-    let mut source = File::open(source)?;
-    let found = source.metadata()?;
-    if !found.is_file() {
+    // Before it is opened, because that waits for whoever writes to a pipe.
+    let is_regular_file = fs::metadata(source)?.is_file();
+    if !is_regular_file {
         let problem = "the source is not a regular file";
         return Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
     }
+    let mut source = File::open(source)?;
+    let permissions = source.metadata()?.permissions();
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(false);
     // From the start, or others could open a new file before it has the permissions of the source.
     #[cfg(unix)]
     {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        options.mode(found.permissions().mode());
+        options.mode(permissions.mode());
     }
-    let mut target = options.open(target)?;
-    if Handle::from_file(source.try_clone()?)? == Handle::from_file(target.try_clone()?)? {
+    let source_identity = Handle::from_file(source.try_clone()?)?;
+    let mut target = match options.open(target) {
+        Ok(target) => target,
+        // Nobody needs to write to a file that is copied onto itself.
+        Err(_) if is_file_with_identity(target, &source_identity) => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    if Handle::from_file(target.try_clone()?)? == source_identity {
         return Ok(());
     }
     // A pipe or a device can be neither emptied nor given to someone else.
     if target.metadata()?.is_file() {
+        // First what can fail, while the target still has its contents. Until these are gone, nobody new may read them.
+        target.set_permissions(shared_permissions(&target.metadata()?, &permissions))?;
         target.set_len(0)?;
-        target.set_permissions(found.permissions())?;
+        target.set_permissions(permissions)?;
     }
     io::copy(&mut source, &mut target).map(|_| ())
+}
+
+/// What both the file and these permissions allow.
+#[cfg(unix)]
+fn shared_permissions(file: &fs::Metadata, permissions: &fs::Permissions) -> fs::Permissions {
+    use std::os::unix::fs::PermissionsExt;
+
+    fs::Permissions::from_mode(file.permissions().mode() & permissions.mode())
+}
+
+/// These only say whether the file can be written.
+#[cfg(not(unix))]
+fn shared_permissions(_: &fs::Metadata, permissions: &fs::Permissions) -> fs::Permissions {
+    permissions.clone()
+}
+
+fn is_file_with_identity(path: &Path, identity: &Handle) -> bool {
+    let is_file = fs::metadata(path).is_ok_and(|found| found.is_file());
+    is_file && Handle::from_path(path).is_ok_and(|found| found == *identity)
 }
 
 fn failed(action: &'static str, path: &Path) -> impl FnOnce(io::Error) -> Error {
