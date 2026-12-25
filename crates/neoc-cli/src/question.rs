@@ -53,6 +53,12 @@ pub enum Answer {
     Always,
 }
 
+enum Reply {
+    Answer(Answer),
+    /// With the note for the next try.
+    AskAgain(&'static str),
+}
+
 pub enum Question<'a> {
     /// Whether a script may load this one.
     Module {
@@ -98,9 +104,9 @@ impl Question<'_> {
         let mut note = "";
         loop {
             match self.show_and_read(note) {
-                Ok(Ok(answer)) => return answer,
+                Ok(Reply::Answer(answer)) => return answer,
                 // The whole question comes again, because each try moves it up on the screen.
-                Ok(Err(why_again)) => note = why_again,
+                Ok(Reply::AskAgain(why)) => note = why,
                 Err(error) => {
                     warn(format_args!("neoc could not ask: {error}"));
                     return Answer::No;
@@ -109,9 +115,8 @@ impl Question<'_> {
         }
     }
 
-    /// The note is a line in front of the question. The inner error is the one for the next try, if there was no answer that
-    /// counts.
-    fn show_and_read(&self, note: &str) -> io::Result<Result<Answer, &'static str>> {
+    /// The note is a line in front of the question.
+    fn show_and_read(&self, note: &str) -> io::Result<Reply> {
         let text = note.to_owned() + &self.text();
         let mut output = output()?;
         let terminal = Terminal::silenced()?;
@@ -128,12 +133,16 @@ impl Question<'_> {
         write!(output, "{MARK}")?;
         let answer = read_answer(&mut BufReader::new(input))?;
         Ok(match answer {
-            Some(Answer::No) => Ok(Answer::No),
-            Some(Answer::Always) if self.written_by_always().is_none() => Err(NO_ANSWER),
+            Some(Answer::No) => Reply::Answer(Answer::No),
+            Some(Answer::Always) if self.written_by_always().is_none() => {
+                Reply::AskAgain(NO_ANSWER)
+            }
             // Somebody can also change the size while neoc waits.
-            Some(_) if !self.fits(&text) => Err("The window has changed, so this asks again.\n"),
-            Some(answer) => Ok(answer),
-            None => Err(NO_ANSWER),
+            Some(_) if !self.fits(&text) => {
+                Reply::AskAgain("The window has changed, so this asks again.\n")
+            }
+            Some(answer) => Reply::Answer(answer),
+            None => Reply::AskAgain(NO_ANSWER),
         })
     }
 

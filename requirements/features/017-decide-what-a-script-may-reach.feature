@@ -161,6 +161,7 @@ Feature: Decide what a script may reach
       And stderr contains "main.luau:2: permission denied for module `@lute/process`"
       And stderr contains "neoc.json asks for it"
 
+    @unix
     Scenario: What I accepted counts, also in the folders of the project
       Given a file `neoc.json` containing:
         """

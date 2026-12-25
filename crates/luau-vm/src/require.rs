@@ -802,7 +802,7 @@ unsafe fn set_index(l: *mut lua_State, function: lua_CFunction, upvalues: c_int)
 }
 
 /// Gives the module inside this one with the name at index 2. Asks the host if it is not allowed yet, and raises the
-/// error if it stays so. For any other name it does the same as [`raise_if_refused`].
+/// error if it stays so. For any other name it does the same as [`index_of_refused`].
 ///
 /// # Safety
 /// Only for Luau, as the function from [`push_metatable_that_asks`]. A script can call it with any arguments.
@@ -866,11 +866,11 @@ unsafe fn raise_if_name_refused(l: *mut lua_State, table: c_int, name: &[u8]) {
 /// # Safety
 /// `l` must be running a protected call.
 unsafe fn push_metatable_of_refused(l: *mut lua_State, layers: &[RefusedNames]) {
-    // SAFETY: as above. `raise_if_refused` gets the upvalue that it needs, and it is read-only for scripts.
+    // SAFETY: as above. `index_of_refused` gets the upvalue that it needs, and it is read-only for scripts.
     unsafe {
         lua_createtable(l, 0, 1);
         push_refused(l, layers);
-        set_index(l, raise_if_refused, 1);
+        set_index(l, index_of_refused, 1);
     }
 }
 
@@ -894,7 +894,7 @@ unsafe fn push_refused(l: *mut lua_State, layers: &[RefusedNames]) {
 ///
 /// # Safety
 /// Only for Luau, as a function from [`push_metatable_of_refused`]. A script can call it with any arguments.
-unsafe extern "C-unwind" fn raise_if_refused(l: *mut lua_State) -> c_int {
+unsafe extern "C-unwind" fn index_of_refused(l: *mut lua_State) -> c_int {
     abort_on_panic(|| {
         // SAFETY: the call is running, with room for a few values. The upvalue is the table from
         // `push_refused`, which `push_metatable_of_refused` passes on.

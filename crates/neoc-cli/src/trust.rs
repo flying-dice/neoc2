@@ -148,7 +148,7 @@ fn key(project_file: &Path) -> Result<String, String> {
     path.ok_or_else(|| error_at(project_file, "its path is not UTF-8"))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use tempfile::TempDir;
 
@@ -156,7 +156,6 @@ mod tests {
 
     /// Also if the one who runs the tests lets a group change all new files.
     fn private(dir: &TempDir) -> &Path {
-        #[cfg(unix)]
         fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
         dir.path()
     }
@@ -177,7 +176,6 @@ mod tests {
         assert!(accepted_from(&store, &other).unwrap().is_empty());
     }
 
-    #[cfg(unix)]
     #[test]
     fn nobody_else_can_change_what_was_accepted() {
         use std::{fs::Permissions, os::unix::fs::PermissionsExt};
@@ -220,7 +218,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_link_to_other_answers_does_not_count() {
         use std::os::unix::fs::symlink;

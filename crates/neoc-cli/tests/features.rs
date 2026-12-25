@@ -403,14 +403,16 @@ fn main() {
             let has_tag = |tag| tags.clone().any(|other| other == tag);
             // The features of these have tests in their own crates.
             let is_of_neoc = !has_tag("module-bindgen") && !has_tag("neoc-install");
-            let is_left_out = has_tag("next") || (has_tag("native") && !native);
+            let is_left_out = has_tag("next")
+                || (has_tag("native") && !native)
+                || (has_tag("unix") && !cfg!(unix));
             LEFT_OUT.fetch_add((is_of_neoc && is_left_out).into(), Ordering::Relaxed);
             is_of_neoc && !is_left_out
         });
     let result = futures::executor::block_on(run);
 
     println!(
-        "{} scenarios left out: @next, and @native where Luau makes no native code",
+        "{} scenarios left out: @next, @native where Luau makes no native code, and @unix elsewhere",
         LEFT_OUT.load(Ordering::Relaxed)
     );
     assert!(!result.execution_has_failed(), "the spec is not met");

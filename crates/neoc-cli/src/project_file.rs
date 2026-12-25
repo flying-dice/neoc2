@@ -46,7 +46,8 @@ impl ProjectFile {
             };
             match found {
                 Ok(Some(text)) => {
-                    let listed = names_in(&text).map_err(|problem| error_at(&path, problem))?;
+                    let listed =
+                        allowed_names_in(&text).map_err(|problem| error_at(&path, problem))?;
                     return Ok(Self::new(path, listed));
                 }
                 Ok(None) => {}
@@ -91,7 +92,7 @@ impl ProjectFile {
     pub fn add(&self, module: &str) -> Result<(), String> {
         let is_listed = |listed: Vec<String>| listed.iter().any(|name| name == module);
         let text = read(self.full_path()?);
-        if text.is_ok_and(|text| names_in(&text).is_ok_and(is_listed)) {
+        if text.is_ok_and(|text| allowed_names_in(&text).is_ok_and(is_listed)) {
             return Ok(());
         }
         change(self.full_path()?, 0o666, |text| {
@@ -100,7 +101,7 @@ impl ProjectFile {
     }
 }
 
-fn names_in(text: &str) -> Result<Vec<String>, String> {
+fn allowed_names_in(text: &str) -> Result<Vec<String>, String> {
     Members::parse(text)?.allow()
 }
 

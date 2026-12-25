@@ -155,9 +155,11 @@ impl Grants {
         );
         if self.is_listed_but_not_accepted(module) {
             let path = self.file.shown_path().display();
-            refusal += &format!(
-                ". {path} asks for it, but that only counts once you accept it at a terminal"
-            );
+            let why_not = match trust::store() {
+                Ok(_) => "that only counts once you accept it at a terminal".to_owned(),
+                Err(problem) => format!("that does not count, because {problem}"),
+            };
+            refusal += &format!(". {path} asks for it, but {why_not}");
         }
         refusal
     }
