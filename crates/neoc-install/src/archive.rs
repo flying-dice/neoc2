@@ -99,7 +99,7 @@ fn path_in_package(path: &Path) -> Result<String, Error> {
         let name = name.to_str().ok_or_else(refused)?;
         let is_portable =
             !name.contains(|letter: char| letter.is_control() || r#"\:*?"<>|"#.contains(letter));
-        if !is_portable || name.ends_with(['.', ' ']) {
+        if !is_portable || name.ends_with(['.', ' ']) || is_device(name) {
             return Err(refused());
         }
         names.push(name);
@@ -108,6 +108,18 @@ fn path_in_package(path: &Path) -> Result<String, Error> {
         return Err(refused());
     }
     Ok(names.join("/"))
+}
+
+/// Whether Windows takes this name for a device, whatever is behind a dot, as in `aux.luau`.
+fn is_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).trim_end();
+    let stem = stem.to_ascii_uppercase();
+    let has_number =
+        |rest: &str| ["1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³"].contains(&rest);
+    ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&stem.as_str())
+        || ["COM", "LPT"]
+            .iter()
+            .any(|port| stem.strip_prefix(port).is_some_and(has_number))
 }
 
 /// On Windows and most Macs, one of two such files would replace the other.

@@ -93,6 +93,16 @@ Feature: Install packages
       Then my project has no packages
       And `.luaurc` does not contain "pears"
 
+    Scenario: Without packages, no `.luaurc` is made
+      Given I ran `neoc install example/pears`
+      And I deleted `.luaurc`
+      And a file `neoc.toml` containing:
+        """
+        """
+      When I run `neoc install`
+      Then my project has no packages
+      And there is no `.luaurc`
+
   Rule: Everyone gets the same
 
     Background:
@@ -206,10 +216,18 @@ Feature: Install packages
 
     Scenario: A name that a package forgot to explain is pointed out
       Given `example/pears` has released `v1.0.0` with the files:
-        | init.luau | return require("@plums") + require("@std/json") + require("@src/a")                                   |
+        | init.luau | return require("@plums") + require("@std/json") + require("@self/b")                                  |
+        | b.luau    | return require("@src/a")                                                                            |
         | .luaurc   | { "aliases": { "plums": "./neoc_packages/github.com/example/plums@v1.0.0/plums", "src": "./src" } } |
       When I run `neoc install example/pears`
       Then it prints a line containing "warning: it loads `@plums`, which its neoc.toml does not name"
+
+    Scenario: An `init.luau` does not see the names in the `.luaurc` next to it
+      Given `example/pears` has released `v1.0.0` with the files:
+        | init.luau | return require("@src/a")              |
+        | .luaurc   | { "aliases": { "src": "./src" } } |
+      When I run `neoc install example/pears`
+      Then it prints a line containing "warning: it loads `@src`"
 
   Rule: Native modules are ready to use
 
@@ -291,6 +309,7 @@ Feature: Install packages
         | example/pears        | neoc.toml | dependencies.figs = "example/figs@v1.0.0"   | no public `example/figs@v1.0.0`              |
         | example/pears        | neoc.toml | dependencies = 1                            | example/pears@v1.0.0/neoc.toml: `dependencies` is not a table |
         | example/pears        | ../x.luau | return 1                                    | not every system can have                    |
+        | example/pears        | aux.luau  | return 1                                    | not every system can have                    |
         | pears                | init.luau | return 1                                    | `pears` is not a repository on GitHub        |
 
     Scenario: A folder cannot be made

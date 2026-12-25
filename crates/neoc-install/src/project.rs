@@ -37,6 +37,11 @@ impl Project {
         })
     }
 
+    #[cfg(test)]
+    pub fn in_folder(folder: PathBuf) -> Self {
+        Self { folder }
+    }
+
     pub fn path(&self, name: &str) -> PathBuf {
         self.folder.join(name)
     }
@@ -127,135 +132,4 @@ pub fn aliases_for(dependencies: &Dependencies, packages: &Packages, to_packages
         (name.clone(), path)
     };
     dependencies.iter().map(alias).collect()
-}
-
-/// Changes to a project that are taken back unless all of them succeed.
-pub struct Changes<'project> {
-    project: &'project Project,
-    /// Has what is replaced, until the end.
-    temporary: Option<TempDir>,
-    old: PathBuf,
-    undo: Vec<Undo>,
-}
-
-enum Undo {
-    Remove(PathBuf),
-    MoveBack { from: PathBuf, to: PathBuf },
-}
-
-impl<'project> Changes<'project> {
-    pub fn new(project: &'project Project, temporary: TempDir) -> Result<Self, Error> {
-        let old = temporary.path().join("old");
-        fs::create_dir(&old).map_err(|error| in_file(&old, &error))?;
-        Ok(Self {
-            project,
-            temporary: Some(temporary),
-            old,
-            undo: Vec::new(),
-        })
-    }
-
-    /// Moves a file or folder to this place in the project, which can have something there already. A file with the same
-    /// content stays.
-    pub fn put(&mut self, new: &Path, place: &Path) -> Result<(), Error> {
-        let place = self.project.folder.join(place);
-        // A link stays, and what it leads to changes.
-        let place = fs::canonicalize(&place).unwrap_or(place);
-        let content = fs::read(new).ok();
-        if content.is_some() && content == fs::read(&place).ok() {
-            return Ok(());
-        }
-        self.try_put(new, &place)
-            .map_err(|error| in_file(&place, &error))
-    }
-
-    fn try_put(&mut self, new: &Path, place: &Path) -> io::Result<()> {
-        self.make_parents(place)?;
-        if place.symlink_metadata().is_ok() {
-            let kept = self.old.join(self.undo.len().to_string());
-            fs::rename(place, &kept)?;
-            self.undo.push(Undo::MoveBack {
-                from: kept,
-                to: place.to_owned(),
-            });
-        }
-        fs::rename(new, place)?;
-        self.undo.push(Undo::Remove(place.to_owned()));
-        Ok(())
-    }
-
-    fn make_parents(&mut self, place: &Path) -> io::Result<()> {
-        let missing: Vec<_> = place
-            .ancestors()
-            .skip(1)
-            .take_while(|folder| !folder.exists())
-            .collect();
-        for folder in missing.into_iter().rev() {
-            fs::create_dir(folder)?;
-            self.undo.push(Undo::Remove(folder.to_owned()));
-        }
-        Ok(())
-    }
-
-    /// Nothing is taken back from here on.
-    pub fn keep(mut self) {
-        self.undo.clear();
-    }
-}
-
-impl Drop for Changes<'_> {
-    fn drop(&mut self) {
-        for undo in self.undo.drain(..).rev() {
-            let result = match &undo {
-                Undo::Remove(path) if path.is_dir() => fs::remove_dir_all(path),
-                Undo::Remove(path) => fs::remove_file(path),
-                Undo::MoveBack { from, to } => fs::rename(from, to),
-            };
-            if let (Err(error), Undo::Remove(path) | Undo::MoveBack { to: path, .. }) =
-                (result, &undo)
-            {
-                eprintln!("cannot put this back as it was: {}", in_file(path, &error));
-                if let Some(temporary) = self.temporary.take() {
-                    eprintln!("what was there is in {}", temporary.keep().display());
-                }
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_failure_takes_everything_back() {
-        let folder = TempDir::new().unwrap();
-        let path = |name: &str| folder.path().join(name);
-        for name in ["project", "project/pears", "plums"] {
-            fs::create_dir(path(name)).unwrap();
-        }
-        for (name, text) in [
-            ("project/pears/a", "old"),
-            ("project/file", "old"),
-            ("plums/a", "new"),
-            ("new", "new"),
-        ] {
-            fs::write(path(name), text).unwrap();
-        }
-        let project = Project {
-            folder: path("project"),
-        };
-        let temporary = project.temporary_folder().unwrap();
-        let mut changes = Changes::new(&project, temporary).unwrap();
-        changes.put(&path("plums"), Path::new("pears")).unwrap();
-        changes
-            .put(&path("new"), Path::new("sub/folder/file"))
-            .unwrap();
-        assert_eq!(fs::read(path("project/pears/a")).unwrap(), b"new");
-        assert!(changes.put(&path("missing"), Path::new("file")).is_err());
-        drop(changes);
-        assert_eq!(fs::read(path("project/pears/a")).unwrap(), b"old");
-        assert_eq!(fs::read(path("project/file")).unwrap(), b"old");
-        assert!(!path("project/sub").exists());
-    }
 }
