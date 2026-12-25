@@ -129,7 +129,7 @@ fn a_low_level_function(_: &mut World) {}
     regex = "^the Rust function `(?:async fn fetch|fn (?:copies|load|broken|opposite|reversed|words|largest|smallest|half|last_position|basket|put|count|first|pour|same|sell))\\(.*$"
 )]
 fn a_typed_function(world: &mut World) {
-    world.functions = "ordinary";
+    world.functions = "typed";
 }
 
 #[given("the Rust type `Basket`, which holds the names of fruits")]

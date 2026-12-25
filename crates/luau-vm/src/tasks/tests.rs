@@ -864,6 +864,35 @@ fn an_error_ends_the_script_also_if_a_task_resumed_it() {
     );
 }
 
+#[test]
+fn an_error_ends_the_script_also_if_its_end_waits_in_a_task() {
+    for (last_line, at_end) in [("error('over')", ""), ("return", "error('over')")] {
+        let source = format!(
+            "task.defer(function(script)
+                note(tostring(select(2, coroutine.resume(script))))
+                note(tostring(select(2, coroutine.resume(script))))
+                never()
+            end, coroutine.running())
+            coroutine.finally(coroutine.running(), function() task.wait(0.001) note('waited') {at_end} end)
+            coroutine.yield()
+            {last_line}"
+        );
+        let (notes, error) = failure(&source);
+        assert!(error.ends_with(": over"), "{error}");
+        assert_eq!(
+            notes,
+            format!("waited {error} cannot resume dead coroutine")
+        );
+    }
+}
+
+#[test]
+fn a_script_that_ended_well_does_not_fail_when_it_is_resumed_again() {
+    let source = "
+        task.defer(function(script) note(select(2, coroutine.resume(script))) end, coroutine.running())";
+    assert_eq!(notes(source), "cannot resume dead coroutine");
+}
+
 /// Valgrind sees what leaks, and what is used after it was freed.
 #[test]
 fn running_out_of_memory_leaves_the_vm_in_order() {

@@ -182,7 +182,7 @@ pub(crate) unsafe fn run(main: *mut lua_State, script: Coroutine) -> Result<(), 
 unsafe fn release_all(main: *mut lua_State) {
     // SAFETY: as above.
     unsafe {
-        let (error, script, anchors) = with_tasks(main, |tasks| {
+        let (error_reference, finalizer_reference, anchors) = with_tasks(main, |tasks| {
             tasks.finish = None;
             tasks.script = ptr::null_mut();
             (
@@ -195,7 +195,7 @@ unsafe fn release_all(main: *mut lua_State) {
         for anchor in anchors {
             release(main, anchor);
         }
-        for reference in [error, script].into_iter().flatten() {
+        for reference in [error_reference, finalizer_reference].into_iter().flatten() {
             lua_unref(main, reference);
         }
     }
@@ -323,7 +323,7 @@ unsafe fn resume_with_finalizers(
 ) {
     // SAFETY: as above. Each round leaves as much on `l` as there was.
     unsafe {
-        let is_script = with_tasks(l, |tasks| tasks.script == coroutine);
+        let is_script = is_script(l, coroutine);
         // An error, while there is one, is above it.
         let coroutine_index = lua_gettop(l);
         loop {
@@ -381,19 +381,11 @@ unsafe fn make_finalizer(l: *mut lua_State, coroutine: Coroutine) -> (Coroutine,
     }
 }
 
-/// Ends the script if this coroutine is it, and has failed. Something else resumed it, and got the error that is on top of the stack.
-///
 /// # Safety
-/// `l` must be running a call, and the coroutine must be alive.
-unsafe fn end_if_script_failed(l: *mut lua_State, coroutine: Coroutine) {
+/// `l` must belong to a VM with [`install`]ed tasks.
+unsafe fn is_script(l: *mut lua_State, coroutine: Coroutine) -> bool {
     // SAFETY: as above.
-    unsafe {
-        if with_tasks(l, |tasks| tasks.script == coroutine)
-            && lua_costatus(l, coroutine) == LUA_COERR
-        {
-            record_failure(l, true);
-        }
-    }
+    unsafe { with_tasks(l, |tasks| tasks.script == coroutine) }
 }
 
 /// What the script has left for its end is a part of it.

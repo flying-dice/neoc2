@@ -152,6 +152,7 @@ unsafe extern "C-unwind" {
     pub fn lua_setreadonly(l: *mut lua_State, index: c_int, enabled: c_int);
     pub fn lua_setthreaddata(l: *mut lua_State, data: *mut c_void);
     pub fn lua_settop(l: *mut lua_State, index: c_int);
+    pub fn lua_toboolean(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_setuserdatadtor(l: *mut lua_State, tag: c_int, destructor: Option<lua_Destructor>);
     pub fn lua_tocfunction(l: *mut lua_State, index: c_int) -> Option<lua_CFunction>;
     pub fn lua_tolightuserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
@@ -198,7 +199,10 @@ unsafe extern "C-unwind" {
 unsafe extern "C" {
     /// From `stdout.cpp`: writes out what C still holds of what Luau printed.
     pub fn flush_stdout();
-    /// From `continuation.cpp`: what Luau calls when the C function at this index can go on.
+    /// From `continuation.cpp`: what Luau calls when the C function at this index can go on. Nothing if there is another value, or a function without that.
+    ///
+    /// # Safety
+    /// `l` must be alive, and the index one that it allows.
     pub fn continuation_at(l: *mut lua_State, index: c_int) -> Option<lua_Continuation>;
     /// From C, for what `luau_compile` and `realloc` return.
     pub fn free(memory: *mut c_void);

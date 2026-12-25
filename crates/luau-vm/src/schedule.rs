@@ -117,7 +117,8 @@ pub(crate) struct Turn {
 #[derive(Default)]
 pub(crate) struct Schedule {
     entries: HashMap<Coroutine, Entry>,
-    last_number: u64,
+    /// These order the turns and timers, and tell entries apart.
+    last_sequence: u64,
     /// The first runs first.
     turns: BTreeMap<u64, Coroutine>,
     /// Of two for the same moment, the one that was scheduled first comes first.
@@ -154,7 +155,7 @@ impl Schedule {
 
     /// Resumes it after those that already have their turn. It must not be scheduled yet.
     pub fn add(&mut self, coroutine: Coroutine, anchor: Anchor) {
-        let number = self.next_number();
+        let number = self.next_sequence();
         self.turns.insert(number, coroutine);
         self.insert(
             number,
@@ -169,14 +170,14 @@ impl Schedule {
 
     /// Resumes it at this time, or as soon after as it can. It must not be scheduled yet.
     pub fn add_at(&mut self, time: Instant, coroutine: Coroutine, anchor: Anchor) {
-        let number = self.next_number();
+        let number = self.next_sequence();
         self.insert(number, coroutine, anchor, ResumeWhen::At(time));
         self.timers.insert((time, number), coroutine);
     }
 
     /// Resumes it once the call has finished. The call starts in the next [`Self::wait_for_turns`]. The coroutine must not be scheduled yet.
     pub fn add_after(&mut self, call: Call, coroutine: Coroutine, anchor: Anchor) {
-        let number = self.next_number();
+        let number = self.next_sequence();
         self.new_calls.insert(number, (coroutine, call));
         self.insert(number, coroutine, anchor, ResumeWhen::AfterCall(None));
     }
@@ -185,16 +186,18 @@ impl Schedule {
         while let Some((entry_id, (coroutine, call))) = self.new_calls.pop_first() {
             let started =
                 StartedCall::start(call, coroutine, entry_id, self.background_or_start()?);
-            if let Some(entry) = self.entries.get_mut(&coroutine) {
+            let entry = self.entries.get_mut(&coroutine);
+            debug_assert!(entry.is_some(), "a call leaves `new_calls` with its entry");
+            if let Some(entry) = entry {
                 entry.resume_when = ResumeWhen::AfterCall(Some(started));
             }
         }
         Ok(())
     }
 
-    fn next_number(&mut self) -> u64 {
-        self.last_number += 1;
-        self.last_number
+    fn next_sequence(&mut self) -> u64 {
+        self.last_sequence += 1;
+        self.last_sequence
     }
 
     fn insert(
@@ -355,7 +358,7 @@ impl Schedule {
     }
 
     fn give_turn(&mut self, coroutine: Coroutine, finish: Option<Finish>) {
-        let turn = self.next_number();
+        let turn = self.next_sequence();
         if let Some(entry) = self.entries.get_mut(&coroutine) {
             entry.resume_when = ResumeWhen::InTurn { turn, finish };
             self.turns.insert(turn, coroutine);

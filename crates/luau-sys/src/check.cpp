@@ -111,6 +111,7 @@ CHECK(lua_setmetatable, int (*)(lua_State*, int));
 CHECK(lua_setreadonly, void (*)(lua_State*, int, int));
 CHECK(lua_setthreaddata, void (*)(lua_State*, void*));
 CHECK(lua_settop, void (*)(lua_State*, int));
+CHECK(lua_toboolean, int (*)(lua_State*, int));
 CHECK(lua_setuserdatadtor, void (*)(lua_State*, int, lua_Destructor));
 CHECK(lua_tocfunction, lua_CFunction (*)(lua_State*, int));
 CHECK(lua_tolightuserdata, void* (*)(lua_State*, int));

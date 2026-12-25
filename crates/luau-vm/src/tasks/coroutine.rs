@@ -7,7 +7,7 @@ use std::{
 
 use luau_sys::*;
 
-use super::{end_if_script_failed, has_ended, is_waiting, set_waiting, unschedule};
+use super::{has_ended, is_script, is_waiting, record_failure, set_waiting, unschedule};
 use crate::state::raise;
 
 /// Puts these in the place of Luau's own.
@@ -22,9 +22,9 @@ pub(super) unsafe fn replace(l: *mut lua_State) {
             (
                 c"close",
                 close as lua_CFunction,
-                Some(continue_first_upvalue as lua_Continuation),
+                Some(finish_close as lua_Continuation),
             ),
-            (c"resume", resume, Some(continue_first_upvalue)),
+            (c"resume", resume, Some(finish_resume)),
             (c"wrap", wrap, None),
         ] {
             lua_getfield(l, -1, name.as_ptr());
@@ -61,17 +61,40 @@ unsafe extern "C-unwind" fn resume(l: *mut lua_State) -> c_int {
             lua_pushstring(l, CANNOT_RESUME_WAITING.as_ptr());
             return 2;
         }
-        let results = call_in_place(l, FIRST_UPVALUE);
-        if !coroutine.is_null() {
-            end_if_script_failed(l, coroutine);
+        if !coroutine.is_null() && has_ended(l, coroutine) {
+            return call_in_place(l, FIRST_UPVALUE);
         }
-        results
+        let count = call_in_place(l, FIRST_UPVALUE);
+        end_script_if_failed(l, count)
     }
 }
 
-/// Goes on with the function that [`close`] or [`resume`] has called.
-unsafe extern "C-unwind" fn continue_first_upvalue(l: *mut lua_State, status: c_int) -> c_int {
-    // SAFETY: called by Luau, for one of these two.
+unsafe extern "C-unwind" fn finish_resume(l: *mut lua_State, status: c_int) -> c_int {
+    // SAFETY: called by Luau, for the function that `resume` has called.
+    unsafe {
+        let count = continue_in_place(l, FIRST_UPVALUE, status);
+        end_script_if_failed(l, count)
+    }
+}
+
+/// An error of the script ends it, also if a task has resumed it and got the error, or that of a part that it left for its end. Returns the count,
+/// which is that of the results of Luau's `coroutine.resume`.
+///
+/// # Safety
+/// Only for what that returns to one of the two above, for a coroutine that had not ended before.
+unsafe fn end_script_if_failed(l: *mut lua_State, count: c_int) -> c_int {
+    // SAFETY: as above, so the coroutine is the first value. If it has failed, `false` and the error are on top. If what it left for its end
+    // waits, the count is negative, and Luau comes back later.
+    unsafe {
+        if count == 2 && lua_toboolean(l, -2) == 0 && is_script(l, lua_tothread(l, 1)) {
+            record_failure(l, true);
+        }
+    }
+    count
+}
+
+unsafe extern "C-unwind" fn finish_close(l: *mut lua_State, status: c_int) -> c_int {
+    // SAFETY: called by Luau, for the function that `close` has called.
     unsafe { continue_in_place(l, FIRST_UPVALUE, status) }
 }
 
