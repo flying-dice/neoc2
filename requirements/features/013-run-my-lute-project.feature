@@ -324,7 +324,7 @@ Feature: Run my Lute project
       error("nobody runs this")
       return 3
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow=read main.luau`
     Then stdout is:
       """
       price	number
@@ -362,7 +362,7 @@ Feature: Run my Lute project
       """
       return { luau = { aliases = { shop = "../shop" }, languagemode = "strict" } }
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow=read main.luau`
     Then stdout is:
       """
       any	any
@@ -390,7 +390,7 @@ Feature: Run my Lute project
       local price = 3
       return price
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow=read main.luau`
     Then stdout is "number	number"
 
   Scenario: Syntax that Lute has no tree for is an error, and not a tree without it

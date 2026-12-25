@@ -7,25 +7,27 @@
 
 #include "lstate.h"
 
-// As the allocator of `luaL_newstate`, but no VM gets more than this. An error of Luau follows, as when the system has none left.
+// As the allocator of `luaL_newstate`, but the VM gets no more than its limit. An error of Luau follows, as when the system has
+// none left.
 static void* allocateWithinLimit(void* vm, void* block, size_t oldSize, size_t newSize)
 {
-    constexpr size_t MAX_MEMORY = 64 << 20;
-
     // The last block has the VM itself in it.
     if (newSize == 0)
     {
         free(block);
         return nullptr;
     }
-    size_t used = static_cast<global_State*>(vm)->totalbytes;
-    if (newSize > oldSize && (newSize > MAX_MEMORY || used > MAX_MEMORY - newSize))
+    auto state = static_cast<global_State*>(vm);
+    size_t limit = reinterpret_cast<size_t>(state->cb.userdata);
+    if (newSize > oldSize && (newSize > limit || state->totalbytes > limit - newSize))
         return nullptr;
     return realloc(block, newSize);
 }
 
-extern "C" void luau_limit_memory(lua_State* L)
+extern "C" void luau_limit_memory(lua_State* L, size_t limit)
 {
+    // This is for the host, and Luau's library puts nothing there.
+    lua_callbacks(L)->userdata = reinterpret_cast<void*>(limit);
     L->global->frealloc = allocateWithinLimit;
     L->global->ud = L->global;
 }

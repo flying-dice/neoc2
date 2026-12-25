@@ -354,7 +354,8 @@ unsafe fn write_name(
 /// making that VM and running it, so this also prepares it.
 unsafe extern "C-unwind" fn get_luau_config_timeout(l: *mut lua_State, _: *mut c_void) -> c_int {
     // SAFETY: called by Luau's library, right before it runs the configuration.
-    abort_on_panic(|| unsafe { configuration::limit_and_prepare(l) })
+    abort_on_panic(|| unsafe { configuration::limit_and_prepare(l) });
+    configuration::TIMEOUT
 }
 
 unsafe extern "C-unwind" fn get_config_status(
