@@ -77,8 +77,8 @@ mod system {
 
     use super::{QUIET, Size, drop_until_quiet, unusable_settings};
 
-    /// The terminal behind stdin. Until [`Self::start_input`], it does not show what people type. That would come between the
-    /// question and its answer, and a script can make the terminal itself type by asking it something.
+    /// The terminal behind stdin. Until [`Self::start_input`], it does not show what people type. That would come between
+    /// the question and its answer, and a script can make the terminal itself type by asking it something.
     pub struct Terminal {
         /// Not `io::stdin`, which can still hold what it read for the script.
         input: File,
@@ -86,7 +86,7 @@ mod system {
     }
 
     impl Terminal {
-        pub fn silenced() -> io::Result<Self> {
+        pub fn prepared() -> io::Result<Self> {
             let input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
             // Before anything else, because this waits if neoc runs in the background of a shell. The settings are those
             // for the shell until neoc is in front.
@@ -119,8 +119,8 @@ mod system {
             })
         }
 
-        /// Whether escape sequences do something here, instead of being shown.
-        pub fn obeys_escapes(&self) -> bool {
+        /// Whether to undo what a script can have done with escape sequences. All terminals here are taken to obey them.
+        pub fn wants_reset(&self) -> bool {
             true
         }
 
@@ -183,9 +183,10 @@ mod system {
         Ok(io::stderr().as_fd().try_clone_to_owned()?.into())
     }
 
-    pub fn size() -> Option<Size> {
-        let size = tcgetwinsize(io::stderr()).ok()?;
-        Size::new(size.ws_row.into(), size.ws_col.into())
+    /// `None` if the terminal does not say it.
+    pub fn size() -> io::Result<Option<Size>> {
+        let found = tcgetwinsize(io::stderr()).ok();
+        Ok(found.and_then(|size| Size::new(size.ws_row.into(), size.ws_col.into())))
     }
 
     /// Returns once the terminal has all that was written. It can hold that back, such as after Ctrl+S.
@@ -221,7 +222,7 @@ mod system {
     }
 
     impl Terminal {
-        pub fn silenced() -> io::Result<Self> {
+        pub fn prepared() -> io::Result<Self> {
             let input = File::from(io::stdin().as_handle().try_clone_to_owned()?);
             let output = output()?;
             let input_mode = mode(&input)?;
@@ -231,8 +232,7 @@ mod system {
             let is_usual = input_mode & gives_lines == gives_lines
                 && output_mode & shows_lines == shows_lines
                 // With it, a new line does not start on the left.
-                && output_mode & DISABLE_NEWLINE_AUTO_RETURN == 0
-                && shows_whole_lines(&output)?;
+                && output_mode & DISABLE_NEWLINE_AUTO_RETURN == 0;
             if !is_usual {
                 return Err(unusable_settings());
             }
@@ -252,8 +252,8 @@ mod system {
             })
         }
 
-        /// Without them, a script could not change how the console looks either.
-        pub fn obeys_escapes(&self) -> bool {
+        /// If the console does not obey escape sequences, a script could change nothing with them, and it would show ours.
+        pub fn wants_reset(&self) -> bool {
             self.output_mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING != 0
         }
 
@@ -267,20 +267,6 @@ mod system {
         // SAFETY: the handle is open, and the call only writes the mode.
         check(unsafe { GetConsoleMode(console.as_raw_handle(), &mut mode) })?;
         Ok(mode)
-    }
-
-    /// A line can be longer than the window is wide, and then a part of it is not visible.
-    fn shows_whole_lines(output: &File) -> io::Result<bool> {
-        let found = screen(output)?;
-        let window = found.srWindow;
-        Ok(i32::from(found.dwSize.X) == i32::from(window.Right) - i32::from(window.Left) + 1)
-    }
-
-    fn screen(output: &File) -> io::Result<CONSOLE_SCREEN_BUFFER_INFO> {
-        let mut found = CONSOLE_SCREEN_BUFFER_INFO::default();
-        // SAFETY: the handle is open, and the call only writes what it found.
-        check(unsafe { GetConsoleScreenBufferInfo(output.as_raw_handle(), &mut found) })?;
-        Ok(found)
     }
 
     fn check(is_done: i32) -> io::Result<()> {
@@ -307,13 +293,25 @@ mod system {
         File::options().read(true).write(true).open("CONOUT$")
     }
 
-    pub fn size() -> Option<Size> {
-        let window = screen(&output().ok()?).ok()?.srWindow;
-        let length = |first, last| usize::try_from(i32::from(last) - i32::from(first) + 1).ok();
-        Size::new(
-            length(window.Top, window.Bottom)?,
-            length(window.Left, window.Right)?,
-        )
+    /// Fails if a line can be longer than the window is wide, because then a part of it is not visible.
+    pub fn size() -> io::Result<Option<Size>> {
+        let output = output()?;
+        let mut found = CONSOLE_SCREEN_BUFFER_INFO::default();
+        // SAFETY: the handle is open, and the call only writes what it found.
+        check(unsafe { GetConsoleScreenBufferInfo(output.as_raw_handle(), &mut found) })?;
+        let window = found.srWindow;
+        let length = |first, last| i32::from(last) - i32::from(first) + 1;
+        let (rows, columns) = (
+            length(window.Top, window.Bottom),
+            length(window.Left, window.Right),
+        );
+        if columns != i32::from(found.dwSize.X) {
+            return Err(unusable_settings());
+        }
+        Ok(Size::new(
+            rows.try_into().unwrap_or(0),
+            columns.try_into().unwrap_or(0),
+        ))
     }
 
     /// Writing itself waits for that.

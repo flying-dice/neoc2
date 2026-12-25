@@ -77,26 +77,22 @@ impl Question<'_> {
     /// The note is a line in front of the question.
     fn show_and_read(&self, note: &str) -> io::Result<Reply> {
         let mut output = output()?;
-        let terminal = Terminal::silenced()?;
+        let terminal = Terminal::prepared()?;
         // What was typed until the question is there is dropped, and only then comes the mark that asks for an answer.
         terminal.drop_input()?;
-        let start = if terminal.obeys_escapes() {
-            RESET
-        } else {
-            "\n"
-        };
+        let start = if terminal.wants_reset() { RESET } else { "\n" };
         write!(output, "{start}{note}{}", self.text())?;
         wait_until_shown()?;
         terminal.drop_input()?;
         // Only now, because somebody could have made the window smaller.
-        if !self.fits() {
+        if !self.fits()? {
             return Err(io::Error::other("the terminal is too small"));
         }
         let input = terminal.start_input()?;
         write!(output, "{MARK}")?;
         Ok(match read_answer(BufReader::new(input))? {
             // Somebody can also change the size while neoc waits.
-            Reply::Allow if !self.fits() => {
+            Reply::Allow if !self.fits()? => {
                 Reply::AskAgain("The window has changed, so this asks again.\n")
             }
             reply => reply,
@@ -104,10 +100,10 @@ impl Question<'_> {
     }
 
     /// Whether the last line, which has the name, is on the screen. A terminal that does not say its size is large enough.
-    fn fits(&self) -> bool {
+    fn fits(&self) -> io::Result<bool> {
         // One more, because some terminals go on in the next line as soon as one is full.
         let length = self.last_line().len() + MARK.len() + 1;
-        size().is_none_or(|size| length <= size.rows * size.columns)
+        Ok(size()?.is_none_or(|size| length <= size.rows * size.columns))
     }
 
     /// All but [`RESET`] in front of it and [`MARK`] behind it.
