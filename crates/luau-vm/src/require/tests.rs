@@ -515,7 +515,9 @@ fn a_configuration_runs_as_luau_says_and_never_ends_the_process() {
         ("error()", "must be a text"),
         ("error(5)", "5"),
         (
-            "local fruit = {} for _ = 1, 50 do fruit = { fruit, fruit } end return fruit",
+            // The large text is there so that the limit comes long before the time is up, also under valgrind.
+            "local fruit = { string.rep('pears', 10_000) }
+            for _ = 1, 50 do fruit = { fruit, fruit } end return fruit",
             "larger than 10000000 bytes",
         ),
         (
