@@ -1105,6 +1105,24 @@ fn a_panic_while_an_object_is_dropped_for_lack_of_memory_is_no_crash() {
 }
 
 #[test]
+fn the_name_of_a_type_is_without_its_path() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"list", || Object::new(vec![String::new()]))
+        .unwrap();
+    vm.offer(c"pair", || Object::new((String::new(), 1_u32)))
+        .unwrap();
+    vm.offer(c"array", || Object::new([Cell::new(1.0)]))
+        .unwrap();
+    vm.run(
+        c"=test",
+        b"assert(typeof(list()) == 'Vec')
+        assert(typeof(pair()) == '(alloc::string::String, u32)')
+        assert(typeof(array()) == '[core::cell::Cell<f64>; 1]')",
+    )
+    .unwrap();
+}
+
+#[test]
 fn an_object_can_have_any_size_and_alignment() {
     #[repr(align(256))]
     struct Wide([u8; 300]);
