@@ -38,8 +38,8 @@ fn drop_until_quiet(
     Err(io::Error::other("the terminal does not stop sending"))
 }
 
-/// For a terminal that does not show what people type, or does not give it line by line. A program that sets it like that
-/// reads the keys itself, and nobody expects a question of neoc then.
+/// For a terminal that does not show what people type, does not give it line by line, or does not start each line on the
+/// left. A program that sets it like that reads the keys itself, and nobody expects a question of neoc then.
 fn unusual() -> io::Error {
     io::Error::other("the terminal is set for another program")
 }
@@ -71,8 +71,8 @@ mod system {
         process::getsid,
         pty::ptsname,
         termios::{
-            InputModes, LocalModes, OptionalActions, QueueSelector, SpecialCodeIndex, Termios,
-            tcdrain, tcflush, tcgetattr, tcgetsid, tcgetwinsize, tcsetattr,
+            InputModes, LocalModes, OptionalActions, OutputModes, QueueSelector, SpecialCodeIndex,
+            Termios, tcdrain, tcflush, tcgetattr, tcgetsid, tcgetwinsize, tcsetattr,
         },
     };
 
@@ -91,12 +91,15 @@ mod system {
             let input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
             // Before anything else, because this waits if neoc runs in the background of a shell. The settings are those
             // for the shell until neoc is in front.
-            tcflush(&input, QueueSelector::IFlush)?;
+            wait_until_shown()?;
             let before = tcgetattr(&input)?;
-            let (keys, lines) = (before.input_modes, before.local_modes);
+            let (keys, lines, output) =
+                (before.input_modes, before.local_modes, before.output_modes);
             let is_usual = lines.contains(LocalModes::ICANON | LocalModes::ECHO)
                 && keys.contains(InputModes::ICRNL)
-                && !keys.intersects(InputModes::IGNCR | InputModes::INLCR);
+                && !keys.intersects(InputModes::IGNCR | InputModes::INLCR)
+                && output.contains(OutputModes::OPOST | OutputModes::ONLCR)
+                && !output.intersects(OutputModes::OCRNL | OutputModes::ONLRET);
             if !is_usual {
                 return Err(unusual());
             }

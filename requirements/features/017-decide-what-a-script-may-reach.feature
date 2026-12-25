@@ -162,7 +162,7 @@ Feature: Decide what a script may reach
 
     Without a terminal nobody could answer, so neoc refuses at once. It also does that where the question could be hidden: if the terminal is too small
     for it, if stdin and stderr are different terminals, or if what a script prints goes through a pipe. And it does if another program has set the
-    terminal to read each key itself.
+    terminal for itself: neoc only asks where people see what they type, Enter ends a line, and each line starts on the left.
 
     Scenario: Without a terminal a script does not wait for an answer
       When I run `neoc main.luau`
