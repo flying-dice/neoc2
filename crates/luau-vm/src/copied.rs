@@ -38,6 +38,13 @@ enum Shared {
     Table(Vec<(Value, Value)>),
 }
 
+impl Shared {
+    fn copy_text(text: &[u8], room: &mut Room) -> Result<Self, Full> {
+        room.grow(text.len())?;
+        Ok(Self::Text(text.into()))
+    }
+}
+
 /// How many fields at the start have the keys 1, 2, 3 and so on. Luau gives the items of a list first, in their order.
 fn count_list_prefix(fields: &[(Value, Value)]) -> usize {
     (1..)
@@ -82,8 +89,8 @@ impl Copied {
     pub fn of_text(text: &str, budget: &Arc<Budget>) -> Result<Self, Full> {
         let mut room = budget.room();
         let (mut values, mut shared) = (Vec::new(), Vec::new());
-        room.grow(text.len())?;
-        room.push(&mut shared, Shared::Text(text.as_bytes().into()))?;
+        let text = Shared::copy_text(text.as_bytes(), &mut room)?;
+        room.push(&mut shared, text)?;
         room.push(&mut values, Value::SharedAt(0))?;
         Ok(Self {
             values,
@@ -184,9 +191,7 @@ impl Reader {
                 let is_text =
                     lua_rawgeti(l, self.list, list_index(copied.shared.len())) == LUA_TSTRING;
                 let shared = if is_text {
-                    let text = bytes_at(l, -1);
-                    copied.room.grow(text.len())?;
-                    Shared::Text(text.into())
+                    Shared::copy_text(bytes_at(l, -1), &mut copied.room)?
                 } else {
                     Shared::Table(self.fields(&mut copied.room)?)
                 };

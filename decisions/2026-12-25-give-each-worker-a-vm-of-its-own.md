@@ -17,7 +17,7 @@ another thread, and gives the script its functions.
 ## Decision
 
 - **Scripts get Lute's `vm.create`.** A worker is one VM on a thread of its own, which never moves to another. A second, small thread waits for its end. A script picks how many it wants.
-- **The two share nothing.** Arguments and results are copied: `nil`, booleans, numbers, `u64`, `i64`, texts, and tables of these without their metatables, and
+- **The VMs of a script and its workers share no values.** Arguments and results are copied: `nil`, booleans, numbers, `u64`, `i64`, texts, and tables of these without their metatables, and
   not frozen. A table that is there twice, or inside itself, arrives that way. Anything else is an error.
 - **A script and all of its workers have one scope**, those that its workers start included. It belongs to the VM of the script and has:
   - how many workers there can be. A worker counts until its thread has ended, even if the script has long been over.
@@ -35,8 +35,9 @@ another thread, and gives the script its functions.
 - **A call returns its arguments, and then the results**, as in Lute and the first neoc. The arguments are the same values as before, not copies.
 - **Where Lute and we could differ otherwise, we do as the first neoc does**, also in the words of errors. We differ in two things: an error of a call that is
   a table arrives as one, or as its text if it cannot be copied, and a table can be inside itself or as deep as you like. The first neoc has a fixed text for these.
-- **The host makes the VM of a worker**, with the function that makes its own. So a worker may do what its script may do, and no more.
-  [Limits](2026-12-25-stop-a-script-at-its-limits.md) that this function sets hold for each VM by itself: each worker has as much memory as the script.
+- **The host makes the VM of a worker**, with a function that it gives. In `neoc` that is the one that makes the first VM, so a worker may do what its script
+  may do, and no more. Another host has to see to that itself.
+  [Limits](2026-12-25-stop-a-script-at-its-limits.md) that this function sets hold for each VM by itself: with the same function for all, each worker has as much memory as the script.
 
 ## Consequences
 

@@ -2,6 +2,7 @@
 
 use std::{
     cell::RefCell,
+    ffi::CString,
     io,
     path::{Path, PathBuf},
     sync::{
@@ -748,8 +749,19 @@ fn a_long_error_of_the_host_is_in_the_budget() {
     for (size, expected) in [(10, "main.luau:1: xxxxxxxxxx"), (2 << 20, "1 MiB together")] {
         vm.add_workers(FEW_WORKERS, move || Err("x".repeat(size)));
         let error = run_in(&mut vm, "vm.create('./echo')").1.unwrap_err();
-        assert!(error.contains(expected) && error.len() < 200);
+        assert!(error.len() < 200, "{}", error.len());
+        assert!(error.contains(expected), "{error}");
     }
+}
+
+#[test]
+fn a_long_name_of_a_script_is_in_the_budget() {
+    let mut vm = with_notes(worker_vm().unwrap());
+    vm.add_workers(FEW_WORKERS, worker_vm);
+    let name = CString::new(format!("@{}/main.luau", "x".repeat(2 << 20))).unwrap();
+    let source = format!("{PRELUDE} vm.create('./echo')");
+    let error = vm.run(&name, source.as_bytes()).unwrap_err();
+    assert!(error.contains("1 MiB together"), "{error}");
 }
 
 #[test]

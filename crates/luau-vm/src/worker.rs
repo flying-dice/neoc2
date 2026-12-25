@@ -19,7 +19,7 @@ use tokio::sync::{
 };
 
 use crate::{
-    budget::Budget,
+    budget::{Budget, Full, Room},
     copied::Copied,
     limits::collect,
     schedule::Finish,
@@ -91,7 +91,7 @@ enum Failure {
         /// How it shows, which a script can decide.
         text: Copied,
     },
-    /// By Rust, and short. A longer one is [`Failure::of`].
+    /// By Rust, and short, as those are too that end a worker after its start. For what the host says, see [`Failure::copy_host_error`].
     Said(String),
 }
 
@@ -103,7 +103,7 @@ impl<T: Into<String>> From<T> for Failure {
 
 impl Failure {
     /// For an error of the host, which can be of any size.
-    fn of(error: &Error, budget: &Arc<Budget>) -> Self {
+    fn copy_host_error(error: &Error, budget: &Arc<Budget>) -> Self {
         Copied::of_text(error, budget).map_or_else(Self::from, Self::Value)
     }
 }
@@ -253,7 +253,8 @@ unsafe fn start_worker(l: *mut lua_State) -> Result<(Arc<WorkerHandle>, Copied),
         })
         .ok_or("this program has no workers")?;
         // Lute's words, for a call that no script makes itself, as in `pcall(vm.create, path)`.
-        let script = script_of_caller(l).ok_or(
+        let mut script_room = scope.copy_budget.room();
+        let script = script_of_caller(l, &mut script_room)?.ok_or(
             "Failed to spawn, target module error: require is not supported in this context\nstacktrace:\n",
         )?;
         let path = read(l, 1, "paths")?;
@@ -262,6 +263,7 @@ unsafe fn start_worker(l: *mut lua_State) -> Result<(Arc<WorkerHandle>, Copied),
         let failures = with_tasks(l, failures_of).map_err(|error| cannot_wait(&error))?;
         let origin = Origin {
             script,
+            _script_room: script_room,
             path,
             has_failed_task: with_tasks(l, |tasks| tasks.has_failed_task.clone()),
         };
@@ -400,6 +402,8 @@ fn wait_until_ready(names: &mpsc::Receiver<Reply>, must_end: impl Fn() -> bool) 
 struct Origin {
     /// The name of the script that started it, from which its module is looked for.
     script: CString,
+    /// What that has of the budget. A worker keeps both, because its script goes by this name.
+    _script_room: Room,
     path: Copied,
     /// That of the script.
     has_failed_task: Arc<AtomicBool>,
@@ -506,15 +510,20 @@ unsafe fn push_worker_handle(l: *mut lua_State, handle: Arc<WorkerHandle>) {
 ///
 /// # Safety
 /// `l` must be running a call.
-unsafe fn script_of_caller(l: *mut lua_State) -> Option<CString> {
+unsafe fn script_of_caller(l: *mut lua_State, room: &mut Room) -> Result<Option<CString>, Full> {
     let mut info = mem::MaybeUninit::<lua_Debug>::uninit();
     // SAFETY: as above. Luau fills in the two fields read here, whose texts end with a zero and are copied at once.
     unsafe {
         if lua_getinfo(l, 1, c"s".as_ptr(), info.as_mut_ptr()) == 0 {
-            return None;
+            return Ok(None);
         }
         let info = info.as_ptr();
-        (CStr::from_ptr((*info).what) != c"C").then(|| CStr::from_ptr((*info).source).to_owned())
+        if CStr::from_ptr((*info).what) == c"C" {
+            return Ok(None);
+        }
+        let name = CStr::from_ptr((*info).source);
+        room.grow(name.count_bytes() + 1)?;
+        Ok(Some(name.to_owned()))
     }
 }
 

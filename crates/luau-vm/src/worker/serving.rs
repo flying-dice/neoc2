@@ -94,7 +94,7 @@ impl Serving {
     /// Tells why the worker ends: whoever starts it, for whom it is an error of `create`, or else its callers. The first reason
     /// counts. The script has failed then too, also if it ends as soon as a caller has heard of it. A worker that was told to end has not failed.
     pub fn fail(&self, error: &Error) {
-        if self.report_start(Err(Failure::of(error, self.copy_budget()))) {
+        if self.report_start(Err(Failure::copy_host_error(error, self.copy_budget()))) {
             self.has_failed_to_start.set(true);
         }
         if self.has_failed_to_start.get() {
@@ -190,7 +190,7 @@ pub(super) fn serve(new_vm: &NewVm, origin: Origin, serving: Serving) -> Result<
     let mut vm = match new_vm() {
         Ok(vm) => vm,
         Err(error) => {
-            serving.report_start(Err(Failure::of(&error, serving.copy_budget())));
+            serving.report_start(Err(Failure::copy_host_error(&error, serving.copy_budget())));
             return Ok(());
         }
     };

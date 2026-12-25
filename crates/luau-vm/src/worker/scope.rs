@@ -19,8 +19,8 @@ use crate::budget::Budget;
 pub struct WorkerLimits {
     /// How many workers there can be at once. One counts until its thread has ended, also after the script has.
     pub workers: usize,
-    /// How many bytes the arguments and results can have that are on their way between VMs. They count from before they are copied until the other
-    /// VM has them.
+    /// How many bytes all that is on its way between VMs can have: arguments, results, errors, and for a new worker the path of its module, the
+    /// names of its functions and the name of the script, which it keeps. They count from before they are copied until the other VM has them.
     pub copied_bytes: usize,
 }
 
@@ -37,8 +37,8 @@ impl Default for WorkerLimits {
 pub(crate) struct Scope {
     pub copy_budget: Arc<Budget>,
     registry: Mutex<Registry>,
-    /// Told when a worker leaves the registry.
-    has_left: Condvar,
+    /// Told when a worker leaves the registry, or is left behind.
+    has_changed: Condvar,
 }
 
 /// No two workers of a scope have the same.
@@ -98,7 +98,7 @@ impl Scope {
                 workers: BTreeMap::new(),
                 last_id: 0,
             }),
-            has_left: Condvar::new(),
+            has_changed: Condvar::new(),
         })
     }
 
@@ -173,15 +173,17 @@ impl Scope {
         self.lock().workers.len()
     }
 
-    /// Waits for these to end. If some have not in this time, nobody waits for them again.
+    /// Waits for these to end, but not for those that somebody has waited for in vain before. If some have not in this time, nobody waits for them again.
     pub(super) fn wait_for(&self, ids: &BTreeSet<WorkerId>, time: Duration) {
         let is_over = self.wait_while(time, |registry| {
-            ids.iter().any(|id| registry.workers.contains_key(id))
+            let mut workers = ids.iter().filter_map(|id| registry.workers.get(id));
+            workers.any(|worker| !worker.is_left_behind)
         });
         if !is_over {
             for (id, worker) in &mut self.lock().workers {
                 worker.is_left_behind |= ids.contains(id);
             }
+            self.has_changed.notify_all();
         }
     }
 
@@ -208,6 +210,7 @@ impl Scope {
             for worker in self.lock().workers.values_mut() {
                 worker.is_left_behind = true;
             }
+            self.has_changed.notify_all();
         }
     }
 
@@ -223,7 +226,7 @@ impl Scope {
                 return false;
             }
             registry = self
-                .has_left
+                .has_changed
                 .wait_timeout(registry, time_left)
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
@@ -252,7 +255,7 @@ impl Drop for Slot {
         registry.stop(&registry.below(*id));
         registry.workers.remove(id);
         drop(registry);
-        scope.has_left.notify_all();
+        scope.has_changed.notify_all();
     }
 }
 
@@ -307,6 +310,7 @@ mod tests {
         // Nothing connects the others any more.
         drop(between);
         scope.wait_for(&stopped, Duration::ZERO);
+        scope.wait_for(&stopped, Duration::from_secs(1000));
         // Neither for this nor for what it has started.
         scope.wait_at_end(Duration::from_secs(1000));
         assert_eq!(scope.count(), 2);
