@@ -1,6 +1,6 @@
 //! `bench SIDE CASE N` prints the nanoseconds per operation of neoc (`rust`) or its twin (`cpp`).
 
-use luau_vm::Vm;
+use luau_vm::{Object, Vm};
 use std::{env, time::Instant};
 
 // `twin.cpp`. Its errors end the process there, so nothing unwinds out of it.
@@ -19,6 +19,13 @@ fn next(count: u64) -> u64 {
     count + 1
 }
 
+struct Counter(f64);
+
+fn count(counter: &mut Counter, by: f64) -> f64 {
+    counter.0 += by;
+    counter.0
+}
+
 fn script(source: &str) -> Result<(), luau_vm::Error> {
     let mut vm = Vm::new()?;
     vm.register(c"one", |state| state.return_number(1.0))?;
@@ -32,13 +39,15 @@ fn script(source: &str) -> Result<(), luau_vm::Error> {
     })?;
     vm.offer(c"typed", add_positive)?;
     vm.offer(c"next_u64", next)?;
+    vm.offer(c"counter", || Object(Counter(0.0)))?;
+    vm.offer(c"count", count)?;
     vm.run(c"=bench", source.as_bytes())
 }
 
 fn main() -> Result<(), luau_vm::Error> {
     let args: Vec<String> = env::args().collect();
     let [_, side, case, n] = &args[..] else {
-        panic!("usage: bench rust|cpp one|add|typed|u64|size|loop|start N");
+        panic!("usage: bench rust|cpp one|add|typed|u64|object|size|loop|start N");
     };
     let n: u64 = n.parse().expect("N is a number");
     assert!(side == "rust" || side == "cpp", "no side {side}");
@@ -47,14 +56,16 @@ fn main() -> Result<(), luau_vm::Error> {
         "add" => ("sum += add(i, 1)", n * (n + 1) / 2 + n),
         "typed" => ("sum += typed(i, 1)", n * (n + 1) / 2 + n),
         "u64" => ("sum = next_u64(sum)", n),
+        "object" => ("sum = count(counter, 1)", n),
         "size" => ("sum += size(\"hello world\")", 11 * n),
         "loop" => ("sum += 1", n),
         "start" => ("", 0),
         _ => panic!("no case {case}"),
     };
     // One text for both sides. It checks its own result.
-    let source =
-        format!("local sum = 0\nfor i = 1, {n} do {step} end\nassert(tostring(sum) == '{sum}')");
+    let source = format!(
+        "local sum, counter = 0, counter()\nfor i = 1, {n} do {step} end\nassert(tostring(sum) == '{sum}')"
+    );
 
     let start = Instant::now();
     match (side.as_str(), case.as_str()) {

@@ -22,6 +22,7 @@ use navigator::{ModuleSource, path_of};
 
 use crate::{
     integer::add_types,
+    object::{ObjectType, set_methods},
     state::{abort_on_panic, bytes_at, raise, set_function},
     vm::{Offer, load_source},
 };
@@ -85,6 +86,7 @@ pub trait Files {
 /// const NUMBERS: Module = Module {
 ///     name: c"@rust/numbers",
 ///     functions: || vec![Offer::new(c"double", |number: f64| number * 2.0)],
+///     object: None,
 ///     modules: Vec::new,
 ///     refused: Vec::new,
 /// };
@@ -104,6 +106,10 @@ pub struct Module {
     /// for it. Each [`Vm::run`](crate::Vm::run) loads its modules again, and so calls it again. A
     /// panic in it ends the process.
     pub functions: fn() -> Vec<Offer>,
+    /// The type that these functions are for, if it is one. A script can then write `value:double()` for
+    /// `numbers.double(value)`, also for a value that it got elsewhere. If several modules are for one type, this
+    /// goes for the one that a script asked for last.
+    pub object: Option<ObjectType>,
     /// Makes the modules inside this one, when `functions` makes its functions.
     pub modules: fn() -> Vec<Module>,
     /// What a script finds here in Rust, but cannot have. To read such a name is an error with the reason. A
@@ -459,6 +465,7 @@ fn refusal(refused: &[Refused], name: &[u8]) -> Option<&'static str> {
 #[derive(Default)]
 struct Table {
     functions: Vec<Offer>,
+    object: Option<ObjectType>,
     inside: Vec<(&'static CStr, Table)>,
     refused: Vec<fn() -> Vec<Refused>>,
 }
@@ -475,6 +482,7 @@ impl Table {
         self.inside
             .retain(|(name, _)| is_not_refused(name) && !is_function(name));
         self.functions.extend(functions);
+        self.object = module.object.or(self.object);
         for module in modules {
             let mut inside = self.inside.iter_mut();
             if let Some((_, table)) = inside.find(|(name, _)| *name == module.name) {
@@ -528,6 +536,9 @@ unsafe fn push_table(l: *mut lua_State, table: Table) {
             lua_setmetatable(l, -2);
         }
         lua_setreadonly(l, -1, 1);
+        if let Some(object) = table.object {
+            set_methods(l, object);
+        }
     }
 }
 

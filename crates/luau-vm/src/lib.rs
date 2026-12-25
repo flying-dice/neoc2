@@ -14,6 +14,7 @@ compile_error!(
 
 mod coded;
 mod integer;
+mod object;
 mod require;
 mod state;
 #[cfg(test)]
@@ -22,6 +23,7 @@ mod typed;
 mod vm;
 
 pub use coded::Coded;
+pub use object::{Object, ObjectType};
 pub use require::{Files, Module, Refused};
 pub use state::{Returned, State, flush_output};
 pub use typed::{Either, ErrorCode};

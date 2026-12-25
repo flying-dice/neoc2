@@ -39,7 +39,9 @@ fn write_module(text: &mut String, indentation: &str, name: &str, entry: &Entry<
             *text += &format!("{start}::luau_vm::Offer::new(c{name:?}, {binding}),\n");
         }
     }
-    *text += &format!("{deeper}],\n{deeper}modules: || ::std::vec![\n");
+    *text += &format!(
+        "{deeper}],\n{deeper}object: ::std::option::Option::None,\n{deeper}modules: || ::std::vec![\n"
+    );
     for (name, table) in entry.offered().filter(|(_, entry)| entry.is_table()) {
         *text += &line_start(&table.table_on);
         write_module(text, &deepest, name, table);

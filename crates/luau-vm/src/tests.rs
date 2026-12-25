@@ -7,13 +7,13 @@ use std::{
     fmt, io,
     panic::panic_any,
     ptr,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
 use luau_sys::lua_newstate;
 
 use crate::{
-    Coded, Either, ErrorCode, Vm,
+    Coded, Either, ErrorCode, Object, Vm,
     state::{Returned, State},
     typed::Value,
 };
@@ -750,6 +750,8 @@ fn running_out_of_memory_is_an_error_wherever_it_happens() {
         .unwrap();
     vm.offer(c"broken", |n: u32| -> () { panic!("bug {n:2000}") })
         .unwrap();
+    vm.offer(c"hold", |n: u32| Object(n)).unwrap();
+    vm.offer(c"held", |n: &u32| *n).unwrap();
     // Luau asks for memory for each long text, but for many small values at once. So this keeps all
     // it makes, until the small ones have had to ask too.
     let source = br#"
@@ -769,6 +771,15 @@ fn running_out_of_memory_is_an_error_wherever_it_happens() {
             end
             assert(refused > 200, refused)
         end
+        local kept, refused = {}, 0
+        for n = 1, 10000 do
+            refuse_after(0)
+            local ok, result = pcall(hold, n)
+            refuse_no_more()
+            if ok then assert(held(result) == n) else refused += 1 end
+            kept[n] = result
+        end
+        assert(refused > 10, refused)
     "#;
     vm.run(c"=test", source).unwrap();
 }
@@ -871,6 +882,116 @@ fn a_script_gets_the_function_for_what_it_passes() {
         assert(taken() == 0 and taken(5) == 1 and taken(5, 5) == 2 and taken(5, 5, 5) == 0)
         local _, message = pcall(kind, {})
         assert(string.find(message, 'number expected, got table'), message)",
+    )
+    .unwrap();
+}
+
+/// Counts how often one of them is dropped.
+struct Counted;
+
+static DROPPED: AtomicU32 = AtomicU32::new(0);
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        DROPPED.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+#[test]
+fn every_object_is_dropped_once() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"make", || Object(Counted)).unwrap();
+    vm.offer(c"take", |_: Object<Counted>| {}).unwrap();
+    vm.offer(c"fail", |_: &mut Counted, _: f64| -> () { panic!("no") })
+        .unwrap();
+    let dropped = || DROPPED.swap(0, Ordering::Relaxed);
+
+    vm.run(c"=test", b"take(make())").unwrap();
+    assert_eq!(dropped(), 1);
+    // The script is over, so its objects can go, but only the collector knows when.
+    vm.run(
+        c"=test",
+        b"local one = make() pcall(fail, one, 1) pcall(fail, one, {}) take(one) make()",
+    )
+    .unwrap();
+    assert!((1..=2).contains(&DROPPED.load(Ordering::Relaxed)));
+    drop(vm);
+    assert_eq!(dropped(), 2);
+}
+
+#[test]
+fn a_collector_that_runs_during_a_call_leaves_the_arguments_alone() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"make", |text: &str| Object(text.to_owned()))
+        .unwrap();
+    // The first result is only on the stack while the second is made.
+    vm.offer(c"join", |a: &String, b: &String| Object(format!("{a}{b}")))
+        .unwrap();
+    vm.offer(c"text", |text: &String| text.clone()).unwrap();
+    vm.run(
+        c"=test",
+        b"local all = make('')
+        for i = 1, 20000 do all = join(make('a'), make('b')) end
+        assert(text(all) == 'ab')
+        assert(gcinfo() < 5000)",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_panic_while_an_object_is_dropped_is_no_crash() {
+    struct Bomb;
+    impl Drop for Bomb {
+        fn drop(&mut self) {
+            panic!("no")
+        }
+    }
+
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"make", || Object(Bomb)).unwrap();
+    vm.offer(c"take", |_: Object<Bomb>| {}).unwrap();
+    vm.run(
+        c"=test",
+        b"make() local _, message = pcall(take, make())
+        assert(string.find(message, 'take: no'), message)",
+    )
+    .unwrap();
+}
+
+#[test]
+fn an_object_can_have_any_size_and_alignment() {
+    #[repr(align(256))]
+    struct Wide([u8; 300]);
+    struct Nothing;
+
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"wide", || Object(Wide([7; 300]))).unwrap();
+    vm.offer(c"last", |wide: &Wide| {
+        assert!(ptr::from_ref(wide).is_aligned());
+        wide.0[299]
+    })
+    .unwrap();
+    vm.offer(c"nothing", || Object(Nothing)).unwrap();
+    vm.offer(c"is_wide", Either(|_: &Wide| true, |_: &Nothing| false))
+        .unwrap();
+    vm.run(
+        c"=test",
+        b"assert(last(wide()) == 7) assert(is_wide(wide()) and not is_wide(nothing()))
+        assert(not pcall(last, nothing()))",
+    )
+    .unwrap();
+}
+
+/// What a script can do to a metatable must not reach the objects of others.
+#[test]
+fn a_script_cannot_change_what_all_objects_of_a_type_have() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"make", || Object(0)).unwrap();
+    vm.run(
+        c"=test",
+        b"assert(not pcall(function() getmetatable(make()).__index = {} end))
+        assert(not pcall(setmetatable, make(), {}))
+        assert(not pcall(function() make().name = 1 end))",
     )
     .unwrap();
 }

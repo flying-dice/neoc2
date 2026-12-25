@@ -14,7 +14,7 @@ use luau_sys::{
 
 use super::configuration;
 use crate::{
-    Error, Files, Module, Offer, Refused, Vm,
+    Error, Files, Module, Object, ObjectType, Offer, Refused, Vm,
     tests::{ALLOCATIONS_LEFT, allocate},
     vm::load_source,
 };
@@ -80,10 +80,12 @@ impl Files for Memory {
 const SHOP: Module = Module {
     name: c"@rust/shop",
     functions: Vec::new,
+    object: None,
     modules: || {
         vec![Module {
             name: c"numbers",
             functions: || vec![Offer::new(c"double", |number: f64| number * 2.0)],
+            object: None,
             modules: Vec::new,
             refused: Vec::new,
         }]
@@ -237,10 +239,12 @@ fn a_host_can_change_a_module() {
     const CHANGES: Module = Module {
         name: c"@rust/shop",
         functions: || vec![Offer::new(c"peek", || "nothing".to_owned())],
+        object: None,
         modules: || {
             vec![Module {
                 name: c"numbers",
                 functions: || vec![Offer::new(c"half", |number: f64| number / 2.0)],
+                object: None,
                 modules: Vec::new,
                 refused: || {
                     vec![Refused {
@@ -276,6 +280,7 @@ fn a_later_function_or_module_takes_the_place_of_the_other() {
     const FUNCTION: Module = Module {
         name: c"@rust/shop",
         functions: || vec![Offer::new(c"numbers", || 4.0)],
+        object: None,
         modules: Vec::new,
         refused: Vec::new,
     };
@@ -403,6 +408,7 @@ fn a_file_is_never_taken_for_a_rust_module() {
     const MODULES: &[Module] = &[Module {
         name: c"@rust/shop",
         functions: Vec::new,
+        object: None,
         modules: Vec::new,
         refused: Vec::new,
     }];
@@ -918,6 +924,7 @@ fn a_module_brings_the_types_of_its_integers() {
     const MODULES: &[Module] = &[Module {
         name: c"@rust/numbers",
         functions: || vec![Offer::new(c"largest", || u64::MAX)],
+        object: None,
         modules: Vec::new,
         refused: Vec::new,
     }];
@@ -926,4 +933,60 @@ fn a_module_brings_the_types_of_its_integers() {
     let source = b"local largest = require('@rust/numbers').largest()
         assert(typeof(largest) == 'u64' and largest - 1 < largest)";
     vm.run(c"@main.luau", source).unwrap();
+}
+
+#[test]
+fn the_functions_for_a_type_are_the_methods_of_its_objects() {
+    struct Pear {
+        weight: f64,
+    }
+
+    const PEARS: Module = Module {
+        name: c"@rust/pears",
+        functions: || vec![Offer::new(c"same", |pear: Object<Pear>| pear)],
+        object: None,
+        modules: || {
+            vec![Module {
+                name: c"Pear",
+                functions: || {
+                    vec![
+                        Offer::new(c"new", |weight: f64| Object(Pear { weight })),
+                        Offer::new(c"weigh", |pear: &Pear| pear.weight),
+                        Offer::new(c"grow", |pear: &mut Pear, by: f64| pear.weight += by),
+                    ]
+                },
+                object: Some(ObjectType::of::<Pear>()),
+                modules: Vec::new,
+                refused: || {
+                    vec![Refused {
+                        reason: "it is unsafe",
+                        names: "peel",
+                    }]
+                },
+            }]
+        },
+        refused: Vec::new,
+    };
+    let mut vm = Vm::new().unwrap();
+    // An object can be there before its methods are.
+    vm.offer(c"found", || Object(Pear { weight: 1.0 })).unwrap();
+    vm.add_require(Memory::new(&[]), &[PEARS]).unwrap();
+    let source = b"local early = found()
+        assert(typeof(early) == 'Pear')
+        local pears = require('@rust/pears')
+        local pear = pears.Pear.new(3)
+        pear:grow(2)
+        assert(pear:weigh() == 5 and pears.Pear.weigh(pear) == 5 and early:weigh() == 1)
+        assert(pear.pip == nil)
+        local _, message = pcall(function() pear:peel() end)
+        assert(string.find(message, 'peel is not available: it is unsafe'), message)
+        local _, message = pcall(pears.Pear.weigh, 3)
+        assert(string.find(message, 'Pear expected, got number'), message)
+        assert(pears.same(pear):weigh() == 5)
+        local _, message = pcall(function() pear:weigh() end)
+        assert(string.find(message, \"the Pear is gone, 'same' took it\"), message)";
+    // Each run loads its modules again.
+    for _ in 0..2 {
+        vm.run(c"@main.luau", source).unwrap();
+    }
 }
