@@ -270,6 +270,8 @@ impl Limiter {
     /// # Safety
     /// `l` must be alive. Luau must be idle, or be about to collect or done with it, with `l` running.
     pub unsafe fn collect(&self, l: *mut lua_State) {
+        // What was refused before, a script had asked for.
+        self.pending_refusal.set(false);
         // SAFETY: as above, and it raises nothing: Luau catches what can fail in a collection.
         unsafe { lua_gc(l, LUA_GCCOLLECT, 0) };
         self.excuse_pending_refusal();
@@ -304,6 +306,23 @@ impl Limiter {
         if !self.was_stopped() {
             // SAFETY: `l` is running.
             unsafe { stop_interrupting(l) };
+        }
+    }
+}
+
+/// Collects all garbage of the VM of `l`, in a function that it calls. This way, what Luau is refused
+/// meanwhile stops no script.
+///
+/// # Safety
+/// `l` must be running a call in a [`Vm`](crate::Vm).
+pub(crate) unsafe fn collect(l: *mut lua_State) {
+    let mut limiter = ptr::null_mut();
+    // SAFETY: as above. Such a VM is from `new_state`, or has an allocator without data.
+    unsafe {
+        lua_getallocf(l, &mut limiter);
+        match limiter.cast::<Limiter>().as_ref() {
+            Some(limiter) => limiter.collect(l),
+            None => _ = lua_gc(l, LUA_GCCOLLECT, 0),
         }
     }
 }
@@ -391,11 +410,10 @@ unsafe extern "C-unwind" fn time_is_up(l: *mut lua_State, phase: c_int) {
 }
 
 /// # Safety
-/// `l` must be running a script of a [`Vm`](crate::Vm) that has a limit, and that VM open for as long as
-/// the result is used.
+/// `l` must be from [`Limiter::new_state`], and its VM open for as long as the result is used.
 unsafe fn limiter_of<'vm>(l: *mut lua_State) -> &'vm Limiter {
     let mut limiter = ptr::null_mut();
-    // SAFETY: only a VM from `new_state` gets a limit, which gave its limiter with the allocator.
+    // SAFETY: as above. `new_state` gave the limiter with the allocator.
     unsafe {
         lua_getallocf(l, &mut limiter);
         &*limiter.cast()
