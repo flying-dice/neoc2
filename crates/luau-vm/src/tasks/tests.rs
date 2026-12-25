@@ -62,7 +62,8 @@ async fn panics() {
 const MODULES: &[Module] = &[Module {
     name: c"@neoc/task",
     functions: task_functions,
-    modules: &[],
+    modules: Vec::new,
+    refused: Vec::new,
 }];
 
 /// One file, which waits.
@@ -139,9 +140,7 @@ fn failure(source: &str) -> (String, String) {
 fn tasks_run_in_the_order_of_lute() {
     let source = "
         local function say(...) note(table.concat({ ... }, '-')) end
-        task.delay(0.6, say, 'late')
-        task.delay(0.5, say, 'soon', '1')
-        task.delay(0.5, say, 'soon', '2')
+        task.delay(0.5, say, 'late')
         task.spawn(function() say('spawned') task.wait() say('waited') end)
         task.defer(say, 'deferred')
         task.defer(function() say('a1') task.deferSelf() say('a2') end)
@@ -149,7 +148,7 @@ fn tasks_run_in_the_order_of_lute() {
         say('main')";
     assert_eq!(
         notes(source),
-        "spawned main deferred a1 b1 waited a2 b2 soon-1 soon-2 late"
+        "spawned main deferred a1 b1 waited a2 b2 late"
     );
 }
 

@@ -13,7 +13,7 @@ use std::{
 use luau_sys::lua_newstate;
 
 use crate::{
-    Coded, ErrorCode, Vm,
+    Coded, Either, ErrorCode, Vm,
     state::{Returned, State},
     typed::Value,
 };
@@ -837,4 +837,40 @@ fn what_is_no_name_is_no_code() {
 fn an_error_keeps_its_message() {
     let error = Coded::new(&io::Error::other("no pears"), "error");
     assert_eq!((error.code(), &*error.to_string()), ("error", "no pears"));
+}
+
+#[test]
+fn a_script_gets_the_function_for_what_it_passes() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(
+        c"kind",
+        Either(
+            |_: f64| "number".to_owned(),
+            Either(
+                |_: &str, _: f64| "text and number".to_owned(),
+                Either(
+                    |_: &[u8], _: u64| -> u64 { 7 },
+                    |_: bool| "yes or no".to_owned(),
+                ),
+            ),
+        ),
+    )
+    .unwrap();
+    vm.offer(c"count", || -> u64 { 3 }).unwrap();
+    vm.offer(
+        c"taken",
+        Either(|| 0.0, Either(|_: f64| 1.0, |_: f64, _: f64| 2.0)),
+    )
+    .unwrap();
+    vm.run(
+        c"=test",
+        b"assert(kind(1) == 'number')
+        assert(kind('1', 2) == 'text and number')
+        assert(tostring(kind('1', count())) == '7')
+        assert(kind(false) == 'yes or no' and kind(false, 1, 2) == 'yes or no')
+        assert(taken() == 0 and taken(5) == 1 and taken(5, 5) == 2 and taken(5, 5, 5) == 0)
+        local _, message = pcall(kind, {})
+        assert(string.find(message, 'number expected, got table'), message)",
+    )
+    .unwrap();
 }

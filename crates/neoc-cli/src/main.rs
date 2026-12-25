@@ -14,7 +14,8 @@ const MODULES: &[Module] = &[lute::MODULE, program::MODULE, TASK];
 const TASK: Module = Module {
     name: c"@neoc/task",
     functions: task_functions,
-    modules: &[],
+    modules: Vec::new,
+    refused: Vec::new,
 };
 
 fn main() -> ExitCode {

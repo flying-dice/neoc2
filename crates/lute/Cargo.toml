@@ -3,6 +3,3 @@ name = "lute"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-
-[dev-dependencies]
-module-bindgen = { path = "../module-bindgen" }

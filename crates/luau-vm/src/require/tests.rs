@@ -14,7 +14,7 @@ use luau_sys::{
 
 use super::configuration;
 use crate::{
-    Error, Files, Module, Offer, Vm,
+    Error, Files, Module, Offer, Refused, Vm,
     tests::{ALLOCATIONS_LEFT, allocate},
     vm::load_source,
 };
@@ -80,11 +80,26 @@ impl Files for Memory {
 const SHOP: Module = Module {
     name: c"@rust/shop",
     functions: Vec::new,
-    modules: &[Module {
-        name: c"numbers",
-        functions: || vec![Offer::new(c"double", |number: f64| number * 2.0)],
-        modules: &[],
-    }],
+    modules: || {
+        vec![Module {
+            name: c"numbers",
+            functions: || vec![Offer::new(c"double", |number: f64| number * 2.0)],
+            modules: Vec::new,
+            refused: Vec::new,
+        }]
+    },
+    refused: || {
+        vec![
+            Refused {
+                reason: "it is unsafe",
+                names: "peek poke",
+            },
+            Refused {
+                reason: "it gives `bool`",
+                names: "is_open",
+            },
+        ]
+    },
 };
 
 #[test]
@@ -200,6 +215,110 @@ fn a_script_cannot_change_a_rust_module() {
 }
 
 #[test]
+fn a_name_that_scripts_cannot_have_says_why() {
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory::new(&[]), &[SHOP]).unwrap();
+    for (name, reason) in [
+        ("peek", "it is unsafe"),
+        ("poke", "it is unsafe"),
+        ("is_open", "it gives `bool`"),
+    ] {
+        let source = format!("local shop = require('@rust/shop')\nshop.{name}()");
+        let error = vm.run(c"@main.luau", source.as_bytes()).unwrap_err();
+        assert_eq!(
+            error,
+            format!("main.luau:2: {name} is not available: {reason}")
+        );
+    }
+}
+
+#[test]
+fn a_host_can_change_a_module() {
+    const CHANGES: Module = Module {
+        name: c"@rust/shop",
+        functions: || vec![Offer::new(c"peek", || "nothing".to_owned())],
+        modules: || {
+            vec![Module {
+                name: c"numbers",
+                functions: || vec![Offer::new(c"half", |number: f64| number / 2.0)],
+                modules: Vec::new,
+                refused: || {
+                    vec![Refused {
+                        reason: "this shop is small",
+                        names: "double",
+                    }]
+                },
+            }]
+        },
+        refused: || {
+            vec![Refused {
+                reason: "the host says so",
+                names: "is_open",
+            }]
+        },
+    };
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory::new(&[]), &[SHOP, CHANGES]).unwrap();
+    let source = b"local shop = require('@rust/shop')
+        local function why(from, name)
+            local _, message = pcall(function() return from[name] end)
+            return string.match(message, ': (.*)')
+        end
+        assert(shop.peek() == 'nothing' and shop.numbers.half(4) == 2)
+        assert(why(shop, 'is_open') == 'is_open is not available: the host says so')
+        assert(why(shop, 'poke') == 'poke is not available: it is unsafe')
+        assert(why(shop.numbers, 'double') == 'double is not available: this shop is small')";
+    vm.run(c"@main.luau", source).unwrap();
+}
+
+#[test]
+fn a_later_function_or_module_takes_the_place_of_the_other() {
+    const FUNCTION: Module = Module {
+        name: c"@rust/shop",
+        functions: || vec![Offer::new(c"numbers", || 4.0)],
+        modules: Vec::new,
+        refused: Vec::new,
+    };
+    for (modules, expected) in [
+        (&[SHOP, FUNCTION], "shop.numbers() == 4"),
+        (&[FUNCTION, SHOP], "shop.numbers.double(2) == 4"),
+    ] {
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(Memory::new(&[]), modules).unwrap();
+        let source = format!("local shop = require('@rust/shop')\nassert({expected})");
+        vm.run(c"@main.luau", source.as_bytes()).unwrap();
+    }
+}
+
+#[test]
+fn too_many_modules_that_refuse_names_are_an_error() {
+    static MODULES: [Module; 256] = [SHOP; 256];
+    for (modules, works) in [(&MODULES[..255], true), (&MODULES[..], false)] {
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(Memory::new(&[]), modules).unwrap();
+        let loaded = vm.run(c"@main.luau", b"require('@rust/shop')");
+        assert_eq!(loaded.is_ok(), works);
+    }
+}
+
+#[test]
+fn only_the_names_that_are_refused_are_errors() {
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory::new(&[]), &[SHOP]).unwrap();
+    let source = b"local shop = require('@rust/shop')
+        for _, other in { '', ' ', 'pee', 'peek poke', 'weigh', 1, true, {} } do
+            assert(shop[other] == nil)
+        end
+        assert(shop.numbers.peek == nil)
+        for name in shop do assert(name == 'numbers') end
+        local metatable = getmetatable(shop)
+        assert(metatable.__index() == nil and metatable.__index(nil, 4) == nil)
+        assert(not pcall(metatable.__index, nil, 'peek'))
+        assert(not pcall(function() metatable.__index = nil end))";
+    vm.run(c"@main.luau", source).unwrap();
+}
+
+#[test]
 fn only_a_script_from_a_file_can_require() {
     let mut vm = Vm::new().unwrap();
     vm.add_require(Memory::new(&[("/home/shop/pears.luau", "return 3")]), &[])
@@ -284,7 +403,8 @@ fn a_file_is_never_taken_for_a_rust_module() {
     const MODULES: &[Module] = &[Module {
         name: c"@rust/shop",
         functions: Vec::new,
-        modules: &[],
+        modules: Vec::new,
+        refused: Vec::new,
     }];
     let files = Relative(Memory::new(&[
         ("@rust/shop.luau", "return 'a file'"),
@@ -798,11 +918,38 @@ fn a_module_brings_the_types_of_its_integers() {
     const MODULES: &[Module] = &[Module {
         name: c"@rust/numbers",
         functions: || vec![Offer::new(c"largest", || u64::MAX)],
-        modules: &[],
+        modules: Vec::new,
+        refused: Vec::new,
     }];
     let mut vm = Vm::new().unwrap();
     vm.add_require(Memory::new(&[]), MODULES).unwrap();
     let source = b"local largest = require('@rust/numbers').largest()
         assert(typeof(largest) == 'u64' and largest - 1 < largest)";
     vm.run(c"@main.luau", source).unwrap();
+}
+
+#[test]
+fn a_module_that_has_itself_inside_is_an_error() {
+    fn endless() -> Vec<Module> {
+        vec![Module {
+            name: c"again",
+            functions: Vec::new,
+            modules: endless,
+            refused: Vec::new,
+        }]
+    }
+    const MODULES: &[Module] = &[Module {
+        name: c"@rust/mirror",
+        functions: Vec::new,
+        modules: endless,
+        refused: Vec::new,
+    }];
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory::new(&[]), MODULES).unwrap();
+    let error = vm.run(c"@main.luau", b"require('@rust/mirror')");
+    let error = error.unwrap_err();
+    assert!(
+        error.contains("too many modules inside each other"),
+        "{error}"
+    );
 }

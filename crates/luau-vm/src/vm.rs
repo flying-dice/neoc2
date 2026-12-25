@@ -240,6 +240,11 @@ impl Vm {
     /// own rules, and these modules of Rust functions. Only a script whose name starts with `@` can
     /// use it: what follows is its path.
     ///
+    /// If several modules have the same name, scripts get them as one, and so with the modules inside them. Each
+    /// changes those before it: its functions take the place of theirs, and to read a name that it
+    /// [refuses](Module::refused) is an error with its reason. So a host can take a generated module, and decide on
+    /// some functions itself.
+    ///
     /// Each VM can try this once. If that fails, such as for too little memory, it stays without
     /// `require`. A second call returns an error, and changes nothing.
     pub fn add_require(
@@ -263,11 +268,11 @@ impl Vm {
 
     /// Runs a script with globals and modules of its own, until neither it nor anything that it started has something left to do.
     ///
-    /// The first error that nothing in the script catches ends all of it, also one in a task that the script has started. What
-    /// still waits then never goes on, and what it left for its end does not run.
+    /// The first error that nothing in the script catches ends all of it, also one in a task that the script has started. The
+    /// one that failed still runs what it left for its end, until that waits. The others just stop, without theirs.
     ///
-    /// On a thread that is running tokio already, a script fails as soon as it calls an `async` function, or when all that is left of it waits for a time,
-    /// because tokio cannot wait inside itself. Such a program calls this on a thread of its own, or with
+    /// On a thread that is running tokio already, a script fails when an `async` function that it called is to start, or when all
+    /// that is left of it waits for a time, because tokio cannot wait inside itself. Such a program calls this on a thread of its own, or with
     /// `tokio::task::spawn_blocking` if its runtime gives threads enough stack.
     ///
     /// Luau shows a `name` that starts with `=` or `@` as it is, without that sign.
@@ -350,8 +355,11 @@ impl Offer {
         )
     }
 
-    /// For a function that any script may call, and that returns no integer.
-    pub(crate) fn native(name: &'static CStr, function: NativeFunction) -> Self {
+    /// For a function that returns no integer.
+    ///
+    /// # Safety
+    /// It must be sound to call it from any script.
+    pub(crate) unsafe fn native(name: &'static CStr, function: NativeFunction) -> Self {
         Self::with(name, function, false)
     }
 
