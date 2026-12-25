@@ -113,7 +113,11 @@ impl Vm {
     ///
     /// A script that goes over a limit is stopped at its next loop turn, call or return, and cannot
     /// catch that. An error handler or metamethod in Rust may still run before. Destructors in Rust
-    /// run. The VM can then run the next script.
+    /// run. The VM can then run the next script. A script that ends by itself, but after its time, is
+    /// an error too, although it ran to its end.
+    ///
+    /// Another thread watches the time, so a script can go on for as long as the operating system
+    /// takes to wake that.
     ///
     /// The limits are no wall around hostile scripts. A Rust function runs to its end before the
     /// script stops. So does one of Luau's own, and to find one long text in another, as

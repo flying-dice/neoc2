@@ -9,7 +9,8 @@ Feature: Keep a script within limits
   script runs, with what scripts have made and Luau's own libraries.
 
   A script that goes over a limit stops for good at its next loop turn, call or return. It gets no time to clean up, while destructors in Rust run.
-  Up to that point, a Rust function that is an error handler or a metamethod of the script may still run.
+  Up to that point, a Rust function that is an error handler or a metamethod of the script may still run. A script that ends by itself, but after
+  its time, has failed too.
 
   This does not make a hostile script safe to run. These do not stop at a limit:
   - a Rust function, or one of Luau's own, until it returns. To find a long text in a longer one with `string.find(text, long, 1, true)` can take

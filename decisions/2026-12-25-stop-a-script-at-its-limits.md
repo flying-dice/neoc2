@@ -27,11 +27,14 @@ There the VM may change, but an error is not possible.
 - **Memory** is what Luau's allocator holds for one VM, never more than the limit while a script runs. The program itself is
   not limited.
 - **One thread for the whole process** watches the time. It sets `interrupt` when a deadline has passed, and never after the run has ended.
+  So a script can go on for as long as the operating system takes to wake that thread. To ask the clock at every loop turn, call and return instead
+  made a loop 16 times slower.
 - **Garbage hardly counts.** When half of what was free is used up, we have Luau call `interrupt` at its next step of a collection, and collect
   everything there. We also collect before a script, if more than a sixteenth of the limit is in use. That much must be used between two
   collections, so that a script near its limit does not only collect.
 - **Over a limit, the script ends.** Each turn of a loop, call and return raises again, so catching it does not help. The script gets no time to
-  clean up, and no warning before. The error names the limit, its value and the line.
+  clean up, and no warning before. The error names the limit, its value and the line. If no line runs, because the script has already ended or
+  not begun yet, there is none to name.
 - **The VM goes on.** After a script was stopped, we forget its modules and collect all garbage, so what it held is
   released. Then the next script can run.
 
@@ -47,15 +50,16 @@ There the VM may change, but an error is not possible.
   [#5](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/5).
 - If memory runs out in a coroutine or a module, the line can be the one that resumed or required it.
 - Until its next loop turn, call or return, a stopped script may still reach a Rust function as an error handler or metamethod.
-- Not limited: a Rust function until it returns, what Rust holds in memory of its own, compiling, native code, and a
-  `.config.luau`, which has a VM of its own.
+- Not limited: a Rust function until it returns, what Rust holds in memory of its own, the time and memory it takes to compile, the memory for
+  native code, and a `.config.luau`, which has a VM of its own.
 - One of Luau's own functions runs to its end too. To find a text of 0.5 MB in one of 1 MB took 5 seconds, since `string.find` without patterns
   compares again at each place and never looks at `interrupt`. To close that gap needs a change in Luau, or a `string.find` of our own.
 - Against hostile scripts, a program needs a process around them.
 
 ## Left open
 
-- Files, connections, tasks and output have no limits: scripts cannot open any yet. Each can get one with the module that opens it.
+- How much a script may print has no limit.
+- Files, connections and tasks have none either: scripts cannot open any yet. Each can get one with the module that opens it.
 - Whether tasks that wait share the deadline of their run: with [#5](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/5).
 - A limit for an app with several VMs, and what an app gets by default: with NeoCloud.
 - A way for a Rust function to see the deadline, or to count its own memory: when one needs it.

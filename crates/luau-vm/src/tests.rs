@@ -3,7 +3,7 @@
 use std::{
     alloc::{Layout, alloc, dealloc, realloc},
     cell::Cell,
-    ffi::{CString, c_void},
+    ffi::{CString, c_int, c_void},
     fmt, io,
     panic::panic_any,
     ptr,
@@ -14,8 +14,8 @@ use std::{
 };
 
 use luau_sys::{
-    lua_close, lua_createtable, lua_newstate, lua_pushboolean, lua_pushstring, lua_rawseti,
-    lua_setfield, lua_setmetatable, lua_setreadonly,
+    LUA_GCSTEP, lua_close, lua_createtable, lua_gc, lua_newstate, lua_pushboolean, lua_pushstring,
+    lua_rawseti, lua_setfield, lua_setmetatable,
 };
 
 use crate::{
@@ -944,6 +944,7 @@ fn a_script_that_ends_too_late_has_not_succeeded() {
     // SAFETY: the limiter stays here until the state is closed.
     unsafe {
         let main = limiter.new_state();
+        assert!(!main.is_null());
         limiter.attach(main);
         limiter.set(time_limit(Duration::from_millis(1)));
         let error = limiter.within(|| {
@@ -1045,15 +1046,18 @@ fn a_vm_never_holds_more_than_its_limit() {
 /// Luau moves a weak table to a smaller place in a collection, and asks for that place first.
 #[test]
 fn a_collection_keeps_to_the_limit_and_stops_nothing() {
-    const TABLE: usize = 32 << 16;
-    const SMALLER_TABLE: usize = TABLE / 2;
+    const ENTRIES: usize = 1 << 16;
+    const BYTES_PER_ENTRY: usize = 32;
+    const TABLE_BYTES: usize = ENTRIES * BYTES_PER_ENTRY;
+    const SMALLER_TABLE_BYTES: usize = TABLE_BYTES / 2;
 
     let limiter = Limiter::new();
     // SAFETY: the limiter stays here until the state is closed. `main` has room for three values.
     unsafe {
         let main = limiter.new_state();
+        assert!(!main.is_null());
         limiter.attach(main);
-        lua_createtable(main, 0, 1 << 16);
+        lua_createtable(main, 0, ENTRIES as c_int);
         lua_createtable(main, 0, 1);
         lua_pushstring(main, c"vs".as_ptr());
         lua_setfield(main, -2, c"__mode".as_ptr());
@@ -1062,24 +1066,33 @@ fn a_collection_keeps_to_the_limit_and_stops_nothing() {
             lua_pushboolean(main, 1);
             lua_rawseti(main, -2, -key);
         }
-        let before = limiter.used.get();
-        assert!(before > TABLE);
-        let collect_with_room = |room| {
+        let before = limiter.used();
+        assert!(before > TABLE_BYTES);
+        let limit_to = |memory| {
             limiter.set(Limits {
                 time: None,
-                memory: Some(before + room),
+                memory: Some(memory),
             });
-            // With a script there already, it collects as in the middle of one.
-            limiter.start_script(main);
-            assert!(!limiter.was_stopped());
-            limiter.used.get()
         };
-        // The first call only makes `main` the script.
-        lua_setreadonly(main, -1, 1);
-        collect_with_room(0);
-        lua_setreadonly(main, -1, 0);
-        assert!(collect_with_room(SMALLER_TABLE / 2) > TABLE);
-        assert!(collect_with_room(SMALLER_TABLE * 2) < TABLE);
+        // Far from the limit, so nothing is collected yet.
+        limit_to(1 << 30);
+        limiter.start_script(main);
+        for room in [SMALLER_TABLE_BYTES / 2, SMALLER_TABLE_BYTES * 2] {
+            limit_to(before + room);
+            // Steps as Luau takes them by itself, to the end of the collection that it is in, and
+            // then for a whole one.
+            for _ in 0..2 {
+                while lua_gc(main, LUA_GCSTEP, 1) == 0 {}
+            }
+            assert!(!limiter.was_stopped());
+            let fits = room > SMALLER_TABLE_BYTES;
+            assert_eq!(limiter.used() < TABLE_BYTES, fits);
+            if !fits {
+                limiter.collect(main);
+                assert!(!limiter.was_stopped());
+                assert!(limiter.used() > TABLE_BYTES);
+            }
+        }
         limiter.end_script();
         limiter.detach();
         lua_close(main);
@@ -1108,7 +1121,7 @@ fn a_limit_is_told_as_it_was_set() {
 }
 
 #[test]
-fn garbage_does_not_count_against_a_script() {
+fn discarded_values_are_reclaimed_within_the_limit() {
     let limits = Limits {
         time: None,
         memory: Some(16 << 20),

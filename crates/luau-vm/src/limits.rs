@@ -29,17 +29,18 @@ pub struct Limits {
 /// Luau has its address, so it stays where it is until the VM is closed.
 pub(crate) struct Limiter {
     limits: Cell<Limits>,
-    pub used: Cell<usize>,
+    used: Cell<usize>,
     /// With more than this, garbage is due for collection.
     collect_above: Cell<usize>,
     main: Cell<*mut lua_State>,
     /// The state of the script whose memory is limited. Null if no script runs, or without such a limit.
     memory_limited_script: Cell<*mut lua_State>,
-    /// Whether we have Luau collect. What it asks for meanwhile, it can do without.
-    collecting: Cell<bool>,
     deadline: Cell<Option<Instant>>,
     /// How often the script went on although garbage was due.
     turns_waited: Cell<u32>,
+    /// Whether `stopped` is for memory that was refused, and nothing has shown yet who asked for it.
+    /// Luau asks for some during a collection too, and can do without.
+    refused_just_now: Cell<bool>,
     /// Why the script was stopped, for its host.
     stopped: RefCell<Option<Stopped>>,
 }
@@ -57,7 +58,7 @@ impl Limiter {
             collect_above: Cell::new(usize::MAX),
             main: Cell::new(ptr::null_mut()),
             memory_limited_script: Cell::new(ptr::null_mut()),
-            collecting: Cell::new(false),
+            refused_just_now: Cell::new(false),
             deadline: Cell::new(None),
             turns_waited: Cell::new(0),
             stopped: RefCell::default(),
@@ -131,8 +132,10 @@ impl Limiter {
 
     /// Limits the memory from here on, and names the line of `script` if it needs more.
     ///
-    /// `script` must be a new state that is about to run, and nothing else may run in the VM.
-    pub fn start_script(&self, script: *mut lua_State) {
+    /// # Safety
+    /// `script` must be a new state that is about to run, and alive until [`end_script`](Self::end_script).
+    /// Nothing else may run in the VM.
+    pub unsafe fn start_script(&self, script: *mut lua_State) {
         let Some(limit) = self.limits.get().memory else {
             return;
         };
@@ -153,6 +156,11 @@ impl Limiter {
             // SAFETY: the VM is open.
             unsafe { self.stop_for_time(self.main.get()) };
         }
+    }
+
+    #[cfg(test)]
+    pub fn used(&self) -> usize {
+        self.used.get()
     }
 
     pub fn was_stopped(&self) -> bool {
@@ -177,6 +185,9 @@ impl Limiter {
         let script = self.memory_limited_script.get();
         let limit = size_text(limit);
         let reason = format!("the script needs more memory than its limit of {limit}");
+        if !self.was_stopped() {
+            self.refused_just_now.set(true);
+        }
         // SAFETY: a script runs, so its state and the VM are alive.
         unsafe {
             self.record_stop(script, reason);
@@ -226,16 +237,31 @@ impl Limiter {
     }
 
     /// Luau must be idle, or be about to collect or done with it, with `l` running.
-    fn collect(&self, l: *mut lua_State) {
-        self.collecting.set(true);
+    pub fn collect(&self, l: *mut lua_State) {
         // SAFETY: as above, and it raises nothing: Luau catches what can fail in a collection.
         unsafe { lua_gc(l, LUA_GCCOLLECT, 0) };
-        self.collecting.set(false);
+        self.excuse_refusal();
         self.plan_collection();
     }
 
-    /// Here the VM may change, but Luau cannot take an error.
-    fn at_collection_step(&self, l: *mut lua_State) {
+    /// The refusal was during a collection, so it stops no script.
+    fn excuse_refusal(&self) {
+        if self.refused_just_now.take() {
+            self.stopped.take();
+        }
+    }
+
+    /// Before and after each step of a collection that Luau does by itself. Here the VM may change,
+    /// but Luau cannot take an error.
+    ///
+    /// `phase` is 0 before a step. After one it is the phase in which the step began, and only the
+    /// first, which is 0 too, asks for no memory.
+    fn at_collection_step(&self, l: *mut lua_State, phase: c_int) {
+        if phase > 0 {
+            self.excuse_refusal();
+        }
+        // What was refused before this step, a script had asked for.
+        self.refused_just_now.set(false);
         if self.used.get() > self.collect_above.get() {
             self.collect(l);
             self.stop_interrupting(l);
@@ -298,9 +324,7 @@ unsafe extern "C-unwind" fn allocate(
                 && used > limit
                 && !limiter.memory_limited_script.get().is_null()
             {
-                if !limiter.collecting.get() {
-                    limiter.stop_for_memory(limit);
-                }
+                limiter.stop_for_memory(limit);
                 return ptr::null_mut();
             }
             limiter.request_collection();
@@ -338,7 +362,7 @@ unsafe extern "C-unwind" fn interrupt(l: *mut lua_State, collecting: c_int) {
         lua_getallocf(l, &mut limiter);
         let limiter = &*limiter.cast::<Limiter>();
         if collecting >= 0 {
-            limiter.at_collection_step(l);
+            limiter.at_collection_step(l, collecting);
         } else if limiter.at_script_step(l) {
             lua_rawcheckstack(l, 1);
             // The reason goes to the host. Only an error handler of the script could see this value.

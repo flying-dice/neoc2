@@ -16,7 +16,6 @@ use luau_sys::{
 use super::configuration;
 use crate::{
     Error, Files, Limits, Module, Offer, Vm,
-    limits::end_time,
     tests::{ALLOCATIONS_LEFT, allocate},
     vm::load_source,
 };
@@ -115,7 +114,7 @@ fn a_limit_holds_in_a_module_and_names_its_line() {
     vm.add_require(files, &[]).unwrap();
     vm.register(c"end_time", |state| {
         // SAFETY: the script that calls this has a limit for its time.
-        unsafe { end_time(state.0) };
+        unsafe { state.end_time() };
         state.return_nothing()
     })
     .unwrap();
