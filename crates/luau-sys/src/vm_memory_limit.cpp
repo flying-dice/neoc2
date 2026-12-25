@@ -1,4 +1,4 @@
-// Luau has no way to give a VM a limit for its memory after it was made, as its own library does for a configuration.
+// Luau's library makes the VM of a configuration itself, without a limit for its memory. Luau has nothing to set one afterwards.
 
 #include <cstddef>
 #include <cstdlib>
@@ -19,7 +19,7 @@ static void* allocateWithinLimit(void* vm, void* block, size_t oldSize, size_t n
     }
     auto state = static_cast<global_State*>(vm);
     size_t limit = reinterpret_cast<size_t>(state->cb.userdata);
-    if (newSize > oldSize && (newSize > limit || state->totalbytes > limit - newSize))
+    if (newSize > oldSize && (state->totalbytes > limit || newSize - oldSize > limit - state->totalbytes))
         return nullptr;
     return realloc(block, newSize);
 }

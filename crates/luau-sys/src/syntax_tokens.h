@@ -298,7 +298,7 @@ struct TokenSerialize : Luau::AstVisitor
             advancePosition(commentText);
             LUAU_ASSERT(currentPosition == comment->location.end);
 
-            // TODO: currently the text includes the `--` / `--[[` characters, should it?
+            // The text has the `--` or `--[[` in it, as in Lute.
             auto kind = comment->type == Luau::Lexeme::Comment ? Trivia::SingleLineComment : Trivia::MultiLineComment;
             result.emplace_back(Trivia{kind, comment->location, commentText});
         }

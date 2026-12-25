@@ -8,6 +8,8 @@
 
 #include "Luau/Ast.h"
 #include "Luau/BuiltinDefinitions.h"
+#include "Luau/BytecodeBuilder.h"
+#include "Luau/Compiler.h"
 #include "Luau/Config.h"
 #include "Luau/ConfigResolver.h"
 #include "Luau/FileResolver.h"
@@ -94,9 +96,38 @@ struct Files
     }
 
 private:
+    // Nothing for a source that is wrong, nested too deeply, or too large for the VM of a configuration.
+    static std::optional<std::string> compileConfiguration(const std::string& source)
+    {
+        // The limit of that VM only counts once it has the bytecode. Loaded, small constants take about 16 times as much.
+        constexpr size_t kMostBytecode = size_t(4) << 20;
+
+        Luau::Allocator allocator;
+        Luau::AstNameTable names(allocator);
+        Luau::ParseResult result = Luau::Parser::parse(source.data(), source.size(), names, allocator);
+        if (!result.errors.empty() || findTooDeep(result.root))
+            return std::nullopt;
+        try
+        {
+            Luau::BytecodeBuilder bytecode;
+            Luau::compileOrThrow(bytecode, result, names, Luau::CompileOptions{});
+            if (bytecode.getBytecode().size() > kMostBytecode)
+                return std::nullopt;
+            return bytecode.getBytecode();
+        }
+        catch (const Luau::CompileError&)
+        {
+            return std::nullopt;
+        }
+    }
+
     // As `require` does it.
     void runConfiguration(const std::string& source, Luau::Config& result, const Luau::ConfigOptions::AliasOptions& aliases) const
     {
+        std::optional<std::string> bytecode = compileConfiguration(source);
+        if (!bytecode)
+            return;
+
         Clock::time_point end;
         Luau::InterruptCallbacks callbacks;
         callbacks.initCallback = [&](lua_State* configuration)
@@ -113,7 +144,7 @@ private:
             if (Clock::now() >= *static_cast<Clock::time_point*>(lua_getthreaddata(configuration)))
                 luaL_errorL(configuration, "configuration execution timed out");
         };
-        Luau::extractLuauConfig(source, result, aliases, callbacks);
+        Luau::extractLuauConfigFromBytecode(*bytecode, result, aliases, callbacks);
     }
 
     std::optional<std::string> popText() const

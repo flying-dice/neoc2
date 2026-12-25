@@ -37,6 +37,8 @@ pub(crate) const MODULE_FILES: lute_ModuleFiles = lute_ModuleFiles {
     prepare_configuration,
 };
 
+/// Until the VM has the text, it is in the memory of the host, as what every Rust function returns. That does not count for the
+/// limit of a script: `fs.read` in a script does the same.
 unsafe extern "C-unwind" fn read_file(l: *mut lua_State) -> c_int {
     // SAFETY: called with the path of a file.
     unsafe {
@@ -53,7 +55,7 @@ unsafe extern "C-unwind" fn resolve_file(l: *mut lua_State) -> c_int {
     // SAFETY: called as `resolve_module`, which has checked that there is a navigator, and has just used it.
     unsafe {
         resolve_module(l);
-        if with_navigator(kept_navigator(l), |navigator| navigator.is_at_rust_module()) {
+        if with_kept_navigator(l, |navigator| navigator.is_at_rust_module()) {
             lua_pushnil(l);
         }
     }
@@ -79,8 +81,7 @@ unsafe extern "C-unwind" fn read_configurations(l: *mut lua_State) -> c_int {
         let mut place = 0;
         for (path, is_luau) in files {
             // One at a time, as only what the VM has counts for its memory limit.
-            let Some(contents) =
-                with_navigator(kept_navigator(l), |navigator| navigator.read(&path))
+            let Some(contents) = with_kept_navigator(l, |navigator| navigator.read_located(&path))
             else {
                 continue;
             };
@@ -111,14 +112,19 @@ unsafe fn ask_about_path<R>(
     // SAFETY: as above.
     unsafe {
         let path = CStr::from_ptr(luaL_checklstring(l, 1, ptr::null_mut()));
-        with_navigator(kept_navigator(l), |navigator| {
-            ask(navigator, &path_of(path)?)
-        })
+        with_kept_navigator(l, |navigator| ask(navigator, &path_of(path)?))
     }
 }
 
 /// # Safety
-/// `l` must be running a call. The navigator lives as long as the VM, and nothing may call Luau while it is in use.
+/// `l` must be running a call, and `ask` must not call Luau.
+unsafe fn with_kept_navigator<R>(l: *mut lua_State, ask: impl FnOnce(&Navigator) -> R) -> R {
+    // SAFETY: as above. The navigator lives as long as the VM.
+    unsafe { with_navigator(kept_navigator(l), |navigator| ask(navigator)) }
+}
+
+/// # Safety
+/// `l` must be running a call.
 unsafe fn kept_navigator(l: *mut lua_State) -> *mut c_void {
     // SAFETY: as above, so there is room for one value.
     unsafe {

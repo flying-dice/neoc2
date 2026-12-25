@@ -53,12 +53,18 @@ struct DepthLimiter : Luau::AstVisitor
     }
 };
 
-static void checkDepth(lua_State* L, Luau::AstNode* root)
+// The first node that is too deep, or null.
+static Luau::AstNode* findTooDeep(Luau::AstNode* root)
 {
     DepthLimiter limiter;
     root->visit(&limiter);
-    if (limiter.tooDeep)
-        luaL_error(L, "the syntax at line %d is nested too deeply", int(limiter.tooDeep->location.begin.line + 1));
+    return limiter.tooDeep;
+}
+
+static void checkDepth(lua_State* L, Luau::AstNode* root)
+{
+    if (Luau::AstNode* tooDeep = findTooDeep(root))
+        luaL_error(L, "the syntax at line %d is nested too deeply", int(tooDeep->location.begin.line + 1));
 }
 
 } // namespace

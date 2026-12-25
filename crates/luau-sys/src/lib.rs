@@ -150,7 +150,7 @@ unsafe extern "C-unwind" {
     pub fn lute_parse(l: *mut lua_State) -> c_int;
     pub fn lute_parse_expression(l: *mut lua_State) -> c_int;
 
-    /// From `memory.cpp`. Lets a VM that `luaL_newstate` has made take no more bytes than this from now on, and
+    /// From `vm_memory_limit.cpp`. Lets a VM that `luaL_newstate` has made take no more bytes than this from now on, and
     /// uses its `userdata` for that.
     pub fn limit_vm_memory(l: *mut lua_State, limit: usize);
 

@@ -1,4 +1,4 @@
-// Counts what Luau's parser, compiler and type checker take, which is not in the memory of the VM.
+// Counts what Luau's own tools take for a script, such as its parser and compiler. That is not in the memory of the VM.
 #pragma once
 
 #include <cstddef>
@@ -8,6 +8,8 @@
 
 // While this lives, what C++ takes on this thread counts for the VM: it asks the allocator of the VM for as much, and gives that
 // back at the end. If the allocator refuses, `operator new` throws `std::bad_alloc`, as if the system had no memory left.
+//
+// What the VM itself takes and gives back meanwhile does not count here, also if its allocator uses `operator new`.
 class NativeMemory
 {
 public:
@@ -26,14 +28,25 @@ private:
     struct Reserved
     {
         Reserved* next;
+        // Without this header.
         size_t size;
     };
 
-    bool reserve(size_t size);
+    // The allocator of the VM while this lives.
+    static void* allocateForVm(void* data, void* block, size_t oldSize, size_t newSize);
 
-    lua_Alloc allocate;
-    void* allocator;
+    // Asks the allocator that the VM had before.
+    void* askVm(void* block, size_t oldSize, size_t newSize);
+    bool reserve(size_t size);
+    void giveBackUnused();
+
+    lua_State* L;
     NativeMemory* outer;
+    // What the VM had before, and gets back.
+    lua_Alloc replaced;
+    // The same, or the one behind it if another one of these lives for the VM.
+    lua_Alloc allocate;
+    void* data;
     // Nothing uses this memory, so most systems only give its addresses.
     Reserved* reserved = nullptr;
     size_t reservedSize = 0;

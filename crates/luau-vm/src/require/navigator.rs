@@ -393,7 +393,12 @@ impl Navigator {
     /// What is in the file with this name, or `None` if it cannot be read. The name can come from [`Self::resolved_path`],
     /// or from a script. The module that was found last does not matter.
     pub(super) fn read(&self, name: &Path) -> Option<Vec<u8>> {
-        self.files.read(&self.file_named(name)?.real_path).ok()
+        self.read_located(&self.file_named(name)?.real_path)
+    }
+
+    /// The same for a file from [`Self::configurations_around`].
+    pub(super) fn read_located(&self, file: &Path) -> Option<Vec<u8>> {
+        self.files.read(file).ok()
     }
 
     fn file_named(&self, name: &Path) -> Option<File> {
@@ -404,8 +409,8 @@ impl Navigator {
         matches!(self.found, Found::Rust(_))
     }
 
-    /// The configurations of all folders around the module with this name, for [`Self::read`], from the outermost to the
-    /// closest, and whether each is written in Luau. As in Lute, the working folder is the outermost for a relative name,
+    /// The configurations of all folders around the module with this name, for [`Self::read_located`], from the
+    /// outermost to the closest, and whether each is written in Luau. As in Lute, the working folder is the outermost for a relative name,
     /// and a folder with two is left out. The module that was found last does not matter.
     pub(super) fn configurations_around(
         &self,
@@ -422,7 +427,7 @@ impl Navigator {
             let find_file = |name: &str| self.file_named(&folder.join(name));
             let (status, file) = configuration_of(find_file);
             if let Some(file) = file {
-                found.push((file.path, status == CONFIG_PRESENT_LUAU));
+                found.push((file.real_path, status == CONFIG_PRESENT_LUAU));
             }
         }
         found.reverse();

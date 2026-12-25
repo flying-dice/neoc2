@@ -199,6 +199,44 @@ mod tests {
         assert_eq!(tag_of_first_result(around, "shop/../pears.luau"), "number");
     }
 
+    /// As a host does that keeps the files of a script in a folder which the script does not know.
+    struct InFolder(Listed);
+
+    impl Files for InFolder {
+        fn locate(&self, name: &Path) -> Option<PathBuf> {
+            Some(Path::new("/shop").join(name))
+        }
+        fn name(&self, file: &Path) -> PathBuf {
+            self.0.name(file)
+        }
+        fn real_path(&self, file: &Path) -> Option<PathBuf> {
+            self.0.real_path(file)
+        }
+        fn is_directory(&self, path: &Path) -> bool {
+            self.0.is_directory(path)
+        }
+        fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
+            self.0.read(file)
+        }
+        fn alias(&self, name: &str, from: &Path) -> Option<PathBuf> {
+            self.0.alias(name, from)
+        }
+    }
+
+    #[test]
+    fn a_configuration_is_located_once() {
+        let mut vm = Vm::new().unwrap();
+        let files = InFolder(Listed(&[
+            ("/shop/pears.luau", Some("local price = 3 return price")),
+            ("/shop/.luaurc", Some("{ \"languageMode\": \"strict\" }")),
+        ]));
+        vm.add_require(files, &[LUAU], Permissions::everything())
+            .unwrap();
+        let source = b"local luau = require('@test/luau')
+            assert(luau.type_of_module('pears.luau').head[1].tag == 'number')";
+        vm.run(c"@main.luau", source).unwrap();
+    }
+
     /// What it takes would otherwise come on top of what the calling VM can take.
     #[test]
     fn a_configuration_that_takes_too_much_is_left_out() {
@@ -409,6 +447,8 @@ mod tests {
             vec![
                 ("/shop/deep.luau", Some(deep)),
                 ("/shop/too_deep.luau", Some(too_deep)),
+                ("/market/.config.luau", Some(too_deep)),
+                ("/market/pears.luau", Some("--!strict\nreturn 3")),
                 (
                     "/shop/main.luau",
                     Some("--!strict\nreturn require('./too_deep')"),
@@ -425,7 +465,9 @@ mod tests {
             for _, path in { '/shop/too_deep.luau', '/shop/main.luau' } do
                 local ok, message = pcall(luau.type_of_module, path)
                 assert(not ok and string.find(message, 'nested too deeply'), tostring(message))
-            end";
+            end
+            -- A configuration that cannot run is left out.
+            assert(luau.type_of_module('/market/pears.luau').head[1].tag == 'number')";
         vm.run(c"@/shop/main.luau", source).unwrap();
     }
 
@@ -444,12 +486,7 @@ mod tests {
                 ("/shop/pears.luau", Some("--!strict\nreturn 3")),
             ]
         });
-        // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
-        let mut vm =
-            unsafe { Vm::open(lua_newstate(Some(allocate_within_limit), ptr::null_mut())) }
-                .unwrap();
-        vm.add_require(Listed(&*FILES), &[LUAU], Permissions::everything())
-            .unwrap();
+        let mut vm = vm_within_limit(Listed(&*FILES));
         vm.run(
             c"@/shop/main.luau",
             b"local luau = require('@test/luau')
@@ -477,12 +514,44 @@ mod tests {
             end",
         )
         .unwrap();
-        // Less than what is reserved at once is enough for a small one.
-        LIMIT.set(USED.get() + 500_000);
-        let small = b"local luau = require('@test/luau') luau.compile('return 1')";
-        vm.run(c"@/shop/main.luau", small).unwrap();
         drop(vm);
         assert_eq!(USED.get(), 0);
+    }
+
+    /// What is taken for the compiler in advance must not be missing for its result.
+    #[test]
+    fn compiling_needs_no_more_than_what_it_uses() {
+        let compiles_with = |left: u32| {
+            LIMIT.set(usize::MAX);
+            let mut vm = vm_within_limit(Shop);
+            vm.offer(c"leave", |left: u32| LIMIT.set(USED.get() + left as usize))
+                .unwrap();
+            let source = format!(
+                "local luau = require('@test/luau')
+                local source = `return '{{string.rep('a', 40000)}}'`
+                leave({left})
+                luau.compile(source)",
+            );
+            vm.run(c"@/shop/main.luau", source.as_bytes()).is_ok()
+        };
+        let enough = (0..300)
+            .map(|step| step * 4096)
+            .find(|&left| compiles_with(left));
+        let enough = enough.unwrap();
+        assert!(enough > 40_000);
+        for more in (0..50).map(|step| step * 4096) {
+            assert!(compiles_with(enough + more), "{enough} and {more}");
+        }
+    }
+
+    fn vm_within_limit(files: impl Files + 'static) -> Vm {
+        // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
+        let mut vm =
+            unsafe { Vm::open(lua_newstate(Some(allocate_within_limit), ptr::null_mut())) }
+                .unwrap();
+        vm.add_require(files, &[LUAU], Permissions::everything())
+            .unwrap();
+        vm
     }
 
     thread_local! {
