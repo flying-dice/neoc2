@@ -455,7 +455,7 @@ impl<'a> Reader<'a> {
         Ok((name, value, entry))
     }
 
-    /// Reads `name =` or `["name"] =`. `None` if the next entry has no name.
+    /// Reads `name =`, `["name"] =` or `[ [[name]] ] =`. `None` if the next entry has no name.
     fn name(&mut self) -> Result<Option<String>, Mistake> {
         let start = self.at;
         if self.long_text_start().is_some() {
@@ -463,8 +463,11 @@ impl<'a> Reader<'a> {
         }
         let name = if self.take("[") {
             self.skip_space()?;
-            let is_text = self.rest().starts_with(['"', '\'']);
-            let name = is_text.then(|| self.text()).transpose()?;
+            let name = if self.rest().starts_with(['"', '\'']) {
+                Some(self.text()?)
+            } else {
+                self.long_text()?.map(str::to_owned)
+            };
             self.skip_space()?;
             name.filter(|_| self.take("]"))
         } else {
@@ -533,6 +536,8 @@ return { -- ü
             let table = parse(&file).unwrap();
             assert_eq!(table.items[0].text(), Some(expected), "{text}");
             assert_eq!(table.get("a").unwrap().text(), Some(expected), "{text}");
+            let table = parse(&format!("return {{ [ {text} ] = 1 }}")).unwrap();
+            assert!(table.get(expected).is_some(), "{text}");
         }
     }
 

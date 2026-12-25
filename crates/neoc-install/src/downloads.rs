@@ -133,7 +133,10 @@ impl Downloads {
             fs::write(place.join(path), &**text).map_err(in_folder)?;
         }
         if let Some(library) = library {
-            fs::write(library_in(folder, release), library).map_err(in_folder)?;
+            // Never in the place of a file of the package, which can have this name in upper case.
+            let path = library_in(folder, release);
+            let file = File::create_new(&path).and_then(|mut file| file.write_all(&library));
+            file.map_err(|error| in_file(&path, &error))?;
         }
         write_record(folder, package).map_err(in_folder)?;
         Ok(warnings_for_names(package, &files, &configurations))

@@ -45,7 +45,10 @@ fn is_tag(tag: &str) -> bool {
     let numbers = version
         .split_once('-')
         .map_or(version, |(numbers, _)| numbers);
-    let is_number = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+    let is_number = |part: &str| {
+        let has_digits_only = !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+        has_digits_only && (part == "0" || !part.starts_with('0'))
+    };
     numbers.split('.').count() == 3 && numbers.split('.').all(is_number)
 }
 
@@ -55,7 +58,7 @@ mod tests {
 
     #[test]
     fn a_package_is_known_by_its_folder() {
-        for release in ["example/pears@v1.2.0", "a/b.c@v0.0.1-rc.1", "A/B@V1.2.0"] {
+        for release in ["example/pears@v1.2.0", "a/b.c@v0.0.10-rc.1", "A/B@V1.2.0"] {
             let folder = folder_of(release);
             assert!(is_package(&folder), "{release}");
             assert!(is_package(&Path::new("/shop").join(&folder)), "{release}");
@@ -72,6 +75,8 @@ mod tests {
             "example/pears@v1.2",
             "example/pears@v1.2.0.1",
             "example/pears@v1..0",
+            "example/pears@v01.2.3",
+            "example/pears@v1.2.00",
             "example/pears@1.2.0",
             "example/@v1.2.0",
             "example/pears@v1.2.0/pears",

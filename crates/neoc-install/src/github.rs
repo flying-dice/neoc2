@@ -56,11 +56,12 @@ impl GitHub {
             let server = self.server();
             format!("{server} has no public repository `{repository}` with a release")
         })?;
-        // GitHub leads to `releases/tag/v1.2.0`, or without a release to `releases`.
+        // GitHub leads to `releases/tag/v1.2.0`, or without a release to `releases`. A tag can have a `/` too, and is all that
+        // follows.
         let (_, tag) = response
             .get_uri()
             .path()
-            .rsplit_once("/releases/tag/")
+            .split_once("/releases/tag/")
             .ok_or_else(|| format!("`{repository}` has no release"))?;
         if !tag.starts_with('v') {
             return Err(format!(

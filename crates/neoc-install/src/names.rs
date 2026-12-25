@@ -18,10 +18,14 @@ pub fn is_valid(name: &str) -> bool {
     name.bytes().all(is_allowed) && !name.trim_matches('.').is_empty()
 }
 
+/// In bytes, for a file or folder. Most drives for Linux take no more, and no other takes less.
+const LONGEST_NAME: usize = 255;
+
 /// Whether every system can have a file or folder with this name.
 pub fn is_portable(name: &str) -> bool {
     let is_refused = |letter: char| letter.is_control() || r#"/\:*?"<>|"#.contains(letter);
     !name.is_empty()
+        && name.len() <= LONGEST_NAME
         && !name.contains(is_refused)
         && !name.ends_with(['.', ' '])
         && !is_device(name)

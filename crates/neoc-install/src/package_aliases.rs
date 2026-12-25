@@ -14,6 +14,9 @@ use crate::{
     luau_data, names,
 };
 
+/// In bytes, for a name in a warning.
+const LONGEST_NAME: usize = 100;
+
 /// For the names in one package. Nobody reads more, and a package can have a million.
 const MOST_WARNINGS: usize = 20;
 
@@ -91,17 +94,23 @@ pub fn warnings_for_names(
                 return warnings;
             }
             warnings.push(format!(
-                "warning: {path} of `{}` loads `@{name}`, but the package does not say what that is, so it will not be found",
-                package.release
+                "warning: {path} of `{}` loads `@{}`, but the package does not say what that is, so it will not be found",
+                package.release,
+                start_of(&name)
             ));
         }
     }
     warnings
 }
 
-/// Luau does not tell upper from lower case in names.
+/// Luau does not tell upper from lower case in names. Of a long one, only the start counts here.
 fn lower_case(name: &str) -> String {
-    name.to_ascii_lowercase()
+    start_of(name).to_ascii_lowercase()
+}
+
+/// A package can have a name that fills the memory several times once it is in a warning.
+fn start_of(name: &str) -> &str {
+    &name[..name.floor_char_boundary(LONGEST_NAME)]
 }
 
 /// The names that the files with aliases in each folder explain. `None` for a file that neoc cannot read, such as one that computes

@@ -116,8 +116,14 @@ impl Files {
     }
 }
 
+/// In upper and lower case, as for `require`.
 fn is_script(path: &str) -> bool {
-    path.ends_with(".luau") || path.ends_with(".lua")
+    let ending = path.rsplit_once('.').map(|(_, ending)| ending);
+    ending.is_some_and(|ending| {
+        ["luau", "lua"]
+            .iter()
+            .any(|known| ending.eq_ignore_ascii_case(known))
+    })
 }
 
 fn broken(error: io::Error) -> Error {
@@ -159,9 +165,13 @@ fn refuse_names_that_collide<'a>(paths: impl Iterator<Item = &'a String>) -> Res
         let collide = difference
             .is_none_or(|(part, next_part)| part.to_lowercase() == next_part.to_lowercase());
         if collide {
-            return Err(format!(
-                "it has two files or folders with one name, in upper and lower case: `{path}` and `{next_path}`"
-            ));
+            return Err(if difference.is_none() {
+                format!("it has a file `{path}`, which `{next_path}` needs as a folder")
+            } else {
+                format!(
+                    "it has two files or folders with one name, in upper and lower case: `{path}` and `{next_path}`"
+                )
+            });
         }
     }
     Ok(())
@@ -259,6 +269,23 @@ mod tests {
         // There, these two folders are one.
         assert!(unpack(&[("p/Pears/a", ""), ("p/pears/b", "")]).is_err());
         assert!(unpack(&[("p/pears/a", ""), ("p/pears/b", "")]).is_ok());
+    }
+
+    #[test]
+    fn a_script_is_known_in_upper_and_lower_case() {
+        for path in ["p/init.LUAU", "p/a.Lua", "p/a.b.luau"] {
+            let files = unpack(&[(path, "return 1")]).unwrap();
+            assert!(files.has_scripts(), "{path}");
+            assert_eq!(files.scripts().count(), 1, "{path}");
+        }
+        assert!(!unpack(&[("p/luau", "")]).unwrap().has_scripts());
+    }
+
+    #[test]
+    fn a_name_that_not_every_drive_takes_is_refused() {
+        let path = |name: String| path_in_package(format!("p/{name}").as_bytes());
+        assert!(path("水".repeat(85)).is_ok());
+        assert!(path("水".repeat(85) + "a").is_err());
     }
 
     #[test]

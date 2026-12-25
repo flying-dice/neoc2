@@ -6,7 +6,7 @@ use std::{
     collections::BTreeMap,
     env::consts::{DLL_SUFFIX, EXE_SUFFIX},
     fs, mem,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     process::{Command, Output, Stdio},
 };
 
@@ -58,6 +58,14 @@ impl World {
         }
     }
 
+    /// Of a file in the project. A scenario must not lead out of it: some steps delete.
+    fn path(&self, file: &str) -> PathBuf {
+        let mut parts = Path::new(file).components();
+        let is_inside = parts.all(|part| matches!(part, Component::Normal(_)));
+        assert!(is_inside, "`{file}` is not in the project");
+        self.project.path().join(file)
+    }
+
     fn run(&mut self, arguments: &str) {
         self.before = files_in(self.project.path());
         self.output = Some(self.command(arguments).output().unwrap());
@@ -82,12 +90,12 @@ impl World {
     }
 
     fn read(&self, file: &str) -> String {
-        fs::read_to_string(self.project.path().join(file)).unwrap()
+        fs::read_to_string(self.path(file)).unwrap()
     }
 
     /// The folder that an alias leads to, by the `.luaurc` in this folder of the project.
     fn follow(&self, folder: &str, alias: &str) -> PathBuf {
-        let folder = self.project.path().join(folder);
+        let folder = self.path(folder);
         let text = fs::read_to_string(folder.join(".luaurc")).unwrap();
         let root = CstRootNode::parse(&text, &ParseOptions::default()).unwrap();
         let aliases = root
@@ -210,7 +218,7 @@ fn i_deleted_the_line(world: &mut World, part: String, file: String) {
     let mut lines: Vec<_> = content.split_inclusive('\n').collect();
     lines.retain(|line| !line.contains(&part));
     assert!(lines.len() < content.lines().count(), "{content}");
-    fs::write(world.project.path().join(file), lines.concat()).unwrap();
+    fs::write(world.path(&file), lines.concat()).unwrap();
 }
 
 #[given(regex = "^`(.+)` has released `(.+)` with only the file `(.+)`$")]
@@ -253,12 +261,12 @@ fn has_native_modules_with_wrong_checksums(world: &mut World, tag: String, repos
 
 #[given(regex = "^a file `(.+)` containing:$")]
 fn a_file(world: &mut World, file: String, step: &Step) {
-    fs::write(world.project.path().join(file), text(step)).unwrap();
+    fs::write(world.path(&file), text(step)).unwrap();
 }
 
 #[given(regex = "^I deleted `(.+)`$")]
 fn i_deleted(world: &mut World, file: String) {
-    let path = world.project.path().join(file);
+    let path = world.path(&file);
     if path.is_dir() {
         fs::remove_dir_all(path).unwrap();
     } else {
@@ -270,13 +278,13 @@ fn i_deleted(world: &mut World, file: String) {
 fn has_lost(world: &mut World, file: String, start: String) {
     let content = world.read(&file);
     let (rest, _) = content.split_once(&start).expect(&content);
-    fs::write(world.project.path().join(file), rest).unwrap();
+    fs::write(world.path(&file), rest).unwrap();
 }
 
 /// So that no folder can have this name.
 #[given(regex = "^a file `(.+)` in the way$")]
 fn a_file_in_the_way(world: &mut World, file: String) {
-    fs::write(world.project.path().join(file), "").unwrap();
+    fs::write(world.path(&file), "").unwrap();
 }
 
 #[given("somebody else has locked my project again")]
@@ -335,7 +343,7 @@ fn i_run(world: &mut World, arguments: String) {
 fn somebody_else_runs(world: &mut World) {
     let other = TempDir::new().unwrap();
     for file in [MANIFEST, "neoc.lock", ".luaurc"] {
-        fs::copy(world.project.path().join(file), other.path().join(file)).unwrap();
+        fs::copy(world.path(file), other.path().join(file)).unwrap();
     }
     world.project = other;
     world.run("install");
@@ -478,7 +486,7 @@ fn has_no_packages(world: &mut World) {
 
 #[then(regex = "^there is no `(.+)`$")]
 fn there_is_no(world: &mut World, file: String) {
-    assert!(!world.project.path().join(file).exists());
+    assert!(!world.path(&file).exists());
 }
 
 #[then("my project is as it was")]

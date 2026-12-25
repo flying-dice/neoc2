@@ -1,4 +1,5 @@
-//! Changes a project completely or not at all.
+//! Changes a project completely, or puts everything back as it was. What cannot be put back stays in the temporary folder, and the user is
+//! told where that is.
 //!
 //! Limit: neoc notices what somebody else has changed since it prepared, but not a save in the moment between two system calls
 //! that follow each other: between keeping the old file and putting the new one in its place, and between looking at a file and
@@ -130,7 +131,7 @@ impl Changes {
         }
         let kept = self.next_backup();
         back_up(place, &kept)?;
-        fs::set_permissions(new, fs::metadata(place)?.permissions())?;
+        copy_permissions(place, new)?;
         fs::rename(new, place)?;
         self.undo.push(Undo::MoveFileBack {
             from: kept.clone(),
@@ -211,6 +212,25 @@ fn back_up(file: &Path, kept: &Path) -> io::Result<()> {
         }
         fs::copy(file, kept).map(drop)
     })
+}
+
+/// With the group, which the permissions are about. `Err` if this user cannot give the file to that group: then another one could
+/// read it. The new file belongs to this user, who could read the old one.
+#[cfg(unix)]
+fn copy_permissions(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::unix::fs::{MetadataExt, chown};
+
+    let wanted = fs::metadata(from)?;
+    if fs::metadata(to)?.gid() != wanted.gid() {
+        chown(to, None, Some(wanted.gid()))?;
+    }
+    fs::set_permissions(to, wanted.permissions())
+}
+
+/// Without access lists on Windows, as [`Project::temporary_folder`] says.
+#[cfg(not(unix))]
+fn copy_permissions(from: &Path, to: &Path) -> io::Result<()> {
+    fs::set_permissions(to, fs::metadata(from)?.permissions())
 }
 
 #[cfg(unix)]
@@ -378,6 +398,35 @@ mod tests {
         assert!(!path("project/neoc_packages/pears").is_symlink());
         assert!(!path("project/neoc_packages/.gitignore").is_symlink());
         assert!(path("project/.luaurc").is_symlink());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_changed_file_keeps_its_group_and_permissions() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
+
+        let folder = TempDir::new().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        fs::create_dir(path("project")).unwrap();
+        for (file, content) in [("project/file", "old"), ("new", "new")] {
+            fs::write(path(file), content).unwrap();
+        }
+        let file = path("project/file");
+        // Only an administrator can choose any group. For others, this is about the permissions.
+        let _ = chown(&file, None, Some(1));
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+        let about = || {
+            let found = fs::metadata(&file).unwrap();
+            (found.gid(), found.mode())
+        };
+        let before = about();
+        let project = Project::in_folder(path("project"));
+        let temporary = project.temporary_folder().unwrap();
+        let mut changes = Changes::new(&project, temporary, []).unwrap();
+        changes.put(&path("new"), Path::new("file")).unwrap();
+        changes.keep();
+        assert_eq!(fs::read(&file).unwrap(), b"new");
+        assert_eq!(about(), before);
     }
 
     #[test]
