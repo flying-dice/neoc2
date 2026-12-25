@@ -7,7 +7,7 @@
 // - What Lute 1.0.0 has no shape for, such as syntax that Luau has got since, is an error. See `refuse`.
 // - `typeofModule` and `resolveModule` are not here.
 // - The functions need no setup: each metatable is made when it is first used.
-// - Compiled bytecode is in the memory of the VM.
+// - Compiled bytecode is in the memory of the VM. While a source is in use, the VM also counts what its tree takes.
 // - A source or a name with a zero byte is an error, and so is a place in a span that is no whole number.
 // - Syntax that is nested too deeply is an error, see `syntax_depth.h`.
 // - A script that replaces a global after `load` also replaces it for what was loaded. See `load_luau`.
@@ -75,19 +75,42 @@ static void deepFreeze(lua_State* L)
 
 struct SourceResult
 {
-    std::shared_ptr<Luau::Allocator> allocator;
-    std::shared_ptr<Luau::AstNameTable> names;
+    std::unique_ptr<Luau::Allocator> allocator;
+    std::unique_ptr<Luau::AstNameTable> names;
 
     Luau::ParseResult parseResult;
 };
 
-// Luau's parser takes a zero byte for the end, so what is behind one would get lost.
+// The tree of a source and what else Luau makes of it are not in the memory of the VM. So the VM sets as much aside, and a
+// limit on its memory counts for them too. Nothing uses this memory, so most systems only give its addresses.
+static void setMemoryAside(lua_State* L, size_t sourceSize)
+{
+    // Nothing that we have found needs more: `{a'',a'',` takes 120.
+    constexpr size_t kPerByte = 128;
+    // Luau has no larger values.
+    constexpr size_t kLargest = size_t(1) << 30;
+
+    lua_rawcheckstack(L, 2);
+    lua_createtable(L, 0, 0);
+    int count = 0;
+    for (size_t left = sourceSize; left > 0;)
+    {
+        size_t part = std::min(left, kLargest / kPerByte);
+        lua_newuserdata(L, part * kPerByte);
+        lua_rawseti(L, -2, ++count);
+        left -= part;
+    }
+}
+
+// Leaves a value on the stack, which must stay there as long as anything made of the source is in use.
 static std::string checkSource(lua_State* L, int index)
 {
     size_t size = 0;
     const char* source = luaL_checklstring(L, index, &size);
+    // Luau's parser takes one for the end, so what is behind it would get lost.
     if (memchr(source, 0, size))
         luaL_argerror(L, index, "a source cannot have a zero byte");
+    setMemoryAside(L, size);
     return std::string(source, size);
 }
 
@@ -102,30 +125,30 @@ static Luau::ParseOptions parseOptions()
 
 static SourceResult parse(std::string& source)
 {
-    auto allocator = std::make_shared<Luau::Allocator>();
-    auto names = std::make_shared<Luau::AstNameTable>(*allocator);
+    auto allocator = std::make_unique<Luau::Allocator>();
+    auto names = std::make_unique<Luau::AstNameTable>(*allocator);
 
     auto parseResult = Luau::Parser::parse(source.data(), source.size(), *names, *allocator, parseOptions());
 
-    return SourceResult{allocator, names, std::move(parseResult)};
+    return SourceResult{std::move(allocator), std::move(names), std::move(parseResult)};
 }
 
 struct ExprResult
 {
-    std::shared_ptr<Luau::Allocator> allocator;
-    std::shared_ptr<Luau::AstNameTable> names;
+    std::unique_ptr<Luau::Allocator> allocator;
+    std::unique_ptr<Luau::AstNameTable> names;
 
     Luau::ParseNodeResult<Luau::AstExpr> parseResult;
 };
 
 static ExprResult parseExpr(std::string& source)
 {
-    auto allocator = std::make_shared<Luau::Allocator>();
-    auto names = std::make_shared<Luau::AstNameTable>(*allocator);
+    auto allocator = std::make_unique<Luau::Allocator>();
+    auto names = std::make_unique<Luau::AstNameTable>(*allocator);
 
     auto parseResult = Luau::Parser::parseExpr(source.data(), source.size(), *names, *allocator, parseOptions());
 
-    return ExprResult{allocator, names, std::move(parseResult)};
+    return ExprResult{std::move(allocator), std::move(names), std::move(parseResult)};
 }
 
 static int createSpan(lua_State* L)
@@ -278,10 +301,10 @@ struct AstSerialize final : TokenSerialize
         lua_setfield(L, -2, "separator");
     }
 
-    void serializeExprs(Luau::AstArray<Luau::AstExpr*>& exprs, size_t nrec = 0)
+    void serializeExprs(Luau::AstArray<Luau::AstExpr*>& exprs)
     {
         lua_rawcheckstack(L, 2);
-        lua_createtable(L, exprs.size, nrec);
+        lua_createtable(L, exprs.size, 0);
 
         for (size_t i = 0; i < exprs.size; i++)
         {
@@ -290,10 +313,10 @@ struct AstSerialize final : TokenSerialize
         }
     }
 
-    void serializeStats(Luau::AstArray<Luau::AstStat*>& stats, size_t nrec = 0)
+    void serializeStats(Luau::AstArray<Luau::AstStat*>& stats)
     {
         lua_rawcheckstack(L, 2);
-        lua_createtable(L, stats.size, nrec);
+        lua_createtable(L, stats.size, 0);
 
         for (size_t i = 0; i < stats.size; i++)
         {
@@ -302,10 +325,10 @@ struct AstSerialize final : TokenSerialize
         }
     }
 
-    void serializeAttributes(Luau::AstArray<Luau::AstAttr*>& attrs, size_t nrec = 0)
+    void serializeAttributes(Luau::AstArray<Luau::AstAttr*>& attrs)
     {
         lua_rawcheckstack(L, 2);
-        lua_createtable(L, attrs.size, nrec);
+        lua_createtable(L, attrs.size, 0);
 
         for (size_t i = 0; i < attrs.size; i++)
         {
@@ -314,17 +337,18 @@ struct AstSerialize final : TokenSerialize
         }
     }
 
-    template<typename T>
-    void serializePunctuated(Luau::AstArray<T> nodes, Luau::AstArray<Luau::Position> separators, const char* separatorText)
+    // `serializeNode` gets the place of a node, and leaves its table on the stack.
+    template<typename F>
+    void serializeSeparated(size_t size, Luau::AstArray<Luau::Position> separators, const char* separatorText, F serializeNode)
     {
         lua_rawcheckstack(L, 3);
-        lua_createtable(L, nodes.size, 0);
+        lua_createtable(L, size, 0);
 
-        for (size_t i = 0; i < nodes.size; i++)
+        for (size_t i = 0; i < size; i++)
         {
             lua_createtable(L, 0, 2);
 
-            nodes.data[i]->visit(this);
+            serializeNode(i);
             lua_setfield(L, -2, "node");
 
             if (i < separators.size)
@@ -337,30 +361,26 @@ struct AstSerialize final : TokenSerialize
         }
     }
 
+    template<typename T>
+    void serializePunctuated(Luau::AstArray<T> nodes, Luau::AstArray<Luau::Position> separators, const char* separatorText)
+    {
+        serializeSeparated(nodes.size, separators, separatorText, [&](size_t i) { nodes.data[i]->visit(this); });
+    }
+
     void serializePunctuated(Luau::AstArray<Luau::AstTypeOrPack> nodes, Luau::AstArray<Luau::Position> separators, const char* separatorText)
     {
-        lua_rawcheckstack(L, 2);
-        lua_createtable(L, nodes.size, 0);
-
-        for (size_t i = 0; i < nodes.size; i++)
-        {
-            lua_rawcheckstack(L, 2);
-            lua_createtable(L, 0, 2);
-
-            if (nodes.data[i].type)
-                nodes.data[i].type->visit(this);
-            else
-                nodes.data[i].typePack->visit(this);
-            lua_setfield(L, -2, "node");
-
-            if (i < separators.size)
-                serializeToken(separators.data[i], separatorText);
-            else
-                lua_pushnil(L);
-            lua_setfield(L, -2, "separator");
-
-            lua_rawseti(L, -2, i + 1);
-        }
+        serializeSeparated(
+            nodes.size,
+            separators,
+            separatorText,
+            [&](size_t i)
+            {
+                if (nodes.data[i].type)
+                    nodes.data[i].type->visit(this);
+                else
+                    nodes.data[i].typePack->visit(this);
+            }
+        );
     }
 
     void serializePunctuated(
@@ -370,25 +390,15 @@ struct AstSerialize final : TokenSerialize
         Luau::AstArray<Luau::Position> colonPositions
     )
     {
-        lua_rawcheckstack(L, 3);
-        lua_createtable(L, nodes.size, 0);
-
-        for (size_t i = 0; i < nodes.size; i++)
-        {
-            lua_createtable(L, 0, 2);
-
-            serialize(nodes.data[i], /* createToken=*/true, colonPositions.size > i ? std::make_optional(colonPositions.data[i]) : std::nullopt);
-            lua_setfield(L, -2, "node");
-
-            if (i < separators.size)
-                serializeToken(separators.data[i], separatorText);
-            else
-                lua_pushnil(L);
-            lua_setfield(L, -2, "separator");
-
-            lua_rawseti(L, -2, i + 1);
-        }
+        serializeSeparated(
+            nodes.size,
+            separators,
+            separatorText,
+            [&](size_t i)
+            { serialize(nodes.data[i], /* createToken=*/true, colonPositions.size > i ? std::make_optional(colonPositions.data[i]) : std::nullopt); }
+        );
     }
+
     void serializeAttribute(Luau::AstAttr* node)
     {
         lua_rawcheckstack(L, 2);
@@ -497,7 +507,7 @@ struct AstSerialize final : TokenSerialize
         lua_pushnumber(L, cstNode->blockDepth);
         lua_setfield(L, -2, "blockDepth");
 
-        serializeQuoted(node->location.begin, cstNode->sourceString.data);
+        serializeUncheckedToken(node->location.begin, cstNode->sourceString.data);
         lua_setfield(L, -2, "token");
 
         // Unlike normal tokens, string content contains quotation marks that were not included during advancement
@@ -932,7 +942,7 @@ struct AstSerialize final : TokenSerialize
         for (size_t i = 0; i < node->strings.size; i++)
         {
             auto position = i > 0 ? cstNode->stringPositions.data[i] : node->location.begin;
-            serializeQuoted(position, std::string(cstNode->sourceStrings.data[i].data, cstNode->sourceStrings.data[i].size).data());
+            serializeUncheckedToken(position, std::string(cstNode->sourceStrings.data[i].data, cstNode->sourceStrings.data[i].size).data());
             lua_rawseti(L, -3, i + 1);
 
             // Unlike normal tokens, interpolated string parts contain extra characters (`, } or {) that were not included during advancement
@@ -1655,7 +1665,7 @@ struct AstSerialize final : TokenSerialize
                         }
                         lua_setfield(L, -2, "quoteStyle");
 
-                        serializeQuoted(item.stringPosition, item.stringInfo->sourceString.data);
+                        serializeUncheckedToken(item.stringPosition, item.stringInfo->sourceString.data);
                         lua_setfield(L, -2, "token");
 
                         // Unlike normal tokens, string content contains quotation marks that were not included during advancement
@@ -1920,7 +1930,7 @@ struct AstSerialize final : TokenSerialize
         }
         lua_setfield(L, -2, "quoteStyle");
 
-        serializeQuoted(node->location.begin, cstNode->sourceString.data);
+        serializeUncheckedToken(node->location.begin, cstNode->sourceString.data);
         lua_setfield(L, -2, "token");
 
         // Unlike normal tokens, string content contains quotation marks that were not included during advancement
@@ -2492,18 +2502,18 @@ static int indexCompileResult(lua_State* L)
 
 static void pushCompileResultMetatable(lua_State* L)
 {
-    lua_rawcheckstack(L, 2);
+    pushMetatable(
+        L,
+        kCompileResultType,
+        [](lua_State* L)
+        {
+            lua_pushstring(L, kCompileResultType);
+            lua_setfield(L, -2, "__type");
 
-    if (luaL_newmetatable(L, kCompileResultType))
-    {
-        lua_pushstring(L, kCompileResultType);
-        lua_setfield(L, -2, "__type");
-
-        lua_pushcfunction(L, indexCompileResult, "CompileResult.__index");
-        lua_setfield(L, -2, "__index");
-
-        lua_setreadonly(L, -1, 1);
-    }
+            lua_pushcfunction(L, indexCompileResult, "CompileResult.__index");
+            lua_setfield(L, -2, "__index");
+        }
+    );
 }
 
 inline int check_int_field(lua_State* L, int obj_idx, const char* field_name, int default_value)

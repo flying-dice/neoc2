@@ -318,13 +318,17 @@ impl Navigator {
         self.tagged_name(|file| file.real_path.clone())
     }
 
-    /// The whole path of the file of the module, with a `/` between its parts, or the name of a Rust module.
+    /// The whole path of the file of the module, with a `/` between its parts, or the name of a Rust module. `None` for a
+    /// path with a zero byte, as in [`Self::tagged_name`].
     pub(super) fn resolved_path(&self) -> Option<Vec<u8>> {
         let path = match &self.found {
             Found::File(file) => file.path.as_os_str().as_encoded_bytes(),
             Found::Rust(module) => module.name.to_bytes(),
             Found::Nothing | Found::Folder | Found::Several => return None,
         };
+        if path.contains(&0) {
+            return None;
+        }
         let with_forward_slash = |byte: &u8| match byte {
             b'\\' if cfg!(windows) => b'/',
             byte => *byte,
