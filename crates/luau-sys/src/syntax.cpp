@@ -10,10 +10,13 @@
 // - Compiled bytecode is in the memory of the VM. While a source is in use, the VM also counts what its tree takes.
 // - A source or a name with a zero byte is an error, and so is a place in a span that is no whole number.
 // - Syntax that is nested too deeply is an error, see `syntax_depth.h`.
+// - A `|` behind several `?` is behind the last of them, where it is in the source.
+// - What is behind an expression belongs to its last token. Lute leaves it out, because only a whole source has an end.
 // - A script that replaces a global after `load` also replaces it for what was loaded. See `load_luau`.
 //
 // Everything else is as in Lute, so that the two can be compared, and so that a script gets the same tree from both. That
-// goes for odd locations too: the one of a text in quotes ends as if the quotes were not there.
+// goes for odd locations too: the one of a text in quotes ends as if the quotes were not there. And it goes for the kinds
+// of errors, which nothing makes a tree of: a source with an error has none.
 
 #include "Luau/Ast.h"
 #include "Luau/Common.h"
@@ -31,12 +34,14 @@
 #include "syntax_depth.h"
 #include "syntax_tokens.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace
@@ -1841,35 +1846,21 @@ struct AstSerialize final : TokenSerialize
 
                 serializeToken(node->types.data[i]->location.begin, "?");
                 lua_setfield(L, -2, "token");
-
-                lua_setfield(L, -2, "node");
-
-                // Since this option is an optional type, the separator is always present unless it's the last type
-                if (i < node->types.size - 1 && separatorPositions < cstNode->separatorPositions.size)
-                {
-                    serializeToken(cstNode->separatorPositions.data[separatorPositions], "|");
-                    separatorPositions++;
-                }
-                else
-                    lua_pushnil(L);
-                lua_setfield(L, -2, "separator");
             }
             else
-            {
                 node->types.data[i]->visit(this);
-                lua_setfield(L, -2, "node");
+            lua_setfield(L, -2, "node");
 
-                // If the next type is optional, we don't have a separator token
-                if (i < node->types.size - 1 && !node->types.data[i + 1]->is<Luau::AstTypeOptional>() &&
-                    separatorPositions < cstNode->separatorPositions.size)
-                {
-                    serializeToken(cstNode->separatorPositions.data[separatorPositions], "|");
-                    separatorPositions++;
-                }
-                else
-                    lua_pushnil(L);
-                lua_setfield(L, -2, "separator");
+            // There is none before a `?`
+            if (i < node->types.size - 1 && !node->types.data[i + 1]->is<Luau::AstTypeOptional>() &&
+                separatorPositions < cstNode->separatorPositions.size)
+            {
+                serializeToken(cstNode->separatorPositions.data[separatorPositions], "|");
+                separatorPositions++;
             }
+            else
+                lua_pushnil(L);
+            lua_setfield(L, -2, "separator");
 
             lua_rawseti(L, -2, i + 1);
         }
@@ -2475,6 +2466,7 @@ int luau_parseexpr(lua_State* L)
 
     AstSerialize serializer{L, source, std::move(result.parseResult.cstNodeMap), std::move(result.parseResult.commentLocations)};
     result.parseResult.root->visit(&serializer);
+    serializer.finish();
 
     deepFreeze(L);
 

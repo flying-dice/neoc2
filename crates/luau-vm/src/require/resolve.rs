@@ -13,7 +13,8 @@ use crate::state::{bytes_at, raise};
 /// Where the VM keeps Luau's function for this. Scripts cannot get at it.
 const RESOLVE: &CStr = c"luau-vm.resolve";
 
-/// Luau's library caches these with the modules, whose keys start with a `@` or a `=`.
+/// Luau's library keeps resolved paths where it keeps loaded modules. This keeps their keys apart from those of modules, which
+/// start with a `@` or a `=`.
 const CACHE_PREFIX: &[u8] = b"resolved ";
 
 /// # Safety
