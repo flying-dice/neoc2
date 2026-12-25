@@ -14,6 +14,7 @@ compile_error!(
 
 mod coded;
 mod integer;
+mod item;
 mod memory;
 mod object;
 mod require;
@@ -24,6 +25,7 @@ mod typed;
 mod vm;
 
 pub use coded::Coded;
+pub use item::{Anything, Item, Key};
 pub use memory::CountingAllocator;
 pub use object::{Object, ObjectType};
 pub use require::{Files, Module, Refused};

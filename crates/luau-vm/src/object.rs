@@ -61,11 +61,51 @@ const TYPE_KEY: c_int = 3;
 pub struct Object<T>(pub T);
 
 /// What is in the userdata.
-struct Stored {
+pub(crate) struct Stored {
     /// Of the `T`. It is here so that asking for it needs no call.
     id: TypeId,
     /// A `RefCell<Content<T>>`.
-    value: ManuallyDrop<Box<dyn Any>>,
+    value: ManuallyDrop<Box<dyn Slot>>,
+}
+
+/// A `RefCell<Content<T>>` of any type.
+trait Slot {
+    /// Nobody else can use the value while the result is there.
+    fn taker(&self, function: String) -> Result<Box<dyn Taker + '_>, String>;
+}
+
+/// Takes a value of any type out of an object.
+pub trait Taker {
+    fn take(&mut self) -> Box<dyn Any>;
+}
+
+/// With the name of the function that takes it.
+struct Exclusively<'a, T>(RefMut<'a, Content<T>>, String);
+
+impl<T: 'static> Slot for RefCell<Content<T>> {
+    fn taker(&self, function: String) -> Result<Box<dyn Taker + '_>, String> {
+        let content = self.try_borrow_mut().map_err(|_| about_used::<T>())?;
+        match &*content {
+            Content::Here(_) => Ok(Box::new(Exclusively(content, function))),
+            Content::TakenBy(taker) => Err(about_taken::<T>(taker)),
+        }
+    }
+}
+
+impl<T: 'static> Taker for Exclusively<'_, T> {
+    fn take(&mut self) -> Box<dyn Any> {
+        Box::new(take(&mut self.0, &mut self.1))
+    }
+}
+
+/// The value of an object of any type, for a function that takes it, or `None` if it is something else.
+pub(crate) fn hold_any<'state>(
+    state: &State<'state>,
+    argument: c_int,
+) -> Option<Box<dyn Taker + 'state>> {
+    let slot = &**state.stored(argument)?.value;
+    let taker = slot.taker(state.function_name());
+    Some(taker.unwrap_or_else(|problem| state.refuse(argument, &problem)))
 }
 
 /// Luau's collector drops these, and so does an error of Luau that unwinds. Neither could pass on a panic. What it
@@ -212,7 +252,23 @@ pub(crate) unsafe fn set_methods(l: *mut lua_State, of: ObjectType) {
     }
 }
 
-/// What a script passed, if it is an object of this type.
+/// What a script passed, if it is an object of any type.
+///
+/// # Safety
+/// `l` must be running a call, the index must be one that Luau allows, and what is there must stay there for as
+/// long as the result is in use.
+#[inline]
+pub(crate) unsafe fn stored<'a>(l: *mut lua_State, argument: c_int) -> Option<&'a Stored> {
+    // SAFETY: as above. Only `push` makes userdata with this tag. Luau never moves it, and keeps it as long as it
+    // is on the stack.
+    unsafe {
+        lua_touserdatatagged(l, argument, OBJECT)
+            .cast::<Stored>()
+            .as_ref()
+    }
+}
+
+/// As [`stored`], but only an object of this type.
 ///
 /// # Safety
 /// `l` must be running a call, the index must be one that Luau allows, and what is there must stay there for as
@@ -222,17 +278,12 @@ pub(crate) unsafe fn content<'a, T: 'static>(
     l: *mut lua_State,
     argument: c_int,
 ) -> Option<&'a RefCell<Content<T>>> {
-    // SAFETY: as above. Only `push` makes userdata with this tag. Luau never moves it, and keeps it as long as it
-    // is on the stack.
-    let stored = unsafe {
-        lua_touserdatatagged(l, argument, OBJECT)
-            .cast::<Stored>()
-            .as_ref()
-    }?;
+    // SAFETY: as above.
+    let stored = unsafe { stored(l, argument) }?;
     if stored.id != TypeId::of::<T>() {
         return None;
     }
-    let value: *const dyn Any = &**stored.value;
+    let value: *const dyn Slot = &**stored.value;
     // SAFETY: `push` only stores this type beside its `id`.
     Some(unsafe { &*value.cast::<RefCell<Content<T>>>() })
 }
@@ -277,19 +328,29 @@ fn borrow_exclusively<'call, T: 'static>(
 
 #[cold]
 fn refuse_used<T>(state: &State<'_>, argument: c_int) -> ! {
-    let name = name::<T>();
-    let name = name.to_string_lossy();
-    state.refuse(argument, &format!("this call uses the {name} already"))
+    state.refuse(argument, &about_used::<T>())
+}
+
+fn about_used<T>() -> String {
+    format!(
+        "this call uses the {} already",
+        name::<T>().to_string_lossy()
+    )
+}
+
+fn about_taken<T>(taker: &str) -> String {
+    format!(
+        "the {} is gone, '{taker}' took it",
+        name::<T>().to_string_lossy()
+    )
 }
 
 #[cold]
 fn refuse_taken<T>(state: &State<'_>, argument: c_int, content: &Content<T>) -> ! {
-    let name = name::<T>();
-    let name = name.to_string_lossy();
     let Content::TakenBy(taker) = content else {
         unreachable!("only for a value that is gone")
     };
-    state.refuse(argument, &format!("the {name} is gone, '{taker}' took it"))
+    state.refuse(argument, &about_taken::<T>(taker))
 }
 
 impl<T: 'static> Argument for &T {
@@ -354,11 +415,15 @@ impl<T: 'static> Argument for Object<T> {
 
     /// Only now it is taken: every other argument is a right one too.
     fn lend((content, function): &mut Self::Held<'_>) -> Self {
-        let taken = Content::TakenBy(mem::take(function));
-        match mem::replace(&mut **content, taken) {
-            Content::Here(value) => Self(value),
-            Content::TakenBy(_) => unreachable!("`borrow_exclusively` refuses it"),
-        }
+        Self(take(content, function))
+    }
+}
+
+/// The value must be there. Leaves the name of the function that takes it, and nothing of `function`.
+fn take<T>(content: &mut Content<T>, function: &mut String) -> T {
+    match mem::replace(content, Content::TakenBy(mem::take(function))) {
+        Content::Here(value) => value,
+        Content::TakenBy(_) => unreachable!("only what is there is held to be taken"),
     }
 }
 

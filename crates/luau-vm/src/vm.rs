@@ -103,7 +103,9 @@ impl Vm {
     /// for a type `T` of your own `&T`, `&mut T` and `Object<T>`. It returns nothing, `f64`, `bool`, `String`,
     /// `Vec<u8>`, a `&str` or `&[u8]` from its arguments, such a whole number, a `Vec` of `String` or `Vec<u8>`,
     /// an `Object<T>`, or a `Result` of one of these with an error that implements
-    /// [`ErrorCode`](crate::ErrorCode). [`Object`](crate::Object) says how scripts hold a `T`. A script that
+    /// [`ErrorCode`](crate::ErrorCode). [`Object`](crate::Object) says how scripts hold a `T`. An
+    /// `Option` of one of these is `nil` for `None`, and a pair of them is two results.
+    /// [`Item`](crate::Item) stands for a type that the script chooses. A script that
     /// passes something else gets an error, as it does for an `Err`, and for a panic. When Rust
     /// itself runs out of memory, the process ends.
     ///

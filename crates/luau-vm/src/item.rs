@@ -1,0 +1,227 @@
+//! What scripts put into a container of Rust, such as a map.
+
+use std::{
+    any::Any,
+    cmp::Ordering,
+    ffi::c_int,
+    hash::{Hash, Hasher},
+    rc::Rc,
+};
+
+use crate::{
+    integer::{Integer, whole},
+    object::{self, Taker},
+    state::{Returned, State},
+    typed::{Argument, Value},
+};
+
+/// A boolean, a number, a text or a 64-bit integer from a script. A module is compiled before anybody has written a
+/// script, so this stands for every type that a script could choose, as in `BTreeMap<Item, Item>`.
+///
+/// Items have one order: booleans, numbers, texts by their bytes. Numbers and integers are ordered together by their
+/// exact value, and equal ones are one item: `5` is `5`, whatever its type, and `-0` is `0`. NaN comes after all other
+/// numbers, and equals itself. A function that compares what it takes should take a [`Key`], which is never NaN.
+///
+/// ```
+/// use luau_vm::{Item, Key, Object, Vm};
+/// use std::collections::BTreeMap;
+///
+/// type Map = BTreeMap<Item, Item>;
+///
+/// let mut vm = Vm::new()?;
+/// vm.offer(c"map", || Object(Map::new()))?;
+/// vm.offer(c"insert", |map: &mut Map, key: Key, value: Item| map.insert(key.0, value))?;
+/// vm.offer(c"get", |map: &Map, key: Key| map.get(&key.0).cloned())?;
+/// vm.run(c"=example", br#"
+///     local stock = map()
+///     assert(insert(stock, "pears", 3) == nil)
+///     assert(insert(stock, "pears", 5) == 3)
+///     assert(get(stock, "pears") == 5)
+/// "#)?;
+/// # Ok::<(), luau_vm::Error>(())
+/// ```
+#[derive(Clone)]
+pub struct Item(Kinds);
+
+/// In their order, but for the two in the middle, which have one together.
+#[derive(Clone)]
+enum Kinds {
+    Boolean(bool),
+    Number(f64),
+    Integer(Integer),
+    /// Shared, so that a copy for the script does not copy the text twice.
+    Text(Rc<[u8]>),
+}
+
+/// An [`Item`] that can be compared, so any but NaN, as with the keys of a Luau table.
+pub struct Key(pub Item);
+
+/// Any value of a script, for a function that does nothing with it but take it, such as Rust's `drop`. An object is
+/// gone for the script. Of others, the function gets nothing.
+pub struct Anything(
+    #[expect(dead_code, reason = "it is only there to be dropped")] Option<Box<dyn Any>>,
+);
+
+impl Item {
+    /// Where the kind is in the order.
+    fn rank(&self) -> u8 {
+        match self.0 {
+            Kinds::Boolean(_) => 0,
+            Kinds::Number(_) | Kinds::Integer(_) => 1,
+            Kinds::Text(_) => 2,
+        }
+    }
+
+    fn is_nan(&self) -> bool {
+        matches!(self.0, Kinds::Number(number) if number.is_nan())
+    }
+}
+
+impl Ord for Item {
+    fn cmp(&self, other: &Self) -> Ordering {
+        match (&self.0, &other.0) {
+            (Kinds::Boolean(a), Kinds::Boolean(b)) => a.cmp(b),
+            (Kinds::Number(a), Kinds::Number(b)) => compare_numbers(*a, *b),
+            (Kinds::Integer(a), Kinds::Integer(b)) => a.value().cmp(&b.value()),
+            (Kinds::Number(a), Kinds::Integer(b)) => compare_with_integer(*a, b.value()),
+            (Kinds::Integer(a), Kinds::Number(b)) => compare_with_integer(*b, a.value()).reverse(),
+            (Kinds::Text(a), Kinds::Text(b)) => a.cmp(b),
+            _ => self.rank().cmp(&other.rank()),
+        }
+    }
+}
+
+fn compare_numbers(a: f64, b: f64) -> Ordering {
+    // Only with NaN they have no order.
+    a.partial_cmp(&b)
+        .unwrap_or_else(|| a.is_nan().cmp(&b.is_nan()))
+}
+
+/// By the exact values: as an `f64`, a large integer would become another one.
+fn compare_with_integer(number: f64, integer: i128) -> Ordering {
+    match whole(number.trunc()) {
+        // The integer ends where the fraction of the number begins.
+        Some(whole) => whole
+            .cmp(&integer)
+            .then_with(|| compare_numbers(number.fract(), 0.0)),
+        // It is beyond every integer, or NaN.
+        None if number < 0.0 => Ordering::Less,
+        None => Ordering::Greater,
+    }
+}
+
+impl PartialOrd for Item {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for Item {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for Item {}
+
+impl Hash for Item {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.rank().hash(state);
+        match &self.0 {
+            Kinds::Boolean(boolean) => boolean.hash(state),
+            Kinds::Integer(integer) => integer.value().hash(state),
+            Kinds::Number(number) => match whole(*number) {
+                // An integer with this value is equal.
+                Some(whole) => whole.hash(state),
+                // There are many NaN.
+                None if number.is_nan() => f64::NAN.to_bits().hash(state),
+                None => number.to_bits().hash(state),
+            },
+            Kinds::Text(text) => text.hash(state),
+        }
+    }
+}
+
+impl Argument for Item {
+    type During<'call> = Self;
+    /// Nothing after it was lent.
+    type Held<'state> = Option<Self>;
+
+    fn fits(state: &State<'_>, argument: c_int) -> bool {
+        state.is_number(argument)
+            || state.is_text(argument)
+            || state.is_boolean(argument)
+            || state.integer(argument).is_some()
+    }
+
+    fn hold(state: &State<'_>, argument: c_int) -> Option<Self> {
+        Some(Self(if let Some(number) = state.number_only(argument) {
+            Kinds::Number(number)
+        } else if state.is_text(argument) {
+            Kinds::Text(state.text(argument).into())
+        } else if state.is_boolean(argument) {
+            Kinds::Boolean(state.boolean(argument))
+        } else if let Some(integer) = state.integer(argument) {
+            Kinds::Integer(integer)
+        } else {
+            state.refuse_type(argument, c"boolean, number, string, u64 or i64")
+        }))
+    }
+
+    fn lend(held: &mut Option<Self>) -> Self {
+        held.take().expect("an argument is lent once")
+    }
+}
+
+impl Argument for Key {
+    type During<'call> = Self;
+    type Held<'state> = Option<Item>;
+
+    fn fits(state: &State<'_>, argument: c_int) -> bool {
+        Item::fits(state, argument)
+    }
+
+    fn hold(state: &State<'_>, argument: c_int) -> Option<Item> {
+        let item = Item::hold(state, argument);
+        if item.as_ref().is_some_and(Item::is_nan) {
+            state.refuse(argument, "NaN cannot be compared")
+        }
+        item
+    }
+
+    fn lend(held: &mut Option<Item>) -> Self {
+        Self(Item::lend(held))
+    }
+}
+
+impl Argument for Anything {
+    type During<'call> = Self;
+    type Held<'state> = Option<Box<dyn Taker + 'state>>;
+
+    fn fits(_: &State<'_>, _: c_int) -> bool {
+        true
+    }
+
+    fn hold<'state>(state: &State<'state>, argument: c_int) -> Self::Held<'state> {
+        state.check_any(argument);
+        object::hold_any(state, argument)
+    }
+
+    fn lend(held: &mut Self::Held<'_>) -> Self {
+        Self(held.as_mut().map(|taker| taker.take()))
+    }
+}
+
+impl Value for Item {
+    type During<'call> = Self;
+    const NEEDS_INTEGER_TYPES: bool = true;
+
+    fn give(value: Self, state: State<'_>) -> Returned<'_> {
+        match value.0 {
+            Kinds::Boolean(boolean) => state.return_boolean(boolean),
+            Kinds::Number(number) => state.return_number(number),
+            Kinds::Integer(integer) => state.return_integer(integer),
+            Kinds::Text(text) => state.return_text(&text),
+        }
+    }
+}

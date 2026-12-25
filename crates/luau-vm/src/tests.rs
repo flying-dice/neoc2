@@ -3,6 +3,7 @@
 use std::{
     alloc::{Layout, alloc, dealloc, realloc},
     cell::Cell,
+    collections::{BTreeMap, HashMap},
     ffi::{CString, c_void},
     fmt, io,
     panic::panic_any,
@@ -13,7 +14,7 @@ use std::{
 use luau_sys::lua_newstate;
 
 use crate::{
-    Coded, Either, ErrorCode, Object, Vm,
+    Anything, Coded, Either, ErrorCode, Item, Key, Object, Vm,
     state::{Returned, State},
     typed::Value,
 };
@@ -1108,4 +1109,95 @@ fn a_script_cannot_change_what_all_objects_of_a_type_have() {
         assert(not pcall(function() make().name = 1 end))",
     )
     .unwrap();
+}
+
+type Map = BTreeMap<Item, Item>;
+
+fn vm_with_maps() -> Vm {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"map", || Object(Map::new())).unwrap();
+    vm.offer(c"insert", |map: &mut Map, key: Key, value: Item| {
+        map.insert(key.0, value)
+    })
+    .unwrap();
+    vm.offer(c"get", |map: &Map, key: Key| map.get(&key.0).cloned())
+        .unwrap();
+    vm.offer(c"pop", |map: &mut Map| map.pop_first()).unwrap();
+    vm.offer(c"hashed", |map: &Map, key: Key| {
+        let hashed: HashMap<_, _> = map.iter().collect();
+        hashed.get(&key.0).map(|&value| value.clone())
+    })
+    .unwrap();
+    vm.offer(c"drop", |_: Anything| {}).unwrap();
+    vm.offer(c"drop_beside", |_: Anything, _: Anything| {})
+        .unwrap();
+    vm.offer(c"u64", |number: u64| number).unwrap();
+    vm.offer(c"i64", |number: i64| number).unwrap();
+    vm
+}
+
+#[test]
+fn items_have_one_order_and_come_back_as_they_were() {
+    let source = br##"
+        local all = {
+            false, true, -math.huge, i64(-9007199254740992) - i64(1), -2.5, i64(-2), -0.5, 0, 0.5, u64(1), 1.5,
+            9007199254740992, u64(9007199254740992) + u64(1), u64(0) + 18446744073709549568, 1e300, math.huge,
+            "", "\0", "a", "a\0", "b", "\xff",
+        }
+        local map = map()
+        for place = #all, 1, -1 do assert(insert(map, all[place], place) == nil) end
+        for place, item in all do
+            assert(get(map, item) == place and hashed(map, item) == place, tostring(item))
+        end
+        for place, item in all do
+            local key, value = pop(map)
+            assert(rawequal(key, item) and value == place, tostring(item))
+        end
+        assert(select("#", pop(map)) == 1 and pop(map) == nil)
+
+        for _, same in { { 5, u64(5) }, { i64(5), u64(5) }, { 0, -0 }, { -3, i64(-3) } } do
+            insert(map, same[1], "first")
+            assert(get(map, same[2]) == "first" and hashed(map, same[2]) == "first")
+            assert(insert(map, same[2], "second") == "first")
+        end
+        insert(map, "nan", 0 / 0)
+        assert(get(map, "nan") ~= get(map, "nan"))
+    "##;
+    vm_with_maps().run(c"=test", source).unwrap();
+}
+
+#[test]
+fn what_cannot_be_an_item_says_so() {
+    for (source, expected) in [
+        (
+            "insert(map(), 0 / 0, 1)",
+            "test:1: invalid argument #2 to 'insert' (NaN cannot be compared)",
+        ),
+        (
+            "insert(map(), 'a', {})",
+            "test:1: invalid argument #3 to 'insert' (boolean, number, string, u64 or i64 expected, got table)",
+        ),
+        (
+            "insert(map(), nil, 1)",
+            "test:1: invalid argument #2 to 'insert' (boolean, number, string, u64 or i64 expected, got nil)",
+        ),
+        ("drop()", "test:1: missing argument #1"),
+        (
+            "local map = map() drop(map) get(map, 1)",
+            "test:1: invalid argument #1 to 'get' (the BTreeMap is gone, 'drop' took it)",
+        ),
+        (
+            "local map = map() drop(map) drop(map)",
+            "test:1: invalid argument #1 to 'drop' (the BTreeMap is gone, 'drop' took it)",
+        ),
+        (
+            "local map = map() drop_beside(map, map)",
+            "test:1: invalid argument #2 to 'drop_beside' (this call uses the BTreeMap already)",
+        ),
+    ] {
+        let error = vm_with_maps().run(c"=test", source.as_bytes()).unwrap_err();
+        assert_eq!(error, expected);
+    }
+    let source = b"drop(nil) drop(3) drop('a') drop({}) drop(print) drop(newproxy())";
+    vm_with_maps().run(c"=test", source).unwrap();
 }

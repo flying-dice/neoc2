@@ -452,6 +452,31 @@ macro_rules! borrowed_text {
 
 borrowed_text!(str, [u8]);
 
+/// `nil` in place of `None`.
+impl<T: Value> Value for Option<T> {
+    type During<'call> = Option<T::During<'call>>;
+    const NEEDS_INTEGER_TYPES: bool = T::NEEDS_INTEGER_TYPES;
+
+    #[inline]
+    fn give<'call>(value: Self::During<'call>, state: State<'call>) -> Returned<'call> {
+        match value {
+            Some(value) => T::give(value, state),
+            None => state.return_nil(),
+        }
+    }
+}
+
+/// Several results of one call.
+impl<A: Value, B: Value> Value for (A, B) {
+    type During<'call> = (A::During<'call>, B::During<'call>);
+    const NEEDS_INTEGER_TYPES: bool = A::NEEDS_INTEGER_TYPES || B::NEEDS_INTEGER_TYPES;
+
+    #[inline]
+    fn give<'call>((a, b): Self::During<'call>, state: State<'call>) -> Returned<'call> {
+        state.return_both(|state| A::give(a, state), |state| B::give(b, state))
+    }
+}
+
 impl Value for () {
     type During<'call> = ();
 
