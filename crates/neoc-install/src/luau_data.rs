@@ -165,7 +165,7 @@ fn is_number(word: &str) -> bool {
 struct Reader<'a> {
     file: &'a str,
     at: usize,
-    /// Those that it has skipped, if somebody wants to know.
+    /// Those that it has skipped, if `keeps_comments`. A script can have so many that they would fill the memory.
     comments: Vec<Range<usize>>,
     keeps_comments: bool,
 }
@@ -176,7 +176,7 @@ impl<'a> Reader<'a> {
             file,
             at,
             comments: Vec::new(),
-            keeps_comments: true,
+            keeps_comments: false,
         }
     }
 
@@ -346,6 +346,21 @@ impl<'a> Reader<'a> {
                 Some(byte) => text.push(byte),
             }
         }
+    }
+
+    /// Reads what is between two backticks. `None` if there is code in it.
+    fn text_in_backticks(&mut self) -> Result<Option<Vec<u8>>, Mistake> {
+        let start = self.at;
+        let text = self.bytes()?;
+        // A `{` that is part of the text has a `\` before it.
+        let written = self.file[start..self.at]
+            .replace(r"\\", "")
+            .replace(r"\{", "");
+        if written.contains('{') {
+            self.at = start;
+            return Ok(None);
+        }
+        Ok(Some(text))
     }
 
     /// Reads what is behind a `\`.

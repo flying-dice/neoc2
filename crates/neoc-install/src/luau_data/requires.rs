@@ -9,11 +9,7 @@ use super::{Mistake, Reader};
 pub fn required_names(file: &str) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     let mut search = Search {
-        reader: Reader {
-            // A file can have so many that they would fill the memory.
-            keeps_comments: false,
-            ..Reader::new(file, 0)
-        },
+        reader: Reader::new(file, 0),
         braces: Vec::new(),
     };
     while let Ok(Some(found)) = search.next() {
@@ -85,20 +81,32 @@ impl Search<'_> {
         }
     }
 
-    /// Reads `("...")`, or a text without parentheses. `None` for anything else, of which nothing with a text in it is
-    /// skipped.
+    /// Reads `("...")`, also with more parentheses, or a text without any. `None` for anything else, of which nothing with a
+    /// text in it is skipped.
     fn argument(&mut self) -> Result<Option<String>, Mistake> {
         self.reader.skip_space()?;
-        let has_parenthesis = self.reader.take("(");
-        self.reader.skip_space()?;
-        let text = if self.reader.rest().starts_with(['"', '\'']) {
-            // What is no text is no name either.
-            String::from_utf8(self.reader.bytes()?).ok()
-        } else {
-            self.reader.long_text()?.map(str::to_owned)
+        let mut parentheses = 0;
+        while self.reader.take("(") {
+            parentheses += 1;
+            self.reader.skip_space()?;
+        }
+        // What is not UTF-8 is no name either.
+        let text = match self.reader.rest().bytes().next() {
+            Some(b'"' | b'\'') => String::from_utf8(self.reader.bytes()?).ok(),
+            // Luau takes this one only in parentheses.
+            Some(b'`') if parentheses > 0 => {
+                let text = self.reader.text_in_backticks()?;
+                text.and_then(|text| String::from_utf8(text).ok())
+            }
+            _ => self.reader.long_text()?.map(str::to_owned),
         };
-        self.reader.skip_space()?;
-        Ok(text.filter(|_| !has_parenthesis || self.reader.take(")")))
+        for _ in 0..parentheses {
+            self.reader.skip_space()?;
+            if !self.reader.take(")") {
+                return Ok(None);
+            }
+        }
+        Ok(text)
     }
 
     /// Skips what is in backticks, up to their end or the next `{`.
@@ -147,6 +155,9 @@ mod tests {
             "my_require(\"@pears\")",
             "require(\"@pears\" .. name)",
             "require(name)",
+            "require(`@pears/{name}`)",
+            "require(`{'@pears'}`)",
+            "require((`@pears`) .. name)",
             "local broken = \"",
         ] {
             assert!(names(file).is_empty(), "{file}");

@@ -5,6 +5,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+
 use tempfile::TempDir;
 
 use crate::{
@@ -92,6 +95,8 @@ impl Project {
 
     /// The packages that are there, whether the project needs them or not. Links in the folders are left
     /// out: what they lead to is not of neoc. `Err` if the folder of all packages is a link itself.
+    ///
+    /// Limit: one that becomes a link right after neoc has looked is followed, as [`disk`](crate::disk) says.
     pub fn installed(&self) -> Result<Vec<PathBuf>, Error> {
         let mut folders = vec![self.path(PACKAGES)];
         for _level in 0..DEPTH {
@@ -104,7 +109,8 @@ impl Project {
         Ok(folders)
     }
 
-    /// Waits until no other `neoc install` changes this project, and keeps others from it until the result is dropped.
+    /// Waits until no other `neoc install` changes this project, and keeps others from it until the result is dropped. On a drive
+    /// without locks it keeps nobody away, and returns at once.
     pub fn wait_for_exclusive_access(&self) -> Result<File, Error> {
         let folder = self.path(PACKAGES);
         make_folder(&folder).map_err(|error| in_file(&folder, &error))?;
@@ -130,9 +136,12 @@ impl Project {
     /// A new folder in the project, from which files and folders can be moved to their places if the project is on one disk. It
     /// goes away with the result.
     pub fn temporary_folder(&self) -> Result<TempDir, Error> {
-        let folder = tempfile::Builder::new()
-            .prefix(".neoc-install-")
-            .tempdir_in(&self.folder);
+        let mut builder = tempfile::Builder::new();
+        builder.prefix(".neoc-install-");
+        // What is copied here can be private. On Windows, a folder gets the permissions of the one around it.
+        #[cfg(unix)]
+        builder.permissions(PermissionsExt::from_mode(0o700));
+        let folder = builder.tempdir_in(&self.folder);
         folder.map_err(|error| in_file(&self.folder, &error))
     }
 }

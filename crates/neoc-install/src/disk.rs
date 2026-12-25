@@ -1,4 +1,9 @@
 //! Files and folders as neoc needs them: never through a link, which could lead out of the project.
+//!
+//! Limit: neoc looks first and acts then, by the same path. Who replaces a file or folder in the project by a link or a pipe
+//! between the two leads neoc to where that leads. This guards against links that are there, such as those in version control, and
+//! not against a program that changes the project meanwhile: that can already do all of this itself, with the same rights.
+//! Handles of folders would close the gap, but Rust has them only for some systems.
 
 use std::{
     fs,

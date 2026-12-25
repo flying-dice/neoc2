@@ -189,6 +189,17 @@ Feature: Install packages
       And stderr contains "neoc.lock does not fit loom.config.luau"
       And my project is as it was
 
+    Scenario: A project without packages needs no `neoc.lock`
+      Given I deleted `neoc.lock`
+      And a file `loom.config.luau` containing:
+        """
+        return { package = { name = "shop", version = "1.0.0" } }
+        """
+      When I run `neoc install --locked`
+      Then it exits with status 0
+      And my project has no packages
+      And there is no `neoc.lock`
+
   Rule: Packages can use packages
 
     Scenario: A package finds what it uses, and I do not see it
@@ -222,12 +233,18 @@ Feature: Install packages
       When I run `neoc main.luau`
       Then it prints a line containing "not found"
 
-    Scenario: A name that a package does not explain is a warning
+    Scenario Outline: A name that a package does not explain is a warning
       Given `example/pears` has released `v1.2.0` with the files:
-        | src/test.luau | return require("@plums/seeds") |
+        | src/test.luau | return <require> |
       When I run `neoc install example/pears`
       Then it prints a line containing "installed example/pears@v1.2.0"
       And it prints a line containing "warning: src/test.luau of `example/pears@v1.2.0` loads `@plums`"
+
+      Examples:
+        | require                    |
+        | require("@plums/seeds")    |
+        | require(("@plums/seeds"))  |
+        | require(`@plums/seeds`)    |
 
     Scenario: A name that led into the author's own packages is a warning too
       Given `example/pears` has released `v1.2.0` with the files:

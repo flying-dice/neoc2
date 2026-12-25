@@ -201,15 +201,18 @@ impl Files for FilesAndLibrary {
 /// That program is one of its own, and says the same in its `layout.rs`. The scenario "A package does not find what only I name"
 /// fails if the two differ.
 fn is_package(folder: &Path) -> bool {
-    let names = folder.iter().rev();
-    let names: Vec<_> = names
-        .take(4)
-        .map(|name| name.to_string_lossy().to_ascii_lowercase())
-        .collect();
-    let [package, _owner, host, packages] = names.as_slice() else {
+    let mut names = folder.iter().rev();
+    let (Some(package), Some(_owner), Some(host), Some(packages)) =
+        (names.next(), names.next(), names.next(), names.next())
+    else {
         return false;
     };
-    packages == "neoc_packages" && host == "github.com" && package.contains("@v")
+    packages.eq_ignore_ascii_case("neoc_packages")
+        && host.eq_ignore_ascii_case("github.com")
+        && package
+            .to_string_lossy()
+            .to_ascii_lowercase()
+            .contains("@v")
 }
 
 /// `None` also for an empty or relative `HOME`, which would lead into the current directory.

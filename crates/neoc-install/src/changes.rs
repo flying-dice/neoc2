@@ -1,4 +1,10 @@
 //! Changes a project completely or not at all.
+//!
+//! Limit: neoc notices what somebody else has changed since it prepared, but not a save in the moment between two system calls
+//! that follow each other: between keeping the old file and putting the new one in its place, and between looking at a file and
+//! putting the old one back. That save is lost. To move the file away first would close the gap, but leave the project without
+//! the file for that moment, and for good if neoc is killed in it. No call that every system has exchanges two files. The decision on
+//! packages says so to users.
 
 use std::{
     collections::BTreeMap,
@@ -232,13 +238,17 @@ fn move_back(from: &Path, to: &Path) -> io::Result<()> {
 
 impl Drop for Changes {
     fn drop(&mut self) {
-        for undo in self.undo.drain(..).rev() {
+        for (index, undo) in self.undo.drain(..).enumerate().rev() {
             let (path, result) = match &undo {
                 Undo::RemoveFile { path, content } => {
                     let unchanged = check_unchanged(path, content);
                     (path, unchanged.and_then(|()| fs::remove_file(path)))
                 }
-                Undo::RemoveFolder(path) => (path, fs::remove_dir_all(path)),
+                // In one step too. It is deleted with the temporary folder.
+                Undo::RemoveFolder(path) => {
+                    let removed = self.old.join(format!("undone-{index}"));
+                    (path, fs::rename(path, removed))
+                }
                 Undo::RemoveEmptyFolder(path) => match fs::remove_dir(path) {
                     Err(error) if error.kind() == ErrorKind::DirectoryNotEmpty => (path, Ok(())),
                     result => (path, result),
@@ -283,6 +293,7 @@ mod tests {
             "project/neoc_packages/pears",
             "project/figs",
             "plums",
+            "kiwis",
         ] {
             fs::create_dir(path(name)).unwrap();
         }
@@ -290,6 +301,7 @@ mod tests {
             ("project/neoc_packages/pears/a", "old"),
             ("project/file", "old"),
             ("plums/a", "new"),
+            ("kiwis/a", "new"),
             ("new", "new"),
             ("newer", "newer"),
         ] {
@@ -300,6 +312,9 @@ mod tests {
         let mut changes = Changes::new(&project, temporary, []).unwrap();
         changes
             .put(&path("plums"), Path::new("neoc_packages/pears"))
+            .unwrap();
+        changes
+            .put(&path("kiwis"), Path::new("neoc_packages/kiwis"))
             .unwrap();
         changes.put(&path("newer"), Path::new("file")).unwrap();
         assert_eq!(fs::read(path("project/file")).unwrap(), b"newer");
@@ -320,6 +335,7 @@ mod tests {
         );
         assert_eq!(fs::read(path("project/file")).unwrap(), b"old");
         assert!(!path("project/sub").exists());
+        assert!(!path("project/neoc_packages/kiwis").exists());
         assert!(path("project/figs").exists());
     }
 

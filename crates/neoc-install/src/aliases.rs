@@ -129,9 +129,10 @@ fn replace_in_luau(text: &str, folder: &str, aliases: &Aliases) -> Result<String
 
 /// Empty if a `.config.luau` with this table has none.
 fn aliases_in(file: &Table) -> Result<&[Field], Error> {
-    let luau = table_in(file, "luau")?;
-    let table = luau.map(|luau| table_in(luau, "aliases")).transpose()?;
-    Ok(table.flatten().map_or(&[], |table| &table.fields))
+    let Some(luau) = table_in(file, "luau")? else {
+        return Ok(&[]);
+    };
+    Ok(table_in(luau, "aliases")?.map_or(&[], |table| &table.fields))
 }
 
 fn table_in<'a>(table: &'a Table, name: &str) -> Result<Option<&'a Table>, Error> {

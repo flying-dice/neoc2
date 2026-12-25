@@ -50,6 +50,7 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     if let Request::Package(wanted) = request {
         add(&mut manifest, wanted, &old_lock, &mut downloads)?;
     }
+    // Also without `neoc.lock` if the manifest names nothing: there is nothing to lock then, and neoc writes no such file.
     let lock_fits = old_lock.dependencies == manifest.dependencies;
     // An error here is a warning later, where old packages are removed.
     let nothing_is_installed = || {

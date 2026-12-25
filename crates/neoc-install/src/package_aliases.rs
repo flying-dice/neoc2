@@ -25,17 +25,21 @@ pub struct Configuration<'a> {
 }
 
 /// The author of a package installs what it uses in the same way. Those aliases lead to folders that are not here, and
-/// would hide the ones that neoc writes for the package, so they are left out. A broken file stays, and
+/// would hide the ones that neoc writes for the package, so they are left out, also of a `.LUAURC`, which some systems find by both
+/// names. A broken file stays, and
 /// Luau says so when it needs it. One that computes its aliases stays too, and Luau takes those before the ones of neoc.
 pub fn configurations_without_aliases_of_author(files: &Files) -> Vec<Configuration<'_>> {
     let mut configurations = Vec::new();
     for file in ConfigurationFile::ALL {
         for (path, text) in files.named(file.name()) {
-            // The author's packages are at the top of the repository, or next to this file.
-            let to_top = "../".repeat(path.matches('/').count());
-            let at_top = format!("{to_top}{FROM_PROJECT}");
             let without = |text: &str, packages| file.replace(text, packages, &Aliases::new());
-            let changed = without(text, &at_top).and_then(|text| without(&text, FROM_PROJECT));
+            // The author's packages are next to this file, or at the top of the repository.
+            let mut changed = without(text, FROM_PROJECT);
+            let depth = path.matches('/').count();
+            if depth > 0 {
+                let at_top = format!("{}{FROM_PROJECT}", "../".repeat(depth));
+                changed = changed.and_then(|text| without(&text, &at_top));
+            }
             configurations.push(Configuration {
                 path,
                 file,
@@ -58,6 +62,10 @@ pub fn warnings_for_names(
     // By folder, because a package can have very many of both. `Err` for one that computes something.
     let mut aliases: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for Configuration { path, file, text } in configurations {
+        if Path::new(path).file_name() != Some(file.name().as_ref()) {
+            // Not every system finds it by this name.
+            continue;
+        }
         let names = file.names(text);
         let names = names.map(|names| names.iter().map(lower_case).collect::<BTreeSet<_>>());
         let folder = Path::new(path).parent().unwrap_or(Path::new(""));
