@@ -4,8 +4,8 @@ Feature: Decide what a script may reach
   So that running it is not the same as trusting it with everything
 
   A script can calculate, print, and load any Luau file that you can read, from which it also learns whether a file is there. It can ask
-  about the program that runs it: its arguments, the system and its processor, and the paths of neoc, the current folder, the home folder
-  and the folder for temporary files. For anything else it needs a permission:
+  about the program that runs it: its arguments and process ID, the system and its processor, and the paths of neoc, the current folder, the home folder
+  and the folder for temporary files. It can end that program with a status of its own. For anything else it needs a permission:
 
   | permission    | what the script can do with it                                        | what else that means                                              |
   | `read`        | read files and folders                                                | on Linux, also the environment variables, in `/proc/self/environ` |
@@ -30,7 +30,6 @@ Feature: Decide what a script may reach
       print(std.fs.read_to_string("prices.txt"))
       """
 
-  @next
   Rule: A script reaches only what I allow
 
     Scenario: A refusal says what was refused, where, and how to allow it
@@ -82,6 +81,7 @@ Feature: Decide what a script may reach
       And stderr contains "helper.luau:1:"
       And stderr contains "--allow=read"
 
+    @next
     Scenario: What reaches nothing needs no permission
       Given a file `main.luau` containing:
         """
@@ -96,7 +96,6 @@ Feature: Decide what a script may reach
 
     neoc never asks, so a script without a terminal does not wait for an answer.
 
-    @next
     Scenario: Flags behind the script are for the script, and allow nothing
       When I run `neoc main.luau --allow=all`
       Then it exits with status 1

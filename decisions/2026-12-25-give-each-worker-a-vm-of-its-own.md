@@ -37,7 +37,7 @@ another thread, and gives the script its functions.
   again if the script catches that. A Rust function that blocks cannot be stopped, so the script only ends after it.
 - `print` writes each line in one piece, because Luau's own writes each value separately, and lines of two threads would mix.
 - A call has room for 7,000 values, arguments and results together, because that is what fits on Luau's stack. A table takes more.
-- A cancelled call goes on in the worker, and its answer is dropped.
+- A cancelled call goes on in the worker if that has begun it, and its answer is dropped. If not, it never runs, and its arguments are dropped at once.
 - A call whose coroutine nobody can resume any more fails, once Luau has collected that in the worker. An idle worker with open calls looks after a
   second, and then after twice as long each time, up to a minute.
 - `vm.create` leaves out functions without a name, such as those in a list.

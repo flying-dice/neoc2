@@ -149,7 +149,7 @@
 - variant `signatures::not_yet::Choice::Unit`: not available: scripts only get functions
 - struct `signatures::not_yet::Object`: a table
 - associated constant `signatures::not_yet::Object::FOR_16_BITS`: not available: scripts only get functions
-- method `signatures::not_yet::Object::consumed`: not available: it takes `Object`
+- method `signatures::not_yet::Object::consumed`: not available: it takes `signatures::not_yet::Object`
 - field `signatures::not_yet::Object::field`: not available: scripts only get functions
 - union `signatures::not_yet::Overlap`: a table
 - field `signatures::not_yet::Overlap::whole`: not available: scripts only get functions
@@ -177,7 +177,7 @@
 - function `signatures::not_yet::many`: not available: it takes more arguments than `luau-vm` passes
 - function `signatures::not_yet::nested`: not available: it takes `Result<u32, u32>`
 - function `signatures::not_yet::nothing_as_error`: not available: it fails with `()`, which is no `Error`
-- function `signatures::not_yet::object_as_error`: not available: it fails with `Object`, which is no `Error`
+- function `signatures::not_yet::object_as_error`: not available: it fails with `signatures::not_yet::Object`, which is no `Error`
 - function `signatures::not_yet::optional`: not available: it takes `Option<u32>`
 - function `signatures::not_yet::owned`: not available: it takes `String`
 - function `signatures::not_yet::paths`: not available: it takes `&Path`

@@ -1,5 +1,5 @@
-//! Tasks: Luau coroutines that wait without holding each other up. [`run`] is the only loop, and resumes them one after
-//! the other.
+//! Tasks: Luau coroutines that wait without holding each other up. [`run`] runs a script with all of its tasks. The only loop is in
+//! [`run_turns`], which resumes them one after the other.
 //!
 //! An error may only be raised on the state that is running a call. So whatever can raise one, such as making a table,
 //! happens there, and values are then moved to the coroutine, which never raises.
@@ -25,7 +25,7 @@ use crate::{
     schedule::{Anchor, Call, Coroutine, Finish, Schedule, Turn},
     state::{NativeFunction, abort_on_panic, finish_call, raise, text_at},
     vm::{Error, Offer, protect},
-    worker::{NewVm, Serving, Workers},
+    worker::{NewVm, Role, Serving, Workers},
 };
 
 pub(crate) struct Tasks {
@@ -51,6 +51,7 @@ pub(crate) struct Tasks {
     pub new_vm: Option<NewVm>,
     /// Those that the script has started.
     pub workers: Workers,
+    pub role: Role,
     /// If the script is a worker itself.
     pub serving: Option<Rc<Serving>>,
 }
@@ -71,6 +72,7 @@ impl Tasks {
             start: Instant::now(),
             new_vm: None,
             workers: Workers::default(),
+            role: Role::default(),
             serving: None,
         }
     }
@@ -459,17 +461,26 @@ unsafe fn make_finalizer(
         // SAFETY: called by Luau, with these two.
         unsafe { lua_pcallyieldable(l, 0, 0, 0) }
     }
-    /// Not so for NaN, and vectors with one. So the known error would look like a new one.
-    unsafe fn equals_itself(l: *mut lua_State, index: c_int) -> bool {
-        // SAFETY: only for `finish_after_error`, with an index of its stack.
-        unsafe { lua_rawequal(l, index, index) != 0 }
+    /// Luau's equality is not enough: NaN is not equal to itself, and neither is a vector with one.
+    unsafe fn is_same(l: *mut lua_State, one: c_int, other: c_int) -> bool {
+        // SAFETY: only for `finish_after_error`, with indices of its stack.
+        unsafe {
+            if lua_type(l, one) != lua_type(l, other) {
+                return false;
+            }
+            let number = |index| luaL_checknumber(l, index).to_bits();
+            let vector = |index| *lua_tovector(l, index).cast::<[u32; 3]>();
+            match lua_type(l, one) {
+                LUA_TNUMBER => number(one) == number(other),
+                LUA_TVECTOR => vector(one) == vector(other),
+                _ => lua_rawequal(l, one, other) != 0,
+            }
+        }
     }
     unsafe extern "C-unwind" fn finish_after_error(l: *mut lua_State, status: c_int) -> c_int {
         // SAFETY: called by Luau, with the known error at the bottom, and any new one on top.
         unsafe {
-            let is_new =
-                lua_rawequal(l, 1, -1) == 0 && (equals_itself(l, 1) || equals_itself(l, -1));
-            if status != LUA_OK && is_new {
+            if status != LUA_OK && !is_same(l, 1, -1) {
                 lua_error(l);
             }
         }
@@ -527,7 +538,7 @@ unsafe fn end_with_failure(l: *mut lua_State, is_script: bool) {
     unsafe {
         // What stops all, a limit or the end of the script of a worker, can come up in any coroutine.
         let is_stopped = with_tasks(l, |tasks| {
-            tasks.limiter.was_stopped() || tasks.workers.is_stopped()
+            tasks.limiter.was_stopped() || tasks.role.is_stopped()
         });
         if is_script || is_stopped {
             if with_tasks(l, |tasks| tasks.failure.is_none()) {
@@ -549,7 +560,7 @@ unsafe fn end_with_failure(l: *mut lua_State, is_script: bool) {
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for three more values.
-unsafe fn text_of_error(l: *mut lua_State) -> String {
+pub(crate) unsafe fn text_of_error(l: *mut lua_State) -> String {
     unsafe extern "C-unwind" fn show(l: *mut lua_State) -> c_int {
         // SAFETY: called by Luau, with the error.
         unsafe { luaL_tolstring(l, 1, ptr::null_mut()) };
@@ -820,7 +831,9 @@ unsafe extern "C-unwind" fn coroutine_wrap(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, which gives each call room for a few values.
     unsafe {
         call_in_place(l, FIRST_UPVALUE);
-        lua_getupvalue(l, -1, 1);
+        if lua_getupvalue(l, -1, 1).is_null() || lua_tothread(l, -1).is_null() {
+            raise(l, "this version of Luau has another `coroutine.wrap`");
+        }
         lua_insert(l, -2);
         lua_pushcclosurek(
             l,
@@ -965,7 +978,8 @@ unsafe fn has_ended(l: *mut lua_State, coroutine: Coroutine) -> bool {
 unsafe fn check_can_schedule(l: *mut lua_State, coroutine: Coroutine) {
     // SAFETY: as above.
     unsafe {
-        if with_tasks(l, |tasks| tasks.schedule.contains(coroutine)) {
+        // One can wait and not be scheduled: that of a module, which cannot wait, and stays where it is.
+        if is_waiting(coroutine) || with_tasks(l, |tasks| tasks.schedule.contains(coroutine)) {
             raise(l, "this coroutine is already waiting or deferred");
         }
         if has_ended(l, coroutine) {
