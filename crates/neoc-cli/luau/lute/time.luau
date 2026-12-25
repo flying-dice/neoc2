@@ -6,6 +6,8 @@
 local time = require("@rust/lute").time
 
 local NANOSECONDS_PER_SECOND = 1_000_000_000
+local MICROSECONDS_PER_SECOND = 1_000_000
+local MILLISECONDS_PER_SECOND = 1_000
 local SECONDS_PER_MINUTE = 60
 local SECONDS_PER_HOUR = 60 * SECONDS_PER_MINUTE
 local SECONDS_PER_DAY = 24 * SECONDS_PER_HOUR
@@ -32,10 +34,10 @@ export type Duration = setmetatable<Span, {
 local function from_parts(seconds: number, nanoseconds: number): Duration
 	seconds += nanoseconds // NANOSECONDS_PER_SECOND
 	nanoseconds %= NANOSECONDS_PER_SECOND
-	if not (math.abs(seconds) < 2 ^ 53) then
-		error("duration is too large", 3)
-	elseif seconds < 0 then
+	if seconds < 0 and seconds ~= -math.huge then
 		seconds, nanoseconds = 0, 0
+	elseif not (seconds < 2 ^ 53) or seconds < 0 then
+		error("duration is too large", 3)
 	end
 	return table.freeze(setmetatable({ seconds = seconds, nanoseconds = nanoseconds }, duration_metatable)) :: any
 end
@@ -70,8 +72,8 @@ local duration = table.freeze({
 		return from_parts(seconds // 1, subsecnanos // 1)
 	end,
 	nanoseconds = from_part_of_second(NANOSECONDS_PER_SECOND),
-	microseconds = from_part_of_second(1_000_000),
-	milliseconds = from_part_of_second(1_000),
+	microseconds = from_part_of_second(MICROSECONDS_PER_SECOND),
+	milliseconds = from_part_of_second(MILLISECONDS_PER_SECOND),
 	seconds = from_unit(1),
 	minutes = from_unit(SECONDS_PER_MINUTE),
 	hours = from_unit(SECONDS_PER_HOUR),
@@ -88,11 +90,11 @@ function duration_methods.toNanoseconds(self: Duration): number
 end
 
 function duration_methods.toMicroseconds(self: Duration): number
-	return self.seconds * 1_000_000 + self:subsecmicros()
+	return self.seconds * MICROSECONDS_PER_SECOND + self:subsecmicros()
 end
 
 function duration_methods.toMilliseconds(self: Duration): number
-	return self.seconds * 1_000 + self:subsecmillis()
+	return self.seconds * MILLISECONDS_PER_SECOND + self:subsecmillis()
 end
 
 function duration_methods.toSeconds(self: Duration): number
@@ -121,11 +123,11 @@ function duration_methods.subsecnanos(self: Duration): number
 end
 
 function duration_methods.subsecmicros(self: Duration): number
-	return self.nanoseconds // 1_000
+	return self.nanoseconds // (NANOSECONDS_PER_SECOND / MICROSECONDS_PER_SECOND)
 end
 
 function duration_methods.subsecmillis(self: Duration): number
-	return self.nanoseconds // 1_000_000
+	return self.nanoseconds // (NANOSECONDS_PER_SECOND / MILLISECONDS_PER_SECOND)
 end
 
 local function difference(left: Span, right: Span): Duration
@@ -176,12 +178,10 @@ function duration_metatable.__add(left: Span, right: Span): Duration
 	return from_parts(left.seconds + right.seconds, left.nanoseconds + right.nanoseconds)
 end
 function duration_metatable.__mul(left: Span, factor: number): Duration
-	local seconds = left.seconds * factor
-	return from_parts(seconds // 1, (seconds % 1 * NANOSECONDS_PER_SECOND + left.nanoseconds * factor) // 1)
+	return from_parts(time.multiply(left.seconds, left.nanoseconds, factor))
 end
 function duration_metatable.__div(left: Span, divisor: number): Duration
-	local seconds = left.seconds / divisor
-	return from_parts(seconds // 1, (seconds % 1 * NANOSECONDS_PER_SECOND + left.nanoseconds / divisor) // 1)
+	return from_parts(time.divide(left.seconds, left.nanoseconds, divisor))
 end
 function duration_metatable.__tostring(self: Span): string
 	return string.format("%d.%09d", self.seconds, self.nanoseconds)

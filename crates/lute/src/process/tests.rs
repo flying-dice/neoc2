@@ -14,12 +14,47 @@ fn an_unknown_output_starts_nothing() {
     assert_eq!(refused.kind(), ErrorKind::InvalidInput);
 }
 
+/// It would never end by itself.
+#[cfg(unix)]
+#[test]
+fn a_program_that_writes_too_much_is_ended() {
+    let mut endless = Command::new("yes");
+    let mut program = endless
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let refused = output_within(&mut program, 1000).unwrap_err();
+    assert_eq!(refused.kind(), ErrorKind::FileTooLarge);
+    program.kill().unwrap();
+    program.wait().unwrap();
+
+    let mut both = Command::new("sh");
+    both.args(["-c", "echo out; echo err >&2"]);
+    let mut program = both
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let written = output_within(&mut program, 4).unwrap();
+    assert_eq!(written, [b"out\n", b"err\n"]);
+    program.wait().unwrap();
+}
+
 #[test]
 fn a_command_that_no_system_takes_is_not_copied() {
     let long = vec![b'x'; 1 << 20];
     let refused = run(
         b"no such program",
         vec![&long; 1 << 16],
+        None,
+        vec![],
+        "default",
+    );
+    assert_eq!(refused.unwrap_err().kind(), ErrorKind::ArgumentListTooLong);
+    let refused = run(
+        b"no such program",
+        vec![b""; 1 << 20],
         None,
         vec![],
         "default",

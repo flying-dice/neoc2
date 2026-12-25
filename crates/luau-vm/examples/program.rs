@@ -61,7 +61,14 @@ fn words(text: &str) -> Vec<String> {
 }
 
 fn joined(words: Vec<&str>, separator: Option<&str>) -> String {
-    words.join(separator.unwrap_or(" "))
+    let separator = separator.unwrap_or(" ");
+    let sizes = words.iter().map(|word| word.len() + separator.len());
+    // A script can name one long text many times. As with any panic, it gets an error.
+    assert!(
+        sizes.sum::<usize>() <= 1 << 30,
+        "the text would be too long"
+    );
+    words.join(separator)
 }
 
 fn first_word(text: &str) -> (&str, Option<&str>) {

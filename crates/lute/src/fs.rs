@@ -135,11 +135,11 @@ pub fn metadata(path: &[u8]) -> Result<Metadata, Error> {
 }
 
 /// `(type, size, read_only, created, accessed, modified)`: the type as [`file_type`] says it, the size in bytes, and the
-/// times in nanoseconds since 1970. `read_only` is what the file system has noted for it,
+/// times in nanoseconds since 1970, or for one before 1677 or after 2262 the closest that an `i64` can be. `read_only` is what the file system has noted for it,
 /// and does not say whether this program may write to it. Not every system says when it was created.
 pub type Metadata = (String, f64, bool, Option<i64>, i64, i64);
 
-/// As far as an `i64` reaches, which is from the year 1677 to 2262.
+/// As far as an `i64` reaches.
 fn nanoseconds_since_1970(time: SystemTime) -> i64 {
     match time.duration_since(UNIX_EPOCH) {
         Ok(since) => i64::try_from(since.as_nanos()).unwrap_or(i64::MAX),

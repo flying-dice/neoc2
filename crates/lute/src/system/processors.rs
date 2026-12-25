@@ -1,6 +1,6 @@
 //! What Linux says about each processor in `/proc`. For other systems, no safe crate gives the times.
 
-use std::{fs, iter, str::FromStr};
+use std::{collections::HashMap, fs, io, iter, str::FromStr};
 
 use crate::error::Error;
 
@@ -9,22 +9,30 @@ use crate::error::Error;
 /// give way to others, for the system itself, for nobody, and for interrupts. It is one flat list of texts, because
 /// `luau-vm` gives scripts no other lists. Only Linux says all this: [`Error::Path`] on any other system.
 pub fn processors() -> Result<Vec<String>, Error> {
-    let (statistics, about_all) = (read("/proc/stat")?, read("/proc/cpuinfo")?);
-    Ok(described(&statistics, &about_all))
+    if !cfg!(target_os = "linux") {
+        return Err(Error::Path {
+            action: "Error reading about the processors, which only works on Linux, from",
+            path: "/proc/stat".into(),
+            error: io::ErrorKind::Unsupported.into(),
+        });
+    }
+    let (statistics, cpu_info) = (read("/proc/stat")?, read("/proc/cpuinfo")?);
+    Ok(describe_processors(&statistics, &cpu_info))
 }
 
 /// In the order of the statistics. Both files have the number of each processor, and one can be gone from the second.
-fn described(statistics: &str, about_all: &str) -> Vec<String> {
-    let of_each = times(statistics).flat_map(|(processor, [user, nice, system, idle, _, irq])| {
-        let mut parts = about_all.split("\n\n");
-        let about = parts.find(|about| field(about, "processor") == Some(processor));
-        let about = about.unwrap_or_default();
-        let model = field(about, "model name").unwrap_or("unknown").to_owned();
-        let speed = field(about, "cpu MHz").map_or(0.0, number);
+fn describe_processors(statistics: &str, cpu_info: &str) -> Vec<String> {
+    let sections = cpu_info.split("\n\n");
+    let sections = sections.filter_map(|section| Some((field(section, "processor")?, section)));
+    let sections: HashMap<_, _> = sections.collect();
+    let processor_fields = |(processor, [user, nice, system, idle, _, irq]): (&str, [f64; 6])| {
+        let section = sections.get(processor).copied().unwrap_or_default();
+        let model = field(section, "model name").unwrap_or("unknown").to_owned();
+        let speed = field(section, "cpu MHz").map_or(0.0, number);
         let numbers = [speed, user, nice, system, idle, irq].map(|number| number.to_string());
         iter::once(model).chain(numbers)
-    });
-    of_each.collect()
+    };
+    times(statistics).flat_map(processor_fields).collect()
 }
 
 fn read(file: &'static str) -> Result<String, Error> {
@@ -81,7 +89,7 @@ mod tests {
             ["unknown", "0", "10", "20", "30", "40", "60"],
             ["Pear", "2.5", "0", "0", "0", "10", "0"],
         ];
-        assert_eq!(described(statistics, about), expected.concat());
+        assert_eq!(describe_processors(statistics, about), expected.concat());
     }
 
     #[test]

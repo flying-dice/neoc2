@@ -38,7 +38,7 @@ local function optional_text(value: unknown, caller: string): string?
 	return if value == nil then nil else text(value, caller)
 end
 
-type Options = { cwd: string?, stdio: string, env: { string } }
+type NormalizedOptions = { cwd: string?, stdio: string, env: { string } }
 
 -- As Rust takes it: each name, and behind it the value.
 local function read_environment(env: unknown, caller: string): { string }
@@ -55,7 +55,7 @@ local function read_environment(env: unknown, caller: string): { string }
 end
 
 -- What `run` and `system` have in common.
-local function read_options(options: unknown, caller: string): Options
+local function read_options(options: unknown, caller: string): NormalizedOptions
 	if options ~= nil and type(options) ~= "table" then
 		error("process options must be a table", 0)
 	end
