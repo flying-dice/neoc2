@@ -3,7 +3,10 @@
 
 use std::{env, error::Error, ffi::CString, fmt, fs, process::ExitCode, thread};
 
-use luau_vm::{ErrorCode, Object, Vm};
+use luau_vm::{CountingAllocator, ErrorCode, Object, Vm};
+
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 type Outcome = Result<ExitCode, Box<dyn Error + Send + Sync>>;
 
@@ -52,9 +55,10 @@ fn offer_ordinary(vm: &mut Vm) -> Result<(), luau_vm::Error> {
         into.0.append(&mut from.0)
     })?;
     vm.offer(c"same", |one: &Basket, other: &Basket| one.0 == other.0)?;
-    vm.offer(c"sell", |basket: Object<Basket>, price: u32| {
-        basket.0.0.len() * price as usize
-    })?;
+    vm.offer(
+        c"sell",
+        |Object(Basket(fruits)): Object<Basket>, price: u32| fruits.len() * price as usize,
+    )?;
     // Beyond 2^53, so a script that calls it gets an error.
     vm.offer(c"last_position", || usize::MAX)
 }

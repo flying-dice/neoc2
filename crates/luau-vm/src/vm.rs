@@ -8,7 +8,7 @@ use luau_sys::*;
 
 use crate::{
     integer::add_types,
-    object,
+    object::{self, forget_methods},
     require::{Files, Module, Navigator, push_require},
     state::{Returned, State, abort_on_panic, c_function, set_function, text_at},
     typed::{Arguments, Function, call},
@@ -240,6 +240,7 @@ impl Vm {
                 // Modules are kept for the VM, and this script must not find what others did to them.
                 if !self.navigator.is_null() {
                     luarequire_clearcache(main);
+                    forget_methods(main);
                 }
                 // A script can replace the globals of the state it runs on, so none runs on `main`.
                 let script = lua_newthread(main);

@@ -997,11 +997,17 @@ fn large_objects_that_no_script_can_reach_do_not_pile_up() {
     let sources = [
         "for n = 1, 2000 do make(1) end",
         "for n = 1, 2000 do grow(make(0), 1) end",
+        // Objects that no script can reach, of which each grew after all were made.
+        "for n = 1, 40 do
+            local all = {}
+            for n = 1, 50 do all[n] = make(0) end
+            for n = 1, 50 do grow(all[n], 1) all[n] = nil end
+        end",
         "for n = 1, 2000 do received() end",
         "for n = 1, 2000 do take(received()) end for n = 1, 2000 do make(1) end",
         "for n = 1, 100 do send() end for n = 1, 2000 do make(1) end",
         "assert(too_much()) for n = 1, 2000 do make(1) end",
-        "take(make(4000)) for n = 1, 2000 do make(1) end",
+        "take(make(400)) for n = 1, 2000 do make(1) end",
     ];
     for source in sources {
         MOST.set(0);

@@ -14,6 +14,7 @@ use luau_sys::*;
 
 use crate::{
     integer::{Integer, Kind},
+    memory,
     object::{self, Content},
 };
 
@@ -138,6 +139,12 @@ impl<'call> State<'call> {
         check_index(argument);
         // SAFETY: as in `number`. Nothing here removes an argument, so it is there until the call ends.
         unsafe { object::content(self.0, argument) }
+    }
+
+    #[inline]
+    pub(crate) fn collect_if_due(&self) {
+        // SAFETY: the call is running, and Luau has room for a few values in each.
+        unsafe { memory::collect_if_due(self.0) };
     }
 
     /// The type of an argument as `typeof` gives it, or "no value" if it is missing.
