@@ -108,20 +108,12 @@ impl<'a> Entry<'a> {
     /// What scripts find there on these systems. It does not know why something is not available.
     pub fn only_on(&self, on: &Systems) -> Self {
         let only = |systems: &Systems| systems.intersection(on).cloned().collect::<Systems>();
-        let documentation = self.documentation.iter();
-        let documentation = documentation.map(|(systems, text)| (only(systems), *text));
-        let functions = self.functions.iter();
-        let functions = functions.map(|(systems, bindings)| (only(systems), *bindings));
         let members = self.members.iter();
         let members = members.filter(|(_, one)| !one.offered_on.is_disjoint(on));
         let held_type = self.held_type.as_ref();
         Self {
-            documentation: documentation
-                .filter(|(systems, _)| !systems.is_empty())
-                .collect(),
-            functions: functions
-                .filter(|(systems, _)| !systems.is_empty())
-                .collect(),
+            documentation: those_on(on, &self.documentation),
+            functions: those_on(on, &self.functions),
             members: members
                 .map(|(name, one)| (*name, one.only_on(on)))
                 .collect(),
@@ -181,4 +173,12 @@ impl<'a> Entry<'a> {
         }
         refusals
     }
+}
+
+/// Those that are left on these systems.
+fn those_on<T: Copy>(on: &Systems, all: &[(Systems, T)]) -> Vec<(Systems, T)> {
+    let all = all.iter();
+    let all = all.map(|(systems, one)| (systems.intersection(on).cloned().collect(), *one));
+    all.filter(|(systems, _): &(Systems, T)| !systems.is_empty())
+        .collect()
 }

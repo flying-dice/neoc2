@@ -192,7 +192,7 @@ impl<'tcx> Calls<'tcx> {
             .any(|(of_crate, aborting)| path == *aborting && self.is_in_crate_with(of_crate, id))
     }
 
-    /// The type is one that rustc knows by this name.
+    /// Whether it is in the crate that defines the type that rustc knows by this name.
     fn is_in_crate_with(&self, known_type: &str, id: DefId) -> bool {
         let known = self.tcx.get_diagnostic_item(Symbol::intern(known_type));
         known.is_some_and(|known| known.krate == id.krate)
@@ -206,14 +206,14 @@ impl<'tcx> Calls<'tcx> {
         if !["with_capacity", "reserve", "reserve_exact"].contains(&name.as_str()) {
             return false;
         }
-        let Some(of) = tcx.inherent_impl_of_assoc(id) else {
+        let Some(impl_id) = tcx.inherent_impl_of_assoc(id) else {
             return false;
         };
-        let of = tcx.type_of(of).instantiate_identity().skip_norm_wip();
-        let functions = of.ty_adt_def().into_iter();
-        let mut functions = functions
-            .flat_map(|of| tcx.inherent_impls(of.did()))
-            .flat_map(|of| tcx.associated_item_def_ids(*of));
+        let self_type = tcx.type_of(impl_id).instantiate_identity().skip_norm_wip();
+        let definition = self_type.ty_adt_def().into_iter();
+        let mut functions = definition
+            .flat_map(|definition| tcx.inherent_impls(definition.did()))
+            .flat_map(|impl_id| tcx.associated_item_def_ids(*impl_id));
         functions.any(|&other| {
             tcx.item_name(other) == Symbol::intern("try_reserve")
                 && self.fails_without_memory(other)
@@ -510,15 +510,18 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .zip(names.chain(iter::repeat(None)))
             .map(|((&input, &written), name)| {
                 // rustc checks later whether the function is content with a text that lives so long.
-                let passed = ty::fold_regions(self.tcx, input, |_, _| self.during);
-                let passed_as = self.passed(input);
-                if let Some(passed_as) = passed_as
+                let during_call = ty::fold_regions(self.tcx, input, |_, _| self.during);
+                let passed = self.passed(input);
+                if let Some(passed) = passed
                     && let Some(of) = self.type_in_both_languages(input, written)
-                    && self.ocx.sub(&self.cause, self.env, passed, input).is_ok()
+                    && self
+                        .ocx
+                        .sub(&self.cause, self.env, during_call, input)
+                        .is_ok()
                 {
                     let name = name.filter(|name| name.name != kw::Underscore);
                     let name = name.map(|name| name.as_str().to_owned());
-                    return Ok((Parameter { name, of }, passed_as));
+                    return Ok((Parameter { name, of }, passed));
                 }
                 let reason = format!("it takes `{}`", self.short(input, written));
                 Err(Stop::Refused(Stage::Arguments, reason))

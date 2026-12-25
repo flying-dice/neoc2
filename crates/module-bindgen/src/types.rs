@@ -50,22 +50,32 @@ impl Plan {
             functions.write_table(text, "", held_on, printer);
             text.push('\n');
         }
-        let index = if !self.brings_methods_of(of) {
-            // The module of the other crate gives it more methods, which this file does not know. With `any`, Luau also takes
-            // the type for the one in the file of that crate. With the functions above, it does not: their first parameter is
-            // another type.
-            ", __index: any".to_owned()
-        } else if functions.is_some() {
-            format!(", __index: {}", printer.table_name(of))
-        } else {
-            String::new()
-        };
+        let index = self.index_field(of, functions.is_some(), printer);
         // What makes this type another one than all that have the same functions. A script cannot read it there.
         let brand = format!("[\"@type\"]: \"{}\"", of.identity());
         // Luau has a type with a metatable only as that of a value. Its checker prints the short name of it.
         *text += &format!(
             "export type {name} = typeof(setmetatable({{}} :: {{}}, {{}} :: {{ {brand}{index} }}))\n\n"
         );
+    }
+
+    /// What the checker takes for the methods of a value, behind another field.
+    fn index_field(
+        &self,
+        of: &HeldType,
+        has_functions: bool,
+        printer: &SignaturePrinter<'_>,
+    ) -> String {
+        if !self.brings_methods_of(of) {
+            // The module of the other crate gives it more methods, which this file does not know. With `any`, Luau also takes
+            // the type for the one in the file of that crate. With the functions above, it does not: their first parameter is
+            // another type.
+            ", __index: any".to_owned()
+        } else if has_functions {
+            format!(", __index: {}", printer.table_name(of))
+        } else {
+            String::new()
+        }
     }
 
     /// The module of `std` also brings the methods of the types that it passes on from `core` and `alloc`.
@@ -359,10 +369,10 @@ impl Entry<'_> {
 
 /// For Luau, whatever the errors are and how the parameters are called.
 fn has_same_types(one: &Binding, other: &Binding) -> bool {
-    luau_types(one).eq(luau_types(other))
+    types_in_luau(one).eq(types_in_luau(other))
 }
 
-fn luau_types(binding: &Binding) -> impl Iterator<Item = &LuauType> {
+fn types_in_luau(binding: &Binding) -> impl Iterator<Item = &LuauType> {
     binding.types().map(|of| &of.luau)
 }
 
