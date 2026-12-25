@@ -153,7 +153,8 @@ impl<'a> SignaturePrinter<'a> {
             .collect()
     }
 
-    /// `kinds` are those of the parameters, of which each binding has as many.
+    /// One signature for all of these bindings. A parameter whose types differ gets its kind, and results that differ become a
+    /// union. `bindings` is not empty, and each binding has one parameter for each of `kinds`.
     fn merged_signature(&self, kinds: &[LuauType], bindings: &[&Binding]) -> String {
         let mut merged = bindings[0].clone();
         for (place, parameter) in merged.parameters.iter_mut().enumerate() {

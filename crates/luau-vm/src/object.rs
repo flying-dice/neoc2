@@ -10,7 +10,9 @@ use std::{
     hash::{Hash, Hasher},
     mem::{self, ManuallyDrop},
     panic::{AssertUnwindSafe, catch_unwind},
-    ptr, thread,
+    ptr,
+    str::Chars,
+    thread,
 };
 
 use luau_sys::*;
@@ -47,7 +49,8 @@ use crate::{
 /// the buffer of a `Vec`. The place of the `T` itself stays until the collector comes, so box what is large there.
 ///
 /// If several values panic when a function drops them, the script gets the first panic as its error. That is no longer
-/// so for one that was taken [out of the object](Object::into_inner): there Rust ends the process, as it does anywhere.
+/// so for one that was taken [out of the object](Object::into_inner): if it panics while another panic unwinds, Rust ends the
+/// process, as it does anywhere.
 ///
 /// The `T` must be `'static`, because a script can keep it for as long as the VM is there. So it can have references to what is
 /// always there, but not to what a call passes:
@@ -174,13 +177,7 @@ fn without_path(whole: &str) -> String {
     let mut characters = whole.chars();
     while let Some(character) = characters.next() {
         match character {
-            // One that is a parameter, as in `Delimiter<'>'>`, which can also be `'\''` or `'\u{..}'`.
-            '\'' if groups > 0 => {
-                if characters.next() == Some('\\') {
-                    characters.next();
-                }
-                characters.find(|&end| end == '\'');
-            }
+            '\'' if groups > 0 => skip_character(&mut characters),
             '<' => groups += 1,
             '>' if before != '-' => groups -= 1,
             _ if groups == 0 => path.push(character),
@@ -195,6 +192,19 @@ fn without_path(whole: &str) -> String {
     path.rsplit_once("::")
         .map_or(path.as_str(), |(_, name)| name)
         .to_owned()
+}
+
+/// Skips what is behind the first `'` of a character among the parameters of a type, as in `Delimiter<'>'>`. It can also be
+/// `'\''` or `'\u{..}'`. The `'` of a lifetime, as in `App<'_>`, has no other to end it.
+fn skip_character(characters: &mut Chars<'_>) {
+    let mut rest = characters.clone();
+    if rest.next() == Some('\\') {
+        rest.next();
+        rest.find(|&end| end == '\'');
+    } else if rest.next() != Some('\'') {
+        return;
+    }
+    *characters = rest;
 }
 
 /// Makes objects possible in a new VM.
@@ -271,7 +281,7 @@ pub(crate) unsafe fn set_methods(l: *mut lua_State, of: ObjectType) {
     }
 }
 
-/// Does all of [`set_methods`] that can run out of memory.
+/// Does all of [`set_methods`] that can run out of memory, and notes the type for [`forget_methods`].
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for a few values.
@@ -350,8 +360,8 @@ pub(crate) unsafe fn content<'a, T: 'static>(
     Some(unsafe { &*value.cast::<RefCell<Content<T>>>() })
 }
 
-/// Also has Luau collect first, if that is due.
-fn content_or_refuse<'call, T: 'static>(
+/// Has Luau collect first, if that is due.
+fn collect_then_content_or_refuse<'call, T: 'static>(
     state: &State<'call>,
     argument: c_int,
 ) -> &'call RefCell<Content<T>> {
@@ -367,7 +377,7 @@ fn content_or_refuse<'call, T: 'static>(
 /// The value cannot be taken while the result is there, nor changed. That ends with the call.
 #[inline]
 fn read<'call, T: 'static>(state: &State<'call>, argument: c_int) -> Ref<'call, T> {
-    let Ok(content) = content_or_refuse::<T>(state, argument).try_borrow() else {
+    let Ok(content) = collect_then_content_or_refuse::<T>(state, argument).try_borrow() else {
         refuse_used::<T>(state, argument)
     };
     Ref::filter_map(content, |content| match content {
@@ -384,7 +394,7 @@ fn borrow_exclusively<'call, T: 'static>(
     state: &State<'call>,
     argument: c_int,
 ) -> RefMut<'call, Content<T>> {
-    let Ok(content) = content_or_refuse::<T>(state, argument).try_borrow_mut() else {
+    let Ok(content) = collect_then_content_or_refuse::<T>(state, argument).try_borrow_mut() else {
         refuse_used::<T>(state, argument)
     };
     if matches!(*content, Content::TakenBy(_)) {

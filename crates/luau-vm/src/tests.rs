@@ -5,6 +5,7 @@ use std::{
     cell::Cell,
     ffi::{CString, c_void},
     fmt, io,
+    marker::PhantomData,
     panic::panic_any,
     ptr,
     sync::atomic::{AtomicBool, AtomicU32, Ordering},
@@ -1116,8 +1117,8 @@ fn the_name_of_a_type_is_without_its_path() {
     trait Shop {
         fn open() -> Object<impl Sized>;
     }
-    struct App;
-    impl Shop for App {
+    struct App<'a>(PhantomData<&'a ()>);
+    impl Shop for App<'_> {
         fn open() -> Object<impl Sized> {
             struct Basket;
             Object::new(Basket)

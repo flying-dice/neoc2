@@ -65,7 +65,8 @@ And this prints its bindings, for a file `bindings.rs` of the package:
 
     module-bindgen --bindings shop
 
-The package passes them to `luau-vm`, and then `require("@rust/shop")` works in its scripts:
+The package passes them to `luau-vm`, and then `require("@rust/shop")` works in its scripts. This gives every script of the VM
+every function, so it is for scripts that you trust:
 
     vm.add_require(files, &[bindings::MODULE], luau_vm::Permissions::everything())?;
 
@@ -134,7 +135,8 @@ The bindings are a file of Rust source with one `luau_vm::Module` for the crate,
   are `nil`, as in any table. What is inside a refused name, or in a type without a name, a script cannot even ask for.
 - If Rust lets the caller choose a type, what the script passes decides: a number, or a text.
 - A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones,
-  and which can refuse some, such as `thread::park` or `process::exit` of std. The types do not know of that.
+  and which can refuse some. Of std, `neoc` refuses `process.abort`, `thread.park` and `sync.Barrier.wait`, and its
+  `process.exit` writes the output first. The types do not know of that.
 
 ## Values that scripts hold
 
@@ -143,8 +145,8 @@ give one, take one for itself as `Basket`, or use it as `&Basket` or `&mut Baske
 and `&mut String` are not available. Nor are types without a fixed size, such as `Path`.
 
 - What the type has inside are its methods: `basket:count()` is `shop.Basket.count(basket)`. The bindings of a crate bring them for its own
-  types and for those that it passes on with `pub use`. Until a script has `require("@rust/std")`, a
-  `Duration` from a function of `shop` has no methods.
+  types and for those that it passes on with `pub use`. Until a script has `require("@rust/std")`, a `Duration` from a function of `shop` has
+  no methods.
 - To the checker too, a type is the same one in the files of all crates, whatever name each of them has for it, with two exceptions:
   - if a crate uses two versions of another one, their types get an id that the files of others do not have.
   - a type that each system defines somewhere else is only the same one in the files of two crates if both have it on the same systems.
@@ -168,10 +170,11 @@ and `&mut String` are not available. Nor are types without a fixed size, such as
 
 What borrows from a value, as `basket:first()` does with a `&Fruit`, is not available yet.
 
-## Lute
+## Rust's standard library and Lute
 
-`neoc` has the bindings of `lute`, and they are committed. A test makes them again and fails if anything but the line endings differs. After a change
-that is meant, this writes the new ones, in seconds:
+[`crates/rust-std`](../crates/rust-std) has the bindings, the types and the report of std, and `neoc` has the bindings of `lute`. All are
+[committed](../decisions/2026-12-23-commit-the-generated-std-module.md). A test makes them again and fails if anything but the line endings
+differs. After a change that is meant, this writes the new ones, in seconds:
 
     ACCEPT=1 cargo test --package module-bindgen --test committed
 
@@ -215,9 +218,8 @@ their types](../decisions/2026-12-23-install-modules-as-packages.md).
 
 [Rust's standard library](features/005-use-rusts-standard-library.feature), in this order:
 
-1. The generated files of std, in a crate of their own, and `require("@rust/std")` in `neoc`
-2. What borrows from an object, and loops over it
-3. `BTreeMap`
+1. What borrows from an object, and loops over it
+2. `BTreeMap`
 
 ## Later
 

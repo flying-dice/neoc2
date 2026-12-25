@@ -703,7 +703,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         })
     }
 
-    /// What `luau-vm` makes of a type.
+    /// What `luau-vm` makes of a type, if bindings can have it.
     fn luau_type(&self, of: Ty<'tcx>) -> Option<LuauType> {
         match *of.kind() {
             ty::Int(IntTy::I64) => Some(LuauType::I64),
