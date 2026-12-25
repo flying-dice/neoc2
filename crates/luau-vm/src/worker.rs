@@ -248,7 +248,7 @@ unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
         lua_createtable(l, 0, names.len().try_into().unwrap_or(0));
         push_caller(l, caller);
         for (index, name) in names.iter().enumerate() {
-            // `text_at` and the messages take the name from the first upvalue, as for all functions.
+            // `State::function_name` takes the name from the first upvalue, as for all functions.
             lua_pushlstring(l, name.as_ptr().cast(), name.len());
             lua_pushvalue(l, -1);
             lua_pushvalue(l, 2);

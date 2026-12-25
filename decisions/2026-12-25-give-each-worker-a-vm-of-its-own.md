@@ -4,7 +4,7 @@ Date: 2026-12-25
 
 ## Status
 
-Proposed
+Proposed. [A panel of experts](../.debates/2026-12-25-workers.md) decided what was still open, as the owner had asked. The owner has not looked at the outcome yet.
 
 Answers what [one thread first](2026-12-23-run-on-one-thread-first.md) left open about many threads. Builds on [coroutines that wait](2026-12-25-let-coroutines-wait-as-in-lute.md).
 
@@ -20,11 +20,11 @@ another thread, and gives the script its functions.
   not frozen. A table that is there twice, or inside itself, arrives that way. Anything else is an error.
 - **A call waits as any async function does**, and gets exactly one answer: the results, the error, or that the worker cancelled it.
 - **A worker ends with the script that started it**, whatever it is doing, and that waits until it is gone. Once Luau has collected everything that could
-  call it, it ends when it has nothing left to do.
+  call it, it ends when it has nothing left to do. So work that must be finished needs a call that the script waits for.
 - **An error that nothing in a worker catches ends only its task**, as in the script. It is reported at once, and the script has failed when it ends.
 - **A call returns its arguments, and then the results**, as in Lute and the first neoc. The arguments are the same values as before, not copies.
 - **Where Lute and we could differ otherwise, we do as the first neoc does**, also in the words of errors. We differ in two things: an error of a call that is
-  a table arrives as one, and a table can be inside itself or as deep as you like. The first neoc has a fixed text for these.
+  a table arrives as one, or as its text if it cannot be copied, and a table can be inside itself or as deep as you like. The first neoc has a fixed text for these.
 - **The host makes the VM of a worker**, with the function that makes its own. So a worker may do what its script may do, and no more.
 
 ## Consequences
