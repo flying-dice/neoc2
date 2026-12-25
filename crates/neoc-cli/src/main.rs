@@ -20,7 +20,7 @@ fn main() -> ExitCode {
         eprintln!("usage: neoc [--no-native] FILE [ARGUMENT...]");
         return ExitCode::FAILURE;
     };
-    if let Err(error) = run_with_enough_stack(file, arguments.is_native) {
+    if let Err(error) = run_with_enough_stack(file, arguments.wants_native_code) {
         eprintln!("{error}");
         return ExitCode::FAILURE;
     }
@@ -31,14 +31,14 @@ fn main() -> ExitCode {
 type Outcome = Result<(), Box<dyn Error + Send + Sync>>;
 
 /// On the first thread if it has enough, because another one takes a tenth of the time that `neoc` needs to start.
-fn run_with_enough_stack(file: &Path, is_native: bool) -> Outcome {
+fn run_with_enough_stack(file: &Path, wants_native_code: bool) -> Outcome {
     if has_enough_stack() {
-        return run(file, is_native);
+        return run(file, wants_native_code);
     }
     thread::scope(|scope| {
         let thread = thread::Builder::new().stack_size(Vm::STACK_SIZE);
         thread
-            .spawn_scoped(scope, || run(file, is_native))?
+            .spawn_scoped(scope, || run(file, wants_native_code))?
             .join()
             .unwrap()
     })
@@ -58,13 +58,13 @@ fn has_enough_stack() -> bool {
     true
 }
 
-fn run(file: &Path, is_native: bool) -> Outcome {
+fn run(file: &Path, wants_native_code: bool) -> Outcome {
     let source = fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let files = FilesAndLibrary::new();
     let name = files.name(&path_of_script(file));
     let name = [b"@", name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;
-    let mut vm = if is_native {
+    let mut vm = if wants_native_code {
         Vm::new()?
     } else {
         Vm::without_native_code()?

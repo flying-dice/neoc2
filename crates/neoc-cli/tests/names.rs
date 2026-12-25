@@ -223,7 +223,26 @@ fn a_script_loads_its_files_however_windows_writes_the_path() {
     }
 }
 
-/// `sub/C:pears` is no path in `sub`, and none in the current directory of the drive either.
+/// The system finds nothing by such a path, but it does from inside of the folder.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_script_in_a_folder_with_a_very_long_path_loads_its_files() {
+    let dir = TempDir::new().unwrap();
+    let script = r#"name=$(printf 'a%.0s' $(seq 200))
+        for _ in $(seq 25); do mkdir $name; cd $name; done
+        mkdir fruit
+        echo 'return 3' > fruit/pears.luau
+        echo 'print(require("./fruit/pears"))' > main.luau
+        exec "$0" main.luau"#;
+    let mut shell = Command::new("bash");
+    shell.args(["-c", script, env!("CARGO_BIN_EXE_neoc")]);
+    let output = shell.current_dir(&dir).output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.stdout, b"3\n", "{stderr}");
+}
+
+/// `sub/C:pears` is no path in `sub`, and none in the current directory of the drive either. Nor is `~/C:/shop`
+/// one in the home folder.
 #[cfg(windows)]
 #[test]
 fn an_alias_cannot_lead_to_another_drive_from_inside_a_path() {
@@ -237,14 +256,20 @@ fn an_alias_cannot_lead_to_another_drive_from_inside_a_path() {
     let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = prefix.kind() else {
         return; // The folder is on a share, so there is no drive to lead to.
     };
-    let alias = format!("sub/{}:pears", char::from(letter));
-    let aliases = serde_json::json!({ "aliases": { "pears": alias } });
+    let letter = char::from(letter);
+    let whole = dir.join("pears").to_str().unwrap().replace('\\', "/");
+    let (_, behind_drive) = whole.split_once(':').unwrap();
+    let aliases = serde_json::json!({ "aliases": {
+        "sub": format!("sub/{letter}:pears"),
+        "home": format!("~/{letter}:{behind_drive}"),
+    } });
     fs::create_dir(dir.join("sub")).unwrap();
     fs::write(dir.join(".luaurc"), aliases.to_string()).unwrap();
-    fs::write(dir.join("main.luau"), "print(pcall(require, '@pears'))").unwrap();
+    let main = "print((pcall(require, '@sub')), (pcall(require, '@home')))";
+    fs::write(dir.join("main.luau"), main).unwrap();
     fs::write(dir.join("pears.luau"), "return 3").unwrap();
     let (stdout, stderr) = run(dir, Path::new("main.luau"));
-    assert!(stdout.starts_with("false"), "{stdout}{stderr}");
+    assert_eq!(stdout.trim_end(), "false\tfalse", "{stderr}");
 }
 
 /// With another character in its place, the path could lead to another folder.

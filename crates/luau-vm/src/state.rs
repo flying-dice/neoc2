@@ -345,7 +345,8 @@ pub(crate) fn abort_on_panic<R>(rust: impl FnOnce() -> R) -> R {
 
 /// Writes out what C still holds of what scripts have printed.
 ///
-/// Needed before `std::process::exit`, which on Windows ends the process without that.
+/// Needed before `std::process::exit`, which on Windows can end the process without that. It depends on which C
+/// library the program is linked with.
 pub fn flush_output() {
     // SAFETY: needs nothing.
     unsafe { flush_stdout() };

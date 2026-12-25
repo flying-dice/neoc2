@@ -20,16 +20,32 @@ impl FilesAndLibrary {
             current_directory: env::current_dir().unwrap_or_default(),
         }
     }
+
+    /// The path to ask the system about. In the current directory it is a short one, because the system finds
+    /// nothing by a whole path that is too long, such as over 4,095 bytes on Linux.
+    fn on_disk<'a>(&self, path: &'a Path) -> &'a Path {
+        match path.strip_prefix(&self.current_directory) {
+            Ok(rest) if rest.as_os_str().is_empty() => Path::new("."),
+            Ok(rest) => rest,
+            Err(_) => path,
+        }
+    }
 }
 
 impl Files for FilesAndLibrary {
-    /// Always from a root, as in Lute. So the system does not find what is in a folder whose whole path is longer than
-    /// it takes, such as 4,096 bytes on Linux, even if the script runs from inside of it.
     fn locate(&self, name: &Path) -> Option<PathBuf> {
         if has_library_prefix(name) {
             return Some(name.to_owned());
         }
         let name = match name.strip_prefix("~") {
+            // On Windows, the part of `~/D:/shop` behind the `~` alone would lead to another drive.
+            Ok(rest)
+                if rest
+                    .components()
+                    .any(|part| matches!(part, Component::Prefix(_))) =>
+            {
+                return None;
+            }
             Ok(rest) => env::home_dir()?.join(rest),
             Err(_) => name.to_owned(),
         };
@@ -62,8 +78,10 @@ impl Files for FilesAndLibrary {
             library_file(path).map(|(file, _)| file.into())
         } else {
             // The system knows every way to write a path: links, upper and lower case, and drives.
-            path.is_file()
-                .then(|| fs::canonicalize(path).unwrap_or_else(|_| path.to_owned()))
+            let on_disk = self.on_disk(path);
+            on_disk
+                .is_file()
+                .then(|| fs::canonicalize(on_disk).unwrap_or_else(|_| path.to_owned()))
         }
     }
 
@@ -74,7 +92,7 @@ impl Files for FilesAndLibrary {
             let next = LIBRARY.get(index_after);
             next.is_some_and(|(file, _)| Path::new(file).starts_with(path))
         } else {
-            path.is_dir()
+            self.on_disk(path).is_dir()
         }
     }
 
@@ -83,7 +101,7 @@ impl Files for FilesAndLibrary {
             let (_, source) = library_file(file).ok_or(io::ErrorKind::NotFound)?;
             Ok(source.into())
         } else {
-            fs::read(file)
+            fs::read(self.on_disk(file))
         }
     }
 

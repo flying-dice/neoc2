@@ -10,13 +10,15 @@ use std::{
     ptr,
 };
 
-pub(crate) mod configuration;
+mod configuration;
 mod navigator;
+#[cfg(test)]
+mod tests;
 
 use luau_sys::*;
 
 pub(crate) use navigator::Navigator;
-use navigator::{Found, path_of};
+use navigator::{Found, ModuleSource, path_of};
 
 use crate::{
     integer::add_types,
@@ -49,10 +51,13 @@ pub trait Files {
 
     fn read(&self, file: &Path) -> io::Result<Vec<u8>>;
 
-    /// The path behind an alias, which is in lower case and without its `@`. It comes before what a
-    /// configuration says, `.luaurc` or `.config.luau`. `from` is where the alias is used. For a script or
-    /// module that is its path without the suffix, and without `init` if the file has that name. For an alias
-    /// in a configuration it is the folder of that.
+    /// The path behind an alias, which is in lower case and without its `@`: a folder, or a module without its
+    /// suffix, such as `/shop/pears` for `/shop/pears.luau`. It comes before what a configuration says, `.luaurc`
+    /// or `.config.luau`.
+    ///
+    /// `from` is where the alias is used. For a script or module that is its path without the suffix, or the
+    /// folder that an `init.luau` is the module of, if that has a name. For an alias in a configuration it is
+    /// the folder of that.
     fn alias(&self, name: &str, from: &Path) -> Option<PathBuf>;
 }
 
@@ -222,7 +227,7 @@ unsafe extern "C-unwind" fn to_alias_override(
         let Ok(name) = CStr::from_ptr(name).to_str() else {
             return NAVIGATE_NOT_FOUND;
         };
-        if !with_navigator(context, Navigator::may_follow_another_alias) {
+        if !with_navigator(context, Navigator::try_count_alias) {
             raise(l, "too many aliases that name another alias");
         }
         with_navigator(context, |navigator| navigator.go_to_alias(name))
@@ -355,12 +360,6 @@ unsafe fn write(
     WRITE_SUCCESS
 }
 
-/// What `load` needs of a module, without the navigator.
-enum ModuleSource {
-    Rust(&'static Module),
-    File(Vec<u8>),
-}
-
 /// Leaves the module on top of `l`: its Rust functions, or what its file returns.
 unsafe extern "C-unwind" fn load(
     l: *mut lua_State,
@@ -373,19 +372,7 @@ unsafe extern "C-unwind" fn load(
     // navigator is free again before the file runs, and may use `require` itself.
     unsafe {
         // The library found this module just before, and has gone nowhere since.
-        let module_source = with_navigator(context, |navigator| match &navigator.found {
-            Found::Rust(module) => Ok(ModuleSource::Rust(module)),
-            Found::File(file) => {
-                let source = navigator
-                    .files
-                    .read(&file.real_path)
-                    .map(ModuleSource::File);
-                // The error is not ours. A panic in its text must not get past `with_navigator`.
-                source.map_err(|error| format!("could not read '{}': {error}", file.path.display()))
-            }
-            Found::Nothing | Found::Folder | Found::Several => Err("no module".to_owned()),
-        });
-        match module_source {
+        match with_navigator(context, |navigator| navigator.source()) {
             Ok(ModuleSource::Rust(module)) => push_module(l, module),
             Ok(ModuleSource::File(source)) => {
                 abort_on_panic(|| run_file(l, CStr::from_ptr(chunk_name), source));

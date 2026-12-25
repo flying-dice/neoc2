@@ -62,6 +62,12 @@ pub(super) enum Found {
     Several,
 }
 
+/// What a module is made from.
+pub(super) enum ModuleSource {
+    Rust(&'static Module),
+    File(Vec<u8>),
+}
+
 impl Navigator {
     pub(crate) fn new(files: Box<dyn Files>, modules: &'static [Module]) -> Self {
         Self {
@@ -184,7 +190,7 @@ impl Navigator {
     }
 
     /// Counts one more alias for the running `require`, and says whether that many are allowed.
-    pub(super) fn may_follow_another_alias(&mut self) -> bool {
+    pub(super) fn try_count_alias(&mut self) -> bool {
         self.aliases += 1;
         self.aliases <= MAX_ALIASES
     }
@@ -308,6 +314,18 @@ impl Navigator {
             Found::Nothing | Found::Folder | Found::Several => return None,
         };
         (!name.contains(&0)).then_some(name)
+    }
+
+    /// What to load for the module that was found, or why it cannot be loaded.
+    pub(super) fn source(&self) -> Result<ModuleSource, String> {
+        match &self.found {
+            Found::Rust(module) => Ok(ModuleSource::Rust(module)),
+            Found::File(File { path, real_path }) => {
+                let source = self.files.read(real_path).map(ModuleSource::File);
+                source.map_err(|error| format!("could not read '{}': {error}", path.display()))
+            }
+            Found::Nothing | Found::Folder | Found::Several => Err("no module".to_owned()),
+        }
     }
 
     /// Looks for the file with the aliases of this folder, and reads it if there is exactly one. The library
