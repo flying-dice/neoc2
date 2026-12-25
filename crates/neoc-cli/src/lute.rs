@@ -85,7 +85,15 @@ pub const MODULE: Module = Module {
             name: c"environment",
             functions: || {
                 vec![
-                    Offer::new(c"all", ::lute::environment::all),
+                    Offer::new(c"all", || {
+                        ::std::result::Result::map_err(::lute::environment::all(), |mut error| {
+                            ::luau_vm::Coded::of_kind(
+                                ::std::string::ToString::to_string(&error),
+                                &error.kind(),
+                                "error",
+                            )
+                        })
+                    }),
                     Offer::new(c"get", |a0: &[u8]| {
                         ::std::result::Result::map_err(::lute::environment::get(a0), |mut error| {
                             ::luau_vm::Coded::of_kind(

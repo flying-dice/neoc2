@@ -2,7 +2,7 @@
 -- `@lute/system`.
 local system = require("@rust/lute").system
 
-local BYTES_PER_MB = 2 ^ 20
+local BYTES_PER_MEBIBYTE = 2 ^ 20
 
 export type CpuInfo = {
 	model: string,
@@ -17,14 +17,14 @@ return table.freeze({
 	tmpdir = system.temporary_directory,
 	hostName = system.host_name,
 	uptime = system.uptime,
-	-- In megabytes, whatever Lute's documentation says.
+	-- In units of 2^20 bytes. Lute's documentation says bytes, but its code gives these.
 	totalMemory = function(): number
 		local total = system.memory()
-		return total / BYTES_PER_MB
+		return total / BYTES_PER_MEBIBYTE
 	end,
 	freeMemory = function(): number
 		local _, free = system.memory()
-		return free / BYTES_PER_MB
+		return free / BYTES_PER_MEBIBYTE
 	end,
 	cpus = function(): { CpuInfo }
 		local cpus = {}

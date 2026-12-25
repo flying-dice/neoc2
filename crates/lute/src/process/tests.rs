@@ -41,3 +41,19 @@ fn a_program_whose_output_is_taken_finds_nothing_to_read() {
     let (status, _, stdout, _) = run(b"cat", vec![], None, vec![], "default").unwrap();
     assert_eq!((status, &*stdout), (Some(0), &b""[..]));
 }
+
+/// `cmd.exe` takes the first and the last quote away from some commands.
+#[cfg(windows)]
+#[test]
+fn a_shell_gets_every_quote_of_a_command() {
+    let (status, _, stdout, _) = run_in_shell(
+        br#""C:\Windows\System32\where.exe" "cmd.exe" "where.exe""#,
+        None,
+        None,
+        vec![],
+        "default",
+    )
+    .unwrap();
+    assert_eq!(status, Some(0));
+    assert!(String::from_utf8_lossy(&stdout).contains("where.exe"));
+}

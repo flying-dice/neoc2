@@ -42,7 +42,7 @@ pub fn seal(message: &[u8], key: &[u8]) -> Result<(Vec<u8>, Vec<u8>), Error> {
     Ok((sealed, nonce.into()))
 }
 
-/// The message that [`seal`] got, if neither the key nor anything else is another one.
+/// The message that [`seal`] got. [`Error::CannotOpen`] if the sealed bytes, the nonce or the key are not those of it.
 pub fn open(sealed: &[u8], nonce: &[u8], key: &[u8]) -> Result<Vec<u8>, Error> {
     let nonce: [u8; NONCE_SIZE] = nonce
         .try_into()

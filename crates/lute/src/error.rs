@@ -6,24 +6,33 @@ use std::{
 /// Why the system did not do what a script asked for, or did not say what it wanted to know.
 #[derive(Debug)]
 pub enum Error {
-    Closed,
     CannotOpen,
     CannotSeal,
+    Closed,
     CurrentDirectory(io::Error),
     EndOfInput,
     ExecutablePath(io::Error),
     Input(io::Error),
+    NoHandleLeft,
     NoHomeDirectory,
     NotUtf8(PathBuf),
-    PasswordHash(argon2::password_hash::Error),
-    Random(getrandom::Error),
     Output(io::Error),
+    PasswordHash(argon2::password_hash::Error),
     /// What failed, at which path, and why.
     Path {
         action: &'static str,
         path: PathBuf,
         error: io::Error,
     },
+    /// The same between two paths, with the word that is between them in a sentence.
+    Paths {
+        action: &'static str,
+        path: PathBuf,
+        relation: &'static str,
+        other: PathBuf,
+        error: io::Error,
+    },
+    Random(getrandom::Error),
     Reading(io::Error),
     Spawning(io::Error),
     /// What the system does not say about itself, and why.
@@ -31,16 +40,16 @@ pub enum Error {
         what: &'static str,
         error: sysinfo::Error,
     },
-    /// No processor of this number, or a system that says nothing about them.
-    UnknownProcessor,
     UnknownHash(String),
     UnknownMode(String),
     UnknownOutput(String),
-    /// What has another length than this number of bytes.
-    WrongLength(&'static str, usize),
+    /// No processor of this number, or a system that says nothing about them.
+    UnknownProcessor,
     VariableName(String),
     VariableValue(String),
     Writing(io::Error),
+    /// What has another length than this number of bytes.
+    WrongLength(&'static str, usize),
 }
 
 impl Error {
@@ -49,25 +58,27 @@ impl Error {
         match self {
             Self::CurrentDirectory(error)
             | Self::ExecutablePath(error)
-            | Self::Path { error, .. }
             | Self::Input(error)
             | Self::Output(error)
+            | Self::Path { error, .. }
+            | Self::Paths { error, .. }
             | Self::Reading(error)
             | Self::Spawning(error)
             | Self::Writing(error) => error.kind(),
-            Self::EndOfInput => io::ErrorKind::UnexpectedEof,
-            Self::NoHomeDirectory => io::ErrorKind::NotFound,
-            Self::NotUtf8(_) => io::ErrorKind::InvalidFilename,
             Self::CannotOpen => io::ErrorKind::InvalidData,
             Self::CannotSeal | Self::PasswordHash(_) | Self::Random(_) => io::ErrorKind::Other,
+            Self::EndOfInput => io::ErrorKind::UnexpectedEof,
+            Self::NoHandleLeft => io::ErrorKind::QuotaExceeded,
+            Self::NoHomeDirectory => io::ErrorKind::NotFound,
+            Self::NotUtf8(_) => io::ErrorKind::InvalidFilename,
+            Self::Unknown { .. } | Self::UnknownProcessor => io::ErrorKind::Unsupported,
             Self::Closed
             | Self::UnknownHash(_)
-            | Self::WrongLength(..)
             | Self::UnknownMode(_)
             | Self::UnknownOutput(_)
             | Self::VariableName(_)
-            | Self::VariableValue(_) => io::ErrorKind::InvalidInput,
-            Self::Unknown { .. } | Self::UnknownProcessor => io::ErrorKind::Unsupported,
+            | Self::VariableValue(_)
+            | Self::WrongLength(..) => io::ErrorKind::InvalidInput,
         }
     }
 }
@@ -84,24 +95,36 @@ impl fmt::Display for Error {
             Self::EndOfInput => f.write_str("end of file"),
             Self::ExecutablePath(error) => write!(f, "failed to get executable path: {error}"),
             Self::Input(error) => write!(f, "Error reading input: {error}"),
+            Self::NoHandleLeft => f.write_str("This thread has opened too many files"),
             Self::NoHomeDirectory => f.write_str("failed to get home directory"),
             Self::NotUtf8(path) => write!(f, "not UTF-8: {}", path.display()),
             Self::Output(error) => write!(f, "Error writing output: {error}"),
+            Self::PasswordHash(error) => write!(f, "failed to hash the password: {error}"),
             Self::Path {
                 action,
                 path,
                 error,
             } => write!(f, "{action} {}: {error}", path.display()),
+            Self::Paths {
+                action,
+                path,
+                relation,
+                other,
+                error,
+            } => write!(
+                f,
+                "{action} {} {relation} {}: {error}",
+                path.display(),
+                other.display()
+            ),
+            Self::Random(error) => write!(f, "the system has no random bytes: {error}"),
             Self::Reading(error) => write!(f, "Error reading file: {error}"),
             Self::Spawning(error) => write!(f, "Failed to spawn process: {error}"),
             Self::Unknown { what, error } => write!(f, "the system does not say {what}: {error}"),
-            Self::UnknownProcessor => f.write_str("the system says nothing about this processor"),
-            Self::PasswordHash(error) => write!(f, "failed to hash the password: {error}"),
-            Self::Random(error) => write!(f, "the system has no random bytes: {error}"),
             Self::UnknownHash(name) => write!(f, "unknown hash function: {name}"),
-            Self::WrongLength(what, expected) => write!(f, "{what} should be {expected} bytes"),
             Self::UnknownMode(mode) => write!(f, "Error decoding mode: {mode}"),
             Self::UnknownOutput(kind) => write!(f, "Invalid stdio kind: {kind}"),
+            Self::UnknownProcessor => f.write_str("the system says nothing about this processor"),
             Self::VariableName(name) => {
                 write!(f, "not a name of an environment variable: {name:?}")
             }
@@ -109,6 +132,7 @@ impl fmt::Display for Error {
                 write!(f, "the environment variable {name} cannot hold a zero byte")
             }
             Self::Writing(error) => write!(f, "Error writing file: {error}"),
+            Self::WrongLength(what, expected) => write!(f, "{what} should be {expected} bytes"),
         }
     }
 }

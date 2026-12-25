@@ -113,10 +113,10 @@ return table.freeze({
 		elseif name == "" then
 			error("process.run requires a non-empty command as the first argument", 0)
 		end
-		local read = read_options(options, "run")
+		local settings = read_options(options, "run")
 		-- The program can write to the same place, after what this script has printed so far.
 		program.flush_output()
-		return result(process.run(name, parts, read.cwd, read.env, read.stdio))
+		return result(process.run(name, parts, settings.cwd, settings.env, settings.stdio))
 	end,
 	system = function(command: string, options: ProcessSystemOptions?): ProcessResult
 		if type(command) ~= "string" then
@@ -124,8 +124,8 @@ return table.freeze({
 		elseif command == "" then
 			error("process.system requires a non-empty string as the command", 0)
 		end
-		local read = read_options(options, "system")
+		local settings = read_options(options, "system")
 		program.flush_output()
-		return result(process.run_in_shell(command, read.system, read.cwd, read.env, read.stdio))
+		return result(process.run_in_shell(command, settings.system, settings.cwd, settings.env, settings.stdio))
 	end,
 })

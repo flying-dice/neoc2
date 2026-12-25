@@ -81,7 +81,8 @@ impl<'call> State<'call> {
         unsafe { lua_type(self.0, argument) <= LUA_TNIL }
     }
 
-    /// The texts in a table from 1 up, as `ipairs` finds them. Other keys do not count.
+    /// The texts in a table at the places from 1 to its length, `#` in Luau. Anything else at one of them, also `nil`,
+    /// is an error. Other keys do not count.
     pub(crate) fn texts(&self, argument: c_int) -> Vec<&'call [u8]> {
         check_index(argument);
         // SAFETY: as in `number`.

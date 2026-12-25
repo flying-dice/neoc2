@@ -12,15 +12,22 @@ use std::{
 
 use crate::{error::Error, os_text};
 
-/// The new value of each changed variable, or `None` if it was removed.
-type Changes = BTreeMap<OsString, Option<OsString>>;
+/// Each variable that a script has changed, by the [`key`] of its name.
+type Changes = BTreeMap<OsString, Change>;
+
+pub(crate) struct Change {
+    /// As the script wrote it.
+    pub name: OsString,
+    /// `None` if it was removed.
+    pub value: Option<OsString>,
+}
 
 static CHANGES: Mutex<Changes> = Mutex::new(Changes::new());
 
 /// Nothing if there is no such variable.
 pub fn get(name: &[u8]) -> Result<Option<Vec<u8>>, Error> {
     let value = value(os_text::from_bytes(name)?);
-    Ok(value.map(OsString::into_encoded_bytes))
+    value.map(os_text::into_bytes).transpose()
 }
 
 /// Sets a variable, or removes it if there is no value.
@@ -32,28 +39,32 @@ pub fn set(name: &[u8], value: Option<&[u8]>) -> Result<(), Error> {
     if value.is_some_and(|value| value.contains(&0)) {
         return Err(Error::VariableValue(shown()));
     }
-    let name = key(os_text::from_bytes(name)?);
+    let name = os_text::from_bytes(name)?;
     let value = value.map(os_text::from_bytes).transpose()?;
-    changes().insert(name, value.map(OsStr::to_owned));
+    let change = Change {
+        name: name.to_owned(),
+        value: value.map(OsStr::to_owned),
+    };
+    changes().insert(key(name), change);
     Ok(())
 }
 
 /// Every variable: each name, and behind it the value.
-pub fn all() -> Vec<Vec<u8>> {
+pub fn all() -> Result<Vec<Vec<u8>>, Error> {
     let changes = changes();
     let unchanged = env::vars_os().filter(|(name, _)| !changes.contains_key(&key(name)));
     let changed = changes
-        .iter()
-        .filter_map(|(name, value)| Some((name.clone(), value.clone()?)));
+        .values()
+        .filter_map(|change| Some((change.name.clone(), change.value.clone()?)));
     unchanged
         .chain(changed)
-        .flat_map(|(name, value)| [name, value].map(OsString::into_encoded_bytes))
+        .flat_map(|(name, value)| [name, value].map(os_text::into_bytes))
         .collect()
 }
 
 pub(crate) fn value(name: &OsStr) -> Option<OsString> {
     match changes().get(&key(name)) {
-        Some(changed) => changed.clone(),
+        Some(change) => change.value.clone(),
         None => env::var_os(name),
     }
 }
@@ -84,6 +95,7 @@ mod tests {
         assert_eq!(get(b"LUTE_PEARS").unwrap().unwrap(), b"3");
         assert!(
             all()
+                .unwrap()
                 .as_chunks()
                 .0
                 .contains(&[b"LUTE_PEARS".to_vec(), b"3".to_vec()])

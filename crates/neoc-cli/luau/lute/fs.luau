@@ -21,7 +21,7 @@ local function open(path: string, mode: string): number
 	if mode == "r" then
 		return fs.open_to_read(path)
 	elseif string.sub(mode, -1) == "+" then
-		return fs.open_to_read_and_write(path, string.sub(mode, 1, -2))
+		return fs.open_to_read_and_write(path, mode)
 	end
 	return fs.open_to_write(path, mode)
 end
@@ -29,7 +29,12 @@ end
 -- Durations since 1970. An `i64` counts exactly, and becomes a number where that is exact too.
 local function duration(nanoseconds: any): time.Duration
 	local per_second = 1_000_000_000
-	return time.duration.create((nanoseconds // per_second):tonumber(), (nanoseconds % per_second):tonumber())
+	local seconds = (nanoseconds // per_second):tonumber()
+	if seconds < 0 then
+		-- Before 1970. No duration is less than 0.
+		return time.duration.seconds(0)
+	end
+	return time.duration.create(seconds, (nanoseconds % per_second):tonumber())
 end
 
 return table.freeze({

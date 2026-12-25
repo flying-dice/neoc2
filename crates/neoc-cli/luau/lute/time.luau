@@ -3,6 +3,10 @@
 local time = require("@rust/lute").time
 
 local NANOSECONDS_PER_SECOND = 1_000_000_000
+local SECONDS_PER_MINUTE = 60
+local SECONDS_PER_HOUR = 60 * SECONDS_PER_MINUTE
+local SECONDS_PER_DAY = 24 * SECONDS_PER_HOUR
+local SECONDS_PER_WEEK = 7 * SECONDS_PER_DAY
 
 type Span = { read seconds: number, read nanoseconds: number }
 
@@ -58,10 +62,10 @@ local duration = table.freeze({
 	microseconds = from_part_of_second(1_000_000),
 	milliseconds = from_part_of_second(1_000),
 	seconds = from_unit(1),
-	minutes = from_unit(60),
-	hours = from_unit(60 * 60),
-	days = from_unit(24 * 60 * 60),
-	weeks = from_unit(7 * 24 * 60 * 60),
+	minutes = from_unit(SECONDS_PER_MINUTE),
+	hours = from_unit(SECONDS_PER_HOUR),
+	days = from_unit(SECONDS_PER_DAY),
+	weeks = from_unit(SECONDS_PER_WEEK),
 })
 
 local function in_seconds(span: Span): number
@@ -89,20 +93,20 @@ function duration_methods.toSeconds(self: Duration): number
 end
 
 function duration_methods.toMinutes(self: Duration): number
-	return in_seconds(self) / 60
+	return in_seconds(self) / SECONDS_PER_MINUTE
 end
 
 function duration_methods.toHours(self: Duration): number
-	return in_seconds(self) / (60 * 60)
+	return in_seconds(self) / SECONDS_PER_HOUR
 end
 
 -- Lute has only whole days and weeks.
 function duration_methods.toDays(self: Duration): number
-	return in_seconds(self) // (24 * 60 * 60)
+	return in_seconds(self) // SECONDS_PER_DAY
 end
 
 function duration_methods.toWeeks(self: Duration): number
-	return in_seconds(self) // (7 * 24 * 60 * 60)
+	return in_seconds(self) // SECONDS_PER_WEEK
 end
 
 function duration_methods.subsecnanos(self: Duration): number
@@ -160,6 +164,7 @@ function instant_methods.elapsed(self: Instant): number
 	return since(self)
 end
 
+-- In the metatable only now, because some of them make a `Duration`, whose type comes from that metatable.
 local operators = {
 	__add = function(left: Span, right: Span): Duration
 		return from_parts(left.seconds + right.seconds, left.nanoseconds + right.nanoseconds)

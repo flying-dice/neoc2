@@ -66,21 +66,29 @@ pub fn run_in_shell(
 fn with_shell(command: &OsStr, shell: Option<&OsStr>) -> Command {
     let of_user = environment::value(OsStr::new("SHELL"));
     let shell = shell.or(of_user.as_deref());
-    let mut with_shell = Command::new(shell.unwrap_or(OsStr::new("/bin/sh")));
-    with_shell.arg("-c").arg(command);
-    with_shell
+    let mut shell_command = Command::new(shell.unwrap_or(OsStr::new("/bin/sh")));
+    shell_command.arg("-c").arg(command);
+    shell_command
 }
 
 #[cfg(windows)]
 fn with_shell(command: &OsStr, shell: Option<&OsStr>) -> Command {
-    use std::os::windows::process::CommandExt;
+    use std::{os::windows::process::CommandExt, path::Path};
 
     let of_system = environment::value(OsStr::new("COMSPEC"));
     let shell = shell.or(of_system.as_deref());
-    let mut with_shell = Command::new(shell.unwrap_or(OsStr::new("cmd.exe")));
-    // `cmd.exe` reads the rest of the line as it is, and knows nothing of the quotes that others need.
-    with_shell.arg("/c").raw_arg(command);
-    with_shell
+    let shell = shell.unwrap_or(OsStr::new("cmd.exe"));
+    let mut shell_command = Command::new(shell);
+    let name = Path::new(shell).file_stem().unwrap_or_default();
+    if name.eq_ignore_ascii_case("cmd") {
+        // With `/s` it takes away the outer quotes, and reads what is inside as it is.
+        let quote = OsStr::new("\"");
+        shell_command.args(["/d", "/s", "/c"]);
+        shell_command.raw_arg([quote, command, quote].join(OsStr::new("")));
+    } else {
+        shell_command.arg("-c").arg(command);
+    }
+    shell_command
 }
 
 fn finish(
@@ -92,10 +100,10 @@ fn finish(
     if let Some(directory) = directory {
         command.current_dir(os_text::from_bytes(directory)?);
     }
-    for (name, value) in environment::changes().iter() {
-        match value {
-            Some(value) => command.env(name, value),
-            None => command.env_remove(name),
+    for change in environment::changes().values() {
+        match &change.value {
+            Some(value) => command.env(&change.name, value),
+            None => command.env_remove(&change.name),
         };
     }
     for [name, value] in environment.as_chunks().0 {

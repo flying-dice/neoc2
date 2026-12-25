@@ -99,8 +99,8 @@ Feature: Run my Lute project
       fs.close(fs.open("prices", "w"))
       local prices = fs.stat("prices")
       print(prices.type, prices.size, prices.permissions.readonly)
-      local year = 365 * 24 * 60 * 60
-      print(prices.modified:toSeconds() > 50 * year)
+      local year_2020 = 50 * 365 * 24 * 60 * 60 -- about, in seconds since 1970
+      print(prices.modified:toSeconds() > year_2020)
       """
     When I run `neoc main.luau`
     Then stdout is:
@@ -108,6 +108,17 @@ Feature: Run my Lute project
       file	0	false
       true
       """
+
+  Scenario: A script can ask about a file that is older than 1970
+    Given a file `main.luau` containing:
+      """
+      local fs = require("@lute/fs")
+      fs.close(fs.open("prices", "w"))
+      require("@lute/process").run({ "touch", "-t", "196001010000", "prices" })
+      print(fs.stat("prices").type, fs.stat("prices").modified:toSeconds())
+      """
+    When I run `neoc main.luau`
+    Then stdout is "file	0"
 
   Scenario: What a script starts, prints and writes comes out in this order
     Given a file `main.luau` containing:
