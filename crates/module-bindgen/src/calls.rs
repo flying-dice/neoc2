@@ -43,6 +43,13 @@ pub struct Calls<'tcx> {
     system: System,
 }
 
+/// What Rust itself has to end the program without a chance for a script or for the program to do anything about it.
+/// No crate says in a way for us to see that it calls one of them, so this is only about a script that does so.
+const ABORTING: &[(&str, &str)] = &[
+    ("alloc", "::alloc::handle_alloc_error"),
+    ("std", "::process::abort"),
+];
+
 /// How far rustc and `luau-vm` agreed to a call before one of them refused it, in this order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Stage {
@@ -148,6 +155,10 @@ impl<'tcx> Calls<'tcx> {
         if tcx.trait_of_assoc(id).is_some() {
             return Some("it belongs to a trait".to_owned());
         }
+        let place = tcx.def_path(id).to_string_no_crate_verbose();
+        if ABORTING.contains(&(tcx.crate_name(id.krate).as_str(), &place)) {
+            return Some("it aborts the program".to_owned());
+        }
         if signature.safety().is_unsafe() && !attributes.safe_target_features {
             return Some("it is unsafe".to_owned());
         }
@@ -193,19 +204,6 @@ impl<'tcx> Calls<'tcx> {
 /// All types fit, and still nobody can make the call.
 fn refused<'tcx, T>(reason: String) -> Result<T, Stop<'tcx>> {
     Err(Stop::Refused(Stage::Whole, reason))
-}
-
-fn result_in_source(value: Ty<'_>, luau: &LuauType) -> Returns {
-    if let LuauType::Held(_) = luau {
-        return Returns::Object;
-    }
-    match value.kind() {
-        ty::Never => Returns::Never,
-        ty::Ref(..) => Returns::Text,
-        // The short name can be one that only the crate has for it.
-        ty::Adt(..) => Returns::Other(format!("::{}", with_no_trimmed_paths!(value.to_string()))),
-        _ => Returns::Other(value.to_string()),
-    }
 }
 
 /// Why no choice of types has fitted so far.
@@ -299,7 +297,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let fitting = Fitting {
             path: self.path,
             parameters,
-            result_in_source: result_in_source(value, &result.luau),
+            result_in_source: self.result_in_source(value, &result.luau),
             result,
             code: error
                 .map(|error| self.code(error, written_error))
@@ -545,6 +543,25 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }
         let reason = format!("it gives `{}`", self.short(value, written));
         Err(Stop::Refused(Stage::Result, reason))
+    }
+
+    fn result_in_source(&self, value: Ty<'tcx>, luau: &LuauType) -> Returns {
+        if let LuauType::Held(_) = luau {
+            let definition = value.ty_adt_def();
+            let named = definition.and_then(|of| self.calls.paths_of_types.get(&of.did()));
+            return Returns::Object {
+                named: named.map(|path| format!("::{path}")),
+            };
+        }
+        match value.kind() {
+            ty::Never => Returns::Never,
+            ty::Ref(..) => Returns::Text,
+            // The short name can be one that only the crate has for it.
+            ty::Adt(..) => {
+                Returns::Other(format!("::{}", with_no_trimmed_paths!(value.to_string())))
+            }
+            _ => Returns::Other(value.to_string()),
+        }
     }
 
     /// The name of the error's type as a code. For every crate it is the same rule, so it makes no difference if
