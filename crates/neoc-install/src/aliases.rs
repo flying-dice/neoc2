@@ -13,13 +13,15 @@ use crate::{
 
 /// Where Luau looks for aliases. It takes no folder that has both.
 #[derive(Clone, Copy, PartialEq)]
-pub enum File {
+pub enum ConfigurationFile {
     /// The one that neoc writes where there is none.
     Json,
     Luau,
 }
 
-impl File {
+impl ConfigurationFile {
+    pub const ALL: [Self; 2] = [Self::Json, Self::Luau];
+
     pub const fn name(self) -> &'static str {
         match self {
             Self::Json => ".luaurc",
@@ -248,7 +250,10 @@ mod tests {
     #[test]
     fn a_file_does_not_become_too_large() {
         let aliases = aliases(&[("pears", "./neoc_packages/pears")]);
-        for (file, start) in [(File::Json, "{} //"), (File::Luau, "return {} --")] {
+        for (file, start) in [
+            (ConfigurationFile::Json, "{} //"),
+            (ConfigurationFile::Luau, "return {} --"),
+        ] {
             let text = |length| format!("{start}{}", "x".repeat(length));
             let fits = text((1 << 20) - 200);
             assert!(file.replace(&fits, "./neoc_packages/", &aliases).is_ok());

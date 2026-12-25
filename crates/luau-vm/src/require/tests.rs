@@ -75,7 +75,7 @@ impl Files for Memory {
         }
     }
 
-    fn outermost_configured(&self, file: &Path) -> Option<PathBuf> {
+    fn outermost_configuration_folder(&self, file: &Path) -> Option<PathBuf> {
         let packages = Path::new("/home/shop/packages");
         let is_package = |folder: &&Path| folder.parent() == Some(packages);
         file.ancestors().find(is_package).map(Path::to_owned)

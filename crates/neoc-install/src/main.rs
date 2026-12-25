@@ -15,6 +15,7 @@ mod checksum;
 mod downloads;
 mod github;
 mod install;
+mod layout;
 mod lock;
 mod luau_data;
 mod manifest;
@@ -42,7 +43,8 @@ fn main() -> ExitCode {
     match install(&request) {
         Ok(report) => {
             // The packages are installed, also if nobody reads this.
-            let _ = writeln!(io::stdout(), "{}", report.join("\n"));
+            let lines: Vec<_> = report.iter().map(|line| visible(line)).collect();
+            let _ = writeln!(io::stdout(), "{}", lines.join("\n"));
             ExitCode::SUCCESS
         }
         Err(error) => fail(&error),
@@ -51,8 +53,21 @@ fn main() -> ExitCode {
 
 /// Not with `eprintln`, which panics if nobody can read this.
 fn fail(reason: &str) -> ExitCode {
-    let _ = writeln!(io::stderr(), "{reason}");
+    let _ = writeln!(io::stderr(), "{}", visible(reason));
     ExitCode::FAILURE
+}
+
+/// The line with all that a terminal would not show as it is, such as `\u{1b}`. Much of what neoc says has texts from
+/// packages in it, which could clear the screen, or begin a new line that looks like one of neoc.
+fn visible(line: &str) -> String {
+    let mut visible = String::with_capacity(line.len());
+    for letter in line.chars() {
+        match letter {
+            '\'' | '"' | '\\' => visible.push(letter),
+            _ => visible.extend(letter.escape_debug()),
+        }
+    }
+    visible
 }
 
 fn parse_arguments() -> Option<Request> {
@@ -69,4 +84,17 @@ fn parse_arguments() -> Option<Request> {
         }
     };
     arguments.next().is_none().then_some(request)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_from_a_package_cannot_pretend_to_be_neoc() {
+        assert_eq!(
+            visible("`@x\u{1b}[2J\ninstalled\u{202e}` in \"C:\\é\""),
+            r#"`@x\u{1b}[2J\ninstalled\u{202e}` in "C:\é""#
+        );
+    }
 }

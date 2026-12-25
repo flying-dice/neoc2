@@ -56,6 +56,12 @@ impl Search<'_> {
             let Some(next) = self.reader.rest().chars().next() else {
                 return Ok(None);
             };
+            // `..` puts texts together, and `...` stands for arguments.
+            if self.reader.take("..") {
+                self.reader.take(".");
+                is_member = false;
+                continue;
+            }
             is_member = matches!(next, '.' | ':');
             match next {
                 '"' | '\'' => drop(self.reader.text()?),
@@ -116,6 +122,7 @@ mod tests {
             "local pears = require '@pears/seeds'",
             "require --[[ this ]] ( [[@pears]] )",
             "print(`{ { require(\"@pears\") } } \\``)",
+            "print('v' .. require(\"@pears\"))",
             "local s = `ä\\{` .. `}` require(\"@pears\")",
         ] {
             assert_eq!(names(file), ["pears"], "{file}");

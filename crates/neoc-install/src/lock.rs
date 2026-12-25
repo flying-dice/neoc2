@@ -3,7 +3,7 @@ use std::{
     path::Path,
 };
 
-use toml_edit::{ArrayOfTables, DocumentMut, InlineTable, Item, Table, value};
+use toml_edit::{ArrayOfTables, DocumentMut, InlineTable, Item, Table, TomlError, value};
 
 use crate::{
     Error, checksum,
@@ -45,8 +45,12 @@ pub struct Package {
 impl Lock {
     pub fn parse(text: &str, origin: &Path) -> Result<Self, Error> {
         let origin = origin.display();
-        let damaged = |error: Error| format!("{origin}: {}. {REPAIR}", error.trim_end());
-        let document: DocumentMut = text.parse().map_err(|error| damaged(format!("{error}")))?;
+        let damaged = |error: Error| format!("{origin}: {error}. {REPAIR}");
+        let document: DocumentMut = text.parse().map_err(|error: TomlError| {
+            let start = error.span().map_or(0, |span| span.start);
+            let line = text[..start].matches('\n').count() + 1;
+            damaged(format!("line {line}: {}", error.message()))
+        })?;
         match document.get("version").and_then(Item::as_integer) {
             Some(VERSION) => Self::read(&document).map_err(damaged),
             Some(version) => Err(format!(

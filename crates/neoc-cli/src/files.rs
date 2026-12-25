@@ -11,7 +11,8 @@ use crate::native;
 const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"));
 
 /// Where `neoc install` puts packages, and how many folders are around each there, with its own: the host, the owner, and the
-/// name with the version. That program is one of its own, and says the same in its `project.rs`.
+/// name with the version. That program is one of its own, and says the same in its `layout.rs`. The scenario "A package does not find
+/// what only I name" fails if the two differ.
 const PACKAGES: &str = "neoc_packages";
 const DEPTH_OF_PACKAGES: usize = 3;
 
@@ -207,7 +208,7 @@ impl Files for FilesAndLibrary {
 
     /// The folder of an installed package. Or else a package that does not say what it needs would work in some projects,
     /// and get whatever they call by that name.
-    fn outermost_configured(&self, file: &Path) -> Option<PathBuf> {
+    fn outermost_configuration_folder(&self, file: &Path) -> Option<PathBuf> {
         let mut folders = file.ancestors().skip(1);
         let is_package = |folder: &&Path| {
             let packages = folder.ancestors().nth(DEPTH_OF_PACKAGES);

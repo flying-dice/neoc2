@@ -101,7 +101,7 @@ impl Value {
 pub fn parse(file: &str) -> Result<Table, Error> {
     check_size(file)?;
     let mut reader = Reader::new(file, 0);
-    reader.file().map_err(|Mistake { at, what }| {
+    reader.returned_table().map_err(|Mistake { at, what }| {
         let line = file[..at].matches('\n').count() + 1;
         format!("line {line}: {what}")
     })
@@ -180,7 +180,7 @@ impl<'a> Reader<'a> {
         &self.file[self.at..]
     }
 
-    fn file(&mut self) -> Result<Table, Mistake> {
+    fn returned_table(&mut self) -> Result<Table, Mistake> {
         self.skip_space()?;
         if self.word() != "return" {
             return Err(self.not_data());
@@ -235,10 +235,14 @@ impl<'a> Reader<'a> {
         &rest[..end.unwrap_or(rest.len())]
     }
 
+    fn skip_blanks(&mut self) {
+        self.at = self.file.len() - self.rest().trim_ascii_start().len();
+    }
+
     /// Skips comments too.
     fn skip_space(&mut self) -> Result<(), Mistake> {
         loop {
-            self.at = self.file.len() - self.rest().trim_ascii_start().len();
+            self.skip_blanks();
             let start = self.at;
             if !self.take("--") {
                 return Ok(());
@@ -357,7 +361,7 @@ impl<'a> Reader<'a> {
                 b'\n'
             }
             b'z' => {
-                self.at = self.file.len() - self.rest().trim_ascii_start().len();
+                self.skip_blanks();
                 return Ok(());
             }
             b'x' => {
