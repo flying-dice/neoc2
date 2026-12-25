@@ -54,6 +54,12 @@ fn a_script_behind_a_link_loads_the_files_next_to_it() {
     symlink("sub", dir.join("real/inner")).unwrap();
     let (_, stderr) = run(dir, Path::new("shop/inner/../main.luau"));
     assert!(stderr.starts_with("shop/main.luau:1: sold out"), "{stderr}");
+    symlink(dir.join("shop"), dir.join("real/market")).unwrap();
+    let (_, stderr) = run(dir, Path::new("link/../market/main.luau"));
+    assert!(
+        stderr.starts_with("real/market/main.luau:1: sold out"),
+        "{stderr}"
+    );
     assert_eq!(
         run(&dir.join("real/sub"), Path::new("../main.luau")).0,
         "mine\n"

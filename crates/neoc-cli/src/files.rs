@@ -28,17 +28,21 @@ impl FilesAndLibrary {
     /// out of the folder behind a link, to where the path without it does not lead.
     pub fn path_of_script(&self, file: &Path) -> Option<PathBuf> {
         // On Windows this leaves no `..`, because that system does not look at links first.
-        let absolute = path::absolute(file).ok()?;
-        let path = without_parents(&absolute);
-        if path == absolute {
-            return Some(path);
+        let mut result = PathBuf::new();
+        for part in path::absolute(file).ok()?.components() {
+            if part != Component::ParentDir {
+                result.push(part);
+                continue;
+            }
+            let without_link = result.parent().unwrap_or(&result);
+            let real_folder = result.join(part);
+            result = if self.are_one_folder(without_link, &real_folder) {
+                without_link.to_owned()
+            } else {
+                self.ask(&real_folder, fs::canonicalize).ok()?
+            };
         }
-        let folder = absolute.parent()?;
-        if self.are_one_folder(path.parent()?, folder) {
-            return Some(path);
-        }
-        let real_folder = self.ask(folder, fs::canonicalize).ok()?;
-        Some(real_folder.join(absolute.file_name()?))
+        Some(result)
     }
 
     #[cfg(unix)]
