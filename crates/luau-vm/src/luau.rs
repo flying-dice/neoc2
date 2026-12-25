@@ -147,7 +147,10 @@ mod tests {
         }
     }
 
-    fn tag_of_pears(files: &'static [(&'static str, Option<&'static str>)], path: &str) -> String {
+    fn tag_of_first_result(
+        files: &'static [(&'static str, Option<&'static str>)],
+        path: &str,
+    ) -> String {
         let mut vm = Vm::new().unwrap();
         vm.add_require(Listed(files), &[LUAU]).unwrap();
         let source =
@@ -165,8 +168,8 @@ mod tests {
             ),
             ("@test/luau", Some("--!strict\nreturn 3")),
         ];
-        assert_eq!(tag_of_pears(files, "/shop/pears.luau"), "any");
-        assert_eq!(tag_of_pears(files, "@test/luau"), "number");
+        assert_eq!(tag_of_first_result(files, "/shop/pears.luau"), "any");
+        assert_eq!(tag_of_first_result(files, "@test/luau"), "number");
     }
 
     #[test]
@@ -174,18 +177,18 @@ mod tests {
         const PEARS: Option<&str> = Some("local price = 3 return price");
         const STRICT: Option<&str> = Some("{ \"languageMode\": \"strict\" }");
         let strict = &[("/shop/pears.luau", PEARS), ("/.luaurc", STRICT)];
-        assert_eq!(tag_of_pears(strict, "/shop/pears.luau"), "number");
+        assert_eq!(tag_of_first_result(strict, "/shop/pears.luau"), "number");
         // With two there, neither counts, even if one cannot be read.
         let two = &[
             ("/shop/pears.luau", PEARS),
             ("/shop/.luaurc", STRICT),
             ("/shop/.config.luau", None),
         ];
-        assert_eq!(tag_of_pears(two, "/shop/pears.luau"), "any");
+        assert_eq!(tag_of_first_result(two, "/shop/pears.luau"), "any");
         let beside = &[("pears.luau", PEARS), ("shop/.luaurc", STRICT)];
-        assert_eq!(tag_of_pears(beside, "shop/../pears.luau"), "any");
+        assert_eq!(tag_of_first_result(beside, "shop/../pears.luau"), "any");
         let around = &[("pears.luau", PEARS), (".luaurc", STRICT)];
-        assert_eq!(tag_of_pears(around, "shop/../pears.luau"), "number");
+        assert_eq!(tag_of_first_result(around, "shop/../pears.luau"), "number");
     }
 
     /// Luau's own formatting cuts a text off after 512 bytes.
