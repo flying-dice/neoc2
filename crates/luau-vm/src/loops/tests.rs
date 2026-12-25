@@ -258,6 +258,7 @@ fn a_panic_of_the_iterator_is_an_error() {
         local found = {}
         fails('for: ', function() for text in all do table.insert(found, text) end end)
         assert(table.concat(found) == 'a')
+        assert(lists.loops() == 1)
         all:push('c')
         assert(lists.loops() == 0)
         -- What one says when it is dropped is only on stderr, unless a step dropped it.
@@ -265,9 +266,15 @@ fn a_panic_of_the_iterator_is_an_error() {
         for _ in worst do break end
         worst:push('d')
         fails('for: ', function() for _ in worst do end end)
-        assert(lists.loops() == 0)
-        for _ in worst do break end",
+        assert(lists.loops() == 0)",
     );
+}
+
+#[test]
+fn a_vm_can_close_with_loops_that_were_left() {
+    run("for _ in list('a') do break end
+        kept = list('panics when dropped')
+        for _ in kept do break end");
 }
 
 #[test]
