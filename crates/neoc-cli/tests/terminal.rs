@@ -138,6 +138,21 @@ fn an_answer_typed_before_the_question_does_not_count() {
 }
 
 #[test]
+fn a_large_paste_before_the_question_does_not_count() {
+    let script = "require('@lute/system')
+        local start = os.clock()
+        while os.clock() - start < 0.3 do end
+        require('@lute/process') print('loaded')";
+    let dir = shop(script, None);
+    // More than the terminal holds, so the rest only gets in once neoc has dropped the first part.
+    let shown = run(dir.path(), &[&"o\n".repeat(10_000), "n\n"]);
+    assert!(
+        shown.contains("permission denied for module `@lute/process`"),
+        "{shown}"
+    );
+}
+
+#[test]
 fn the_question_shows_the_line_of_a_module_behind_a_link() {
     let dir = shop("require('./pears')", None);
     fs::write(dir.path().join("pears.luau"), "return\nrequire('@lute/fs')").unwrap();

@@ -94,8 +94,12 @@ impl ProjectFile {
 /// A link can lead to a device that never ends, or to a pipe that waits for ever. No script runs yet, so the file stays
 /// the one that was looked at.
 fn read(path: &Path) -> io::Result<String> {
-    if !fs::metadata(path)?.is_file() {
-        return Err(io::Error::other("this is no file with text"));
+    const LARGEST: u64 = 1_000_000;
+    let found = fs::metadata(path)?;
+    if !found.is_file() || found.len() > LARGEST {
+        return Err(io::Error::other(
+            "this is no file, or one of over a megabyte",
+        ));
     }
     fs::read_to_string(path)
 }

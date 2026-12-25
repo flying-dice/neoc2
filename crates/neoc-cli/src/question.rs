@@ -185,17 +185,38 @@ fn wait_until_shown() -> io::Result<()> {
 }
 
 /// What people type from now on. Not through `io::stdin`, which can still hold what it read for the script.
+///
+/// Of a large paste, the terminal only holds the start, and the rest comes once there is room again. So this waits
+/// until nothing more comes. It fails if that takes too long.
 #[cfg(unix)]
 fn terminal_without_typed_input() -> io::Result<File> {
     use std::os::fd::AsFd;
 
-    use rustix::termios::{QueueSelector, tcflush};
+    use rustix::{
+        event::{PollFd, PollFlags, Timespec, poll},
+        termios::{QueueSelector, tcflush},
+    };
+
+    const QUIET: Timespec = Timespec {
+        tv_sec: 0,
+        tv_nsec: 50_000_000,
+    };
 
     let terminal = io::stdin().as_fd().try_clone_to_owned()?;
-    tcflush(&terminal, QueueSelector::IFlush)?;
-    Ok(terminal.into())
+    for _ in 0..1000 {
+        tcflush(&terminal, QueueSelector::IFlush)?;
+        let mut state = [PollFd::new(&terminal, PollFlags::IN)];
+        poll(&mut state, Some(&QUIET))?;
+        if !state[0].revents().contains(PollFlags::IN) {
+            // Poll does not say if there is a line without its end.
+            tcflush(&terminal, QueueSelector::IFlush)?;
+            return Ok(terminal.into());
+        }
+    }
+    Err(io::Error::other("the terminal does not stop to send"))
 }
 
+/// Here the terminal holds all of a paste.
 #[cfg(windows)]
 fn terminal_without_typed_input() -> io::Result<File> {
     use std::os::windows::io::{AsHandle, AsRawHandle};
