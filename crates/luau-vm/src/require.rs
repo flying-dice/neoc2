@@ -115,6 +115,9 @@ pub struct Module {
     pub refused: fn() -> Vec<Refused>,
 }
 
+/// Luau keeps one as an address, so what reads that must have the same type as what wrote it.
+type RefusedNames = fn() -> Vec<Refused>;
+
 /// Names that scripts cannot have, all for one reason.
 pub struct Refused {
     /// As in "`transmute` is not available: it is unsafe".
@@ -460,7 +463,7 @@ fn refusal(refused: &[Refused], name: &[u8]) -> Option<&'static str> {
 struct Table {
     functions: Vec<Offer>,
     inside: Vec<(&'static CStr, Table)>,
-    refused: Vec<fn() -> Vec<Refused>>,
+    refused: Vec<RefusedNames>,
 }
 
 impl Table {
@@ -535,7 +538,7 @@ unsafe fn push_table(l: *mut lua_State, table: Table) {
 ///
 /// # Safety
 /// `l` must be running a protected call.
-unsafe fn push_metatable_of_refused(l: *mut lua_State, layers: &[fn() -> Vec<Refused>]) {
+unsafe fn push_metatable_of_refused(l: *mut lua_State, layers: &[RefusedNames]) {
     // SAFETY: as above. `raise_if_refused` gets the upvalues that it needs, and it is read-only for scripts.
     unsafe {
         let count = c_int::try_from(layers.len()).unwrap_or(c_int::MAX);
@@ -566,7 +569,7 @@ unsafe extern "C-unwind" fn raise_if_refused(l: *mut lua_State) -> c_int {
                 let name = bytes_at(l, 2);
                 let upvalues = (0..).map(|place| lua_touserdata(l, FIRST_UPVALUE - place));
                 let mut layers = upvalues.map_while(|refused| {
-                    mem::transmute::<*mut c_void, Option<fn() -> Vec<Refused>>>(refused)
+                    mem::transmute::<*mut c_void, Option<RefusedNames>>(refused)
                 });
                 if let Some(reason) = layers.find_map(|refused| refusal(&refused(), name)) {
                     let name = String::from_utf8_lossy(name);

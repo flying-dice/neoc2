@@ -57,7 +57,7 @@ fn write_module(text: &mut String, indentation: &str, name: &str, entry: &Entry<
 /// If Rust lets the caller choose a type, the arguments decide which binding a script gets.
 fn nest_in_either(bindings: &[Binding]) -> String {
     let mut bindings = bindings.iter().rev().map(|binding| binding.source.clone());
-    // `answer_of_function` in `lib.rs` refuses a function without one.
+    // `Calls::of` gives at least one, and if rustc refuses them all, the function is not offered.
     let last = bindings.next().expect("a function has a binding");
     bindings.fold(last, |others, binding| {
         format!("::luau_vm::Either({binding}, {others})")
