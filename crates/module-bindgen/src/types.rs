@@ -119,13 +119,14 @@ impl Plan {
         }
     }
 
-    /// Whether no other module can give the type more methods. That of `std` also has the methods of the types that it passes on from `core` and `alloc`.
+    /// Whether no other module can give the type more methods. That of `std` also has the methods of the types that it passes on
+    /// from `core` and `alloc`.
     fn knows_all_methods_of(&self, of: &HeldType) -> bool {
         let crates = match &*self.crate_name {
             "std" => &["std", "core", "alloc"][..],
             other => &[other],
         };
-        let is_there = |definition: &Definition| {
+        let is_defined_here = |definition: &Definition| {
             // Another version of the crate has the same name, but no module here has the methods of its types.
             let is_this_version = |id| self.crate_ids.contains(&id);
             crates.contains(&&*definition.crate_name)
@@ -133,7 +134,7 @@ impl Plan {
         };
         // A type can come from this crate on one system, and from another crate on the next. This crate has the same path for
         // both, so its module has the methods on both.
-        of.definitions.keys().any(is_there)
+        of.definitions.keys().any(is_defined_here)
     }
 }
 
