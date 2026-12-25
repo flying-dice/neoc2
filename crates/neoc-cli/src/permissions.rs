@@ -24,18 +24,19 @@ use crate::{
 /// The same names as for `--allow`. A program that a script starts gets it too, unlike the flag.
 const VARIABLE: &str = "NEOC_ALLOW";
 
-/// The modules of `@rust/std` that only calculate, and so need no permission. To add one, look at what each of its
+/// The modules that reach nothing outside of the script, and so need no permission. To add one, look at what each of its
 /// functions calls, and at the methods of the values that it returns: a script can call those without this module. A test
 /// shows the functions that a new Rust adds.
-const ONLY_CALCULATE: [&str; 8] = [
-    "any",
-    "cmp",
-    "convert",
-    "hint",
-    "mem",
-    "primitive",
-    "str",
-    "string",
+const REACH_NOTHING: [&str; 9] = [
+    "@lute/task",
+    "@rust/std/any",
+    "@rust/std/cmp",
+    "@rust/std/convert",
+    "@rust/std/hint",
+    "@rust/std/mem",
+    "@rust/std/primitive",
+    "@rust/std/str",
+    "@rust/std/string",
 ];
 
 pub struct Grants {
@@ -222,20 +223,16 @@ fn check_builtin_name(name: &str, known: &[String]) -> Result<(), String> {
 /// The module of Lute's library that is made of this one of Rust. Its permission is for both, so that this one is no way
 /// around it. `None` for a module that has a permission of its own.
 fn lute_module_for(module: &str) -> Option<String> {
-    match module.strip_prefix("@rust/lute") {
-        Some(inside) => Some(format!("@lute{inside}")),
-        None => (module == "@neoc/program").then(|| "@lute/process".to_owned()),
+    match module {
+        "@neoc/program" => Some("@lute/process".to_owned()),
+        "@neoc/task" => Some("@lute/task".to_owned()),
+        _ => Some(format!("@lute{}", module.strip_prefix("@rust/lute")?)),
     }
 }
 
 /// The name by which people allow this module.
 fn name_to_allow(module: &str) -> Cow<'_, str> {
     lute_module_for(module).map_or(module.into(), Cow::Owned)
-}
-
-fn only_calculates(module: &str) -> bool {
-    let in_std = module.strip_prefix("@rust/std/");
-    in_std.is_some_and(|name| ONLY_CALCULATE.contains(&name))
 }
 
 fn is_covered(module: &str, names: &BTreeSet<String>) -> bool {
@@ -251,7 +248,9 @@ fn names_that_cover(module: &str) -> impl Iterator<Item = &str> {
 impl Permissions for Grants {
     fn is_allowed(&self, module: &str) -> bool {
         let module = &*name_to_allow(module);
-        self.everything || only_calculates(module) || is_covered(module, &self.allowed.borrow())
+        self.everything
+            || REACH_NOTHING.contains(&module)
+            || is_covered(module, &self.allowed.borrow())
     }
 
     fn ask(&self, module: &str, place: &str) -> Result<(), String> {

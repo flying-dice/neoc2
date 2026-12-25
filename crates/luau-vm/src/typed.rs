@@ -1,6 +1,7 @@
-//! What lets [`Vm::offer`](crate::Vm::offer) take an ordinary Rust function.
+//! What lets [`Vm::offer`](crate::Vm::offer) take an ordinary Rust function, and [`Vm::offer_async`](crate::Vm::offer_async) an `async` one.
+//! Such a one borrows texts from the stack of the coroutine that waits for it, and gets copies of the rest: see [`AsyncArgument`].
 //!
-//! All of it is safe code on top of [`State`]. A Luau error must not reach `catch_unwind`, which
+//! Nearly all of it is safe code on top of [`State`]. A Luau error must not reach `catch_unwind`, which
 //! would end the process, so only the function itself runs in there, and what it returns is made
 //! ready there. Reading arguments, returning and raising, which can all raise, happen outside.
 
@@ -10,12 +11,15 @@ use std::{
     fmt::Display,
     mem,
     panic::{AssertUnwindSafe, catch_unwind},
+    pin::pin,
     str,
 };
 
 use crate::{
     integer::{Kind, whole},
+    schedule::{Call, Finish},
     state::{Returned, State},
+    tasks::KeptText,
 };
 
 /// An error with a code, so that scripts need not match its text to know what failed.
@@ -67,6 +71,22 @@ where
     state.call_with(held, |held, state| function.call(held, state))
 }
 
+/// An `async` function that takes `A`, a tuple of [`AsyncArgument`]s, and returns an `R`.
+#[diagnostic::on_unimplemented(
+    message = "scripts cannot call `{Self}` as an async function",
+    note = "it can take and return what other functions can, except that a text or bytes that it returns must be owned, such as a `String` or `Vec<u8>`, and that it cannot take an object"
+)]
+pub trait AsyncFunction<A, R> {
+    /// As in the [`Value`] it returns.
+    const NEEDS_INTEGER_TYPES: bool;
+
+    /// Reads the arguments. The function itself runs when the call is polled for the first time.
+    ///
+    /// # Safety
+    /// What this returns must be gone before the running call of Luau is. That is so if `wait_for_call` gets it.
+    unsafe fn prepare(&self, state: &State<'_>) -> Call;
+}
+
 /// The later, the better.
 #[derive(PartialEq, PartialOrd)]
 pub enum Fit {
@@ -96,6 +116,21 @@ pub trait Argument {
     fn lend<'call>(held: &'call mut Self::Held<'_>) -> Self::During<'call>;
 }
 
+/// An [`Argument`] that an async function can take too. Luau keeps it on the stack of the coroutine while that waits, so it stays valid until
+/// the function has ended or is dropped.
+pub trait AsyncArgument: Argument {
+    /// What the future of the function has for as long as it runs. [`Self::lend_kept`] makes the argument from it.
+    type Kept: 'static;
+
+    /// Reads the argument, as [`Argument::hold`] does.
+    ///
+    /// # Safety
+    /// What this returns must be gone before the running call of Luau is. That is so in the future of `wait_for_call`.
+    unsafe fn keep(state: &State<'_>, argument: c_int) -> Self::Kept;
+
+    fn lend_kept(kept: &Self::Kept) -> Self::During<'_>;
+}
+
 /// A type that a function can return, or that can be in the `Ok` of its `Result`.
 pub trait Value {
     /// The same type, borrowed from the arguments of one call. Dropping it must not panic, because
@@ -115,6 +150,17 @@ pub trait Outcome {
 
     /// Runs where a panic is caught, and leaves nothing behind whose destructor could panic.
     fn into_result(outcome: Self::During<'_>) -> Result<During<'_, Self::Value>, Failure>;
+}
+
+/// An [`Outcome`] that borrows nothing, so that it can wait until the script takes it.
+pub trait OwnedOutcome:
+    for<'call> Outcome<During<'call> = Self, Value: Value<During<'call> = Self::Value>> + 'static
+{
+}
+
+impl<R> OwnedOutcome for R where
+    R: for<'call> Outcome<During<'call> = R, Value: Value<During<'call> = R::Value>> + 'static
+{
 }
 
 type During<'call, V> = <V as Value>::During<'call>;
@@ -272,14 +318,73 @@ macro_rules! function {
     };
 }
 
-function!(A 1);
-function!(A 1, B 2);
-function!(A 1, B 2, C 3);
-function!(A 1, B 2, C 3, D 4);
-function!(A 1, B 2, C 3, D 4, E 5);
-function!(A 1, B 2, C 3, D 4, E 5, G 6);
-function!(A 1, B 2, C 3, D 4, E 5, G 6, H 7);
-function!(A 1, B 2, C 3, D 4, E 5, G 6, H 7, I 8);
+impl<F, R> AsyncFunction<(), R> for F
+where
+    F: AsyncFn() -> R + Copy + 'static,
+    R: OwnedOutcome,
+{
+    const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
+
+    unsafe fn prepare(&self, _: &State<'_>) -> Call {
+        let function = *self;
+        finish_later(async move { function().await })
+    }
+}
+
+macro_rules! async_function {
+    ($($Argument:ident $index:literal),*) => {
+        impl<F, R, $($Argument),*> AsyncFunction<($($Argument,)*), R> for F
+        where
+            // As for the other functions.
+            F: AsyncFn($($Argument),*) -> R + for<'call> AsyncFn($($Argument::During<'call>),*) -> R + Copy + 'static,
+            $($Argument: AsyncArgument,)*
+            R: OwnedOutcome,
+        {
+            const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
+
+            #[allow(non_snake_case)]
+            unsafe fn prepare(&self, state: &State<'_>) -> Call {
+                let function = *self;
+                // SAFETY: as for this function. Only the future has them.
+                $(let $Argument = unsafe { $Argument::keep(state, $index) };)*
+                finish_later(async move { function($($Argument::lend_kept(&$Argument)),*).await })
+            }
+        }
+    };
+}
+
+fn finish_later<R>(call: impl Future<Output = R> + 'static) -> Call
+where
+    R: OwnedOutcome,
+{
+    Box::pin(async move {
+        // The script may drop this without looking at it, so nothing in it may panic then.
+        let result = catch_panic(async { R::into_result(call.await) })
+            .await
+            .map_err(message_of);
+        let finish: Finish = Box::new(move |state| match result {
+            Ok(result) => deliver::<R::Value>(result, state),
+            Err(message) => raise_panic_message(&state, &message),
+        });
+        finish
+    })
+}
+
+macro_rules! functions {
+    ($($Argument:ident $index:literal),*) => {
+        function!($($Argument $index),*);
+        async_function!($($Argument $index),*);
+    };
+}
+
+functions!(A 1);
+functions!(A 1, B 2);
+functions!(A 1, B 2, C 3);
+functions!(A 1, B 2, C 3, D 4);
+functions!(A 1, B 2, C 3, D 4, E 5);
+functions!(A 1, B 2, C 3, D 4, E 5, G 6);
+functions!(A 1, B 2, C 3, D 4, E 5, G 6, H 7);
+functions!(A 1, B 2, C 3, D 4, E 5, G 6, H 7, I 8);
 
 #[inline]
 fn return_or_raise<'call, R: Outcome>(
@@ -288,30 +393,113 @@ fn return_or_raise<'call, R: Outcome>(
 ) -> Returned<'call> {
     // Unwind safe: `function` owns or borrows nothing that is used again after a panic.
     match catch_unwind(AssertUnwindSafe(|| R::into_result(function()))) {
-        Ok(Ok(value)) => R::Value::give(value, state),
-        Ok(Err(failure)) => state.raise_with_code(&failure.code, &failure.message),
+        Ok(result) => deliver::<R::Value>(result, state),
         Err(panic) => raise_panic(&state, panic),
     }
 }
 
+#[inline]
+fn deliver<'call, V: Value>(
+    result: Result<V::During<'call>, Failure>,
+    state: State<'call>,
+) -> Returned<'call> {
+    match result {
+        Ok(value) => V::give(value, state),
+        Err(failure) => state.raise_with_code(&failure.code, &failure.message),
+    }
+}
+
 #[cold]
-fn raise_panic(state: &State<'_>, panic: Box<dyn Any + Send>) -> ! {
+fn raise_panic(state: &State<'_>, panic: Panic) -> ! {
+    raise_panic_message(state, &message_of(panic))
+}
+
+#[cold]
+fn raise_panic_message(state: &State<'_>, message: &str) -> ! {
+    state.raise(&format!("{}: {message}", state.function_name()))
+}
+
+type Panic = Box<dyn Any + Send>;
+
+/// Runs a future to its end, or to its panic.
+async fn catch_panic<T>(future: impl Future<Output = T>) -> Result<T, Panic> {
+    let mut future = pin!(future);
+    std::future::poll_fn(|context| {
+        // Unwind safe: after a panic, the future is only dropped.
+        match catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(context))) {
+            Ok(poll) => poll.map(Ok),
+            Err(panic) => std::task::Poll::Ready(Err(panic)),
+        }
+    })
+    .await
+}
+
+/// What a function said when it panicked.
+#[cold]
+fn message_of(panic: Panic) -> String {
     let said = panic
         .downcast_ref::<&str>()
         .copied()
         .or(panic.downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("panicked");
-    let message = format!("{}: {said}", state.function_name());
+        .unwrap_or("panicked")
+        .to_owned();
     drop_panic(panic);
-    state.raise(&message)
+    said
+}
+
+/// What a panic of the value says is on stderr.
+pub(crate) fn drop_quietly<T>(value: T) {
+    if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(value))) {
+        drop_panic(panic);
+    }
 }
 
 /// What a function panics with can panic again when dropped. Then that is not dropped.
-pub(crate) fn drop_panic(panic: Box<dyn Any + Send>) {
+fn drop_panic(panic: Panic) {
     if let Err(again) = catch_unwind(AssertUnwindSafe(|| drop(panic))) {
         mem::forget(again);
     }
 }
+
+/// For what is copied, so it does not matter how long something is borrowed.
+macro_rules! async_by_copy {
+    ($Type:ident) => {
+        impl AsyncArgument for $Type {
+            type Kept = $Type;
+
+            unsafe fn keep(state: &State<'_>, argument: c_int) -> $Type {
+                Self::hold(state, argument)
+            }
+
+            fn lend_kept(kept: &$Type) -> $Type {
+                *kept
+            }
+        }
+    };
+}
+
+/// For what is borrowed from Luau.
+macro_rules! async_by_reference {
+    ($Type:ty) => {
+        impl AsyncArgument for &$Type {
+            type Kept = KeptText<$Type>;
+
+            unsafe fn keep(state: &State<'_>, argument: c_int) -> KeptText<$Type> {
+                // SAFETY: the text is that of the argument, and the rest is as for this function.
+                unsafe { KeptText::new(Self::hold(state, argument)) }
+            }
+
+            fn lend_kept(kept: &KeptText<$Type>) -> &$Type {
+                kept.get()
+            }
+        }
+    };
+}
+
+async_by_copy!(f64);
+async_by_copy!(bool);
+async_by_reference!(str);
+async_by_reference!([u8]);
 
 impl Argument for f64 {
     type During<'call> = f64;
@@ -452,6 +640,46 @@ macro_rules! borrowed_text {
 
 borrowed_text!(str, [u8]);
 
+/// `nil` in place of `None`.
+impl<T: Value> Value for Option<T> {
+    type During<'call> = Option<T::During<'call>>;
+    const NEEDS_INTEGER_TYPES: bool = T::NEEDS_INTEGER_TYPES;
+
+    #[inline]
+    fn give<'call>(value: Self::During<'call>, state: State<'call>) -> Returned<'call> {
+        match value {
+            Some(value) => T::give(value, state),
+            None => state.return_nil(),
+        }
+    }
+}
+
+/// The results of `A` and then those of `B`: `(f64, f64)` gives two, and `((f64, f64), f64)` three.
+impl<A: Value, B: Value> Value for (A, B) {
+    type During<'call> = (A::During<'call>, B::During<'call>);
+    const NEEDS_INTEGER_TYPES: bool = A::NEEDS_INTEGER_TYPES || B::NEEDS_INTEGER_TYPES;
+
+    #[inline]
+    fn give<'call>((a, b): Self::During<'call>, state: State<'call>) -> Returned<'call> {
+        let mut b = Pending(Some(b));
+        state.return_both(
+            |state| A::give(a, state),
+            move |state| B::give(b.0.take().expect("only this takes it"), state),
+        )
+    }
+}
+
+/// A result that waits while another one is given. That can raise an error of Luau, which nothing may panic during.
+struct Pending<T>(Option<T>);
+
+impl<T> Drop for Pending<T> {
+    fn drop(&mut self) {
+        if mem::needs_drop::<T>() {
+            drop_quietly(self.0.take());
+        }
+    }
+}
+
 impl Value for () {
     type During<'call> = ();
 
@@ -495,6 +723,8 @@ macro_rules! whole_number {
             }
         }
 
+        async_by_copy!($Number);
+
         impl Value for $Number {
             type During<'call> = $Number;
 
@@ -535,6 +765,8 @@ macro_rules! integer {
                 *held
             }
         }
+
+        async_by_copy!($Number);
 
         impl Value for $Number {
             type During<'call> = $Number;
@@ -594,6 +826,8 @@ macro_rules! position {
                 *held
             }
         }
+
+        async_by_copy!($Number);
 
         impl Value for $Number {
             type During<'call> = $Number;

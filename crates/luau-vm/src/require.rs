@@ -25,6 +25,7 @@ use crate::{
     object::{ObjectType, push_prepared_metatable, set_methods},
     permissions::Permissions,
     state::{abort_on_panic, bytes_at, raise, set_function, text_at},
+    tasks::stop_waiting,
     vm::{Offer, load_source},
 };
 
@@ -73,6 +74,12 @@ pub trait Files {
     /// from [`Self::real_path`]. For Luau files of the host itself.
     /// Without one, which is the default, every script gets the file.
     fn module_to_allow(&self, _file: &Path) -> Option<String> {
+        None
+    }
+
+    /// The last folder, on the way out from this script or module, whose configuration has aliases for it, such as the one of an
+    /// installed package. `None` if there is no such limit.
+    fn outermost_configuration_folder(&self, _file: &Path) -> Option<PathBuf> {
         None
     }
 }
@@ -466,9 +473,14 @@ unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: Vec<u8>) {
             let refuse = |problem: &str| -> ! {
                 let name = chunk_name.to_string_lossy();
                 let name = name.strip_prefix('@').unwrap_or(&name);
+                // Else the script could go on with one that has yielded.
+                lua_resetthread(state);
                 raise(l, &format!("{name}: {problem}"))
             };
-            match lua_resume(state, l, 0) {
+            let status = lua_resume(state, l, 0);
+            // It may have scheduled itself or wait, and nothing goes on with it, however it ended.
+            stop_waiting(l, state);
+            match status {
                 LUA_OK if lua_gettop(state) == 1 => {
                     lua_xmove(state, l, 1);
                     lua_remove(l, -2);

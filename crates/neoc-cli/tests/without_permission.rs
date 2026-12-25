@@ -1,4 +1,4 @@
-//! Pins what scripts get of Rust's standard library without a permission, so that a new Rust adds nothing unseen.
+//! Pins what scripts get of Lute and of Rust's standard library without a permission, so that a new Rust adds nothing unseen.
 
 use std::{env, fs, path::Path, process::Command};
 
@@ -18,6 +18,7 @@ local function walk(module, path)
     if #functions > 0 then print(`{path}: {table.concat(functions, " ")}`) end
     for _, name in inside do walk(module[name], `{path}.{name}`) end
 end
+walk(require("@lute/task"), "@lute/task")
 walk(require("@rust/std"), "std")
 "#;
 

@@ -16,7 +16,24 @@ target/release/neoc main.luau
 Where Luau can, neoc compiles a script to native code before it runs. `neoc --no-native main.luau` leaves that out: a large script then starts sooner,
 but a busy one takes longer.
 
-A script needs your permission for each module of `@lute`, and for most of `@rust/std`, as in `neoc --allow @lute/process main.luau`. At a terminal, neoc
+To use a package from GitHub in a project:
+
+```sh
+target/release/neoc install example/pears
+```
+
+Then a script can load it:
+
+```luau
+local pears = require("@pears")
+```
+
+- `require("@pears")` loads the package's `init.luau`, if it has one, and `require("@pears/seeds")` its file `seeds.luau`.
+- A package can give itself another name. The names are in `.luaurc`, or in `.config.luau` if the project has that.
+- In an `init.luau`, `@pears` is not found if the `.luaurc` is next to it: Luau looks for the names of that file in the folder above. Start the project with a `main.luau`.
+- [Publish a package](docs/publish-a-package.md) of your own.
+
+A script needs your permission for each module of `@lute` and `@rust/std` that reaches something outside of it, as in `neoc --allow @lute/process main.luau`. At a terminal, neoc
 asks for it.
 What a project lists in its `neoc.json` counts once you accept it.
 [What a permission means](requirements/features/017-decide-what-a-script-may-reach.feature), and what it cannot promise.
@@ -30,4 +47,5 @@ To give scripts functions of your own, use the `luau-vm` library as in [this exa
 
 `crates/luau-vm` runs scripts, `crates/neoc-cli` is the `neoc` program on it, and `crates/luau-sys` builds and binds Luau.
 `crates/lute` has what the library of [Lute](https://github.com/luau-lang/lute) needs from the system.
+`crates/neoc-install` is the program behind `neoc install`, and `crates/neoc-packages` says where both programs find packages.
 `crates/module-bindgen` is a build tool that [decides what scripts get of a Rust crate](requirements/MODULE-BINDGEN.md).

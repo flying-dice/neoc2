@@ -22,6 +22,7 @@ anything finer.
 - **Refused unless allowed, by the name of the module**: `neoc --allow @lute/fs main.luau`. It trusts the script with all that the module can do.
 - **`-A` allows everything.** `NEOC_ALLOW` takes the same names as `--allow`, also for each `neoc` that a script starts.
 - **Lute's `@std` and your own Luau files need no permission**, but what they load of `@lute` does.
+- **`@lute/task` needs none**, unlike in the original neoc: it only waits, and runs functions that the script has.
 - **Each module of Rust's standard library is one to allow**, as `@rust/std/fs`, because `@rust/std` as a whole would be close to `-A`.
   `--allow @rust/std` does that for whoever wants it. Those that only calculate, such as `@rust/std/str`, need none. They are on a short list, and
   what is not on it is refused.
@@ -45,7 +46,7 @@ anything finer.
 
 ## Consequences
 
-- There is no list of functions to keep right, only the short one of modules that calculate. What Lute or any other module of Rust adds needs a
+- There is no list of functions to keep right, only the short one of modules that reach nothing. What Lute or any other module of Rust adds needs a
   permission from the start.
 - This is consent, not a sandbox. `@lute/fs` cannot be allowed for reading only, and whoever can write files can change one that runs later.
 - Lute's `@std/path` needs `@lute/system` and `@lute/process`, and with that one a script will be able to start any program. So to join two paths takes
@@ -56,6 +57,7 @@ anything finer.
   not look for this, because a home folder can itself be a project.
 - A script that may write files can also change what was accepted. New code under an accepted list is not noticed.
 - An answer at the terminal can be tricked out of people, as [Deno](https://github.com/advisories/GHSA-mc52-jpm2-cqh6) has seen. neoc
-  resets how text looks, ignores what was typed before the question, and shows characters that a terminal obeys as codes. But a script can still print
+  resets how text looks, ignores what was typed before the question, and shows characters that a terminal obeys as codes. It
+  does not ask if the output of the script goes through a pipe, because that could come after the question. But a script can still print
   something misleading before it.
 - Still to come: native modules, and what packages list.

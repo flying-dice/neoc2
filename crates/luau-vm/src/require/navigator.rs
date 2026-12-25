@@ -29,6 +29,8 @@ pub(crate) struct Navigator {
     permissions: Rc<dyn Permissions>,
     /// Its path, without the suffix of its file.
     path: PathBuf,
+    /// Configurations outside of this folder are not for the script that the way started at.
+    outermost_configuration_folder: Option<PathBuf>,
     place: Place,
     found: Found,
     /// How many aliases the running `require` has followed.
@@ -86,6 +88,7 @@ impl Navigator {
             modules,
             permissions,
             path: PathBuf::new(),
+            outermost_configuration_folder: None,
             place: Place::Files,
             found: Found::Nothing,
             followed_aliases: 0,
@@ -97,6 +100,7 @@ impl Navigator {
         let Some(file) = self.locate(name) else {
             return NAVIGATE_NOT_FOUND;
         };
+        self.outermost_configuration_folder = self.files.outermost_configuration_folder(&file);
         // Not looked for. Only `require("@self")` asks for the file of the script itself, which has no
         // result yet, so that is an error.
         let module = self.module_path(&file).unwrap_or(file);
@@ -369,6 +373,10 @@ impl Navigator {
     /// Looks for the file with the aliases of this folder, and reads it if there is exactly one. The library
     /// only asks for it on the way up from a script, so the folder is always one of [`Files`].
     pub(super) fn read_configuration(&mut self) -> ConfigStatus {
+        let outermost = self.outermost_configuration_folder.as_deref();
+        if outermost.is_some_and(|outermost| !self.path.starts_with(outermost)) {
+            return CONFIG_ABSENT;
+        }
         let file = |name: &str| self.file_at(self.path.join(name));
         let (status, file) = match (file(JSON_CONFIGURATION), file(LUAU_CONFIGURATION)) {
             (Some(_), Some(_)) => return CONFIG_AMBIGUOUS,

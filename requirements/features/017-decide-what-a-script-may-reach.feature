@@ -4,7 +4,7 @@ Feature: Decide what a script may reach
   So that running it is not the same as trusting it with everything
 
   A script can calculate, print, and load any Luau file that you can read, from which it also learns whether a file is there. Each
-  module of `@lute` and `@rust` needs your permission, but for those that only calculate. So will each native one of a package, which is not built
+  module of `@lute` and `@rust` needs your permission, but for those that reach nothing outside of the script. So will each native one of a package, which is not built
   yet. A permission is for all that the module can do:
 
   | module          | what a script can do with it                                                                    |
@@ -15,7 +15,8 @@ Feature: Decide what a script may reach
   | `@rust/std/env` | see and change where the program runs, and the environment variables                            |
   | `@rust/std`     | all that neoc offers to scripts of Rust's standard library, in one permission                   |
 
-  These modules of `@rust/std` only calculate, and so need none: `any`, `cmp`, `convert`, `hint`, `mem`, `primitive`, `str` and `string`.
+  These need none: `@lute/task`, which only waits and runs functions of the script, and `any`, `cmp`, `convert`, `hint`, `mem`, `primitive`, `str` and
+  `string` of `@rust/std`, which only calculate.
 
   Lute's `@std` needs none itself, but for what it loads of `@lute`.
 
@@ -121,9 +122,10 @@ Feature: Decide what a script may reach
       And it prints a line containing "pears 3"
       And stderr contains "main.luau:3: permission denied for module `@rust/std/process`"
 
-    Scenario: What only calculates needs no permission
+    Scenario: What reaches nothing outside of the script needs no permission
       Given a file `main.luau` containing:
         """
+        require("@lute/task").wait(0)
         print(require("@rust/std").primitive.f64.sqrt(16))
         """
       When I run `neoc main.luau`

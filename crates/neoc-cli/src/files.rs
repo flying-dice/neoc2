@@ -199,6 +199,15 @@ impl Files for FilesAndLibrary {
     fn module_to_allow(&self, file: &Path) -> Option<String> {
         module_of_lute(file.to_str()?)
     }
+
+    /// The folder of an installed package. Or else a package that does not say what it needs would work in some projects,
+    /// and get whatever they call by that name.
+    fn outermost_configuration_folder(&self, file: &Path) -> Option<PathBuf> {
+        let mut folders = file.ancestors().skip(1);
+        folders
+            .find(|folder| neoc_packages::is_package(folder))
+            .map(Path::to_owned)
+    }
 }
 
 /// The names of the modules that a script needs a permission for. Others of the library, such as `@std`, need none,
