@@ -107,7 +107,6 @@ CHECK(lua_setthreaddata, void (*)(lua_State*, void*));
 CHECK(lua_settop, void (*)(lua_State*, int));
 CHECK(lua_tolightuserdata, void* (*)(lua_State*, int));
 CHECK(lua_tolstring, const char* (*)(lua_State*, int, size_t*));
-CHECK(lua_topointer, const void* (*)(lua_State*, int));
 CHECK(lua_tothread, lua_State* (*)(lua_State*, int));
 CHECK(lua_touserdata, void* (*)(lua_State*, int));
 CHECK(lua_type, int (*)(lua_State*, int));
