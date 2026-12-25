@@ -83,8 +83,8 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome {
         Some(path) => (b"@", files.name(&path)),
         None => (b"=", file.to_owned()),
     };
-    if let Some(sources) = sources {
-        sources.add(name.clone(), &source);
+    if let (Some(sources), Ok(real_path)) = (sources, fs::canonicalize(file)) {
+        sources.add(real_path, &source);
     }
     let name = [sign, name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;

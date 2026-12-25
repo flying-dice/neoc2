@@ -14,7 +14,7 @@ const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"
 pub struct FilesAndLibrary {
     /// Empty if the system does not say, such as when it was deleted.
     current_directory: PathBuf,
-    /// Gets what is read from the disk.
+    /// Keeps what is read from the disk, so that a question can show the line of a script. `None` if neoc cannot ask.
     sources: Option<Sources>,
 }
 
@@ -181,7 +181,7 @@ impl Files for FilesAndLibrary {
         } else {
             let source = self.with_relative_fallback(file, fs::read)?;
             if let Some(sources) = &self.sources {
-                sources.add(self.name(file), &source);
+                sources.add(file.to_owned(), &source);
             }
             Ok(source)
         }

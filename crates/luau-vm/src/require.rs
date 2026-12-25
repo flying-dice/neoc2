@@ -662,7 +662,8 @@ const MODULE_NAME: c_int = FIRST_UPVALUE - 1;
 const TO_ASK_FOR: c_int = FIRST_UPVALUE - 2;
 /// The same for those that were allowed since.
 const ALLOWED_SINCE: c_int = FIRST_UPVALUE - 3;
-const FIRST_REFUSED: c_int = FIRST_UPVALUE - 4;
+/// How many come before the names that are refused.
+const BEFORE_REFUSED: c_int = 4;
 
 /// For a module that has some inside it which are not allowed yet.
 ///
@@ -678,8 +679,14 @@ unsafe fn push_metatable_that_asks(l: *mut lua_State, to_ask: ToAsk, refused: &[
         lua_createtable(l, 0, 0);
         set_modules(l, to_ask.inside);
         lua_createtable(l, 0, 0);
-        let count = 4 + push_refused(l, refused, MOST_UPVALUES - 4);
-        lua_pushcclosurek(l, Some(find_or_ask), c"__index".as_ptr(), count, None);
+        let count = push_refused(l, refused, MOST_UPVALUES - BEFORE_REFUSED);
+        lua_pushcclosurek(
+            l,
+            Some(find_or_ask),
+            c"__index".as_ptr(),
+            BEFORE_REFUSED + count,
+            None,
+        );
         lua_setfield(l, -2, c"__index".as_ptr());
         lua_setreadonly(l, -1, 1);
     }
@@ -703,7 +710,8 @@ unsafe extern "C-unwind" fn find_or_ask(l: *mut lua_State) -> c_int {
         }
         lua_pushvalue(l, 2);
         if lua_rawget(l, TO_ASK_FOR) == LUA_TNIL {
-            raise_refusal(l, refused_in_upvalues(l, FIRST_REFUSED), bytes_at(l, 2));
+            let refused = refused_in_upvalues(l, FIRST_UPVALUE - BEFORE_REFUSED);
+            raise_refusal(l, refused, bytes_at(l, 2));
             return 0;
         }
         let context = lua_touserdata(l, CONTEXT);

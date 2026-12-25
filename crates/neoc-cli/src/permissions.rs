@@ -47,8 +47,12 @@ impl Grants {
             (VARIABLE, &variable),
             (project_file::NAME, file.allowed()),
         ] {
-            for name in names {
+            // The others are for native modules, which can have any name without an `@`.
+            for name in names.iter().filter(|name| name.starts_with('@')) {
                 check_name(name, &known).map_err(|problem| format!("{place}: {problem}"))?;
+            }
+            if names.iter().any(String::is_empty) {
+                return Err(format!("{place}: the name of a module is missing"));
             }
         }
         let can_ask = arguments.can_ask && io::stdin().is_terminal() && io::stderr().is_terminal();
@@ -141,18 +145,7 @@ fn names_with_prefix(modules: &[Module]) -> Vec<String> {
     names
 }
 
-/// `known` is only read for a name with an `@`.
-fn check_name(
-    name: &str,
-    known: &LazyCell<Vec<String>, impl FnOnce() -> Vec<String>>,
-) -> Result<(), String> {
-    if name.is_empty() {
-        return Err("the name of a module is missing".into());
-    }
-    // A native module, which can have any other name.
-    if !name.starts_with('@') {
-        return Ok(());
-    }
+fn check_name(name: &str, known: &[String]) -> Result<(), String> {
     if known.iter().any(|known| known == name) {
         return Ok(());
     }

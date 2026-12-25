@@ -4,6 +4,7 @@
 use std::{
     fs::{self, File},
     io::{Read, Write},
+    os::unix::fs::symlink,
     path::Path,
     process::Command,
 };
@@ -127,6 +128,18 @@ fn an_answer_typed_before_the_question_does_not_count() {
     let shown = run(dir.path(), &["o\na\n", "n\n"]);
     assert!(
         shown.contains("permission denied for module `@lute/process`"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn the_question_shows_the_line_of_a_module_behind_a_link() {
+    let dir = shop("require('./pears')", None);
+    fs::write(dir.path().join("pears.luau"), "return\nrequire('@lute/fs')").unwrap();
+    symlink("../pears.luau", dir.path().join("shop/pears.luau")).unwrap();
+    let shown = run(dir.path(), &["n\n"]);
+    assert!(
+        shown.contains("at pears.luau:2   require('@lute/fs')"),
         "{shown}"
     );
 }
