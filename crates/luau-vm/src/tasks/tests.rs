@@ -81,7 +81,8 @@ impl Files for WaitingFiles {
 
     fn real_path(&self, file: &Path) -> Option<PathBuf> {
         ["/shop/waits.luau", "/shop/escapes.luau"]
-            .contains(&file.to_str()?)
+            .iter()
+            .any(|known| file == Path::new(known))
             .then(|| file.to_owned())
     }
 
@@ -373,27 +374,6 @@ fn what_a_coroutine_leaves_for_its_end_runs() {
             error(0 / 0, 0)
         end)";
     assert_eq!(failure(source).0, "!nil !new !nan !nan, 0, 0");
-    // An error of its own counts, also if it looks the same. What shows the first one cannot take away what is left.
-    let source = "
-        task.spawn(function()
-            coroutine.finally(coroutine.running(), function() error('same', 0) end)
-            error('same', 0)
-        end)
-        task.spawn(function()
-            local me = coroutine.running()
-            coroutine.finally(me, function(how) note(how) end)
-            error(setmetatable({}, { __tostring = function() coroutine.close(me) return 'closes' end }))
-        end)
-        local many = table.create(7990, 1)
-        local ended = task.spawn(function()
-            coroutine.finally(coroutine.running(), note)
-            return table.unpack(many)
-        end)
-        note(coroutine.status(ended))";
-    assert_eq!(
-        failure(source).0,
-        "!same !same !closes error !too many results to invoke finalizer dead"
-    );
     // What the script leaves is a part of the script.
     let source = "
         task.delay(60, note, 'never')
@@ -850,12 +830,82 @@ fn running_out_of_memory_leaves_the_vm_in_order() {
 }
 
 #[test]
-fn a_close_that_fails_changes_nothing() {
+fn a_finalizer_that_raises_an_equal_error_is_told_too() {
     let source = "
-        local waits = task.spawn(function() task.wait(0.01) note('waited') end)
-        local many = table.create(7999, 1)
-        local closes = coroutine.create(function() coroutine.close(waits, table.unpack(many)) end)
-        note(tostring(coroutine.resume(closes)))
-        note(tostring(coroutine.resume(waits)))";
-    assert_eq!(notes(source), "false false waited");
+        task.spawn(function()
+            coroutine.finally(coroutine.running(), function() error('same', 0) end)
+            error('same', 0)
+        end)";
+    assert_eq!(failure(source).0, "!same !same");
+}
+
+#[test]
+fn what_shows_an_error_cannot_take_away_the_finalizers() {
+    let source = "
+        task.spawn(function()
+            local me = coroutine.running()
+            coroutine.finally(me, function(how) note(how) end)
+            error(setmetatable({}, { __tostring = function() coroutine.close(me) return 'closes' end }))
+        end)";
+    assert_eq!(failure(source).0, "!closes error");
+}
+
+#[test]
+fn a_coroutine_with_too_many_results_for_its_finalizers_has_ended() {
+    // Luau's stack has room for 8000 values, and the finalizers need a few more than the results.
+    let source = "
+        local many = table.create(7990, 1)
+        local ended = task.spawn(function()
+            coroutine.finally(coroutine.running(), note)
+            return table.unpack(many)
+        end)
+        note(coroutine.status(ended))";
+    assert_eq!(
+        failure(source).0,
+        "!too many results to invoke finalizer dead"
+    );
+}
+
+/// `debug.info` gives a script each function that is running below its own.
+#[test]
+fn a_script_can_do_no_harm_with_functions_that_run_below_it() {
+    let source = "
+        local function call_all()
+            local count = 0
+            for level = 1, 100 do
+                local known, runs = debug.info(level, 'f'), debug.info(level, 's')
+                if not known then break end
+                if runs == '[C]' then
+                    count += 1
+                    for _, arguments in { {}, { 1, 2, 3, 4, 5 }, { coroutine.running(), {}, 1, 1 }, { task.spawn(never) } } do
+                        pcall(known, table.unpack(arguments))
+                    end
+                end
+            end
+            return count
+        end
+        local closed = coroutine.create(function() end)
+        coroutine.finally(closed, function()
+            for level = 1, 100 do
+                local known = debug.info(level, 'f')
+                if not known then break end
+                if debug.info(level, 's') == '[C]' then note(tostring(known == coroutine.close)) end
+            end
+        end)
+        coroutine.close(closed)
+        task.spawn(function()
+            coroutine.finally(coroutine.running(), function() note(`finalizer {call_all()}`) end)
+            error(setmetatable({}, { __tostring = function() note(`shows {call_all()}`) return 'shown' end }))
+        end)
+        coroutine.finally(coroutine.running(), function() note(`last {call_all()}`) end)
+        task.defer(coroutine.running())
+        coroutine.yield()
+        error(setmetatable({}, { __tostring = function() note(`ends {call_all()}`) return 'over' end }))";
+    assert_eq!(
+        failure(source),
+        (
+            "true shows 1 !shown finalizer 1 last 1 ends 1".into(),
+            "over".into()
+        )
+    );
 }

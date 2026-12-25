@@ -80,12 +80,11 @@ mod require;
 pub use require::*;
 
 unsafe extern "C-unwind" {
-    /// From `finalizers.cpp`: runs what `move_finalizers` has given, and fails only if a part of that does. Needs `continue_finalizers`.
-    pub fn run_finalizers(l: *mut lua_State) -> c_int;
-    pub fn continue_finalizers(l: *mut lua_State, status: c_int) -> c_int;
+    /// From `finalizers.cpp`: gives a new coroutine, `to`, a function with its arguments that runs what one that has ended left for its end. It
+    /// fails only if a part of that does, or if the results of `from` are too many. Returns how many arguments there are. Nothing is left on `from`.
+    pub fn move_finalizers(l: *mut lua_State, from: *mut lua_State, to: *mut lua_State) -> c_int;
 
     pub fn lua_callbacks(l: *mut lua_State) -> *mut lua_Callbacks;
-    pub fn lua_callyieldable(l: *mut lua_State, arguments: c_int, results: c_int) -> c_int;
     pub fn lua_checkstack(l: *mut lua_State, space: c_int) -> c_int;
     pub fn lua_close(l: *mut lua_State);
     pub fn lua_concat(l: *mut lua_State, n: c_int);
@@ -119,12 +118,6 @@ unsafe extern "C-unwind" {
         destructor: Option<lua_Destructor>,
     ) -> *mut c_void;
     pub fn lua_newthread(l: *mut lua_State) -> *mut lua_State;
-    pub fn lua_pcallyieldable(
-        l: *mut lua_State,
-        arguments: c_int,
-        results: c_int,
-        handler: c_int,
-    ) -> c_int;
     pub fn lua_objlen(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_pcall(l: *mut lua_State, arguments: c_int, results: c_int, handler: c_int) -> c_int;
     pub fn lua_pushboolean(l: *mut lua_State, boolean: c_int);
@@ -217,10 +210,6 @@ unsafe extern "C" {
     pub fn write_line(texts: *const *const c_char, sizes: *const usize, count: usize);
     /// From `continuation.cpp`: what Luau calls when the C function at this index can go on.
     pub fn continuation_at(l: *mut lua_State, index: c_int) -> Option<lua_Continuation>;
-    /// From `finalizers.cpp`: moves what a coroutine that has ended left for its end to another one, as the arguments of [`run_finalizers`].
-    /// Returns how many these are. That is 0 if there is no room, which `run_finalizers` then makes an error. The first one has nothing left in any
-    /// case, not even a result.
-    pub fn move_finalizers(from: *mut lua_State, to: *mut lua_State) -> c_int;
     /// From C, for what `luau_compile` and `realloc` return.
     pub fn free(memory: *mut c_void);
     pub fn realloc(memory: *mut c_void, size: usize) -> *mut c_void;

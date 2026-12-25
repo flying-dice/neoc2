@@ -25,7 +25,7 @@ Lute expect its `task`. [We compared](../.journal/2026-12-25-consult-waiting.md)
 - **A failed task ends alone.** As in the first neoc, its error is reported at once, on stderr unless the host wants it elsewhere, the others go on, and the
   script has failed when it ends. An error that the script itself does not catch ends everything. If a task has resumed the script's main coroutine by then, it goes on until it waits. In Lute a script can still count as a success when a task has failed.
 - **Where Lute and we could differ otherwise, we do as the first neoc does.** Its scenarios for `@lute/task` pass here, but for those that need `@lute/time`, and two texts of
-  errors that begin with the name of a file. Only a coroutine that something else resumes while it waits is another matter: there it goes on waiting without a word.
+  errors that begin with the name of a file. Only a coroutine that something else resumes while it waits is another matter: in the first neoc it goes on waiting without a word.
 
 ## Consequences
 

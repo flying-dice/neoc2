@@ -335,13 +335,13 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
                 }
                 result?;
                 if let Some(error) = with_tasks(main, |tasks| tasks.script_error.take()) {
-                    let result = protect_on_new_state(main, |l| {
+                    let mut text = String::new();
+                    let result = protect(main, |l| {
                         lua_rawgeti(l, LUA_REGISTRYINDEX, error);
-                        luaL_tolstring(l, -1, ptr::null_mut());
-                        lua_error(l)
+                        text = String::from_utf8_lossy(&bytes_of_error(l)).into_owned();
                     });
                     lua_unref(main, error);
-                    return result;
+                    return result.and(Err(text));
                 }
                 // Such as while the text of an error was made. The limiter tells the reason.
                 if with_tasks(main, |tasks| tasks.limiter.was_stopped()) {
@@ -350,21 +350,6 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
             }
         }
     }
-}
-
-/// Runs what a script can have a part in, such as its `__tostring`. It could replace the globals of the state that this
-/// runs on, so that is a new one.
-///
-/// # Safety
-/// `main` must be the idle main state.
-unsafe fn protect_on_new_state(
-    main: *mut lua_State,
-    mut body: impl FnMut(*mut lua_State),
-) -> Result<(), Error> {
-    let mut result = Ok(());
-    // SAFETY: as above. The stack of `l` keeps the new state alive, which is idle.
-    unsafe { protect(main, |l| result = protect(lua_newthread(l), &mut body))? };
-    result
 }
 
 pub(crate) fn cannot_wait(error: &std::io::Error) -> Error {
@@ -417,7 +402,8 @@ unsafe fn resume_with_finalizers(
     // SAFETY: as above. Each round leaves as much on `l` as there was.
     unsafe {
         let is_script = with_tasks(l, |tasks| tasks.script == coroutine);
-        let place = lua_gettop(l);
+        // An error, while there is one, is above it.
+        let coroutine_index = lua_gettop(l);
         loop {
             let limiter = with_tasks(l, |tasks| tasks.limiter.clone());
             let before = limiter.enter(coroutine);
@@ -445,7 +431,7 @@ unsafe fn resume_with_finalizers(
                 if is_script {
                     keep_as_script(l, coroutine);
                 }
-                lua_replace(l, place);
+                lua_replace(l, coroutine_index);
             }
             if status != LUA_OK {
                 // Only now, because telling of it can run a part of the script. And not later, because the finalizers may never finish.
@@ -472,15 +458,7 @@ unsafe fn make_finalizer(l: *mut lua_State, coroutine: Coroutine) -> (Coroutine,
     // SAFETY: as above.
     unsafe {
         let finalizer = lua_newthread(l);
-        lua_pushcclosurek(
-            l,
-            Some(run_finalizers),
-            c"finalize".as_ptr(),
-            0,
-            Some(continue_finalizers),
-        );
-        lua_xmove(l, finalizer, 1);
-        (finalizer, move_finalizers(coroutine, finalizer))
+        (finalizer, move_finalizers(l, coroutine, finalizer))
     }
 }
 
@@ -541,21 +519,21 @@ pub(crate) unsafe fn bytes_of_error(l: *mut lua_State) -> Vec<u8> {
     }
     // SAFETY: as above. The stack keeps the new state alive, which has room for a few values.
     unsafe {
-        let shows = lua_newthread(l);
+        let formatter = lua_newthread(l);
         lua_pushcclosurek(l, Some(show), c"show".as_ptr(), 0, None);
         lua_pushvalue(l, -3);
-        lua_xmove(l, shows, 2);
+        lua_xmove(l, formatter, 2);
         // Unlike a protected call, this counts on from `l`: what shows an error can fail with an error that shows itself, and so on. It
         // cannot wait, because `luaL_tolstring` calls the script. If it fails, there is the error of that instead, which need not be a text.
-        lua_resume(shows, l, 1);
-        let text = if lua_type(shows, -1) == LUA_TSTRING {
-            bytes_at(shows, -1).to_vec()
+        lua_resume(formatter, l, 1);
+        let text = if lua_type(formatter, -1) == LUA_TSTRING {
+            bytes_at(formatter, -1).to_vec()
         } else {
             "an error that cannot be shown".into()
         };
         // It has ended, whatever the script has planned for it.
-        lua_settop(shows, 0);
-        unschedule(l, shows);
+        lua_settop(formatter, 0);
+        unschedule(l, formatter);
         lua_settop(l, -2);
         text
     }
@@ -745,28 +723,21 @@ unsafe extern "C-unwind" fn finish_wait(l: *mut lua_State, _: c_int) -> c_int {
 unsafe extern "C-unwind" fn close(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     unsafe {
-        // Luau would raise these without the line in the script, because this function calls it.
         let coroutine = lua_tothread(l, 1);
-        if coroutine.is_null() {
-            luaL_typeerrorL(l, 1, c"thread".as_ptr());
+        // Luau refuses any other one.
+        let can_close = !coroutine.is_null()
+            && (lua_costatus(l, coroutine) == LUA_COSUS || has_ended(l, coroutine));
+        if can_close {
+            unschedule(l, coroutine);
+            set_waiting(coroutine, false);
         }
-        if lua_costatus(l, coroutine) != LUA_COSUS && !has_ended(l, coroutine) {
-            let status = if coroutine == l { "running" } else { "normal" };
-            raise(l, &format!("cannot close {status} coroutine"));
-        }
-        // Before anything changes, because it can raise an error.
-        luaL_checkstack(l, 1, c"arguments".as_ptr());
-        unschedule(l, coroutine);
-        set_waiting(coroutine, false);
-        lua_pushvalue(l, FIRST_UPVALUE);
-        lua_insert(l, 1);
-        lua_callyieldable(l, lua_gettop(l) - 1, LUA_MULTRET)
+        call_in_place(l, FIRST_UPVALUE)
     }
 }
 
-unsafe extern "C-unwind" fn finish_close(l: *mut lua_State, _: c_int) -> c_int {
-    // SAFETY: called by Luau, with only the results on the stack.
-    unsafe { lua_gettop(l) }
+unsafe extern "C-unwind" fn finish_close(l: *mut lua_State, status: c_int) -> c_int {
+    // SAFETY: called by Luau, for the function that `close` has called.
+    unsafe { continue_in_place(l, FIRST_UPVALUE, status) }
 }
 
 /// Luau's own `coroutine.resume`, which is the first upvalue, but for coroutines that wait.
@@ -825,8 +796,8 @@ unsafe extern "C-unwind" fn coroutine_wrap(l: *mut lua_State) -> c_int {
     1
 }
 
-/// Runs a C function of Luau's library as if Luau had called that and not the one that is running. So its errors name the right line, and it
-/// costs next to nothing.
+/// Runs a C function of Luau's library as if Luau had called that and not the one that is running. So its errors name the right line, it
+/// costs next to nothing, and no script can get at it with `debug.info`.
 ///
 /// # Safety
 /// `l` must be running a call of a function with this upvalue, which must be a C function. It gets the same upvalues. If it can
