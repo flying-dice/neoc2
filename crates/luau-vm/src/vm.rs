@@ -173,7 +173,8 @@ impl Vm {
     /// until the call is over. What it returns must be its own, such as a `String` and not a `&str`.
     ///
     /// A script always waits for it, also if it has nothing to wait for itself. If the script ends or closes the coroutine
-    /// before that, the future is dropped. If it resumes the coroutine by other means, that is an error at the call.
+    /// before that, the future is dropped. If it tries to resume the coroutine by other means, that is an error
+    /// where it tries, and the call goes on.
     ///
     /// A metamethod, the function given to `table.sort` or `string.gsub`, and a module while it loads cannot wait. A call from
     /// there is an error. A `pcall` around the call changes nothing about that, and is no hindrance elsewhere.
