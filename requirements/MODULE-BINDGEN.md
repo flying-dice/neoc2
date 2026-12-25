@@ -70,7 +70,8 @@ every function, so it is for scripts that you trust:
 
     vm.add_require(files, &[bindings::MODULE], luau_vm::Permissions::everything())?;
 
-For scripts that are not to get every function, the package says instead [what each one needs](../decisions/2026-12-25-refuse-what-a-script-was-not-allowed.md).
+For scripts that are not to get every function, the package says instead [what each one
+needs](../decisions/2026-12-25-refuse-what-a-script-was-not-allowed.md).
 
 All three take the name that the package has for the crate. `std`, `core` and `alloc` are always there. If the package calls another crate `core`,
 only that one gets a report under this name, and so with `alloc`. The package must have the Rust version of our `rust-toolchain.toml`. It must not
@@ -97,6 +98,14 @@ A line of the report says one of these:
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.
   - "a call does not meet its conditions for lifetimes": as with an argument `&'static str`. A script's text only lives for the call.
     A function can return one.
+  - "it aborts the program": the bindgen knows this of `std::process::abort` and `std::alloc::handle_alloc_error`. A function that calls one of
+    them is still offered, because a compiled crate does not say so. `std::process::exit` is offered too. A second `Module` can refuse them, as
+    described below.
+  - "it aborts the program if there is too little memory, and `try_reserve` fails instead": `with_capacity`, `reserve` or `reserve_exact` of a type
+    of Rust's own that has a `try_reserve`. In Rust, an allocation that fails ends the program. Others that allocate as much as a script says are
+    still offered, such as those of other crates.
+  - "rustc refuses it: its path leads to another item": as with a function `Shape::Circle` of an enum with a variant `Circle(f64)`. Rust calls the
+    variant.
   - "a compiled crate does not say whether its `extern crate` is hidden": a `pub use` does say it. So what `alloc` offers is there with
     `pub extern crate alloc as inner;` and `pub use inner as alloc;`. For a crate that the package uses, `pub use other_crate;` is enough
     from edition 2018 on.
@@ -119,7 +128,7 @@ These have no line:
 - what is `#[doc(hidden)]`, also where a `pub use` gives it another name. It has a line if the attribute is on an `extern crate` or on a whole
   `extern` block, because a compiled crate does not say so. A `pub use` of such a crate counts as shown
 - a name that two `*` bring for different items of one namespace: types and modules, values such as functions, or macros. Rust does not take it
-- what an `impl` of a trait gives to a type: it comes with objects
+- what an `impl` of a trait gives to a type
 - what is inside any other alias, such as `type Old = New`, or a crate's own `type Result<T> = std::result::Result<T, Error>`
 
 The bindings are a file of Rust source with one `luau_vm::Module` for the crate, and one inside it for each table.
@@ -127,9 +136,47 @@ The bindings are a file of Rust source with one `luau_vm::Module` for the crate,
 - To read a name that is not available is an error with the reason from the report, as in "transmute is not available: it is unsafe". Other names
   are `nil`, as in any table. What is inside a refused name, or in a type without a name, a script cannot even ask for.
 - If Rust lets the caller choose a type, what the script passes decides: a number, or a text.
-- A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones,
-  and which can refuse some. Of std, `neoc` refuses `process.abort` and `thread.park`, and its `process.exit` writes the output
-  first. The types do not know of that.
+- A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones, and
+  which can refuse some. Of std, `neoc` refuses [these](features/005-use-rusts-standard-library.feature), such as `thread.park`, and its
+  `process.exit` writes the output first. The types do not know of that.
+
+## Values that scripts hold
+
+A script can hold a value of any struct, enum or union without type, const or lifetime parameters, such as `Basket` or `Duration`. A function can
+give one, take one for itself as `Basket`, or use it as `&Basket` or `&mut Basket`. `String` is a text in scripts and no such value, so `&String`
+and `&mut String` are not available. Nor are types without a fixed size, such as `Path`.
+
+A program that offers such values needs the allocator of `luau-vm`. Luau's collector does not see the memory of Rust values, so without it, those
+that a script has thrown away can pile up until memory runs out:
+
+    #[global_allocator]
+    static ALLOCATOR: luau_vm::CountingAllocator = luau_vm::CountingAllocator;
+
+- What the type has inside are its methods: `basket:count()` is `shop.Basket.count(basket)`. The bindings of a crate bring them for its own
+  types and for those that it passes on with `pub use`. If `shop` has functions
+  with `Duration` but does not pass it on, a `Duration` from it has no methods until a script has `require("@rust/std")`.
+- To the checker too, a type is the same one in the files of all crates, whatever name each of them has for it, with two exceptions:
+  - if a crate uses two versions of another one, their types get an id that the files of others do not have.
+  - a type that each system defines somewhere else is only the same one in the files of two crates if both have it on the same systems.
+- Between crates, there are three mistakes that the checker does not find, and that are errors when the script runs:
+  - a method that does not exist, or a wrong use of one, on a value whose type is from another crate than the function that gave it. An example is
+    `local age = shop.age()`, a `Duration` of std, and then `age:refuel()`. Only the file of the type's own crate says what its methods are.
+  - with Luau's new solver, a variable of the wrong type between two crates, as in `local opened = shop.opened()`, which gives an `Instant`, and
+    then `std.thread.sleep(opened)`, which takes a `Duration`. This solver finds no difference between a type with methods and one that may have any.
+  - a value of one version of a crate for a function that takes another version, if the two functions are in the files of two crates that each know
+    only one version. A file has no id for the only version, since the id changes with how the crate was built.
+- A function that takes a value leaves the script nothing of it: to use it again is an error that names this function. If the type is `Copy`, the
+  function gets a copy, as in Rust.
+- The file of Luau types exports a type for each Rust type whose values scripts can hold, for a script to name, as in `basket: shop.Basket`.
+  Its name comes from the path:
+  - the public one in the crate, as in `time_Duration` for `std::time::Duration`, also if another crate defines it: with
+    `pub use std::time::Duration as Age`, it is `shop.Age`
+  - without one, the path that rustc prints for it: `std_time_Duration`, though `core` defines it
+  - what Luau has no letter for becomes `_`, as in `Gr__e` for `Größe`
+  - there is a `_` behind it in each of these cases: the name has no capital letter, as in `held_number_` for `held::number`, it ends in
+    `Functions`, or another type has it already
+
+What borrows from a value, as `basket:first()` does with a `&Fruit`, is not available yet.
 
 ## Rust's standard library and Lute
 
@@ -157,12 +204,12 @@ functions from the program that offers them, and nothing from here.
 - They have every function that the report offers, under the same path, and nothing else. A module or a type is only in there if it has one inside.
 - If Rust lets the caller choose a type, the function has all its signatures, as in `((value: number) -> string) & ((value: string) -> string)`.
 - An `Option` of a single value is a type that can be nil, as in `number?`. A tuple of two to eight single values is several results, as in
-  `(string, number?)`. It cannot be a parameter, and `()` is no single value.
-- Luau's checker does not know the system. So if a function gives a number on one and an integer on another, its result is `number | i64`, and the
-  documentation says which is where. If a call with the same parameters gives several results on one, as
-  `(string, number)`, and something else on another, as `string`, the result is `...any`, because Luau has no type for that. A
-  parameter that is an integer on one and a number on another is a number. If a call takes something else on another system, there is a
-  signature for each. The checker takes both, and the documentation says which is where.
+  `(string, number?)`. It cannot be a parameter, and `()` is no single value. Bindings do not have an object in either yet.
+- Luau's checker does not know the system. So if a function gives a number on one and an integer on another, its result is `number | i64`. If one
+  gives several results, as `(string, number)`, and another something else, as `string`, it is `...any`, because Luau has no type for that. The
+  documentation says which is where.
+- A parameter that is an integer on one system and a number on another is a number, which both take. If a call takes something else on another
+  system, there is a signature for each. The checker takes both, and the documentation says which is where.
 - `u64` and `i64` are types of their own, as in a script. A parameter takes a number too, which must be whole and in range when the script runs. The
   checker sees a table with a metatable there, so it does not report `#count`, which is an error in a script. It does not know `u64` and `i64` as
   results of `typeof` either, so cast the result before you compare it: `(typeof(count) :: string) == "u64"`.
@@ -184,7 +231,7 @@ their types](../decisions/2026-12-23-install-modules-as-packages.md).
 
 [Rust's standard library](features/005-use-rusts-standard-library.feature), in this order:
 
-1. Objects without type parameters, such as `Duration`
+1. What borrows from an object, and loops over it
 2. `BTreeMap`
 
 ## Later

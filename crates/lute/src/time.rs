@@ -1,4 +1,4 @@
-//! A clock, and what `@std/time` calculates with durations. An `f64` alone would lose nanoseconds, so a duration is a pair: whole
+//! A clock, and what `@lute/time` calculates with durations. An `f64` alone would lose nanoseconds, so a duration is a pair: whole
 //! seconds, and the nanoseconds on top of them. Where the seconds of a result are below 0, infinite or no number, there
 //! is no such duration.
 
@@ -26,7 +26,7 @@ pub fn multiply(seconds: f64, nanoseconds: f64, factor: f64) -> (f64, f64) {
     let clamp_overflow = [seconds, nanoseconds, factor]
         .into_iter()
         .all(f64::is_finite);
-    in_parts(exact(), inexact, clamp_overflow)
+    exact().map_or_else(|| inexact_parts(inexact, clamp_overflow, true), in_parts)
 }
 
 /// As [`multiply`], for a duration that is divided. A part of a nanosecond is left out if the divisor is a whole number.
@@ -38,7 +38,20 @@ pub fn divide(seconds: f64, nanoseconds: f64, divisor: f64) -> (f64, f64) {
     };
     let inexact = inexact_seconds(seconds, nanoseconds) / divisor;
     let clamp_overflow = seconds.is_finite() && nanoseconds.is_finite() && divisor != 0.0;
-    in_parts(exact(), inexact, clamp_overflow)
+    let is_rounded = divisor.fract() != 0.0;
+    exact().map_or_else(
+        || inexact_parts(inexact, clamp_overflow, is_rounded),
+        in_parts,
+    )
+}
+
+/// How many of the `units_per_second` are in a duration, without a part of one. The units are at most a second long, and
+/// at least a nanosecond.
+pub fn count(seconds: f64, nanoseconds: f64, units_per_second: u32) -> f64 {
+    let units_per_second = u128::from(units_per_second.clamp(1, 1_000_000_000));
+    in_nanoseconds(seconds, nanoseconds).map_or(f64::NAN, |nanoseconds| {
+        (nanoseconds / (NANOSECONDS_PER_SECOND / units_per_second)) as f64
+    })
 }
 
 fn inexact_seconds(seconds: f64, nanoseconds: f64) -> f64 {
@@ -120,32 +133,32 @@ fn divided(nanoseconds: u128, divisor: u128, halvings: u32) -> Option<u128> {
     quotient.checked_add(is_rounded_up.into())
 }
 
-/// The seconds and the nanoseconds on top of them. If there is no exact result, a number was below 0, 2^97 or more, or none
-/// at all, or the result is longer than any duration. Then it is `fallback_seconds`, as exact as an `f64` is.
-/// `clamp_overflow` is for a finite result, which only has no room in an `f64`: this gives the largest instead.
-fn in_parts(
-    exact_nanoseconds: Option<u128>,
-    fallback_seconds: f64,
-    clamp_overflow: bool,
-) -> (f64, f64) {
-    let Some(nanoseconds) = exact_nanoseconds else {
-        let seconds = if clamp_overflow {
-            fallback_seconds.clamp(f64::MIN, f64::MAX)
-        } else {
-            fallback_seconds
-        };
-        let has_nanoseconds = seconds.is_finite() && seconds > 0.0;
-        let part_of_second = if has_nanoseconds {
-            seconds.fract()
-        } else {
-            0.0
-        };
-        let nanoseconds = part_of_second * NANOSECONDS_PER_SECOND as f64;
-        return (seconds.floor(), nanoseconds.floor());
-    };
-    let whole_seconds = nanoseconds / NANOSECONDS_PER_SECOND;
+fn in_parts(nanoseconds: u128) -> (f64, f64) {
+    let seconds = nanoseconds / NANOSECONDS_PER_SECOND;
     let rest = nanoseconds % NANOSECONDS_PER_SECOND;
-    (whole_seconds as f64, rest as f64)
+    (seconds as f64, rest as f64)
+}
+
+/// For a number below 0, of 2^97 or more, or none at all, and for a result that is longer than any duration: as exact as an
+/// `f64` is. `clamp_overflow` is for a finite result, which only has no room in an `f64`: this gives the largest instead.
+fn inexact_parts(seconds: f64, clamp_overflow: bool, is_rounded: bool) -> (f64, f64) {
+    let seconds = if clamp_overflow {
+        seconds.clamp(f64::MIN, f64::MAX)
+    } else {
+        seconds
+    };
+    if !(seconds.is_finite() && seconds > 0.0) {
+        return (seconds.floor(), 0.0);
+    }
+    let nanoseconds = seconds.fract() * NANOSECONDS_PER_SECOND as f64;
+    if !is_rounded {
+        return (seconds.floor(), nanoseconds.floor());
+    }
+    let nanoseconds = nanoseconds.round();
+    if nanoseconds == NANOSECONDS_PER_SECOND as f64 {
+        return (seconds.floor() + 1.0, 0.0);
+    }
+    (seconds.floor(), nanoseconds)
 }
 
 #[cfg(test)]
@@ -189,10 +202,35 @@ mod tests {
             // More than an exact result starts from.
             (multiply(2_f64.powi(97), 0.0, 2_f64.powi(-98)), (0.0, 5e8)),
             (divide(2_f64.powi(97), 0.0, 2_f64.powi(98)), (0.0, 5e8)),
+            (multiply(2_f64.powi(97), 0.0, 2_f64.powi(-127)), (0.0, 1.0)),
+            (divide(2_f64.powi(97), 0.0, 2_f64.powi(127)), (0.0, 0.0)),
+            (
+                multiply(
+                    2_f64.powi(97),
+                    0.0,
+                    (1.0 - 2_f64.powi(-40)) * 2_f64.powi(-97),
+                ),
+                (1.0, 0.0),
+            ),
         ];
         for (result, expected) in results {
             assert_eq!(result, expected);
         }
+    }
+
+    #[test]
+    fn a_count_of_units_is_rounded_only_once() {
+        assert_eq!(
+            count(8_589_934_593.0, 512.0, 1_000_000_000),
+            8_589_934_593_000_000_512.0
+        );
+        assert_eq!(count(1.0, 999_999_999.0, 1_000_000), 1_999_999.0);
+        assert_eq!(count(1.0, 999_999_999.0, 1000), 1999.0);
+        let seconds = 2_f64.powi(53) - 1.0;
+        assert_eq!(
+            count(seconds, 999_999_999.0, 1000),
+            9_007_199_254_740_991_999_u64 as f64
+        );
     }
 
     #[test]

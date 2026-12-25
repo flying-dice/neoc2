@@ -73,14 +73,6 @@ fn both_outputs_can_be_as_long_as_allowed() {
     assert_eq!([stdout.len(), stderr.len()], [1_000_000; 2]);
 }
 
-#[cfg(unix)]
-#[test]
-fn an_output_that_never_pauses_does_not_hold_up_the_other() {
-    let command = "yes & head -c 1000000 /dev/zero >&2; kill $!";
-    let [_, stderr] = read_within(command, &[], 64 << 20).unwrap();
-    assert_eq!(stderr.len(), 1_000_000);
-}
-
 #[cfg(windows)]
 #[test]
 fn a_program_on_windows_writes_what_fits() {

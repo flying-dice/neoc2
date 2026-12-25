@@ -41,6 +41,6339 @@ export type i64 = typeof(setmetatable({} :: {
     __tostring: (i64) -> string,
 }))
 
+type alloc_LayoutFunctions = {
+    --- The minimum byte alignment for a memory block of this layout.
+    ---
+    --- The returned alignment is guaranteed to be a power of two.
+    align: (self: alloc_Layout) -> number,
+    --- Creates a layout describing the record that can hold a value
+    --- of the same layout as `self`, but that also is aligned to
+    --- alignment `align` (measured in bytes).
+    ---
+    --- If `self` already meets the prescribed alignment, then returns
+    --- `self`.
+    ---
+    --- Note that this method does not add any padding to the overall
+    --- size, regardless of whether the returned layout has a different
+    --- alignment. In other words, if `K` has size 16, `K.align_to(32)`
+    --- will *still* have size 16.
+    ---
+    --- Returns an error if the combination of `self.size()` and the given
+    --- `align` violates the conditions listed in [`Layout::from_size_align`].
+    ---
+    --- If it fails, the `code` of the error is `layout_error`.
+    align_to: (self: alloc_Layout, align: number) -> alloc_Layout,
+    --- Creates a layout describing the record for `self` followed by
+    --- `next` with no additional padding between the two. Since no
+    --- padding is inserted, the alignment of `next` is irrelevant,
+    --- and is not incorporated *at all* into the resulting layout.
+    ---
+    --- On arithmetic overflow, returns `LayoutError`.
+    ---
+    --- If it fails, the `code` of the error is `layout_error`.
+    extend_packed: (self: alloc_Layout, next: alloc_Layout) -> alloc_Layout,
+    --- Produces layout describing a record that could be used to
+    --- allocate backing structure for `T` (which could be a trait
+    --- or other unsized type like a slice).
+    for_value: (t: string) -> alloc_Layout,
+    --- Constructs a `Layout` from a given `size` and `align`,
+    --- or returns `LayoutError` if any of the following conditions
+    --- are not met:
+    ---
+    --- * `align` must not be zero,
+    ---
+    --- * `align` must be a power of two,
+    ---
+    --- * `size`, when rounded up to the nearest multiple of `align`,
+    ---   must not overflow `isize` (i.e., the rounded value must be
+    ---   less than or equal to `isize::MAX`).
+    ---
+    --- If it fails, the `code` of the error is `layout_error`.
+    from_size_align: (size: number, align: number) -> alloc_Layout,
+    --- Creates a layout by rounding the size of this layout up to a multiple
+    --- of the layout's alignment.
+    ---
+    --- This is equivalent to adding the result of `padding_needed_for`
+    --- to the layout's current size.
+    pad_to_align: (self: alloc_Layout) -> alloc_Layout,
+    --- Creates a layout describing the record for `n` instances of
+    --- `self`, with no padding between each instance.
+    ---
+    --- Note that, unlike `repeat`, `repeat_packed` does not guarantee
+    --- that the repeated instances of `self` will be properly
+    --- aligned, even if a given instance of `self` is properly
+    --- aligned. In other words, if the layout returned by
+    --- `repeat_packed` is used to allocate an array, it is not
+    --- guaranteed that all elements in the array will be properly
+    --- aligned.
+    ---
+    --- On arithmetic overflow, returns `LayoutError`.
+    ---
+    --- If it fails, the `code` of the error is `layout_error`.
+    repeat_packed: (self: alloc_Layout, n: number) -> alloc_Layout,
+    --- The minimum size in bytes for a memory block of this layout.
+    size: (self: alloc_Layout) -> number,
+}
+export type alloc_Layout = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::alloc::layout::Layout", __index: alloc_LayoutFunctions }))
+
+export type arch_x86_64_CpuidResult = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::core_arch::x86::cpuid::CpuidResult" }))
+
+export type ascii_EscapeDefault = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::ascii::EscapeDefault" }))
+
+type backtrace_BacktraceFunctions = {
+    --- Captures a stack backtrace of the current thread.
+    ---
+    --- This function will capture a stack backtrace of the current OS thread of
+    --- execution, returning a `Backtrace` type which can be later used to print
+    --- the entire stack trace or render it to a string.
+    ---
+    --- This function will be a noop if the `RUST_BACKTRACE` or
+    --- `RUST_LIB_BACKTRACE` backtrace variables are both not set. If either
+    --- environment variable is set and enabled then this function will actually
+    --- capture a backtrace. Capturing a backtrace can be both memory intensive
+    --- and slow, so these environment variables allow liberally using
+    --- `Backtrace::capture` and only incurring a slowdown when the environment
+    --- variables are set.
+    ---
+    --- To forcibly capture a backtrace regardless of environment variables, use
+    --- the `Backtrace::force_capture` function.
+    capture: () -> backtrace_Backtrace,
+    --- Forcibly captures a disabled backtrace, regardless of environment
+    --- variable configuration.
+    disabled: () -> backtrace_Backtrace,
+    --- Forcibly captures a full backtrace, regardless of environment variable
+    --- configuration.
+    ---
+    --- This function behaves the same as `capture` except that it ignores the
+    --- values of the `RUST_BACKTRACE` and `RUST_LIB_BACKTRACE` environment
+    --- variables, always capturing a backtrace.
+    ---
+    --- Note that capturing a backtrace can be an expensive operation on some
+    --- platforms, so this should be used with caution in performance-sensitive
+    --- parts of code.
+    force_capture: () -> backtrace_Backtrace,
+    --- Returns the status of this backtrace, indicating whether this backtrace
+    --- request was unsupported, disabled, or a stack trace was actually
+    --- captured.
+    status: (self: backtrace_Backtrace) -> backtrace_BacktraceStatus,
+}
+export type backtrace_Backtrace = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::backtrace::Backtrace", __index: backtrace_BacktraceFunctions }))
+
+export type backtrace_BacktraceStatus = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::backtrace::BacktraceStatus" }))
+
+type char_DecodeUtf16ErrorFunctions = {
+    --- Returns the unpaired surrogate which caused this error.
+    unpaired_surrogate: (self: char_DecodeUtf16Error) -> number,
+}
+export type char_DecodeUtf16Error = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::char::decode::DecodeUtf16Error", __index: char_DecodeUtf16ErrorFunctions }))
+
+type cmp_OrderingFunctions = {
+    --- Returns `true` if the ordering is the `Equal` variant.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cmp::Ordering;
+    ---
+    --- assert_eq!(Ordering::Less.is_eq(), false);
+    --- assert_eq!(Ordering::Equal.is_eq(), true);
+    --- assert_eq!(Ordering::Greater.is_eq(), false);
+    --- ```
+    is_eq: (self: cmp_Ordering) -> boolean,
+    --- Returns `true` if the ordering is either the `Greater` or `Equal` variant.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cmp::Ordering;
+    ---
+    --- assert_eq!(Ordering::Less.is_ge(), false);
+    --- assert_eq!(Ordering::Equal.is_ge(), true);
+    --- assert_eq!(Ordering::Greater.is_ge(), true);
+    --- ```
+    is_ge: (self: cmp_Ordering) -> boolean,
+    --- Returns `true` if the ordering is the `Greater` variant.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cmp::Ordering;
+    ---
+    --- assert_eq!(Ordering::Less.is_gt(), false);
+    --- assert_eq!(Ordering::Equal.is_gt(), false);
+    --- assert_eq!(Ordering::Greater.is_gt(), true);
+    --- ```
+    is_gt: (self: cmp_Ordering) -> boolean,
+    --- Returns `true` if the ordering is either the `Less` or `Equal` variant.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cmp::Ordering;
+    ---
+    --- assert_eq!(Ordering::Less.is_le(), true);
+    --- assert_eq!(Ordering::Equal.is_le(), true);
+    --- assert_eq!(Ordering::Greater.is_le(), false);
+    --- ```
+    is_le: (self: cmp_Ordering) -> boolean,
+    --- Returns `true` if the ordering is the `Less` variant.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cmp::Ordering;
+    ---
+    --- assert_eq!(Ordering::Less.is_lt(), true);
+    --- assert_eq!(Ordering::Equal.is_lt(), false);
+    --- assert_eq!(Ordering::Greater.is_lt(), false);
+    --- ```
+    is_lt: (self: cmp_Ordering) -> boolean,
+    --- Returns `true` if the ordering is not the `Equal` variant.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cmp::Ordering;
+    ---
+    --- assert_eq!(Ordering::Less.is_ne(), true);
+    --- assert_eq!(Ordering::Equal.is_ne(), false);
+    --- assert_eq!(Ordering::Greater.is_ne(), true);
+    --- ```
+    is_ne: (self: cmp_Ordering) -> boolean,
+    --- Reverses the `Ordering`.
+    ---
+    --- * `Less` becomes `Greater`.
+    --- * `Greater` becomes `Less`.
+    --- * `Equal` becomes `Equal`.
+    ---
+    --- # Examples
+    ---
+    --- Basic behavior:
+    ---
+    --- ```
+    --- use std::cmp::Ordering;
+    ---
+    --- assert_eq!(Ordering::Less.reverse(), Ordering::Greater);
+    --- assert_eq!(Ordering::Equal.reverse(), Ordering::Equal);
+    --- assert_eq!(Ordering::Greater.reverse(), Ordering::Less);
+    --- ```
+    ---
+    --- This method can be used to reverse a comparison:
+    ---
+    --- ```
+    --- let data: &mut [_] = &mut [2, 10, 5, 8];
+    ---
+    --- // sort the array from largest to smallest.
+    --- data.sort_by(|a, b| a.cmp(b).reverse());
+    ---
+    --- let b: &mut [_] = &mut [10, 8, 5, 2];
+    --- assert!(data == b);
+    --- ```
+    reverse: (self: cmp_Ordering) -> cmp_Ordering,
+    --- Chains two orderings.
+    ---
+    --- Returns `self` when it's not `Equal`. Otherwise returns `other`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cmp::Ordering;
+    ---
+    --- let result = Ordering::Equal.then(Ordering::Less);
+    --- assert_eq!(result, Ordering::Less);
+    ---
+    --- let result = Ordering::Less.then(Ordering::Equal);
+    --- assert_eq!(result, Ordering::Less);
+    ---
+    --- let result = Ordering::Less.then(Ordering::Greater);
+    --- assert_eq!(result, Ordering::Less);
+    ---
+    --- let result = Ordering::Equal.then(Ordering::Equal);
+    --- assert_eq!(result, Ordering::Equal);
+    ---
+    --- let x: (i64, i64, i64) = (1, 2, 7);
+    --- let y: (i64, i64, i64) = (1, 5, 3);
+    --- let result = x.0.cmp(&y.0).then(x.1.cmp(&y.1)).then(x.2.cmp(&y.2));
+    ---
+    --- assert_eq!(result, Ordering::Less);
+    --- ```
+    ["then"]: (self: cmp_Ordering, other: cmp_Ordering) -> cmp_Ordering,
+}
+export type cmp_Ordering = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::cmp::Ordering", __index: cmp_OrderingFunctions }))
+
+export type env_Args = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::env::Args" }))
+
+export type env_ArgsOs = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::env::ArgsOs" }))
+
+type env_VarErrorFunctions = {
+    --- The specified environment variable was found, but it did not contain
+    --- valid unicode data. The found data is returned as a payload of this
+    --- variant.
+    NotUnicode: (ffi_OsString) -> env_VarError,
+}
+export type env_VarError = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::env::VarError", __index: env_VarErrorFunctions }))
+
+export type env_Vars = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::env::Vars" }))
+
+export type env_VarsOs = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::env::VarsOs" }))
+
+type ffi_CStringFunctions = {
+    --- Returns the contents of this `CString` as a slice of bytes.
+    ---
+    --- The returned slice does **not** contain the trailing nul
+    --- terminator, and it is guaranteed to not have any interior nul
+    --- bytes. If you need the nul terminator, use
+    --- [`CString::as_bytes_with_nul`] instead.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::ffi::CString;
+    ---
+    --- let c_string = CString::from(c"foo");
+    --- let bytes = c_string.as_bytes();
+    --- assert_eq!(bytes, &[b'f', b'o', b'o']);
+    --- ```
+    as_bytes: (self: ffi_CString) -> string,
+    --- Equivalent to [`CString::as_bytes()`] except that the
+    --- returned slice includes the trailing nul terminator.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::ffi::CString;
+    ---
+    --- let c_string = CString::from(c"foo");
+    --- let bytes = c_string.as_bytes_with_nul();
+    --- assert_eq!(bytes, &[b'f', b'o', b'o', b'\0']);
+    --- ```
+    as_bytes_with_nul: (self: ffi_CString) -> string,
+    --- Consumes the `CString` and returns the underlying byte buffer.
+    ---
+    --- The returned buffer does **not** contain the trailing nul
+    --- terminator, and it is guaranteed to not have any interior nul
+    --- bytes.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::ffi::CString;
+    ---
+    --- let c_string = CString::from(c"foo");
+    --- let bytes = c_string.into_bytes();
+    --- assert_eq!(bytes, vec![b'f', b'o', b'o']);
+    --- ```
+    into_bytes: (self: ffi_CString) -> string,
+    --- Equivalent to [`CString::into_bytes()`] except that the
+    --- returned vector includes the trailing nul terminator.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::ffi::CString;
+    ---
+    --- let c_string = CString::from(c"foo");
+    --- let bytes = c_string.into_bytes_with_nul();
+    --- assert_eq!(bytes, vec![b'f', b'o', b'o', b'\0']);
+    --- ```
+    into_bytes_with_nul: (self: ffi_CString) -> string,
+    --- Converts the `CString` into a [`String`] if it contains valid UTF-8 data.
+    ---
+    --- On failure, ownership of the original `CString` is returned.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::ffi::CString;
+    ---
+    --- let valid_utf8 = vec![b'f', b'o', b'o'];
+    --- let cstring = CString::new(valid_utf8).expect("we provided bytes that do not have a NUL byte, so CString::new should not fail");
+    --- assert_eq!(cstring.into_string().expect("we provided bytes that are valid UTF-8, so `into_string` should not fail"), "foo");
+    ---
+    --- let invalid_utf8 = vec![b'f', 0xff, b'o', b'o'];
+    --- let cstring = CString::new(invalid_utf8).expect("we provided bytes that do not have a NUL byte, so CString::new should not fail");
+    --- let err = cstring.into_string().expect_err("we provided bytes that are invalid UTF-8, so `into_string` should fail");
+    --- assert_eq!(err.utf8_error().valid_up_to(), 1);
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `into_string_error`.
+    into_string: (self: ffi_CString) -> string,
+    --- Creates a new C-compatible string from a container of bytes.
+    ---
+    --- This function will consume the provided data and use the
+    --- underlying bytes to construct a new string, ensuring that
+    --- there is a trailing 0 byte. This trailing 0 byte will be
+    --- appended by this function; the provided data should *not*
+    --- contain any 0 bytes in it.
+    ---
+    --- # Examples
+    ---
+    --- ```ignore (extern-declaration)
+    --- use std::ffi::CString;
+    --- use std::os::raw::c_char;
+    ---
+    --- extern "C" { fn puts(s: *const c_char); }
+    ---
+    --- let to_print = CString::new("Hello!").expect("we provided a string without NUL bytes, so CString::new should not fail");
+    --- unsafe {
+    ---     puts(to_print.as_ptr());
+    --- }
+    --- ```
+    ---
+    --- # Errors
+    ---
+    --- This function will return an error if the supplied bytes contain an
+    --- internal 0 byte. The [`NulError`] returned will contain the bytes as well as
+    --- the position of the nul byte.
+    ---
+    --- If it fails, the `code` of the error is `nul_error`.
+    new: (t: string) -> ffi_CString,
+}
+export type ffi_CString = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::ffi::c_str::CString", __index: ffi_CStringFunctions }))
+
+type ffi_FromVecWithNulErrorFunctions = {
+    --- Returns a slice of [`u8`]s bytes that were attempted to convert to a [`CString`].
+    ---
+    --- # Examples
+    ---
+    --- Basic usage:
+    ---
+    --- ```
+    --- use std::ffi::CString;
+    ---
+    --- // Some invalid bytes in a vector
+    --- let bytes = b"f\0oo".to_vec();
+    ---
+    --- let value = CString::from_vec_with_nul(bytes.clone());
+    ---
+    --- assert_eq!(&bytes[..], value.unwrap_err().as_bytes());
+    --- ```
+    as_bytes: (self: ffi_FromVecWithNulError) -> string,
+    --- Returns the bytes that were attempted to convert to a [`CString`].
+    ---
+    --- This method is carefully constructed to avoid allocation. It will
+    --- consume the error, moving out the bytes, so that a copy of the bytes
+    --- does not need to be made.
+    ---
+    --- # Examples
+    ---
+    --- Basic usage:
+    ---
+    --- ```
+    --- use std::ffi::CString;
+    ---
+    --- // Some invalid bytes in a vector
+    --- let bytes = b"f\0oo".to_vec();
+    ---
+    --- let value = CString::from_vec_with_nul(bytes.clone());
+    ---
+    --- assert_eq!(bytes, value.unwrap_err().into_bytes());
+    --- ```
+    into_bytes: (self: ffi_FromVecWithNulError) -> string,
+}
+export type ffi_FromVecWithNulError = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::ffi::c_str::FromVecWithNulError", __index: ffi_FromVecWithNulErrorFunctions }))
+
+type ffi_IntoStringErrorFunctions = {
+    --- Consumes this error, returning original [`CString`] which generated the
+    --- error.
+    into_cstring: (self: ffi_IntoStringError) -> ffi_CString,
+    --- Access the underlying UTF-8 error that was the cause of this error.
+    utf8_error: (self: ffi_IntoStringError) -> str_Utf8Error,
+}
+export type ffi_IntoStringError = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::ffi::c_str::IntoStringError", __index: ffi_IntoStringErrorFunctions }))
+
+type ffi_NulErrorFunctions = {
+    --- Consumes this error, returning the underlying vector of bytes which
+    --- generated the error in the first place.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::ffi::CString;
+    ---
+    --- let nul_error = CString::new("foo\0bar").unwrap_err();
+    --- assert_eq!(nul_error.into_vec(), b"foo\0bar");
+    --- ```
+    into_vec: (self: ffi_NulError) -> string,
+    --- Returns the position of the nul byte in the slice that caused
+    --- [`CString::new`] to fail.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::ffi::CString;
+    ---
+    --- let nul_error = CString::new("foo\0bar").unwrap_err();
+    --- assert_eq!(nul_error.nul_position(), 3);
+    ---
+    --- let nul_error = CString::new("foo bar\0").unwrap_err();
+    --- assert_eq!(nul_error.nul_position(), 7);
+    --- ```
+    nul_position: (self: ffi_NulError) -> number,
+}
+export type ffi_NulError = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::ffi::c_str::NulError", __index: ffi_NulErrorFunctions }))
+
+type ffi_OsStringFunctions = {
+    --- Returns the capacity this `OsString` can hold without reallocating.
+    ---
+    --- See the main `OsString` documentation information about encoding and capacity units.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::ffi::OsString;
+    ---
+    --- let os_string = OsString::with_capacity(10);
+    --- assert!(os_string.capacity() >= 10);
+    --- ```
+    capacity: (self: ffi_OsString) -> number,
+    --- Truncates the `OsString` to zero length.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::ffi::OsString;
+    ---
+    --- let mut os_string = OsString::from("foo");
+    --- assert_eq!(&os_string, "foo");
+    ---
+    --- os_string.clear();
+    --- assert_eq!(&os_string, "");
+    --- ```
+    clear: (self: ffi_OsString) -> (),
+    --- Converts the `OsString` into a byte vector.  To convert the byte vector back into an
+    --- `OsString`, use the [`OsString::from_encoded_bytes_unchecked`] function.
+    ---
+    --- The byte encoding is an unspecified, platform-specific, self-synchronizing superset of UTF-8.
+    --- By being a self-synchronizing superset of UTF-8, this encoding is also a superset of 7-bit
+    --- ASCII.
+    ---
+    --- Note: As the encoding is unspecified, any sub-slice of bytes that is not valid UTF-8 should
+    --- be treated as opaque and only comparable within the same Rust version built for the same
+    --- target platform.  For example, sending the bytes over the network or storing it in a file
+    --- will likely result in incompatible data.  See [`OsString`] for more encoding details
+    --- and [`std::ffi`] for platform-specific, specified conversions.
+    ---
+    --- [`std::ffi`]: crate::ffi
+    into_encoded_bytes: (self: ffi_OsString) -> string,
+    --- Constructs a new empty `OsString`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::ffi::OsString;
+    ---
+    --- let os_string = OsString::new();
+    --- ```
+    new: () -> ffi_OsString,
+    --- Extends the string with the given <code>&[OsStr]</code> slice.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::ffi::OsString;
+    ---
+    --- let mut os_string = OsString::from("foo");
+    --- os_string.push("bar");
+    --- assert_eq!(&os_string, "foobar");
+    --- ```
+    push: (self: ffi_OsString, s: string) -> (),
+    --- Shrinks the capacity of the `OsString` with a lower bound.
+    ---
+    --- The capacity will remain at least as large as both the length
+    --- and the supplied value.
+    ---
+    --- If the current capacity is less than the lower limit, this is a no-op.
+    ---
+    --- See the main `OsString` documentation information about encoding and capacity units.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::ffi::OsString;
+    ---
+    --- let mut s = OsString::from("foo");
+    ---
+    --- s.reserve(100);
+    --- assert!(s.capacity() >= 100);
+    ---
+    --- s.shrink_to(10);
+    --- assert!(s.capacity() >= 10);
+    --- s.shrink_to(0);
+    --- assert!(s.capacity() >= 3);
+    --- ```
+    shrink_to: (self: ffi_OsString, min_capacity: number) -> (),
+    --- Shrinks the capacity of the `OsString` to match its length.
+    ---
+    --- See the main `OsString` documentation information about encoding and capacity units.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::ffi::OsString;
+    ---
+    --- let mut s = OsString::from("foo");
+    ---
+    --- s.reserve(100);
+    --- assert!(s.capacity() >= 100);
+    ---
+    --- s.shrink_to_fit();
+    --- assert_eq!(3, s.capacity());
+    --- ```
+    shrink_to_fit: (self: ffi_OsString) -> (),
+    --- Tries to reserve capacity for at least `additional` more length units
+    --- in the given `OsString`. The string may reserve more space to speculatively avoid
+    --- frequent reallocations. After calling `try_reserve`, capacity will be
+    --- greater than or equal to `self.len() + additional` if it returns `Ok(())`.
+    --- Does nothing if capacity is already sufficient. This method preserves
+    --- the contents even if an error occurs.
+    ---
+    --- See the main `OsString` documentation information about encoding and capacity units.
+    ---
+    --- # Errors
+    ---
+    --- If the capacity overflows, or the allocator reports a failure, then an error
+    --- is returned.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::ffi::{OsStr, OsString};
+    --- use std::collections::TryReserveError;
+    ---
+    --- fn process_data(data: &str) -> Result<OsString, TryReserveError> {
+    ---     let mut s = OsString::new();
+    ---
+    ---     // Pre-reserve the memory, exiting if we can't
+    ---     s.try_reserve(OsStr::new(data).len())?;
+    ---
+    ---     // Now we know this can't OOM in the middle of our complex work
+    ---     s.push(data);
+    ---
+    ---     Ok(s)
+    --- }
+    --- # process_data("123").expect("why is the test harness OOMing on 3 bytes?");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `try_reserve_error`.
+    try_reserve: (self: ffi_OsString, additional: number) -> (),
+    --- Tries to reserve the minimum capacity for at least `additional`
+    --- more length units in the given `OsString`. After calling
+    --- `try_reserve_exact`, capacity will be greater than or equal to
+    --- `self.len() + additional` if it returns `Ok(())`.
+    --- Does nothing if the capacity is already sufficient.
+    ---
+    --- Note that the allocator may give the `OsString` more space than it
+    --- requests. Therefore, capacity can not be relied upon to be precisely
+    --- minimal. Prefer [`try_reserve`] if future insertions are expected.
+    ---
+    --- [`try_reserve`]: OsString::try_reserve
+    ---
+    --- See the main `OsString` documentation information about encoding and capacity units.
+    ---
+    --- # Errors
+    ---
+    --- If the capacity overflows, or the allocator reports a failure, then an error
+    --- is returned.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::ffi::{OsStr, OsString};
+    --- use std::collections::TryReserveError;
+    ---
+    --- fn process_data(data: &str) -> Result<OsString, TryReserveError> {
+    ---     let mut s = OsString::new();
+    ---
+    ---     // Pre-reserve the memory, exiting if we can't
+    ---     s.try_reserve_exact(OsStr::new(data).len())?;
+    ---
+    ---     // Now we know this can't OOM in the middle of our complex work
+    ---     s.push(data);
+    ---
+    ---     Ok(s)
+    --- }
+    --- # process_data("123").expect("why is the test harness OOMing on 3 bytes?");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `try_reserve_error`.
+    try_reserve_exact: (self: ffi_OsString, additional: number) -> (),
+}
+export type ffi_OsString = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::ffi::os_str::OsString", __index: ffi_OsStringFunctions }))
+
+type fs_DirBuilderFunctions = {
+    --- Creates the specified directory with the options configured in this
+    --- builder.
+    ---
+    --- It is considered an error if the directory already exists unless
+    --- recursive mode is enabled.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs::{self, DirBuilder};
+    ---
+    --- let path = "/tmp/foo/bar/baz";
+    --- DirBuilder::new()
+    ---     .recursive(true)
+    ---     .create(path).unwrap();
+    ---
+    --- assert!(fs::metadata(path).unwrap().is_dir());
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    create: (self: fs_DirBuilder, path: string) -> (),
+    --- Creates a new set of options with default mode/security settings for all
+    --- platforms and also non-recursive.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::fs::DirBuilder;
+    ---
+    --- let builder = DirBuilder::new();
+    --- ```
+    new: () -> fs_DirBuilder,
+}
+export type fs_DirBuilder = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::fs::DirBuilder", __index: fs_DirBuilderFunctions }))
+
+type fs_DirEntryFunctions = {
+    --- Returns the file name of this directory entry without any
+    --- leading path component(s).
+    ---
+    --- As an example,
+    --- the output of the function will result in "foo" for all the following paths:
+    --- - "./foo"
+    --- - "/the/foo"
+    --- - "../../foo"
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::fs;
+    ---
+    --- if let Ok(entries) = fs::read_dir(".") {
+    ---     for entry in entries {
+    ---         if let Ok(entry) = entry {
+    ---             // Here, `entry` is a `DirEntry`.
+    ---             println!("{:?}", entry.file_name());
+    ---         }
+    ---     }
+    --- }
+    --- ```
+    file_name: (self: fs_DirEntry) -> ffi_OsString,
+    --- Returns the file type for the file that this entry points at.
+    ---
+    --- This function will not traverse symlinks if this entry points at a
+    --- symlink.
+    ---
+    --- # Platform-specific behavior
+    ---
+    --- On Windows and most Unix platforms this function is free (no extra
+    --- system calls needed), but some Unix platforms may require the equivalent
+    --- call to `symlink_metadata` to learn about the target file type.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::fs;
+    ---
+    --- if let Ok(entries) = fs::read_dir(".") {
+    ---     for entry in entries {
+    ---         if let Ok(entry) = entry {
+    ---             // Here, `entry` is a `DirEntry`.
+    ---             if let Ok(file_type) = entry.file_type() {
+    ---                 // Now let's show our entry's file type!
+    ---                 println!("{:?}: {:?}", entry.path(), file_type);
+    ---             } else {
+    ---                 println!("Couldn't get file type for {:?}", entry.path());
+    ---             }
+    ---         }
+    ---     }
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    file_type: (self: fs_DirEntry) -> fs_FileType,
+    --- Returns the metadata for the file that this entry points at.
+    ---
+    --- This function will not traverse symlinks if this entry points at a
+    --- symlink. To traverse symlinks use [`fs::metadata`] or [`fs::File::metadata`].
+    ---
+    --- [`fs::metadata`]: metadata
+    --- [`fs::File::metadata`]: File::metadata
+    ---
+    --- # Platform-specific behavior
+    ---
+    --- On Windows this function is cheap to call (no extra system calls
+    --- needed), but on Unix platforms this function is the equivalent of
+    --- calling `symlink_metadata` on the path.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::fs;
+    ---
+    --- if let Ok(entries) = fs::read_dir(".") {
+    ---     for entry in entries {
+    ---         if let Ok(entry) = entry {
+    ---             // Here, `entry` is a `DirEntry`.
+    ---             if let Ok(metadata) = entry.metadata() {
+    ---                 // Now let's show our entry's permissions!
+    ---                 println!("{:?}: {:?}", entry.path(), metadata.permissions());
+    ---             } else {
+    ---                 println!("Couldn't get metadata for {:?}", entry.path());
+    ---             }
+    ---         }
+    ---     }
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    metadata: (self: fs_DirEntry) -> fs_Metadata,
+    --- Returns the full path to the file that this entry represents.
+    ---
+    --- The full path is created by joining the original path to `read_dir`
+    --- with the filename of this entry.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     for entry in fs::read_dir(".")? {
+    ---         let dir = entry?;
+    ---         println!("{:?}", dir.path());
+    ---     }
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- This prints output like:
+    ---
+    --- ```text
+    --- "./whatever.txt"
+    --- "./foo.html"
+    --- "./hello_world.rs"
+    --- ```
+    ---
+    --- The exact text, of course, depends on what files you have in `.`.
+    path: (self: fs_DirEntry) -> path_PathBuf,
+}
+export type fs_DirEntry = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::fs::DirEntry", __index: fs_DirEntryFunctions }))
+
+type fs_FileFunctions = {
+    --- Opens a file in write-only mode.
+    ---
+    --- This function will create a file if it does not exist,
+    --- and will truncate it if it does.
+    ---
+    --- Depending on the platform, this function may fail if the
+    --- full directory path does not exist.
+    --- See the [`OpenOptions::open`] function for more details.
+    ---
+    --- See also [`std::fs::write()`][self::write] for a simple function to
+    --- create a file with some given data.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs::File;
+    --- use std::io::Write;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let mut f = File::create("foo.txt")?;
+    ---     f.write_all(&1234_u32.to_be_bytes())?;
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    create: (path: string) -> fs_File,
+    --- Creates a new file in read-write mode; error if the file exists.
+    ---
+    --- This function will create a file if it does not exist, or return an error if it does. This
+    --- way, if the call succeeds, the file returned is guaranteed to be new.
+    --- If a file exists at the target location, creating a new file will fail with [`AlreadyExists`]
+    --- or another error based on the situation. See [`OpenOptions::open`] for a
+    --- non-exhaustive list of likely errors.
+    ---
+    --- This option is useful because it is atomic. Otherwise between checking whether a file
+    --- exists and creating a new one, the file may have been created by another process (a [TOCTOU]
+    --- race condition / attack).
+    ---
+    --- This can also be written using
+    --- `File::options().read(true).write(true).create_new(true).open(...)`.
+    ---
+    --- [`AlreadyExists`]: crate::io::ErrorKind::AlreadyExists
+    --- [TOCTOU]: self#time-of-check-to-time-of-use-toctou
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs::File;
+    --- use std::io::Write;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let mut f = File::create_new("foo.txt")?;
+    ---     f.write_all("Hello, world!".as_bytes())?;
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    create_new: (path: string) -> fs_File,
+    --- Acquire an exclusive lock on the file. Blocks until the lock can be acquired.
+    ---
+    --- This acquires an exclusive lock. No *other* file handle to this file, in this or any other
+    --- process, may acquire another lock.
+    --- If this file handle/descriptor, or a clone of it, already holds a lock, the exact behavior
+    --- is unspecified and platform dependent, including the possibility that it will deadlock.
+    --- However, if this method returns, then an exclusive lock is held.
+    ---
+    --- This lock may be advisory or mandatory. This lock is meant to interact with [`lock`],
+    --- [`try_lock`], [`lock_shared`], [`try_lock_shared`], and [`unlock`]. Its interactions with
+    --- other methods, such as [`read`] and [`write`] are platform specific, and it may or may not
+    --- cause non-lockholders to block.
+    ---
+    --- If the file is not open for writing, it is unspecified whether this function returns an error.
+    ---
+    --- The lock will be released when this file (along with any other file descriptors/handles
+    --- duplicated or inherited from it) is closed, or if the [`unlock`] method is called.
+    ---
+    --- # Platform-specific behavior
+    ---
+    --- This function currently corresponds to the `flock` function on Unix with the `LOCK_EX` flag,
+    --- and the `LockFileEx` function on Windows with the `LOCKFILE_EXCLUSIVE_LOCK` flag. Note that,
+    --- this [may change in the future][changes].
+    ---
+    --- On Windows, locking a file will fail if the file is opened only for append. To lock a file,
+    --- open it with one of `.read(true)`, `.read(true).append(true)`, or `.write(true)`.
+    ---
+    --- [changes]: io#platform-specific-behavior
+    ---
+    --- [`lock`]: File::lock
+    --- [`lock_shared`]: File::lock_shared
+    --- [`try_lock`]: File::try_lock
+    --- [`try_lock_shared`]: File::try_lock_shared
+    --- [`unlock`]: File::unlock
+    --- [`read`]: Read::read
+    --- [`write`]: Write::write
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs::File;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let f = File::create("foo.txt")?;
+    ---     f.lock()?;
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    lock: (self: fs_File) -> (),
+    --- Acquire a shared (non-exclusive) lock on the file. Blocks until the lock can be acquired.
+    ---
+    --- This acquires a shared lock. More than one file handle to this file, in this or any other
+    --- process, may hold a shared lock, but no *other* file handle may hold an exclusive lock at
+    --- the same time.
+    --- If this file handle/descriptor, or a clone of it, already holds a lock, the exact
+    --- behavior is unspecified and platform dependent, including the possibility that it will
+    --- deadlock. However, if this method returns, then a shared lock is held.
+    ---
+    --- This lock may be advisory or mandatory. This lock is meant to interact with [`lock`],
+    --- [`try_lock`], [`lock_shared`], [`try_lock_shared`], and [`unlock`]. Its interactions with
+    --- other methods, such as [`read`] and [`write`] are platform specific, and it may or may not
+    --- cause non-lockholders to block.
+    ---
+    --- The lock will be released when this file (along with any other file descriptors/handles
+    --- duplicated or inherited from it) is closed, or if the [`unlock`] method is called.
+    ---
+    --- # Platform-specific behavior
+    ---
+    --- This function currently corresponds to the `flock` function on Unix with the `LOCK_SH` flag,
+    --- and the `LockFileEx` function on Windows. Note that, this
+    --- [may change in the future][changes].
+    ---
+    --- On Windows, locking a file will fail if the file is opened only for append. To lock a file,
+    --- open it with one of `.read(true)`, `.read(true).append(true)`, or `.write(true)`.
+    ---
+    --- [changes]: io#platform-specific-behavior
+    ---
+    --- [`lock`]: File::lock
+    --- [`lock_shared`]: File::lock_shared
+    --- [`try_lock`]: File::try_lock
+    --- [`try_lock_shared`]: File::try_lock_shared
+    --- [`unlock`]: File::unlock
+    --- [`read`]: Read::read
+    --- [`write`]: Write::write
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs::File;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let f = File::open("foo.txt")?;
+    ---     f.lock_shared()?;
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    lock_shared: (self: fs_File) -> (),
+    --- Queries metadata about the underlying file.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs::File;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let mut f = File::open("foo.txt")?;
+    ---     let metadata = f.metadata()?;
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    metadata: (self: fs_File) -> fs_Metadata,
+    --- Attempts to open a file in read-only mode.
+    ---
+    --- See the [`OpenOptions::open`] method for more details.
+    ---
+    --- If you only need to read the entire file contents,
+    --- consider [`std::fs::read()`][self::read] or
+    --- [`std::fs::read_to_string()`][self::read_to_string] instead.
+    ---
+    --- # Errors
+    ---
+    --- This function will return an error if `path` does not already exist.
+    --- Other errors may also be returned according to [`OpenOptions::open`].
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs::File;
+    --- use std::io::Read;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let mut f = File::open("foo.txt")?;
+    ---     let mut data = vec![];
+    ---     f.read_to_end(&mut data)?;
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    open: (path: string) -> fs_File,
+    --- Returns a new OpenOptions object.
+    ---
+    --- This function returns a new OpenOptions object that you can use to
+    --- open or create a file with specific options if `open()` or `create()`
+    --- are not appropriate.
+    ---
+    --- It is equivalent to `OpenOptions::new()`, but allows you to write more
+    --- readable code. Instead of
+    --- `OpenOptions::new().append(true).open("example.log")`,
+    --- you can write `File::options().append(true).open("example.log")`. This
+    --- also avoids the need to import `OpenOptions`.
+    ---
+    --- See the [`OpenOptions::new`] function for more details.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs::File;
+    --- use std::io::Write;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let mut f = File::options().append(true).open("example.log")?;
+    ---     writeln!(&mut f, "new line")?;
+    ---     Ok(())
+    --- }
+    --- ```
+    options: () -> fs_OpenOptions,
+    --- Truncates or extends the underlying file, updating the size of
+    --- this file to become `size`.
+    ---
+    --- If the `size` is less than the current file's size, then the file will
+    --- be shrunk. If it is greater than the current file's size, then the file
+    --- will be extended to `size` and have all of the intermediate data filled
+    --- in with 0s.
+    ---
+    --- The file's cursor isn't changed. In particular, if the cursor was at the
+    --- end and the file is shrunk using this operation, the cursor will now be
+    --- past the end.
+    ---
+    --- # Errors
+    ---
+    --- This function will return an error if the file is not opened for writing.
+    --- Also, [`std::io::ErrorKind::InvalidInput`](crate::io::ErrorKind::InvalidInput)
+    --- will be returned if the desired length would cause an overflow due to
+    --- the implementation specifics.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs::File;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let mut f = File::create("foo.txt")?;
+    ---     f.set_len(10)?;
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- Note that this method alters the content of the underlying file, even
+    --- though it takes `&self` rather than `&mut self`.
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    set_len: (self: fs_File, size: number | u64) -> (),
+    --- Changes the modification time of the underlying file.
+    ---
+    --- This is an alias for `set_times(FileTimes::new().set_modified(time))`.
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    set_modified: (self: fs_File, time: time_SystemTime) -> (),
+    --- Changes the permissions on the underlying file.
+    ---
+    --- # Platform-specific behavior
+    ---
+    --- This function currently corresponds to the `fchmod` function on Unix and
+    --- the `SetFileInformationByHandle` function on Windows. Note that, this
+    --- [may change in the future][changes].
+    ---
+    --- [changes]: io#platform-specific-behavior
+    ---
+    --- # Errors
+    ---
+    --- This function will return an error if the user lacks permission change
+    --- attributes on the underlying file. It may also return an error in other
+    --- os-specific unspecified cases.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- fn main() -> std::io::Result<()> {
+    ---     use std::fs::File;
+    ---
+    ---     let file = File::open("foo.txt")?;
+    ---     let mut perms = file.metadata()?.permissions();
+    ---     perms.set_readonly(true);
+    ---     file.set_permissions(perms)?;
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- Note that this method alters the permissions of the underlying file,
+    --- even though it takes `&self` rather than `&mut self`.
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    set_permissions: (self: fs_File, perm: fs_Permissions) -> (),
+    --- Changes the timestamps of the underlying file.
+    ---
+    --- # Platform-specific behavior
+    ---
+    --- This function currently corresponds to the `futimens` function on Unix (falling back to
+    --- `futimes` on macOS before 10.13) and the `SetFileTime` function on Windows. Note that this
+    --- [may change in the future][changes].
+    ---
+    --- On most platforms, including UNIX and Windows platforms, this function can also change the
+    --- timestamps of a directory. To get a `File` representing a directory in order to call
+    --- `set_times`, open the directory with `File::open` without attempting to obtain write
+    --- permission.
+    ---
+    --- [changes]: io#platform-specific-behavior
+    ---
+    --- # Errors
+    ---
+    --- This function will return an error if the user lacks permission to change timestamps on the
+    --- underlying file. It may also return an error in other os-specific unspecified cases.
+    ---
+    --- This function may return an error if the operating system lacks support to change one or
+    --- more of the timestamps set in the `FileTimes` structure.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- fn main() -> std::io::Result<()> {
+    ---     use std::fs::{self, File, FileTimes};
+    ---
+    ---     let src = fs::metadata("src")?;
+    ---     let dest = File::open("dest")?;
+    ---     let times = FileTimes::new()
+    ---         .set_accessed(src.accessed()?)
+    ---         .set_modified(src.modified()?);
+    ---     dest.set_times(times)?;
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    set_times: (self: fs_File, times: fs_FileTimes) -> (),
+    --- Attempts to sync all OS-internal file content and metadata to disk.
+    ---
+    --- This function will attempt to ensure that all in-memory data reaches the
+    --- filesystem before returning.
+    ---
+    --- This can be used to handle errors that would otherwise only be caught
+    --- when the `File` is closed, as dropping a `File` will ignore all errors.
+    --- Note, however, that `sync_all` is generally more expensive than closing
+    --- a file by dropping it, because the latter is not required to block until
+    --- the data has been written to the filesystem.
+    ---
+    --- If synchronizing the metadata is not required, use [`sync_data`] instead.
+    ---
+    --- [`sync_data`]: File::sync_data
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs::File;
+    --- use std::io::prelude::*;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let mut f = File::create("foo.txt")?;
+    ---     f.write_all(b"Hello, world!")?;
+    ---
+    ---     f.sync_all()?;
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    sync_all: (self: fs_File) -> (),
+    --- This function is similar to [`sync_all`], except that it might not
+    --- synchronize file metadata to the filesystem.
+    ---
+    --- This is intended for use cases that must synchronize content, but don't
+    --- need the metadata on disk. The goal of this method is to reduce disk
+    --- operations.
+    ---
+    --- Note that some platforms may simply implement this in terms of
+    --- [`sync_all`].
+    ---
+    --- [`sync_all`]: File::sync_all
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs::File;
+    --- use std::io::prelude::*;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let mut f = File::create("foo.txt")?;
+    ---     f.write_all(b"Hello, world!")?;
+    ---
+    ---     f.sync_data()?;
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    sync_data: (self: fs_File) -> (),
+    --- Creates a new `File` instance that shares the same underlying file handle
+    --- as the existing `File` instance. Reads, writes, and seeks will affect
+    --- both `File` instances simultaneously.
+    ---
+    --- # Examples
+    ---
+    --- Creates two handles for a file named `foo.txt`:
+    ---
+    --- ```no_run
+    --- use std::fs::File;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let mut file = File::open("foo.txt")?;
+    ---     let file_copy = file.try_clone()?;
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- Assuming there’s a file named `foo.txt` with contents `abcdef\n`, create
+    --- two handles, seek one of them, and read the remaining bytes from the
+    --- other handle:
+    ---
+    --- ```no_run
+    --- use std::fs::File;
+    --- use std::io::SeekFrom;
+    --- use std::io::prelude::*;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let mut file = File::open("foo.txt")?;
+    ---     let mut file_copy = file.try_clone()?;
+    ---
+    ---     file.seek(SeekFrom::Start(3))?;
+    ---
+    ---     let mut contents = vec![];
+    ---     file_copy.read_to_end(&mut contents)?;
+    ---     assert_eq!(contents, b"def\n");
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    try_clone: (self: fs_File) -> fs_File,
+    --- Try to acquire an exclusive lock on the file.
+    ---
+    --- Returns `Err(TryLockError::WouldBlock)` if a different lock is already held on this file
+    --- (via another handle/descriptor).
+    ---
+    --- This acquires an exclusive lock; no other file handle to this file, in this or any other
+    --- process, may acquire another lock.
+    ---
+    --- This lock may be advisory or mandatory. This lock is meant to interact with [`lock`],
+    --- [`try_lock`], [`lock_shared`], [`try_lock_shared`], and [`unlock`]. Its interactions with
+    --- other methods, such as [`read`] and [`write`] are platform specific, and it may or may not
+    --- cause non-lockholders to block.
+    ---
+    --- If this file handle/descriptor, or a clone of it, already holds a lock, the exact behavior
+    --- is unspecified and platform dependent, including the possibility that it will deadlock.
+    --- However, if this method returns `Ok(())`, then it has acquired an exclusive lock.
+    ---
+    --- If the file is not open for writing, it is unspecified whether this function returns an error.
+    ---
+    --- The lock will be released when this file (along with any other file descriptors/handles
+    --- duplicated or inherited from it) is closed, or if the [`unlock`] method is called.
+    ---
+    --- # Platform-specific behavior
+    ---
+    --- This function currently corresponds to the `flock` function on Unix with the `LOCK_EX` and
+    --- `LOCK_NB` flags, and the `LockFileEx` function on Windows with the `LOCKFILE_EXCLUSIVE_LOCK`
+    --- and `LOCKFILE_FAIL_IMMEDIATELY` flags. Note that, this
+    --- [may change in the future][changes].
+    ---
+    --- On Windows, locking a file will fail if the file is opened only for append. To lock a file,
+    --- open it with one of `.read(true)`, `.read(true).append(true)`, or `.write(true)`.
+    ---
+    --- [changes]: io#platform-specific-behavior
+    ---
+    --- [`lock`]: File::lock
+    --- [`lock_shared`]: File::lock_shared
+    --- [`try_lock`]: File::try_lock
+    --- [`try_lock_shared`]: File::try_lock_shared
+    --- [`unlock`]: File::unlock
+    --- [`read`]: Read::read
+    --- [`write`]: Write::write
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs::{File, TryLockError};
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let f = File::create("foo.txt")?;
+    ---     // Explicit handling of the WouldBlock error
+    ---     match f.try_lock() {
+    ---         Ok(_) => (),
+    ---         Err(TryLockError::WouldBlock) => (), // Lock not acquired
+    ---         Err(TryLockError::Error(err)) => return Err(err),
+    ---     }
+    ---     // Alternately, propagate the error as an io::Error
+    ---     f.try_lock()?;
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `try_lock_error`.
+    try_lock: (self: fs_File) -> (),
+    --- Try to acquire a shared (non-exclusive) lock on the file.
+    ---
+    --- Returns `Err(TryLockError::WouldBlock)` if a different lock is already held on this file
+    --- (via another handle/descriptor).
+    ---
+    --- This acquires a shared lock; more than one file handle, in this or any other process, may
+    --- hold a shared lock, but none may hold an exclusive lock at the same time.
+    ---
+    --- This lock may be advisory or mandatory. This lock is meant to interact with [`lock`],
+    --- [`try_lock`], [`lock_shared`], [`try_lock_shared`], and [`unlock`]. Its interactions with
+    --- other methods, such as [`read`] and [`write`] are platform specific, and it may or may not
+    --- cause non-lockholders to block.
+    ---
+    --- If this file handle, or a clone of it, already holds a lock, the exact behavior is
+    --- unspecified and platform dependent, including the possibility that it will deadlock.
+    --- However, if this method returns `Ok(())`, then it has acquired a shared lock.
+    ---
+    --- The lock will be released when this file (along with any other file descriptors/handles
+    --- duplicated or inherited from it) is closed, or if the [`unlock`] method is called.
+    ---
+    --- # Platform-specific behavior
+    ---
+    --- This function currently corresponds to the `flock` function on Unix with the `LOCK_SH` and
+    --- `LOCK_NB` flags, and the `LockFileEx` function on Windows with the
+    --- `LOCKFILE_FAIL_IMMEDIATELY` flag. Note that, this
+    --- [may change in the future][changes].
+    ---
+    --- On Windows, locking a file will fail if the file is opened only for append. To lock a file,
+    --- open it with one of `.read(true)`, `.read(true).append(true)`, or `.write(true)`.
+    ---
+    --- [changes]: io#platform-specific-behavior
+    ---
+    --- [`lock`]: File::lock
+    --- [`lock_shared`]: File::lock_shared
+    --- [`try_lock`]: File::try_lock
+    --- [`try_lock_shared`]: File::try_lock_shared
+    --- [`unlock`]: File::unlock
+    --- [`read`]: Read::read
+    --- [`write`]: Write::write
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs::{File, TryLockError};
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let f = File::open("foo.txt")?;
+    ---     // Explicit handling of the WouldBlock error
+    ---     match f.try_lock_shared() {
+    ---         Ok(_) => (),
+    ---         Err(TryLockError::WouldBlock) => (), // Lock not acquired
+    ---         Err(TryLockError::Error(err)) => return Err(err),
+    ---     }
+    ---     // Alternately, propagate the error as an io::Error
+    ---     f.try_lock_shared()?;
+    ---
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `try_lock_error`.
+    try_lock_shared: (self: fs_File) -> (),
+    --- Release all locks on the file.
+    ---
+    --- All locks are released when the file (along with any other file descriptors/handles
+    --- duplicated or inherited from it) is closed. This method allows releasing locks without
+    --- closing the file.
+    ---
+    --- If no lock is currently held via this file descriptor/handle, this method may return an
+    --- error, or may return successfully without taking any action.
+    ---
+    --- # Platform-specific behavior
+    ---
+    --- This function currently corresponds to the `flock` function on Unix with the `LOCK_UN` flag,
+    --- and the `UnlockFile` function on Windows. Note that, this
+    --- [may change in the future][changes].
+    ---
+    --- On Windows, locking a file will fail if the file is opened only for append. To lock a file,
+    --- open it with one of `.read(true)`, `.read(true).append(true)`, or `.write(true)`.
+    ---
+    --- [changes]: io#platform-specific-behavior
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs::File;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let f = File::open("foo.txt")?;
+    ---     f.lock()?;
+    ---     f.unlock()?;
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    unlock: (self: fs_File) -> (),
+}
+export type fs_File = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::fs::File", __index: fs_FileFunctions }))
+
+type fs_FileTimesFunctions = {
+    --- Creates a new `FileTimes` with no times set.
+    ---
+    --- Using the resulting `FileTimes` in [`File::set_times`] will not modify any timestamps.
+    new: () -> fs_FileTimes,
+    --- Set the last access time of a file.
+    set_accessed: (self: fs_FileTimes, t: time_SystemTime) -> fs_FileTimes,
+    --- Set the last modified time of a file.
+    set_modified: (self: fs_FileTimes, t: time_SystemTime) -> fs_FileTimes,
+}
+export type fs_FileTimes = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::fs::FileTimes", __index: fs_FileTimesFunctions }))
+
+type fs_FileTypeFunctions = {
+    --- Tests whether this file type represents a directory. The
+    --- result is mutually exclusive to the results of
+    --- [`is_file`] and [`is_symlink`]; only zero or one of these
+    --- tests may pass.
+    ---
+    --- [`is_file`]: FileType::is_file
+    --- [`is_symlink`]: FileType::is_symlink
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- fn main() -> std::io::Result<()> {
+    ---     use std::fs;
+    ---
+    ---     let metadata = fs::metadata("foo.txt")?;
+    ---     let file_type = metadata.file_type();
+    ---
+    ---     assert_eq!(file_type.is_dir(), false);
+    ---     Ok(())
+    --- }
+    --- ```
+    is_dir: (self: fs_FileType) -> boolean,
+    --- Tests whether this file type represents a regular file.
+    --- The result is mutually exclusive to the results of
+    --- [`is_dir`] and [`is_symlink`]; only zero or one of these
+    --- tests may pass.
+    ---
+    --- When the goal is simply to read from (or write to) the source, the most
+    --- reliable way to test the source can be read (or written to) is to open
+    --- it. Only using `is_file` can break workflows like `diff <( prog_a )` on
+    --- a Unix-like system for example. See [`File::open`] or
+    --- [`OpenOptions::open`] for more information.
+    ---
+    --- [`is_dir`]: FileType::is_dir
+    --- [`is_symlink`]: FileType::is_symlink
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- fn main() -> std::io::Result<()> {
+    ---     use std::fs;
+    ---
+    ---     let metadata = fs::metadata("foo.txt")?;
+    ---     let file_type = metadata.file_type();
+    ---
+    ---     assert_eq!(file_type.is_file(), true);
+    ---     Ok(())
+    --- }
+    --- ```
+    is_file: (self: fs_FileType) -> boolean,
+    --- Tests whether this file type represents a symbolic link.
+    --- The result is mutually exclusive to the results of
+    --- [`is_dir`] and [`is_file`]; only zero or one of these
+    --- tests may pass.
+    ---
+    --- The underlying [`Metadata`] struct needs to be retrieved
+    --- with the [`fs::symlink_metadata`] function and not the
+    --- [`fs::metadata`] function. The [`fs::metadata`] function
+    --- follows symbolic links, so [`is_symlink`] would always
+    --- return `false` for the target file.
+    ---
+    --- [`fs::metadata`]: metadata
+    --- [`fs::symlink_metadata`]: symlink_metadata
+    --- [`is_dir`]: FileType::is_dir
+    --- [`is_file`]: FileType::is_file
+    --- [`is_symlink`]: FileType::is_symlink
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let metadata = fs::symlink_metadata("foo.txt")?;
+    ---     let file_type = metadata.file_type();
+    ---
+    ---     assert_eq!(file_type.is_symlink(), false);
+    ---     Ok(())
+    --- }
+    --- ```
+    is_symlink: (self: fs_FileType) -> boolean,
+}
+export type fs_FileType = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::fs::FileType", __index: fs_FileTypeFunctions }))
+
+type fs_MetadataFunctions = {
+    --- Returns the last access time of this metadata.
+    ---
+    --- The returned value corresponds to the `atime` field of `stat` on Unix
+    --- platforms and the `ftLastAccessTime` field on Windows platforms.
+    ---
+    --- Note that not all platforms will keep this field update in a file's
+    --- metadata, for example Windows has an option to disable updating this
+    --- time when files are accessed and Linux similarly has `noatime`.
+    ---
+    --- # Errors
+    ---
+    --- This field might not be available on all platforms, and will return an
+    --- `Err` on platforms where it is not available.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let metadata = fs::metadata("foo.txt")?;
+    ---
+    ---     if let Ok(time) = metadata.accessed() {
+    ---         println!("{time:?}");
+    ---     } else {
+    ---         println!("Not supported on this platform");
+    ---     }
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    accessed: (self: fs_Metadata) -> time_SystemTime,
+    --- Returns the creation time listed in this metadata.
+    ---
+    --- The returned value corresponds to the `btime` field of `statx` on
+    --- Linux kernel starting from to 4.11, the `birthtime` field of `stat` on other
+    --- Unix platforms, and the `ftCreationTime` field on Windows platforms.
+    ---
+    --- # Errors
+    ---
+    --- This field might not be available on all platforms, and will return an
+    --- `Err` on platforms or filesystems where it is not available.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let metadata = fs::metadata("foo.txt")?;
+    ---
+    ---     if let Ok(time) = metadata.created() {
+    ---         println!("{time:?}");
+    ---     } else {
+    ---         println!("Not supported on this platform or filesystem");
+    ---     }
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    created: (self: fs_Metadata) -> time_SystemTime,
+    --- Returns the file type for this metadata.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- fn main() -> std::io::Result<()> {
+    ---     use std::fs;
+    ---
+    ---     let metadata = fs::metadata("foo.txt")?;
+    ---
+    ---     println!("{:?}", metadata.file_type());
+    ---     Ok(())
+    --- }
+    --- ```
+    file_type: (self: fs_Metadata) -> fs_FileType,
+    --- Returns `true` if this metadata is for a directory. The
+    --- result is mutually exclusive to the result of
+    --- [`Metadata::is_file`], and will be false for symlink metadata
+    --- obtained from [`symlink_metadata`].
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- fn main() -> std::io::Result<()> {
+    ---     use std::fs;
+    ---
+    ---     let metadata = fs::metadata("foo.txt")?;
+    ---
+    ---     assert!(!metadata.is_dir());
+    ---     Ok(())
+    --- }
+    --- ```
+    is_dir: (self: fs_Metadata) -> boolean,
+    --- Returns `true` if this metadata is for a regular file. The
+    --- result is mutually exclusive to the result of
+    --- [`Metadata::is_dir`], and will be false for symlink metadata
+    --- obtained from [`symlink_metadata`].
+    ---
+    --- When the goal is simply to read from (or write to) the source, the most
+    --- reliable way to test the source can be read (or written to) is to open
+    --- it. Only using `is_file` can break workflows like `diff <( prog_a )` on
+    --- a Unix-like system for example. See [`File::open`] or
+    --- [`OpenOptions::open`] for more information.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let metadata = fs::metadata("foo.txt")?;
+    ---
+    ---     assert!(metadata.is_file());
+    ---     Ok(())
+    --- }
+    --- ```
+    is_file: (self: fs_Metadata) -> boolean,
+    --- Returns `true` if this metadata is for a symbolic link.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs;
+    --- use std::path::Path;
+    --- use std::os::unix::fs::symlink;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let link_path = Path::new("link");
+    ---     symlink("/origin_does_not_exist/", link_path)?;
+    ---
+    ---     let metadata = fs::symlink_metadata(link_path)?;
+    ---
+    ---     assert!(metadata.is_symlink());
+    ---     Ok(())
+    --- }
+    --- ```
+    is_symlink: (self: fs_Metadata) -> boolean,
+    --- Returns the size of the file, in bytes, this metadata is for.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let metadata = fs::metadata("foo.txt")?;
+    ---
+    ---     assert_eq!(0, metadata.len());
+    ---     Ok(())
+    --- }
+    --- ```
+    len: (self: fs_Metadata) -> u64,
+    --- Returns the last modification time listed in this metadata.
+    ---
+    --- The returned value corresponds to the `mtime` field of `stat` on Unix
+    --- platforms and the `ftLastWriteTime` field on Windows platforms.
+    ---
+    --- # Errors
+    ---
+    --- This field might not be available on all platforms, and will return an
+    --- `Err` on platforms where it is not available.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let metadata = fs::metadata("foo.txt")?;
+    ---
+    ---     if let Ok(time) = metadata.modified() {
+    ---         println!("{time:?}");
+    ---     } else {
+    ---         println!("Not supported on this platform");
+    ---     }
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    modified: (self: fs_Metadata) -> time_SystemTime,
+    --- Returns the permissions of the file this metadata is for.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let metadata = fs::metadata("foo.txt")?;
+    ---
+    ---     assert!(!metadata.permissions().readonly());
+    ---     Ok(())
+    --- }
+    --- ```
+    permissions: (self: fs_Metadata) -> fs_Permissions,
+}
+export type fs_Metadata = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::fs::Metadata", __index: fs_MetadataFunctions }))
+
+type fs_OpenOptionsFunctions = {
+    --- Creates a blank new set of options ready for configuration.
+    ---
+    --- All options are initially set to `false`.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs::OpenOptions;
+    ---
+    --- let mut options = OpenOptions::new();
+    --- let file = options.read(true).open("foo.txt");
+    --- ```
+    new: () -> fs_OpenOptions,
+    --- Opens a file at `path` with the options specified by `self`.
+    ---
+    --- # Errors
+    ---
+    --- This function will return an error under a number of different
+    --- circumstances. Some of these error conditions are listed here, together
+    --- with their [`io::ErrorKind`]. The mapping to [`io::ErrorKind`]s is not
+    --- part of the compatibility contract of the function.
+    ---
+    --- * [`NotFound`]: The specified file does not exist and neither `create`
+    ---   or `create_new` is set.
+    --- * [`NotFound`]: One of the directory components of the file path does
+    ---   not exist.
+    --- * [`PermissionDenied`]: The user lacks permission to get the specified
+    ---   access rights for the file.
+    --- * [`PermissionDenied`]: The user lacks permission to open one of the
+    ---   directory components of the specified path.
+    --- * [`AlreadyExists`]: `create_new` was specified and the file already
+    ---   exists.
+    --- * [`InvalidInput`]: Invalid combinations of open options (truncate
+    ---   without write access, create without write or append access,
+    ---   no access mode set, etc.).
+    ---
+    --- The following errors don't match any existing [`io::ErrorKind`] at the moment:
+    --- * One of the directory components of the specified file path
+    ---   was not, in fact, a directory.
+    --- * Filesystem-level errors: full disk, write permission
+    ---   requested on a read-only file system, exceeded disk quota, too many
+    ---   open files, too long filename, too many symbolic links in the
+    ---   specified path (Unix-like systems only), etc.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs::OpenOptions;
+    ---
+    --- let file = OpenOptions::new().read(true).open("foo.txt");
+    --- ```
+    ---
+    --- [`AlreadyExists`]: io::ErrorKind::AlreadyExists
+    --- [`InvalidInput`]: io::ErrorKind::InvalidInput
+    --- [`NotFound`]: io::ErrorKind::NotFound
+    --- [`PermissionDenied`]: io::ErrorKind::PermissionDenied
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    open: (self: fs_OpenOptions, path: string) -> fs_File,
+}
+export type fs_OpenOptions = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::fs::OpenOptions", __index: fs_OpenOptionsFunctions }))
+
+type fs_PermissionsFunctions = {
+    --- Returns `true` if these permissions describe a readonly (unwritable) file.
+    ---
+    --- # Note
+    ---
+    --- This function does not take Access Control Lists (ACLs), Unix group
+    --- membership and other nuances into account.
+    --- Therefore the return value of this function cannot be relied upon
+    --- to predict whether attempts to read or write the file will actually succeed.
+    ---
+    --- # Windows
+    ---
+    --- On Windows this returns [`FILE_ATTRIBUTE_READONLY`](https://docs.microsoft.com/en-us/windows/win32/fileio/file-attribute-constants).
+    --- If `FILE_ATTRIBUTE_READONLY` is set then writes to the file will fail
+    --- but the user may still have permission to change this flag. If
+    --- `FILE_ATTRIBUTE_READONLY` is *not* set then writes may still fail due
+    --- to lack of write permission.
+    --- The behavior of this attribute for directories depends on the Windows
+    --- version.
+    ---
+    --- # Unix (including macOS)
+    ---
+    --- On Unix-based platforms this checks if *any* of the owner, group or others
+    --- write permission bits are set. It does not consider anything else, including:
+    ---
+    --- * Whether the current user is in the file's assigned group.
+    --- * Permissions granted by ACL.
+    --- * That `root` user can write to files that do not have any write bits set.
+    --- * Writable files on a filesystem that is mounted read-only.
+    ---
+    --- The [`PermissionsExt`] trait gives direct access to the permission bits but
+    --- also does not read ACLs.
+    ---
+    --- [`PermissionsExt`]: crate::os::unix::fs::PermissionsExt
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs::File;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let mut f = File::create("foo.txt")?;
+    ---     let metadata = f.metadata()?;
+    ---
+    ---     assert_eq!(false, metadata.permissions().readonly());
+    ---     Ok(())
+    --- }
+    --- ```
+    readonly: (self: fs_Permissions) -> boolean,
+    --- Modifies the readonly flag for this set of permissions. If the
+    --- `readonly` argument is `true`, using the resulting `Permission` will
+    --- update file permissions to forbid writing. Conversely, if it's `false`,
+    --- using the resulting `Permission` will update file permissions to allow
+    --- writing.
+    ---
+    --- This operation does **not** modify the files attributes. This only
+    --- changes the in-memory value of these attributes for this `Permissions`
+    --- instance. To modify the files attributes use the [`set_permissions`]
+    --- function which commits these attribute changes to the file.
+    ---
+    --- # Note
+    ---
+    --- `set_readonly(false)` makes the file *world-writable* on Unix.
+    --- You can use the [`PermissionsExt`] trait on Unix to avoid this issue.
+    ---
+    --- It also does not take Access Control Lists (ACLs) or Unix group
+    --- membership into account.
+    ---
+    --- # Windows
+    ---
+    --- On Windows this sets or clears [`FILE_ATTRIBUTE_READONLY`](https://docs.microsoft.com/en-us/windows/win32/fileio/file-attribute-constants).
+    --- If `FILE_ATTRIBUTE_READONLY` is set then writes to the file will fail
+    --- but the user may still have permission to change this flag. If
+    --- `FILE_ATTRIBUTE_READONLY` is *not* set then the write may still fail if
+    --- the user does not have permission to write to the file.
+    ---
+    --- In Windows 7 and earlier this attribute prevents deleting empty
+    --- directories. It does not prevent modifying the directory contents.
+    --- On later versions of Windows this attribute is ignored for directories.
+    ---
+    --- # Unix (including macOS)
+    ---
+    --- On Unix-based platforms this sets or clears the write access bit for
+    --- the owner, group *and* others, equivalent to `chmod a+w <file>`
+    --- or `chmod a-w <file>` respectively. The latter will grant write access
+    --- to all users! You can use the [`PermissionsExt`] trait on Unix
+    --- to avoid this issue.
+    ---
+    --- [`PermissionsExt`]: crate::os::unix::fs::PermissionsExt
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::fs::File;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let f = File::create("foo.txt")?;
+    ---     let metadata = f.metadata()?;
+    ---     let mut permissions = metadata.permissions();
+    ---
+    ---     permissions.set_readonly(true);
+    ---
+    ---     // filesystem doesn't change, only the in memory state of the
+    ---     // readonly permission
+    ---     assert_eq!(false, metadata.permissions().readonly());
+    ---
+    ---     // just this particular `permissions`.
+    ---     assert_eq!(true, permissions.readonly());
+    ---     Ok(())
+    --- }
+    --- ```
+    set_readonly: (self: fs_Permissions, readonly: boolean) -> (),
+}
+export type fs_Permissions = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::fs::Permissions", __index: fs_PermissionsFunctions }))
+
+export type fs_ReadDir = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::fs::ReadDir" }))
+
+type fs_TryLockErrorFunctions = {
+    --- The lock could not be acquired due to an I/O error on the file. The standard library will
+    --- not return an [`ErrorKind::WouldBlock`] error inside [`TryLockError::Error`]
+    ---
+    --- [`ErrorKind::WouldBlock`]: io::ErrorKind::WouldBlock
+    Error: (io_Error) -> fs_TryLockError,
+}
+export type fs_TryLockError = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::fs::TryLockError", __index: fs_TryLockErrorFunctions }))
+
+type hash_DefaultHasherFunctions = {
+    --- Creates a new `DefaultHasher`.
+    ---
+    --- This hasher is not guaranteed to be the same as all other
+    --- `DefaultHasher` instances, but is the same as all other `DefaultHasher`
+    --- instances created through `new` or `default`.
+    new: () -> hash_DefaultHasher,
+}
+export type hash_DefaultHasher = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::hash::random::DefaultHasher", __index: hash_DefaultHasherFunctions }))
+
+type hash_RandomStateFunctions = {
+    --- Constructs a new `RandomState` that is initialized with random keys.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::hash::RandomState;
+    ---
+    --- let s = RandomState::new();
+    --- ```
+    new: () -> hash_RandomState,
+}
+export type hash_RandomState = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::hash::random::RandomState", __index: hash_RandomStateFunctions }))
+
+type hash_SipHasherFunctions = {
+    --- Creates a new `SipHasher` with the two initial keys set to 0.
+    new: () -> hash_SipHasher,
+    --- Creates a `SipHasher` that is keyed off the provided keys.
+    new_with_keys: (key0: number | u64, key1: number | u64) -> hash_SipHasher,
+}
+export type hash_SipHasher = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::hash::sip::SipHasher", __index: hash_SipHasherFunctions }))
+
+export type io_Empty = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::io::util::Empty" }))
+
+type io_ErrorFunctions = {
+    --- Creates a new instance of an [`Error`] from a particular OS error code.
+    ---
+    --- # Examples
+    ---
+    --- On Linux:
+    ---
+    --- ```
+    --- # if cfg!(target_os = "linux") {
+    --- use std::io;
+    ---
+    --- let error = io::Error::from_raw_os_error(22);
+    --- assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    --- # }
+    --- ```
+    ---
+    --- On Windows:
+    ---
+    --- ```
+    --- # if cfg!(windows) {
+    --- use std::io;
+    ---
+    --- let error = io::Error::from_raw_os_error(10022);
+    --- assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    --- # }
+    --- ```
+    from_raw_os_error: (code: number) -> io_Error,
+    --- Returns the corresponding [`ErrorKind`] for this error.
+    ---
+    --- This may be a value set by Rust code constructing custom `io::Error`s,
+    --- or if this `io::Error` was sourced from the operating system,
+    --- it will be a value inferred from the system's error encoding.
+    --- See [`last_os_error`][last_os_error] for more details.
+    ---
+    --- [last_os_error]: ../../std/io/struct.Error.html#method.last_os_error
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::io::{Error, ErrorKind};
+    ---
+    --- fn print_error(err: Error) {
+    ---     println!("{:?}", err.kind());
+    --- }
+    ---
+    --- fn main() {
+    ---     // As no error has (visibly) occurred, this may print anything!
+    ---     // It likely prints a placeholder for unidentified (non-)errors.
+    ---     print_error(Error::last_os_error());
+    ---     // Will print "AddrInUse".
+    ---     print_error(Error::new(ErrorKind::AddrInUse, "oh no!"));
+    --- }
+    --- ```
+    kind: (self: io_Error) -> io_ErrorKind,
+    --- Returns an error representing the last OS error which occurred.
+    ---
+    --- This function reads the value of `errno` for the target platform (e.g.
+    --- `GetLastError` on Windows) and will return a corresponding instance of
+    --- [`Error`] for the error code.
+    ---
+    --- This should be called immediately after a call to a platform function,
+    --- otherwise the state of the error value is indeterminate. In particular,
+    --- other standard library functions may call platform functions that may
+    --- (or may not) reset the error value even if they succeed.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::io::Error;
+    ---
+    --- let os_error = Error::last_os_error();
+    --- println!("last OS error: {os_error:?}");
+    --- ```
+    last_os_error: () -> io_Error,
+    --- Creates a new I/O error from a known kind of error as well as an
+    --- arbitrary error payload.
+    ---
+    --- This function is used to generically create I/O errors which do not
+    --- originate from the OS itself. The `error` argument is an arbitrary
+    --- payload which will be contained in this [`Error`].
+    ---
+    --- Note that this function allocates memory on the heap.
+    --- If no extra payload is required, use the `From` conversion from
+    --- `ErrorKind`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::io::{Error, ErrorKind};
+    ---
+    --- // errors can be created from strings
+    --- let custom_error = Error::new(ErrorKind::Other, "oh no!");
+    ---
+    --- // errors can also be created from other errors
+    --- let custom_error2 = Error::new(ErrorKind::Interrupted, custom_error);
+    ---
+    --- // creating an error without payload (and without memory allocation)
+    --- let eof_error = Error::from(ErrorKind::UnexpectedEof);
+    --- ```
+    new: (kind: io_ErrorKind, error: string) -> io_Error,
+    --- Creates a new I/O error from an arbitrary error payload.
+    ---
+    --- This function is used to generically create I/O errors which do not
+    --- originate from the OS itself. It is a shortcut for [`Error::new`][new]
+    --- with [`ErrorKind::Other`].
+    ---
+    --- [new]: struct.Error.html#method.new
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::io::Error;
+    ---
+    --- // errors can be created from strings
+    --- let custom_error = Error::other("oh no!");
+    ---
+    --- // errors can also be created from other errors
+    --- let custom_error2 = Error::other(custom_error);
+    --- ```
+    other: (error: string) -> io_Error,
+}
+export type io_Error = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::io::error::Error", __index: io_ErrorFunctions }))
+
+export type io_ErrorKind = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::io::error::ErrorKind" }))
+
+type io_PipeReaderFunctions = {
+    --- Creates a new [`PipeReader`] instance that shares the same underlying file description.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- # fn main() -> std::io::Result<()> {
+    --- use std::fs;
+    --- use std::io::{pipe, Write};
+    --- use std::process::Command;
+    --- const NUM_SLOT: u8 = 2;
+    --- const NUM_PROC: u8 = 5;
+    --- const OUTPUT: &str = "work.txt";
+    ---
+    --- let mut jobs = vec![];
+    --- let (reader, mut writer) = pipe()?;
+    ---
+    --- // Write NUM_SLOT characters the pipe.
+    --- writer.write_all(&[b'|'; NUM_SLOT as usize])?;
+    ---
+    --- // Spawn several processes that read a character from the pipe, do some work, then
+    --- // write back to the pipe. When the pipe is empty, the processes block, so only
+    --- // NUM_SLOT processes can be working at any given time.
+    --- for _ in 0..NUM_PROC {
+    ---     jobs.push(
+    ---         Command::new("bash")
+    ---             .args(["-c",
+    ---                 &format!(
+    ---                      "read -n 1\n\
+    ---                       echo -n 'x' >> '{OUTPUT}'\n\
+    ---                       echo -n '|'",
+    ---                 ),
+    ---             ])
+    ---             .stdin(reader.try_clone()?)
+    ---             .stdout(writer.try_clone()?)
+    ---             .spawn()?,
+    ---     );
+    --- }
+    ---
+    --- // Wait for all jobs to finish.
+    --- for mut job in jobs {
+    ---     job.wait()?;
+    --- }
+    ---
+    --- // Check our work and clean up.
+    --- let xs = fs::read_to_string(OUTPUT)?;
+    --- fs::remove_file(OUTPUT)?;
+    --- assert_eq!(xs, "x".repeat(NUM_PROC.into()));
+    --- # Ok(())
+    --- # }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    try_clone: (self: io_PipeReader) -> io_PipeReader,
+}
+export type io_PipeReader = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::io::pipe::PipeReader", __index: io_PipeReaderFunctions }))
+
+type io_PipeWriterFunctions = {
+    --- Creates a new [`PipeWriter`] instance that shares the same underlying file description.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- # fn main() -> std::io::Result<()> {
+    --- use std::process::Command;
+    --- use std::io::{pipe, Read};
+    --- let (mut reader, writer) = pipe()?;
+    ---
+    --- // Spawn a process that writes to stdout and stderr.
+    --- let mut peer = Command::new("bash")
+    ---     .args([
+    ---         "-c",
+    ---         "echo -n foo\n\
+    ---          echo -n bar >&2"
+    ---     ])
+    ---     .stdout(writer.try_clone()?)
+    ---     .stderr(writer)
+    ---     .spawn()?;
+    ---
+    --- // Read and check the result.
+    --- let mut msg = String::new();
+    --- reader.read_to_string(&mut msg)?;
+    --- assert_eq!(&msg, "foobar");
+    ---
+    --- peer.wait()?;
+    --- # Ok(())
+    --- # }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    try_clone: (self: io_PipeWriter) -> io_PipeWriter,
+}
+export type io_PipeWriter = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::io::pipe::PipeWriter", __index: io_PipeWriterFunctions }))
+
+export type io_Repeat = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::io::util::Repeat" }))
+
+type io_SeekFromFunctions = {
+    --- Sets the offset to the current position plus the specified number of
+    --- bytes.
+    ---
+    --- It is possible to seek beyond the end of an object, but it's an error to
+    --- seek before byte 0.
+    Current: (number | i64) -> io_SeekFrom,
+    --- Sets the offset to the size of this object plus the specified number of
+    --- bytes.
+    ---
+    --- It is possible to seek beyond the end of an object, but it's an error to
+    --- seek before byte 0.
+    End: (number | i64) -> io_SeekFrom,
+    --- Sets the offset to the provided number of bytes.
+    Start: (number | u64) -> io_SeekFrom,
+}
+export type io_SeekFrom = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::io::seek::SeekFrom", __index: io_SeekFromFunctions }))
+
+export type io_Sink = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::io::util::Sink" }))
+
+export type io_Stderr = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::io::stdio::Stderr" }))
+
+export type io_Stdin = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::io::stdio::Stdin" }))
+
+export type io_Stdout = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::io::stdio::Stdout" }))
+
+type io_WriterPanickedFunctions = {
+    --- Returns the perhaps-unwritten data.  Some of this data may have been written by the
+    --- panicking call(s) to the underlying writer, so simply writing it again is not a good idea.
+    into_inner: (self: io_WriterPanicked) -> string,
+}
+export type io_WriterPanicked = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::io::buffered::bufwriter::WriterPanicked", __index: io_WriterPanickedFunctions }))
+
+type net_IpAddrFunctions = {
+    --- An IPv4 address.
+    V4: (net_Ipv4Addr) -> net_IpAddr,
+    --- An IPv6 address.
+    V6: (net_Ipv6Addr) -> net_IpAddr,
+    --- Returns [`true`] if this address is an [`IPv4` address], and [`false`]
+    --- otherwise.
+    ---
+    --- [`IPv4` address]: IpAddr::V4
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    ---
+    --- assert_eq!(IpAddr::V4(Ipv4Addr::new(203, 0, 113, 6)).is_ipv4(), true);
+    --- assert_eq!(IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0)).is_ipv4(), false);
+    --- ```
+    is_ipv4: (self: net_IpAddr) -> boolean,
+    --- Returns [`true`] if this address is an [`IPv6` address], and [`false`]
+    --- otherwise.
+    ---
+    --- [`IPv6` address]: IpAddr::V6
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    ---
+    --- assert_eq!(IpAddr::V4(Ipv4Addr::new(203, 0, 113, 6)).is_ipv6(), false);
+    --- assert_eq!(IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0)).is_ipv6(), true);
+    --- ```
+    is_ipv6: (self: net_IpAddr) -> boolean,
+    --- Returns [`true`] if this is a loopback address.
+    ---
+    --- See the documentation for [`Ipv4Addr::is_loopback()`] and
+    --- [`Ipv6Addr::is_loopback()`] for more details.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    ---
+    --- assert_eq!(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)).is_loopback(), true);
+    --- assert_eq!(IpAddr::V6(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 0x1)).is_loopback(), true);
+    --- ```
+    is_loopback: (self: net_IpAddr) -> boolean,
+    --- Returns [`true`] if this is a multicast address.
+    ---
+    --- See the documentation for [`Ipv4Addr::is_multicast()`] and
+    --- [`Ipv6Addr::is_multicast()`] for more details.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    ---
+    --- assert_eq!(IpAddr::V4(Ipv4Addr::new(224, 254, 0, 0)).is_multicast(), true);
+    --- assert_eq!(IpAddr::V6(Ipv6Addr::new(0xff00, 0, 0, 0, 0, 0, 0, 0)).is_multicast(), true);
+    --- ```
+    is_multicast: (self: net_IpAddr) -> boolean,
+    --- Returns [`true`] for the special 'unspecified' address.
+    ---
+    --- See the documentation for [`Ipv4Addr::is_unspecified()`] and
+    --- [`Ipv6Addr::is_unspecified()`] for more details.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    ---
+    --- assert_eq!(IpAddr::V4(Ipv4Addr::new(0, 0, 0, 0)).is_unspecified(), true);
+    --- assert_eq!(IpAddr::V6(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 0)).is_unspecified(), true);
+    --- ```
+    is_unspecified: (self: net_IpAddr) -> boolean,
+    --- Converts this address to an `IpAddr::V4` if it is an IPv4-mapped IPv6
+    --- address, otherwise returns `self` as-is.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    ---
+    --- let localhost_v4 = Ipv4Addr::new(127, 0, 0, 1);
+    ---
+    --- assert_eq!(IpAddr::V4(localhost_v4).to_canonical(), localhost_v4);
+    --- assert_eq!(IpAddr::V6(localhost_v4.to_ipv6_mapped()).to_canonical(), localhost_v4);
+    --- assert_eq!(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)).to_canonical().is_loopback(), true);
+    --- assert_eq!(IpAddr::V6(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0x7f00, 0x1)).is_loopback(), false);
+    --- assert_eq!(IpAddr::V6(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0x7f00, 0x1)).to_canonical().is_loopback(), true);
+    --- ```
+    to_canonical: (self: net_IpAddr) -> net_IpAddr,
+}
+export type net_IpAddr = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::net::ip_addr::IpAddr", __index: net_IpAddrFunctions }))
+
+type net_Ipv4AddrFunctions = {
+    --- Converts a native byte order `u32` into an IPv4 address.
+    ---
+    --- See [`Ipv4Addr::to_bits`] for an explanation on endianness.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::Ipv4Addr;
+    ---
+    --- let addr = Ipv4Addr::from_bits(0x12345678);
+    --- assert_eq!(Ipv4Addr::new(0x12, 0x34, 0x56, 0x78), addr);
+    --- ```
+    from_bits: (bits: number) -> net_Ipv4Addr,
+    --- Returns [`true`] if this is a broadcast address (`255.255.255.255`).
+    ---
+    --- A broadcast address has all octets set to `255` as defined in [IETF RFC 919].
+    ---
+    --- [IETF RFC 919]: https://tools.ietf.org/html/rfc919
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::Ipv4Addr;
+    ---
+    --- assert_eq!(Ipv4Addr::new(255, 255, 255, 255).is_broadcast(), true);
+    --- assert_eq!(Ipv4Addr::new(236, 168, 10, 65).is_broadcast(), false);
+    --- ```
+    is_broadcast: (self: net_Ipv4Addr) -> boolean,
+    --- Returns [`true`] if this address is in a range designated for documentation.
+    ---
+    --- This is defined in [IETF RFC 5737]:
+    ---
+    --- - `192.0.2.0/24` (TEST-NET-1)
+    --- - `198.51.100.0/24` (TEST-NET-2)
+    --- - `203.0.113.0/24` (TEST-NET-3)
+    ---
+    --- [IETF RFC 5737]: https://tools.ietf.org/html/rfc5737
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::Ipv4Addr;
+    ---
+    --- assert_eq!(Ipv4Addr::new(192, 0, 2, 255).is_documentation(), true);
+    --- assert_eq!(Ipv4Addr::new(198, 51, 100, 65).is_documentation(), true);
+    --- assert_eq!(Ipv4Addr::new(203, 0, 113, 6).is_documentation(), true);
+    --- assert_eq!(Ipv4Addr::new(193, 34, 17, 19).is_documentation(), false);
+    --- ```
+    is_documentation: (self: net_Ipv4Addr) -> boolean,
+    --- Returns [`true`] if the address is link-local (`169.254.0.0/16`).
+    ---
+    --- This property is defined by [IETF RFC 3927].
+    ---
+    --- [IETF RFC 3927]: https://tools.ietf.org/html/rfc3927
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::Ipv4Addr;
+    ---
+    --- assert_eq!(Ipv4Addr::new(169, 254, 0, 0).is_link_local(), true);
+    --- assert_eq!(Ipv4Addr::new(169, 254, 10, 65).is_link_local(), true);
+    --- assert_eq!(Ipv4Addr::new(16, 89, 10, 65).is_link_local(), false);
+    --- ```
+    is_link_local: (self: net_Ipv4Addr) -> boolean,
+    --- Returns [`true`] if this is a loopback address (`127.0.0.0/8`).
+    ---
+    --- This property is defined by [IETF RFC 1122].
+    ---
+    --- [IETF RFC 1122]: https://tools.ietf.org/html/rfc1122
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::Ipv4Addr;
+    ---
+    --- assert_eq!(Ipv4Addr::new(127, 0, 0, 1).is_loopback(), true);
+    --- assert_eq!(Ipv4Addr::new(45, 22, 13, 197).is_loopback(), false);
+    --- ```
+    is_loopback: (self: net_Ipv4Addr) -> boolean,
+    --- Returns [`true`] if this is a multicast address (`224.0.0.0/4`).
+    ---
+    --- Multicast addresses have a most significant octet between `224` and `239`,
+    --- and is defined by [IETF RFC 5771].
+    ---
+    --- [IETF RFC 5771]: https://tools.ietf.org/html/rfc5771
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::Ipv4Addr;
+    ---
+    --- assert_eq!(Ipv4Addr::new(224, 254, 0, 0).is_multicast(), true);
+    --- assert_eq!(Ipv4Addr::new(236, 168, 10, 65).is_multicast(), true);
+    --- assert_eq!(Ipv4Addr::new(172, 16, 10, 65).is_multicast(), false);
+    --- ```
+    is_multicast: (self: net_Ipv4Addr) -> boolean,
+    --- Returns [`true`] if this is a private address.
+    ---
+    --- The private address ranges are defined in [IETF RFC 1918] and include:
+    ---
+    ---  - `10.0.0.0/8`
+    ---  - `172.16.0.0/12`
+    ---  - `192.168.0.0/16`
+    ---
+    --- [IETF RFC 1918]: https://tools.ietf.org/html/rfc1918
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::Ipv4Addr;
+    ---
+    --- assert_eq!(Ipv4Addr::new(10, 0, 0, 1).is_private(), true);
+    --- assert_eq!(Ipv4Addr::new(10, 10, 10, 10).is_private(), true);
+    --- assert_eq!(Ipv4Addr::new(172, 16, 10, 10).is_private(), true);
+    --- assert_eq!(Ipv4Addr::new(172, 29, 45, 14).is_private(), true);
+    --- assert_eq!(Ipv4Addr::new(172, 32, 0, 2).is_private(), false);
+    --- assert_eq!(Ipv4Addr::new(192, 168, 0, 2).is_private(), true);
+    --- assert_eq!(Ipv4Addr::new(192, 169, 0, 2).is_private(), false);
+    --- ```
+    is_private: (self: net_Ipv4Addr) -> boolean,
+    --- Returns [`true`] for the special 'unspecified' address (`0.0.0.0`).
+    ---
+    --- This property is defined in _UNIX Network Programming, Second Edition_,
+    --- W. Richard Stevens, p. 891; see also [ip7].
+    ---
+    --- [ip7]: https://man7.org/linux/man-pages/man7/ip.7.html
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::Ipv4Addr;
+    ---
+    --- assert_eq!(Ipv4Addr::new(0, 0, 0, 0).is_unspecified(), true);
+    --- assert_eq!(Ipv4Addr::new(45, 22, 13, 197).is_unspecified(), false);
+    --- ```
+    is_unspecified: (self: net_Ipv4Addr) -> boolean,
+    --- Creates a new IPv4 address from four eight-bit octets.
+    ---
+    --- The result will represent the IP address `a`.`b`.`c`.`d`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::Ipv4Addr;
+    ---
+    --- let addr = Ipv4Addr::new(127, 0, 0, 1);
+    --- ```
+    new: (a: number, b: number, c: number, d: number) -> net_Ipv4Addr,
+    --- Converts an IPv4 address into a `u32` representation using native byte order.
+    ---
+    --- Although IPv4 addresses are big-endian, the `u32` value will use the target platform's
+    --- native byte order. That is, the `u32` value is an integer representation of the IPv4
+    --- address and not an integer interpretation of the IPv4 address's big-endian bitstring. This
+    --- means that the `u32` value masked with `0xffffff00` will set the last octet in the address
+    --- to 0, regardless of the target platform's endianness.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::Ipv4Addr;
+    ---
+    --- let addr = Ipv4Addr::new(0x12, 0x34, 0x56, 0x78);
+    --- assert_eq!(0x12345678, addr.to_bits());
+    --- ```
+    ---
+    --- ```
+    --- use std::net::Ipv4Addr;
+    ---
+    --- let addr = Ipv4Addr::new(0x12, 0x34, 0x56, 0x78);
+    --- let addr_bits = addr.to_bits() & 0xffffff00;
+    --- assert_eq!(Ipv4Addr::new(0x12, 0x34, 0x56, 0x00), Ipv4Addr::from_bits(addr_bits));
+    ---
+    --- ```
+    to_bits: (self: net_Ipv4Addr) -> number,
+    --- Converts this address to an [IPv4-compatible] [`IPv6` address].
+    ---
+    --- `a.b.c.d` becomes `::a.b.c.d`
+    ---
+    --- Note that IPv4-compatible addresses have been officially deprecated.
+    --- If you don't explicitly need an IPv4-compatible address for legacy reasons, consider using `to_ipv6_mapped` instead.
+    ---
+    --- [IPv4-compatible]: Ipv6Addr#ipv4-compatible-ipv6-addresses
+    --- [`IPv6` address]: Ipv6Addr
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{Ipv4Addr, Ipv6Addr};
+    ---
+    --- assert_eq!(
+    ---     Ipv4Addr::new(192, 0, 2, 255).to_ipv6_compatible(),
+    ---     Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0xc000, 0x2ff)
+    --- );
+    --- ```
+    to_ipv6_compatible: (self: net_Ipv4Addr) -> net_Ipv6Addr,
+    --- Converts this address to an [IPv4-mapped] [`IPv6` address].
+    ---
+    --- `a.b.c.d` becomes `::ffff:a.b.c.d`
+    ---
+    --- [IPv4-mapped]: Ipv6Addr#ipv4-mapped-ipv6-addresses
+    --- [`IPv6` address]: Ipv6Addr
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{Ipv4Addr, Ipv6Addr};
+    ---
+    --- assert_eq!(Ipv4Addr::new(192, 0, 2, 255).to_ipv6_mapped(),
+    ---            Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0xc000, 0x2ff));
+    --- ```
+    to_ipv6_mapped: (self: net_Ipv4Addr) -> net_Ipv6Addr,
+}
+export type net_Ipv4Addr = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::net::ip_addr::Ipv4Addr", __index: net_Ipv4AddrFunctions }))
+
+type net_Ipv6AddrFunctions = {
+    --- Returns [`true`] if this is the [loopback address] (`::1`),
+    --- as defined in [IETF RFC 4291 section 2.5.3].
+    ---
+    --- Contrary to IPv4, in IPv6 there is only one loopback address.
+    ---
+    --- [loopback address]: Ipv6Addr::LOCALHOST
+    --- [IETF RFC 4291 section 2.5.3]: https://tools.ietf.org/html/rfc4291#section-2.5.3
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::Ipv6Addr;
+    ---
+    --- assert_eq!(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0xc00a, 0x2ff).is_loopback(), false);
+    --- assert_eq!(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 0x1).is_loopback(), true);
+    --- ```
+    is_loopback: (self: net_Ipv6Addr) -> boolean,
+    --- Returns [`true`] if this is a multicast address (`ff00::/8`).
+    ---
+    --- This property is defined by [IETF RFC 4291].
+    ---
+    --- [IETF RFC 4291]: https://tools.ietf.org/html/rfc4291
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::Ipv6Addr;
+    ---
+    --- assert_eq!(Ipv6Addr::new(0xff00, 0, 0, 0, 0, 0, 0, 0).is_multicast(), true);
+    --- assert_eq!(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0xc00a, 0x2ff).is_multicast(), false);
+    --- ```
+    is_multicast: (self: net_Ipv6Addr) -> boolean,
+    --- Returns `true` if the address is a unicast address with link-local scope,
+    --- as defined in [RFC 4291].
+    ---
+    --- A unicast address has link-local scope if it has the prefix `fe80::/10`, as per [RFC 4291 section 2.4].
+    --- Note that this encompasses more addresses than those defined in [RFC 4291 section 2.5.6],
+    --- which describes "Link-Local IPv6 Unicast Addresses" as having the following stricter format:
+    ---
+    --- ```text
+    --- | 10 bits  |         54 bits         |          64 bits           |
+    --- +----------+-------------------------+----------------------------+
+    --- |1111111010|           0             |       interface ID         |
+    --- +----------+-------------------------+----------------------------+
+    --- ```
+    --- So while currently the only addresses with link-local scope an application will encounter are all in `fe80::/64`,
+    --- this might change in the future with the publication of new standards. More addresses in `fe80::/10` could be allocated,
+    --- and those addresses will have link-local scope.
+    ---
+    --- Also note that while [RFC 4291 section 2.5.3] mentions about the [loopback address] (`::1`) that "it is treated as having Link-Local scope",
+    --- this does not mean that the loopback address actually has link-local scope and this method will return `false` on it.
+    ---
+    --- [RFC 4291]: https://tools.ietf.org/html/rfc4291
+    --- [RFC 4291 section 2.4]: https://tools.ietf.org/html/rfc4291#section-2.4
+    --- [RFC 4291 section 2.5.3]: https://tools.ietf.org/html/rfc4291#section-2.5.3
+    --- [RFC 4291 section 2.5.6]: https://tools.ietf.org/html/rfc4291#section-2.5.6
+    --- [loopback address]: Ipv6Addr::LOCALHOST
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::Ipv6Addr;
+    ---
+    --- // The loopback address (`::1`) does not actually have link-local scope.
+    --- assert_eq!(Ipv6Addr::LOCALHOST.is_unicast_link_local(), false);
+    ---
+    --- // Only addresses in `fe80::/10` have link-local scope.
+    --- assert_eq!(Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0).is_unicast_link_local(), false);
+    --- assert_eq!(Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 0).is_unicast_link_local(), true);
+    ---
+    --- // Addresses outside the stricter `fe80::/64` also have link-local scope.
+    --- assert_eq!(Ipv6Addr::new(0xfe80, 0, 0, 1, 0, 0, 0, 0).is_unicast_link_local(), true);
+    --- assert_eq!(Ipv6Addr::new(0xfe81, 0, 0, 0, 0, 0, 0, 0).is_unicast_link_local(), true);
+    --- ```
+    is_unicast_link_local: (self: net_Ipv6Addr) -> boolean,
+    --- Returns [`true`] if this is a unique local address (`fc00::/7`).
+    ---
+    --- This property is defined in [IETF RFC 4193].
+    ---
+    --- [IETF RFC 4193]: https://tools.ietf.org/html/rfc4193
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::Ipv6Addr;
+    ---
+    --- assert_eq!(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0xc00a, 0x2ff).is_unique_local(), false);
+    --- assert_eq!(Ipv6Addr::new(0xfc02, 0, 0, 0, 0, 0, 0, 0).is_unique_local(), true);
+    --- ```
+    is_unique_local: (self: net_Ipv6Addr) -> boolean,
+    --- Returns [`true`] for the special 'unspecified' address (`::`).
+    ---
+    --- This property is defined in [IETF RFC 4291].
+    ---
+    --- [IETF RFC 4291]: https://tools.ietf.org/html/rfc4291
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::Ipv6Addr;
+    ---
+    --- assert_eq!(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0xc00a, 0x2ff).is_unspecified(), false);
+    --- assert_eq!(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 0).is_unspecified(), true);
+    --- ```
+    is_unspecified: (self: net_Ipv6Addr) -> boolean,
+    --- Creates a new IPv6 address from eight 16-bit segments.
+    ---
+    --- The result will represent the IP address `a:b:c:d:e:f:g:h`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::Ipv6Addr;
+    ---
+    --- let addr = Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0xc00a, 0x2ff);
+    --- ```
+    new: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) -> net_Ipv6Addr,
+    --- Converts this address to an `IpAddr::V4` if it is an IPv4-mapped address,
+    --- otherwise returns self wrapped in an `IpAddr::V6`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::Ipv6Addr;
+    ---
+    --- assert_eq!(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0x7f00, 0x1).is_loopback(), false);
+    --- assert_eq!(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0x7f00, 0x1).to_canonical().is_loopback(), true);
+    --- ```
+    to_canonical: (self: net_Ipv6Addr) -> net_IpAddr,
+}
+export type net_Ipv6Addr = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::net::ip_addr::Ipv6Addr", __index: net_Ipv6AddrFunctions }))
+
+export type net_Shutdown = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::net::Shutdown" }))
+
+type net_SocketAddrFunctions = {
+    --- An IPv4 socket address.
+    V4: (net_SocketAddrV4) -> net_SocketAddr,
+    --- An IPv6 socket address.
+    V6: (net_SocketAddrV6) -> net_SocketAddr,
+    --- Returns the IP address associated with this socket address.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+    ---
+    --- let socket = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 8080);
+    --- assert_eq!(socket.ip(), IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)));
+    --- ```
+    ip: (self: net_SocketAddr) -> net_IpAddr,
+    --- Returns [`true`] if the [IP address] in this `SocketAddr` is an
+    --- [`IPv4` address], and [`false`] otherwise.
+    ---
+    --- [IP address]: IpAddr
+    --- [`IPv4` address]: IpAddr::V4
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+    ---
+    --- let socket = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 8080);
+    --- assert_eq!(socket.is_ipv4(), true);
+    --- assert_eq!(socket.is_ipv6(), false);
+    --- ```
+    is_ipv4: (self: net_SocketAddr) -> boolean,
+    --- Returns [`true`] if the [IP address] in this `SocketAddr` is an
+    --- [`IPv6` address], and [`false`] otherwise.
+    ---
+    --- [IP address]: IpAddr
+    --- [`IPv6` address]: IpAddr::V6
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+    ---
+    --- let socket = SocketAddr::new(IpAddr::V6(Ipv6Addr::new(0, 0, 0, 0, 0, 65535, 0, 1)), 8080);
+    --- assert_eq!(socket.is_ipv4(), false);
+    --- assert_eq!(socket.is_ipv6(), true);
+    --- ```
+    is_ipv6: (self: net_SocketAddr) -> boolean,
+    --- Creates a new socket address from an [IP address] and a port number.
+    ---
+    --- [IP address]: IpAddr
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+    ---
+    --- let socket = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 8080);
+    --- assert_eq!(socket.ip(), IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)));
+    --- assert_eq!(socket.port(), 8080);
+    --- ```
+    new: (ip: net_IpAddr, port: number) -> net_SocketAddr,
+    --- Returns the port number associated with this socket address.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+    ---
+    --- let socket = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 8080);
+    --- assert_eq!(socket.port(), 8080);
+    --- ```
+    port: (self: net_SocketAddr) -> number,
+    --- Changes the IP address associated with this socket address.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+    ---
+    --- let mut socket = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 8080);
+    --- socket.set_ip(IpAddr::V4(Ipv4Addr::new(10, 10, 0, 1)));
+    --- assert_eq!(socket.ip(), IpAddr::V4(Ipv4Addr::new(10, 10, 0, 1)));
+    --- ```
+    set_ip: (self: net_SocketAddr, new_ip: net_IpAddr) -> (),
+    --- Changes the port number associated with this socket address.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+    ---
+    --- let mut socket = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 8080);
+    --- socket.set_port(1025);
+    --- assert_eq!(socket.port(), 1025);
+    --- ```
+    set_port: (self: net_SocketAddr, new_port: number) -> (),
+}
+export type net_SocketAddr = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::net::socket_addr::SocketAddr", __index: net_SocketAddrFunctions }))
+
+type net_SocketAddrV4Functions = {
+    --- Creates a new socket address from an [`IPv4` address] and a port number.
+    ---
+    --- [`IPv4` address]: Ipv4Addr
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{SocketAddrV4, Ipv4Addr};
+    ---
+    --- let socket = SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 8080);
+    --- ```
+    new: (ip: net_Ipv4Addr, port: number) -> net_SocketAddrV4,
+    --- Returns the port number associated with this socket address.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{SocketAddrV4, Ipv4Addr};
+    ---
+    --- let socket = SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 8080);
+    --- assert_eq!(socket.port(), 8080);
+    --- ```
+    port: (self: net_SocketAddrV4) -> number,
+    --- Changes the IP address associated with this socket address.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{SocketAddrV4, Ipv4Addr};
+    ---
+    --- let mut socket = SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 8080);
+    --- socket.set_ip(Ipv4Addr::new(192, 168, 0, 1));
+    --- assert_eq!(socket.ip(), &Ipv4Addr::new(192, 168, 0, 1));
+    --- ```
+    set_ip: (self: net_SocketAddrV4, new_ip: net_Ipv4Addr) -> (),
+    --- Changes the port number associated with this socket address.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{SocketAddrV4, Ipv4Addr};
+    ---
+    --- let mut socket = SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 8080);
+    --- socket.set_port(4242);
+    --- assert_eq!(socket.port(), 4242);
+    --- ```
+    set_port: (self: net_SocketAddrV4, new_port: number) -> (),
+}
+export type net_SocketAddrV4 = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::net::socket_addr::SocketAddrV4", __index: net_SocketAddrV4Functions }))
+
+type net_SocketAddrV6Functions = {
+    --- Returns the flow information associated with this address.
+    ---
+    --- This information corresponds to the `sin6_flowinfo` field in C's `netinet/in.h`,
+    --- as specified in [IETF RFC 2553, Section 3.3].
+    --- It combines information about the flow label and the traffic class as specified
+    --- in [IETF RFC 2460], respectively [Section 6] and [Section 7].
+    ---
+    --- [IETF RFC 2553, Section 3.3]: https://tools.ietf.org/html/rfc2553#section-3.3
+    --- [IETF RFC 2460]: https://tools.ietf.org/html/rfc2460
+    --- [Section 6]: https://tools.ietf.org/html/rfc2460#section-6
+    --- [Section 7]: https://tools.ietf.org/html/rfc2460#section-7
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{SocketAddrV6, Ipv6Addr};
+    ---
+    --- let socket = SocketAddrV6::new(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1), 8080, 10, 0);
+    --- assert_eq!(socket.flowinfo(), 10);
+    --- ```
+    flowinfo: (self: net_SocketAddrV6) -> number,
+    --- Creates a new socket address from an [`IPv6` address], a 16-bit port number,
+    --- and the `flowinfo` and `scope_id` fields.
+    ---
+    --- For more information on the meaning and layout of the `flowinfo` and `scope_id`
+    --- parameters, see [IETF RFC 2553, Section 3.3].
+    ---
+    --- [IETF RFC 2553, Section 3.3]: https://tools.ietf.org/html/rfc2553#section-3.3
+    --- [`IPv6` address]: Ipv6Addr
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{SocketAddrV6, Ipv6Addr};
+    ---
+    --- let socket = SocketAddrV6::new(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1), 8080, 0, 0);
+    --- ```
+    new: (ip: net_Ipv6Addr, port: number, flowinfo: number, scope_id: number) -> net_SocketAddrV6,
+    --- Returns the port number associated with this socket address.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{SocketAddrV6, Ipv6Addr};
+    ---
+    --- let socket = SocketAddrV6::new(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1), 8080, 0, 0);
+    --- assert_eq!(socket.port(), 8080);
+    --- ```
+    port: (self: net_SocketAddrV6) -> number,
+    --- Returns the scope ID associated with this address.
+    ---
+    --- This information corresponds to the `sin6_scope_id` field in C's `netinet/in.h`,
+    --- as specified in [IETF RFC 2553, Section 3.3].
+    ---
+    --- [IETF RFC 2553, Section 3.3]: https://tools.ietf.org/html/rfc2553#section-3.3
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{SocketAddrV6, Ipv6Addr};
+    ---
+    --- let socket = SocketAddrV6::new(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1), 8080, 0, 78);
+    --- assert_eq!(socket.scope_id(), 78);
+    --- ```
+    scope_id: (self: net_SocketAddrV6) -> number,
+    --- Changes the flow information associated with this socket address.
+    ---
+    --- See [`SocketAddrV6::flowinfo`]'s documentation for more details.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{SocketAddrV6, Ipv6Addr};
+    ---
+    --- let mut socket = SocketAddrV6::new(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1), 8080, 10, 0);
+    --- socket.set_flowinfo(56);
+    --- assert_eq!(socket.flowinfo(), 56);
+    --- ```
+    set_flowinfo: (self: net_SocketAddrV6, new_flowinfo: number) -> (),
+    --- Changes the IP address associated with this socket address.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{SocketAddrV6, Ipv6Addr};
+    ---
+    --- let mut socket = SocketAddrV6::new(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1), 8080, 0, 0);
+    --- socket.set_ip(Ipv6Addr::new(76, 45, 0, 0, 0, 0, 0, 0));
+    --- assert_eq!(socket.ip(), &Ipv6Addr::new(76, 45, 0, 0, 0, 0, 0, 0));
+    --- ```
+    set_ip: (self: net_SocketAddrV6, new_ip: net_Ipv6Addr) -> (),
+    --- Changes the port number associated with this socket address.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{SocketAddrV6, Ipv6Addr};
+    ---
+    --- let mut socket = SocketAddrV6::new(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1), 8080, 0, 0);
+    --- socket.set_port(4242);
+    --- assert_eq!(socket.port(), 4242);
+    --- ```
+    set_port: (self: net_SocketAddrV6, new_port: number) -> (),
+    --- Changes the scope ID associated with this socket address.
+    ---
+    --- See [`SocketAddrV6::scope_id`]'s documentation for more details.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{SocketAddrV6, Ipv6Addr};
+    ---
+    --- let mut socket = SocketAddrV6::new(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1), 8080, 0, 78);
+    --- socket.set_scope_id(42);
+    --- assert_eq!(socket.scope_id(), 42);
+    --- ```
+    set_scope_id: (self: net_SocketAddrV6, new_scope_id: number) -> (),
+}
+export type net_SocketAddrV6 = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::net::socket_addr::SocketAddrV6", __index: net_SocketAddrV6Functions }))
+
+type net_TcpListenerFunctions = {
+    --- Creates a new `TcpListener` which will be bound to the specified
+    --- address.
+    ---
+    --- The returned listener is ready for accepting connections.
+    ---
+    --- Binding with a port number of 0 will request that the OS assigns a port
+    --- to this listener. The port allocated can be queried via the
+    --- [`TcpListener::local_addr`] method.
+    ---
+    --- The address type can be any implementor of [`ToSocketAddrs`] trait. See
+    --- its documentation for concrete examples.
+    ---
+    --- If `addr` yields multiple addresses, `bind` will be attempted with
+    --- each of the addresses until one succeeds and returns the listener. If
+    --- none of the addresses succeed in creating a listener, the error returned
+    --- from the last attempt (the last address) is returned.
+    ---
+    --- # Examples
+    ---
+    --- Creates a TCP listener bound to `127.0.0.1:80`:
+    ---
+    --- ```no_run
+    --- use std::net::TcpListener;
+    ---
+    --- let listener = TcpListener::bind("127.0.0.1:80").unwrap();
+    --- ```
+    ---
+    --- Creates a TCP listener bound to `127.0.0.1:80`. If that fails, create a
+    --- TCP listener bound to `127.0.0.1:443`:
+    ---
+    --- ```no_run
+    --- use std::net::{SocketAddr, TcpListener};
+    ---
+    --- let addrs = [
+    ---     SocketAddr::from(([127, 0, 0, 1], 80)),
+    ---     SocketAddr::from(([127, 0, 0, 1], 443)),
+    --- ];
+    --- let listener = TcpListener::bind(&addrs[..]).unwrap();
+    --- ```
+    ---
+    --- Creates a TCP listener bound to a port assigned by the operating system
+    --- at `127.0.0.1`.
+    ---
+    --- ```no_run
+    --- use std::net::TcpListener;
+    ---
+    --- let socket = TcpListener::bind("127.0.0.1:0").unwrap();
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    bind: (addr: string) -> net_TcpListener,
+    --- Returns the local socket address of this listener.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener};
+    ---
+    --- let listener = TcpListener::bind("127.0.0.1:8080").unwrap();
+    --- assert_eq!(listener.local_addr().unwrap(),
+    ---            SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 8080)));
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    local_addr: (self: net_TcpListener) -> net_SocketAddr,
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    only_v6: (self: net_TcpListener) -> boolean,
+    --- Moves this TCP stream into or out of nonblocking mode.
+    ---
+    --- This will result in the `accept` operation becoming nonblocking,
+    --- i.e., immediately returning from their calls. If the IO operation is
+    --- successful, `Ok` is returned and no further action is required. If the
+    --- IO operation could not be completed and needs to be retried, an error
+    --- with kind [`io::ErrorKind::WouldBlock`] is returned.
+    ---
+    --- On most Unix platforms, calling this method corresponds to calling `ioctl`
+    --- `FIONBIO`. On Windows, calling this method corresponds to calling
+    --- `ioctlsocket` `FIONBIO`.
+    ---
+    --- # Examples
+    ---
+    --- Bind a TCP listener to an address, listen for connections, and read
+    --- bytes in nonblocking mode:
+    ---
+    --- ```no_run
+    --- use std::io;
+    --- use std::net::TcpListener;
+    ---
+    --- let listener = TcpListener::bind("127.0.0.1:7878").unwrap();
+    --- listener.set_nonblocking(true).expect("set_nonblocking should succeed");
+    ---
+    --- # fn wait_for_fd() { unimplemented!() }
+    --- # fn handle_connection(stream: std::net::TcpStream) { unimplemented!() }
+    --- for stream in listener.incoming() {
+    ---     match stream {
+    ---         Ok(s) => {
+    ---             // do something with the TcpStream
+    ---             handle_connection(s);
+    ---         }
+    ---         Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
+    ---             // wait until network socket is ready, typically implemented
+    ---             // via platform-specific APIs such as epoll or IOCP
+    ---             wait_for_fd();
+    ---             continue;
+    ---         }
+    ---         Err(e) => panic!("encountered IO error: {e}"),
+    ---     }
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    set_nonblocking: (self: net_TcpListener, nonblocking: boolean) -> (),
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    set_only_v6: (self: net_TcpListener, only_v6: boolean) -> (),
+    --- Sets the value for the `IP_TTL` option on this socket.
+    ---
+    --- This value sets the time-to-live field that is used in every packet sent
+    --- from this socket.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::TcpListener;
+    ---
+    --- let listener = TcpListener::bind("127.0.0.1:80").unwrap();
+    --- listener.set_ttl(100).expect("set_ttl should succeed");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    set_ttl: (self: net_TcpListener, ttl: number) -> (),
+    --- Creates a new independently owned handle to the underlying socket.
+    ---
+    --- The returned [`TcpListener`] is a reference to the same socket that this
+    --- object references. Both handles can be used to accept incoming
+    --- connections and options set on one listener will affect the other.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::TcpListener;
+    ---
+    --- let listener = TcpListener::bind("127.0.0.1:8080").unwrap();
+    --- let listener_clone = listener.try_clone().unwrap();
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    try_clone: (self: net_TcpListener) -> net_TcpListener,
+    --- Gets the value of the `IP_TTL` option for this socket.
+    ---
+    --- For more information about this option, see [`TcpListener::set_ttl`].
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::TcpListener;
+    ---
+    --- let listener = TcpListener::bind("127.0.0.1:80").unwrap();
+    --- listener.set_ttl(100).expect("set_ttl should succeed");
+    --- assert_eq!(listener.ttl().unwrap_or(0), 100);
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    ttl: (self: net_TcpListener) -> number,
+}
+export type net_TcpListener = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::net::tcp::TcpListener", __index: net_TcpListenerFunctions }))
+
+type net_TcpStreamFunctions = {
+    --- Opens a TCP connection to a remote host.
+    ---
+    --- `addr` is an address of the remote host. Anything which implements
+    --- [`ToSocketAddrs`] trait can be supplied for the address; see this trait
+    --- documentation for concrete examples.
+    ---
+    --- If `addr` yields multiple addresses, `connect` will be attempted with
+    --- each of the addresses until a connection is successful. If none of
+    --- the addresses result in a successful connection, the error returned from
+    --- the last connection attempt (the last address) is returned.
+    ---
+    --- # Examples
+    ---
+    --- Open a TCP connection to `127.0.0.1:8080`:
+    ---
+    --- ```no_run
+    --- use std::net::TcpStream;
+    ---
+    --- if let Ok(stream) = TcpStream::connect("127.0.0.1:8080") {
+    ---     println!("Connected to the server!");
+    --- } else {
+    ---     println!("Couldn't connect to server...");
+    --- }
+    --- ```
+    ---
+    --- Open a TCP connection to `127.0.0.1:8080`. If the connection fails, open
+    --- a TCP connection to `127.0.0.1:8081`:
+    ---
+    --- ```no_run
+    --- use std::net::{SocketAddr, TcpStream};
+    ---
+    --- let addrs = [
+    ---     SocketAddr::from(([127, 0, 0, 1], 8080)),
+    ---     SocketAddr::from(([127, 0, 0, 1], 8081)),
+    --- ];
+    --- if let Ok(stream) = TcpStream::connect(&addrs[..]) {
+    ---     println!("Connected to the server!");
+    --- } else {
+    ---     println!("Couldn't connect to server...");
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    connect: (addr: string) -> net_TcpStream,
+    --- Opens a TCP connection to a remote host with a timeout.
+    ---
+    --- Unlike `connect`, `connect_timeout` takes a single [`SocketAddr`] since
+    --- timeout must be applied to individual addresses.
+    ---
+    --- It is an error to pass a zero `Duration` to this function.
+    ---
+    --- Unlike other methods on `TcpStream`, this does not correspond to a
+    --- single system call. It instead calls `connect` in nonblocking mode and
+    --- then uses an OS-specific mechanism to await the completion of the
+    --- connection request.
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    connect_timeout: (addr: net_SocketAddr, timeout: time_Duration) -> net_TcpStream,
+    --- Returns the socket address of the local half of this TCP connection.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::{IpAddr, Ipv4Addr, TcpStream};
+    ---
+    --- let stream = TcpStream::connect("127.0.0.1:8080")
+    ---                        .expect("Couldn't connect to the server...");
+    --- assert_eq!(stream.local_addr().unwrap().ip(),
+    ---            IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)));
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    local_addr: (self: net_TcpStream) -> net_SocketAddr,
+    --- Gets the value of the `TCP_NODELAY` option on this socket.
+    ---
+    --- For more information about this option, see [`TcpStream::set_nodelay`].
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::TcpStream;
+    ---
+    --- let stream = TcpStream::connect("127.0.0.1:8080")
+    ---                        .expect("Couldn't connect to the server...");
+    --- stream.set_nodelay(true).expect("set_nodelay should succeed");
+    --- assert_eq!(stream.nodelay().unwrap_or(false), true);
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    nodelay: (self: net_TcpStream) -> boolean,
+    --- Returns the socket address of the remote peer of this TCP connection.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream};
+    ---
+    --- let stream = TcpStream::connect("127.0.0.1:8080")
+    ---                        .expect("Couldn't connect to the server...");
+    --- assert_eq!(stream.peer_addr().unwrap(),
+    ---            SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 8080)));
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    peer_addr: (self: net_TcpStream) -> net_SocketAddr,
+    --- Sets the value of the `TCP_NODELAY` option on this socket.
+    ---
+    --- If set, this option disables the Nagle algorithm. This means that
+    --- segments are always sent as soon as possible, even if there is only a
+    --- small amount of data. When not set, data is buffered until there is a
+    --- sufficient amount to send out, thereby avoiding the frequent sending of
+    --- small packets.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::TcpStream;
+    ---
+    --- let stream = TcpStream::connect("127.0.0.1:8080")
+    ---                        .expect("Couldn't connect to the server...");
+    --- stream.set_nodelay(true).expect("set_nodelay should succeed");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    set_nodelay: (self: net_TcpStream, nodelay: boolean) -> (),
+    --- Moves this TCP stream into or out of nonblocking mode.
+    ---
+    --- This will result in `read`, `write`, `recv` and `send` system operations
+    --- becoming nonblocking, i.e., immediately returning from their calls.
+    --- If the IO operation is successful, `Ok` is returned and no further
+    --- action is required. If the IO operation could not be completed and needs
+    --- to be retried, an error with kind [`io::ErrorKind::WouldBlock`] is
+    --- returned.
+    ---
+    --- On most Unix platforms, calling this method corresponds to calling `ioctl`
+    --- `FIONBIO`. On Windows, calling this method corresponds to calling
+    --- `ioctlsocket` `FIONBIO`.
+    ---
+    --- # Examples
+    ---
+    --- Reading bytes from a TCP stream in non-blocking mode:
+    ---
+    --- ```no_run
+    --- use std::io::{self, Read};
+    --- use std::net::TcpStream;
+    ---
+    --- let mut stream = TcpStream::connect("127.0.0.1:7878")
+    ---     .expect("Couldn't connect to the server...");
+    --- stream.set_nonblocking(true).expect("set_nonblocking should succeed");
+    ---
+    --- # fn wait_for_fd() { unimplemented!() }
+    --- let mut buf = vec![];
+    --- loop {
+    ---     match stream.read_to_end(&mut buf) {
+    ---         Ok(_) => break,
+    ---         Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
+    ---             // wait until network socket is ready, typically implemented
+    ---             // via platform-specific APIs such as epoll or IOCP
+    ---             wait_for_fd();
+    ---         }
+    ---         Err(e) => panic!("encountered IO error: {e}"),
+    ---     };
+    --- };
+    --- println!("bytes: {buf:?}");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    set_nonblocking: (self: net_TcpStream, nonblocking: boolean) -> (),
+    --- Sets the value for the `IP_TTL` option on this socket.
+    ---
+    --- This value sets the time-to-live field that is used in every packet sent
+    --- from this socket.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::TcpStream;
+    ---
+    --- let stream = TcpStream::connect("127.0.0.1:8080")
+    ---                        .expect("Couldn't connect to the server...");
+    --- stream.set_ttl(100).expect("set_ttl should succeed");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    set_ttl: (self: net_TcpStream, ttl: number) -> (),
+    --- Shuts down the read, write, or both halves of this connection.
+    ---
+    --- This function will cause all pending and future I/O on the specified
+    --- portions to return immediately with an appropriate value (see the
+    --- documentation of [`Shutdown`]).
+    ---
+    --- # Platform-specific behavior
+    ---
+    --- Calling this function multiple times may result in different behavior,
+    --- depending on the operating system. On Linux, the second call will
+    --- return `Ok(())`, but on macOS, it will return `ErrorKind::NotConnected`.
+    --- This may change in the future.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::{Shutdown, TcpStream};
+    ---
+    --- let stream = TcpStream::connect("127.0.0.1:8080")
+    ---                        .expect("Couldn't connect to the server...");
+    --- stream.shutdown(Shutdown::Both).expect("shutdown should succeed");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    shutdown: (self: net_TcpStream, how: net_Shutdown) -> (),
+    --- Creates a new independently owned handle to the underlying socket.
+    ---
+    --- The returned `TcpStream` is a reference to the same stream that this
+    --- object references. Both handles will read and write the same stream of
+    --- data, and options set on one stream will be propagated to the other
+    --- stream.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::TcpStream;
+    ---
+    --- let stream = TcpStream::connect("127.0.0.1:8080")
+    ---                        .expect("Couldn't connect to the server...");
+    --- let stream_clone = stream.try_clone().expect("clone should succeed");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    try_clone: (self: net_TcpStream) -> net_TcpStream,
+    --- Gets the value of the `IP_TTL` option for this socket.
+    ---
+    --- For more information about this option, see [`TcpStream::set_ttl`].
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::TcpStream;
+    ---
+    --- let stream = TcpStream::connect("127.0.0.1:8080")
+    ---                        .expect("Couldn't connect to the server...");
+    --- stream.set_ttl(100).expect("set_ttl should succeed");
+    --- assert_eq!(stream.ttl().unwrap_or(0), 100);
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    ttl: (self: net_TcpStream) -> number,
+}
+export type net_TcpStream = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::net::tcp::TcpStream", __index: net_TcpStreamFunctions }))
+
+type net_UdpSocketFunctions = {
+    --- Creates a UDP socket from the given address.
+    ---
+    --- The address type can be any implementor of [`ToSocketAddrs`] trait. See
+    --- its documentation for concrete examples.
+    ---
+    --- If `addr` yields multiple addresses, `bind` will be attempted with
+    --- each of the addresses until one succeeds and returns the socket. If none
+    --- of the addresses succeed in creating a socket, the error returned from
+    --- the last attempt (the last address) is returned.
+    ---
+    --- # Examples
+    ---
+    --- Creates a UDP socket bound to `127.0.0.1:3400`:
+    ---
+    --- ```no_run
+    --- use std::net::UdpSocket;
+    ---
+    --- let socket = UdpSocket::bind("127.0.0.1:3400").expect("bind should succeed");
+    --- ```
+    ---
+    --- Creates a UDP socket bound to `127.0.0.1:3400`. If the socket cannot be
+    --- bound to that address, create a UDP socket bound to `127.0.0.1:3401`:
+    ---
+    --- ```no_run
+    --- use std::net::{SocketAddr, UdpSocket};
+    ---
+    --- let addrs = [
+    ---     SocketAddr::from(([127, 0, 0, 1], 3400)),
+    ---     SocketAddr::from(([127, 0, 0, 1], 3401)),
+    --- ];
+    --- let socket = UdpSocket::bind(&addrs[..]).expect("bind should succeed");
+    --- ```
+    ---
+    --- Creates a UDP socket bound to a port assigned by the operating system
+    --- at `127.0.0.1`.
+    ---
+    --- ```no_run
+    --- use std::net::UdpSocket;
+    ---
+    --- let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    --- ```
+    ---
+    --- Note that `bind` declares the scope of your network connection.
+    --- You can only receive datagrams from and send datagrams to
+    --- participants in that view of the network.
+    --- For instance, binding to a loopback address as in the example
+    --- above will prevent you from sending datagrams to another device
+    --- in your local network.
+    ---
+    --- In order to limit your view of the network the least, `bind` to
+    --- [`Ipv4Addr::UNSPECIFIED`] or [`Ipv6Addr::UNSPECIFIED`].
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    bind: (addr: string) -> net_UdpSocket,
+    --- Gets the value of the `SO_BROADCAST` option for this socket.
+    ---
+    --- For more information about this option, see [`UdpSocket::set_broadcast`].
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::UdpSocket;
+    ---
+    --- let socket = UdpSocket::bind("127.0.0.1:34254").expect("bind should succeed");
+    --- socket.set_broadcast(false).expect("set_broadcast should succeed");
+    --- assert_eq!(socket.broadcast().unwrap(), false);
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    broadcast: (self: net_UdpSocket) -> boolean,
+    --- Connects this UDP socket to a remote address, allowing the `send` and
+    --- `recv` syscalls to be used to send data and also applies filters to only
+    --- receive data from the specified address.
+    ---
+    --- If `addr` yields multiple addresses, `connect` will be attempted with
+    --- each of the addresses until the underlying OS function returns no
+    --- error. Note that usually, a successful `connect` call does not specify
+    --- that there is a remote server listening on the port, rather, such an
+    --- error would only be detected after the first send. If the OS returns an
+    --- error for each of the specified addresses, the error returned from the
+    --- last connection attempt (the last address) is returned.
+    ---
+    --- # Examples
+    ---
+    --- Creates a UDP socket bound to `127.0.0.1:3400` and connect the socket to
+    --- `127.0.0.1:8080`:
+    ---
+    --- ```no_run
+    --- use std::net::UdpSocket;
+    ---
+    --- let socket = UdpSocket::bind("127.0.0.1:3400").expect("bind should succeed");
+    --- socket.connect("127.0.0.1:8080").expect("connect should succeed");
+    --- ```
+    ---
+    --- Unlike in the TCP case, passing an array of addresses to the `connect`
+    --- function of a UDP socket is not a useful thing to do: The OS will be
+    --- unable to determine whether something is listening on the remote
+    --- address without the application sending data.
+    ---
+    --- If your first `connect` is to a loopback address, subsequent
+    --- `connect`s to non-loopback addresses might fail, depending
+    --- on the platform.
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    connect: (self: net_UdpSocket, addr: string) -> (),
+    --- Executes an operation of the `IP_ADD_MEMBERSHIP` type.
+    ---
+    --- This function specifies a new multicast group for this socket to join.
+    --- The address must be a valid multicast address, and `interface` is the
+    --- address of the local interface with which the system should join the
+    --- multicast group. If it's equal to [`UNSPECIFIED`](Ipv4Addr::UNSPECIFIED)
+    --- then an appropriate interface is chosen by the system.
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    join_multicast_v4: (self: net_UdpSocket, multiaddr: net_Ipv4Addr, interface: net_Ipv4Addr) -> (),
+    --- Executes an operation of the `IPV6_ADD_MEMBERSHIP` type.
+    ---
+    --- This function specifies a new multicast group for this socket to join.
+    --- The address must be a valid multicast address, and `interface` is the
+    --- index of the interface to join/leave (or 0 to indicate any interface).
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    join_multicast_v6: (self: net_UdpSocket, multiaddr: net_Ipv6Addr, interface: number) -> (),
+    --- Executes an operation of the `IP_DROP_MEMBERSHIP` type.
+    ---
+    --- For more information about this option, see [`UdpSocket::join_multicast_v4`].
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    leave_multicast_v4: (self: net_UdpSocket, multiaddr: net_Ipv4Addr, interface: net_Ipv4Addr) -> (),
+    --- Executes an operation of the `IPV6_DROP_MEMBERSHIP` type.
+    ---
+    --- For more information about this option, see [`UdpSocket::join_multicast_v6`].
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    leave_multicast_v6: (self: net_UdpSocket, multiaddr: net_Ipv6Addr, interface: number) -> (),
+    --- Returns the socket address that this socket was created from.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
+    ---
+    --- let socket = UdpSocket::bind("127.0.0.1:34254").expect("bind should succeed");
+    --- assert_eq!(socket.local_addr().unwrap(),
+    ---            SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 34254)));
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    local_addr: (self: net_UdpSocket) -> net_SocketAddr,
+    --- Gets the value of the `IP_MULTICAST_LOOP` option for this socket.
+    ---
+    --- For more information about this option, see [`UdpSocket::set_multicast_loop_v4`].
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::UdpSocket;
+    ---
+    --- let socket = UdpSocket::bind("127.0.0.1:34254").expect("bind should succeed");
+    --- socket.set_multicast_loop_v4(false).expect("set_multicast_loop_v4 should succeed");
+    --- assert_eq!(socket.multicast_loop_v4().unwrap(), false);
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    multicast_loop_v4: (self: net_UdpSocket) -> boolean,
+    --- Gets the value of the `IPV6_MULTICAST_LOOP` option for this socket.
+    ---
+    --- For more information about this option, see [`UdpSocket::set_multicast_loop_v6`].
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::UdpSocket;
+    ---
+    --- let socket = UdpSocket::bind("[::1]:34254").expect("bind should succeed");
+    --- socket.set_multicast_loop_v6(false).expect("set_multicast_loop_v6 should succeed");
+    --- assert_eq!(socket.multicast_loop_v6().unwrap(), false);
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    multicast_loop_v6: (self: net_UdpSocket) -> boolean,
+    --- Gets the value of the `IP_MULTICAST_TTL` option for this socket.
+    ---
+    --- For more information about this option, see [`UdpSocket::set_multicast_ttl_v4`].
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::UdpSocket;
+    ---
+    --- let socket = UdpSocket::bind("127.0.0.1:34254").expect("bind should succeed");
+    --- socket.set_multicast_ttl_v4(42).expect("set_multicast_ttl_v4 should succeed");
+    --- assert_eq!(socket.multicast_ttl_v4().unwrap(), 42);
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    multicast_ttl_v4: (self: net_UdpSocket) -> number,
+    --- Returns the socket address of the remote peer this socket was connected to.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
+    ---
+    --- let socket = UdpSocket::bind("127.0.0.1:34254").expect("bind should succeed");
+    --- socket.connect("192.168.0.1:41203").expect("connect should succeed");
+    --- assert_eq!(socket.peer_addr().unwrap(),
+    ---            SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(192, 168, 0, 1), 41203)));
+    --- ```
+    ---
+    --- If the socket isn't connected, it will return a [`NotConnected`] error.
+    ---
+    --- [`NotConnected`]: io::ErrorKind::NotConnected
+    ---
+    --- ```no_run
+    --- use std::net::UdpSocket;
+    ---
+    --- let socket = UdpSocket::bind("127.0.0.1:34254").expect("bind should succeed");
+    --- assert_eq!(socket.peer_addr().unwrap_err().kind(),
+    ---            std::io::ErrorKind::NotConnected);
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    peer_addr: (self: net_UdpSocket) -> net_SocketAddr,
+    --- Sends data on the socket to the remote address to which it is connected.
+    --- On success, returns the number of bytes written. Note that the operating
+    --- system may refuse buffers larger than 65507. However, partial writes are
+    --- not possible until buffer sizes above `i32::MAX`.
+    ---
+    --- [`UdpSocket::connect`] will connect this socket to a remote address. This
+    --- method will fail if the socket is not connected.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::UdpSocket;
+    ---
+    --- let socket = UdpSocket::bind("127.0.0.1:34254").expect("bind should succeed");
+    --- socket.connect("127.0.0.1:8080").expect("connect should succeed");
+    --- socket.send(&[0, 1, 2]).expect("send should succeed");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    send: (self: net_UdpSocket, buf: string) -> number,
+    --- Sends data on the socket to the given address. On success, returns the
+    --- number of bytes written. Note that the operating system may refuse
+    --- buffers larger than 65507. However, partial writes are not possible
+    --- until buffer sizes above `i32::MAX`.
+    ---
+    --- Address type can be any implementor of [`ToSocketAddrs`] trait. See its
+    --- documentation for concrete examples.
+    ---
+    --- It is possible for `addr` to yield multiple addresses, but `send_to`
+    --- will only send data to the first address yielded by `addr`.
+    ---
+    --- This will return an error when the IP version of the local socket
+    --- does not match that returned from [`ToSocketAddrs`].
+    ---
+    --- See [Issue #34202] for more details.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::UdpSocket;
+    ---
+    --- let socket = UdpSocket::bind("127.0.0.1:34254").expect("bind should succeed");
+    --- socket.send_to(&[0; 10], "127.0.0.1:4242").expect("send_to should succeed");
+    --- ```
+    ---
+    --- [Issue #34202]: https://github.com/rust-lang/rust/issues/34202
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    send_to: (self: net_UdpSocket, buf: string, addr: string) -> number,
+    --- Sets the value of the `SO_BROADCAST` option for this socket.
+    ---
+    --- When enabled, this socket is allowed to send packets to a broadcast
+    --- address.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::UdpSocket;
+    ---
+    --- let socket = UdpSocket::bind("127.0.0.1:34254").expect("bind should succeed");
+    --- socket.set_broadcast(false).expect("set_broadcast should succeed");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    set_broadcast: (self: net_UdpSocket, broadcast: boolean) -> (),
+    --- Sets the value of the `IP_MULTICAST_LOOP` option for this socket.
+    ---
+    --- If enabled, multicast packets will be looped back to the local socket.
+    --- Note that this might not have any effect on IPv6 sockets.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::UdpSocket;
+    ---
+    --- let socket = UdpSocket::bind("127.0.0.1:34254").expect("bind should succeed");
+    --- socket.set_multicast_loop_v4(false).expect("set_multicast_loop_v4 should succeed");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    set_multicast_loop_v4: (self: net_UdpSocket, multicast_loop_v4: boolean) -> (),
+    --- Sets the value of the `IPV6_MULTICAST_LOOP` option for this socket.
+    ---
+    --- Controls whether this socket sees the multicast packets it sends itself.
+    --- Note that this might not have any affect on IPv4 sockets.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::UdpSocket;
+    ---
+    --- let socket = UdpSocket::bind("[::1]:34254").expect("bind should succeed");
+    --- socket.set_multicast_loop_v6(false).expect("set_multicast_loop_v6 should succeed");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    set_multicast_loop_v6: (self: net_UdpSocket, multicast_loop_v6: boolean) -> (),
+    --- Sets the value of the `IP_MULTICAST_TTL` option for this socket.
+    ---
+    --- Indicates the time-to-live value of outgoing multicast packets for
+    --- this socket. The default value is 1 which means that multicast packets
+    --- don't leave the local network unless explicitly requested.
+    ---
+    --- Note that this might not have any effect on IPv6 sockets.
+    ---
+    --- Since the underlying socket option value is byte-sized,
+    --- any value above 255 will result in an error.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::UdpSocket;
+    ---
+    --- let socket = UdpSocket::bind("127.0.0.1:34254").expect("bind should succeed");
+    --- socket.set_multicast_ttl_v4(42).expect("set_multicast_ttl_v4 should succeed");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    set_multicast_ttl_v4: (self: net_UdpSocket, multicast_ttl_v4: number) -> (),
+    --- Moves this UDP socket into or out of nonblocking mode.
+    ---
+    --- This will result in `recv`, `recv_from`, `send`, and `send_to` system
+    --- operations becoming nonblocking, i.e., immediately returning from their
+    --- calls. If the IO operation is successful, `Ok` is returned and no
+    --- further action is required. If the IO operation could not be completed
+    --- and needs to be retried, an error with kind
+    --- [`io::ErrorKind::WouldBlock`] is returned.
+    ---
+    --- On most Unix platforms, calling this method corresponds to calling `ioctl`
+    --- `FIONBIO`. On Windows, calling this method corresponds to calling
+    --- `ioctlsocket` `FIONBIO`.
+    ---
+    --- # Examples
+    ---
+    --- Creates a UDP socket bound to `127.0.0.1:7878` and read bytes in
+    --- nonblocking mode:
+    ---
+    --- ```no_run
+    --- use std::io;
+    --- use std::net::UdpSocket;
+    ---
+    --- let socket = UdpSocket::bind("127.0.0.1:7878").unwrap();
+    --- socket.set_nonblocking(true).unwrap();
+    ---
+    --- # fn wait_for_fd() { unimplemented!() }
+    --- let mut buf = [0; 10];
+    --- let (num_bytes_read, _) = loop {
+    ---     match socket.recv_from(&mut buf) {
+    ---         Ok(n) => break n,
+    ---         Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
+    ---             // wait until network socket is ready, typically implemented
+    ---             // via platform-specific APIs such as epoll or IOCP
+    ---             wait_for_fd();
+    ---         }
+    ---         Err(e) => panic!("encountered IO error: {e}"),
+    ---     }
+    --- };
+    --- println!("bytes: {:?}", &buf[..num_bytes_read]);
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    set_nonblocking: (self: net_UdpSocket, nonblocking: boolean) -> (),
+    --- Sets the value for the `IP_TTL` option on this socket.
+    ---
+    --- This value sets the time-to-live field that is used in every packet sent
+    --- from this socket.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::UdpSocket;
+    ---
+    --- let socket = UdpSocket::bind("127.0.0.1:34254").expect("bind should succeed");
+    --- socket.set_ttl(42).expect("set_ttl should succeed");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    set_ttl: (self: net_UdpSocket, ttl: number) -> (),
+    --- Creates a new independently owned handle to the underlying socket.
+    ---
+    --- The returned `UdpSocket` is a reference to the same socket that this
+    --- object references. Both handles will read and write the same port, and
+    --- options set on one socket will be propagated to the other.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::UdpSocket;
+    ---
+    --- let socket = UdpSocket::bind("127.0.0.1:34254").expect("bind should succeed");
+    --- let socket_clone = socket.try_clone().expect("try_clone should succeed");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    try_clone: (self: net_UdpSocket) -> net_UdpSocket,
+    --- Gets the value of the `IP_TTL` option for this socket.
+    ---
+    --- For more information about this option, see [`UdpSocket::set_ttl`].
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::UdpSocket;
+    ---
+    --- let socket = UdpSocket::bind("127.0.0.1:34254").expect("bind should succeed");
+    --- socket.set_ttl(42).expect("set_ttl should succeed");
+    --- assert_eq!(socket.ttl().unwrap(), 42);
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    ttl: (self: net_UdpSocket) -> number,
+}
+export type net_UdpSocket = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::net::udp::UdpSocket", __index: net_UdpSocketFunctions }))
+
+export type num_FpCategory = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::num::FpCategory" }))
+
+type os_fd_OwnedFdFunctions = {
+    --- Creates a new `OwnedFd` instance that shares the same underlying file
+    --- description as the existing `OwnedFd` instance.
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    try_clone: (self: os_fd_OwnedFd) -> os_fd_OwnedFd,
+}
+export type os_fd_OwnedFd = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::os::fd::owned::OwnedFd", __index: os_fd_OwnedFdFunctions }))
+
+type os_unix_net_SocketAddrFunctions = {
+    --- Constructs a `SockAddr` with the family `AF_UNIX` and the provided path.
+    ---
+    --- # Errors
+    ---
+    --- Returns an error if the path is longer than `SUN_LEN` or if it contains
+    --- NULL bytes.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::os::unix::net::SocketAddr;
+    --- use std::path::Path;
+    ---
+    --- # fn main() -> std::io::Result<()> {
+    --- let address = SocketAddr::from_pathname("/path/to/socket")?;
+    --- assert_eq!(address.as_pathname(), Some(Path::new("/path/to/socket")));
+    --- # Ok(())
+    --- # }
+    --- ```
+    ---
+    --- Creating a `SocketAddr` with a NULL byte results in an error.
+    ---
+    --- ```
+    --- use std::os::unix::net::SocketAddr;
+    ---
+    --- assert!(SocketAddr::from_pathname("/path/with/\0/bytes").is_err());
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    from_pathname: (path: string) -> os_unix_net_SocketAddr,
+    --- Returns `true` if the address is unnamed.
+    ---
+    --- # Examples
+    ---
+    --- A named address:
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixListener;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let socket = UnixListener::bind("/tmp/sock")?;
+    ---     let addr = socket.local_addr().expect("Couldn't get local address");
+    ---     assert_eq!(addr.is_unnamed(), false);
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- An unnamed address:
+    ---
+    --- ```
+    --- use std::os::unix::net::UnixDatagram;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let socket = UnixDatagram::unbound()?;
+    ---     let addr = socket.local_addr().expect("Couldn't get local address");
+    ---     assert_eq!(addr.is_unnamed(), true);
+    ---     Ok(())
+    --- }
+    --- ```
+    is_unnamed: (self: os_unix_net_SocketAddr) -> boolean,
+}
+export type os_unix_net_SocketAddr = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::os::unix::net::addr::SocketAddr", __index: os_unix_net_SocketAddrFunctions }))
+
+type os_unix_net_UnixDatagramFunctions = {
+    --- Creates a Unix datagram socket bound to the given path.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixDatagram;
+    ---
+    --- let sock = match UnixDatagram::bind("/path/to/the/socket") {
+    ---     Ok(sock) => sock,
+    ---     Err(e) => {
+    ---         println!("Couldn't bind: {e:?}");
+    ---         return
+    ---     }
+    --- };
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    bind: (path: string) -> os_unix_net_UnixDatagram,
+    --- Creates a Unix datagram socket bound to an address.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::{UnixDatagram};
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let sock1 = UnixDatagram::bind("path/to/socket")?;
+    ---     let addr = sock1.local_addr()?;
+    ---
+    ---     let sock2 = match UnixDatagram::bind_addr(&addr) {
+    ---         Ok(sock) => sock,
+    ---         Err(err) => {
+    ---             println!("Couldn't bind: {err:?}");
+    ---             return Err(err);
+    ---         }
+    ---     };
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    bind_addr: (socket_addr: os_unix_net_SocketAddr) -> os_unix_net_UnixDatagram,
+    --- Connects the socket to the specified path address.
+    ---
+    --- The [`send`] method may be used to send data to the specified address.
+    --- [`recv`] and [`recv_from`] will only receive data from that address.
+    ---
+    --- [`send`]: UnixDatagram::send
+    --- [`recv`]: UnixDatagram::recv
+    --- [`recv_from`]: UnixDatagram::recv_from
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixDatagram;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let sock = UnixDatagram::unbound()?;
+    ---     match sock.connect("/path/to/the/socket") {
+    ---         Ok(sock) => sock,
+    ---         Err(e) => {
+    ---             println!("Couldn't connect: {e:?}");
+    ---             return Err(e)
+    ---         }
+    ---     };
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    connect: (self: os_unix_net_UnixDatagram, path: string) -> (),
+    --- Connects the socket to an address.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::{UnixDatagram};
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let bound = UnixDatagram::bind("/path/to/socket")?;
+    ---     let addr = bound.local_addr()?;
+    ---
+    ---     let sock = UnixDatagram::unbound()?;
+    ---     match sock.connect_addr(&addr) {
+    ---         Ok(sock) => sock,
+    ---         Err(e) => {
+    ---             println!("Couldn't connect: {e:?}");
+    ---             return Err(e)
+    ---         }
+    ---     };
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    connect_addr: (self: os_unix_net_UnixDatagram, socket_addr: os_unix_net_SocketAddr) -> (),
+    --- Returns the address of this socket.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixDatagram;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let sock = UnixDatagram::bind("/path/to/the/socket")?;
+    ---     let addr = sock.local_addr().expect("Couldn't get local address");
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    local_addr: (self: os_unix_net_UnixDatagram) -> os_unix_net_SocketAddr,
+    --- Returns the address of this socket's peer.
+    ---
+    --- The [`connect`] method will connect the socket to a peer.
+    ---
+    --- [`connect`]: UnixDatagram::connect
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixDatagram;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let sock = UnixDatagram::unbound()?;
+    ---     sock.connect("/path/to/the/socket")?;
+    ---
+    ---     let addr = sock.peer_addr().expect("Couldn't get peer address");
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    peer_addr: (self: os_unix_net_UnixDatagram) -> os_unix_net_SocketAddr,
+    --- Sends data on the socket to the socket's peer.
+    ---
+    --- The peer address may be set by the `connect` method, and this method
+    --- will return an error if the socket has not already been connected.
+    ---
+    --- On success, returns the number of bytes written.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixDatagram;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let sock = UnixDatagram::unbound()?;
+    ---     sock.connect("/some/sock").expect("Couldn't connect");
+    ---     sock.send(b"omelette au fromage").expect("send_to function failed");
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    send: (self: os_unix_net_UnixDatagram, buf: string) -> number,
+    --- Sends data on the socket to the specified address.
+    ---
+    --- On success, returns the number of bytes written.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixDatagram;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let sock = UnixDatagram::unbound()?;
+    ---     sock.send_to(b"omelette au fromage", "/some/sock").expect("send_to function failed");
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    send_to: (self: os_unix_net_UnixDatagram, buf: string, path: string) -> number,
+    --- Sends data on the socket to the specified [SocketAddr].
+    ---
+    --- On success, returns the number of bytes written.
+    ---
+    --- [SocketAddr]: crate::os::unix::net::SocketAddr
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::{UnixDatagram};
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let bound = UnixDatagram::bind("/path/to/socket")?;
+    ---     let addr = bound.local_addr()?;
+    ---
+    ---     let sock = UnixDatagram::unbound()?;
+    ---     sock.send_to_addr(b"bacon egg and cheese", &addr).expect("send_to_addr function failed");
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    send_to_addr: (self: os_unix_net_UnixDatagram, buf: string, socket_addr: os_unix_net_SocketAddr) -> number,
+    --- Moves the socket into or out of nonblocking mode.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::os::unix::net::UnixDatagram;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let sock = UnixDatagram::unbound()?;
+    ---     sock.set_nonblocking(true).expect("set_nonblocking function failed");
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    set_nonblocking: (self: os_unix_net_UnixDatagram, nonblocking: boolean) -> (),
+    --- Shut down the read, write, or both halves of this connection.
+    ---
+    --- This function will cause all pending and future I/O calls on the
+    --- specified portions to immediately return with an appropriate value
+    --- (see the documentation of [`Shutdown`]).
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixDatagram;
+    --- use std::net::Shutdown;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let sock = UnixDatagram::unbound()?;
+    ---     sock.shutdown(Shutdown::Both).expect("shutdown function failed");
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    shutdown: (self: os_unix_net_UnixDatagram, how: net_Shutdown) -> (),
+    --- Creates a new independently owned handle to the underlying socket.
+    ---
+    --- The returned `UnixDatagram` is a reference to the same socket that this
+    --- object references. Both handles can be used to accept incoming
+    --- connections and options set on one side will affect the other.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixDatagram;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let sock = UnixDatagram::bind("/path/to/the/socket")?;
+    ---     let sock_copy = sock.try_clone().expect("try_clone failed");
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    try_clone: (self: os_unix_net_UnixDatagram) -> os_unix_net_UnixDatagram,
+    --- Creates a Unix Datagram socket which is not bound to any address.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixDatagram;
+    ---
+    --- let sock = match UnixDatagram::unbound() {
+    ---     Ok(sock) => sock,
+    ---     Err(e) => {
+    ---         println!("Couldn't unbound: {e:?}");
+    ---         return
+    ---     }
+    --- };
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    unbound: () -> os_unix_net_UnixDatagram,
+}
+export type os_unix_net_UnixDatagram = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::os::unix::net::datagram::UnixDatagram", __index: os_unix_net_UnixDatagramFunctions }))
+
+type os_unix_net_UnixListenerFunctions = {
+    --- Creates a new `UnixListener` bound to the specified socket.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixListener;
+    ---
+    --- let listener = match UnixListener::bind("/path/to/the/socket") {
+    ---     Ok(sock) => sock,
+    ---     Err(e) => {
+    ---         println!("Couldn't connect: {e:?}");
+    ---         return
+    ---     }
+    --- };
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    bind: (path: string) -> os_unix_net_UnixListener,
+    --- Creates a new `UnixListener` bound to the specified [`socket address`].
+    ---
+    --- [`socket address`]: crate::os::unix::net::SocketAddr
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::{UnixListener};
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let listener1 = UnixListener::bind("path/to/socket")?;
+    ---     let addr = listener1.local_addr()?;
+    ---
+    ---     let listener2 = match UnixListener::bind_addr(&addr) {
+    ---         Ok(sock) => sock,
+    ---         Err(err) => {
+    ---             println!("Couldn't bind: {err:?}");
+    ---             return Err(err);
+    ---         }
+    ---     };
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    bind_addr: (socket_addr: os_unix_net_SocketAddr) -> os_unix_net_UnixListener,
+    --- Returns the local socket address of this listener.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixListener;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let listener = UnixListener::bind("/path/to/the/socket")?;
+    ---     let addr = listener.local_addr().expect("Couldn't get local address");
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    local_addr: (self: os_unix_net_UnixListener) -> os_unix_net_SocketAddr,
+    --- Moves the socket into or out of nonblocking mode.
+    ---
+    --- This will result in the `accept` operation becoming nonblocking,
+    --- i.e., immediately returning from their calls. If the IO operation is
+    --- successful, `Ok` is returned and no further action is required. If the
+    --- IO operation could not be completed and needs to be retried, an error
+    --- with kind [`io::ErrorKind::WouldBlock`] is returned.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixListener;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let listener = UnixListener::bind("/path/to/the/socket")?;
+    ---     listener.set_nonblocking(true).expect("Couldn't set non blocking");
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    set_nonblocking: (self: os_unix_net_UnixListener, nonblocking: boolean) -> (),
+    --- Creates a new independently owned handle to the underlying socket.
+    ---
+    --- The returned `UnixListener` is a reference to the same socket that this
+    --- object references. Both handles can be used to accept incoming
+    --- connections and options set on one listener will affect the other.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixListener;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let listener = UnixListener::bind("/path/to/the/socket")?;
+    ---     let listener_copy = listener.try_clone().expect("try_clone failed");
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    try_clone: (self: os_unix_net_UnixListener) -> os_unix_net_UnixListener,
+}
+export type os_unix_net_UnixListener = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::os::unix::net::listener::UnixListener", __index: os_unix_net_UnixListenerFunctions }))
+
+type os_unix_net_UnixStreamFunctions = {
+    --- Connects to the socket named by `path`.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixStream;
+    ---
+    --- let socket = match UnixStream::connect("/tmp/sock") {
+    ---     Ok(sock) => sock,
+    ---     Err(e) => {
+    ---         println!("Couldn't connect: {e:?}");
+    ---         return
+    ---     }
+    --- };
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    connect: (path: string) -> os_unix_net_UnixStream,
+    --- Connects to the socket specified by [`address`].
+    ---
+    --- [`address`]: crate::os::unix::net::SocketAddr
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::{UnixListener, UnixStream};
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let listener = UnixListener::bind("/path/to/the/socket")?;
+    ---     let addr = listener.local_addr()?;
+    ---
+    ---     let sock = match UnixStream::connect_addr(&addr) {
+    ---         Ok(sock) => sock,
+    ---         Err(e) => {
+    ---             println!("Couldn't connect: {e:?}");
+    ---             return Err(e)
+    ---         }
+    ---     };
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    connect_addr: (socket_addr: os_unix_net_SocketAddr) -> os_unix_net_UnixStream,
+    --- Returns the socket address of the local half of this connection.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixStream;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let socket = UnixStream::connect("/tmp/sock")?;
+    ---     let addr = socket.local_addr().expect("Couldn't get local address");
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    local_addr: (self: os_unix_net_UnixStream) -> os_unix_net_SocketAddr,
+    --- Returns the socket address of the remote half of this connection.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixStream;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let socket = UnixStream::connect("/tmp/sock")?;
+    ---     let addr = socket.peer_addr().expect("Couldn't get peer address");
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    peer_addr: (self: os_unix_net_UnixStream) -> os_unix_net_SocketAddr,
+    --- Moves the socket into or out of nonblocking mode.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixStream;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let socket = UnixStream::connect("/tmp/sock")?;
+    ---     socket.set_nonblocking(true).expect("Couldn't set nonblocking");
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    set_nonblocking: (self: os_unix_net_UnixStream, nonblocking: boolean) -> (),
+    --- Shuts down the read, write, or both halves of this connection.
+    ---
+    --- This function will cause all pending and future I/O calls on the
+    --- specified portions to immediately return with an appropriate value
+    --- (see the documentation of [`Shutdown`]).
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixStream;
+    --- use std::net::Shutdown;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let socket = UnixStream::connect("/tmp/sock")?;
+    ---     socket.shutdown(Shutdown::Both).expect("shutdown function failed");
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    shutdown: (self: os_unix_net_UnixStream, how: net_Shutdown) -> (),
+    --- Creates a new independently owned handle to the underlying socket.
+    ---
+    --- The returned `UnixStream` is a reference to the same stream that this
+    --- object references. Both handles will read and write the same stream of
+    --- data, and options set on one stream will be propagated to the other
+    --- stream.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixStream;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let socket = UnixStream::connect("/tmp/sock")?;
+    ---     let sock_copy = socket.try_clone().expect("Couldn't clone socket");
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    try_clone: (self: os_unix_net_UnixStream) -> os_unix_net_UnixStream,
+}
+export type os_unix_net_UnixStream = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::os::unix::net::stream::UnixStream", __index: os_unix_net_UnixStreamFunctions }))
+
+type os_windows_io_OwnedHandleFunctions = {
+    --- Creates a new `OwnedHandle` instance that shares the same underlying
+    --- object as the existing `OwnedHandle` instance.
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    try_clone: (self: os_windows_io_OwnedHandle) -> os_windows_io_OwnedHandle,
+}
+export type os_windows_io_OwnedHandle = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::os::windows::io::handle::OwnedHandle", __index: os_windows_io_OwnedHandleFunctions }))
+
+type os_windows_io_OwnedSocketFunctions = {
+    --- Creates a new `OwnedSocket` instance that shares the same underlying
+    --- object as the existing `OwnedSocket` instance.
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    try_clone: (self: os_windows_io_OwnedSocket) -> os_windows_io_OwnedSocket,
+}
+export type os_windows_io_OwnedSocket = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::os::windows::io::socket::OwnedSocket", __index: os_windows_io_OwnedSocketFunctions }))
+
+type path_PathBufFunctions = {
+    --- Append [`self.extension`] with `extension`.
+    ---
+    --- Returns `false` and does nothing if [`self.file_name`] is [`None`],
+    --- returns `true` and updates the extension otherwise.
+    ---
+    --- # Panics
+    ---
+    --- Panics if the passed extension contains a path separator (see
+    --- [`is_separator`]).
+    ---
+    --- # Caveats
+    ---
+    --- The appended `extension` may contain dots and will be used in its entirety,
+    --- but only the part after the final dot will be reflected in
+    --- [`self.extension`].
+    ---
+    --- See the examples below.
+    ---
+    --- [`self.file_name`]: Path::file_name
+    --- [`self.extension`]: Path::extension
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::path::{Path, PathBuf};
+    ---
+    --- let mut p = PathBuf::from("/feel/the");
+    ---
+    --- p.add_extension("formatted");
+    --- assert_eq!(Path::new("/feel/the.formatted"), p.as_path());
+    ---
+    --- p.add_extension("dark.side");
+    --- assert_eq!(Path::new("/feel/the.formatted.dark.side"), p.as_path());
+    ---
+    --- p.set_extension("cookie");
+    --- assert_eq!(Path::new("/feel/the.formatted.dark.cookie"), p.as_path());
+    ---
+    --- p.set_extension("");
+    --- assert_eq!(Path::new("/feel/the.formatted.dark"), p.as_path());
+    ---
+    --- p.add_extension("");
+    --- assert_eq!(Path::new("/feel/the.formatted.dark"), p.as_path());
+    --- ```
+    add_extension: (self: path_PathBuf, extension: string) -> boolean,
+    --- Invokes [`capacity`] on the underlying instance of [`OsString`].
+    ---
+    --- [`capacity`]: OsString::capacity
+    capacity: (self: path_PathBuf) -> number,
+    --- Invokes [`clear`] on the underlying instance of [`OsString`].
+    ---
+    --- [`clear`]: OsString::clear
+    clear: (self: path_PathBuf) -> (),
+    --- Consumes the `PathBuf`, yielding its internal [`OsString`] storage.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::path::PathBuf;
+    ---
+    --- let p = PathBuf::from("/the/head");
+    --- let os_str = p.into_os_string();
+    --- ```
+    into_os_string: (self: path_PathBuf) -> ffi_OsString,
+    --- Allocates an empty `PathBuf`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::path::PathBuf;
+    ---
+    --- let path = PathBuf::new();
+    --- ```
+    new: () -> path_PathBuf,
+    --- Truncates `self` to [`self.parent`].
+    ---
+    --- Returns `false` and does nothing if [`self.parent`] is [`None`].
+    --- Otherwise, returns `true`.
+    ---
+    --- [`self.parent`]: Path::parent
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::path::{Path, PathBuf};
+    ---
+    --- let mut p = PathBuf::from("/spirited/away.rs");
+    ---
+    --- p.pop();
+    --- assert_eq!(Path::new("/spirited"), p);
+    --- p.pop();
+    --- assert_eq!(Path::new("/"), p);
+    --- ```
+    pop: (self: path_PathBuf) -> boolean,
+    --- Extends `self` with `path`.
+    ---
+    --- If `path` is absolute, it replaces the current path.
+    ---
+    --- On Windows:
+    ---
+    --- * if `path` has a root but no prefix (e.g., `\windows`), it
+    ---   replaces everything except for the prefix (if any) of `self`.
+    --- * if `path` has a prefix but no root, it replaces `self`.
+    --- * if `self` has a verbatim prefix (e.g. `\\?\C:\windows`)
+    ---   and `path` is not empty, the new path is normalized: all references
+    ---   to `.` and `..` are removed.
+    ---
+    --- Consider using [`Path::join`] if you need a new `PathBuf` instead of
+    --- using this function on a cloned `PathBuf`.
+    ---
+    --- # Examples
+    ---
+    --- Pushing a relative path extends the existing path:
+    ---
+    --- ```
+    --- use std::path::PathBuf;
+    ---
+    --- let mut path = PathBuf::from("/tmp");
+    --- path.push("file.bk");
+    --- assert_eq!(path, PathBuf::from("/tmp/file.bk"));
+    --- ```
+    ---
+    --- Pushing an absolute path replaces the existing path:
+    ---
+    --- ```
+    --- use std::path::PathBuf;
+    ---
+    --- let mut path = PathBuf::from("/tmp");
+    --- path.push("/etc");
+    --- assert_eq!(path, PathBuf::from("/etc"));
+    --- ```
+    push: (self: path_PathBuf, path: string) -> (),
+    --- Updates [`self.extension`] to `Some(extension)` or to `None` if
+    --- `extension` is empty.
+    ---
+    --- Returns `false` and does nothing if [`self.file_name`] is [`None`],
+    --- returns `true` and updates the extension otherwise.
+    ---
+    --- If [`self.extension`] is [`None`], the extension is added; otherwise
+    --- it is replaced.
+    ---
+    --- If `extension` is the empty string, [`self.extension`] will be [`None`]
+    --- afterwards, not `Some("")`.
+    ---
+    --- # Panics
+    ---
+    --- Panics if the passed extension contains a path separator (see
+    --- [`is_separator`]).
+    ---
+    --- # Caveats
+    ---
+    --- The new `extension` may contain dots and will be used in its entirety,
+    --- but only the part after the final dot will be reflected in
+    --- [`self.extension`].
+    ---
+    --- If the file stem contains internal dots and `extension` is empty, part
+    --- of the old file stem will be considered the new [`self.extension`].
+    ---
+    --- See the examples below.
+    ---
+    --- [`self.file_name`]: Path::file_name
+    --- [`self.extension`]: Path::extension
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::path::{Path, PathBuf};
+    ---
+    --- let mut p = PathBuf::from("/feel/the");
+    ---
+    --- p.set_extension("force");
+    --- assert_eq!(Path::new("/feel/the.force"), p.as_path());
+    ---
+    --- p.set_extension("dark.side");
+    --- assert_eq!(Path::new("/feel/the.dark.side"), p.as_path());
+    ---
+    --- p.set_extension("cookie");
+    --- assert_eq!(Path::new("/feel/the.dark.cookie"), p.as_path());
+    ---
+    --- p.set_extension("");
+    --- assert_eq!(Path::new("/feel/the.dark"), p.as_path());
+    ---
+    --- p.set_extension("");
+    --- assert_eq!(Path::new("/feel/the"), p.as_path());
+    ---
+    --- p.set_extension("");
+    --- assert_eq!(Path::new("/feel/the"), p.as_path());
+    --- ```
+    set_extension: (self: path_PathBuf, extension: string) -> boolean,
+    --- Updates [`self.file_name`] to `file_name`.
+    ---
+    --- If [`self.file_name`] was [`None`], this is equivalent to pushing
+    --- `file_name`.
+    ---
+    --- Otherwise it is equivalent to calling [`pop`] and then pushing
+    --- `file_name`. The new path will be a sibling of the original path.
+    --- (That is, it will have the same parent.)
+    ---
+    --- The argument is not sanitized, so can include separators. This
+    --- behavior may be changed to a panic in the future.
+    ---
+    --- [`self.file_name`]: Path::file_name
+    --- [`pop`]: PathBuf::pop
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::path::PathBuf;
+    ---
+    --- let mut buf = PathBuf::from("/");
+    --- assert!(buf.file_name() == None);
+    ---
+    --- buf.set_file_name("foo.txt");
+    --- assert!(buf == PathBuf::from("/foo.txt"));
+    --- assert!(buf.file_name().is_some());
+    ---
+    --- buf.set_file_name("bar.txt");
+    --- assert!(buf == PathBuf::from("/bar.txt"));
+    ---
+    --- buf.set_file_name("baz");
+    --- assert!(buf == PathBuf::from("/baz"));
+    ---
+    --- buf.set_file_name("../b/c.txt");
+    --- assert!(buf == PathBuf::from("/../b/c.txt"));
+    ---
+    --- buf.set_file_name("baz");
+    --- assert!(buf == PathBuf::from("/../b/baz"));
+    --- ```
+    set_file_name: (self: path_PathBuf, file_name: string) -> (),
+    --- Invokes [`shrink_to`] on the underlying instance of [`OsString`].
+    ---
+    --- [`shrink_to`]: OsString::shrink_to
+    shrink_to: (self: path_PathBuf, min_capacity: number) -> (),
+    --- Invokes [`shrink_to_fit`] on the underlying instance of [`OsString`].
+    ---
+    --- [`shrink_to_fit`]: OsString::shrink_to_fit
+    shrink_to_fit: (self: path_PathBuf) -> (),
+    --- Invokes [`try_reserve`] on the underlying instance of [`OsString`].
+    ---
+    --- [`try_reserve`]: OsString::try_reserve
+    ---
+    --- If it fails, the `code` of the error is `try_reserve_error`.
+    try_reserve: (self: path_PathBuf, additional: number) -> (),
+    --- Invokes [`try_reserve_exact`] on the underlying instance of [`OsString`].
+    ---
+    --- [`try_reserve_exact`]: OsString::try_reserve_exact
+    ---
+    --- If it fails, the `code` of the error is `try_reserve_error`.
+    try_reserve_exact: (self: path_PathBuf, additional: number) -> (),
+}
+export type path_PathBuf = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::path::PathBuf", __index: path_PathBufFunctions }))
+
+type process_ChildFunctions = {
+    --- Returns the OS-assigned process identifier associated with this child.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::process::Command;
+    ---
+    --- let mut command = Command::new("ls");
+    --- if let Ok(child) = command.spawn() {
+    ---     println!("Child's ID is {}", child.id());
+    --- } else {
+    ---     println!("ls command didn't start");
+    --- }
+    --- ```
+    id: (self: process_Child) -> number,
+    --- Forces the child process to exit. If the child has already exited, `Ok(())`
+    --- is returned.
+    ---
+    --- The mapping to [`ErrorKind`]s is not part of the compatibility contract of the function.
+    ---
+    --- This is equivalent to sending a SIGKILL on Unix platforms.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::process::Command;
+    ---
+    --- let mut command = Command::new("yes");
+    --- if let Ok(mut child) = command.spawn() {
+    ---     child.kill().expect("process should be killed");
+    --- } else {
+    ---     println!("yes command didn't start");
+    --- }
+    --- ```
+    ---
+    --- [`ErrorKind`]: io::ErrorKind
+    --- [`InvalidInput`]: io::ErrorKind::InvalidInput
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    kill: (self: process_Child) -> (),
+    --- Waits for the child to exit completely, returning the status that it
+    --- exited with. This function will continue to have the same return value
+    --- after it has been called at least once.
+    ---
+    --- The stdin handle to the child process, if any, will be closed
+    --- before waiting. This helps avoid deadlock: it ensures that the
+    --- child does not block waiting for input from the parent, while
+    --- the parent waits for the child to exit.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::process::Command;
+    ---
+    --- let mut command = Command::new("ls");
+    --- if let Ok(mut child) = command.spawn() {
+    ---     child.wait().expect("child should be running");
+    ---     println!("Child has finished its execution!");
+    --- } else {
+    ---     println!("ls command didn't start");
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    wait: (self: process_Child) -> process_ExitStatus,
+    --- Simultaneously waits for the child to exit and collect all remaining
+    --- output on the stdout/stderr handles, returning an `Output`
+    --- instance.
+    ---
+    --- The stdin handle to the child process, if any, will be closed
+    --- before waiting. This helps avoid deadlock: it ensures that the
+    --- child does not block waiting for input from the parent, while
+    --- the parent waits for the child to exit.
+    ---
+    --- By default, stdin, stdout and stderr are inherited from the parent.
+    --- In order to capture the output into this `Result<Output>` it is
+    --- necessary to create new pipes between parent and child. Use
+    --- `stdout(Stdio::piped())` or `stderr(Stdio::piped())`, respectively.
+    ---
+    --- # Examples
+    ---
+    --- ```should_panic
+    --- use std::process::{Command, Stdio};
+    ---
+    --- let child = Command::new("/bin/cat")
+    ---     .arg("file.txt")
+    ---     .stdout(Stdio::piped())
+    ---     .spawn()
+    ---     .expect("child should spawn");
+    ---
+    --- let output = child
+    ---     .wait_with_output()
+    ---     .expect("wait_with_output on child should succeed");
+    ---
+    --- assert!(output.status.success());
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    wait_with_output: (self: process_Child) -> process_Output,
+}
+export type process_Child = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::process::Child", __index: process_ChildFunctions }))
+
+type process_CommandFunctions = {
+    --- Constructs a new `Command` for launching the program at
+    --- path `program`, with the following default configuration:
+    ---
+    --- * No arguments to the program
+    --- * Inherit the current process's environment
+    --- * Inherit the current process's working directory
+    --- * Inherit stdin/stdout/stderr for [`spawn`] or [`status`], but create pipes for [`output`]
+    ---
+    --- [`spawn`]: Self::spawn
+    --- [`status`]: Self::status
+    --- [`output`]: Self::output
+    ---
+    --- Builder methods are provided to change these defaults and
+    --- otherwise configure the process.
+    ---
+    --- If `program` is not an absolute path, the `PATH` environment variable
+    --- will be searched in an OS-defined way.
+    ---
+    --- # Platform-specific behavior
+    ---
+    --- The details below describe the current behavior, but these details
+    --- may change in future versions of Rust.
+    ---
+    --- On Unix, the `PATH` searched comes from the child's environment:
+    ---
+    --- - If the environment is unmodified, the child inherits the parent's
+    ---   `PATH` and that is what is searched.
+    --- - If `PATH` is explicitly set via [`env`], that new value is searched.
+    --- - If [`env_clear`] or [`env_remove`] removes `PATH` without a
+    ---   replacement, `execvp` falls back to an OS-defined default (typically
+    ---   `/bin:/usr/bin`), **not** the parent's `PATH`. This may fail to find
+    ---   programs that rely on the parent's `PATH`.
+    ---
+    --- To avoid surprises, use an absolute path or explicitly set `PATH` on
+    --- the `Command` when modifying the child's environment.
+    ---
+    --- On Windows, Rust resolves the executable path before spawning, rather
+    --- than passing the name to `CreateProcessW` for resolution. When
+    --- `program` is not an absolute path, the following locations are searched
+    --- in order:
+    ---
+    --- 1. The child's `PATH`, if explicitly set via [`env`].
+    --- 2. The directory of the current executable.
+    --- 3. The system directory (`GetSystemDirectoryW`).
+    --- 4. The Windows directory (`GetWindowsDirectoryW`).
+    --- 5. The parent process's `PATH`.
+    ---
+    --- Note: when `PATH` is cleared via [`env_clear`] or [`env_remove`] on
+    --- Windows, step 1 is skipped but the parent process's `PATH` is still
+    --- searched at step 5, unlike on Unix.
+    ---
+    --- For executable files, the `.exe` extension may be omitted. Files with
+    --- other extensions must include the extension, otherwise they will not be
+    --- found. Note that this behavior has some known limitations
+    --- (see issue #37519).
+    ---
+    --- [`env`]: Self::env
+    --- [`env_remove`]: Self::env_remove
+    --- [`env_clear`]: Self::env_clear
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::process::Command;
+    ---
+    --- Command::new("sh")
+    ---     .spawn()
+    ---     .expect("sh command should start");
+    --- ```
+    ---
+    --- # Caveats
+    ---
+    --- [`Command::new`] is only intended to accept the path of the program. If you pass a program
+    --- path along with arguments like `Command::new("ls -l").spawn()`, it will try to search for
+    --- `ls -l` literally. The arguments need to be passed separately, such as via [`arg`] or
+    --- [`args`].
+    ---
+    --- ```no_run
+    --- use std::process::Command;
+    ---
+    --- Command::new("ls")
+    ---     .arg("-l") // arg passed separately
+    ---     .spawn()
+    ---     .expect("ls command should start");
+    --- ```
+    ---
+    --- [`arg`]: Self::arg
+    --- [`args`]: Self::args
+    new: (program: string) -> process_Command,
+    --- Executes the command as a child process, waiting for it to finish and
+    --- collecting all of its output.
+    ---
+    --- By default, stdout and stderr are captured (and used to provide the
+    --- resulting output). Stdin is not inherited from the parent and any
+    --- attempt by the child process to read from the stdin stream will result
+    --- in the stream immediately closing.
+    ---
+    --- # Errors
+    ---
+    --- Like [`spawn`], this method returns an [`io::Error`] if the child
+    --- process could not be spawned; see [`spawn`] for the common reasons. It
+    --- may also return an error if reading the child's output or waiting on the
+    --- child fails.
+    ---
+    --- Note that this method does **not** return an error if the child runs and
+    --- then exits unsuccessfully, or is terminated by a signal. In those cases
+    --- it still returns [`Ok`], and the outcome is reflected in the
+    --- [`ExitStatus`] stored in the returned [`Output`].
+    ---
+    --- [`spawn`]: Command::spawn
+    ---
+    --- # Examples
+    ---
+    --- ```should_panic
+    --- use std::process::Command;
+    --- use std::io::{self, Write};
+    --- let output = Command::new("/bin/cat")
+    ---     .arg("file.txt")
+    ---     .output()?;
+    ---
+    --- println!("status: {}", output.status);
+    --- io::stdout().write_all(&output.stdout)?;
+    --- io::stderr().write_all(&output.stderr)?;
+    ---
+    --- assert!(output.status.success());
+    --- # io::Result::Ok(())
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    output: (self: process_Command) -> process_Output,
+    --- Executes the command as a child process, returning a handle to it.
+    ---
+    --- By default, stdin, stdout and stderr are inherited from the parent.
+    ---
+    --- # Errors
+    ---
+    --- This method returns an [`io::Error`] if the child process could not be
+    --- spawned. Common reasons include:
+    ---
+    --- * the program could not be found (for example, it does not exist, or,
+    ---   when given a bare name, it is not present in the `PATH`);
+    --- * the current process does not have permission to execute the program
+    ---   (for example, the file is not marked executable, or execution is
+    ---   denied by a security policy such as `seccomp`);
+    --- * the operating system could not create the new process because of
+    ---   resource exhaustion (for example, a limit on the number of processes
+    ---   was reached).
+    ---
+    --- An error is only returned for failures that occur while the child is
+    --- being spawned. Once the child has started successfully, anything that
+    --- happens to it afterwards — including being terminated by a signal — is
+    --- reported through its [`ExitStatus`] rather than as an error from the
+    --- spawning method.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::process::Command;
+    ---
+    --- Command::new("ls")
+    ---     .spawn()
+    ---     .expect("ls command should start");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    spawn: (self: process_Command) -> process_Child,
+    --- Executes a command as a child process, waiting for it to finish and
+    --- collecting its status.
+    ---
+    --- By default, stdin, stdout and stderr are inherited from the parent.
+    ---
+    --- # Errors
+    ---
+    --- Like [`spawn`], this method returns an [`io::Error`] if the child
+    --- process could not be spawned; see [`spawn`] for the common reasons. It
+    --- may also return an error if waiting on the child fails.
+    ---
+    --- Note that this method does **not** return an error if the child runs and
+    --- then exits unsuccessfully, or is terminated by a signal. In those cases
+    --- it still returns [`Ok`], and the outcome is reflected in the returned
+    --- [`ExitStatus`].
+    ---
+    --- [`spawn`]: Command::spawn
+    ---
+    --- # Examples
+    ---
+    --- ```should_panic
+    --- use std::process::Command;
+    ---
+    --- let status = Command::new("/bin/cat")
+    ---     .arg("file.txt")
+    ---     .status()
+    ---     .expect("process should execute successfully");
+    ---
+    --- println!("process finished with: {status}");
+    ---
+    --- assert!(status.success());
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    status: (self: process_Command) -> process_ExitStatus,
+}
+export type process_Command = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::process::Command", __index: process_CommandFunctions }))
+
+type process_ExitStatusFunctions = {
+    --- Was termination successful? Signal termination is not considered a
+    --- success, and success is defined as a zero exit status.
+    ---
+    --- # Examples
+    ---
+    --- ```rust,no_run
+    --- use std::process::Command;
+    ---
+    --- let status = Command::new("mkdir")
+    ---     .arg("projects")
+    ---     .status()
+    ---     .expect("mkdir command should execute successfully");
+    ---
+    --- if status.success() {
+    ---     println!("'projects/' directory created");
+    --- } else {
+    ---     println!("failed to create 'projects/' directory: {status}");
+    --- }
+    --- ```
+    success: (self: process_ExitStatus) -> boolean,
+}
+export type process_ExitStatus = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::process::ExitStatus", __index: process_ExitStatusFunctions }))
+
+export type process_Output = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::process::Output" }))
+
+type process_StdioFunctions = {
+    --- The child inherits from the corresponding parent descriptor.
+    ---
+    --- # Examples
+    ---
+    --- With stdout:
+    ---
+    --- ```no_run
+    --- use std::process::{Command, Stdio};
+    ---
+    --- let output = Command::new("echo")
+    ---     .arg("Hello, world!")
+    ---     .stdout(Stdio::inherit())
+    ---     .output()
+    ---     .expect("process should execute successfully");
+    ---
+    --- assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+    --- // "Hello, world!" echoed to console
+    --- ```
+    ---
+    --- With stdin:
+    ---
+    --- ```no_run
+    --- use std::process::{Command, Stdio};
+    --- use std::io::{self, Write};
+    ---
+    --- let output = Command::new("rev")
+    ---     .stdin(Stdio::inherit())
+    ---     .stdout(Stdio::piped())
+    ---     .output()?;
+    ---
+    --- print!("You piped in the reverse of: ");
+    --- io::stdout().write_all(&output.stdout)?;
+    --- # io::Result::Ok(())
+    --- ```
+    inherit: () -> process_Stdio,
+    --- This stream will be ignored. This is the equivalent of attaching the
+    --- stream to `/dev/null`.
+    ---
+    --- # Examples
+    ---
+    --- With stdout:
+    ---
+    --- ```no_run
+    --- use std::process::{Command, Stdio};
+    ---
+    --- let output = Command::new("echo")
+    ---     .arg("Hello, world!")
+    ---     .stdout(Stdio::null())
+    ---     .output()
+    ---     .expect("process should execute successfully");
+    ---
+    --- assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+    --- // Nothing echoed to console
+    --- ```
+    ---
+    --- With stdin:
+    ---
+    --- ```no_run
+    --- use std::process::{Command, Stdio};
+    ---
+    --- let output = Command::new("rev")
+    ---     .stdin(Stdio::null())
+    ---     .stdout(Stdio::piped())
+    ---     .output()
+    ---     .expect("process should execute successfully");
+    ---
+    --- assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+    --- // Ignores any piped-in input
+    --- ```
+    null: () -> process_Stdio,
+    --- A new pipe should be arranged to connect the parent and child processes.
+    ---
+    --- # Examples
+    ---
+    --- With stdout:
+    ---
+    --- ```no_run
+    --- use std::process::{Command, Stdio};
+    ---
+    --- let output = Command::new("echo")
+    ---     .arg("Hello, world!")
+    ---     .stdout(Stdio::piped())
+    ---     .output()
+    ---     .expect("process should execute successfully");
+    ---
+    --- assert_eq!(String::from_utf8_lossy(&output.stdout), "Hello, world!\n");
+    --- // Nothing echoed to console
+    --- ```
+    ---
+    --- With stdin:
+    ---
+    --- ```no_run
+    --- use std::io::Write;
+    --- use std::process::{Command, Stdio};
+    ---
+    --- let mut child = Command::new("rev")
+    ---     .stdin(Stdio::piped())
+    ---     .stdout(Stdio::piped())
+    ---     .spawn()
+    ---     .expect("rev command should start");
+    ---
+    --- let mut stdin = child.stdin.take().expect("child stdin should be retrievable");
+    --- std::thread::spawn(move || {
+    ---     stdin.write_all("Hello, world!".as_bytes()).expect("writing to child stdin should succeed");
+    --- });
+    ---
+    --- let output = child.wait_with_output().expect("child stdout should be able to be read");
+    --- assert_eq!(String::from_utf8_lossy(&output.stdout), "!dlrow ,olleH");
+    --- ```
+    ---
+    --- Writing more than a pipe buffer's worth of input to stdin without also reading
+    --- stdout and stderr at the same time may cause a deadlock.
+    --- This is an issue when running any program that doesn't guarantee that it reads
+    --- its entire stdin before writing more than a pipe buffer's worth of output.
+    --- The size of a pipe buffer varies on different targets.
+    piped: () -> process_Stdio,
+}
+export type process_Stdio = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::process::Stdio", __index: process_StdioFunctions }))
+
+type str_Utf8ErrorFunctions = {
+    --- Returns the index in the given string up to which valid UTF-8 was
+    --- verified.
+    ---
+    --- It is the maximum index such that `from_utf8(&input[..index])`
+    --- would return `Ok(_)`.
+    ---
+    --- # Examples
+    ---
+    --- Basic usage:
+    ---
+    --- ```
+    --- use std::str;
+    ---
+    --- // some invalid bytes, in a vector
+    --- let sparkle_heart = vec![0, 159, 146, 150];
+    ---
+    --- // std::str::from_utf8 returns a Utf8Error
+    --- let error = str::from_utf8(&sparkle_heart).unwrap_err();
+    ---
+    --- // the second byte is invalid here
+    --- assert_eq!(1, error.valid_up_to());
+    --- ```
+    valid_up_to: (self: str_Utf8Error) -> number,
+}
+export type str_Utf8Error = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::str::error::Utf8Error", __index: str_Utf8ErrorFunctions }))
+
+type string_FromUtf8ErrorFunctions = {
+    --- Returns a slice of [`u8`]s bytes that were attempted to convert to a `String`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- // some invalid bytes, in a vector
+    --- let bytes = vec![0, 159];
+    ---
+    --- let value = String::from_utf8(bytes);
+    ---
+    --- assert_eq!(&[0, 159], value.unwrap_err().as_bytes());
+    --- ```
+    as_bytes: (self: string_FromUtf8Error) -> string,
+    --- Returns the bytes that were attempted to convert to a `String`.
+    ---
+    --- This method is carefully constructed to avoid allocation. It will
+    --- consume the error, moving out the bytes, so that a copy of the bytes
+    --- does not need to be made.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- // some invalid bytes, in a vector
+    --- let bytes = vec![0, 159];
+    ---
+    --- let value = String::from_utf8(bytes);
+    ---
+    --- assert_eq!(vec![0, 159], value.unwrap_err().into_bytes());
+    --- ```
+    into_bytes: (self: string_FromUtf8Error) -> string,
+    --- Converts the bytes into a `String` lossily, substituting invalid UTF-8
+    --- sequences with replacement characters.
+    ---
+    --- See [`String::from_utf8_lossy`] for more details on replacement of
+    --- invalid sequences, and [`String::from_utf8_lossy_owned`] for the
+    --- `String` function which corresponds to this function.
+    ---
+    --- This is useful in conjunction with [`String::from_utf8`] when you need
+    --- to branch on whether the bytes are valid UTF-8, but still want to
+    --- recover a lossily converted `String` in the error case. Use
+    --- [`String::from_utf8_lossy_owned`] if you always need a lossily converted
+    --- `String`.
+    ---
+    --- Since the original [`String::from_utf8`] error records where validation
+    --- stopped, this method does not need to re-check the already valid prefix
+    --- of the byte sequence.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- // some invalid bytes
+    --- let input: Vec<u8> = b"Hello \xF0\x90\x80World".into();
+    ---
+    --- let (output, had_invalid_utf8) = match String::from_utf8(input) {
+    ---     Ok(output) => (output, false),
+    ---     Err(error) => {
+    ---         // The bytes were not valid UTF-8, but we can still recover a string.
+    ---         (error.into_utf8_lossy(), true)
+    ---     }
+    --- };
+    ---
+    --- assert_eq!(String::from("Hello �World"), output);
+    --- assert!(had_invalid_utf8);
+    --- ```
+    into_utf8_lossy: (self: string_FromUtf8Error) -> string,
+    --- Fetch a `Utf8Error` to get more details about the conversion failure.
+    ---
+    --- The [`Utf8Error`] type provided by [`std::str`] represents an error that may
+    --- occur when converting a slice of [`u8`]s to a [`&str`]. In this sense, it's
+    --- an analogue to `FromUtf8Error`. See its documentation for more details
+    --- on using it.
+    ---
+    --- [`std::str`]: core::str "std::str"
+    --- [`&str`]: prim@str "&str"
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- // some invalid bytes, in a vector
+    --- let bytes = vec![0, 159];
+    ---
+    --- let error = String::from_utf8(bytes).unwrap_err().utf8_error();
+    ---
+    --- // the first byte is invalid here
+    --- assert_eq!(1, error.valid_up_to());
+    --- ```
+    utf8_error: (self: string_FromUtf8Error) -> str_Utf8Error,
+}
+export type string_FromUtf8Error = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::string::FromUtf8Error", __index: string_FromUtf8ErrorFunctions }))
+
+type sync_BarrierFunctions = {
+    --- Creates a new barrier that can block a given number of threads.
+    ---
+    --- A barrier will block all threads which call [`wait()`] until the `n`th thread calls [`wait()`],
+    --- and then wake up all threads at once.
+    ---
+    --- [`wait()`]: Barrier::wait
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::Barrier;
+    ---
+    --- let barrier = Barrier::new(10);
+    --- ```
+    new: (n: number) -> sync_Barrier,
+    --- Blocks the current thread until all threads have rendezvoused here.
+    ---
+    --- Barriers are re-usable after all threads have rendezvoused once, and can
+    --- be used continuously.
+    ---
+    --- A single (arbitrary) thread will receive a [`BarrierWaitResult`] that
+    --- returns `true` from [`BarrierWaitResult::is_leader()`] when returning
+    --- from this function, and all other threads will receive a result that
+    --- will return `false` from [`BarrierWaitResult::is_leader()`].
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::Barrier;
+    --- use std::thread;
+    ---
+    --- let n = 10;
+    --- let barrier = Barrier::new(n);
+    --- thread::scope(|s| {
+    ---     for _ in 0..n {
+    ---         // The same messages will be printed together.
+    ---         // You will NOT see any interleaving.
+    ---         s.spawn(|| {
+    ---             println!("before wait");
+    ---             barrier.wait();
+    ---             println!("after wait");
+    ---         });
+    ---     }
+    --- });
+    --- ```
+    wait: (self: sync_Barrier) -> sync_BarrierWaitResult,
+}
+export type sync_Barrier = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::barrier::Barrier", __index: sync_BarrierFunctions }))
+
+type sync_BarrierWaitResultFunctions = {
+    --- Returns `true` if this thread is the "leader thread" for the call to
+    --- [`Barrier::wait()`].
+    ---
+    --- Only one thread will have `true` returned from their result, all other
+    --- threads will have `false` returned.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::Barrier;
+    ---
+    --- let barrier = Barrier::new(1);
+    --- let barrier_wait_result = barrier.wait();
+    --- println!("{:?}", barrier_wait_result.is_leader());
+    --- ```
+    is_leader: (self: sync_BarrierWaitResult) -> boolean,
+}
+export type sync_BarrierWaitResult = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::barrier::BarrierWaitResult", __index: sync_BarrierWaitResultFunctions }))
+
+type sync_CondvarFunctions = {
+    --- Creates a new condition variable which is ready to be waited on and
+    --- notified.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::Condvar;
+    ---
+    --- let condvar = Condvar::new();
+    --- ```
+    new: () -> sync_Condvar,
+    --- Wakes up all blocked threads on this condvar.
+    ---
+    --- This method will ensure that any current waiters on the condition
+    --- variable are awoken. Calls to `notify_all()` are not buffered in any
+    --- way.
+    ---
+    --- To wake up only one thread, see [`notify_one`].
+    ---
+    --- [`notify_one`]: Self::notify_one
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::{Arc, Mutex, Condvar};
+    --- use std::thread;
+    ---
+    --- let pair = Arc::new((Mutex::new(false), Condvar::new()));
+    --- let pair2 = Arc::clone(&pair);
+    ---
+    --- thread::spawn(move || {
+    ---     let (lock, cvar) = &*pair2;
+    ---     let mut started = lock.lock().unwrap();
+    ---     *started = true;
+    ---     // We notify the condvar that the value has changed.
+    ---     cvar.notify_all();
+    --- });
+    ---
+    --- // Wait for the thread to start up.
+    --- let (lock, cvar) = &*pair;
+    --- let mut started = lock.lock().unwrap();
+    --- // As long as the value inside the `Mutex<bool>` is `false`, we wait.
+    --- while !*started {
+    ---     started = cvar.wait(started).unwrap();
+    --- }
+    --- ```
+    notify_all: (self: sync_Condvar) -> (),
+    --- Wakes up one blocked thread on this condvar.
+    ---
+    --- If there is a blocked thread on this condition variable, then it will
+    --- be woken up from its call to [`wait`] or [`wait_timeout`]. Calls to
+    --- `notify_one` are not buffered in any way.
+    ---
+    --- To wake up all threads, see [`notify_all`].
+    ---
+    --- [`wait`]: Self::wait
+    --- [`wait_timeout`]: Self::wait_timeout
+    --- [`notify_all`]: Self::notify_all
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::{Arc, Mutex, Condvar};
+    --- use std::thread;
+    ---
+    --- let pair = Arc::new((Mutex::new(false), Condvar::new()));
+    --- let pair2 = Arc::clone(&pair);
+    ---
+    --- thread::spawn(move || {
+    ---     let (lock, cvar) = &*pair2;
+    ---     let mut started = lock.lock().unwrap();
+    ---     *started = true;
+    ---     // We notify the condvar that the value has changed.
+    ---     cvar.notify_one();
+    --- });
+    ---
+    --- // Wait for the thread to start up.
+    --- let (lock, cvar) = &*pair;
+    --- let mut started = lock.lock().unwrap();
+    --- // As long as the value inside the `Mutex<bool>` is `false`, we wait.
+    --- while !*started {
+    ---     started = cvar.wait(started).unwrap();
+    --- }
+    --- ```
+    notify_one: (self: sync_Condvar) -> (),
+}
+export type sync_Condvar = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::poison::condvar::Condvar", __index: sync_CondvarFunctions }))
+
+type sync_OnceFunctions = {
+    --- Returns `true` if some [`call_once()`] call has completed
+    --- successfully. Specifically, `is_completed` will return false in
+    --- the following situations:
+    ---   * [`call_once()`] was not called at all,
+    ---   * [`call_once()`] was called, but has not yet completed,
+    ---   * the [`Once`] instance is poisoned
+    ---
+    --- This function returning `false` does not mean that [`Once`] has not been
+    --- executed. For example, it may have been executed in the time between
+    --- when `is_completed` starts executing and when it returns, in which case
+    --- the `false` return value would be stale (but still permissible).
+    ---
+    --- [`call_once()`]: Once::call_once
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::Once;
+    ---
+    --- static INIT: Once = Once::new();
+    ---
+    --- assert_eq!(INIT.is_completed(), false);
+    --- INIT.call_once(|| {
+    ---     assert_eq!(INIT.is_completed(), false);
+    --- });
+    --- assert_eq!(INIT.is_completed(), true);
+    --- ```
+    ---
+    --- ```
+    --- use std::sync::Once;
+    --- use std::thread;
+    ---
+    --- static INIT: Once = Once::new();
+    ---
+    --- assert_eq!(INIT.is_completed(), false);
+    --- let handle = thread::spawn(|| {
+    ---     INIT.call_once(|| panic!());
+    --- });
+    --- assert!(handle.join().is_err());
+    --- assert_eq!(INIT.is_completed(), false);
+    --- ```
+    is_completed: (self: sync_Once) -> boolean,
+    --- Creates a new `Once` value.
+    new: () -> sync_Once,
+    --- Blocks the current thread until initialization has completed.
+    ---
+    --- # Example
+    ---
+    --- ```rust
+    --- use std::sync::Once;
+    --- use std::thread;
+    ---
+    --- static READY: Once = Once::new();
+    ---
+    --- let thread = thread::spawn(|| {
+    ---     READY.wait();
+    ---     println!("everything is ready");
+    --- });
+    ---
+    --- READY.call_once(|| println!("performing setup"));
+    --- ```
+    ---
+    --- # Panics
+    ---
+    --- If this [`Once`] has been poisoned because an initialization closure has
+    --- panicked, this method will also panic. Use [`wait_force`](Self::wait_force)
+    --- if this behavior is not desired.
+    wait: (self: sync_Once) -> (),
+    --- Blocks the current thread until initialization has completed, ignoring
+    --- poisoning.
+    ---
+    --- If this [`Once`] has been poisoned, this function blocks until it
+    --- becomes completed, unlike [`Once::wait()`], which panics in this case.
+    wait_force: (self: sync_Once) -> (),
+}
+export type sync_Once = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::once::Once", __index: sync_OnceFunctions }))
+
+type sync_OnceStateFunctions = {
+    --- Returns `true` if the associated [`Once`] was poisoned prior to the
+    --- invocation of the closure passed to [`Once::call_once_force()`].
+    ---
+    --- # Examples
+    ---
+    --- A poisoned [`Once`]:
+    ---
+    --- ```
+    --- use std::sync::Once;
+    --- use std::thread;
+    ---
+    --- static INIT: Once = Once::new();
+    ---
+    --- // poison the once
+    --- let handle = thread::spawn(|| {
+    ---     INIT.call_once(|| panic!());
+    --- });
+    --- assert!(handle.join().is_err());
+    ---
+    --- INIT.call_once_force(|state| {
+    ---     assert!(state.is_poisoned());
+    --- });
+    --- ```
+    ---
+    --- An unpoisoned [`Once`]:
+    ---
+    --- ```
+    --- use std::sync::Once;
+    ---
+    --- static INIT: Once = Once::new();
+    ---
+    --- INIT.call_once_force(|state| {
+    ---     assert!(!state.is_poisoned());
+    --- });
+    is_poisoned: (self: sync_OnceState) -> boolean,
+}
+export type sync_OnceState = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::once::OnceState", __index: sync_OnceStateFunctions }))
+
+type sync_WaitTimeoutResultFunctions = {
+    --- Returns `true` if the wait was known to have timed out.
+    ---
+    --- # Examples
+    ---
+    --- This example spawns a thread which will sleep 20 milliseconds before
+    --- updating a boolean value and then notifying the condvar.
+    ---
+    --- The main thread will wait with a 10 millisecond timeout on the condvar
+    --- and will leave the loop upon timeout.
+    ---
+    --- ```
+    --- use std::sync::{Arc, Condvar, Mutex};
+    --- use std::thread;
+    --- use std::time::Duration;
+    ---
+    --- let pair = Arc::new((Mutex::new(false), Condvar::new()));
+    --- let pair2 = Arc::clone(&pair);
+    ---
+    --- # let handle =
+    --- thread::spawn(move || {
+    ---     let (lock, cvar) = &*pair2;
+    ---
+    ---     // Let's wait 20 milliseconds before notifying the condvar.
+    ---     thread::sleep(Duration::from_millis(20));
+    ---
+    ---     let mut started = lock.lock().unwrap();
+    ---     // We update the boolean value.
+    ---     *started = true;
+    ---     cvar.notify_one();
+    --- });
+    ---
+    --- // Wait for the thread to start up.
+    --- let (lock, cvar) = &*pair;
+    --- loop {
+    ---     // Let's put a timeout on the condvar's wait.
+    ---     let result = cvar.wait_timeout(lock.lock().unwrap(), Duration::from_millis(10)).unwrap();
+    ---     // 10 milliseconds have passed.
+    ---     if result.1.timed_out() {
+    ---         // timed out now and we can leave.
+    ---         break
+    ---     }
+    --- }
+    --- # // Prevent leaks for Miri.
+    --- # let _ = handle.join();
+    --- ```
+    timed_out: (self: sync_WaitTimeoutResult) -> boolean,
+}
+export type sync_WaitTimeoutResult = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::WaitTimeoutResult", __index: sync_WaitTimeoutResultFunctions }))
+
+export type sync_atomic_Ordering = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::sync::atomic::Ordering" }))
+
+type task_WakerFunctions = {
+    --- Wakes up the task associated with this `Waker`.
+    ---
+    --- As long as the executor keeps running and the task is not finished,
+    --- it is guaranteed that each invocation of [`wake()`](Self::wake) (or
+    --- [`wake_by_ref()`](Self::wake_by_ref)) will be followed by at least one
+    --- [`poll()`] of the task to which this `Waker` belongs, such that the call to
+    --- [`wake()`](Self::wake) (or [`wake_by_ref()`](Self::wake_by_ref)) _happens-before_
+    --- the beginning of the invocation of [`poll()`]. This makes it possible to temporarily
+    --- yield to other tasks while running potentially unbounded processing loops.
+    ---
+    --- Note that the above implies that multiple wake-ups may be coalesced into a
+    --- single [`poll()`] invocation by the executor.
+    ---
+    --- Also note that yielding to competing tasks is not guaranteed: it is the
+    --- executor’s choice which task to run and the executor may choose to run the
+    --- current task again.
+    ---
+    --- [`poll()`]: crate::future::Future::poll
+    wake: (self: task_Waker) -> (),
+    --- Wakes up the task associated with this `Waker` without consuming the `Waker`.
+    ---
+    --- This is similar to [`wake()`](Self::wake), but may be slightly less efficient in
+    --- the case where an owned `Waker` is available. This method should be preferred to
+    --- calling `waker.clone().wake()`.
+    wake_by_ref: (self: task_Waker) -> (),
+    --- Returns `true` if this `Waker` and another `Waker` would awake the same task.
+    ---
+    --- This function works on a best-effort basis, and may return false even
+    --- when the `Waker`s would awaken the same task. However, if this function
+    --- returns `true`, it is guaranteed that the `Waker`s will awaken the same task.
+    ---
+    --- This function is primarily used for optimization purposes — for example,
+    --- this type's [`clone_from`](Self::clone_from) implementation uses it to
+    --- avoid cloning the waker when they would wake the same task anyway.
+    will_wake: (self: task_Waker, other: task_Waker) -> boolean,
+}
+export type task_Waker = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::task::wake::Waker", __index: task_WakerFunctions }))
+
+type thread_BuilderFunctions = {
+    --- Generates the base configuration for spawning a thread, from which
+    --- configuration methods can be chained.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::thread;
+    ---
+    --- let builder = thread::Builder::new()
+    ---                               .name("foo".into())
+    ---                               .stack_size(32 * 1024);
+    ---
+    --- let handler = builder.spawn(|| {
+    ---     // thread code
+    --- }).unwrap();
+    ---
+    --- handler.join().unwrap();
+    --- ```
+    new: () -> thread_Builder,
+    --- Sets the size of the stack (in bytes) for the new thread.
+    ---
+    --- The actual stack size may be greater than this value if
+    --- the platform specifies a minimal stack size.
+    ---
+    --- For more information about the stack size for threads, see
+    --- [this module-level documentation][stack-size].
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::thread;
+    ---
+    --- let builder = thread::Builder::new().stack_size(32 * 1024);
+    --- ```
+    ---
+    --- [stack-size]: ./index.html#stack-size
+    stack_size: (self: thread_Builder, size: number) -> thread_Builder,
+}
+export type thread_Builder = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::thread::builder::Builder", __index: thread_BuilderFunctions }))
+
+type thread_ThreadFunctions = {
+    --- Gets the thread's unique identifier.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::thread;
+    ---
+    --- let other_thread = thread::spawn(|| {
+    ---     thread::current().id()
+    --- });
+    ---
+    --- let other_thread_id = other_thread.join().unwrap();
+    --- assert!(thread::current().id() != other_thread_id);
+    --- ```
+    id: (self: thread_Thread) -> thread_ThreadId,
+    --- Atomically makes the handle's token available if it is not already.
+    ---
+    --- Every thread is equipped with some basic low-level blocking support, via
+    --- the [`park`] function and the `unpark()` method. These can be used as a
+    --- more CPU-efficient implementation of a spinlock.
+    ---
+    --- See the [park documentation] for more details.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::thread;
+    --- use std::time::Duration;
+    --- use std::sync::atomic::{AtomicBool, Ordering};
+    ---
+    --- static QUEUED: AtomicBool = AtomicBool::new(false);
+    ---
+    --- let parked_thread = thread::Builder::new()
+    ---     .spawn(|| {
+    ---         println!("Parking thread");
+    ---         QUEUED.store(true, Ordering::Release);
+    ---         thread::park();
+    ---         println!("Thread unparked");
+    ---     })
+    ---     .unwrap();
+    ---
+    --- // Let some time pass for the thread to be spawned.
+    --- thread::sleep(Duration::from_millis(10));
+    ---
+    --- // Wait until the other thread is queued.
+    --- // This is crucial! It guarantees that the `unpark` below is not consumed
+    --- // by some other code in the parked thread (e.g. inside `println!`).
+    --- while !QUEUED.load(Ordering::Acquire) {
+    ---     // Spinning is of course inefficient; in practice, this would more likely be
+    ---     // a dequeue where we have no work to do if there's nobody queued.
+    ---     std::hint::spin_loop();
+    --- }
+    ---
+    --- println!("Unpark the thread");
+    --- parked_thread.thread().unpark();
+    ---
+    --- parked_thread.join().unwrap();
+    --- ```
+    ---
+    --- [`park`]: super::park
+    --- [park documentation]: super::park
+    unpark: (self: thread_Thread) -> (),
+}
+export type thread_Thread = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::thread::thread::Thread", __index: thread_ThreadFunctions }))
+
+export type thread_ThreadId = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::thread::id::ThreadId" }))
+
+type time_DurationFunctions = {
+    --- Computes the absolute difference between `self` and `other`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- assert_eq!(Duration::new(100, 0).abs_diff(Duration::new(80, 0)), Duration::new(20, 0));
+    --- assert_eq!(Duration::new(100, 400_000_000).abs_diff(Duration::new(110, 0)), Duration::new(9, 600_000_000));
+    --- ```
+    abs_diff: (self: time_Duration, other: time_Duration) -> time_Duration,
+    --- Returns the number of _whole_ seconds contained by this `Duration`.
+    ---
+    --- The returned value does not include the fractional (nanosecond) part of the
+    --- duration, which can be obtained using [`subsec_nanos`].
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- let duration = Duration::new(5, 730_023_852);
+    --- assert_eq!(duration.as_secs(), 5);
+    --- ```
+    ---
+    --- To determine the total number of seconds represented by the `Duration`
+    --- including the fractional part, use [`as_secs_f64`] or [`as_secs_f32`]
+    ---
+    --- [`as_secs_f64`]: Duration::as_secs_f64
+    --- [`as_secs_f32`]: Duration::as_secs_f32
+    --- [`subsec_nanos`]: Duration::subsec_nanos
+    as_secs: (self: time_Duration) -> u64,
+    --- Returns the number of seconds contained by this `Duration` as `f64`.
+    ---
+    --- The returned value includes the fractional (nanosecond) part of the duration.
+    ---
+    --- # Examples
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- let dur = Duration::new(2, 700_000_000);
+    --- assert_eq!(dur.as_secs_f64(), 2.7);
+    --- ```
+    as_secs_f64: (self: time_Duration) -> number,
+    --- Divides `Duration` by `Duration` and returns `f64`.
+    ---
+    --- # Examples
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- let dur1 = Duration::new(2, 700_000_000);
+    --- let dur2 = Duration::new(5, 400_000_000);
+    --- assert_eq!(dur1.div_duration_f64(dur2), 0.5);
+    --- ```
+    div_duration_f64: (self: time_Duration, rhs: time_Duration) -> number,
+    --- Divides `Duration` by `f64`.
+    ---
+    --- # Panics
+    --- This method will panic if result is negative, overflows `Duration` or not finite.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- let dur = Duration::new(2, 700_000_000);
+    --- assert_eq!(dur.div_f64(3.14), Duration::new(0, 859_872_611));
+    --- assert_eq!(dur.div_f64(3.14e5), Duration::new(0, 8_599));
+    --- ```
+    ---
+    --- Note that `f64` does not have enough bits ([`f64::MANTISSA_DIGITS`]) to represent the full
+    --- range of possible `Duration` with nanosecond precision, so rounding may occur even for
+    --- trivial operations like dividing by 1.
+    ---
+    --- ```
+    --- # #![feature(float_exact_integer_constants)]
+    --- use std::time::Duration;
+    ---
+    --- // This is about 14.9 weeks, remaining precise to the nanosecond:
+    --- let weeks = Duration::from_nanos(f64::MAX_EXACT_INTEGER as u64);
+    --- assert_eq!(weeks, weeks.div_f64(1.0));
+    ---
+    --- // A larger value incurs rounding in the floating-point operation:
+    --- let weeks = Duration::from_nanos(u64::MAX);
+    --- assert_ne!(weeks, weeks.div_f64(1.0));
+    ---
+    --- // This is over 285 million years, remaining precise to the second:
+    --- let years = Duration::from_secs(f64::MAX_EXACT_INTEGER as u64);
+    --- assert_eq!(years, years.div_f64(1.0));
+    ---
+    --- // And again larger values incur rounding:
+    --- let years = Duration::from_secs(u64::MAX / 2);
+    --- assert_ne!(years, years.div_f64(1.0));
+    --- ```
+    ---
+    --- ```should_panic
+    --- # use std::time::Duration;
+    --- // In the extreme, rounding can even overflow `Duration`, which panics.
+    --- let _ = Duration::from_secs(u64::MAX).div_f64(1.0);
+    --- ```
+    div_f64: (self: time_Duration, rhs: number) -> time_Duration,
+    --- Creates a new `Duration` from the specified number of hours.
+    ---
+    --- For this function, one hour is defined as 60 minutes, or 3,600 seconds.
+    ---
+    --- # Panics
+    ---
+    --- Panics if the given number of hours overflows the `Duration` size.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- let duration = Duration::from_hours(6);
+    ---
+    --- assert_eq!(6 * 60 * 60, duration.as_secs());
+    --- assert_eq!(0, duration.subsec_nanos());
+    --- ```
+    from_hours: (hours: number | u64) -> time_Duration,
+    --- Creates a new `Duration` from the specified number of microseconds.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- let duration = Duration::from_micros(1_000_002);
+    ---
+    --- assert_eq!(1, duration.as_secs());
+    --- assert_eq!(2_000, duration.subsec_nanos());
+    --- ```
+    from_micros: (micros: number | u64) -> time_Duration,
+    --- Creates a new `Duration` from the specified number of milliseconds.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- let duration = Duration::from_millis(2_569);
+    ---
+    --- assert_eq!(2, duration.as_secs());
+    --- assert_eq!(569_000_000, duration.subsec_nanos());
+    --- ```
+    from_millis: (millis: number | u64) -> time_Duration,
+    --- Creates a new `Duration` from the specified number of minutes.
+    ---
+    --- For this function, one minute is defined as 60 seconds.
+    ---
+    --- # Panics
+    ---
+    --- Panics if the given number of minutes overflows the `Duration` size.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- let duration = Duration::from_mins(10);
+    ---
+    --- assert_eq!(10 * 60, duration.as_secs());
+    --- assert_eq!(0, duration.subsec_nanos());
+    --- ```
+    from_mins: (mins: number | u64) -> time_Duration,
+    --- Creates a new `Duration` from the specified number of nanoseconds.
+    ---
+    --- Note: Using this on the return value of `as_nanos()` might cause unexpected behavior:
+    --- `as_nanos()` returns a u128, and can return values that do not fit in u64, e.g. 585 years.
+    --- Instead, consider using the pattern `Duration::new(d.as_secs(), d.subsec_nanos())`
+    --- if you cannot copy/clone the Duration directly.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- let duration = Duration::from_nanos(1_000_000_123);
+    ---
+    --- assert_eq!(1, duration.as_secs());
+    --- assert_eq!(123, duration.subsec_nanos());
+    --- ```
+    from_nanos: (nanos: number | u64) -> time_Duration,
+    --- Creates a new `Duration` from the specified number of whole seconds.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- let duration = Duration::from_secs(5);
+    ---
+    --- assert_eq!(5, duration.as_secs());
+    --- assert_eq!(0, duration.subsec_nanos());
+    --- ```
+    from_secs: (secs: number | u64) -> time_Duration,
+    --- Creates a new `Duration` from the specified number of seconds represented
+    --- as `f64`.
+    ---
+    --- # Panics
+    --- This constructor will panic if `secs` is negative, overflows `Duration` or not finite.
+    ---
+    --- # Examples
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- let res = Duration::from_secs_f64(0.0);
+    --- assert_eq!(res, Duration::new(0, 0));
+    --- let res = Duration::from_secs_f64(1e-20);
+    --- assert_eq!(res, Duration::new(0, 0));
+    --- let res = Duration::from_secs_f64(4.2e-7);
+    --- assert_eq!(res, Duration::new(0, 420));
+    --- let res = Duration::from_secs_f64(2.7);
+    --- assert_eq!(res, Duration::new(2, 700_000_000));
+    --- let res = Duration::from_secs_f64(3e10);
+    --- assert_eq!(res, Duration::new(30_000_000_000, 0));
+    --- // subnormal float
+    --- let res = Duration::from_secs_f64(f64::from_bits(1));
+    --- assert_eq!(res, Duration::new(0, 0));
+    --- // conversion uses rounding
+    --- let res = Duration::from_secs_f64(0.999e-9);
+    --- assert_eq!(res, Duration::new(0, 1));
+    --- ```
+    from_secs_f64: (secs: number) -> time_Duration,
+    --- Returns true if this `Duration` spans no time.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- assert!(Duration::ZERO.is_zero());
+    --- assert!(Duration::new(0, 0).is_zero());
+    --- assert!(Duration::from_nanos(0).is_zero());
+    --- assert!(Duration::from_secs(0).is_zero());
+    ---
+    --- assert!(!Duration::new(1, 1).is_zero());
+    --- assert!(!Duration::from_nanos(1).is_zero());
+    --- assert!(!Duration::from_secs(1).is_zero());
+    --- ```
+    is_zero: (self: time_Duration) -> boolean,
+    --- Multiplies `Duration` by `f64`.
+    ---
+    --- # Panics
+    --- This method will panic if result is negative, overflows `Duration` or not finite.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- let dur = Duration::new(2, 700_000_000);
+    --- assert_eq!(dur.mul_f64(3.14), Duration::new(8, 478_000_000));
+    --- assert_eq!(dur.mul_f64(3.14e5), Duration::new(847_800, 0));
+    --- ```
+    ---
+    --- Note that `f64` does not have enough bits ([`f64::MANTISSA_DIGITS`]) to represent the full
+    --- range of possible `Duration` with nanosecond precision, so rounding may occur even for
+    --- trivial operations like multiplying by 1.
+    ---
+    --- ```
+    --- # #![feature(float_exact_integer_constants)]
+    --- use std::time::Duration;
+    ---
+    --- // This is about 14.9 weeks, remaining precise to the nanosecond:
+    --- let weeks = Duration::from_nanos(f64::MAX_EXACT_INTEGER as u64);
+    --- assert_eq!(weeks, weeks.mul_f64(1.0));
+    ---
+    --- // A larger value incurs rounding in the floating-point operation:
+    --- let weeks = Duration::from_nanos(u64::MAX);
+    --- assert_ne!(weeks, weeks.mul_f64(1.0));
+    ---
+    --- // This is over 285 million years, remaining precise to the second:
+    --- let years = Duration::from_secs(f64::MAX_EXACT_INTEGER as u64);
+    --- assert_eq!(years, years.mul_f64(1.0));
+    ---
+    --- // And again larger values incur rounding:
+    --- let years = Duration::from_secs(u64::MAX / 2);
+    --- assert_ne!(years, years.mul_f64(1.0));
+    --- ```
+    ---
+    --- ```should_panic
+    --- # use std::time::Duration;
+    --- // In the extreme, rounding can even overflow `Duration`, which panics.
+    --- let _ = Duration::from_secs(u64::MAX).mul_f64(1.0);
+    --- ```
+    mul_f64: (self: time_Duration, rhs: number) -> time_Duration,
+    --- Creates a new `Duration` from the specified number of whole seconds and
+    --- additional nanoseconds.
+    ---
+    --- If the number of nanoseconds is greater than 1 billion (the number of
+    --- nanoseconds in a second), then it will carry over into the seconds provided.
+    ---
+    --- # Panics
+    ---
+    --- This constructor will panic if the carry from the nanoseconds overflows
+    --- the seconds counter.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- let five_seconds = Duration::new(5, 0);
+    --- ```
+    new: (secs: number | u64, nanos: number) -> time_Duration,
+    --- Saturating `Duration` addition. Computes `self + other`, returning [`Duration::MAX`]
+    --- if overflow occurred.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- assert_eq!(Duration::new(0, 0).saturating_add(Duration::new(0, 1)), Duration::new(0, 1));
+    --- assert_eq!(Duration::new(1, 0).saturating_add(Duration::new(u64::MAX, 0)), Duration::MAX);
+    --- ```
+    saturating_add: (self: time_Duration, rhs: time_Duration) -> time_Duration,
+    --- Saturating `Duration` multiplication. Computes `self * other`, returning
+    --- [`Duration::MAX`] if overflow occurred.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- assert_eq!(Duration::new(0, 500_000_001).saturating_mul(2), Duration::new(1, 2));
+    --- assert_eq!(Duration::new(u64::MAX - 1, 0).saturating_mul(2), Duration::MAX);
+    --- ```
+    saturating_mul: (self: time_Duration, rhs: number) -> time_Duration,
+    --- Saturating `Duration` subtraction. Computes `self - other`, returning [`Duration::ZERO`]
+    --- if the result would be negative or if overflow occurred.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- assert_eq!(Duration::new(0, 1).saturating_sub(Duration::new(0, 0)), Duration::new(0, 1));
+    --- assert_eq!(Duration::new(0, 0).saturating_sub(Duration::new(0, 1)), Duration::ZERO);
+    --- ```
+    saturating_sub: (self: time_Duration, rhs: time_Duration) -> time_Duration,
+    --- Returns the fractional part of this `Duration`, in whole microseconds.
+    ---
+    --- This method does **not** return the length of the duration when
+    --- represented by microseconds. The returned number always represents a
+    --- fractional portion of a second (i.e., it is less than one million).
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- let duration = Duration::from_micros(1_234_567);
+    --- assert_eq!(duration.as_secs(), 1);
+    --- assert_eq!(duration.subsec_micros(), 234_567);
+    --- ```
+    subsec_micros: (self: time_Duration) -> number,
+    --- Returns the fractional part of this `Duration`, in whole milliseconds.
+    ---
+    --- This method does **not** return the length of the duration when
+    --- represented by milliseconds. The returned number always represents a
+    --- fractional portion of a second (i.e., it is less than one thousand).
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- let duration = Duration::from_millis(5_432);
+    --- assert_eq!(duration.as_secs(), 5);
+    --- assert_eq!(duration.subsec_millis(), 432);
+    --- ```
+    subsec_millis: (self: time_Duration) -> number,
+    --- Returns the fractional part of this `Duration`, in nanoseconds.
+    ---
+    --- This method does **not** return the length of the duration when
+    --- represented by nanoseconds. The returned number always represents a
+    --- fractional portion of a second (i.e., it is less than one billion).
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- let duration = Duration::from_millis(5_010);
+    --- assert_eq!(duration.as_secs(), 5);
+    --- assert_eq!(duration.subsec_nanos(), 10_000_000);
+    --- ```
+    subsec_nanos: (self: time_Duration) -> number,
+    --- The checked version of [`from_secs_f64`].
+    ---
+    --- [`from_secs_f64`]: Duration::from_secs_f64
+    ---
+    --- This constructor will return an `Err` if `secs` is negative, overflows `Duration` or not finite.
+    ---
+    --- # Examples
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- let res = Duration::try_from_secs_f64(0.0);
+    --- assert_eq!(res, Ok(Duration::new(0, 0)));
+    --- let res = Duration::try_from_secs_f64(1e-20);
+    --- assert_eq!(res, Ok(Duration::new(0, 0)));
+    --- let res = Duration::try_from_secs_f64(4.2e-7);
+    --- assert_eq!(res, Ok(Duration::new(0, 420)));
+    --- let res = Duration::try_from_secs_f64(2.7);
+    --- assert_eq!(res, Ok(Duration::new(2, 700_000_000)));
+    --- let res = Duration::try_from_secs_f64(3e10);
+    --- assert_eq!(res, Ok(Duration::new(30_000_000_000, 0)));
+    --- // subnormal float
+    --- let res = Duration::try_from_secs_f64(f64::from_bits(1));
+    --- assert_eq!(res, Ok(Duration::new(0, 0)));
+    ---
+    --- let res = Duration::try_from_secs_f64(-5.0);
+    --- assert!(res.is_err());
+    --- let res = Duration::try_from_secs_f64(f64::NAN);
+    --- assert!(res.is_err());
+    --- let res = Duration::try_from_secs_f64(2e19);
+    --- assert!(res.is_err());
+    ---
+    --- // the conversion uses rounding with tie resolution to even
+    --- let res = Duration::try_from_secs_f64(0.999e-9);
+    --- assert_eq!(res, Ok(Duration::new(0, 1)));
+    --- let res = Duration::try_from_secs_f64(0.999_999_999_499);
+    --- assert_eq!(res, Ok(Duration::new(0, 999_999_999)));
+    --- let res = Duration::try_from_secs_f64(0.999_999_999_501);
+    --- assert_eq!(res, Ok(Duration::new(1, 0)));
+    --- let res = Duration::try_from_secs_f64(42.999_999_999_499);
+    --- assert_eq!(res, Ok(Duration::new(42, 999_999_999)));
+    --- let res = Duration::try_from_secs_f64(42.999_999_999_501);
+    --- assert_eq!(res, Ok(Duration::new(43, 0)));
+    ---
+    --- // this float represents exactly 976562.5e-9
+    --- let val = f64::from_bits(0x3F50_0000_0000_0000);
+    --- let res = Duration::try_from_secs_f64(val);
+    --- assert_eq!(res, Ok(Duration::new(0, 976_562)));
+    ---
+    --- // this float represents exactly 2929687.5e-9
+    --- let val = f64::from_bits(0x3F68_0000_0000_0000);
+    --- let res = Duration::try_from_secs_f64(val);
+    --- assert_eq!(res, Ok(Duration::new(0, 2_929_688)));
+    ---
+    --- // this float represents exactly 1.000_976_562_5
+    --- let val = f64::from_bits(0x3FF0_0400_0000_0000);
+    --- let res = Duration::try_from_secs_f64(val);
+    --- assert_eq!(res, Ok(Duration::new(1, 976_562)));
+    ---
+    --- // this float represents exactly 1.002_929_687_5
+    --- let val = f64::from_bits(0x3_FF00_C000_0000_000);
+    --- let res = Duration::try_from_secs_f64(val);
+    --- assert_eq!(res, Ok(Duration::new(1, 2_929_688)));
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `try_from_float_secs_error`.
+    try_from_secs_f64: (secs: number) -> time_Duration,
+}
+export type time_Duration = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::time::Duration", __index: time_DurationFunctions }))
+
+type time_InstantFunctions = {
+    --- Returns the amount of time elapsed from another instant to this one,
+    --- or zero duration if that instant is later than this one.
+    ---
+    --- # Panics
+    ---
+    --- Previous Rust versions panicked when `earlier` was later than `self`. Currently this
+    --- method saturates. Future versions may reintroduce the panic in some circumstances.
+    --- See [Monotonicity].
+    ---
+    --- [Monotonicity]: Instant#monotonicity
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::time::{Duration, Instant};
+    --- use std::thread::sleep;
+    ---
+    --- let now = Instant::now();
+    --- sleep(Duration::new(1, 0));
+    --- let new_now = Instant::now();
+    --- println!("{:?}", new_now.duration_since(now));
+    --- println!("{:?}", now.duration_since(new_now)); // 0ns
+    --- ```
+    duration_since: (self: time_Instant, earlier: time_Instant) -> time_Duration,
+    --- Returns the amount of time elapsed since this instant.
+    ---
+    --- # Panics
+    ---
+    --- Previous Rust versions panicked when the current time was earlier than self. Currently this
+    --- method returns a Duration of zero in that case. Future versions may reintroduce the panic.
+    --- See [Monotonicity].
+    ---
+    --- [Monotonicity]: Instant#monotonicity
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::thread::sleep;
+    --- use std::time::{Duration, Instant};
+    ---
+    --- let instant = Instant::now();
+    --- let three_secs = Duration::from_secs(3);
+    --- sleep(three_secs);
+    --- assert!(instant.elapsed() >= three_secs);
+    --- ```
+    elapsed: (self: time_Instant) -> time_Duration,
+    --- Returns an instant corresponding to "now".
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Instant;
+    ---
+    --- let now = Instant::now();
+    --- ```
+    now: () -> time_Instant,
+    --- Returns the amount of time elapsed from another instant to this one,
+    --- or zero duration if that instant is later than this one.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::time::{Duration, Instant};
+    --- use std::thread::sleep;
+    ---
+    --- let now = Instant::now();
+    --- sleep(Duration::new(1, 0));
+    --- let new_now = Instant::now();
+    --- println!("{:?}", new_now.saturating_duration_since(now));
+    --- println!("{:?}", now.saturating_duration_since(new_now)); // 0ns
+    --- ```
+    saturating_duration_since: (self: time_Instant, earlier: time_Instant) -> time_Duration,
+}
+export type time_Instant = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::time::Instant", __index: time_InstantFunctions }))
+
+type time_SystemTimeFunctions = {
+    --- Returns the amount of time elapsed from an earlier point in time.
+    ---
+    --- This function may fail because measurements taken earlier are not
+    --- guaranteed to always be before later measurements (due to anomalies such
+    --- as the system clock being adjusted either forwards or backwards).
+    --- [`Instant`] can be used to measure elapsed time without this risk of failure.
+    ---
+    --- If successful, <code>[Ok]\([Duration])</code> is returned where the duration represents
+    --- the amount of time elapsed from the specified measurement to this one.
+    ---
+    --- Returns an [`Err`] if `earlier` is later than `self`, and the error
+    --- contains how far from `self` the time is.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::time::SystemTime;
+    ---
+    --- let sys_time = SystemTime::now();
+    --- let new_sys_time = SystemTime::now();
+    --- let difference = new_sys_time.duration_since(sys_time)
+    ---     .expect("Clock may have gone backwards");
+    --- println!("{difference:?}");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `system_time_error`.
+    duration_since: (self: time_SystemTime, earlier: time_SystemTime) -> time_Duration,
+    --- Returns the difference from this system time to the
+    --- current clock time.
+    ---
+    --- This function may fail as the underlying system clock is susceptible to
+    --- drift and updates (e.g., the system clock could go backwards), so this
+    --- function might not always succeed. If successful, <code>[Ok]\([Duration])</code> is
+    --- returned where the duration represents the amount of time elapsed from
+    --- this time measurement to the current time.
+    ---
+    --- To measure elapsed time reliably, use [`Instant`] instead.
+    ---
+    --- Returns an [`Err`] if `self` is later than the current system time, and
+    --- the error contains how far from the current system time `self` is.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::thread::sleep;
+    --- use std::time::{Duration, SystemTime};
+    ---
+    --- let sys_time = SystemTime::now();
+    --- let one_sec = Duration::from_secs(1);
+    --- sleep(one_sec);
+    --- assert!(sys_time.elapsed().unwrap() >= one_sec);
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `system_time_error`.
+    elapsed: (self: time_SystemTime) -> time_Duration,
+    --- Returns the system time corresponding to "now".
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::SystemTime;
+    ---
+    --- let sys_time = SystemTime::now();
+    --- ```
+    now: () -> time_SystemTime,
+}
+export type time_SystemTime = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::time::SystemTime", __index: time_SystemTimeFunctions }))
+
+type time_SystemTimeErrorFunctions = {
+    --- Returns the positive duration which represents how far forward the
+    --- second system time was from the first.
+    ---
+    --- A `SystemTimeError` is returned from the [`SystemTime::duration_since`]
+    --- and [`SystemTime::elapsed`] methods whenever the second system time
+    --- represents a point later in time than the `self` of the method call.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::thread::sleep;
+    --- use std::time::{Duration, SystemTime};
+    ---
+    --- let sys_time = SystemTime::now();
+    --- sleep(Duration::from_secs(1));
+    --- let new_sys_time = SystemTime::now();
+    --- match sys_time.duration_since(new_sys_time) {
+    ---     Ok(_) => {}
+    ---     Err(e) => println!("SystemTimeError difference: {:?}", e.duration()),
+    --- }
+    --- ```
+    duration: (self: time_SystemTimeError) -> time_Duration,
+}
+export type time_SystemTimeError = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::time::SystemTimeError", __index: time_SystemTimeErrorFunctions }))
+
 --- # The Rust Standard Library
 ---
 --- The Rust Standard Library is the foundation of portable Rust software, a
@@ -256,6 +6589,89 @@ export type i64 = typeof(setmetatable({} :: {
 --- [array]: prim@array
 --- [slice]: prim@slice
 return (nil :: any) :: {
+    --- Memory allocation APIs.
+    ---
+    --- In a given program, the standard library has one “global” memory allocator
+    --- that is used for example by `Box<T>` and `Vec<T>`.
+    ---
+    --- Currently the default global allocator is unspecified. Libraries, however,
+    --- like `cdylib`s and `staticlib`s are guaranteed to use the [`System`] by
+    --- default.
+    ---
+    --- # The `#[global_allocator]` attribute
+    ---
+    --- This attribute allows configuring the choice of global allocator.
+    --- You can use this to implement a completely custom global allocator
+    --- to route all[^system-alloc] default allocation requests to a custom object.
+    ---
+    --- ```rust
+    --- use std::alloc::{GlobalAlloc, System, Layout};
+    ---
+    --- struct MyAllocator;
+    ---
+    --- unsafe impl GlobalAlloc for MyAllocator {
+    ---     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+    ---         unsafe { System.alloc(layout) }
+    ---     }
+    ---
+    ---     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+    ---         unsafe { System.dealloc(ptr, layout) }
+    ---     }
+    --- }
+    ---
+    --- #[global_allocator]
+    --- static GLOBAL: MyAllocator = MyAllocator;
+    ---
+    --- fn main() {
+    ---     // This `Vec` will allocate memory through `GLOBAL` above
+    ---     let mut v = Vec::new();
+    ---     v.push(1);
+    --- }
+    --- ```
+    ---
+    --- The attribute is used on a `static` item whose type implements the
+    --- [`GlobalAlloc`] trait. This type can be provided by an external library:
+    ---
+    --- ```rust,ignore (demonstrates crates.io usage)
+    --- use jemallocator::Jemalloc;
+    ---
+    --- #[global_allocator]
+    --- static GLOBAL: Jemalloc = Jemalloc;
+    ---
+    --- fn main() {}
+    --- ```
+    ---
+    --- The `#[global_allocator]` can only be used once in a crate
+    --- or its recursive dependencies.
+    ---
+    --- The global allocator is invoked via the functions in this module
+    --- ([`alloc`][crate::alloc::alloc], [`alloc_zeroed`], [`dealloc`], [`realloc`]). Note, however,
+    --- that invoking those functions is *not* equivalent to directly invoking the underlying methods on
+    --- the declared global allocator! See the documentation of those functions for details.
+    ---
+    --- [^system-alloc]: Note that the Rust standard library internals may still
+    --- directly call [`System`] when necessary (for example for the runtime
+    --- support typically required to implement a global allocator, see [re-entrance] on [`GlobalAlloc`]
+    --- for more details).
+    ---
+    --- [re-entrance]: trait.GlobalAlloc.html#re-entrance
+    alloc: {
+        --- Layout of a block of memory.
+        ---
+        --- An instance of `Layout` describes a particular layout of memory.
+        --- You build a `Layout` up as an input to give to an allocator.
+        ---
+        --- All layouts have an associated size and a power-of-two alignment. The size, when rounded up to
+        --- the nearest multiple of `align`, does not overflow `isize` (i.e., the rounded value will always be
+        --- less than or equal to `isize::MAX`).
+        ---
+        --- (Note that layouts are *not* required to have non-zero size,
+        --- even though `GlobalAlloc` requires that all memory requests
+        --- be non-zero in size. A caller must either ensure that conditions
+        --- like this are met, use specific allocators with looser
+        --- requirements, or use the more lenient `Allocator` interface.)
+        Layout: alloc_LayoutFunctions,
+    },
     --- Utilities for dynamic typing or type reflection.
     ---
     --- # `Any` and `TypeId`
@@ -759,15 +7175,40 @@ return (nil :: any) :: {
         ---
         --- See the [module documentation](../index.html) for more details.
         x86_64: {
-            --- Returns the EAX and EBX register after calling CPUID with the provided `leaf`,
-            --- with `sub_leaf` set to 0.
+            --- Calls CPUID with the provided `leaf` value, with `sub_leaf` set to 0.
+            --- See [`__cpuid_count`](fn.__cpuid_count.html).
+            __cpuid: (leaf: number) -> arch_x86_64_CpuidResult,
+            --- Returns the result of the `cpuid` instruction for a given `leaf` (`EAX`)
+            --- and `sub_leaf` (`ECX`).
             ---
-            --- If `leaf` if 0 or `0x80000000`, the first tuple argument contains the maximum
-            --- supported basic or extended leaf, respectively.
+            --- There are two types of information leaves - basic leaves (with `leaf < 0x8000000`)
+            --- and extended leaves (with `leaf >= 0x80000000`). The highest supported basic and
+            --- extended leaves can be obtained by calling CPUID with `0` and `0x80000000`,
+            --- respectively, and reading the value in the `EAX` register. If the leaf supports
+            --- more than one sub-leaf, then the procedure of obtaining the highest supported
+            --- sub-leaf, as well as the behavior if a invalid sub-leaf value is passed, depends
+            --- on the specific leaf.
             ---
-            --- See also [`__cpuid`](fn.__cpuid.html) and
-            --- [`__cpuid_count`](fn.__cpuid_count.html).
-            __get_cpuid_max: (leaf: number) -> (number, number),
+            --- If the `leaf` value is higher than the maximum supported basic or extended leaf
+            --- for the processor, this returns the information for the highest supported basic
+            --- information leaf (with the passed `sub_leaf` value). If the `leaf` value is less
+            --- than or equal to the highest basic or extended leaf value, but the leaf is not
+            --- supported on the processor, all zeros are returned.
+            ---
+            --- The [CPUID Wikipedia page][wiki_cpuid] contains information on how to query which
+            --- information using the `EAX` and `ECX` registers, and the interpretation of
+            --- the results returned in `EAX`, `EBX`, `ECX`, and `EDX`.
+            ---
+            --- The references are:
+            --- - [Intel 64 and IA-32 Architectures Software Developer's Manual Volume 2:
+            ---   Instruction Set Reference, A-Z][intel64_ref].
+            --- - [AMD64 Architecture Programmer's Manual, Volume 3: General-Purpose and
+            ---   System Instructions][amd64_ref].
+            ---
+            --- [wiki_cpuid]: https://en.wikipedia.org/wiki/CPUID
+            --- [intel64_ref]: https://cdrdv2-public.intel.com/671110/325383-sdm-vol-2abcd.pdf
+            --- [amd64_ref]: https://docs.amd.com/v/u/en-US/24594_3.37
+            __cpuid_count: (leaf: number, sub_leaf: number) -> arch_x86_64_CpuidResult,
             --- Returns an integer with the reversed byte order of x
             ---
             --- [Intel's documentation](https://www.intel.com/content/www/us/en/docs/intrinsics-guide/index.html#text=_bswap)
@@ -784,6 +7225,175 @@ return (nil :: any) :: {
             --- [Intel's documentation](https://www.intel.com/content/www/us/en/docs/intrinsics-guide/index.html#text=_mm_pause)
             _mm_pause: () -> (),
         },
+    },
+    --- Operations on ASCII strings and characters.
+    ---
+    --- Most string operations in Rust act on UTF-8 strings. However, at times it
+    --- makes more sense to only consider the ASCII character set for a specific
+    --- operation.
+    ---
+    --- The [`AsciiExt`] trait provides methods that allow for character
+    --- operations that only act on the ASCII subset and leave non-ASCII characters
+    --- alone.
+    ---
+    --- The [`escape_default`] function provides an iterator over the bytes of an
+    --- escaped version of the character given.
+    ascii: {
+        --- Returns an iterator that produces an escaped version of a `u8`.
+        ---
+        --- The default is chosen with a bias toward producing literals that are
+        --- legal in a variety of languages, including C++11 and similar C-family
+        --- languages. The exact rules are:
+        ---
+        --- * Tab is escaped as `\t`.
+        --- * Carriage return is escaped as `\r`.
+        --- * Line feed is escaped as `\n`.
+        --- * Single quote is escaped as `\'`.
+        --- * Double quote is escaped as `\"`.
+        --- * Backslash is escaped as `\\`.
+        --- * Any character in the 'printable ASCII' range `0x20` .. `0x7e`
+        ---   inclusive is not escaped.
+        --- * Any other chars are given hex escapes of the form '\xNN'.
+        --- * Unicode escapes are never generated by this function.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::ascii;
+        ---
+        --- let escaped = ascii::escape_default(b'0').next().unwrap();
+        --- assert_eq!(b'0', escaped);
+        ---
+        --- let mut escaped = ascii::escape_default(b'\t');
+        ---
+        --- assert_eq!(b'\\', escaped.next().unwrap());
+        --- assert_eq!(b't', escaped.next().unwrap());
+        ---
+        --- let mut escaped = ascii::escape_default(b'\r');
+        ---
+        --- assert_eq!(b'\\', escaped.next().unwrap());
+        --- assert_eq!(b'r', escaped.next().unwrap());
+        ---
+        --- let mut escaped = ascii::escape_default(b'\n');
+        ---
+        --- assert_eq!(b'\\', escaped.next().unwrap());
+        --- assert_eq!(b'n', escaped.next().unwrap());
+        ---
+        --- let mut escaped = ascii::escape_default(b'\'');
+        ---
+        --- assert_eq!(b'\\', escaped.next().unwrap());
+        --- assert_eq!(b'\'', escaped.next().unwrap());
+        ---
+        --- let mut escaped = ascii::escape_default(b'"');
+        ---
+        --- assert_eq!(b'\\', escaped.next().unwrap());
+        --- assert_eq!(b'"', escaped.next().unwrap());
+        ---
+        --- let mut escaped = ascii::escape_default(b'\\');
+        ---
+        --- assert_eq!(b'\\', escaped.next().unwrap());
+        --- assert_eq!(b'\\', escaped.next().unwrap());
+        ---
+        --- let mut escaped = ascii::escape_default(b'\x9d');
+        ---
+        --- assert_eq!(b'\\', escaped.next().unwrap());
+        --- assert_eq!(b'x', escaped.next().unwrap());
+        --- assert_eq!(b'9', escaped.next().unwrap());
+        --- assert_eq!(b'd', escaped.next().unwrap());
+        --- ```
+        escape_default: (c: number) -> ascii_EscapeDefault,
+    },
+    --- Support for capturing a stack backtrace of an OS thread
+    ---
+    --- This module contains the support necessary to capture a stack backtrace of a
+    --- running OS thread from the OS thread itself. The `Backtrace` type supports
+    --- capturing a stack trace via the `Backtrace::capture` and
+    --- `Backtrace::force_capture` functions.
+    ---
+    --- A backtrace is typically quite handy to attach to errors (e.g. types
+    --- implementing `std::error::Error`) to get a causal chain of where an error
+    --- was generated.
+    ---
+    --- ## Accuracy
+    ---
+    --- Backtraces are attempted to be as accurate as possible, but no guarantees
+    --- are provided about the exact accuracy of a backtrace. Instruction pointers,
+    --- symbol names, filenames, line numbers, etc, may all be incorrect when
+    --- reported. Accuracy is attempted on a best-effort basis, however, any bug
+    --- reports are always welcome to indicate areas of improvement!
+    ---
+    --- For most platforms a backtrace with a filename/line number requires that
+    --- programs be compiled with debug information. Without debug information
+    --- filenames/line numbers will not be reported.
+    ---
+    --- ## Platform support
+    ---
+    --- Not all platforms that std compiles for support capturing backtraces. Some
+    --- platforms simply do nothing when capturing a backtrace. To check whether the
+    --- platform supports capturing backtraces you can consult the `BacktraceStatus`
+    --- enum as a result of `Backtrace::status`.
+    ---
+    --- Like above with accuracy platform support is done on a best effort basis.
+    --- Sometimes libraries might not be available at runtime or something may go
+    --- wrong which would cause a backtrace to not be captured. Please feel free to
+    --- report issues with platforms where a backtrace cannot be captured though!
+    ---
+    --- ## Environment Variables
+    ---
+    --- The `Backtrace::capture` function might not actually capture a backtrace by
+    --- default. Its behavior is governed by two environment variables:
+    ---
+    --- * `RUST_LIB_BACKTRACE` - if this is set to `0` then `Backtrace::capture`
+    ---   will never capture a backtrace. Any other value set will enable
+    ---   `Backtrace::capture`.
+    ---
+    --- * `RUST_BACKTRACE` - if `RUST_LIB_BACKTRACE` is not set, then this variable
+    ---   is consulted with the same rules of `RUST_LIB_BACKTRACE`.
+    ---
+    --- * If neither of the above env vars are set, then `Backtrace::capture` will
+    ---   be disabled.
+    ---
+    --- Capturing a backtrace can be a quite expensive runtime operation, so the
+    --- environment variables allow either forcibly disabling this runtime
+    --- performance hit or allow selectively enabling it in some programs.
+    ---
+    --- Note that the `Backtrace::force_capture` function can be used to ignore
+    --- these environment variables. Also note that the state of environment
+    --- variables is cached once the first backtrace is created, so altering
+    --- `RUST_LIB_BACKTRACE` or `RUST_BACKTRACE` at runtime might not actually change
+    --- how backtraces are captured.
+    backtrace: {
+        --- A captured OS thread stack backtrace.
+        ---
+        --- This type represents a stack backtrace for an OS thread captured at a
+        --- previous point in time. In some instances the `Backtrace` type may
+        --- internally be empty due to configuration. For more information see
+        --- `Backtrace::capture`.
+        Backtrace: backtrace_BacktraceFunctions,
+    },
+    --- Utilities for the `char` primitive type.
+    ---
+    --- *[See also the `char` primitive type](primitive@char).*
+    ---
+    --- The `char` type represents a single character. More specifically, since
+    --- 'character' isn't a well-defined concept in Unicode, `char` is a '[Unicode
+    --- scalar value]', which is similar to, but not the same as, a '[Unicode code
+    --- point]'.
+    ---
+    --- [Unicode scalar value]: https://www.unicode.org/glossary/#unicode_scalar_value
+    --- [Unicode code point]: https://www.unicode.org/glossary/#code_point
+    ---
+    --- This module exists for technical reasons, the primary documentation for
+    --- `char` is directly on [the `char` primitive type][char] itself.
+    ---
+    --- This module is the home of the iterator implementations for the iterators
+    --- implemented on `char`, as well as some useful constants and conversion
+    --- functions that convert various types to `char`.
+    char: {
+        --- An error that can be returned when decoding UTF-16 code points.
+        ---
+        --- This `struct` is created when using the [`DecodeUtf16`] type.
+        DecodeUtf16Error: char_DecodeUtf16ErrorFunctions,
     },
     --- Utilities for comparing and ordering values.
     ---
@@ -810,6 +7420,20 @@ return (nil :: any) :: {
     --- [`max`]: Ord::max
     --- [`min`]: Ord::min
     cmp: {
+        --- An `Ordering` is the result of a comparison between two values.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::cmp::Ordering;
+        ---
+        --- assert_eq!(1.cmp(&2), Ordering::Less);
+        ---
+        --- assert_eq!(1.cmp(&1), Ordering::Equal);
+        ---
+        --- assert_eq!(2.cmp(&1), Ordering::Greater);
+        --- ```
+        Ordering: cmp_OrderingFunctions,
         --- Compares and returns the maximum of two values.
         ---
         --- Returns the second argument if the comparison determines them to be equal.
@@ -976,6 +7600,155 @@ return (nil :: any) :: {
     --- counterpart ending in `os`. Those ending in `os` will return an [`OsString`]
     --- and those without will return a [`String`].
     env: {
+        --- The error type for operations interacting with environment variables.
+        --- Possibly returned from [`env::var()`].
+        ---
+        --- [`env::var()`]: var
+        VarError: env_VarErrorFunctions,
+        --- Returns the arguments that this program was started with (normally passed
+        --- via the command line).
+        ---
+        --- The first element is traditionally the path of the executable, but it can be
+        --- set to arbitrary text, and might not even exist. This means this property should
+        --- not be relied upon for security purposes.
+        ---
+        --- On Unix systems the shell usually expands unquoted arguments with glob patterns
+        --- (such as `*` and `?`). On Windows this is not done, and such arguments are
+        --- passed as-is.
+        ---
+        --- On glibc Linux systems, arguments are retrieved by placing a function in `.init_array`.
+        --- glibc passes `argc`, `argv`, and `envp` to functions in `.init_array`, as a non-standard
+        --- extension. This allows `std::env::args` to work even in a `cdylib` or `staticlib`, as it
+        --- does on macOS and Windows.
+        ---
+        --- # Panics
+        ---
+        --- The returned iterator will panic during iteration if any argument to the
+        --- process is not valid Unicode. If this is not desired,
+        --- use the [`args_os`] function instead.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::env;
+        ---
+        --- // Prints each argument on a separate line
+        --- for argument in env::args() {
+        ---     println!("{argument}");
+        --- }
+        --- ```
+        args: () -> env_Args,
+        --- Returns the arguments that this program was started with (normally passed
+        --- via the command line).
+        ---
+        --- The first element is traditionally the path of the executable, but it can be
+        --- set to arbitrary text, and might not even exist. This means this property should
+        --- not be relied upon for security purposes.
+        ---
+        --- On Unix systems the shell usually expands unquoted arguments with glob patterns
+        --- (such as `*` and `?`). On Windows this is not done, and such arguments are
+        --- passed as-is.
+        ---
+        --- On glibc Linux systems, arguments are retrieved by placing a function in `.init_array`.
+        --- glibc passes `argc`, `argv`, and `envp` to functions in `.init_array`, as a non-standard
+        --- extension. This allows `std::env::args_os` to work even in a `cdylib` or `staticlib`, as it
+        --- does on macOS and Windows.
+        ---
+        --- Note that the returned iterator will not check if the arguments to the
+        --- process are valid Unicode. If you want to panic on invalid UTF-8,
+        --- use the [`args`] function instead.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::env;
+        ---
+        --- // Prints each argument on a separate line
+        --- for argument in env::args_os() {
+        ---     println!("{argument:?}");
+        --- }
+        --- ```
+        args_os: () -> env_ArgsOs,
+        --- Returns the current working directory as a [`PathBuf`].
+        ---
+        --- # Platform-specific behavior
+        ---
+        --- This function [currently] corresponds to the `getcwd` function on Unix
+        --- and the `GetCurrentDirectoryW` function on Windows.
+        ---
+        --- [currently]: crate::io#platform-specific-behavior
+        ---
+        --- # Errors
+        ---
+        --- Returns an [`Err`] if the current working directory value is invalid.
+        --- Possible cases:
+        ---
+        --- * Current directory does not exist.
+        --- * There are insufficient permissions to access the current directory.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::env;
+        ---
+        --- fn main() -> std::io::Result<()> {
+        ---     let path = env::current_dir()?;
+        ---     println!("The current directory is {}", path.display());
+        ---     Ok(())
+        --- }
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+        current_dir: () -> path_PathBuf,
+        --- Returns the full filesystem path of the current running executable.
+        ---
+        --- # Platform-specific behavior
+        ---
+        --- If the executable was invoked through a symbolic link, some platforms will
+        --- return the path of the symbolic link and other platforms will return the
+        --- path of the symbolic link’s target.
+        ---
+        --- If the executable is renamed while it is running, platforms may return the
+        --- path at the time it was loaded instead of the new path.
+        ---
+        --- # Errors
+        ---
+        --- Acquiring the path of the current executable is a platform-specific operation
+        --- that can fail for a good number of reasons. Some errors can include, but not
+        --- be limited to, filesystem operations failing or general syscall failures.
+        ---
+        --- # Security
+        ---
+        --- The output of this function must be treated with care to avoid security
+        --- vulnerabilities, particularly in processes that run with privileges higher
+        --- than the user, such as setuid or setgid programs.
+        ---
+        --- For example, on some Unix platforms, the result is calculated by
+        --- searching `$PATH` for an executable matching `argv[0]`, but both the
+        --- environment and arguments can be be set arbitrarily by the user who
+        --- invokes the program.
+        ---
+        --- On Linux, if `fs.secure_hardlinks` is not set, an attacker who can
+        --- create hardlinks to the executable may be able to cause this function
+        --- to return an attacker-controlled path, which they later replace with
+        --- a different program.
+        ---
+        --- This list of illustrative example attacks is not exhaustive.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::env;
+        ---
+        --- match env::current_exe() {
+        ---     Ok(exe_path) => println!("Path of this executable is: {}",
+        ---                              exe_path.display()),
+        ---     Err(e) => println!("failed to get current exe path: {e}"),
+        --- };
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+        current_exe: () -> path_PathBuf,
         --- Changes the current working directory to the specified path.
         ---
         --- # Platform-specific behavior
@@ -1000,6 +7773,60 @@ return (nil :: any) :: {
         ---
         --- If it fails, the `code` of the error is the name of its kind, or else `error`.
         set_current_dir: (path: string) -> (),
+        --- Returns the path of a temporary directory.
+        ---
+        --- The temporary directory may be shared among users, or between processes
+        --- with different privileges; thus, the creation of any files or directories
+        --- in the temporary directory must use a secure method to create a uniquely
+        --- named file. Creating a file or directory with a fixed or predictable name
+        --- may result in "insecure temporary file" security vulnerabilities. Consider
+        --- using a crate that securely creates temporary files or directories.
+        ---
+        --- Note that the returned value may be a symbolic link, not a directory.
+        ---
+        --- # Platform-specific behavior
+        ---
+        --- On Unix, returns the value of the `TMPDIR` environment variable if it is
+        --- set, otherwise the value is OS-specific:
+        --- - On Android, there is no global temporary folder (it is usually allocated
+        ---   per-app), it will return the application's cache dir if the program runs
+        ---   in application's namespace and system version is Android 13 (or above), or
+        ---   `/data/local/tmp` otherwise.
+        --- - On Darwin-based OSes (macOS, iOS, etc) it returns the directory provided
+        ---   by `confstr(_CS_DARWIN_USER_TEMP_DIR, ...)`, as recommended by [Apple's
+        ---   security guidelines][appledoc].
+        --- - On all other unix-based OSes, it returns `/tmp`.
+        ---
+        --- On Windows, the behavior is equivalent to that of [`GetTempPath2`][GetTempPath2] /
+        --- [`GetTempPath`][GetTempPath], which this function uses internally.
+        --- Specifically, for non-SYSTEM processes, the function checks for the
+        --- following environment variables in order and returns the first path found:
+        ---
+        --- 1. The path specified by the `TMP` environment variable.
+        --- 2. The path specified by the `TEMP` environment variable.
+        --- 3. The path specified by the `USERPROFILE` environment variable.
+        --- 4. The Windows directory.
+        ---
+        --- When called from a process running as SYSTEM,
+        --- [`GetTempPath2`][GetTempPath2] returns `C:\Windows\SystemTemp`
+        --- regardless of environment variables.
+        ---
+        --- Note that, this [may change in the future][changes].
+        ---
+        --- [changes]: io#platform-specific-behavior
+        --- [GetTempPath2]: https://docs.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-gettemppath2a
+        --- [GetTempPath]: https://docs.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-gettemppatha
+        --- [appledoc]: https://developer.apple.com/library/archive/documentation/Security/Conceptual/SecureCodingGuide/Articles/RaceConditions.html#//apple_ref/doc/uid/TP40002585-SW10
+        ---
+        --- ```
+        --- use std::env;
+        ---
+        --- fn main() {
+        ---     let dir = env::temp_dir();
+        ---     println!("Temporary directory: {}", dir.display());
+        --- }
+        --- ```
+        temp_dir: () -> path_PathBuf,
         --- Fetches the environment variable `key` from the current process.
         ---
         --- # Errors
@@ -1028,6 +7855,413 @@ return (nil :: any) :: {
         ---
         --- If it fails, the `code` of the error is `var_error`.
         var: (key: string) -> string,
+        --- Returns an iterator of (variable, value) pairs of strings, for all the
+        --- environment variables of the current process.
+        ---
+        --- The returned iterator contains a snapshot of the process's environment
+        --- variables at the time of this invocation. Modifications to environment
+        --- variables afterwards will not be reflected in the returned iterator.
+        ---
+        --- # Panics
+        ---
+        --- While iterating, the returned iterator will panic if any key or value in the
+        --- environment is not valid unicode. If this is not desired, consider using
+        --- [`env::vars_os()`].
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- // Print all environment variables.
+        --- for (key, value) in std::env::vars() {
+        ---     println!("{key}: {value}");
+        --- }
+        --- ```
+        ---
+        --- [`env::vars_os()`]: vars_os
+        vars: () -> env_Vars,
+        --- Returns an iterator of (variable, value) pairs of OS strings, for all the
+        --- environment variables of the current process.
+        ---
+        --- The returned iterator contains a snapshot of the process's environment
+        --- variables at the time of this invocation. Modifications to environment
+        --- variables afterwards will not be reflected in the returned iterator.
+        ---
+        --- Note that the returned iterator will not check if the environment variables
+        --- are valid Unicode. If you want to panic on invalid UTF-8,
+        --- use the [`vars`] function instead.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- // Print all environment variables.
+        --- for (key, value) in std::env::vars_os() {
+        ---     println!("{key:?}: {value:?}");
+        --- }
+        --- ```
+        vars_os: () -> env_VarsOs,
+    },
+    --- Utilities related to FFI bindings.
+    ---
+    --- This module provides utilities to handle data across non-Rust
+    --- interfaces, like other programming languages and the underlying
+    --- operating system. It is mainly of use for FFI (Foreign Function
+    --- Interface) bindings and code that needs to exchange C-like strings
+    --- with other languages.
+    ---
+    --- # Overview
+    ---
+    --- Rust represents owned strings with the [`String`] type, and
+    --- borrowed slices of strings with the [`str`] primitive. Both are
+    --- always in UTF-8 encoding, and may contain nul bytes in the middle,
+    --- i.e., if you look at the bytes that make up the string, there may
+    --- be a `\0` among them. Both `String` and `str` store their length
+    --- explicitly; there are no nul terminators at the end of strings
+    --- like in C.
+    ---
+    --- C strings are different from Rust strings:
+    ---
+    --- * **Encodings** - Rust strings are UTF-8, but C strings may use
+    --- other encodings. If you are using a string from C, you should
+    --- check its encoding explicitly, rather than just assuming that it
+    --- is UTF-8 like you can do in Rust.
+    ---
+    --- * **Character size** - C strings may use `char` or `wchar_t`-sized
+    --- characters; please **note** that C's `char` is different from Rust's.
+    --- The C standard leaves the actual sizes of those types open to
+    --- interpretation, but defines different APIs for strings made up of
+    --- each character type. Rust strings are always UTF-8, so different
+    --- Unicode characters will be encoded in a variable number of bytes
+    --- each. The Rust type [`char`] represents a '[Unicode scalar
+    --- value]', which is similar to, but not the same as, a '[Unicode
+    --- code point]'.
+    ---
+    --- * **Nul terminators and implicit string lengths** - Often, C
+    --- strings are nul-terminated, i.e., they have a `\0` character at the
+    --- end. The length of a string buffer is not stored, but has to be
+    --- calculated; to compute the length of a string, C code must
+    --- manually call a function like `strlen()` for `char`-based strings,
+    --- or `wcslen()` for `wchar_t`-based ones. Those functions return
+    --- the number of characters in the string excluding the nul
+    --- terminator, so the buffer length is really `len+1` characters.
+    --- Rust strings don't have a nul terminator; their length is always
+    --- stored and does not need to be calculated. While in Rust
+    --- accessing a string's length is an *O*(1) operation (because the
+    --- length is stored); in C it is an *O*(*n*) operation because the
+    --- length needs to be computed by scanning the string for the nul
+    --- terminator.
+    ---
+    --- * **Internal nul characters** - When C strings have a nul
+    --- terminator character, this usually means that they cannot have nul
+    --- characters in the middle — a nul character would essentially
+    --- truncate the string. Rust strings *can* have nul characters in
+    --- the middle, because nul does not have to mark the end of the
+    --- string in Rust.
+    ---
+    --- # Representations of non-Rust strings
+    ---
+    --- [`CString`] and [`CStr`] are useful when you need to transfer
+    --- UTF-8 strings to and from languages with a C ABI, like Python.
+    ---
+    --- * **From Rust to C:** [`CString`] represents an owned, C-friendly
+    --- string: it is nul-terminated, and has no internal nul characters.
+    --- Rust code can create a [`CString`] out of a normal string (provided
+    --- that the string doesn't have nul characters in the middle), and
+    --- then use a variety of methods to obtain a raw <code>\*mut [u8]</code> that can
+    --- then be passed as an argument to functions which use the C
+    --- conventions for strings.
+    ---
+    --- * **From C to Rust:** [`CStr`] represents a borrowed C string; it
+    --- is what you would use to wrap a raw <code>\*const [u8]</code> that you got from
+    --- a C function. A [`CStr`] is guaranteed to be a nul-terminated array
+    --- of bytes. Once you have a [`CStr`], you can convert it to a Rust
+    --- <code>&[str]</code> if it's valid UTF-8, or lossily convert it by adding
+    --- replacement characters.
+    ---
+    --- [`OsString`] and [`OsStr`] are useful when you need to transfer
+    --- strings to and from the operating system itself, or when capturing
+    --- the output of external commands. Conversions between [`OsString`],
+    --- [`OsStr`] and Rust strings work similarly to those for [`CString`]
+    --- and [`CStr`].
+    ---
+    --- * [`OsString`] losslessly represents an owned platform string. However, this
+    --- representation is not necessarily in a form native to the platform.
+    --- In the Rust standard library, various APIs that transfer strings to/from the operating
+    --- system use [`OsString`] instead of plain strings. For example,
+    --- [`env::var_os()`] is used to query environment variables; it
+    --- returns an <code>[Option]<[OsString]></code>. If the environment variable
+    --- exists you will get a <code>[Some]\(os_string)</code>, which you can
+    --- *then* try to convert to a Rust string. This yields a [`Result`], so that
+    --- your code can detect errors in case the environment variable did
+    --- not in fact contain valid Unicode data.
+    ---
+    --- * [`OsStr`] losslessly represents a borrowed reference to a platform string.
+    --- However, this representation is not necessarily in a form native to the platform.
+    --- It can be converted into a UTF-8 Rust string slice in a similar way to
+    --- [`OsString`].
+    ---
+    --- # Conversions
+    ---
+    --- ## On Unix
+    ---
+    --- On Unix, [`OsStr`] implements the
+    --- <code>std::os::unix::ffi::[OsStrExt][unix.OsStrExt]</code> trait, which
+    --- augments it with two methods, [`from_bytes`] and [`as_bytes`].
+    --- These do inexpensive conversions from and to byte slices.
+    ---
+    --- Additionally, on Unix [`OsString`] implements the
+    --- <code>std::os::unix::ffi::[OsStringExt][unix.OsStringExt]</code> trait,
+    --- which provides [`from_vec`] and [`into_vec`] methods that consume
+    --- their arguments, and take or produce vectors of [`u8`].
+    ---
+    --- ## On Windows
+    ---
+    --- An [`OsStr`] can be losslessly converted to a native Windows string. And
+    --- a native Windows string can be losslessly converted to an [`OsString`].
+    ---
+    --- On Windows, [`OsStr`] implements the
+    --- <code>std::os::windows::ffi::[OsStrExt][windows.OsStrExt]</code> trait,
+    --- which provides an [`encode_wide`] method. This provides an
+    --- iterator that can be [`collect`]ed into a vector of [`u16`]. After a nul
+    --- characters is appended, this is the same as a native Windows string.
+    ---
+    --- Additionally, on Windows [`OsString`] implements the
+    --- <code>std::os::windows:ffi::[OsStringExt][windows.OsStringExt]</code>
+    --- trait, which provides a [`from_wide`] method to convert a native Windows
+    --- string (without the terminating nul character) to an [`OsString`].
+    ---
+    --- ## Other platforms
+    ---
+    --- Many other platforms provide their own extension traits in a
+    --- `std::os::*::ffi` module.
+    ---
+    --- ## On all platforms
+    ---
+    --- On all platforms, [`OsStr`] consists of a sequence of bytes that is encoded as a superset of
+    --- UTF-8; see [`OsString`] for more details on its encoding on different platforms.
+    ---
+    --- For limited, inexpensive conversions from and to bytes, see [`OsStr::as_encoded_bytes`] and
+    --- [`OsStr::from_encoded_bytes_unchecked`].
+    ---
+    --- For basic string processing, see [`OsStr::slice_encoded_bytes`].
+    ---
+    --- [Unicode scalar value]: https://www.unicode.org/glossary/#unicode_scalar_value
+    --- [Unicode code point]: https://www.unicode.org/glossary/#code_point
+    --- [`env::set_var()`]: crate::env::set_var "env::set_var"
+    --- [`env::var_os()`]: crate::env::var_os "env::var_os"
+    --- [unix.OsStringExt]: crate::os::unix::ffi::OsStringExt "os::unix::ffi::OsStringExt"
+    --- [`from_vec`]: crate::os::unix::ffi::OsStringExt::from_vec "os::unix::ffi::OsStringExt::from_vec"
+    --- [`into_vec`]: crate::os::unix::ffi::OsStringExt::into_vec "os::unix::ffi::OsStringExt::into_vec"
+    --- [unix.OsStrExt]: crate::os::unix::ffi::OsStrExt "os::unix::ffi::OsStrExt"
+    --- [`from_bytes`]: crate::os::unix::ffi::OsStrExt::from_bytes "os::unix::ffi::OsStrExt::from_bytes"
+    --- [`as_bytes`]: crate::os::unix::ffi::OsStrExt::as_bytes "os::unix::ffi::OsStrExt::as_bytes"
+    --- [`OsStrExt`]: crate::os::unix::ffi::OsStrExt "os::unix::ffi::OsStrExt"
+    --- [windows.OsStrExt]: crate::os::windows::ffi::OsStrExt "os::windows::ffi::OsStrExt"
+    --- [`encode_wide`]: crate::os::windows::ffi::OsStrExt::encode_wide "os::windows::ffi::OsStrExt::encode_wide"
+    --- [`collect`]: crate::iter::Iterator::collect "iter::Iterator::collect"
+    --- [windows.OsStringExt]: crate::os::windows::ffi::OsStringExt "os::windows::ffi::OsStringExt"
+    --- [`from_wide`]: crate::os::windows::ffi::OsStringExt::from_wide "os::windows::ffi::OsStringExt::from_wide"
+    ffi: {
+        --- A type representing an owned, C-compatible, nul-terminated string with no nul bytes in the
+        --- middle.
+        ---
+        --- This type serves the purpose of being able to safely generate a
+        --- C-compatible string from a Rust byte slice or vector. An instance of this
+        --- type is a static guarantee that the underlying bytes contain no interior 0
+        --- bytes ("nul characters") and that the final byte is 0 ("nul terminator").
+        ---
+        --- `CString` is to <code>&[CStr]</code> as [`String`] is to <code>&[str]</code>: the former
+        --- in each pair are owned strings; the latter are borrowed
+        --- references.
+        ---
+        --- # Creating a `CString`
+        ---
+        --- A `CString` is created from either a byte slice or a byte vector,
+        --- or anything that implements <code>[Into]<[Vec]<[u8]>></code> (for
+        --- example, you can build a `CString` straight out of a [`String`] or
+        --- a <code>&[str]</code>, since both implement that trait).
+        --- You can create a `CString` from a literal with `CString::from(c"Text")`.
+        ---
+        --- The [`CString::new`] method will actually check that the provided <code>&[[u8]]</code>
+        --- does not have 0 bytes in the middle, and return an error if it
+        --- finds one.
+        ---
+        --- # Extracting a raw pointer to the whole C string
+        ---
+        --- `CString` implements an [`as_ptr`][`CStr::as_ptr`] method through the [`Deref`]
+        --- trait. This method will give you a `*const c_char` which you can
+        --- feed directly to extern functions that expect a nul-terminated
+        --- string, like C's `strdup()`. Notice that [`as_ptr`][`CStr::as_ptr`] returns a
+        --- read-only pointer; if the C code writes to it, that causes
+        --- undefined behavior.
+        ---
+        --- # Extracting a slice of the whole C string
+        ---
+        --- Alternatively, you can obtain a <code>&[[u8]]</code> slice from a
+        --- `CString` with the [`CString::as_bytes`] method. Slices produced in this
+        --- way do *not* contain the trailing nul terminator. This is useful
+        --- when you will be calling an extern function that takes a `*const
+        --- u8` argument which is not necessarily nul-terminated, plus another
+        --- argument with the length of the string — like C's `strndup()`.
+        --- You can of course get the slice's length with its
+        --- [`len`][slice::len] method.
+        ---
+        --- If you need a <code>&[[u8]]</code> slice *with* the nul terminator, you
+        --- can use [`CString::as_bytes_with_nul`] instead.
+        ---
+        --- Once you have the kind of slice you need (with or without a nul
+        --- terminator), you can call the slice's own
+        --- [`as_ptr`][slice::as_ptr] method to get a read-only raw pointer to pass to
+        --- extern functions. See the documentation for that function for a
+        --- discussion on ensuring the lifetime of the raw pointer.
+        ---
+        --- [str]: prim@str "str"
+        --- [`Deref`]: ops::Deref
+        ---
+        --- # Examples
+        ---
+        --- ```ignore (extern-declaration)
+        --- # fn main() {
+        --- use std::ffi::CString;
+        --- use std::os::raw::c_char;
+        ---
+        --- extern "C" {
+        ---     fn my_printer(s: *const c_char);
+        --- }
+        ---
+        --- // We are certain that our string doesn't have 0 bytes in the middle,
+        --- // so we can .expect()
+        --- let c_to_print = CString::new("Hello, world!").expect("we provided a string without NUL bytes, so CString::new should not fail");
+        --- unsafe {
+        ---     my_printer(c_to_print.as_ptr());
+        --- }
+        --- # }
+        --- ```
+        ---
+        --- # Safety
+        ---
+        --- `CString` is intended for working with traditional C-style strings
+        --- (a sequence of non-nul bytes terminated by a single nul byte); the
+        --- primary use case for these kinds of strings is interoperating with C-like
+        --- code. Often you will need to transfer ownership to/from that external
+        --- code. It is strongly recommended that you thoroughly read through the
+        --- documentation of `CString` before use, as improper ownership management
+        --- of `CString` instances can lead to invalid memory accesses, memory leaks,
+        --- and other memory errors.
+        CString: ffi_CStringFunctions,
+        --- An error indicating that a nul byte was not in the expected position.
+        ---
+        --- The vector used to create a [`CString`] must have one and only one nul byte,
+        --- positioned at the end.
+        ---
+        --- This error is created by the [`CString::from_vec_with_nul`] method.
+        --- See its documentation for more.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::ffi::{CString, FromVecWithNulError};
+        ---
+        --- let _: FromVecWithNulError = CString::from_vec_with_nul(b"f\0oo".to_vec()).unwrap_err();
+        --- ```
+        FromVecWithNulError: ffi_FromVecWithNulErrorFunctions,
+        --- An error indicating invalid UTF-8 when converting a [`CString`] into a [`String`].
+        ---
+        --- `CString` is just a wrapper over a buffer of bytes with a nul terminator;
+        --- [`CString::into_string`] performs UTF-8 validation on those bytes and may
+        --- return this error.
+        ---
+        --- This `struct` is created by [`CString::into_string()`]. See
+        --- its documentation for more.
+        IntoStringError: ffi_IntoStringErrorFunctions,
+        --- An error indicating that an interior nul byte was found.
+        ---
+        --- While Rust strings may contain nul bytes in the middle, C strings
+        --- can't, as that byte would effectively truncate the string.
+        ---
+        --- This error is created by the [`new`][`CString::new`] method on
+        --- [`CString`]. See its documentation for more.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::ffi::{CString, NulError};
+        ---
+        --- let _: NulError = CString::new(b"f\0oo".to_vec()).unwrap_err();
+        --- ```
+        NulError: ffi_NulErrorFunctions,
+        --- A type that can represent owned, mutable platform-native strings, but is
+        --- cheaply inter-convertible with Rust strings.
+        ---
+        --- The need for this type arises from the fact that:
+        ---
+        --- * On Unix systems, strings are often arbitrary sequences of non-zero
+        ---   bytes, in many cases interpreted as UTF-8.
+        ---
+        --- * On Windows, strings are often arbitrary sequences of non-zero 16-bit
+        ---   values, interpreted as UTF-16 when it is valid to do so.
+        ---
+        --- * In Rust, strings are always valid UTF-8, which may contain zeros.
+        ---
+        --- `OsString` and [`OsStr`] bridge this gap by simultaneously representing Rust
+        --- and platform-native string values, and in particular allowing a Rust string
+        --- to be converted into an "OS" string with no cost if possible. A consequence
+        --- of this is that `OsString` instances are *not* `NUL` terminated; in order
+        --- to pass to e.g., Unix system call, you should create a [`CStr`].
+        ---
+        --- `OsString` is to <code>&[OsStr]</code> as [`String`] is to <code>&[str]</code>: the former
+        --- in each pair are owned strings; the latter are borrowed
+        --- references.
+        ---
+        --- Note, `OsString` and [`OsStr`] internally do not necessarily hold strings in
+        --- the form native to the platform; While on Unix, strings are stored as a
+        --- sequence of 8-bit values, on Windows, where strings are 16-bit value based
+        --- as just discussed, strings are also actually stored as a sequence of 8-bit
+        --- values, encoded in a less-strict variant of UTF-8. This is useful to
+        --- understand when handling capacity and length values.
+        ---
+        --- # Capacity of `OsString`
+        ---
+        --- Capacity uses units of UTF-8 bytes for OS strings which were created from valid unicode, and
+        --- uses units of bytes in an unspecified encoding for other contents. On a given target, all
+        --- `OsString` and `OsStr` values use the same units for capacity, so the following will work:
+        --- ```
+        --- use std::ffi::{OsStr, OsString};
+        ---
+        --- fn concat_os_strings(a: &OsStr, b: &OsStr) -> OsString {
+        ---     let mut ret = OsString::with_capacity(a.len() + b.len()); // This will allocate
+        ---     ret.push(a); // This will not allocate further
+        ---     ret.push(b); // This will not allocate further
+        ---     ret
+        --- }
+        --- ```
+        ---
+        --- # Creating an `OsString`
+        ---
+        --- **From a Rust string**: `OsString` implements
+        --- <code>[From]<[String]></code>, so you can use <code>my_string.[into]\()</code> to
+        --- create an `OsString` from a normal Rust string.
+        ---
+        --- **From slices:** Just like you can start with an empty Rust
+        --- [`String`] and then [`String::push_str`] some <code>&[str]</code>
+        --- sub-string slices into it, you can create an empty `OsString` with
+        --- the [`OsString::new`] method and then push string slices into it with the
+        --- [`OsString::push`] method.
+        ---
+        --- # Extracting a borrowed reference to the whole OS string
+        ---
+        --- You can use the [`OsString::as_os_str`] method to get an <code>&[OsStr]</code> from
+        --- an `OsString`; this is effectively a borrowed reference to the
+        --- whole string.
+        ---
+        --- # Conversions
+        ---
+        --- See the [module's toplevel documentation about conversions][conversions] for a discussion on
+        --- the traits which `OsString` implements for [conversions] from/to native representations.
+        ---
+        --- [`CStr`]: crate::ffi::CStr
+        --- [conversions]: super#conversions
+        --- [into]: Into::into
+        OsString: ffi_OsStringFunctions,
     },
     --- Filesystem manipulation operations.
     ---
@@ -1057,6 +8291,209 @@ return (nil :: any) :: {
     --- - Use atomic operations when possible (like [`File::create_new`] instead of checking existence then creating).
     --- - Keep file open for the duration of operations.
     fs: {
+        --- A builder used to create directories in various manners.
+        ---
+        --- This builder also supports platform-specific options.
+        DirBuilder: fs_DirBuilderFunctions,
+        --- Entries returned by the [`ReadDir`] iterator.
+        ---
+        --- An instance of `DirEntry` represents an entry inside of a directory on the
+        --- filesystem. Each entry can be inspected via methods to learn about the full
+        --- path or possibly other metadata through per-platform extension traits.
+        ---
+        --- # Platform-specific behavior
+        ---
+        --- On Unix, the `DirEntry` struct contains an internal reference to the open
+        --- directory. Holding `DirEntry` objects will consume a file handle even
+        --- after the `ReadDir` iterator is dropped.
+        ---
+        --- Note that this [may change in the future][changes].
+        ---
+        --- [changes]: io#platform-specific-behavior
+        DirEntry: fs_DirEntryFunctions,
+        --- An object providing access to an open file on the filesystem.
+        ---
+        --- An instance of a `File` can be read and/or written depending on what options
+        --- it was opened with. Files also implement [`Seek`] to alter the logical cursor
+        --- that the file contains internally.
+        ---
+        --- Files are automatically closed when they go out of scope.  Errors detected
+        --- on closing are ignored by the implementation of `Drop`.  Use the method
+        --- [`sync_all`] if these errors must be manually handled.
+        ---
+        --- `File` does not buffer reads and writes. For efficiency, consider wrapping the
+        --- file in a [`BufReader`] or [`BufWriter`] when performing many small [`read`]
+        --- or [`write`] calls, unless unbuffered reads and writes are required.
+        ---
+        --- # Examples
+        ---
+        --- Creates a new file and write bytes to it (you can also use [`write`]):
+        ---
+        --- ```no_run
+        --- use std::fs::File;
+        --- use std::io::prelude::*;
+        ---
+        --- fn main() -> std::io::Result<()> {
+        ---     let mut file = File::create("foo.txt")?;
+        ---     file.write_all(b"Hello, world!")?;
+        ---     Ok(())
+        --- }
+        --- ```
+        ---
+        --- Reads the contents of a file into a [`String`] (you can also use [`read`]):
+        ---
+        --- ```no_run
+        --- use std::fs::File;
+        --- use std::io::prelude::*;
+        ---
+        --- fn main() -> std::io::Result<()> {
+        ---     let mut file = File::open("foo.txt")?;
+        ---     let mut contents = String::new();
+        ---     file.read_to_string(&mut contents)?;
+        ---     assert_eq!(contents, "Hello, world!");
+        ---     Ok(())
+        --- }
+        --- ```
+        ---
+        --- Using a buffered [`Read`]er:
+        ---
+        --- ```no_run
+        --- use std::fs::File;
+        --- use std::io::BufReader;
+        --- use std::io::prelude::*;
+        ---
+        --- fn main() -> std::io::Result<()> {
+        ---     let file = File::open("foo.txt")?;
+        ---     let mut buf_reader = BufReader::new(file);
+        ---     let mut contents = String::new();
+        ---     buf_reader.read_to_string(&mut contents)?;
+        ---     assert_eq!(contents, "Hello, world!");
+        ---     Ok(())
+        --- }
+        --- ```
+        ---
+        --- Note that, although read and write methods require a `&mut File`, because
+        --- of the interfaces for [`Read`] and [`Write`], the holder of a `&File` can
+        --- still modify the file, either through methods that take `&File` or by
+        --- retrieving the underlying OS object and modifying the file that way.
+        --- Additionally, many operating systems allow concurrent modification of files
+        --- by different processes. Avoid assuming that holding a `&File` means that the
+        --- file will not change.
+        ---
+        --- # Platform-specific behavior
+        ---
+        --- On Windows, the implementation of [`Read`] and [`Write`] traits for `File`
+        --- perform synchronous I/O operations. Therefore the underlying file must not
+        --- have been opened for asynchronous I/O (e.g. by using `FILE_FLAG_OVERLAPPED`).
+        ---
+        --- [`BufReader`]: io::BufReader
+        --- [`BufWriter`]: io::BufWriter
+        --- [`sync_all`]: File::sync_all
+        --- [`write`]: File::write
+        --- [`read`]: File::read
+        File: fs_FileFunctions,
+        --- Representation of the various timestamps on a file.
+        FileTimes: fs_FileTimesFunctions,
+        --- A structure representing a type of file with accessors for each file type.
+        --- It is returned by [`Metadata::file_type`] method.
+        FileType: fs_FileTypeFunctions,
+        --- Metadata information about a file.
+        ---
+        --- This structure is returned from the [`metadata`] or
+        --- [`symlink_metadata`] function or method and represents known
+        --- metadata about a file such as its permissions, size, modification
+        --- times, etc.
+        Metadata: fs_MetadataFunctions,
+        --- Options and flags which can be used to configure how a file is opened.
+        ---
+        --- This builder exposes the ability to configure how a [`File`] is opened and
+        --- what operations are permitted on the open file. The [`File::open`] and
+        --- [`File::create`] methods are aliases for commonly used options using this
+        --- builder.
+        ---
+        --- Generally speaking, when using `OpenOptions`, you'll first call
+        --- [`OpenOptions::new`], then chain calls to methods to set each option, then
+        --- call [`OpenOptions::open`], passing the path of the file you're trying to
+        --- open. This will give you a [`io::Result`] with a [`File`] inside that you
+        --- can further operate on.
+        ---
+        --- # Examples
+        ---
+        --- Opening a file to read:
+        ---
+        --- ```no_run
+        --- use std::fs::OpenOptions;
+        ---
+        --- let file = OpenOptions::new().read(true).open("foo.txt");
+        --- ```
+        ---
+        --- Opening a file for both reading and writing, as well as creating it if it
+        --- doesn't exist:
+        ---
+        --- ```no_run
+        --- use std::fs::OpenOptions;
+        ---
+        --- let file = OpenOptions::new()
+        ---             .read(true)
+        ---             .write(true)
+        ---             .create(true)
+        ---             .open("foo.txt");
+        --- ```
+        OpenOptions: fs_OpenOptionsFunctions,
+        --- Representation of the various permissions on a file.
+        ---
+        --- This module only currently provides one bit of information,
+        --- [`Permissions::readonly`], which is exposed on all currently supported
+        --- platforms. Unix-specific functionality, such as mode bits, is available
+        --- through the [`PermissionsExt`] trait.
+        ---
+        --- [`PermissionsExt`]: crate::os::unix::fs::PermissionsExt
+        Permissions: fs_PermissionsFunctions,
+        --- An enumeration of possible errors which can occur while trying to acquire a lock
+        --- from the [`try_lock`] method and [`try_lock_shared`] method on a [`File`].
+        ---
+        --- [`try_lock`]: File::try_lock
+        --- [`try_lock_shared`]: File::try_lock_shared
+        TryLockError: fs_TryLockErrorFunctions,
+        --- Returns the canonical, absolute form of a path with all intermediate
+        --- components normalized and symbolic links resolved.
+        ---
+        --- # Platform-specific behavior
+        ---
+        --- This function currently corresponds to the `realpath` function on Unix
+        --- and the `CreateFile` and `GetFinalPathNameByHandle` functions on Windows.
+        --- Note that this [may change in the future][changes].
+        ---
+        --- On Windows, this converts the path to use [extended length path][path]
+        --- syntax, which allows your program to use longer path names, but means you
+        --- can only join backslash-delimited paths to it, and it may be incompatible
+        --- with other applications (if passed to the application on the command-line,
+        --- or written to a file another application may read).
+        ---
+        --- [changes]: io#platform-specific-behavior
+        --- [path]: https://docs.microsoft.com/en-us/windows/win32/fileio/naming-a-file
+        ---
+        --- # Errors
+        ---
+        --- This function will return an error in the following situations, but is not
+        --- limited to just these cases:
+        ---
+        --- * `path` does not exist.
+        --- * A non-final component in path is not a directory.
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::fs;
+        ---
+        --- fn main() -> std::io::Result<()> {
+        ---     let path = fs::canonicalize("../a/../foo.txt")?;
+        ---     Ok(())
+        --- }
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+        canonicalize: (path: string) -> path_PathBuf,
         --- Copies the contents of one file to another. This function will also
         --- copy the permission bits of the original file to the destination file.
         ---
@@ -1268,6 +8705,44 @@ return (nil :: any) :: {
         ---
         --- If it fails, the `code` of the error is the name of its kind, or else `error`.
         hard_link: (original: string, link: string) -> (),
+        --- Given a path, queries the file system to get information about a file,
+        --- directory, etc.
+        ---
+        --- This function will traverse symbolic links to query information about the
+        --- destination file. To query metadata about the path itself without following
+        --- symbolic links, use [`symlink_metadata`].
+        ---
+        --- # Platform-specific behavior
+        ---
+        --- This function currently corresponds to the `stat` function on Unix
+        --- and the `GetFileInformationByHandle` function on Windows.
+        --- Note that, this [may change in the future][changes].
+        ---
+        --- [changes]: io#platform-specific-behavior
+        ---
+        --- # Errors
+        ---
+        --- This function will return an error in the following situations, but is not
+        --- limited to just these cases:
+        ---
+        --- * The user lacks permissions to perform `metadata` call on `path`.
+        --- * `path` does not exist.
+        --- * `path` is a symbolic link, but the destination file cannot be resolved.
+        ---
+        --- # Examples
+        ---
+        --- ```rust,no_run
+        --- use std::fs;
+        ---
+        --- fn main() -> std::io::Result<()> {
+        ---     let attr = fs::metadata("/some/file/path.txt")?;
+        ---     // inspect attr ...
+        ---     Ok(())
+        --- }
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+        metadata: (path: string) -> fs_Metadata,
         --- Reads the entire contents of a file into a bytes vector.
         ---
         --- This is a convenience function for using [`File::open`] and [`read_to_end`]
@@ -1297,6 +8772,114 @@ return (nil :: any) :: {
         ---
         --- If it fails, the `code` of the error is the name of its kind, or else `error`.
         read: (path: string) -> string,
+        --- Returns an iterator over the entries within a directory.
+        ---
+        --- The iterator will yield instances of <code>[io::Result]<[DirEntry]></code>.
+        --- New errors may be encountered after an iterator is initially constructed.
+        --- Entries for the current and parent directories (typically `.` and `..`) are
+        --- skipped.
+        ---
+        --- The order in which `read_dir` returns entries can change between calls. If reproducible
+        --- ordering is required, the entries should be explicitly sorted.
+        ---
+        --- # Platform-specific behavior
+        ---
+        --- This function currently corresponds to the `opendir` function on Unix
+        --- and the `FindFirstFileEx` function on Windows. Advancing the iterator
+        --- currently corresponds to `readdir` on Unix and `FindNextFile` on Windows.
+        --- Note that, this [may change in the future][changes].
+        ---
+        --- [changes]: io#platform-specific-behavior
+        ---
+        --- The order in which this iterator returns entries is platform and filesystem
+        --- dependent.
+        ---
+        --- # Errors
+        ---
+        --- This function will return an error in the following situations, but is not
+        --- limited to just these cases:
+        ---
+        --- * The provided `path` doesn't exist.
+        --- * The process lacks permissions to view the contents.
+        --- * The `path` points at a non-directory file.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::io;
+        --- use std::fs::{self, DirEntry};
+        --- use std::path::Path;
+        ---
+        --- // one possible implementation of walking a directory only visiting files
+        --- fn visit_dirs(dir: &Path, cb: &dyn Fn(&DirEntry)) -> io::Result<()> {
+        ---     if dir.is_dir() {
+        ---         for entry in fs::read_dir(dir)? {
+        ---             let entry = entry?;
+        ---             let path = entry.path();
+        ---             if path.is_dir() {
+        ---                 visit_dirs(&path, cb)?;
+        ---             } else {
+        ---                 cb(&entry);
+        ---             }
+        ---         }
+        ---     }
+        ---     Ok(())
+        --- }
+        --- ```
+        ---
+        --- ```rust,no_run
+        --- use std::{fs, io};
+        ---
+        --- fn main() -> io::Result<()> {
+        ---     let mut entries = fs::read_dir(".")?
+        ---         .map(|res| res.map(|e| e.path()))
+        ---         .collect::<Result<Vec<_>, io::Error>>()?;
+        ---
+        ---     // The order in which `read_dir` returns entries is not guaranteed. If reproducible
+        ---     // ordering is required the entries should be explicitly sorted.
+        ---
+        ---     entries.sort();
+        ---
+        ---     // The entries have now been sorted by their path.
+        ---
+        ---     Ok(())
+        --- }
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+        read_dir: (path: string) -> fs_ReadDir,
+        --- Reads a symbolic link, returning the file that the link points to.
+        ---
+        --- # Platform-specific behavior
+        ---
+        --- This function currently corresponds to the `readlink` function on Unix
+        --- and the `CreateFile` function with `FILE_FLAG_OPEN_REPARSE_POINT` and
+        --- `FILE_FLAG_BACKUP_SEMANTICS` flags on Windows.
+        --- Note that, this [may change in the future][changes].
+        ---
+        --- [changes]: io#platform-specific-behavior
+        ---
+        --- # Errors
+        ---
+        --- This function will return an error in the following situations, but is not
+        --- limited to just these cases:
+        ---
+        --- * `path` is not a symbolic link.
+        --- * `path` does not exist.
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::fs;
+        ---
+        --- fn main() -> std::io::Result<()> {
+        ---     let path = fs::read_link("a.txt")?;
+        ---     Ok(())
+        --- }
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+        read_link: (path: string) -> path_PathBuf,
         --- Reads the entire contents of a file into a string.
         ---
         --- This is a convenience function for using [`File::open`] and [`read_to_string`]
@@ -1521,6 +9104,123 @@ return (nil :: any) :: {
         ---
         --- If it fails, the `code` of the error is the name of its kind, or else `error`.
         rename: (from: string, to: string) -> (),
+        --- Changes the permissions found on a file or a directory.
+        ---
+        --- # Platform-specific behavior
+        ---
+        --- This function currently corresponds to the `chmod` function on Unix
+        --- and the `SetFileAttributes` function on Windows.
+        --- Note that, this [may change in the future][changes].
+        ---
+        --- [changes]: io#platform-specific-behavior
+        ---
+        --- ## Symlinks
+        --- On UNIX-like systems, this function will update the permission bits
+        --- of the file pointed to by the symlink.
+        ---
+        --- Note that this behavior can lead to privilege escalation vulnerabilities,
+        --- where the ability to create a symlink in one directory allows you to
+        --- cause the permissions of another file or directory to be modified.
+        ---
+        --- For this reason, using this function with symlinks should be avoided.
+        --- When possible, permissions should be set at creation time instead.
+        ---
+        --- # Rationale
+        --- POSIX does not specify an `lchmod` function,
+        --- and symlinks can be followed regardless of what permission bits are set.
+        ---
+        --- # Errors
+        ---
+        --- This function will return an error in the following situations, but is not
+        --- limited to just these cases:
+        ---
+        --- * `path` does not exist.
+        --- * The user lacks the permission to change attributes of the file.
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::fs;
+        ---
+        --- fn main() -> std::io::Result<()> {
+        ---     let mut perms = fs::metadata("foo.txt")?.permissions();
+        ---     perms.set_readonly(true);
+        ---     fs::set_permissions("foo.txt", perms)?;
+        ---     Ok(())
+        --- }
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+        set_permissions: (path: string, perm: fs_Permissions) -> (),
+        --- Changes the timestamps of the file or directory at the specified path.
+        ---
+        --- This function will attempt to set the access and modification times
+        --- to the times specified. If the path refers to a symbolic link, this function
+        --- will follow the link and change the timestamps of the target file.
+        ---
+        --- # Platform-specific behavior
+        ---
+        --- This function currently corresponds to the `utimensat` function on Unix platforms, the
+        --- `setattrlist` function on Apple platforms, and the `SetFileTime` function on Windows.
+        ---
+        --- # Errors
+        ---
+        --- This function will return an error if the user lacks permission to change timestamps on the
+        --- target file or symlink. It may also return an error if the OS does not support it.
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::fs::{self, FileTimes};
+        --- use std::time::SystemTime;
+        ---
+        --- fn main() -> std::io::Result<()> {
+        ---     let now = SystemTime::now();
+        ---     let times = FileTimes::new()
+        ---         .set_accessed(now)
+        ---         .set_modified(now);
+        ---     fs::set_times("foo.txt", times)?;
+        ---     Ok(())
+        --- }
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+        set_times: (path: string, times: fs_FileTimes) -> (),
+        --- Changes the timestamps of the file or symlink at the specified path.
+        ---
+        --- This function will attempt to set the access and modification times
+        --- to the times specified. Differ from `set_times`, if the path refers to a symbolic link,
+        --- this function will change the timestamps of the symlink itself, not the target file.
+        ---
+        --- # Platform-specific behavior
+        ---
+        --- This function currently corresponds to the `utimensat` function with `AT_SYMLINK_NOFOLLOW` on
+        --- Unix platforms, the `setattrlist` function with `FSOPT_NOFOLLOW` on Apple platforms, and the
+        --- `SetFileTime` function on Windows.
+        ---
+        --- # Errors
+        ---
+        --- This function will return an error if the user lacks permission to change timestamps on the
+        --- target file or symlink. It may also return an error if the OS does not support it.
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::fs::{self, FileTimes};
+        --- use std::time::SystemTime;
+        ---
+        --- fn main() -> std::io::Result<()> {
+        ---     let now = SystemTime::now();
+        ---     let times = FileTimes::new()
+        ---         .set_accessed(now)
+        ---         .set_modified(now);
+        ---     fs::set_times_nofollow("symlink.txt", times)?;
+        ---     Ok(())
+        --- }
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+        set_times_nofollow: (path: string, times: fs_FileTimes) -> (),
         --- Creates a new symbolic link on the filesystem.
         ---
         --- The `link` path will be a symbolic link pointing to the `original` path.
@@ -1546,6 +9246,43 @@ return (nil :: any) :: {
         ---
         --- If it fails, the `code` of the error is the name of its kind, or else `error`.
         soft_link: (original: string, link: string) -> (),
+        --- Queries the metadata about a file without following symlinks.
+        ---
+        --- This function will return the [`Metadata`] of the exact path without
+        --- traversing symbolic links to a resolved destination file. Using this function
+        --- on a path that is a file or directory (not a symbolic link) will behave the
+        --- same as [`metadata`].
+        ---
+        --- # Platform-specific behavior
+        ---
+        --- This function currently corresponds to the `lstat` function on Unix
+        --- and the `GetFileInformationByHandle` function on Windows.
+        --- Note that, this [may change in the future][changes].
+        ---
+        --- [changes]: io#platform-specific-behavior
+        ---
+        --- # Errors
+        ---
+        --- This function will return an error in the following situations, but is not
+        --- limited to just these cases:
+        ---
+        --- * The user lacks permissions to perform `metadata` call on `path`.
+        --- * `path` does not exist.
+        ---
+        --- # Examples
+        ---
+        --- ```rust,no_run
+        --- use std::fs;
+        ---
+        --- fn main() -> std::io::Result<()> {
+        ---     let attr = fs::symlink_metadata("/some/file/path.txt")?;
+        ---     // inspect attr ...
+        ---     Ok(())
+        --- }
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+        symlink_metadata: (path: string) -> fs_Metadata,
         --- Writes a slice as the entire contents of a file.
         ---
         --- This function will create a file if it does not exist,
@@ -1573,6 +9310,127 @@ return (nil :: any) :: {
         ---
         --- If it fails, the `code` of the error is the name of its kind, or else `error`.
         write: (path: string, contents: string) -> (),
+    },
+    --- Generic hashing support.
+    ---
+    --- This module provides a generic way to compute the [hash] of a value.
+    --- Hashes are most commonly used with [`HashMap`] and [`HashSet`].
+    ---
+    --- [hash]: https://en.wikipedia.org/wiki/Hash_function
+    --- [`HashMap`]: ../../std/collections/struct.HashMap.html
+    --- [`HashSet`]: ../../std/collections/struct.HashSet.html
+    ---
+    --- The simplest way to make a type hashable is to use `#[derive(Hash)]`:
+    ---
+    --- # Examples
+    ---
+    --- ```rust
+    --- use std::hash::{DefaultHasher, Hash, Hasher};
+    ---
+    --- #[derive(Hash)]
+    --- struct Person {
+    ---     id: u32,
+    ---     name: String,
+    ---     phone: u64,
+    --- }
+    ---
+    --- let person1 = Person {
+    ---     id: 5,
+    ---     name: "Janet".to_string(),
+    ---     phone: 555_666_7777,
+    --- };
+    --- let person2 = Person {
+    ---     id: 5,
+    ---     name: "Bob".to_string(),
+    ---     phone: 555_666_7777,
+    --- };
+    ---
+    --- assert!(calculate_hash(&person1) != calculate_hash(&person2));
+    ---
+    --- fn calculate_hash<T: Hash>(t: &T) -> u64 {
+    ---     let mut s = DefaultHasher::new();
+    ---     t.hash(&mut s);
+    ---     s.finish()
+    --- }
+    --- ```
+    ---
+    --- If you need more control over how a value is hashed, you need to implement
+    --- the [`Hash`] trait:
+    ---
+    --- ```rust
+    --- use std::hash::{DefaultHasher, Hash, Hasher};
+    ---
+    --- struct Person {
+    ---     id: u32,
+    ---     # #[allow(dead_code)]
+    ---     name: String,
+    ---     phone: u64,
+    --- }
+    ---
+    --- impl Hash for Person {
+    ---     fn hash<H: Hasher>(&self, state: &mut H) {
+    ---         self.id.hash(state);
+    ---         self.phone.hash(state);
+    ---     }
+    --- }
+    ---
+    --- let person1 = Person {
+    ---     id: 5,
+    ---     name: "Janet".to_string(),
+    ---     phone: 555_666_7777,
+    --- };
+    --- let person2 = Person {
+    ---     id: 5,
+    ---     name: "Bob".to_string(),
+    ---     phone: 555_666_7777,
+    --- };
+    ---
+    --- assert_eq!(calculate_hash(&person1), calculate_hash(&person2));
+    ---
+    --- fn calculate_hash<T: Hash>(t: &T) -> u64 {
+    ---     let mut s = DefaultHasher::new();
+    ---     t.hash(&mut s);
+    ---     s.finish()
+    --- }
+    --- ```
+    hash: {
+        --- The default [`Hasher`] used by [`RandomState`].
+        ---
+        --- The internal algorithm is not specified, and so it and its hashes should
+        --- not be relied upon over releases.
+        DefaultHasher: hash_DefaultHasherFunctions,
+        --- `RandomState` is the default state for [`HashMap`] types.
+        ---
+        --- A particular instance `RandomState` will create the same instances of
+        --- [`Hasher`], but the hashers created by two different `RandomState`
+        --- instances are unlikely to produce the same result for the same values.
+        ---
+        --- [`HashMap`]: crate::collections::HashMap
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashMap;
+        --- use std::hash::RandomState;
+        ---
+        --- let s = RandomState::new();
+        --- let mut map = HashMap::with_hasher(s);
+        --- map.insert(1, 2);
+        --- ```
+        RandomState: hash_RandomStateFunctions,
+        --- An implementation of SipHash 2-4.
+        ---
+        --- See: <https://github.com/veorq/SipHash>
+        ---
+        --- SipHash is a general-purpose hashing function: it runs at a good
+        --- speed (competitive with Spooky and City) and permits strong _keyed_
+        --- hashing. This lets you key your hash tables from a strong RNG, such as
+        --- [`rand::os::OsRng`](https://docs.rs/rand/latest/rand/rngs/struct.OsRng.html).
+        ---
+        --- Although the SipHash algorithm is considered to be generally strong,
+        --- it is not intended for cryptographic purposes. As such, all
+        --- cryptographic uses of this implementation are _strongly discouraged_.
+        SipHasher: hash_SipHasherFunctions,
     },
     --- Hints to compiler that affects how code should be emitted or optimized.
     ---
@@ -1911,6 +9769,578 @@ return (nil :: any) :: {
         --- [`thread::yield_now`]: ../../std/thread/fn.yield_now.html
         spin_loop: () -> (),
     },
+    --- Traits, helpers, and type definitions for core I/O functionality.
+    ---
+    --- The `std::io` module contains a number of common things you'll need
+    --- when doing input and output. The most core part of this module is
+    --- the [`Read`] and [`Write`] traits, which provide the
+    --- most general interface for reading and writing input and output.
+    ---
+    --- ## Read and Write
+    ---
+    --- Because they are traits, [`Read`] and [`Write`] are implemented by a number
+    --- of other types, and you can implement them for your types too. As such,
+    --- you'll see a few different types of I/O throughout the documentation in
+    --- this module: [`File`]s, [`TcpStream`]s, and sometimes even [`Vec<T>`]s. For
+    --- example, [`Read`] adds a [`read`][`Read::read`] method, which we can use on
+    --- [`File`]s:
+    ---
+    --- ```no_run
+    --- use std::io;
+    --- use std::io::prelude::*;
+    --- use std::fs::File;
+    ---
+    --- fn main() -> io::Result<()> {
+    ---     let mut f = File::open("foo.txt")?;
+    ---     let mut buffer = [0; 10];
+    ---
+    ---     // read up to 10 bytes
+    ---     let n = f.read(&mut buffer)?;
+    ---
+    ---     println!("The bytes: {:?}", &buffer[..n]);
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- [`Read`] and [`Write`] are so important, implementors of the two traits have a
+    --- nickname: readers and writers. So you'll sometimes see 'a reader' instead
+    --- of 'a type that implements the [`Read`] trait'. Much easier!
+    ---
+    --- ## Seek and BufRead
+    ---
+    --- Beyond that, there are two important traits that are provided: [`Seek`]
+    --- and [`BufRead`]. Both of these build on top of a reader to control
+    --- how the reading happens. [`Seek`] lets you control where the next byte is
+    --- coming from:
+    ---
+    --- ```no_run
+    --- use std::io;
+    --- use std::io::prelude::*;
+    --- use std::io::SeekFrom;
+    --- use std::fs::File;
+    ---
+    --- fn main() -> io::Result<()> {
+    ---     let mut f = File::open("foo.txt")?;
+    ---     let mut buffer = [0; 10];
+    ---
+    ---     // skip to the last 10 bytes of the file
+    ---     f.seek(SeekFrom::End(-10))?;
+    ---
+    ---     // read up to 10 bytes
+    ---     let n = f.read(&mut buffer)?;
+    ---
+    ---     println!("The bytes: {:?}", &buffer[..n]);
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- [`BufRead`] uses an internal buffer to provide a number of other ways to read, but
+    --- to show it off, we'll need to talk about buffers in general. Keep reading!
+    ---
+    --- ## BufReader and BufWriter
+    ---
+    --- Byte-based interfaces are unwieldy and can be inefficient, as we'd need to be
+    --- making near-constant calls to the operating system. To help with this,
+    --- `std::io` comes with two structs, [`BufReader`] and [`BufWriter`], which wrap
+    --- readers and writers. The wrapper uses a buffer, reducing the number of
+    --- calls and providing nicer methods for accessing exactly what you want.
+    ---
+    --- For example, [`BufReader`] works with the [`BufRead`] trait to add extra
+    --- methods to any reader:
+    ---
+    --- ```no_run
+    --- use std::io;
+    --- use std::io::prelude::*;
+    --- use std::io::BufReader;
+    --- use std::fs::File;
+    ---
+    --- fn main() -> io::Result<()> {
+    ---     let f = File::open("foo.txt")?;
+    ---     let mut reader = BufReader::new(f);
+    ---     let mut buffer = String::new();
+    ---
+    ---     // read a line into buffer
+    ---     reader.read_line(&mut buffer)?;
+    ---
+    ---     println!("{buffer}");
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- [`BufWriter`] doesn't add any new ways of writing; it just buffers every call
+    --- to [`write`][`Write::write`]:
+    ---
+    --- ```no_run
+    --- use std::io;
+    --- use std::io::prelude::*;
+    --- use std::io::BufWriter;
+    --- use std::fs::File;
+    ---
+    --- fn main() -> io::Result<()> {
+    ---     let f = File::create("foo.txt")?;
+    ---     {
+    ---         let mut writer = BufWriter::new(f);
+    ---
+    ---         // write a byte to the buffer
+    ---         writer.write(&[42])?;
+    ---
+    ---     } // the buffer is flushed once writer goes out of scope
+    ---
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- ## Standard input and output
+    ---
+    --- A very common source of input is standard input:
+    ---
+    --- ```no_run
+    --- use std::io;
+    ---
+    --- fn main() -> io::Result<()> {
+    ---     let mut input = String::new();
+    ---
+    ---     io::stdin().read_line(&mut input)?;
+    ---
+    ---     println!("You typed: {}", input.trim());
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- Note that you cannot use the [`?` operator] in functions that do not return
+    --- a [`Result<T, E>`][`Result`]. Instead, you can call [`.unwrap()`]
+    --- or `match` on the return value to catch any possible errors:
+    ---
+    --- ```no_run
+    --- use std::io;
+    ---
+    --- let mut input = String::new();
+    ---
+    --- io::stdin().read_line(&mut input).unwrap();
+    --- ```
+    ---
+    --- And a very common source of output is standard output:
+    ---
+    --- ```no_run
+    --- use std::io;
+    --- use std::io::prelude::*;
+    ---
+    --- fn main() -> io::Result<()> {
+    ---     io::stdout().write(&[42])?;
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- Of course, using [`io::stdout`] directly is less common than something like
+    --- [`println!`].
+    ---
+    --- ## Iterator types
+    ---
+    --- A large number of the structures provided by `std::io` are for various
+    --- ways of iterating over I/O. For example, [`Lines`] is used to split over
+    --- lines:
+    ---
+    --- ```no_run
+    --- use std::io;
+    --- use std::io::prelude::*;
+    --- use std::io::BufReader;
+    --- use std::fs::File;
+    ---
+    --- fn main() -> io::Result<()> {
+    ---     let f = File::open("foo.txt")?;
+    ---     let reader = BufReader::new(f);
+    ---
+    ---     for line in reader.lines() {
+    ---         println!("{}", line?);
+    ---     }
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- ## Functions
+    ---
+    --- There are a number of [functions][functions-list] that offer access to various
+    --- features. For example, we can use three of these functions to copy everything
+    --- from standard input to standard output:
+    ---
+    --- ```no_run
+    --- use std::io;
+    ---
+    --- fn main() -> io::Result<()> {
+    ---     io::copy(&mut io::stdin(), &mut io::stdout())?;
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- [functions-list]: #functions-1
+    ---
+    --- ## io::Result
+    ---
+    --- Last, but certainly not least, is [`io::Result`]. This type is used
+    --- as the return type of many `std::io` functions that can cause an error, and
+    --- can be returned from your own functions as well. Many of the examples in this
+    --- module use the [`?` operator]:
+    ---
+    --- ```
+    --- use std::io;
+    ---
+    --- fn read_input() -> io::Result<()> {
+    ---     let mut input = String::new();
+    ---
+    ---     io::stdin().read_line(&mut input)?;
+    ---
+    ---     println!("You typed: {}", input.trim());
+    ---
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- The return type of `read_input()`, [`io::Result<()>`][`io::Result`], is a very
+    --- common type for functions which don't have a 'real' return value, but do want to
+    --- return errors if they happen. In this case, the only purpose of this function is
+    --- to read the line and print it, so we use `()`.
+    ---
+    --- ## Platform-specific behavior
+    ---
+    --- Many I/O functions throughout the standard library are documented to indicate
+    --- what various library or syscalls they are delegated to. This is done to help
+    --- applications both understand what's happening under the hood as well as investigate
+    --- any possibly unclear semantics. Note, however, that this is informative, not a binding
+    --- contract. The implementation of many of these functions are subject to change over
+    --- time and may call fewer or more syscalls/library functions.
+    ---
+    --- ## I/O Safety
+    ---
+    --- Rust follows an I/O safety discipline that is comparable to its memory safety discipline. This
+    --- means that file descriptors can be *exclusively owned*. (Here, "file descriptor" is meant to
+    --- subsume similar concepts that exist across a wide range of operating systems even if they might
+    --- use a different name, such as "handle".) An exclusively owned file descriptor is one that no
+    --- other code is allowed to access in any way, but the owner is allowed to access and even close
+    --- it any time. A type that owns its file descriptor should usually close it in its `drop`
+    --- function. Types like [`File`] own their file descriptor. Similarly, file descriptors
+    --- can be *borrowed*, granting the temporary right to perform operations on this file descriptor.
+    --- This indicates that the file descriptor will not be closed for the lifetime of the borrow, but
+    --- it does *not* imply any right to close this file descriptor, since it will likely be owned by
+    --- someone else.
+    ---
+    --- The platform-specific parts of the Rust standard library expose types that reflect these
+    --- concepts, see [`os::unix`] and [`os::windows`].
+    ---
+    --- To uphold I/O safety, it is crucial that no code acts on file descriptors it does not own or
+    --- borrow, and no code closes file descriptors it does not own. In other words, a safe function
+    --- that takes a regular integer, treats it as a file descriptor, and acts on it, is *unsound*.
+    ---
+    --- Not upholding I/O safety and acting on a file descriptor without proof of ownership can lead to
+    --- misbehavior and even Undefined Behavior in code that relies on ownership of its file
+    --- descriptors: a closed file descriptor could be re-allocated, so the original owner of that file
+    --- descriptor is now working on the wrong file. Some code might even rely on fully encapsulating
+    --- its file descriptors with no operations being performed by any other part of the program.
+    ---
+    --- Note that exclusive ownership of a file descriptor does *not* imply exclusive ownership of the
+    --- underlying kernel object that the file descriptor references (also called "open file description" on
+    --- some operating systems). File descriptors basically work like [`Arc`]: when you receive an owned
+    --- file descriptor, you cannot know whether there are any other file descriptors that reference the
+    --- same kernel object. However, when you create a new kernel object, you know that you are holding
+    --- the only reference to it. Just be careful not to lend it to anyone, since they can obtain a
+    --- clone and then you can no longer know what the reference count is! In that sense, [`OwnedFd`] is
+    --- like `Arc` and [`BorrowedFd<'a>`] is like `&'a Arc` (and similar for the Windows types). In
+    --- particular, given a `BorrowedFd<'a>`, you are not allowed to close the file descriptor -- just
+    --- like how, given a `&'a Arc`, you are not allowed to decrement the reference count and
+    --- potentially free the underlying object. There is no equivalent to `Box` for file descriptors in
+    --- the standard library (that would be a type that guarantees that the reference count is `1`),
+    --- however, it would be possible for a crate to define a type with those semantics.
+    ---
+    --- [`File`]: crate::fs::File
+    --- [`TcpStream`]: crate::net::TcpStream
+    --- [`io::stdout`]: stdout
+    --- [`io::Result`]: self::Result
+    --- [`?` operator]: ../../book/appendix-02-operators.html
+    --- [`Result`]: crate::result::Result
+    --- [`.unwrap()`]: crate::result::Result::unwrap
+    --- [`os::unix`]: ../os/unix/io/index.html
+    --- [`os::windows`]: ../os/windows/io/index.html
+    --- [`OwnedFd`]: ../os/fd/struct.OwnedFd.html
+    --- [`BorrowedFd<'a>`]: ../os/fd/struct.BorrowedFd.html
+    --- [`Arc`]: crate::sync::Arc
+    io: {
+        --- The error type for I/O operations of the [`Read`][Read], [`Write`][Write], [`Seek`][Seek], and
+        --- associated traits.
+        ---
+        --- Errors mostly originate from the underlying OS, but custom instances of
+        --- `Error` can be created with crafted error messages and a particular value of
+        --- [`ErrorKind`].
+        ---
+        --- [Read]: ../../std/io/trait.Read.html
+        --- [Write]: crate::io::Write
+        --- [Seek]: crate::io::Seek
+        Error: io_ErrorFunctions,
+        --- Read end of an anonymous pipe.
+        PipeReader: io_PipeReaderFunctions,
+        --- Write end of an anonymous pipe.
+        PipeWriter: io_PipeWriterFunctions,
+        --- Enumeration of possible methods to seek within an I/O object.
+        ---
+        --- It is used by the [`Seek`] trait.
+        SeekFrom: io_SeekFromFunctions,
+        --- Error returned for the buffered data from `BufWriter::into_parts`, when the underlying
+        --- writer has previously panicked.  Contains the (possibly partly written) buffered data.
+        ---
+        --- # Example
+        ---
+        --- ```
+        --- # // This test requires unwinding to work.
+        --- # // Disable it when unwinding isn't available.
+        --- # #[cfg(panic = "unwind")]
+        --- # fn main() {
+        --- use std::io::{self, BufWriter, Write};
+        --- use std::panic::{catch_unwind, AssertUnwindSafe};
+        ---
+        --- struct PanickingWriter;
+        --- impl Write for PanickingWriter {
+        ---   fn write(&mut self, buf: &[u8]) -> io::Result<usize> { panic!() }
+        ---   fn flush(&mut self) -> io::Result<()> { panic!() }
+        --- }
+        ---
+        --- let mut stream = BufWriter::new(PanickingWriter);
+        --- write!(stream, "some data").unwrap();
+        --- let result = catch_unwind(AssertUnwindSafe(|| {
+        ---     stream.flush().unwrap()
+        --- }));
+        --- assert!(result.is_err());
+        --- let (recovered_writer, buffered_data) = stream.into_parts();
+        --- assert!(matches!(recovered_writer, PanickingWriter));
+        --- assert_eq!(buffered_data.unwrap_err().into_inner(), b"some data");
+        --- # }
+        --- # #[cfg(not(panic = "unwind"))]
+        --- # fn main() {}
+        --- ```
+        WriterPanicked: io_WriterPanickedFunctions,
+        --- Creates a value that is always at EOF for reads, and ignores all data written.
+        ---
+        --- All calls to [`write`] on the returned instance will return [`Ok(buf.len())`]
+        --- and the contents of the buffer will not be inspected.
+        ---
+        --- All calls to [`read`] from the returned reader will return [`Ok(0)`].
+        ---
+        --- [`Ok(buf.len())`]: Ok
+        --- [`Ok(0)`]: Ok
+        ---
+        --- [`write`]: crate::io::Write::write
+        --- [`read`]: ../../std/io/trait.Read.html#method.read
+        ---
+        --- # Examples
+        ---
+        --- ```rust
+        --- use std::io::{self, Write};
+        ---
+        --- let buffer = vec![1, 2, 3, 5, 8];
+        --- let num_bytes = io::empty().write(&buffer).unwrap();
+        --- assert_eq!(num_bytes, 5);
+        --- ```
+        ---
+        ---
+        --- ```rust
+        --- use std::io::{self, Read};
+        ---
+        --- let mut buffer = String::new();
+        --- io::empty().read_to_string(&mut buffer).unwrap();
+        --- assert!(buffer.is_empty());
+        --- ```
+        empty: () -> io_Empty,
+        --- Creates an instance of a reader that infinitely repeats one byte.
+        ---
+        --- All reads from this reader will succeed by filling the specified buffer with
+        --- the given byte.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::io::{self, Read};
+        ---
+        --- let mut buffer = [0; 3];
+        --- io::repeat(0b101).read_exact(&mut buffer).unwrap();
+        --- assert_eq!(buffer, [0b101, 0b101, 0b101]);
+        --- ```
+        ["repeat"]: (byte: number) -> io_Repeat,
+        --- Creates an instance of a writer which will successfully consume all data.
+        ---
+        --- All calls to [`write`] on the returned instance will return [`Ok(buf.len())`]
+        --- and the contents of the buffer will not be inspected.
+        ---
+        --- [`write`]: crate::io::Write::write
+        --- [`Ok(buf.len())`]: Ok
+        ---
+        --- # Examples
+        ---
+        --- ```rust
+        --- use std::io::{self, Write};
+        ---
+        --- let buffer = vec![1, 2, 3, 5, 8];
+        --- let num_bytes = io::sink().write(&buffer).unwrap();
+        --- assert_eq!(num_bytes, 5);
+        --- ```
+        sink: () -> io_Sink,
+        --- Constructs a new handle to the standard error of the current process.
+        ---
+        --- This handle is not buffered.
+        ---
+        --- ### Note: Windows Portability Considerations
+        ---
+        --- When operating in a console, the Windows implementation of this stream does not support
+        --- non-UTF-8 byte sequences. Attempting to write bytes that are not valid UTF-8 will return
+        --- an error.
+        ---
+        --- In a process with a detached console, such as one using
+        --- `#![windows_subsystem = "windows"]`, or in a child process spawned from such a process,
+        --- the contained handle will be null. In such cases, the standard library's `Read` and
+        --- `Write` will do nothing and silently succeed. All other I/O operations, via the
+        --- standard library or via raw Windows API calls, will fail.
+        ---
+        --- # Examples
+        ---
+        --- Using implicit synchronization:
+        ---
+        --- ```no_run
+        --- use std::io::{self, Write};
+        ---
+        --- fn main() -> io::Result<()> {
+        ---     io::stderr().write_all(b"hello world")?;
+        ---
+        ---     Ok(())
+        --- }
+        --- ```
+        ---
+        --- Using explicit synchronization:
+        ---
+        --- ```no_run
+        --- use std::io::{self, Write};
+        ---
+        --- fn main() -> io::Result<()> {
+        ---     let stderr = io::stderr();
+        ---     let mut handle = stderr.lock();
+        ---
+        ---     handle.write_all(b"hello world")?;
+        ---
+        ---     Ok(())
+        --- }
+        --- ```
+        stderr: () -> io_Stderr,
+        --- Constructs a new handle to the standard input of the current process.
+        ---
+        --- Each handle returned is a reference to a shared global buffer whose access
+        --- is synchronized via a mutex. If you need more explicit control over
+        --- locking, see the [`Stdin::lock`] method.
+        ---
+        --- ### Note: Windows Portability Considerations
+        ---
+        --- When operating in a console, the Windows implementation of this stream does not support
+        --- non-UTF-8 byte sequences. Attempting to read bytes that are not valid UTF-8 will return
+        --- an error.
+        ---
+        --- In a process with a detached console, such as one using
+        --- `#![windows_subsystem = "windows"]`, or in a child process spawned from such a process,
+        --- the contained handle will be null. In such cases, the standard library's `Read` and
+        --- `Write` will do nothing and silently succeed. All other I/O operations, via the
+        --- standard library or via raw Windows API calls, will fail.
+        ---
+        --- # Examples
+        ---
+        --- Using implicit synchronization:
+        ---
+        --- ```no_run
+        --- use std::io;
+        ---
+        --- fn main() -> io::Result<()> {
+        ---     let mut buffer = String::new();
+        ---     io::stdin().read_line(&mut buffer)?;
+        ---     Ok(())
+        --- }
+        --- ```
+        ---
+        --- Using explicit synchronization:
+        ---
+        --- ```no_run
+        --- use std::io::{self, BufRead};
+        ---
+        --- fn main() -> io::Result<()> {
+        ---     let mut buffer = String::new();
+        ---     let stdin = io::stdin();
+        ---     let mut handle = stdin.lock();
+        ---
+        ---     handle.read_line(&mut buffer)?;
+        ---     Ok(())
+        --- }
+        --- ```
+        stdin: () -> io_Stdin,
+        --- Constructs a new handle to the standard output of the current process.
+        ---
+        --- Each handle returned is a reference to a shared global buffer whose access
+        --- is synchronized via a mutex. If you need more explicit control over
+        --- locking, see the [`Stdout::lock`] method.
+        ---
+        --- By default, the handle is line-buffered when connected to a terminal, meaning
+        --- it flushes automatically when a newline (`\n`) is encountered. For immediate
+        --- output, you can manually call the [`flush`] method. When the handle goes out
+        --- of scope, the buffer is automatically flushed.
+        ---
+        --- ### Note: Windows Portability Considerations
+        ---
+        --- When operating in a console, the Windows implementation of this stream does not support
+        --- non-UTF-8 byte sequences. Attempting to write bytes that are not valid UTF-8 will return
+        --- an error.
+        ---
+        --- In a process with a detached console, such as one using
+        --- `#![windows_subsystem = "windows"]`, or in a child process spawned from such a process,
+        --- the contained handle will be null. In such cases, the standard library's `Read` and
+        --- `Write` will do nothing and silently succeed. All other I/O operations, via the
+        --- standard library or via raw Windows API calls, will fail.
+        ---
+        --- # Examples
+        ---
+        --- Using implicit synchronization:
+        ---
+        --- ```no_run
+        --- use std::io::{self, Write};
+        ---
+        --- fn main() -> io::Result<()> {
+        ---     io::stdout().write_all(b"hello world")?;
+        ---
+        ---     Ok(())
+        --- }
+        --- ```
+        ---
+        --- Using explicit synchronization:
+        ---
+        --- ```no_run
+        --- use std::io::{self, Write};
+        ---
+        --- fn main() -> io::Result<()> {
+        ---     let stdout = io::stdout();
+        ---     let mut handle = stdout.lock();
+        ---
+        ---     handle.write_all(b"hello world")?;
+        ---
+        ---     Ok(())
+        --- }
+        --- ```
+        ---
+        --- Ensuring output is flushed immediately:
+        ---
+        --- ```no_run
+        --- use std::io::{self, Write};
+        ---
+        --- fn main() -> io::Result<()> {
+        ---     let mut stdout = io::stdout();
+        ---     stdout.write_all(b"hello, ")?;
+        ---     stdout.flush()?;                // Manual flush
+        ---     stdout.write_all(b"world!\n")?; // Automatically flushed
+        ---     Ok(())
+        --- }
+        --- ```
+        ---
+        --- [`flush`]: Write::flush
+        stdout: () -> io_Stdout,
+    },
     --- Basic functions for dealing with memory, values, and types.
     ---
     --- The contents of this module can be seen as belonging to a few families:
@@ -2182,607 +10612,426 @@ return (nil :: any) :: {
         --- [`size_of::<T>()`]: size_of
         size_of_val: (val: string) -> number,
     },
-    --- Optional values.
-    ---
-    --- Type [`Option`] represents an optional value: every [`Option`]
-    --- is either [`Some`] and contains a value, or [`None`], and
-    --- does not. [`Option`] types are very common in Rust code, as
-    --- they have a number of uses:
-    ---
-    --- * Initial values
-    --- * Return values for functions that are not defined
-    ---   over their entire input range (partial functions)
-    --- * Return value for otherwise reporting simple errors, where [`None`] is
-    ---   returned on error
-    --- * Optional struct fields
-    --- * Struct fields that can be loaned or "taken"
-    --- * Optional function arguments
-    --- * Nullable pointers
-    --- * Swapping things out of difficult situations
-    ---
-    --- [`Option`]s are commonly paired with pattern matching to query the presence
-    --- of a value and take action, always accounting for the [`None`] case.
-    ---
-    --- ```
-    --- fn divide(numerator: f64, denominator: f64) -> Option<f64> {
-    ---     if denominator == 0.0 {
-    ---         None
-    ---     } else {
-    ---         Some(numerator / denominator)
-    ---     }
-    --- }
-    ---
-    --- // The return value of the function is an option
-    --- let result = divide(2.0, 3.0);
-    ---
-    --- // Pattern match to retrieve the value
-    --- match result {
-    ---     // The division was valid
-    ---     Some(x) => println!("Result: {x}"),
-    ---     // The division was invalid
-    ---     None    => println!("Cannot divide by 0"),
-    --- }
-    --- ```
-    ---
-    --- # Options and pointers ("nullable" pointers)
-    ---
-    --- Rust's pointer types must always point to a valid location; there are
-    --- no "null" references. Instead, Rust has *optional* pointers, like
-    --- the optional owned box, <code>[Option]<[Box\<T>]></code>.
-    ---
-    --- [Box\<T>]: ../../std/boxed/struct.Box.html
-    ---
-    --- The following example uses [`Option`] to create an optional box of
-    --- [`i32`]. Notice that in order to use the inner [`i32`] value, the
-    --- `check_optional` function first needs to use pattern matching to
-    --- determine whether the box has a value (i.e., it is [`Some(...)`][`Some`]) or
-    --- not ([`None`]).
-    ---
-    --- ```
-    --- let optional = None;
-    --- check_optional(optional);
-    ---
-    --- let optional = Some(Box::new(9000));
-    --- check_optional(optional);
-    ---
-    --- fn check_optional(optional: Option<Box<i32>>) {
-    ---     match optional {
-    ---         Some(p) => println!("has value {p}"),
-    ---         None => println!("has no value"),
-    ---     }
-    --- }
-    --- ```
-    ---
-    --- # The question mark operator, `?`
-    ---
-    --- Similar to the [`Result`] type, when writing code that calls many functions that return the
-    --- [`Option`] type, handling `Some`/`None` can be tedious. The question mark
-    --- operator, [`?`], hides some of the boilerplate of propagating values
-    --- up the call stack.
-    ---
-    --- It replaces this:
-    ---
-    --- ```
-    --- # #![allow(dead_code)]
-    --- fn add_last_numbers(stack: &mut Vec<i32>) -> Option<i32> {
-    ---     let a = stack.pop();
-    ---     let b = stack.pop();
-    ---
-    ---     match (a, b) {
-    ---         (Some(x), Some(y)) => Some(x + y),
-    ---         _ => None,
-    ---     }
-    --- }
-    ---
-    --- ```
-    ---
-    --- With this:
-    ---
-    --- ```
-    --- # #![allow(dead_code)]
-    --- fn add_last_numbers(stack: &mut Vec<i32>) -> Option<i32> {
-    ---     Some(stack.pop()? + stack.pop()?)
-    --- }
-    --- ```
-    ---
-    --- *It's much nicer!*
-    ---
-    --- Ending the expression with [`?`] will result in the [`Some`]'s unwrapped value, unless the
-    --- result is [`None`], in which case [`None`] is returned early from the enclosing function.
-    ---
-    --- [`?`] can be used in functions that return [`Option`] because of the
-    --- early return of [`None`] that it provides.
-    ---
-    --- [`?`]: crate::ops::Try
-    --- [`Some`]: Some
-    --- [`None`]: None
-    ---
-    --- # Representation
-    ---
-    --- Rust guarantees to optimize the following types `T` such that [`Option<T>`]
-    --- has the same size, alignment, and [function call ABI] as `T`. It is
-    --- therefore sound, when `T` is one of these types, to transmute a value `t` of
-    --- type `T` to type `Option<T>` (producing the value `Some(t)`) and to
-    --- transmute a value `Some(t)` of type `Option<T>` to type `T` (producing the
-    --- value `t`).
-    ---
-    --- In some of these cases, Rust further guarantees the following:
-    --- - `transmute::<_, Option<T>>([0u8; size_of::<T>()])` is sound and produces
-    ---   `Option::<T>::None`
-    --- - `transmute::<_, [u8; size_of::<T>()]>(Option::<T>::None)` is sound and produces
-    ---   `[0u8; size_of::<T>()]`
-    ---
-    --- These cases are identified by the second column:
-    ---
-    --- | `T`                                                                 | Transmuting between `[0u8; size_of::<T>()]` and `Option::<T>::None` sound? |
-    --- |---------------------------------------------------------------------|----------------------------------------------------------------------------|
-    --- | [`Box<U>`] (specifically, only `Box<U, Global>`)                    | when `U: Sized`                                                            |
-    --- | `&U`                                                                | when `U: Sized`                                                            |
-    --- | `&mut U`                                                            | when `U: Sized`                                                            |
-    --- | `fn`, `extern "C" fn`[^extern_fn]                                   | always                                                                     |
-    --- | [`num::NonZero*`]                                                   | always                                                                     |
-    --- | [`ptr::NonNull<U>`]                                                 | when `U: Sized`                                                            |
-    --- | `#[repr(transparent)]` struct around one of the types in this list. | when it holds for the inner type                                           |
-    ---
-    --- [^extern_fn]: this remains true for `unsafe` variants, any argument/return types, and any other ABI: `[unsafe] extern "abi" fn` (_e.g._, `extern "system" fn`)
-    ---
-    --- Under some conditions the above types `T` are also null pointer optimized when wrapped in a [`Result`][result_repr].
-    ---
-    --- [`Box<U>`]: ../../std/boxed/struct.Box.html
-    --- [`num::NonZero*`]: crate::num
-    --- [`ptr::NonNull<U>`]: crate::ptr::NonNull
-    --- [function call ABI]: ../primitive.fn.html#abi-compatibility
-    --- [result_repr]: crate::result#representation
-    ---
-    --- This is called the "null pointer optimization" or NPO.
-    ---
-    --- It is further guaranteed that, for the cases above, one can
-    --- [`mem::transmute`] from all valid values of `T` to `Option<T>` and
-    --- from `Some::<T>(_)` to `T` (but transmuting `None::<T>` to `T`
-    --- is undefined behavior).
-    ---
-    --- # Method overview
-    ---
-    --- In addition to working with pattern matching, [`Option`] provides a wide
-    --- variety of different methods.
-    ---
-    --- ## Querying the variant
-    ---
-    --- The [`is_some`] and [`is_none`] methods return [`true`] if the [`Option`]
-    --- is [`Some`] or [`None`], respectively.
-    ---
-    --- The [`is_some_and`] and [`is_none_or`] methods apply the provided function
-    --- to the contents of the [`Option`] to produce a boolean value.
-    --- If this is [`None`] then a default result is returned instead without executing the function.
-    ---
-    --- [`is_none`]: Option::is_none
-    --- [`is_some`]: Option::is_some
-    --- [`is_some_and`]: Option::is_some_and
-    --- [`is_none_or`]: Option::is_none_or
-    ---
-    --- ## Adapters for working with references
-    ---
-    --- * [`as_ref`] converts from <code>[&][][Option]\<T></code> to <code>[Option]<[&]T></code>
-    --- * [`as_mut`] converts from <code>[&mut] [Option]\<T></code> to <code>[Option]<[&mut] T></code>
-    --- * [`as_deref`] converts from <code>[&][][Option]\<T></code> to
-    ---   <code>[Option]<[&]T::[Target]></code>
-    --- * [`as_deref_mut`] converts from <code>[&mut] [Option]\<T></code> to
-    ---   <code>[Option]<[&mut] T::[Target]></code>
-    --- * [`as_pin_ref`] converts from <code>[Pin]<[&][][Option]\<T>></code> to
-    ---   <code>[Option]<[Pin]<[&]T>></code>
-    --- * [`as_pin_mut`] converts from <code>[Pin]<[&mut] [Option]\<T>></code> to
-    ---   <code>[Option]<[Pin]<[&mut] T>></code>
-    --- * [`as_slice`] returns a one-element slice of the contained value, if any.
-    ---   If this is [`None`], an empty slice is returned.
-    --- * [`as_mut_slice`] returns a mutable one-element slice of the contained value, if any.
-    ---   If this is [`None`], an empty slice is returned.
-    ---
-    --- [&]: reference "shared reference"
-    --- [&mut]: reference "mutable reference"
-    --- [Target]: Deref::Target "ops::Deref::Target"
-    --- [`as_deref`]: Option::as_deref
-    --- [`as_deref_mut`]: Option::as_deref_mut
-    --- [`as_mut`]: Option::as_mut
-    --- [`as_pin_mut`]: Option::as_pin_mut
-    --- [`as_pin_ref`]: Option::as_pin_ref
-    --- [`as_ref`]: Option::as_ref
-    --- [`as_slice`]: Option::as_slice
-    --- [`as_mut_slice`]: Option::as_mut_slice
-    ---
-    --- ## Extracting the contained value
-    ---
-    --- These methods extract the contained value in an [`Option<T>`] when it
-    --- is the [`Some`] variant. If the [`Option`] is [`None`]:
-    ---
-    --- * [`expect`] panics with a provided custom message
-    --- * [`unwrap`] panics with a generic message
-    --- * [`unwrap_or`] returns the provided default value
-    --- * [`unwrap_or_default`] returns the default value of the type `T`
-    ---   (which must implement the [`Default`] trait)
-    --- * [`unwrap_or_else`] returns the result of evaluating the provided
-    ---   function
-    --- * [`unwrap_unchecked`] produces *[undefined behavior]*
-    ---
-    --- [`expect`]: Option::expect
-    --- [`unwrap`]: Option::unwrap
-    --- [`unwrap_or`]: Option::unwrap_or
-    --- [`unwrap_or_default`]: Option::unwrap_or_default
-    --- [`unwrap_or_else`]: Option::unwrap_or_else
-    --- [`unwrap_unchecked`]: Option::unwrap_unchecked
-    --- [undefined behavior]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html
-    ---
-    --- ## Transforming contained values
-    ---
-    --- These methods transform [`Option`] to [`Result`]:
-    ---
-    --- * [`ok_or`] transforms [`Some(v)`] to [`Ok(v)`], and [`None`] to
-    ---   [`Err(err)`] using the provided default `err` value
-    --- * [`ok_or_else`] transforms [`Some(v)`] to [`Ok(v)`], and [`None`] to
-    ---   a value of [`Err`] using the provided function
-    --- * [`transpose`] transposes an [`Option`] of a [`Result`] into a
-    ---   [`Result`] of an [`Option`]
-    ---
-    --- [`Err(err)`]: Err
-    --- [`Ok(v)`]: Ok
-    --- [`Some(v)`]: Some
-    --- [`ok_or`]: Option::ok_or
-    --- [`ok_or_else`]: Option::ok_or_else
-    --- [`transpose`]: Option::transpose
-    ---
-    --- These methods transform the [`Some`] variant:
-    ---
-    --- * [`filter`] calls the provided predicate function on the contained
-    ---   value `t` if the [`Option`] is [`Some(t)`], and returns [`Some(t)`]
-    ---   if the function returns `true`; otherwise, returns [`None`]
-    --- * [`flatten`] removes one level of nesting from an [`Option<Option<T>>`]
-    --- * [`inspect`] method takes ownership of the [`Option`] and applies
-    ---   the provided function to the contained value by reference if [`Some`]
-    --- * [`map`] transforms [`Option<T>`] to [`Option<U>`] by applying the
-    ---   provided function to the contained value of [`Some`] and leaving
-    ---   [`None`] values unchanged
-    ---
-    --- [`Some(t)`]: Some
-    --- [`filter`]: Option::filter
-    --- [`flatten`]: Option::flatten
-    --- [`inspect`]: Option::inspect
-    --- [`map`]: Option::map
-    ---
-    --- These methods transform [`Option<T>`] to a value of a possibly
-    --- different type `U`:
-    ---
-    --- * [`map_or`] applies the provided function to the contained value of
-    ---   [`Some`], or returns the provided default value if the [`Option`] is
-    ---   [`None`]
-    --- * [`map_or_else`] applies the provided function to the contained value
-    ---   of [`Some`], or returns the result of evaluating the provided
-    ---   fallback function if the [`Option`] is [`None`]
-    ---
-    --- [`map_or`]: Option::map_or
-    --- [`map_or_else`]: Option::map_or_else
-    ---
-    --- These methods combine the [`Some`] variants of two [`Option`] values:
-    ---
-    --- * [`zip`] returns [`Some((s, o))`] if `self` is [`Some(s)`] and the
-    ---   provided [`Option`] value is [`Some(o)`]; otherwise, returns [`None`]
-    --- * [`zip_with`] calls the provided function `f` and returns
-    ---   [`Some(f(s, o))`] if `self` is [`Some(s)`] and the provided
-    ---   [`Option`] value is [`Some(o)`]; otherwise, returns [`None`]
-    ---
-    --- [`Some(f(s, o))`]: Some
-    --- [`Some(o)`]: Some
-    --- [`Some(s)`]: Some
-    --- [`Some((s, o))`]: Some
-    --- [`zip`]: Option::zip
-    --- [`zip_with`]: Option::zip_with
-    ---
-    --- ## Boolean operators
-    ---
-    --- These methods treat the [`Option`] as a boolean value, where [`Some`]
-    --- acts like [`true`] and [`None`] acts like [`false`]. There are two
-    --- categories of these methods: ones that take an [`Option`] as input, and
-    --- ones that take a function as input (to be lazily evaluated).
-    ---
-    --- The [`and`], [`or`], and [`xor`] methods take another [`Option`] as
-    --- input, and produce an [`Option`] as output. Only the [`and`] method can
-    --- produce an [`Option<U>`] value having a different inner type `U` than
-    --- [`Option<T>`].
-    ---
-    --- | method  | self      | input     | output    |
-    --- |---------|-----------|-----------|-----------|
-    --- | [`and`] | `None`    | (ignored) | `None`    |
-    --- | [`and`] | `Some(x)` | `None`    | `None`    |
-    --- | [`and`] | `Some(x)` | `Some(y)` | `Some(y)` |
-    --- | [`or`]  | `None`    | `None`    | `None`    |
-    --- | [`or`]  | `None`    | `Some(y)` | `Some(y)` |
-    --- | [`or`]  | `Some(x)` | (ignored) | `Some(x)` |
-    --- | [`xor`] | `None`    | `None`    | `None`    |
-    --- | [`xor`] | `None`    | `Some(y)` | `Some(y)` |
-    --- | [`xor`] | `Some(x)` | `None`    | `Some(x)` |
-    --- | [`xor`] | `Some(x)` | `Some(y)` | `None`    |
-    ---
-    --- [`and`]: Option::and
-    --- [`or`]: Option::or
-    --- [`xor`]: Option::xor
-    ---
-    --- The [`and_then`] and [`or_else`] methods take a function as input, and
-    --- only evaluate the function when they need to produce a new value. Only
-    --- the [`and_then`] method can produce an [`Option<U>`] value having a
-    --- different inner type `U` than [`Option<T>`].
-    ---
-    --- | method       | self      | function input | function result | output    |
-    --- |--------------|-----------|----------------|-----------------|-----------|
-    --- | [`and_then`] | `None`    | (not provided) | (not evaluated) | `None`    |
-    --- | [`and_then`] | `Some(x)` | `x`            | `None`          | `None`    |
-    --- | [`and_then`] | `Some(x)` | `x`            | `Some(y)`       | `Some(y)` |
-    --- | [`or_else`]  | `None`    | (not provided) | `None`          | `None`    |
-    --- | [`or_else`]  | `None`    | (not provided) | `Some(y)`       | `Some(y)` |
-    --- | [`or_else`]  | `Some(x)` | (not provided) | (not evaluated) | `Some(x)` |
-    ---
-    --- [`and_then`]: Option::and_then
-    --- [`or_else`]: Option::or_else
-    ---
-    --- This is an example of using methods like [`and_then`] and [`or`] in a
-    --- pipeline of method calls. Early stages of the pipeline pass failure
-    --- values ([`None`]) through unchanged, and continue processing on
-    --- success values ([`Some`]). Toward the end, [`or`] substitutes an error
-    --- message if it receives [`None`].
-    ---
-    --- ```
-    --- # use std::collections::BTreeMap;
-    --- let mut bt = BTreeMap::new();
-    --- bt.insert(20u8, "foo");
-    --- bt.insert(42u8, "bar");
-    --- let res = [0u8, 1, 11, 200, 22]
-    ---     .into_iter()
-    ---     .map(|x| {
-    ---         // `checked_sub()` returns `None` on error
-    ---         x.checked_sub(1)
-    ---             // same with `checked_mul()`
-    ---             .and_then(|x| x.checked_mul(2))
-    ---             // `BTreeMap::get` returns `None` on error
-    ---             .and_then(|x| bt.get(&x))
-    ---             // Substitute an error message if we have `None` so far
-    ---             .or(Some(&"error!"))
-    ---             .copied()
-    ---             // Won't panic because we unconditionally used `Some` above
-    ---             .unwrap()
-    ---     })
-    ---     .collect::<Vec<_>>();
-    --- assert_eq!(res, ["error!", "error!", "foo", "error!", "bar"]);
-    --- ```
-    ---
-    --- ## Comparison operators
-    ---
-    --- If `T` implements [`PartialOrd`] then [`Option<T>`] will derive its
-    --- [`PartialOrd`] implementation.  With this order, [`None`] compares as
-    --- less than any [`Some`], and two [`Some`] compare the same way as their
-    --- contained values would in `T`.  If `T` also implements
-    --- [`Ord`], then so does [`Option<T>`].
-    ---
-    --- ```
-    --- assert!(None < Some(0));
-    --- assert!(Some(0) < Some(1));
-    --- ```
-    ---
-    --- ## Iterating over `Option`
-    ---
-    --- An [`Option`] can be iterated over. This can be helpful if you need an
-    --- iterator that is conditionally empty. The iterator will either produce
-    --- a single value (when the [`Option`] is [`Some`]), or produce no values
-    --- (when the [`Option`] is [`None`]). For example, [`into_iter`] acts like
-    --- [`once(v)`] if the [`Option`] is [`Some(v)`], and like [`empty()`] if
-    --- the [`Option`] is [`None`].
-    ---
-    --- [`Some(v)`]: Some
-    --- [`empty()`]: crate::iter::empty
-    --- [`once(v)`]: crate::iter::once
-    ---
-    --- Iterators over [`Option<T>`] come in three types:
-    ---
-    --- * [`into_iter`] consumes the [`Option`] and produces the contained
-    ---   value
-    --- * [`iter`] produces an immutable reference of type `&T` to the
-    ---   contained value
-    --- * [`iter_mut`] produces a mutable reference of type `&mut T` to the
-    ---   contained value
-    ---
-    --- [`into_iter`]: Option::into_iter
-    --- [`iter`]: Option::iter
-    --- [`iter_mut`]: Option::iter_mut
-    ---
-    --- An iterator over [`Option`] can be useful when chaining iterators, for
-    --- example, to conditionally insert items. (It's not always necessary to
-    --- explicitly call an iterator constructor: many [`Iterator`] methods that
-    --- accept other iterators will also accept iterable types that implement
-    --- [`IntoIterator`], which includes [`Option`].)
-    ---
-    --- ```
-    --- let yep = Some(42);
-    --- let nope = None;
-    --- // chain() already calls into_iter(), so we don't have to do so
-    --- let nums: Vec<i32> = (0..4).chain(yep).chain(4..8).collect();
-    --- assert_eq!(nums, [0, 1, 2, 3, 42, 4, 5, 6, 7]);
-    --- let nums: Vec<i32> = (0..4).chain(nope).chain(4..8).collect();
-    --- assert_eq!(nums, [0, 1, 2, 3, 4, 5, 6, 7]);
-    --- ```
-    ---
-    --- One reason to chain iterators in this way is that a function returning
-    --- `impl Iterator` must have all possible return values be of the same
-    --- concrete type. Chaining an iterated [`Option`] can help with that.
-    ---
-    --- ```
-    --- fn make_iter(do_insert: bool) -> impl Iterator<Item = i32> {
-    ---     // Explicit returns to illustrate return types matching
-    ---     match do_insert {
-    ---         true => return (0..4).chain(Some(42)).chain(4..8),
-    ---         false => return (0..4).chain(None).chain(4..8),
-    ---     }
-    --- }
-    --- println!("{:?}", make_iter(true).collect::<Vec<_>>());
-    --- println!("{:?}", make_iter(false).collect::<Vec<_>>());
-    --- ```
-    ---
-    --- If we try to do the same thing, but using [`once()`] and [`empty()`],
-    --- we can't return `impl Iterator` anymore because the concrete types of
-    --- the return values differ.
-    ---
-    --- [`empty()`]: crate::iter::empty
-    --- [`once()`]: crate::iter::once
-    ---
-    --- ```compile_fail,E0308
-    --- # use std::iter::{empty, once};
-    --- // This won't compile because all possible returns from the function
-    --- // must have the same concrete type.
-    --- fn make_iter(do_insert: bool) -> impl Iterator<Item = i32> {
-    ---     // Explicit returns to illustrate return types not matching
-    ---     match do_insert {
-    ---         true => return (0..4).chain(once(42)).chain(4..8),
-    ---         false => return (0..4).chain(empty()).chain(4..8),
-    ---     }
-    --- }
-    --- ```
-    ---
-    --- ## Collecting into `Option`
-    ---
-    --- [`Option`] implements the [`FromIterator`][impl-FromIterator] trait,
-    --- which allows an iterator over [`Option`] values to be collected into an
-    --- [`Option`] of a collection of each contained value of the original
-    --- [`Option`] values, or [`None`] if any of the elements was [`None`].
-    ---
-    --- [impl-FromIterator]: Option#impl-FromIterator%3COption%3CT%3E%3E-for-Option%3CV%3E
-    ---
-    --- ```
-    --- let v = [Some(2), Some(4), None, Some(8)];
-    --- let res: Option<Vec<_>> = v.into_iter().collect();
-    --- assert_eq!(res, None);
-    --- let v = [Some(2), Some(4), Some(8)];
-    --- let res: Option<Vec<_>> = v.into_iter().collect();
-    --- assert_eq!(res, Some(vec![2, 4, 8]));
-    --- ```
-    ---
-    --- [`Option`] also implements the [`Product`][impl-Product] and
-    --- [`Sum`][impl-Sum] traits, allowing an iterator over [`Option`] values
-    --- to provide the [`product`][Iterator::product] and
-    --- [`sum`][Iterator::sum] methods.
-    ---
-    --- [impl-Product]: Option#impl-Product%3COption%3CU%3E%3E-for-Option%3CT%3E
-    --- [impl-Sum]: Option#impl-Sum%3COption%3CU%3E%3E-for-Option%3CT%3E
-    ---
-    --- ```
-    --- let v = [None, Some(1), Some(2), Some(3)];
-    --- let res: Option<i32> = v.into_iter().sum();
-    --- assert_eq!(res, None);
-    --- let v = [Some(1), Some(2), Some(21)];
-    --- let res: Option<i32> = v.into_iter().product();
-    --- assert_eq!(res, Some(42));
-    --- ```
-    ---
-    --- ## Modifying an [`Option`] in-place
-    ---
-    --- These methods return a mutable reference to the contained value of an
-    --- [`Option<T>`]:
-    ---
-    --- * [`insert`] inserts a value, dropping any old contents
-    --- * [`get_or_insert`] gets the current value, inserting a provided
-    ---   default value if it is [`None`]
-    --- * [`get_or_insert_default`] gets the current value, inserting the
-    ---   default value of type `T` (which must implement [`Default`]) if it is
-    ---   [`None`]
-    --- * [`get_or_insert_with`] gets the current value, inserting a default
-    ---   computed by the provided function if it is [`None`]
-    ---
-    --- [`get_or_insert`]: Option::get_or_insert
-    --- [`get_or_insert_default`]: Option::get_or_insert_default
-    --- [`get_or_insert_with`]: Option::get_or_insert_with
-    --- [`insert`]: Option::insert
-    ---
-    --- These methods transfer ownership of the contained value of an
-    --- [`Option`]:
-    ---
-    --- * [`take`] takes ownership of the contained value of an [`Option`], if
-    ---   any, replacing the [`Option`] with [`None`]
-    --- * [`replace`] takes ownership of the contained value of an [`Option`],
-    ---   if any, replacing the [`Option`] with a [`Some`] containing the
-    ---   provided value
-    ---
-    --- [`replace`]: Option::replace
-    --- [`take`]: Option::take
-    ---
-    --- # Examples
-    ---
-    --- Basic pattern matching on [`Option`]:
-    ---
-    --- ```
-    --- let msg = Some("howdy");
-    ---
-    --- // Take a reference to the contained string
-    --- if let Some(m) = &msg {
-    ---     println!("{}", *m);
-    --- }
-    ---
-    --- // Remove the contained string, destroying the Option
-    --- let unwrapped_msg = msg.unwrap_or("default message");
-    --- ```
-    ---
-    --- Initialize a result to [`None`] before a loop:
-    ---
-    --- ```
-    --- enum Kingdom { Plant(u32, &'static str), Animal(u32, &'static str) }
-    ---
-    --- // A list of data to search through.
-    --- let all_the_big_things = [
-    ---     Kingdom::Plant(250, "redwood"),
-    ---     Kingdom::Plant(230, "noble fir"),
-    ---     Kingdom::Plant(229, "sugar pine"),
-    ---     Kingdom::Animal(25, "blue whale"),
-    ---     Kingdom::Animal(19, "fin whale"),
-    ---     Kingdom::Animal(15, "north pacific right whale"),
-    --- ];
-    ---
-    --- // We're going to search for the name of the biggest animal,
-    --- // but to start with we've just got `None`.
-    --- let mut name_of_biggest_animal = None;
-    --- let mut size_of_biggest_animal = 0;
-    --- for big_thing in &all_the_big_things {
-    ---     match *big_thing {
-    ---         Kingdom::Animal(size, name) if size > size_of_biggest_animal => {
-    ---             // Now we've found the name of some big animal
-    ---             size_of_biggest_animal = size;
-    ---             name_of_biggest_animal = Some(name);
-    ---         }
-    ---         Kingdom::Animal(..) | Kingdom::Plant(..) => ()
-    ---     }
-    --- }
-    ---
-    --- match name_of_biggest_animal {
-    ---     Some(name) => println!("the biggest animal is {name}"),
-    ---     None => println!("there are no animals :("),
-    --- }
-    --- ```
-    option: {
-        --- The `Option` type. See [the module level documentation](self) for more.
-        Option: {
-            --- Some value of type `T`.
-            Some: (number) -> number?,
-            --- Returns the contained [`Some`] value or a provided default.
-            ---
-            --- Arguments passed to `unwrap_or` are eagerly evaluated; if you are passing
-            --- the result of a function call, it is recommended to use [`unwrap_or_else`],
-            --- which is lazily evaluated.
-            ---
-            --- [`unwrap_or_else`]: Option::unwrap_or_else
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(Some("car").unwrap_or("bike"), "car");
-            --- assert_eq!(None.unwrap_or("bike"), "bike");
-            --- ```
-            unwrap_or: ((self: number?, default: number) -> number) & ((self: string?, default: string) -> string),
-        },
+    --- Networking primitives for TCP/UDP communication.
+    ---
+    --- This module provides networking functionality for the Transmission Control and User
+    --- Datagram Protocols, as well as types for IP and socket addresses and functions related
+    --- to network properties.
+    ---
+    --- # Organization
+    ---
+    --- * [`TcpListener`] and [`TcpStream`] provide functionality for communication over TCP
+    --- * [`UdpSocket`] provides functionality for communication over UDP
+    --- * [`IpAddr`] represents IP addresses of either IPv4 or IPv6; [`Ipv4Addr`] and
+    ---   [`Ipv6Addr`] are respectively IPv4 and IPv6 addresses
+    --- * [`SocketAddr`] represents socket addresses of either IPv4 or IPv6; [`SocketAddrV4`]
+    ---   and [`SocketAddrV6`] are respectively IPv4 and IPv6 socket addresses
+    --- * [`ToSocketAddrs`] is a trait that is used for generic address resolution when interacting
+    ---   with networking objects like [`TcpListener`], [`TcpStream`] or [`UdpSocket`]
+    --- * Other types are return or parameter types for various methods in this module
+    ---
+    --- Rust disables inheritance of socket objects to child processes by default when possible.  For
+    --- example, through the use of the `CLOEXEC` flag in UNIX systems or the `HANDLE_FLAG_INHERIT`
+    --- flag on Windows.
+    net: {
+        --- An IP address, either IPv4 or IPv6.
+        ---
+        --- This enum can contain either an [`Ipv4Addr`] or an [`Ipv6Addr`], see their
+        --- respective documentation for more details.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+        ---
+        --- let localhost_v4 = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
+        --- let localhost_v6 = IpAddr::V6(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1));
+        ---
+        --- assert_eq!("127.0.0.1".parse(), Ok(localhost_v4));
+        --- assert_eq!("::1".parse(), Ok(localhost_v6));
+        ---
+        --- assert_eq!(localhost_v4.is_ipv6(), false);
+        --- assert_eq!(localhost_v4.is_ipv4(), true);
+        --- ```
+        IpAddr: net_IpAddrFunctions,
+        --- An IPv4 address.
+        ---
+        --- IPv4 addresses are defined as 32-bit integers in [IETF RFC 791].
+        --- They are usually represented as four octets.
+        ---
+        --- See [`IpAddr`] for a type encompassing both IPv4 and IPv6 addresses.
+        ---
+        --- [IETF RFC 791]: https://tools.ietf.org/html/rfc791
+        ---
+        --- # Textual representation
+        ---
+        --- `Ipv4Addr` provides a [`FromStr`] implementation. The four octets are in decimal
+        --- notation, divided by `.` (this is called "dot-decimal notation").
+        --- Notably, octal numbers (which are indicated with a leading `0`) and hexadecimal numbers (which
+        --- are indicated with a leading `0x`) are not allowed per [IETF RFC 6943].
+        ---
+        --- [IETF RFC 6943]: https://tools.ietf.org/html/rfc6943#section-3.1.1
+        --- [`FromStr`]: crate::str::FromStr
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::net::Ipv4Addr;
+        ---
+        --- let localhost = Ipv4Addr::new(127, 0, 0, 1);
+        --- assert_eq!("127.0.0.1".parse(), Ok(localhost));
+        --- assert_eq!(localhost.is_loopback(), true);
+        --- assert!("012.004.002.000".parse::<Ipv4Addr>().is_err()); // all octets are in octal
+        --- assert!("0000000.0.0.0".parse::<Ipv4Addr>().is_err()); // first octet is a zero in octal
+        --- assert!("0xcb.0x0.0x71.0x00".parse::<Ipv4Addr>().is_err()); // all octets are in hex
+        --- ```
+        Ipv4Addr: net_Ipv4AddrFunctions,
+        --- An IPv6 address.
+        ---
+        --- IPv6 addresses are defined as 128-bit integers in [IETF RFC 4291].
+        --- They are usually represented as eight 16-bit segments.
+        ---
+        --- [IETF RFC 4291]: https://tools.ietf.org/html/rfc4291
+        ---
+        --- # Embedding IPv4 Addresses
+        ---
+        --- See [`IpAddr`] for a type encompassing both IPv4 and IPv6 addresses.
+        ---
+        --- To assist in the transition from IPv4 to IPv6 two types of IPv6 addresses that embed an IPv4 address were defined:
+        --- IPv4-compatible and IPv4-mapped addresses. Of these IPv4-compatible addresses have been officially deprecated.
+        ---
+        --- Both types of addresses are not assigned any special meaning by this implementation,
+        --- other than what the relevant standards prescribe. This means that an address like `::ffff:127.0.0.1`,
+        --- while representing an IPv4 loopback address, is not itself an IPv6 loopback address; only `::1` is.
+        --- To handle these so called "IPv4-in-IPv6" addresses, they have to first be converted to their canonical IPv4 address.
+        ---
+        --- ### IPv4-Compatible IPv6 Addresses
+        ---
+        --- IPv4-compatible IPv6 addresses are defined in [IETF RFC 4291 Section 2.5.5.1], and have been officially deprecated.
+        --- The RFC describes the format of an "IPv4-Compatible IPv6 address" as follows:
+        ---
+        --- ```text
+        --- |                80 bits               | 16 |      32 bits        |
+        --- +--------------------------------------+--------------------------+
+        --- |0000..............................0000|0000|    IPv4 address     |
+        --- +--------------------------------------+----+---------------------+
+        --- ```
+        --- So `::a.b.c.d` would be an IPv4-compatible IPv6 address representing the IPv4 address `a.b.c.d`.
+        ---
+        --- To convert from an IPv4 address to an IPv4-compatible IPv6 address, use [`Ipv4Addr::to_ipv6_compatible`].
+        --- Use [`Ipv6Addr::to_ipv4`] to convert an IPv4-compatible IPv6 address to the canonical IPv4 address.
+        ---
+        --- [IETF RFC 4291 Section 2.5.5.1]: https://datatracker.ietf.org/doc/html/rfc4291#section-2.5.5.1
+        ---
+        --- ### IPv4-Mapped IPv6 Addresses
+        ---
+        --- IPv4-mapped IPv6 addresses are defined in [IETF RFC 4291 Section 2.5.5.2].
+        --- The RFC describes the format of an "IPv4-Mapped IPv6 address" as follows:
+        ---
+        --- ```text
+        --- |                80 bits               | 16 |      32 bits        |
+        --- +--------------------------------------+--------------------------+
+        --- |0000..............................0000|FFFF|    IPv4 address     |
+        --- +--------------------------------------+----+---------------------+
+        --- ```
+        --- So `::ffff:a.b.c.d` would be an IPv4-mapped IPv6 address representing the IPv4 address `a.b.c.d`.
+        ---
+        --- To convert from an IPv4 address to an IPv4-mapped IPv6 address, use [`Ipv4Addr::to_ipv6_mapped`].
+        --- Use [`Ipv6Addr::to_ipv4`] to convert an IPv4-mapped IPv6 address to the canonical IPv4 address.
+        --- Note that this will also convert the IPv6 loopback address `::1` to `0.0.0.1`. Use
+        --- [`Ipv6Addr::to_ipv4_mapped`] to avoid this.
+        ---
+        --- [IETF RFC 4291 Section 2.5.5.2]: https://datatracker.ietf.org/doc/html/rfc4291#section-2.5.5.2
+        ---
+        --- # Textual representation
+        ---
+        --- `Ipv6Addr` provides a [`FromStr`] implementation. There are many ways to represent
+        --- an IPv6 address in text, but in general, each segments is written in hexadecimal
+        --- notation, and segments are separated by `:`. For more information, see
+        --- [IETF RFC 5952].
+        ---
+        --- [`FromStr`]: crate::str::FromStr
+        --- [IETF RFC 5952]: https://tools.ietf.org/html/rfc5952
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::net::Ipv6Addr;
+        ---
+        --- let localhost = Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1);
+        --- assert_eq!("::1".parse(), Ok(localhost));
+        --- assert_eq!(localhost.is_loopback(), true);
+        --- ```
+        Ipv6Addr: net_Ipv6AddrFunctions,
+        --- An internet socket address, either IPv4 or IPv6.
+        ---
+        --- Internet socket addresses consist of an [IP address], a 16-bit port number, as well
+        --- as possibly some version-dependent additional information. See [`SocketAddrV4`]'s and
+        --- [`SocketAddrV6`]'s respective documentation for more details.
+        ---
+        --- [IP address]: IpAddr
+        ---
+        --- # Portability
+        ---
+        --- `SocketAddr` is intended to be a portable representation of socket addresses and is likely not
+        --- the same as the internal socket address type used by the target operating system's API. Like all
+        --- `repr(Rust)` structs, however, its exact layout remains undefined and should not be relied upon
+        --- between builds.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+        ---
+        --- let socket = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 8080);
+        ---
+        --- assert_eq!("127.0.0.1:8080".parse(), Ok(socket));
+        --- assert_eq!(socket.port(), 8080);
+        --- assert_eq!(socket.is_ipv4(), true);
+        --- ```
+        SocketAddr: net_SocketAddrFunctions,
+        --- An IPv4 socket address.
+        ---
+        --- IPv4 socket addresses consist of an [`IPv4` address] and a 16-bit port number, as
+        --- stated in [IETF RFC 793].
+        ---
+        --- See [`SocketAddr`] for a type encompassing both IPv4 and IPv6 socket addresses.
+        ---
+        --- [IETF RFC 793]: https://tools.ietf.org/html/rfc793
+        --- [`IPv4` address]: Ipv4Addr
+        ---
+        --- # Portability
+        ---
+        --- `SocketAddrV4` is intended to be a portable representation of socket addresses and is likely not
+        --- the same as the internal socket address type used by the target operating system's API. Like all
+        --- `repr(Rust)` structs, however, its exact layout remains undefined and should not be relied upon
+        --- between builds.
+        ---
+        --- # Textual representation
+        ---
+        --- `SocketAddrV4` provides a [`FromStr`](crate::str::FromStr) implementation.
+        --- It accepts an IPv4 address in its [textual representation], followed by a
+        --- single `:`, followed by the port encoded as a decimal integer.  Other
+        --- formats are not accepted.
+        ---
+        --- [textual representation]: Ipv4Addr#textual-representation
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::net::{Ipv4Addr, SocketAddrV4};
+        ---
+        --- let socket = SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 8080);
+        ---
+        --- assert_eq!("127.0.0.1:8080".parse(), Ok(socket));
+        --- assert_eq!(socket.ip(), &Ipv4Addr::new(127, 0, 0, 1));
+        --- assert_eq!(socket.port(), 8080);
+        --- ```
+        SocketAddrV4: net_SocketAddrV4Functions,
+        --- An IPv6 socket address.
+        ---
+        --- IPv6 socket addresses consist of an [`IPv6` address], a 16-bit port number, as well
+        --- as fields containing the traffic class, the flow label, and a scope identifier
+        --- (see [IETF RFC 2553, Section 3.3] for more details).
+        ---
+        --- See [`SocketAddr`] for a type encompassing both IPv4 and IPv6 socket addresses.
+        ---
+        --- [IETF RFC 2553, Section 3.3]: https://tools.ietf.org/html/rfc2553#section-3.3
+        --- [`IPv6` address]: Ipv6Addr
+        ---
+        --- # Portability
+        ---
+        --- `SocketAddrV6` is intended to be a portable representation of socket addresses and is likely not
+        --- the same as the internal socket address type used by the target operating system's API. Like all
+        --- `repr(Rust)` structs, however, its exact layout remains undefined and should not be relied upon
+        --- between builds.
+        ---
+        --- # Textual representation
+        ---
+        --- `SocketAddrV6` provides a [`FromStr`](crate::str::FromStr) implementation,
+        --- based on the bracketed format recommended by [IETF RFC 5952],
+        --- with scope identifiers based on those specified in [IETF RFC 4007].
+        ---
+        --- It accepts addresses consisting of the following elements, in order:
+        ---   - A left square bracket (`[`)
+        ---   - The [textual representation] of an IPv6 address
+        ---   - _Optionally_, a percent sign (`%`) followed by the scope identifier
+        ---     encoded as a decimal integer
+        ---   - A right square bracket (`]`)
+        ---   - A colon (`:`)
+        ---   - The port, encoded as a decimal integer.
+        ---
+        --- For example, the string `[2001:db8::413]:443` represents a `SocketAddrV6`
+        --- with the address `2001:db8::413` and port `443`.  The string
+        --- `[2001:db8::413%612]:443` represents the same address and port, with a
+        --- scope identifier of `612`.
+        ---
+        --- Other formats are not accepted.
+        ---
+        --- [IETF RFC 5952]: https://tools.ietf.org/html/rfc5952#section-6
+        --- [IETF RFC 4007]: https://tools.ietf.org/html/rfc4007#section-11
+        --- [textual representation]: Ipv6Addr#textual-representation
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::net::{Ipv6Addr, SocketAddrV6};
+        ---
+        --- let socket = SocketAddrV6::new(Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1), 8080, 0, 0);
+        ---
+        --- assert_eq!("[2001:db8::1]:8080".parse(), Ok(socket));
+        --- assert_eq!(socket.ip(), &Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1));
+        --- assert_eq!(socket.port(), 8080);
+        ---
+        --- let mut with_scope = socket.clone();
+        --- with_scope.set_scope_id(3);
+        --- assert_eq!("[2001:db8::1%3]:8080".parse(), Ok(with_scope));
+        --- ```
+        SocketAddrV6: net_SocketAddrV6Functions,
+        --- A TCP socket server, listening for connections.
+        ---
+        --- After creating a `TcpListener` by [`bind`]ing it to a socket address, it listens
+        --- for incoming TCP connections. These can be accepted by calling [`accept`] or by
+        --- iterating over the [`Incoming`] iterator returned by [`incoming`][`TcpListener::incoming`].
+        ---
+        --- The socket will be closed when the value is dropped.
+        ---
+        --- The Transmission Control Protocol is specified in [IETF RFC 793].
+        ---
+        --- [`accept`]: TcpListener::accept
+        --- [`bind`]: TcpListener::bind
+        --- [IETF RFC 793]: https://tools.ietf.org/html/rfc793
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::net::{TcpListener, TcpStream};
+        ---
+        --- fn handle_client(stream: TcpStream) {
+        ---     // ...
+        --- }
+        ---
+        --- fn main() -> std::io::Result<()> {
+        ---     let listener = TcpListener::bind("127.0.0.1:80")?;
+        ---
+        ---     // accept connections and process them serially
+        ---     for stream in listener.incoming() {
+        ---         handle_client(stream?);
+        ---     }
+        ---     Ok(())
+        --- }
+        --- ```
+        TcpListener: net_TcpListenerFunctions,
+        --- A TCP stream between a local and a remote socket.
+        ---
+        --- After creating a `TcpStream` by either [`connect`]ing to a remote host or
+        --- [`accept`]ing a connection on a [`TcpListener`], data can be transmitted
+        --- by [reading] and [writing] to it.
+        ---
+        --- The connection will be closed when the value is dropped. The reading and writing
+        --- portions of the connection can also be shut down individually with the [`shutdown`]
+        --- method.
+        ---
+        --- The Transmission Control Protocol is specified in [IETF RFC 793].
+        ---
+        --- [`accept`]: TcpListener::accept
+        --- [`connect`]: TcpStream::connect
+        --- [IETF RFC 793]: https://tools.ietf.org/html/rfc793
+        --- [reading]: Read
+        --- [`shutdown`]: TcpStream::shutdown
+        --- [writing]: Write
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::io::prelude::*;
+        --- use std::net::TcpStream;
+        ---
+        --- fn main() -> std::io::Result<()> {
+        ---     let mut stream = TcpStream::connect("127.0.0.1:34254")?;
+        ---
+        ---     stream.write(&[1])?;
+        ---     stream.read(&mut [0; 128])?;
+        ---     Ok(())
+        --- } // the stream is closed here
+        --- ```
+        ---
+        --- # Platform-specific Behavior
+        ---
+        --- On Unix, writes to the underlying socket in `SOCK_STREAM` mode are made with
+        --- `MSG_NOSIGNAL` flag. This suppresses the emission of the  `SIGPIPE` signal when writing
+        --- to disconnected socket. In some cases, getting a `SIGPIPE` would trigger process termination.
+        TcpStream: net_TcpStreamFunctions,
+        --- A UDP socket.
+        ---
+        --- After creating a `UdpSocket` by [`bind`]ing it to a socket address, data can be
+        --- [sent to] and [received from] any other socket address.
+        ---
+        --- Although UDP is a connectionless protocol, this implementation provides an interface
+        --- to set an address where data should be sent and received from. After setting a remote
+        --- address with [`connect`], data can be sent to and received from that address with
+        --- [`send`] and [`recv`].
+        ---
+        --- As stated in the User Datagram Protocol's specification in [IETF RFC 768], UDP is
+        --- an unordered, unreliable protocol; refer to [`TcpListener`] and [`TcpStream`] for TCP
+        --- primitives.
+        ---
+        --- [`bind`]: UdpSocket::bind
+        --- [`connect`]: UdpSocket::connect
+        --- [IETF RFC 768]: https://tools.ietf.org/html/rfc768
+        --- [`recv`]: UdpSocket::recv
+        --- [received from]: UdpSocket::recv_from
+        --- [`send`]: UdpSocket::send
+        --- [sent to]: UdpSocket::send_to
+        --- [`TcpListener`]: crate::net::TcpListener
+        --- [`TcpStream`]: crate::net::TcpStream
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::net::UdpSocket;
+        ---
+        --- fn main() -> std::io::Result<()> {
+        ---     {
+        ---         let socket = UdpSocket::bind("127.0.0.1:34254")?;
+        ---
+        ---         // Receives a single datagram message on the socket. If `buf` is too small to hold
+        ---         // the message, it will be cut off.
+        ---         let mut buf = [0; 10];
+        ---         let (amt, src) = socket.recv_from(&mut buf)?;
+        ---
+        ---         // Redeclare `buf` as slice of the received data and send reverse data back to origin.
+        ---         let buf = &mut buf[..amt];
+        ---         buf.reverse();
+        ---         socket.send_to(buf, &src)?;
+        ---     } // the socket is closed here
+        ---     Ok(())
+        --- }
+        --- ```
+        UdpSocket: net_UdpSocketFunctions,
     },
     --- OS-specific functionality.
     os: {
+        --- Owned and borrowed Unix-like file descriptors.
+        ---
+        --- This module is supported on Unix platforms and WASI, which both use a
+        --- similar file descriptor system for referencing OS resources.
+        ---
+        --- Scripts only get it on linux and macos.
+        fd: {
+            --- An owned file descriptor.
+            ---
+            --- This closes the file descriptor on drop. It is guaranteed that nobody else will close the file
+            --- descriptor.
+            ---
+            --- This uses `repr(transparent)` and has the representation of a host file
+            --- descriptor, so it can be used in FFI in places where a file descriptor is
+            --- passed as a consumed argument or returned as an owned value, and it never
+            --- has the value `-1`.
+            ---
+            --- You can use [`AsFd::as_fd`] to obtain a [`BorrowedFd`].
+            OwnedFd: os_fd_OwnedFdFunctions,
+        },
         --- Platform-specific extensions to `std` for Unix platforms.
         ---
         --- Provides access to platform-level information on Unix platforms, and
@@ -2819,35 +11068,6 @@ return (nil :: any) :: {
             ---
             --- [`std::fs`]: crate::fs
             fs: {
-                --- Change the owner and group of the specified path.
-                ---
-                --- Specifying either the uid or gid as `None` will leave it unchanged.
-                ---
-                --- Changing the owner typically requires privileges, such as root or a specific capability.
-                --- Changing the group typically requires either being the owner and a member of the group, or
-                --- having privileges.
-                ---
-                --- Be aware that changing owner clears the `suid` and `sgid` permission bits in most cases
-                --- according to POSIX, usually even if the user is root. The sgid is not cleared when
-                --- the file is non-group-executable. See: <https://www.man7.org/linux/man-pages/man2/chown.2.html>
-                --- This call may also clear file capabilities, if there was any.
-                ---
-                --- If called on a symbolic link, this will change the owner and group of the link target. To
-                --- change the owner and group of the link itself, see [`lchown`].
-                ---
-                --- # Examples
-                ---
-                --- ```no_run
-                --- use std::os::unix::fs;
-                ---
-                --- fn main() -> std::io::Result<()> {
-                ---     fs::chown("/sandbox", Some(0), Some(0))?;
-                ---     Ok(())
-                --- }
-                --- ```
-                ---
-                --- If it fails, the `code` of the error is the name of its kind, or else `error`.
-                chown: (dir: string, uid: number?, gid: number?) -> (),
                 --- Change the root directory of the current process to the specified path.
                 ---
                 --- This typically requires privileges, such as root or a specific capability.
@@ -2870,24 +11090,6 @@ return (nil :: any) :: {
                 ---
                 --- If it fails, the `code` of the error is the name of its kind, or else `error`.
                 chroot: (dir: string) -> (),
-                --- Change the owner and group of the specified path, without dereferencing symbolic links.
-                ---
-                --- Identical to [`chown`], except that if called on a symbolic link, this will change the owner
-                --- and group of the link itself rather than the owner and group of the link target.
-                ---
-                --- # Examples
-                ---
-                --- ```no_run
-                --- use std::os::unix::fs;
-                ---
-                --- fn main() -> std::io::Result<()> {
-                ---     fs::lchown("/symlink", Some(0), Some(0))?;
-                ---     Ok(())
-                --- }
-                --- ```
-                ---
-                --- If it fails, the `code` of the error is the name of its kind, or else `error`.
-                lchown: (dir: string, uid: number?, gid: number?) -> (),
                 --- Creates a new symbolic link on the filesystem.
                 ---
                 --- The `link` path will be a symbolic link pointing to the `original` path.
@@ -2905,6 +11107,106 @@ return (nil :: any) :: {
                 ---
                 --- If it fails, the `code` of the error is the name of its kind, or else `error`.
                 symlink: (original: string, link: string) -> (),
+            },
+            --- Unix-specific networking functionality.
+            net: {
+                --- An address associated with a Unix socket.
+                ---
+                --- # Examples
+                ---
+                --- ```
+                --- use std::os::unix::net::UnixListener;
+                ---
+                --- let socket = match UnixListener::bind("/tmp/sock") {
+                ---     Ok(sock) => sock,
+                ---     Err(e) => {
+                ---         println!("Couldn't bind: {e:?}");
+                ---         return
+                ---     }
+                --- };
+                --- let addr = socket.local_addr().expect("Couldn't get local address");
+                --- ```
+                SocketAddr: os_unix_net_SocketAddrFunctions,
+                --- A Unix datagram socket.
+                ---
+                --- # Examples
+                ---
+                --- ```no_run
+                --- use std::os::unix::net::UnixDatagram;
+                ---
+                --- fn main() -> std::io::Result<()> {
+                ---     let socket = UnixDatagram::bind("/path/to/my/socket")?;
+                ---     socket.send_to(b"hello world", "/path/to/other/socket")?;
+                ---     let mut buf = [0; 100];
+                ---     let (count, address) = socket.recv_from(&mut buf)?;
+                ---     println!("socket {:?} sent {:?}", address, &buf[..count]);
+                ---     Ok(())
+                --- }
+                --- ```
+                UnixDatagram: os_unix_net_UnixDatagramFunctions,
+                --- A structure representing a Unix domain socket server.
+                ---
+                --- # Examples
+                ---
+                --- ```no_run
+                --- use std::thread;
+                --- use std::os::unix::net::{UnixStream, UnixListener};
+                ---
+                --- fn handle_client(stream: UnixStream) {
+                ---     // ...
+                --- }
+                ---
+                --- fn main() -> std::io::Result<()> {
+                ---     let listener = UnixListener::bind("/path/to/the/socket")?;
+                ---
+                ---     // accept connections and process them, spawning a new thread for each one
+                ---     for stream in listener.incoming() {
+                ---         match stream {
+                ---             Ok(stream) => {
+                ---                 /* connection succeeded */
+                ---                 thread::spawn(|| handle_client(stream));
+                ---             }
+                ---             Err(err) => {
+                ---                 /* connection failed */
+                ---                 break;
+                ---             }
+                ---         }
+                ---     }
+                ---     Ok(())
+                --- }
+                --- ```
+                UnixListener: os_unix_net_UnixListenerFunctions,
+                --- A Unix stream socket.
+                ---
+                --- # Examples
+                ---
+                --- ```no_run
+                --- use std::os::unix::net::UnixStream;
+                --- use std::io::prelude::*;
+                ---
+                --- fn main() -> std::io::Result<()> {
+                ---     let mut stream = UnixStream::connect("/path/to/my/socket")?;
+                ---     stream.write_all(b"hello world")?;
+                ---     let mut response = String::new();
+                ---     stream.read_to_string(&mut response)?;
+                ---     println!("{response}");
+                ---     Ok(())
+                --- }
+                --- ```
+                ---
+                --- # `SOCK_CLOEXEC`
+                ---
+                --- On platforms that support it, we pass the close-on-exec flag to atomically create the socket and
+                --- set it as CLOEXEC. On Linux, this was added in 2.6.27. See [`socket(2)`] for more information.
+                ---
+                --- [`socket(2)`]: https://www.man7.org/linux/man-pages/man2/socket.2.html#:~:text=SOCK_CLOEXEC
+                ---
+                --- # `SIGPIPE`
+                ---
+                --- Writes to the underlying socket in `SOCK_STREAM` mode are made with `MSG_NOSIGNAL` flag.
+                --- This suppresses the emission of the  `SIGPIPE` signal when writing to disconnected socket.
+                --- In some cases getting a `SIGPIPE` would trigger process termination.
+                UnixStream: os_unix_net_UnixStreamFunctions,
             },
             --- Unix-specific extensions to primitives in the [`std::process`] module.
             ---
@@ -3019,6 +11321,92 @@ return (nil :: any) :: {
                 --- If it fails, the `code` of the error is the name of its kind, or else `error`.
                 symlink_file: (original: string, link: string) -> (),
             },
+            --- Windows-specific extensions to general I/O primitives.
+            ---
+            --- Just like raw pointers, raw Windows handles and sockets point to resources
+            --- with dynamic lifetimes, and they can dangle if they outlive their resources
+            --- or be forged if they're created from invalid values.
+            ---
+            --- This module provides three types for representing raw handles and sockets
+            --- with different ownership properties: raw, borrowed, and owned, which are
+            --- analogous to types used for representing pointers. These types reflect concepts of [I/O
+            --- safety][io-safety] on Windows.
+            ---
+            --- | Type                   | Analogous to |
+            --- | ---------------------- | ------------ |
+            --- | [`RawHandle`]          | `*const _`   |
+            --- | [`RawSocket`]          | `*const _`   |
+            --- |                        |              |
+            --- | [`BorrowedHandle<'a>`] | `&'a _`      |
+            --- | [`BorrowedSocket<'a>`] | `&'a _`      |
+            --- |                        |              |
+            --- | [`OwnedHandle`]        | `Box<_>`     |
+            --- | [`OwnedSocket`]        | `Box<_>`     |
+            ---
+            --- Like raw pointers, `RawHandle` and `RawSocket` values are primitive values.
+            --- And in new code, they should be considered unsafe to do I/O on (analogous
+            --- to dereferencing them). Rust did not always provide this guidance, so
+            --- existing code in the Rust ecosystem often doesn't mark `RawHandle` and
+            --- `RawSocket` usage as unsafe.
+            --- Libraries are encouraged to migrate, either by adding `unsafe` to APIs
+            --- that dereference `RawHandle` and `RawSocket` values, or by using to
+            --- `BorrowedHandle`, `BorrowedSocket`, `OwnedHandle`, or `OwnedSocket`.
+            ---
+            --- Like references, `BorrowedHandle` and `BorrowedSocket` values are tied to a
+            --- lifetime, to ensure that they don't outlive the resource they point to.
+            --- These are safe to use. `BorrowedHandle` and `BorrowedSocket` values may be
+            --- used in APIs which provide safe access to any system call except for
+            --- `CloseHandle`, `closesocket`, or any other call that would end the
+            --- dynamic lifetime of the resource without ending the lifetime of the
+            --- handle or socket.
+            ---
+            --- `BorrowedHandle` and `BorrowedSocket` values may be used in APIs which
+            --- provide safe access to `DuplicateHandle` and `WSADuplicateSocketW` and
+            --- related functions, so types implementing `AsHandle`, `AsSocket`,
+            --- `From<OwnedHandle>`, or `From<OwnedSocket>` should not assume they always
+            --- have exclusive access to the underlying object.
+            ---
+            --- Like boxes, `OwnedHandle` and `OwnedSocket` values conceptually own the
+            --- resource they point to, and free (close) it when they are dropped.
+            ---
+            --- See the [`io` module docs][io-safety] for a general explanation of I/O safety.
+            ---
+            --- [`BorrowedHandle<'a>`]: crate::os::windows::io::BorrowedHandle
+            --- [`BorrowedSocket<'a>`]: crate::os::windows::io::BorrowedSocket
+            --- [io-safety]: crate::io#io-safety
+            io: {
+                --- An owned handle.
+                ---
+                --- This closes the handle on drop.
+                ---
+                --- Note that it *may* have the value `-1`, which in `OwnedHandle` always
+                --- represents a valid handle value, such as [the current process handle], and
+                --- not `INVALID_HANDLE_VALUE`, despite the two having the same value. See
+                --- [here] for the full story.
+                ---
+                --- And, it *may* have the value `NULL` (0), which can occur when consoles are
+                --- detached from processes, or when `windows_subsystem` is used.
+                ---
+                --- `OwnedHandle` uses [`CloseHandle`] to close its handle on drop. As such,
+                --- it must not be used with handles to open registry keys which need to be
+                --- closed with [`RegCloseKey`] instead.
+                ---
+                --- [`CloseHandle`]: https://docs.microsoft.com/en-us/windows/win32/api/handleapi/nf-handleapi-closehandle
+                --- [`RegCloseKey`]: https://docs.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regclosekey
+                ---
+                --- [here]: https://devblogs.microsoft.com/oldnewthing/20040302-00/?p=40443
+                --- [the current process handle]: https://docs.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getcurrentprocess#remarks
+                OwnedHandle: os_windows_io_OwnedHandleFunctions,
+                --- An owned socket.
+                ---
+                --- This closes the socket on drop.
+                ---
+                --- This uses `repr(transparent)` and has the representation of a host socket,
+                --- so it can be used in FFI in places where a socket is passed as a consumed
+                --- argument or returned as an owned value, and it never has the value
+                --- `INVALID_SOCKET`.
+                OwnedSocket: os_windows_io_OwnedSocketFunctions,
+            },
         },
     },
     --- Panic support in the standard library.
@@ -3032,6 +11420,239 @@ return (nil :: any) :: {
         ---
         --- See the [`panic!`] macro for more information about panicking.
         panic_any: (msg: number) -> (),
+    },
+    --- Cross-platform path manipulation.
+    ---
+    --- This module provides two types, [`PathBuf`] and [`Path`] (akin to [`String`]
+    --- and [`str`]), for working with paths abstractly. These types are thin wrappers
+    --- around [`OsString`] and [`OsStr`] respectively, meaning that they work directly
+    --- on strings according to the local platform's path syntax.
+    ---
+    --- Paths can be parsed into [`Component`]s by iterating over the structure
+    --- returned by the [`components`] method on [`Path`]. [`Component`]s roughly
+    --- correspond to the substrings between path separators (`/` or `\`). You can
+    --- reconstruct an equivalent path from components with the [`push`] method on
+    --- [`PathBuf`]; note that the paths may differ syntactically by the
+    --- normalization described in the documentation for the [`components`] method.
+    ---
+    --- ## Case sensitivity
+    ---
+    --- Unless otherwise indicated path methods that do not access the filesystem,
+    --- such as [`Path::starts_with`] and [`Path::ends_with`], are case sensitive no
+    --- matter the platform or filesystem. An exception to this is made for Windows
+    --- drive letters.
+    ---
+    --- ## Path normalization
+    ---
+    --- Several methods in this module perform basic path normalization by disregarding
+    --- repeated separators, non-leading `.` components, and trailing separators. These include:
+    --- - Methods for iteration, such as [`Path::components`] and [`Path::iter`]
+    --- - Methods for inspection, such as [`Path::has_root`]
+    --- - Comparisons using [`PartialEq`], [`PartialOrd`], and [`Ord`]
+    ---
+    --- [`Path::join`] and [`PathBuf::push`] also disregard trailing slashes.
+    ---
+    --- These methods **do not** resolve `..` components or symlinks. For full normalization
+    --- including `..` resolution, use [`Path::canonicalize`] (which does access the filesystem).
+    ---
+    --- ## Simple usage
+    ---
+    --- Path manipulation includes both parsing components from slices and building
+    --- new owned paths.
+    ---
+    --- To parse a path, you can create a [`Path`] slice from a [`str`]
+    --- slice and start asking questions:
+    ---
+    --- ```
+    --- use std::path::Path;
+    --- use std::ffi::OsStr;
+    ---
+    --- let path = Path::new("/tmp/foo/bar.txt");
+    ---
+    --- let parent = path.parent();
+    --- assert_eq!(parent, Some(Path::new("/tmp/foo")));
+    ---
+    --- let file_stem = path.file_stem();
+    --- assert_eq!(file_stem, Some(OsStr::new("bar")));
+    ---
+    --- let extension = path.extension();
+    --- assert_eq!(extension, Some(OsStr::new("txt")));
+    --- ```
+    ---
+    --- To build or modify paths, use [`PathBuf`]:
+    ---
+    --- ```
+    --- use std::path::PathBuf;
+    ---
+    --- // This way works...
+    --- let mut path = PathBuf::from("c:\\");
+    ---
+    --- path.push("windows");
+    --- path.push("system32");
+    ---
+    --- path.set_extension("dll");
+    ---
+    --- // ... but push is best used if you don't know everything up
+    --- // front. If you do, this way is better:
+    --- let path: PathBuf = ["c:\\", "windows", "system32.dll"].iter().collect();
+    --- ```
+    ---
+    --- [`components`]: Path::components
+    --- [`push`]: PathBuf::push
+    path: {
+        --- An owned, mutable path (akin to [`String`]).
+        ---
+        --- This type provides methods like [`push`] and [`set_extension`] that mutate
+        --- the path in place. It also implements [`Deref`] to [`Path`], meaning that
+        --- all methods on [`Path`] slices are available on `PathBuf` values as well.
+        ---
+        --- [`push`]: PathBuf::push
+        --- [`set_extension`]: PathBuf::set_extension
+        ---
+        --- More details about the overall approach can be found in
+        --- the [module documentation](self).
+        ---
+        --- # Examples
+        ---
+        --- You can use [`push`] to build up a `PathBuf` from
+        --- components:
+        ---
+        --- ```
+        --- use std::path::PathBuf;
+        ---
+        --- let mut path = PathBuf::new();
+        ---
+        --- path.push(r"C:\");
+        --- path.push("windows");
+        --- path.push("system32");
+        ---
+        --- path.set_extension("dll");
+        --- ```
+        ---
+        --- However, [`push`] is best used for dynamic situations. This is a better way
+        --- to do this when you know all of the components ahead of time:
+        ---
+        --- ```
+        --- use std::path::PathBuf;
+        ---
+        --- let path: PathBuf = [r"C:\", "windows", "system32.dll"].iter().collect();
+        --- ```
+        ---
+        --- We can still do better than this! Since these are all strings, we can use
+        --- `From::from`:
+        ---
+        --- ```
+        --- use std::path::PathBuf;
+        ---
+        --- let path = PathBuf::from(r"C:\windows\system32.dll");
+        --- ```
+        ---
+        --- Which method works best depends on what kind of situation you're in.
+        ---
+        --- Note that `PathBuf` does not always sanitize arguments, for example
+        --- [`push`] allows paths built from strings which include separators:
+        ---
+        --- ```
+        --- use std::path::PathBuf;
+        ---
+        --- let mut path = PathBuf::new();
+        ---
+        --- path.push(r"C:\");
+        --- path.push("windows");
+        --- path.push(r"..\otherdir");
+        --- path.push("system32");
+        --- ```
+        ---
+        --- The behavior of `PathBuf` may be changed to a panic on such inputs
+        --- in the future. [`Extend::extend`] should be used to add multi-part paths.
+        PathBuf: path_PathBufFunctions,
+        --- Makes the path absolute without accessing the filesystem.
+        ---
+        --- If the path is relative, the current directory is used as the base directory.
+        --- All intermediate components will be resolved according to platform-specific
+        --- rules, but unlike [`canonicalize`][crate::fs::canonicalize], this does not
+        --- resolve symlinks and may succeed even if the path does not exist.
+        ---
+        --- If the `path` is empty or getting the
+        --- [current directory][crate::env::current_dir] fails, then an error will be
+        --- returned.
+        ---
+        --- # Platform-specific behavior
+        ---
+        --- On POSIX platforms, the path is resolved using [POSIX semantics][posix-semantics],
+        --- except that it stops short of resolving symlinks. This means it will keep `..`
+        --- components and trailing separators.
+        ---
+        --- On Windows, for verbatim paths, this will simply return the path as given. For other
+        --- paths, this is currently equivalent to calling
+        --- [`GetFullPathNameW`][windows-path].
+        ---
+        --- On Cygwin, this is currently equivalent to calling [`cygwin_conv_path`][cygwin-path]
+        --- with mode `CCP_WIN_A_TO_POSIX`, and then being processed like other POSIX platforms.
+        --- If a Windows path is given, it will be converted to an absolute POSIX path without
+        --- keeping `..`.
+        ---
+        --- Note that these [may change in the future][changes].
+        ---
+        --- # Errors
+        ---
+        --- This function may return an error in the following situations:
+        ---
+        --- * If `path` is syntactically invalid; in particular, if it is empty.
+        --- * If getting the [current directory][crate::env::current_dir] fails.
+        ---
+        --- # Examples
+        ---
+        --- ## POSIX paths
+        ---
+        --- ```
+        --- # #[cfg(unix)]
+        --- fn main() -> std::io::Result<()> {
+        ---     use std::path::{self, Path};
+        ---
+        ---     // Relative to absolute
+        ---     let absolute = path::absolute("foo/./bar")?;
+        ---     assert!(absolute.ends_with("foo/bar"));
+        ---
+        ---     // Absolute to absolute
+        ---     let absolute = path::absolute("/foo//test/.././bar.rs")?;
+        ---     assert_eq!(absolute, Path::new("/foo/test/../bar.rs"));
+        ---     Ok(())
+        --- }
+        --- # #[cfg(not(unix))]
+        --- # fn main() {}
+        --- ```
+        ---
+        --- ## Windows paths
+        ---
+        --- ```
+        --- # #[cfg(windows)]
+        --- fn main() -> std::io::Result<()> {
+        ---     use std::path::{self, Path};
+        ---
+        ---     // Relative to absolute
+        ---     let absolute = path::absolute("foo/./bar")?;
+        ---     assert!(absolute.ends_with(r"foo\bar"));
+        ---
+        ---     // Absolute to absolute
+        ---     let absolute = path::absolute(r"C:\foo//test\..\./bar.rs")?;
+        ---
+        ---     assert_eq!(absolute, Path::new(r"C:\foo\bar.rs"));
+        ---     Ok(())
+        --- }
+        --- # #[cfg(not(windows))]
+        --- # fn main() {}
+        --- ```
+        ---
+        --- Note that this [may change in the future][changes].
+        ---
+        --- [changes]: io#platform-specific-behavior
+        --- [posix-semantics]: https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap04.html#tag_04_16
+        --- [windows-path]: https://docs.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getfullpathnamew
+        --- [cygwin-path]: https://cygwin.com/cygwin-api/func-cygwin-conv-path.html
+        ---
+        --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+        absolute: (path: string) -> path_PathBuf,
     },
     --- This module reexports the primitive types to allow usage that is not
     --- possibly shadowed by other declared types.
@@ -3072,36 +11693,6 @@ return (nil :: any) :: {
     ---
     --- [extern prelude]: https://doc.rust-lang.org/nightly/reference/names/preludes.html#extern-prelude
     primitive: {
-        bool: {
-            --- Returns `Some(t)` if the `bool` is [`true`](../std/keyword.true.html),
-            --- or `None` otherwise.
-            ---
-            --- Arguments passed to `then_some` are eagerly evaluated; if you are
-            --- passing the result of a function call, it is recommended to use
-            --- [`then`], which is lazily evaluated.
-            ---
-            --- [`then`]: bool::then
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(false.then_some(0), None);
-            --- assert_eq!(true.then_some(0), Some(0));
-            --- ```
-            ---
-            --- ```
-            --- let mut a = 0;
-            --- let mut function_with_side_effects = || { a += 1; };
-            ---
-            --- true.then_some(function_with_side_effects());
-            --- false.then_some(function_with_side_effects());
-            ---
-            --- // `a` is incremented twice because the value passed to `then_some` is
-            --- // evaluated eagerly.
-            --- assert_eq!(a, 2);
-            --- ```
-            then_some: (self: boolean, t: number) -> number?,
-        },
         f64: {
             --- Computes the absolute value of `self`.
             ---
@@ -3383,6 +11974,20 @@ return (nil :: any) :: {
             --- assert!((-1.0f64).clamp(-0.0, 1.0).is_sign_negative());
             --- ```
             clamp: (self: number, min: number, max: number) -> number,
+            --- Returns the floating point category of the number. If only one property
+            --- is going to be tested, it is generally faster to use the specific
+            --- predicate instead.
+            ---
+            --- ```
+            --- use std::num::FpCategory;
+            ---
+            --- let num = 12.4_f64;
+            --- let inf = f64::INFINITY;
+            ---
+            --- assert_eq!(num.classify(), FpCategory::Normal);
+            --- assert_eq!(inf.classify(), FpCategory::Infinite);
+            --- ```
+            classify: (self: number) -> num_FpCategory,
             --- Returns a number composed of the magnitude of `self` and the sign of
             --- `sign`.
             ---
@@ -4193,29 +12798,6 @@ return (nil :: any) :: {
             --- assert!(abs_difference < 1e-10);
             --- ```
             sin: (self: number) -> number,
-            --- Simultaneously computes the sine and cosine of the number, `x`. Returns
-            --- `(sin(x), cos(x))`.
-            ---
-            --- # Unspecified precision
-            ---
-            --- The precision of this function is non-deterministic. This means it varies by platform, Rust version, and
-            --- can even differ within the same execution from one invocation to the next.
-            --- This function currently corresponds to the `(f64::sin(x),
-            --- f64::cos(x))`. Note that this might change in the future.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- let x = std::f64::consts::FRAC_PI_4;
-            --- let f = x.sin_cos();
-            ---
-            --- let abs_difference_0 = (f.0 - x.sin()).abs();
-            --- let abs_difference_1 = (f.1 - x.cos()).abs();
-            ---
-            --- assert!(abs_difference_0 < 1e-10);
-            --- assert!(abs_difference_1 < 1e-10);
-            --- ```
-            sin_cos: (self: number) -> (number, number),
             --- Hyperbolic sine function.
             ---
             --- # Unspecified precision
@@ -4422,203 +13004,6 @@ return (nil :: any) :: {
             --- assert_eq!(n.cast_unsigned(), u16::MAX);
             --- ```
             cast_unsigned: (self: number) -> number,
-            --- Checked absolute value. Computes `self.abs()`, returning `None` if
-            --- `self == MIN`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((-5i16).checked_abs(), Some(5));
-            --- assert_eq!(i16::MIN.checked_abs(), None);
-            --- ```
-            checked_abs: (self: number) -> number?,
-            --- Checked integer addition. Computes `self + rhs`, returning `None`
-            --- if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((i16::MAX - 2).checked_add(1), Some(i16::MAX - 1));
-            --- assert_eq!((i16::MAX - 2).checked_add(3), None);
-            --- ```
-            checked_add: (self: number, rhs: number) -> number?,
-            --- Checked addition with an unsigned integer. Computes `self + rhs`,
-            --- returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1i16.checked_add_unsigned(2), Some(3));
-            --- assert_eq!((i16::MAX - 2).checked_add_unsigned(3), None);
-            --- ```
-            checked_add_unsigned: (self: number, rhs: number) -> number?,
-            --- Checked integer division. Computes `self / rhs`, returning `None` if `rhs == 0`
-            --- or the division results in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((i16::MIN + 1).checked_div(-1), Some(32767));
-            --- assert_eq!(i16::MIN.checked_div(-1), None);
-            --- assert_eq!((1i16).checked_div(0), None);
-            --- ```
-            checked_div: (self: number, rhs: number) -> number?,
-            --- Checked Euclidean division. Computes `self.div_euclid(rhs)`,
-            --- returning `None` if `rhs == 0` or the division results in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((i16::MIN + 1).checked_div_euclid(-1), Some(32767));
-            --- assert_eq!(i16::MIN.checked_div_euclid(-1), None);
-            --- assert_eq!((1i16).checked_div_euclid(0), None);
-            --- ```
-            checked_div_euclid: (self: number, rhs: number) -> number?,
-            --- Returns the logarithm of the number with respect to an arbitrary base,
-            --- rounded down.
-            ---
-            --- Returns `None` if the number is negative or zero, or if the base is not at least 2.
-            ---
-            --- This method might not be optimized owing to implementation details;
-            --- `checked_ilog2` can produce results more efficiently for base 2, and
-            --- `checked_ilog10` can produce results more efficiently for base 10.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i16.checked_ilog(5), Some(1));
-            --- ```
-            checked_ilog: (self: number, base: number) -> number?,
-            --- Returns the base 10 logarithm of the number, rounded down.
-            ---
-            --- Returns `None` if the number is negative or zero.
-            ---
-            --- # Example
-            ---
-            --- ```
-            --- assert_eq!(10i16.checked_ilog10(), Some(1));
-            --- ```
-            checked_ilog10: (self: number) -> number?,
-            --- Returns the base 2 logarithm of the number, rounded down.
-            ---
-            --- Returns `None` if the number is negative or zero.
-            ---
-            --- Note that for non-negative numbers, this is equivalent to
-            --- [`highest_one`](Self::highest_one).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2i16.checked_ilog2(), Some(1));
-            --- ```
-            checked_ilog2: (self: number) -> number?,
-            --- Returns the integer square root of the number, rounded down.
-            ---
-            --- This function returns the **principal (non-negative) square root**.
-            --- For a given number `n`, although both `x` and `-x` satisfy x<sup>2</sup> = n,
-            --- this function always returns the non-negative value.
-            ---
-            --- Returns `None` if `self` is negative.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(10i16.checked_isqrt(), Some(3));
-            --- ```
-            checked_isqrt: (self: number) -> number?,
-            --- Checked integer multiplication. Computes `self * rhs`, returning `None` if
-            --- overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(i16::MAX.checked_mul(1), Some(i16::MAX));
-            --- assert_eq!(i16::MAX.checked_mul(2), None);
-            --- ```
-            checked_mul: (self: number, rhs: number) -> number?,
-            --- Checked negation. Computes `-self`, returning `None` if `self == MIN`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i16.checked_neg(), Some(-5));
-            --- assert_eq!(i16::MIN.checked_neg(), None);
-            --- ```
-            checked_neg: (self: number) -> number?,
-            --- Checked exponentiation. Computes `self.pow(exp)`, returning `None` if
-            --- overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(8i16.checked_pow(2), Some(64));
-            --- assert_eq!(0_i16.checked_pow(0), Some(1));
-            --- assert_eq!(i16::MAX.checked_pow(2), None);
-            --- ```
-            checked_pow: (self: number, exp: number) -> number?,
-            --- Checked integer remainder. Computes `self % rhs`, returning `None` if
-            --- `rhs == 0` or the division results in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i16.checked_rem(2), Some(1));
-            --- assert_eq!(5i16.checked_rem(0), None);
-            --- assert_eq!(i16::MIN.checked_rem(-1), None);
-            --- ```
-            checked_rem: (self: number, rhs: number) -> number?,
-            --- Checked Euclidean remainder. Computes `self.rem_euclid(rhs)`, returning `None`
-            --- if `rhs == 0` or the division results in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i16.checked_rem_euclid(2), Some(1));
-            --- assert_eq!(5i16.checked_rem_euclid(0), None);
-            --- assert_eq!(i16::MIN.checked_rem_euclid(-1), None);
-            --- ```
-            checked_rem_euclid: (self: number, rhs: number) -> number?,
-            --- Checked shift left. Computes `self << rhs`, returning `None` if `rhs` is larger
-            --- than or equal to the number of bits in `self`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x1i16.checked_shl(4), Some(0x10));
-            --- assert_eq!(0x1i16.checked_shl(129), None);
-            --- assert_eq!(0x10i16.checked_shl(15), Some(0));
-            --- ```
-            checked_shl: (self: number, rhs: number) -> number?,
-            --- Checked shift right. Computes `self >> rhs`, returning `None` if `rhs` is
-            --- larger than or equal to the number of bits in `self`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x10i16.checked_shr(4), Some(0x1));
-            --- assert_eq!(0x10i16.checked_shr(128), None);
-            --- ```
-            checked_shr: (self: number, rhs: number) -> number?,
-            --- Checked integer subtraction. Computes `self - rhs`, returning `None` if
-            --- overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((i16::MIN + 2).checked_sub(1), Some(i16::MIN + 1));
-            --- assert_eq!((i16::MIN + 2).checked_sub(3), None);
-            --- ```
-            checked_sub: (self: number, rhs: number) -> number?,
-            --- Checked subtraction with an unsigned integer. Computes `self - rhs`,
-            --- returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1i16.checked_sub_unsigned(2), Some(-1));
-            --- assert_eq!((i16::MIN + 2).checked_sub_unsigned(3), None);
-            --- ```
-            checked_sub_unsigned: (self: number, rhs: number) -> number?,
             --- Returns the number of ones in the binary representation of `self`.
             ---
             --- # Examples
@@ -4738,21 +13123,6 @@ return (nil :: any) :: {
             ---
             --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
             from_str_radix: (src: string, radix: number) -> number,
-            --- Returns the index of the highest bit set to one in `self`, or `None`
-            --- if `self` is `0`.
-            ---
-            --- Note that for non-negative numbers, this is equivalent to
-            --- [`checked_ilog2`](Self::checked_ilog2).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0b0_i16.highest_one(), None);
-            --- assert_eq!(0b1_i16.highest_one(), Some(0));
-            --- assert_eq!(0b1_0000_i16.highest_one(), Some(4));
-            --- assert_eq!(0b1_1111_i16.highest_one(), Some(4));
-            --- ```
-            highest_one: (self: number) -> number?,
             --- Returns the logarithm of the number with respect to an arbitrary base,
             --- rounded down.
             ---
@@ -4879,18 +13249,6 @@ return (nil :: any) :: {
             --- ```
             --- [`ilog2`]: i16::ilog2
             leading_zeros: (self: number) -> number,
-            --- Returns the index of the lowest bit set to one in `self`, or `None`
-            --- if `self` is `0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0b0_i16.lowest_one(), None);
-            --- assert_eq!(0b1_i16.lowest_one(), Some(0));
-            --- assert_eq!(0b1_0000_i16.lowest_one(), Some(4));
-            --- assert_eq!(0b1_1111_i16.lowest_one(), Some(0));
-            --- ```
-            lowest_one: (self: number) -> number?,
             --- New code should prefer to use
             --- [`i16::MAX`] instead.
             ---
@@ -4917,206 +13275,6 @@ return (nil :: any) :: {
             ---
             --- Returns the smallest value that can be represented by this integer type.
             min_value: () -> number,
-            --- Computes the absolute value of `self`.
-            ---
-            --- Returns a tuple of the absolute version of self along with a boolean indicating whether an overflow
-            --- happened. If self is the minimum value
-            --- (e.g., [`i16::MIN`] for values of type [`i16`]),
-            --- then the minimum value will be returned again and true will be returned
-            --- for an overflow happening.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(10i16.overflowing_abs(), (10, false));
-            --- assert_eq!((-10i16).overflowing_abs(), (10, false));
-            --- assert_eq!((i16::MIN).overflowing_abs(), (i16::MIN, true));
-            --- ```
-            overflowing_abs: (self: number) -> (number, boolean),
-            --- Calculates `self` + `rhs`.
-            ---
-            --- Returns a tuple of the addition along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would have
-            --- occurred then the wrapped value is returned (negative if overflowed
-            --- above [`MAX`](Self::MAX), non-negative if below [`MIN`](Self::MIN)).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i16.overflowing_add(2), (7, false));
-            --- assert_eq!(i16::MAX.overflowing_add(1), (i16::MIN, true));
-            --- ```
-            overflowing_add: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` + `rhs` with an unsigned `rhs`.
-            ---
-            --- Returns a tuple of the addition along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1i16.overflowing_add_unsigned(2), (3, false));
-            --- assert_eq!((i16::MIN).overflowing_add_unsigned(u16::MAX), (i16::MAX, false));
-            --- assert_eq!((i16::MAX - 2).overflowing_add_unsigned(3), (i16::MIN, true));
-            --- ```
-            overflowing_add_unsigned: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the divisor when `self` is divided by `rhs`.
-            ---
-            --- Returns a tuple of the divisor along with a boolean indicating whether an arithmetic overflow would
-            --- occur. If an overflow would occur then self is returned.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i16.overflowing_div(2), (2, false));
-            --- assert_eq!(i16::MIN.overflowing_div(-1), (i16::MIN, true));
-            --- ```
-            overflowing_div: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the quotient of Euclidean division `self.div_euclid(rhs)`.
-            ---
-            --- Returns a tuple of the divisor along with a boolean indicating whether an arithmetic overflow would
-            --- occur. If an overflow would occur then `self` is returned.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i16.overflowing_div_euclid(2), (2, false));
-            --- assert_eq!(i16::MIN.overflowing_div_euclid(-1), (i16::MIN, true));
-            --- ```
-            overflowing_div_euclid: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the multiplication of `self` and `rhs`.
-            ---
-            --- Returns a tuple of the multiplication along with a boolean indicating whether an arithmetic overflow
-            --- would occur. If an overflow would have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i16.overflowing_mul(2), (10, false));
-            --- assert_eq!(1_000_000_000i32.overflowing_mul(10), (1410065408, true));
-            --- ```
-            overflowing_mul: (self: number, rhs: number) -> (number, boolean),
-            --- Negates self, overflowing if this is equal to the minimum value.
-            ---
-            --- Returns a tuple of the negated version of self along with a boolean indicating whether an overflow
-            --- happened. If `self` is the minimum value (e.g., [`i32::MIN`] for values of type [`i32`]), then the
-            --- minimum value will be returned again and `true` will be returned for an overflow happening.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2i16.overflowing_neg(), (-2, false));
-            --- assert_eq!(i16::MIN.overflowing_neg(), (i16::MIN, true));
-            --- ```
-            overflowing_neg: (self: number) -> (number, boolean),
-            --- Raises self to the power of `exp`, using exponentiation by squaring.
-            ---
-            --- Returns a tuple of the exponentiation along with a bool indicating
-            --- whether an overflow happened.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(3i16.overflowing_pow(4), (81, false));
-            --- assert_eq!(0_i16.overflowing_pow(0), (1, false));
-            --- assert_eq!(3i8.overflowing_pow(5), (-13, true));
-            --- ```
-            overflowing_pow: (self: number, exp: number) -> (number, boolean),
-            --- Calculates the remainder when `self` is divided by `rhs`.
-            ---
-            --- Returns a tuple of the remainder after dividing along with a boolean indicating whether an
-            --- arithmetic overflow would occur. If an overflow would occur then 0 is returned.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i16.overflowing_rem(2), (1, false));
-            --- assert_eq!(i16::MIN.overflowing_rem(-1), (0, true));
-            --- ```
-            overflowing_rem: (self: number, rhs: number) -> (number, boolean),
-            --- Overflowing Euclidean remainder. Calculates `self.rem_euclid(rhs)`.
-            ---
-            --- Returns a tuple of the remainder after dividing along with a boolean indicating whether an
-            --- arithmetic overflow would occur. If an overflow would occur then 0 is returned.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i16.overflowing_rem_euclid(2), (1, false));
-            --- assert_eq!(i16::MIN.overflowing_rem_euclid(-1), (0, true));
-            --- ```
-            overflowing_rem_euclid: (self: number, rhs: number) -> (number, boolean),
-            --- Shifts self left by `rhs` bits.
-            ---
-            --- Returns a tuple of the shifted version of self along with a boolean indicating whether the shift
-            --- value was larger than or equal to the number of bits. If the shift value is too large, then value is
-            --- masked (N-1) where N is the number of bits, and this value is then used to perform the shift.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x1i16.overflowing_shl(4), (0x10, false));
-            --- assert_eq!(0x1i32.overflowing_shl(36), (0x10, true));
-            --- assert_eq!(0x10i16.overflowing_shl(15), (0, false));
-            --- ```
-            overflowing_shl: (self: number, rhs: number) -> (number, boolean),
-            --- Shifts self right by `rhs` bits.
-            ---
-            --- Returns a tuple of the shifted version of self along with a boolean indicating whether the shift
-            --- value was larger than or equal to the number of bits. If the shift value is too large, then value is
-            --- masked (N-1) where N is the number of bits, and this value is then used to perform the shift.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x10i16.overflowing_shr(4), (0x1, false));
-            --- assert_eq!(0x10i32.overflowing_shr(36), (0x1, true));
-            --- ```
-            overflowing_shr: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` - `rhs`.
-            ---
-            --- Returns a tuple of the subtraction along with a boolean indicating whether an arithmetic overflow
-            --- would occur. If an overflow would have occurred then the wrapped value is returned
-            --- (negative if overflowed above [`MAX`](Self::MAX), non-negative if below [`MIN`](Self::MIN)).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i16.overflowing_sub(2), (3, false));
-            --- assert_eq!(i16::MIN.overflowing_sub(1), (i16::MAX, true));
-            --- ```
-            overflowing_sub: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` - `rhs` with an unsigned `rhs`.
-            ---
-            --- Returns a tuple of the subtraction along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1i16.overflowing_sub_unsigned(2), (-1, false));
-            --- assert_eq!((i16::MAX).overflowing_sub_unsigned(u16::MAX), (i16::MIN, false));
-            --- assert_eq!((i16::MIN + 2).overflowing_sub_unsigned(3), (i16::MAX, true));
-            --- ```
-            overflowing_sub_unsigned: (self: number, rhs: number) -> (number, boolean),
             --- Raises self to the power of `exp`, using exponentiation by squaring.
             ---
             --- # Examples
@@ -6068,203 +14226,6 @@ return (nil :: any) :: {
             --- assert_eq!(n.cast_unsigned(), u32::MAX);
             --- ```
             cast_unsigned: (self: number) -> number,
-            --- Checked absolute value. Computes `self.abs()`, returning `None` if
-            --- `self == MIN`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((-5i32).checked_abs(), Some(5));
-            --- assert_eq!(i32::MIN.checked_abs(), None);
-            --- ```
-            checked_abs: (self: number) -> number?,
-            --- Checked integer addition. Computes `self + rhs`, returning `None`
-            --- if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((i32::MAX - 2).checked_add(1), Some(i32::MAX - 1));
-            --- assert_eq!((i32::MAX - 2).checked_add(3), None);
-            --- ```
-            checked_add: (self: number, rhs: number) -> number?,
-            --- Checked addition with an unsigned integer. Computes `self + rhs`,
-            --- returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1i32.checked_add_unsigned(2), Some(3));
-            --- assert_eq!((i32::MAX - 2).checked_add_unsigned(3), None);
-            --- ```
-            checked_add_unsigned: (self: number, rhs: number) -> number?,
-            --- Checked integer division. Computes `self / rhs`, returning `None` if `rhs == 0`
-            --- or the division results in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((i32::MIN + 1).checked_div(-1), Some(2147483647));
-            --- assert_eq!(i32::MIN.checked_div(-1), None);
-            --- assert_eq!((1i32).checked_div(0), None);
-            --- ```
-            checked_div: (self: number, rhs: number) -> number?,
-            --- Checked Euclidean division. Computes `self.div_euclid(rhs)`,
-            --- returning `None` if `rhs == 0` or the division results in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((i32::MIN + 1).checked_div_euclid(-1), Some(2147483647));
-            --- assert_eq!(i32::MIN.checked_div_euclid(-1), None);
-            --- assert_eq!((1i32).checked_div_euclid(0), None);
-            --- ```
-            checked_div_euclid: (self: number, rhs: number) -> number?,
-            --- Returns the logarithm of the number with respect to an arbitrary base,
-            --- rounded down.
-            ---
-            --- Returns `None` if the number is negative or zero, or if the base is not at least 2.
-            ---
-            --- This method might not be optimized owing to implementation details;
-            --- `checked_ilog2` can produce results more efficiently for base 2, and
-            --- `checked_ilog10` can produce results more efficiently for base 10.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i32.checked_ilog(5), Some(1));
-            --- ```
-            checked_ilog: (self: number, base: number) -> number?,
-            --- Returns the base 10 logarithm of the number, rounded down.
-            ---
-            --- Returns `None` if the number is negative or zero.
-            ---
-            --- # Example
-            ---
-            --- ```
-            --- assert_eq!(10i32.checked_ilog10(), Some(1));
-            --- ```
-            checked_ilog10: (self: number) -> number?,
-            --- Returns the base 2 logarithm of the number, rounded down.
-            ---
-            --- Returns `None` if the number is negative or zero.
-            ---
-            --- Note that for non-negative numbers, this is equivalent to
-            --- [`highest_one`](Self::highest_one).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2i32.checked_ilog2(), Some(1));
-            --- ```
-            checked_ilog2: (self: number) -> number?,
-            --- Returns the integer square root of the number, rounded down.
-            ---
-            --- This function returns the **principal (non-negative) square root**.
-            --- For a given number `n`, although both `x` and `-x` satisfy x<sup>2</sup> = n,
-            --- this function always returns the non-negative value.
-            ---
-            --- Returns `None` if `self` is negative.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(10i32.checked_isqrt(), Some(3));
-            --- ```
-            checked_isqrt: (self: number) -> number?,
-            --- Checked integer multiplication. Computes `self * rhs`, returning `None` if
-            --- overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(i32::MAX.checked_mul(1), Some(i32::MAX));
-            --- assert_eq!(i32::MAX.checked_mul(2), None);
-            --- ```
-            checked_mul: (self: number, rhs: number) -> number?,
-            --- Checked negation. Computes `-self`, returning `None` if `self == MIN`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i32.checked_neg(), Some(-5));
-            --- assert_eq!(i32::MIN.checked_neg(), None);
-            --- ```
-            checked_neg: (self: number) -> number?,
-            --- Checked exponentiation. Computes `self.pow(exp)`, returning `None` if
-            --- overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(8i32.checked_pow(2), Some(64));
-            --- assert_eq!(0_i32.checked_pow(0), Some(1));
-            --- assert_eq!(i32::MAX.checked_pow(2), None);
-            --- ```
-            checked_pow: (self: number, exp: number) -> number?,
-            --- Checked integer remainder. Computes `self % rhs`, returning `None` if
-            --- `rhs == 0` or the division results in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i32.checked_rem(2), Some(1));
-            --- assert_eq!(5i32.checked_rem(0), None);
-            --- assert_eq!(i32::MIN.checked_rem(-1), None);
-            --- ```
-            checked_rem: (self: number, rhs: number) -> number?,
-            --- Checked Euclidean remainder. Computes `self.rem_euclid(rhs)`, returning `None`
-            --- if `rhs == 0` or the division results in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i32.checked_rem_euclid(2), Some(1));
-            --- assert_eq!(5i32.checked_rem_euclid(0), None);
-            --- assert_eq!(i32::MIN.checked_rem_euclid(-1), None);
-            --- ```
-            checked_rem_euclid: (self: number, rhs: number) -> number?,
-            --- Checked shift left. Computes `self << rhs`, returning `None` if `rhs` is larger
-            --- than or equal to the number of bits in `self`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x1i32.checked_shl(4), Some(0x10));
-            --- assert_eq!(0x1i32.checked_shl(129), None);
-            --- assert_eq!(0x10i32.checked_shl(31), Some(0));
-            --- ```
-            checked_shl: (self: number, rhs: number) -> number?,
-            --- Checked shift right. Computes `self >> rhs`, returning `None` if `rhs` is
-            --- larger than or equal to the number of bits in `self`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x10i32.checked_shr(4), Some(0x1));
-            --- assert_eq!(0x10i32.checked_shr(128), None);
-            --- ```
-            checked_shr: (self: number, rhs: number) -> number?,
-            --- Checked integer subtraction. Computes `self - rhs`, returning `None` if
-            --- overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((i32::MIN + 2).checked_sub(1), Some(i32::MIN + 1));
-            --- assert_eq!((i32::MIN + 2).checked_sub(3), None);
-            --- ```
-            checked_sub: (self: number, rhs: number) -> number?,
-            --- Checked subtraction with an unsigned integer. Computes `self - rhs`,
-            --- returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1i32.checked_sub_unsigned(2), Some(-1));
-            --- assert_eq!((i32::MIN + 2).checked_sub_unsigned(3), None);
-            --- ```
-            checked_sub_unsigned: (self: number, rhs: number) -> number?,
             --- Returns the number of ones in the binary representation of `self`.
             ---
             --- # Examples
@@ -6384,21 +14345,6 @@ return (nil :: any) :: {
             ---
             --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
             from_str_radix: (src: string, radix: number) -> number,
-            --- Returns the index of the highest bit set to one in `self`, or `None`
-            --- if `self` is `0`.
-            ---
-            --- Note that for non-negative numbers, this is equivalent to
-            --- [`checked_ilog2`](Self::checked_ilog2).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0b0_i32.highest_one(), None);
-            --- assert_eq!(0b1_i32.highest_one(), Some(0));
-            --- assert_eq!(0b1_0000_i32.highest_one(), Some(4));
-            --- assert_eq!(0b1_1111_i32.highest_one(), Some(4));
-            --- ```
-            highest_one: (self: number) -> number?,
             --- Returns the logarithm of the number with respect to an arbitrary base,
             --- rounded down.
             ---
@@ -6525,18 +14471,6 @@ return (nil :: any) :: {
             --- ```
             --- [`ilog2`]: i32::ilog2
             leading_zeros: (self: number) -> number,
-            --- Returns the index of the lowest bit set to one in `self`, or `None`
-            --- if `self` is `0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0b0_i32.lowest_one(), None);
-            --- assert_eq!(0b1_i32.lowest_one(), Some(0));
-            --- assert_eq!(0b1_0000_i32.lowest_one(), Some(4));
-            --- assert_eq!(0b1_1111_i32.lowest_one(), Some(0));
-            --- ```
-            lowest_one: (self: number) -> number?,
             --- New code should prefer to use
             --- [`i32::MAX`] instead.
             ---
@@ -6563,206 +14497,6 @@ return (nil :: any) :: {
             ---
             --- Returns the smallest value that can be represented by this integer type.
             min_value: () -> number,
-            --- Computes the absolute value of `self`.
-            ---
-            --- Returns a tuple of the absolute version of self along with a boolean indicating whether an overflow
-            --- happened. If self is the minimum value
-            --- (e.g., [`i32::MIN`] for values of type [`i32`]),
-            --- then the minimum value will be returned again and true will be returned
-            --- for an overflow happening.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(10i32.overflowing_abs(), (10, false));
-            --- assert_eq!((-10i32).overflowing_abs(), (10, false));
-            --- assert_eq!((i32::MIN).overflowing_abs(), (i32::MIN, true));
-            --- ```
-            overflowing_abs: (self: number) -> (number, boolean),
-            --- Calculates `self` + `rhs`.
-            ---
-            --- Returns a tuple of the addition along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would have
-            --- occurred then the wrapped value is returned (negative if overflowed
-            --- above [`MAX`](Self::MAX), non-negative if below [`MIN`](Self::MIN)).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i32.overflowing_add(2), (7, false));
-            --- assert_eq!(i32::MAX.overflowing_add(1), (i32::MIN, true));
-            --- ```
-            overflowing_add: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` + `rhs` with an unsigned `rhs`.
-            ---
-            --- Returns a tuple of the addition along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1i32.overflowing_add_unsigned(2), (3, false));
-            --- assert_eq!((i32::MIN).overflowing_add_unsigned(u32::MAX), (i32::MAX, false));
-            --- assert_eq!((i32::MAX - 2).overflowing_add_unsigned(3), (i32::MIN, true));
-            --- ```
-            overflowing_add_unsigned: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the divisor when `self` is divided by `rhs`.
-            ---
-            --- Returns a tuple of the divisor along with a boolean indicating whether an arithmetic overflow would
-            --- occur. If an overflow would occur then self is returned.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i32.overflowing_div(2), (2, false));
-            --- assert_eq!(i32::MIN.overflowing_div(-1), (i32::MIN, true));
-            --- ```
-            overflowing_div: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the quotient of Euclidean division `self.div_euclid(rhs)`.
-            ---
-            --- Returns a tuple of the divisor along with a boolean indicating whether an arithmetic overflow would
-            --- occur. If an overflow would occur then `self` is returned.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i32.overflowing_div_euclid(2), (2, false));
-            --- assert_eq!(i32::MIN.overflowing_div_euclid(-1), (i32::MIN, true));
-            --- ```
-            overflowing_div_euclid: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the multiplication of `self` and `rhs`.
-            ---
-            --- Returns a tuple of the multiplication along with a boolean indicating whether an arithmetic overflow
-            --- would occur. If an overflow would have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i32.overflowing_mul(2), (10, false));
-            --- assert_eq!(1_000_000_000i32.overflowing_mul(10), (1410065408, true));
-            --- ```
-            overflowing_mul: (self: number, rhs: number) -> (number, boolean),
-            --- Negates self, overflowing if this is equal to the minimum value.
-            ---
-            --- Returns a tuple of the negated version of self along with a boolean indicating whether an overflow
-            --- happened. If `self` is the minimum value (e.g., [`i32::MIN`] for values of type [`i32`]), then the
-            --- minimum value will be returned again and `true` will be returned for an overflow happening.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2i32.overflowing_neg(), (-2, false));
-            --- assert_eq!(i32::MIN.overflowing_neg(), (i32::MIN, true));
-            --- ```
-            overflowing_neg: (self: number) -> (number, boolean),
-            --- Raises self to the power of `exp`, using exponentiation by squaring.
-            ---
-            --- Returns a tuple of the exponentiation along with a bool indicating
-            --- whether an overflow happened.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(3i32.overflowing_pow(4), (81, false));
-            --- assert_eq!(0_i32.overflowing_pow(0), (1, false));
-            --- assert_eq!(3i8.overflowing_pow(5), (-13, true));
-            --- ```
-            overflowing_pow: (self: number, exp: number) -> (number, boolean),
-            --- Calculates the remainder when `self` is divided by `rhs`.
-            ---
-            --- Returns a tuple of the remainder after dividing along with a boolean indicating whether an
-            --- arithmetic overflow would occur. If an overflow would occur then 0 is returned.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i32.overflowing_rem(2), (1, false));
-            --- assert_eq!(i32::MIN.overflowing_rem(-1), (0, true));
-            --- ```
-            overflowing_rem: (self: number, rhs: number) -> (number, boolean),
-            --- Overflowing Euclidean remainder. Calculates `self.rem_euclid(rhs)`.
-            ---
-            --- Returns a tuple of the remainder after dividing along with a boolean indicating whether an
-            --- arithmetic overflow would occur. If an overflow would occur then 0 is returned.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i32.overflowing_rem_euclid(2), (1, false));
-            --- assert_eq!(i32::MIN.overflowing_rem_euclid(-1), (0, true));
-            --- ```
-            overflowing_rem_euclid: (self: number, rhs: number) -> (number, boolean),
-            --- Shifts self left by `rhs` bits.
-            ---
-            --- Returns a tuple of the shifted version of self along with a boolean indicating whether the shift
-            --- value was larger than or equal to the number of bits. If the shift value is too large, then value is
-            --- masked (N-1) where N is the number of bits, and this value is then used to perform the shift.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x1i32.overflowing_shl(4), (0x10, false));
-            --- assert_eq!(0x1i32.overflowing_shl(36), (0x10, true));
-            --- assert_eq!(0x10i32.overflowing_shl(31), (0, false));
-            --- ```
-            overflowing_shl: (self: number, rhs: number) -> (number, boolean),
-            --- Shifts self right by `rhs` bits.
-            ---
-            --- Returns a tuple of the shifted version of self along with a boolean indicating whether the shift
-            --- value was larger than or equal to the number of bits. If the shift value is too large, then value is
-            --- masked (N-1) where N is the number of bits, and this value is then used to perform the shift.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x10i32.overflowing_shr(4), (0x1, false));
-            --- assert_eq!(0x10i32.overflowing_shr(36), (0x1, true));
-            --- ```
-            overflowing_shr: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` - `rhs`.
-            ---
-            --- Returns a tuple of the subtraction along with a boolean indicating whether an arithmetic overflow
-            --- would occur. If an overflow would have occurred then the wrapped value is returned
-            --- (negative if overflowed above [`MAX`](Self::MAX), non-negative if below [`MIN`](Self::MIN)).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i32.overflowing_sub(2), (3, false));
-            --- assert_eq!(i32::MIN.overflowing_sub(1), (i32::MAX, true));
-            --- ```
-            overflowing_sub: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` - `rhs` with an unsigned `rhs`.
-            ---
-            --- Returns a tuple of the subtraction along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1i32.overflowing_sub_unsigned(2), (-1, false));
-            --- assert_eq!((i32::MAX).overflowing_sub_unsigned(u32::MAX), (i32::MIN, false));
-            --- assert_eq!((i32::MIN + 2).overflowing_sub_unsigned(3), (i32::MAX, true));
-            --- ```
-            overflowing_sub_unsigned: (self: number, rhs: number) -> (number, boolean),
             --- Raises self to the power of `exp`, using exponentiation by squaring.
             ---
             --- # Examples
@@ -7714,203 +15448,6 @@ return (nil :: any) :: {
             --- assert_eq!(n.cast_unsigned(), u64::MAX);
             --- ```
             cast_unsigned: (self: number | i64) -> u64,
-            --- Checked absolute value. Computes `self.abs()`, returning `None` if
-            --- `self == MIN`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((-5i64).checked_abs(), Some(5));
-            --- assert_eq!(i64::MIN.checked_abs(), None);
-            --- ```
-            checked_abs: (self: number | i64) -> i64?,
-            --- Checked integer addition. Computes `self + rhs`, returning `None`
-            --- if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((i64::MAX - 2).checked_add(1), Some(i64::MAX - 1));
-            --- assert_eq!((i64::MAX - 2).checked_add(3), None);
-            --- ```
-            checked_add: (self: number | i64, rhs: number | i64) -> i64?,
-            --- Checked addition with an unsigned integer. Computes `self + rhs`,
-            --- returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1i64.checked_add_unsigned(2), Some(3));
-            --- assert_eq!((i64::MAX - 2).checked_add_unsigned(3), None);
-            --- ```
-            checked_add_unsigned: (self: number | i64, rhs: number | u64) -> i64?,
-            --- Checked integer division. Computes `self / rhs`, returning `None` if `rhs == 0`
-            --- or the division results in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((i64::MIN + 1).checked_div(-1), Some(9223372036854775807));
-            --- assert_eq!(i64::MIN.checked_div(-1), None);
-            --- assert_eq!((1i64).checked_div(0), None);
-            --- ```
-            checked_div: (self: number | i64, rhs: number | i64) -> i64?,
-            --- Checked Euclidean division. Computes `self.div_euclid(rhs)`,
-            --- returning `None` if `rhs == 0` or the division results in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((i64::MIN + 1).checked_div_euclid(-1), Some(9223372036854775807));
-            --- assert_eq!(i64::MIN.checked_div_euclid(-1), None);
-            --- assert_eq!((1i64).checked_div_euclid(0), None);
-            --- ```
-            checked_div_euclid: (self: number | i64, rhs: number | i64) -> i64?,
-            --- Returns the logarithm of the number with respect to an arbitrary base,
-            --- rounded down.
-            ---
-            --- Returns `None` if the number is negative or zero, or if the base is not at least 2.
-            ---
-            --- This method might not be optimized owing to implementation details;
-            --- `checked_ilog2` can produce results more efficiently for base 2, and
-            --- `checked_ilog10` can produce results more efficiently for base 10.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i64.checked_ilog(5), Some(1));
-            --- ```
-            checked_ilog: (self: number | i64, base: number | i64) -> number?,
-            --- Returns the base 10 logarithm of the number, rounded down.
-            ---
-            --- Returns `None` if the number is negative or zero.
-            ---
-            --- # Example
-            ---
-            --- ```
-            --- assert_eq!(10i64.checked_ilog10(), Some(1));
-            --- ```
-            checked_ilog10: (self: number | i64) -> number?,
-            --- Returns the base 2 logarithm of the number, rounded down.
-            ---
-            --- Returns `None` if the number is negative or zero.
-            ---
-            --- Note that for non-negative numbers, this is equivalent to
-            --- [`highest_one`](Self::highest_one).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2i64.checked_ilog2(), Some(1));
-            --- ```
-            checked_ilog2: (self: number | i64) -> number?,
-            --- Returns the integer square root of the number, rounded down.
-            ---
-            --- This function returns the **principal (non-negative) square root**.
-            --- For a given number `n`, although both `x` and `-x` satisfy x<sup>2</sup> = n,
-            --- this function always returns the non-negative value.
-            ---
-            --- Returns `None` if `self` is negative.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(10i64.checked_isqrt(), Some(3));
-            --- ```
-            checked_isqrt: (self: number | i64) -> i64?,
-            --- Checked integer multiplication. Computes `self * rhs`, returning `None` if
-            --- overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(i64::MAX.checked_mul(1), Some(i64::MAX));
-            --- assert_eq!(i64::MAX.checked_mul(2), None);
-            --- ```
-            checked_mul: (self: number | i64, rhs: number | i64) -> i64?,
-            --- Checked negation. Computes `-self`, returning `None` if `self == MIN`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i64.checked_neg(), Some(-5));
-            --- assert_eq!(i64::MIN.checked_neg(), None);
-            --- ```
-            checked_neg: (self: number | i64) -> i64?,
-            --- Checked exponentiation. Computes `self.pow(exp)`, returning `None` if
-            --- overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(8i64.checked_pow(2), Some(64));
-            --- assert_eq!(0_i64.checked_pow(0), Some(1));
-            --- assert_eq!(i64::MAX.checked_pow(2), None);
-            --- ```
-            checked_pow: (self: number | i64, exp: number) -> i64?,
-            --- Checked integer remainder. Computes `self % rhs`, returning `None` if
-            --- `rhs == 0` or the division results in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i64.checked_rem(2), Some(1));
-            --- assert_eq!(5i64.checked_rem(0), None);
-            --- assert_eq!(i64::MIN.checked_rem(-1), None);
-            --- ```
-            checked_rem: (self: number | i64, rhs: number | i64) -> i64?,
-            --- Checked Euclidean remainder. Computes `self.rem_euclid(rhs)`, returning `None`
-            --- if `rhs == 0` or the division results in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i64.checked_rem_euclid(2), Some(1));
-            --- assert_eq!(5i64.checked_rem_euclid(0), None);
-            --- assert_eq!(i64::MIN.checked_rem_euclid(-1), None);
-            --- ```
-            checked_rem_euclid: (self: number | i64, rhs: number | i64) -> i64?,
-            --- Checked shift left. Computes `self << rhs`, returning `None` if `rhs` is larger
-            --- than or equal to the number of bits in `self`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x1i64.checked_shl(4), Some(0x10));
-            --- assert_eq!(0x1i64.checked_shl(129), None);
-            --- assert_eq!(0x10i64.checked_shl(63), Some(0));
-            --- ```
-            checked_shl: (self: number | i64, rhs: number) -> i64?,
-            --- Checked shift right. Computes `self >> rhs`, returning `None` if `rhs` is
-            --- larger than or equal to the number of bits in `self`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x10i64.checked_shr(4), Some(0x1));
-            --- assert_eq!(0x10i64.checked_shr(128), None);
-            --- ```
-            checked_shr: (self: number | i64, rhs: number) -> i64?,
-            --- Checked integer subtraction. Computes `self - rhs`, returning `None` if
-            --- overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((i64::MIN + 2).checked_sub(1), Some(i64::MIN + 1));
-            --- assert_eq!((i64::MIN + 2).checked_sub(3), None);
-            --- ```
-            checked_sub: (self: number | i64, rhs: number | i64) -> i64?,
-            --- Checked subtraction with an unsigned integer. Computes `self - rhs`,
-            --- returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1i64.checked_sub_unsigned(2), Some(-1));
-            --- assert_eq!((i64::MIN + 2).checked_sub_unsigned(3), None);
-            --- ```
-            checked_sub_unsigned: (self: number | i64, rhs: number | u64) -> i64?,
             --- Returns the number of ones in the binary representation of `self`.
             ---
             --- # Examples
@@ -8030,21 +15567,6 @@ return (nil :: any) :: {
             ---
             --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
             from_str_radix: (src: string, radix: number) -> i64,
-            --- Returns the index of the highest bit set to one in `self`, or `None`
-            --- if `self` is `0`.
-            ---
-            --- Note that for non-negative numbers, this is equivalent to
-            --- [`checked_ilog2`](Self::checked_ilog2).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0b0_i64.highest_one(), None);
-            --- assert_eq!(0b1_i64.highest_one(), Some(0));
-            --- assert_eq!(0b1_0000_i64.highest_one(), Some(4));
-            --- assert_eq!(0b1_1111_i64.highest_one(), Some(4));
-            --- ```
-            highest_one: (self: number | i64) -> number?,
             --- Returns the logarithm of the number with respect to an arbitrary base,
             --- rounded down.
             ---
@@ -8171,18 +15693,6 @@ return (nil :: any) :: {
             --- ```
             --- [`ilog2`]: i64::ilog2
             leading_zeros: (self: number | i64) -> number,
-            --- Returns the index of the lowest bit set to one in `self`, or `None`
-            --- if `self` is `0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0b0_i64.lowest_one(), None);
-            --- assert_eq!(0b1_i64.lowest_one(), Some(0));
-            --- assert_eq!(0b1_0000_i64.lowest_one(), Some(4));
-            --- assert_eq!(0b1_1111_i64.lowest_one(), Some(0));
-            --- ```
-            lowest_one: (self: number | i64) -> number?,
             --- New code should prefer to use
             --- [`i64::MAX`] instead.
             ---
@@ -8209,206 +15719,6 @@ return (nil :: any) :: {
             ---
             --- Returns the smallest value that can be represented by this integer type.
             min_value: () -> i64,
-            --- Computes the absolute value of `self`.
-            ---
-            --- Returns a tuple of the absolute version of self along with a boolean indicating whether an overflow
-            --- happened. If self is the minimum value
-            --- (e.g., [`i64::MIN`] for values of type [`i64`]),
-            --- then the minimum value will be returned again and true will be returned
-            --- for an overflow happening.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(10i64.overflowing_abs(), (10, false));
-            --- assert_eq!((-10i64).overflowing_abs(), (10, false));
-            --- assert_eq!((i64::MIN).overflowing_abs(), (i64::MIN, true));
-            --- ```
-            overflowing_abs: (self: number | i64) -> (i64, boolean),
-            --- Calculates `self` + `rhs`.
-            ---
-            --- Returns a tuple of the addition along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would have
-            --- occurred then the wrapped value is returned (negative if overflowed
-            --- above [`MAX`](Self::MAX), non-negative if below [`MIN`](Self::MIN)).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i64.overflowing_add(2), (7, false));
-            --- assert_eq!(i64::MAX.overflowing_add(1), (i64::MIN, true));
-            --- ```
-            overflowing_add: (self: number | i64, rhs: number | i64) -> (i64, boolean),
-            --- Calculates `self` + `rhs` with an unsigned `rhs`.
-            ---
-            --- Returns a tuple of the addition along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1i64.overflowing_add_unsigned(2), (3, false));
-            --- assert_eq!((i64::MIN).overflowing_add_unsigned(u64::MAX), (i64::MAX, false));
-            --- assert_eq!((i64::MAX - 2).overflowing_add_unsigned(3), (i64::MIN, true));
-            --- ```
-            overflowing_add_unsigned: (self: number | i64, rhs: number | u64) -> (i64, boolean),
-            --- Calculates the divisor when `self` is divided by `rhs`.
-            ---
-            --- Returns a tuple of the divisor along with a boolean indicating whether an arithmetic overflow would
-            --- occur. If an overflow would occur then self is returned.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i64.overflowing_div(2), (2, false));
-            --- assert_eq!(i64::MIN.overflowing_div(-1), (i64::MIN, true));
-            --- ```
-            overflowing_div: (self: number | i64, rhs: number | i64) -> (i64, boolean),
-            --- Calculates the quotient of Euclidean division `self.div_euclid(rhs)`.
-            ---
-            --- Returns a tuple of the divisor along with a boolean indicating whether an arithmetic overflow would
-            --- occur. If an overflow would occur then `self` is returned.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i64.overflowing_div_euclid(2), (2, false));
-            --- assert_eq!(i64::MIN.overflowing_div_euclid(-1), (i64::MIN, true));
-            --- ```
-            overflowing_div_euclid: (self: number | i64, rhs: number | i64) -> (i64, boolean),
-            --- Calculates the multiplication of `self` and `rhs`.
-            ---
-            --- Returns a tuple of the multiplication along with a boolean indicating whether an arithmetic overflow
-            --- would occur. If an overflow would have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i64.overflowing_mul(2), (10, false));
-            --- assert_eq!(1_000_000_000i32.overflowing_mul(10), (1410065408, true));
-            --- ```
-            overflowing_mul: (self: number | i64, rhs: number | i64) -> (i64, boolean),
-            --- Negates self, overflowing if this is equal to the minimum value.
-            ---
-            --- Returns a tuple of the negated version of self along with a boolean indicating whether an overflow
-            --- happened. If `self` is the minimum value (e.g., [`i32::MIN`] for values of type [`i32`]), then the
-            --- minimum value will be returned again and `true` will be returned for an overflow happening.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2i64.overflowing_neg(), (-2, false));
-            --- assert_eq!(i64::MIN.overflowing_neg(), (i64::MIN, true));
-            --- ```
-            overflowing_neg: (self: number | i64) -> (i64, boolean),
-            --- Raises self to the power of `exp`, using exponentiation by squaring.
-            ---
-            --- Returns a tuple of the exponentiation along with a bool indicating
-            --- whether an overflow happened.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(3i64.overflowing_pow(4), (81, false));
-            --- assert_eq!(0_i64.overflowing_pow(0), (1, false));
-            --- assert_eq!(3i8.overflowing_pow(5), (-13, true));
-            --- ```
-            overflowing_pow: (self: number | i64, exp: number) -> (i64, boolean),
-            --- Calculates the remainder when `self` is divided by `rhs`.
-            ---
-            --- Returns a tuple of the remainder after dividing along with a boolean indicating whether an
-            --- arithmetic overflow would occur. If an overflow would occur then 0 is returned.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i64.overflowing_rem(2), (1, false));
-            --- assert_eq!(i64::MIN.overflowing_rem(-1), (0, true));
-            --- ```
-            overflowing_rem: (self: number | i64, rhs: number | i64) -> (i64, boolean),
-            --- Overflowing Euclidean remainder. Calculates `self.rem_euclid(rhs)`.
-            ---
-            --- Returns a tuple of the remainder after dividing along with a boolean indicating whether an
-            --- arithmetic overflow would occur. If an overflow would occur then 0 is returned.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i64.overflowing_rem_euclid(2), (1, false));
-            --- assert_eq!(i64::MIN.overflowing_rem_euclid(-1), (0, true));
-            --- ```
-            overflowing_rem_euclid: (self: number | i64, rhs: number | i64) -> (i64, boolean),
-            --- Shifts self left by `rhs` bits.
-            ---
-            --- Returns a tuple of the shifted version of self along with a boolean indicating whether the shift
-            --- value was larger than or equal to the number of bits. If the shift value is too large, then value is
-            --- masked (N-1) where N is the number of bits, and this value is then used to perform the shift.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x1i64.overflowing_shl(4), (0x10, false));
-            --- assert_eq!(0x1i32.overflowing_shl(36), (0x10, true));
-            --- assert_eq!(0x10i64.overflowing_shl(63), (0, false));
-            --- ```
-            overflowing_shl: (self: number | i64, rhs: number) -> (i64, boolean),
-            --- Shifts self right by `rhs` bits.
-            ---
-            --- Returns a tuple of the shifted version of self along with a boolean indicating whether the shift
-            --- value was larger than or equal to the number of bits. If the shift value is too large, then value is
-            --- masked (N-1) where N is the number of bits, and this value is then used to perform the shift.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x10i64.overflowing_shr(4), (0x1, false));
-            --- assert_eq!(0x10i32.overflowing_shr(36), (0x1, true));
-            --- ```
-            overflowing_shr: (self: number | i64, rhs: number) -> (i64, boolean),
-            --- Calculates `self` - `rhs`.
-            ---
-            --- Returns a tuple of the subtraction along with a boolean indicating whether an arithmetic overflow
-            --- would occur. If an overflow would have occurred then the wrapped value is returned
-            --- (negative if overflowed above [`MAX`](Self::MAX), non-negative if below [`MIN`](Self::MIN)).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i64.overflowing_sub(2), (3, false));
-            --- assert_eq!(i64::MIN.overflowing_sub(1), (i64::MAX, true));
-            --- ```
-            overflowing_sub: (self: number | i64, rhs: number | i64) -> (i64, boolean),
-            --- Calculates `self` - `rhs` with an unsigned `rhs`.
-            ---
-            --- Returns a tuple of the subtraction along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1i64.overflowing_sub_unsigned(2), (-1, false));
-            --- assert_eq!((i64::MAX).overflowing_sub_unsigned(u64::MAX), (i64::MIN, false));
-            --- assert_eq!((i64::MIN + 2).overflowing_sub_unsigned(3), (i64::MAX, true));
-            --- ```
-            overflowing_sub_unsigned: (self: number | i64, rhs: number | u64) -> (i64, boolean),
             --- Raises self to the power of `exp`, using exponentiation by squaring.
             ---
             --- # Examples
@@ -9360,203 +16670,6 @@ return (nil :: any) :: {
             --- assert_eq!(n.cast_unsigned(), u8::MAX);
             --- ```
             cast_unsigned: (self: number) -> number,
-            --- Checked absolute value. Computes `self.abs()`, returning `None` if
-            --- `self == MIN`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((-5i8).checked_abs(), Some(5));
-            --- assert_eq!(i8::MIN.checked_abs(), None);
-            --- ```
-            checked_abs: (self: number) -> number?,
-            --- Checked integer addition. Computes `self + rhs`, returning `None`
-            --- if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((i8::MAX - 2).checked_add(1), Some(i8::MAX - 1));
-            --- assert_eq!((i8::MAX - 2).checked_add(3), None);
-            --- ```
-            checked_add: (self: number, rhs: number) -> number?,
-            --- Checked addition with an unsigned integer. Computes `self + rhs`,
-            --- returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1i8.checked_add_unsigned(2), Some(3));
-            --- assert_eq!((i8::MAX - 2).checked_add_unsigned(3), None);
-            --- ```
-            checked_add_unsigned: (self: number, rhs: number) -> number?,
-            --- Checked integer division. Computes `self / rhs`, returning `None` if `rhs == 0`
-            --- or the division results in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((i8::MIN + 1).checked_div(-1), Some(127));
-            --- assert_eq!(i8::MIN.checked_div(-1), None);
-            --- assert_eq!((1i8).checked_div(0), None);
-            --- ```
-            checked_div: (self: number, rhs: number) -> number?,
-            --- Checked Euclidean division. Computes `self.div_euclid(rhs)`,
-            --- returning `None` if `rhs == 0` or the division results in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((i8::MIN + 1).checked_div_euclid(-1), Some(127));
-            --- assert_eq!(i8::MIN.checked_div_euclid(-1), None);
-            --- assert_eq!((1i8).checked_div_euclid(0), None);
-            --- ```
-            checked_div_euclid: (self: number, rhs: number) -> number?,
-            --- Returns the logarithm of the number with respect to an arbitrary base,
-            --- rounded down.
-            ---
-            --- Returns `None` if the number is negative or zero, or if the base is not at least 2.
-            ---
-            --- This method might not be optimized owing to implementation details;
-            --- `checked_ilog2` can produce results more efficiently for base 2, and
-            --- `checked_ilog10` can produce results more efficiently for base 10.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i8.checked_ilog(5), Some(1));
-            --- ```
-            checked_ilog: (self: number, base: number) -> number?,
-            --- Returns the base 10 logarithm of the number, rounded down.
-            ---
-            --- Returns `None` if the number is negative or zero.
-            ---
-            --- # Example
-            ---
-            --- ```
-            --- assert_eq!(10i8.checked_ilog10(), Some(1));
-            --- ```
-            checked_ilog10: (self: number) -> number?,
-            --- Returns the base 2 logarithm of the number, rounded down.
-            ---
-            --- Returns `None` if the number is negative or zero.
-            ---
-            --- Note that for non-negative numbers, this is equivalent to
-            --- [`highest_one`](Self::highest_one).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2i8.checked_ilog2(), Some(1));
-            --- ```
-            checked_ilog2: (self: number) -> number?,
-            --- Returns the integer square root of the number, rounded down.
-            ---
-            --- This function returns the **principal (non-negative) square root**.
-            --- For a given number `n`, although both `x` and `-x` satisfy x<sup>2</sup> = n,
-            --- this function always returns the non-negative value.
-            ---
-            --- Returns `None` if `self` is negative.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(10i8.checked_isqrt(), Some(3));
-            --- ```
-            checked_isqrt: (self: number) -> number?,
-            --- Checked integer multiplication. Computes `self * rhs`, returning `None` if
-            --- overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(i8::MAX.checked_mul(1), Some(i8::MAX));
-            --- assert_eq!(i8::MAX.checked_mul(2), None);
-            --- ```
-            checked_mul: (self: number, rhs: number) -> number?,
-            --- Checked negation. Computes `-self`, returning `None` if `self == MIN`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i8.checked_neg(), Some(-5));
-            --- assert_eq!(i8::MIN.checked_neg(), None);
-            --- ```
-            checked_neg: (self: number) -> number?,
-            --- Checked exponentiation. Computes `self.pow(exp)`, returning `None` if
-            --- overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(8i8.checked_pow(2), Some(64));
-            --- assert_eq!(0_i8.checked_pow(0), Some(1));
-            --- assert_eq!(i8::MAX.checked_pow(2), None);
-            --- ```
-            checked_pow: (self: number, exp: number) -> number?,
-            --- Checked integer remainder. Computes `self % rhs`, returning `None` if
-            --- `rhs == 0` or the division results in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i8.checked_rem(2), Some(1));
-            --- assert_eq!(5i8.checked_rem(0), None);
-            --- assert_eq!(i8::MIN.checked_rem(-1), None);
-            --- ```
-            checked_rem: (self: number, rhs: number) -> number?,
-            --- Checked Euclidean remainder. Computes `self.rem_euclid(rhs)`, returning `None`
-            --- if `rhs == 0` or the division results in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i8.checked_rem_euclid(2), Some(1));
-            --- assert_eq!(5i8.checked_rem_euclid(0), None);
-            --- assert_eq!(i8::MIN.checked_rem_euclid(-1), None);
-            --- ```
-            checked_rem_euclid: (self: number, rhs: number) -> number?,
-            --- Checked shift left. Computes `self << rhs`, returning `None` if `rhs` is larger
-            --- than or equal to the number of bits in `self`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x1i8.checked_shl(4), Some(0x10));
-            --- assert_eq!(0x1i8.checked_shl(129), None);
-            --- assert_eq!(0x10i8.checked_shl(7), Some(0));
-            --- ```
-            checked_shl: (self: number, rhs: number) -> number?,
-            --- Checked shift right. Computes `self >> rhs`, returning `None` if `rhs` is
-            --- larger than or equal to the number of bits in `self`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x10i8.checked_shr(4), Some(0x1));
-            --- assert_eq!(0x10i8.checked_shr(128), None);
-            --- ```
-            checked_shr: (self: number, rhs: number) -> number?,
-            --- Checked integer subtraction. Computes `self - rhs`, returning `None` if
-            --- overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((i8::MIN + 2).checked_sub(1), Some(i8::MIN + 1));
-            --- assert_eq!((i8::MIN + 2).checked_sub(3), None);
-            --- ```
-            checked_sub: (self: number, rhs: number) -> number?,
-            --- Checked subtraction with an unsigned integer. Computes `self - rhs`,
-            --- returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1i8.checked_sub_unsigned(2), Some(-1));
-            --- assert_eq!((i8::MIN + 2).checked_sub_unsigned(3), None);
-            --- ```
-            checked_sub_unsigned: (self: number, rhs: number) -> number?,
             --- Returns the number of ones in the binary representation of `self`.
             ---
             --- # Examples
@@ -9676,21 +16789,6 @@ return (nil :: any) :: {
             ---
             --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
             from_str_radix: (src: string, radix: number) -> number,
-            --- Returns the index of the highest bit set to one in `self`, or `None`
-            --- if `self` is `0`.
-            ---
-            --- Note that for non-negative numbers, this is equivalent to
-            --- [`checked_ilog2`](Self::checked_ilog2).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0b0_i8.highest_one(), None);
-            --- assert_eq!(0b1_i8.highest_one(), Some(0));
-            --- assert_eq!(0b1_0000_i8.highest_one(), Some(4));
-            --- assert_eq!(0b1_1111_i8.highest_one(), Some(4));
-            --- ```
-            highest_one: (self: number) -> number?,
             --- Returns the logarithm of the number with respect to an arbitrary base,
             --- rounded down.
             ---
@@ -9817,18 +16915,6 @@ return (nil :: any) :: {
             --- ```
             --- [`ilog2`]: i8::ilog2
             leading_zeros: (self: number) -> number,
-            --- Returns the index of the lowest bit set to one in `self`, or `None`
-            --- if `self` is `0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0b0_i8.lowest_one(), None);
-            --- assert_eq!(0b1_i8.lowest_one(), Some(0));
-            --- assert_eq!(0b1_0000_i8.lowest_one(), Some(4));
-            --- assert_eq!(0b1_1111_i8.lowest_one(), Some(0));
-            --- ```
-            lowest_one: (self: number) -> number?,
             --- New code should prefer to use
             --- [`i8::MAX`] instead.
             ---
@@ -9855,206 +16941,6 @@ return (nil :: any) :: {
             ---
             --- Returns the smallest value that can be represented by this integer type.
             min_value: () -> number,
-            --- Computes the absolute value of `self`.
-            ---
-            --- Returns a tuple of the absolute version of self along with a boolean indicating whether an overflow
-            --- happened. If self is the minimum value
-            --- (e.g., [`i8::MIN`] for values of type [`i8`]),
-            --- then the minimum value will be returned again and true will be returned
-            --- for an overflow happening.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(10i8.overflowing_abs(), (10, false));
-            --- assert_eq!((-10i8).overflowing_abs(), (10, false));
-            --- assert_eq!((i8::MIN).overflowing_abs(), (i8::MIN, true));
-            --- ```
-            overflowing_abs: (self: number) -> (number, boolean),
-            --- Calculates `self` + `rhs`.
-            ---
-            --- Returns a tuple of the addition along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would have
-            --- occurred then the wrapped value is returned (negative if overflowed
-            --- above [`MAX`](Self::MAX), non-negative if below [`MIN`](Self::MIN)).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i8.overflowing_add(2), (7, false));
-            --- assert_eq!(i8::MAX.overflowing_add(1), (i8::MIN, true));
-            --- ```
-            overflowing_add: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` + `rhs` with an unsigned `rhs`.
-            ---
-            --- Returns a tuple of the addition along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1i8.overflowing_add_unsigned(2), (3, false));
-            --- assert_eq!((i8::MIN).overflowing_add_unsigned(u8::MAX), (i8::MAX, false));
-            --- assert_eq!((i8::MAX - 2).overflowing_add_unsigned(3), (i8::MIN, true));
-            --- ```
-            overflowing_add_unsigned: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the divisor when `self` is divided by `rhs`.
-            ---
-            --- Returns a tuple of the divisor along with a boolean indicating whether an arithmetic overflow would
-            --- occur. If an overflow would occur then self is returned.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i8.overflowing_div(2), (2, false));
-            --- assert_eq!(i8::MIN.overflowing_div(-1), (i8::MIN, true));
-            --- ```
-            overflowing_div: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the quotient of Euclidean division `self.div_euclid(rhs)`.
-            ---
-            --- Returns a tuple of the divisor along with a boolean indicating whether an arithmetic overflow would
-            --- occur. If an overflow would occur then `self` is returned.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i8.overflowing_div_euclid(2), (2, false));
-            --- assert_eq!(i8::MIN.overflowing_div_euclid(-1), (i8::MIN, true));
-            --- ```
-            overflowing_div_euclid: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the multiplication of `self` and `rhs`.
-            ---
-            --- Returns a tuple of the multiplication along with a boolean indicating whether an arithmetic overflow
-            --- would occur. If an overflow would have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i8.overflowing_mul(2), (10, false));
-            --- assert_eq!(1_000_000_000i32.overflowing_mul(10), (1410065408, true));
-            --- ```
-            overflowing_mul: (self: number, rhs: number) -> (number, boolean),
-            --- Negates self, overflowing if this is equal to the minimum value.
-            ---
-            --- Returns a tuple of the negated version of self along with a boolean indicating whether an overflow
-            --- happened. If `self` is the minimum value (e.g., [`i32::MIN`] for values of type [`i32`]), then the
-            --- minimum value will be returned again and `true` will be returned for an overflow happening.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2i8.overflowing_neg(), (-2, false));
-            --- assert_eq!(i8::MIN.overflowing_neg(), (i8::MIN, true));
-            --- ```
-            overflowing_neg: (self: number) -> (number, boolean),
-            --- Raises self to the power of `exp`, using exponentiation by squaring.
-            ---
-            --- Returns a tuple of the exponentiation along with a bool indicating
-            --- whether an overflow happened.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(3i8.overflowing_pow(4), (81, false));
-            --- assert_eq!(0_i8.overflowing_pow(0), (1, false));
-            --- assert_eq!(3i8.overflowing_pow(5), (-13, true));
-            --- ```
-            overflowing_pow: (self: number, exp: number) -> (number, boolean),
-            --- Calculates the remainder when `self` is divided by `rhs`.
-            ---
-            --- Returns a tuple of the remainder after dividing along with a boolean indicating whether an
-            --- arithmetic overflow would occur. If an overflow would occur then 0 is returned.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i8.overflowing_rem(2), (1, false));
-            --- assert_eq!(i8::MIN.overflowing_rem(-1), (0, true));
-            --- ```
-            overflowing_rem: (self: number, rhs: number) -> (number, boolean),
-            --- Overflowing Euclidean remainder. Calculates `self.rem_euclid(rhs)`.
-            ---
-            --- Returns a tuple of the remainder after dividing along with a boolean indicating whether an
-            --- arithmetic overflow would occur. If an overflow would occur then 0 is returned.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i8.overflowing_rem_euclid(2), (1, false));
-            --- assert_eq!(i8::MIN.overflowing_rem_euclid(-1), (0, true));
-            --- ```
-            overflowing_rem_euclid: (self: number, rhs: number) -> (number, boolean),
-            --- Shifts self left by `rhs` bits.
-            ---
-            --- Returns a tuple of the shifted version of self along with a boolean indicating whether the shift
-            --- value was larger than or equal to the number of bits. If the shift value is too large, then value is
-            --- masked (N-1) where N is the number of bits, and this value is then used to perform the shift.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x1i8.overflowing_shl(4), (0x10, false));
-            --- assert_eq!(0x1i32.overflowing_shl(36), (0x10, true));
-            --- assert_eq!(0x10i8.overflowing_shl(7), (0, false));
-            --- ```
-            overflowing_shl: (self: number, rhs: number) -> (number, boolean),
-            --- Shifts self right by `rhs` bits.
-            ---
-            --- Returns a tuple of the shifted version of self along with a boolean indicating whether the shift
-            --- value was larger than or equal to the number of bits. If the shift value is too large, then value is
-            --- masked (N-1) where N is the number of bits, and this value is then used to perform the shift.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x10i8.overflowing_shr(4), (0x1, false));
-            --- assert_eq!(0x10i32.overflowing_shr(36), (0x1, true));
-            --- ```
-            overflowing_shr: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` - `rhs`.
-            ---
-            --- Returns a tuple of the subtraction along with a boolean indicating whether an arithmetic overflow
-            --- would occur. If an overflow would have occurred then the wrapped value is returned
-            --- (negative if overflowed above [`MAX`](Self::MAX), non-negative if below [`MIN`](Self::MIN)).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5i8.overflowing_sub(2), (3, false));
-            --- assert_eq!(i8::MIN.overflowing_sub(1), (i8::MAX, true));
-            --- ```
-            overflowing_sub: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` - `rhs` with an unsigned `rhs`.
-            ---
-            --- Returns a tuple of the subtraction along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1i8.overflowing_sub_unsigned(2), (-1, false));
-            --- assert_eq!((i8::MAX).overflowing_sub_unsigned(u8::MAX), (i8::MIN, false));
-            --- assert_eq!((i8::MIN + 2).overflowing_sub_unsigned(3), (i8::MAX, true));
-            --- ```
-            overflowing_sub_unsigned: (self: number, rhs: number) -> (number, boolean),
             --- Raises self to the power of `exp`, using exponentiation by squaring.
             ---
             --- # Examples
@@ -11006,203 +17892,6 @@ return (nil :: any) :: {
             --- assert_eq!(n.cast_unsigned(), usize::MAX);
             --- ```
             cast_unsigned: (self: number) -> number,
-            --- Checked absolute value. Computes `self.abs()`, returning `None` if
-            --- `self == MIN`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((-5isize).checked_abs(), Some(5));
-            --- assert_eq!(isize::MIN.checked_abs(), None);
-            --- ```
-            checked_abs: (self: number) -> number?,
-            --- Checked integer addition. Computes `self + rhs`, returning `None`
-            --- if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((isize::MAX - 2).checked_add(1), Some(isize::MAX - 1));
-            --- assert_eq!((isize::MAX - 2).checked_add(3), None);
-            --- ```
-            checked_add: (self: number, rhs: number) -> number?,
-            --- Checked addition with an unsigned integer. Computes `self + rhs`,
-            --- returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1isize.checked_add_unsigned(2), Some(3));
-            --- assert_eq!((isize::MAX - 2).checked_add_unsigned(3), None);
-            --- ```
-            checked_add_unsigned: (self: number, rhs: number) -> number?,
-            --- Checked integer division. Computes `self / rhs`, returning `None` if `rhs == 0`
-            --- or the division results in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((isize::MIN + 1).checked_div(-1), Some(9223372036854775807));
-            --- assert_eq!(isize::MIN.checked_div(-1), None);
-            --- assert_eq!((1isize).checked_div(0), None);
-            --- ```
-            checked_div: (self: number, rhs: number) -> number?,
-            --- Checked Euclidean division. Computes `self.div_euclid(rhs)`,
-            --- returning `None` if `rhs == 0` or the division results in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((isize::MIN + 1).checked_div_euclid(-1), Some(9223372036854775807));
-            --- assert_eq!(isize::MIN.checked_div_euclid(-1), None);
-            --- assert_eq!((1isize).checked_div_euclid(0), None);
-            --- ```
-            checked_div_euclid: (self: number, rhs: number) -> number?,
-            --- Returns the logarithm of the number with respect to an arbitrary base,
-            --- rounded down.
-            ---
-            --- Returns `None` if the number is negative or zero, or if the base is not at least 2.
-            ---
-            --- This method might not be optimized owing to implementation details;
-            --- `checked_ilog2` can produce results more efficiently for base 2, and
-            --- `checked_ilog10` can produce results more efficiently for base 10.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5isize.checked_ilog(5), Some(1));
-            --- ```
-            checked_ilog: (self: number, base: number) -> number?,
-            --- Returns the base 10 logarithm of the number, rounded down.
-            ---
-            --- Returns `None` if the number is negative or zero.
-            ---
-            --- # Example
-            ---
-            --- ```
-            --- assert_eq!(10isize.checked_ilog10(), Some(1));
-            --- ```
-            checked_ilog10: (self: number) -> number?,
-            --- Returns the base 2 logarithm of the number, rounded down.
-            ---
-            --- Returns `None` if the number is negative or zero.
-            ---
-            --- Note that for non-negative numbers, this is equivalent to
-            --- [`highest_one`](Self::highest_one).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2isize.checked_ilog2(), Some(1));
-            --- ```
-            checked_ilog2: (self: number) -> number?,
-            --- Returns the integer square root of the number, rounded down.
-            ---
-            --- This function returns the **principal (non-negative) square root**.
-            --- For a given number `n`, although both `x` and `-x` satisfy x<sup>2</sup> = n,
-            --- this function always returns the non-negative value.
-            ---
-            --- Returns `None` if `self` is negative.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(10isize.checked_isqrt(), Some(3));
-            --- ```
-            checked_isqrt: (self: number) -> number?,
-            --- Checked integer multiplication. Computes `self * rhs`, returning `None` if
-            --- overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(isize::MAX.checked_mul(1), Some(isize::MAX));
-            --- assert_eq!(isize::MAX.checked_mul(2), None);
-            --- ```
-            checked_mul: (self: number, rhs: number) -> number?,
-            --- Checked negation. Computes `-self`, returning `None` if `self == MIN`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5isize.checked_neg(), Some(-5));
-            --- assert_eq!(isize::MIN.checked_neg(), None);
-            --- ```
-            checked_neg: (self: number) -> number?,
-            --- Checked exponentiation. Computes `self.pow(exp)`, returning `None` if
-            --- overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(8isize.checked_pow(2), Some(64));
-            --- assert_eq!(0_isize.checked_pow(0), Some(1));
-            --- assert_eq!(isize::MAX.checked_pow(2), None);
-            --- ```
-            checked_pow: (self: number, exp: number) -> number?,
-            --- Checked integer remainder. Computes `self % rhs`, returning `None` if
-            --- `rhs == 0` or the division results in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5isize.checked_rem(2), Some(1));
-            --- assert_eq!(5isize.checked_rem(0), None);
-            --- assert_eq!(isize::MIN.checked_rem(-1), None);
-            --- ```
-            checked_rem: (self: number, rhs: number) -> number?,
-            --- Checked Euclidean remainder. Computes `self.rem_euclid(rhs)`, returning `None`
-            --- if `rhs == 0` or the division results in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5isize.checked_rem_euclid(2), Some(1));
-            --- assert_eq!(5isize.checked_rem_euclid(0), None);
-            --- assert_eq!(isize::MIN.checked_rem_euclid(-1), None);
-            --- ```
-            checked_rem_euclid: (self: number, rhs: number) -> number?,
-            --- Checked shift left. Computes `self << rhs`, returning `None` if `rhs` is larger
-            --- than or equal to the number of bits in `self`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x1isize.checked_shl(4), Some(0x10));
-            --- assert_eq!(0x1isize.checked_shl(129), None);
-            --- assert_eq!(0x10isize.checked_shl(63), Some(0));
-            --- ```
-            checked_shl: (self: number, rhs: number) -> number?,
-            --- Checked shift right. Computes `self >> rhs`, returning `None` if `rhs` is
-            --- larger than or equal to the number of bits in `self`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x10isize.checked_shr(4), Some(0x1));
-            --- assert_eq!(0x10isize.checked_shr(128), None);
-            --- ```
-            checked_shr: (self: number, rhs: number) -> number?,
-            --- Checked integer subtraction. Computes `self - rhs`, returning `None` if
-            --- overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((isize::MIN + 2).checked_sub(1), Some(isize::MIN + 1));
-            --- assert_eq!((isize::MIN + 2).checked_sub(3), None);
-            --- ```
-            checked_sub: (self: number, rhs: number) -> number?,
-            --- Checked subtraction with an unsigned integer. Computes `self - rhs`,
-            --- returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1isize.checked_sub_unsigned(2), Some(-1));
-            --- assert_eq!((isize::MIN + 2).checked_sub_unsigned(3), None);
-            --- ```
-            checked_sub_unsigned: (self: number, rhs: number) -> number?,
             --- Returns the number of ones in the binary representation of `self`.
             ---
             --- # Examples
@@ -11322,21 +18011,6 @@ return (nil :: any) :: {
             ---
             --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
             from_str_radix: (src: string, radix: number) -> number,
-            --- Returns the index of the highest bit set to one in `self`, or `None`
-            --- if `self` is `0`.
-            ---
-            --- Note that for non-negative numbers, this is equivalent to
-            --- [`checked_ilog2`](Self::checked_ilog2).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0b0_isize.highest_one(), None);
-            --- assert_eq!(0b1_isize.highest_one(), Some(0));
-            --- assert_eq!(0b1_0000_isize.highest_one(), Some(4));
-            --- assert_eq!(0b1_1111_isize.highest_one(), Some(4));
-            --- ```
-            highest_one: (self: number) -> number?,
             --- Returns the logarithm of the number with respect to an arbitrary base,
             --- rounded down.
             ---
@@ -11463,18 +18137,6 @@ return (nil :: any) :: {
             --- ```
             --- [`ilog2`]: isize::ilog2
             leading_zeros: (self: number) -> number,
-            --- Returns the index of the lowest bit set to one in `self`, or `None`
-            --- if `self` is `0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0b0_isize.lowest_one(), None);
-            --- assert_eq!(0b1_isize.lowest_one(), Some(0));
-            --- assert_eq!(0b1_0000_isize.lowest_one(), Some(4));
-            --- assert_eq!(0b1_1111_isize.lowest_one(), Some(0));
-            --- ```
-            lowest_one: (self: number) -> number?,
             --- New code should prefer to use
             --- [`isize::MAX`] instead.
             ---
@@ -11501,206 +18163,6 @@ return (nil :: any) :: {
             ---
             --- Returns the smallest value that can be represented by this integer type.
             min_value: () -> number,
-            --- Computes the absolute value of `self`.
-            ---
-            --- Returns a tuple of the absolute version of self along with a boolean indicating whether an overflow
-            --- happened. If self is the minimum value
-            --- (e.g., [`isize::MIN`] for values of type [`isize`]),
-            --- then the minimum value will be returned again and true will be returned
-            --- for an overflow happening.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(10isize.overflowing_abs(), (10, false));
-            --- assert_eq!((-10isize).overflowing_abs(), (10, false));
-            --- assert_eq!((isize::MIN).overflowing_abs(), (isize::MIN, true));
-            --- ```
-            overflowing_abs: (self: number) -> (number, boolean),
-            --- Calculates `self` + `rhs`.
-            ---
-            --- Returns a tuple of the addition along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would have
-            --- occurred then the wrapped value is returned (negative if overflowed
-            --- above [`MAX`](Self::MAX), non-negative if below [`MIN`](Self::MIN)).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5isize.overflowing_add(2), (7, false));
-            --- assert_eq!(isize::MAX.overflowing_add(1), (isize::MIN, true));
-            --- ```
-            overflowing_add: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` + `rhs` with an unsigned `rhs`.
-            ---
-            --- Returns a tuple of the addition along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1isize.overflowing_add_unsigned(2), (3, false));
-            --- assert_eq!((isize::MIN).overflowing_add_unsigned(usize::MAX), (isize::MAX, false));
-            --- assert_eq!((isize::MAX - 2).overflowing_add_unsigned(3), (isize::MIN, true));
-            --- ```
-            overflowing_add_unsigned: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the divisor when `self` is divided by `rhs`.
-            ---
-            --- Returns a tuple of the divisor along with a boolean indicating whether an arithmetic overflow would
-            --- occur. If an overflow would occur then self is returned.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5isize.overflowing_div(2), (2, false));
-            --- assert_eq!(isize::MIN.overflowing_div(-1), (isize::MIN, true));
-            --- ```
-            overflowing_div: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the quotient of Euclidean division `self.div_euclid(rhs)`.
-            ---
-            --- Returns a tuple of the divisor along with a boolean indicating whether an arithmetic overflow would
-            --- occur. If an overflow would occur then `self` is returned.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5isize.overflowing_div_euclid(2), (2, false));
-            --- assert_eq!(isize::MIN.overflowing_div_euclid(-1), (isize::MIN, true));
-            --- ```
-            overflowing_div_euclid: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the multiplication of `self` and `rhs`.
-            ---
-            --- Returns a tuple of the multiplication along with a boolean indicating whether an arithmetic overflow
-            --- would occur. If an overflow would have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5isize.overflowing_mul(2), (10, false));
-            --- assert_eq!(1_000_000_000i32.overflowing_mul(10), (1410065408, true));
-            --- ```
-            overflowing_mul: (self: number, rhs: number) -> (number, boolean),
-            --- Negates self, overflowing if this is equal to the minimum value.
-            ---
-            --- Returns a tuple of the negated version of self along with a boolean indicating whether an overflow
-            --- happened. If `self` is the minimum value (e.g., [`i32::MIN`] for values of type [`i32`]), then the
-            --- minimum value will be returned again and `true` will be returned for an overflow happening.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2isize.overflowing_neg(), (-2, false));
-            --- assert_eq!(isize::MIN.overflowing_neg(), (isize::MIN, true));
-            --- ```
-            overflowing_neg: (self: number) -> (number, boolean),
-            --- Raises self to the power of `exp`, using exponentiation by squaring.
-            ---
-            --- Returns a tuple of the exponentiation along with a bool indicating
-            --- whether an overflow happened.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(3isize.overflowing_pow(4), (81, false));
-            --- assert_eq!(0_isize.overflowing_pow(0), (1, false));
-            --- assert_eq!(3i8.overflowing_pow(5), (-13, true));
-            --- ```
-            overflowing_pow: (self: number, exp: number) -> (number, boolean),
-            --- Calculates the remainder when `self` is divided by `rhs`.
-            ---
-            --- Returns a tuple of the remainder after dividing along with a boolean indicating whether an
-            --- arithmetic overflow would occur. If an overflow would occur then 0 is returned.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5isize.overflowing_rem(2), (1, false));
-            --- assert_eq!(isize::MIN.overflowing_rem(-1), (0, true));
-            --- ```
-            overflowing_rem: (self: number, rhs: number) -> (number, boolean),
-            --- Overflowing Euclidean remainder. Calculates `self.rem_euclid(rhs)`.
-            ---
-            --- Returns a tuple of the remainder after dividing along with a boolean indicating whether an
-            --- arithmetic overflow would occur. If an overflow would occur then 0 is returned.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5isize.overflowing_rem_euclid(2), (1, false));
-            --- assert_eq!(isize::MIN.overflowing_rem_euclid(-1), (0, true));
-            --- ```
-            overflowing_rem_euclid: (self: number, rhs: number) -> (number, boolean),
-            --- Shifts self left by `rhs` bits.
-            ---
-            --- Returns a tuple of the shifted version of self along with a boolean indicating whether the shift
-            --- value was larger than or equal to the number of bits. If the shift value is too large, then value is
-            --- masked (N-1) where N is the number of bits, and this value is then used to perform the shift.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x1isize.overflowing_shl(4), (0x10, false));
-            --- assert_eq!(0x1i32.overflowing_shl(36), (0x10, true));
-            --- assert_eq!(0x10isize.overflowing_shl(63), (0, false));
-            --- ```
-            overflowing_shl: (self: number, rhs: number) -> (number, boolean),
-            --- Shifts self right by `rhs` bits.
-            ---
-            --- Returns a tuple of the shifted version of self along with a boolean indicating whether the shift
-            --- value was larger than or equal to the number of bits. If the shift value is too large, then value is
-            --- masked (N-1) where N is the number of bits, and this value is then used to perform the shift.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x10isize.overflowing_shr(4), (0x1, false));
-            --- assert_eq!(0x10i32.overflowing_shr(36), (0x1, true));
-            --- ```
-            overflowing_shr: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` - `rhs`.
-            ---
-            --- Returns a tuple of the subtraction along with a boolean indicating whether an arithmetic overflow
-            --- would occur. If an overflow would have occurred then the wrapped value is returned
-            --- (negative if overflowed above [`MAX`](Self::MAX), non-negative if below [`MIN`](Self::MIN)).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5isize.overflowing_sub(2), (3, false));
-            --- assert_eq!(isize::MIN.overflowing_sub(1), (isize::MAX, true));
-            --- ```
-            overflowing_sub: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` - `rhs` with an unsigned `rhs`.
-            ---
-            --- Returns a tuple of the subtraction along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1isize.overflowing_sub_unsigned(2), (-1, false));
-            --- assert_eq!((isize::MAX).overflowing_sub_unsigned(usize::MAX), (isize::MIN, false));
-            --- assert_eq!((isize::MIN + 2).overflowing_sub_unsigned(3), (isize::MAX, true));
-            --- ```
-            overflowing_sub_unsigned: (self: number, rhs: number) -> (number, boolean),
             --- Raises self to the power of `exp`, using exponentiation by squaring.
             ---
             --- # Examples
@@ -12690,49 +19152,6 @@ return (nil :: any) :: {
             --- assert!(!"Ferrös".eq_ignore_ascii_case("FERRÖS"));
             --- ```
             eq_ignore_ascii_case: (self: string, other: string) -> boolean,
-            --- Returns the byte index of the first character of this string slice that
-            --- matches the pattern.
-            ---
-            --- Returns [`None`] if the pattern doesn't match.
-            ---
-            --- The [pattern] can be a `&str`, [`char`], a slice of [`char`]s, or a
-            --- function or closure that determines if a character matches.
-            ---
-            --- [`char`]: prim@char
-            --- [pattern]: self::pattern
-            ---
-            --- # Examples
-            ---
-            --- Simple patterns:
-            ---
-            --- ```
-            --- let s = "Löwe 老虎 Léopard Gepardi";
-            ---
-            --- assert_eq!(s.find('L'), Some(0));
-            --- assert_eq!(s.find('é'), Some(14));
-            --- assert_eq!(s.find("pard"), Some(17));
-            --- ```
-            ---
-            --- More complex patterns using point-free style and closures:
-            ---
-            --- ```
-            --- let s = "Löwe 老虎 Léopard";
-            ---
-            --- assert_eq!(s.find(char::is_whitespace), Some(5));
-            --- assert_eq!(s.find(char::is_lowercase), Some(1));
-            --- assert_eq!(s.find(|c: char| c.is_whitespace() || c.is_lowercase()), Some(1));
-            --- assert_eq!(s.find(|c: char| (c < 'o') && (c > 'a')), Some(4));
-            --- ```
-            ---
-            --- Not finding the pattern:
-            ---
-            --- ```
-            --- let s = "Löwe 老虎 Léopard";
-            --- let x: &[_] = &['1', '2'];
-            ---
-            --- assert_eq!(s.find(x), None);
-            --- ```
-            find: (self: string, pat: string) -> number?,
             --- Finds the closest `x` not exceeding `index` where [`is_char_boundary(x)`] is `true`.
             ---
             --- This method can help you truncate a string so that it's still valid UTF-8, but doesn't
@@ -12961,77 +19380,6 @@ return (nil :: any) :: {
             --- assert_eq!(s, s.replacen("cookie monster", "little lamb", 10));
             --- ```
             replacen: (self: string, pat: string, to: string, count: number) -> string,
-            --- Returns the byte index for the first character of the last match of the pattern in
-            --- this string slice.
-            ---
-            --- Returns [`None`] if the pattern doesn't match.
-            ---
-            --- The [pattern] can be a `&str`, [`char`], a slice of [`char`]s, or a
-            --- function or closure that determines if a character matches.
-            ---
-            --- [`char`]: prim@char
-            --- [pattern]: self::pattern
-            ---
-            --- # Examples
-            ---
-            --- Simple patterns:
-            ---
-            --- ```
-            --- let s = "Löwe 老虎 Léopard Gepardi";
-            ---
-            --- assert_eq!(s.rfind('L'), Some(13));
-            --- assert_eq!(s.rfind('é'), Some(14));
-            --- assert_eq!(s.rfind("pard"), Some(24));
-            --- ```
-            ---
-            --- More complex patterns with closures:
-            ---
-            --- ```
-            --- let s = "Löwe 老虎 Léopard";
-            ---
-            --- assert_eq!(s.rfind(char::is_whitespace), Some(12));
-            --- assert_eq!(s.rfind(char::is_lowercase), Some(20));
-            --- ```
-            ---
-            --- Not finding the pattern:
-            ---
-            --- ```
-            --- let s = "Löwe 老虎 Léopard";
-            --- let x: &[_] = &['1', '2'];
-            ---
-            --- assert_eq!(s.rfind(x), None);
-            --- ```
-            rfind: (self: string, pat: string) -> number?,
-            --- Divides one string slice into two at a byte offset.
-            ---
-            --- The argument, `mid`, should be a byte offset from the start of the
-            --- string. It must also be on the boundary of a UTF-8 code point.
-            ---
-            --- The first returned slice contains exactly the first `mid` bytes, and the
-            --- second contains all remaining bytes.
-            ---
-            --- To get mutable string slices instead, see the [`split_at_mut`]
-            --- method.
-            ---
-            --- [`split_at_mut`]: str::split_at_mut
-            ---
-            --- # Panics
-            ---
-            --- Panics if `mid` is not on a UTF-8 code point boundary, or if it is past
-            --- the end of the last code point of the string slice.  For a non-panicking
-            --- alternative see [`split_at_checked`](str::split_at_checked).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- let s = "Per Martin-Löf";
-            ---
-            --- let (first, last) = s.split_at(3);
-            ---
-            --- assert_eq!("Per", first);
-            --- assert_eq!(" Martin-Löf", last);
-            --- ```
-            split_at: (self: string, mid: number) -> (string, string),
             --- Returns `true` if the given pattern matches a prefix of this
             --- string slice.
             ---
@@ -13594,199 +19942,6 @@ return (nil :: any) :: {
             --- assert_eq!(u16::MAX.bit_width(), 16);
             --- ```
             bit_width: (self: number) -> number,
-            --- Calculates `self` &minus; `rhs` &minus; `borrow` and returns a tuple
-            --- containing the difference and the output borrow.
-            ---
-            --- Performs "ternary subtraction" by subtracting both an integer
-            --- operand and a borrow-in bit from `self`, and returns an output
-            --- integer and a borrow-out bit. This allows chaining together multiple
-            --- subtractions to create a wider subtraction, and can be useful for
-            --- bignum subtraction.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- //    9    6    (a = 9 × 2^16 + 6)
-            --- // -  5    7    (b = 5 × 2^16 + 7)
-            --- // ---------
-            --- //    3  MAX    (diff = 3 × 2^16 + 2^16 - 1)
-            ---
-            --- let (a1, a0): (u16, u16) = (9, 6);
-            --- let (b1, b0): (u16, u16) = (5, 7);
-            --- let borrow0 = false;
-            ---
-            --- let (diff0, borrow1) = a0.borrowing_sub(b0, borrow0);
-            --- assert_eq!(borrow1, true);
-            --- let (diff1, borrow2) = a1.borrowing_sub(b1, borrow1);
-            --- assert_eq!(borrow2, false);
-            ---
-            --- assert_eq!((diff1, diff0), (3, u16::MAX));
-            --- ```
-            borrowing_sub: (self: number, rhs: number, borrow: boolean) -> (number, boolean),
-            --- Calculates `self` + `rhs` + `carry` and returns a tuple containing
-            --- the sum and the output carry (in that order).
-            ---
-            --- Performs "ternary addition" of two integer operands and a carry-in
-            --- bit, and returns an output integer and a carry-out bit. This allows
-            --- chaining together multiple additions to create a wider addition, and
-            --- can be useful for bignum addition.
-            ---
-            --- This can be thought of as a 16-bit "full adder", in the electronics sense.
-            ---
-            --- If the input carry is false, this method is equivalent to
-            --- [`overflowing_add`](Self::overflowing_add), and the output carry is
-            --- equal to the overflow flag. Note that although carry and overflow
-            --- flags are similar for unsigned integers, they are different for
-            --- signed integers.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- //    3  MAX    (a = 3 × 2^16 + 2^16 - 1)
-            --- // +  5    7    (b = 5 × 2^16 + 7)
-            --- // ---------
-            --- //    9    6    (sum = 9 × 2^16 + 6)
-            ---
-            --- let (a1, a0): (u16, u16) = (3, u16::MAX);
-            --- let (b1, b0): (u16, u16) = (5, 7);
-            --- let carry0 = false;
-            ---
-            --- let (sum0, carry1) = a0.carrying_add(b0, carry0);
-            --- assert_eq!(carry1, true);
-            --- let (sum1, carry2) = a1.carrying_add(b1, carry1);
-            --- assert_eq!(carry2, false);
-            ---
-            --- assert_eq!((sum1, sum0), (9, 6));
-            --- ```
-            carrying_add: (self: number, rhs: number, carry: boolean) -> (number, boolean),
-            --- Calculates the "full multiplication" `self * rhs + carry`
-            --- without the possibility to overflow.
-            ---
-            --- This returns the low-order (wrapping) bits and the high-order (overflow) bits
-            --- of the result as two separate values, in that order.
-            ---
-            --- Performs "long multiplication" which takes in an extra amount to add, and may return an
-            --- additional amount of overflow. This allows for chaining together multiple
-            --- multiplications to create "big integers" which represent larger values.
-            ---
-            --- If you also need to add a value, then use [`Self::carrying_mul_add`].
-            ---
-            --- # Examples
-            ---
-            --- Please note that this example is shared among integer types, which is why `u32` is used.
-            ---
-            --- ```
-            --- assert_eq!(5u32.carrying_mul(2, 0), (10, 0));
-            --- assert_eq!(5u32.carrying_mul(2, 10), (20, 0));
-            --- assert_eq!(1_000_000_000u32.carrying_mul(10, 0), (1410065408, 2));
-            --- assert_eq!(1_000_000_000u32.carrying_mul(10, 10), (1410065418, 2));
-            --- assert_eq!(u16::MAX.carrying_mul(u16::MAX, u16::MAX), (0, u16::MAX));
-            --- ```
-            ---
-            --- This is the core operation needed for scalar multiplication when
-            --- implementing it for wider-than-native types.
-            ---
-            --- ```
-            --- fn scalar_mul_eq(little_endian_digits: &mut Vec<u16>, multiplicand: u16) {
-            ---     let mut carry = 0;
-            ---     for d in little_endian_digits.iter_mut() {
-            ---         (*d, carry) = d.carrying_mul(multiplicand, carry);
-            ---     }
-            ---     if carry != 0 {
-            ---         little_endian_digits.push(carry);
-            ---     }
-            --- }
-            ---
-            --- let mut v = vec![10, 20];
-            --- scalar_mul_eq(&mut v, 3);
-            --- assert_eq!(v, [30, 60]);
-            ---
-            --- assert_eq!(0x87654321_u64 * 0xFEED, 0x86D3D159E38D);
-            --- let mut v = vec![0x4321, 0x8765];
-            --- scalar_mul_eq(&mut v, 0xFEED);
-            --- assert_eq!(v, [0xE38D, 0xD159, 0x86D3]);
-            --- ```
-            ---
-            --- If `carry` is zero, this is similar to [`overflowing_mul`](Self::overflowing_mul),
-            --- except that it gives the value of the overflow instead of just whether one happened:
-            ---
-            --- ```
-            --- # #![allow(unused_features)]
-            --- #![feature(const_unsigned_bigint_helpers)]
-            --- let r = u8::carrying_mul(7, 13, 0);
-            --- assert_eq!((r.0, r.1 != 0), u8::overflowing_mul(7, 13));
-            --- let r = u8::carrying_mul(13, 42, 0);
-            --- assert_eq!((r.0, r.1 != 0), u8::overflowing_mul(13, 42));
-            --- ```
-            ---
-            --- The value of the first field in the returned tuple matches what you'd get
-            --- by combining the [`wrapping_mul`](Self::wrapping_mul) and
-            --- [`wrapping_add`](Self::wrapping_add) methods:
-            ---
-            --- ```
-            --- # #![allow(unused_features)]
-            --- #![feature(const_unsigned_bigint_helpers)]
-            --- assert_eq!(
-            ---     789_u16.carrying_mul(456, 123).0,
-            ---     789_u16.wrapping_mul(456).wrapping_add(123),
-            --- );
-            --- ```
-            carrying_mul: (self: number, rhs: number, carry: number) -> (number, number),
-            --- Calculates the "full multiplication" `self * rhs + carry + add`.
-            ---
-            --- This returns the low-order (wrapping) bits and the high-order (overflow) bits
-            --- of the result as two separate values, in that order.
-            ---
-            --- This cannot overflow, as the double-width result has exactly enough
-            --- space for the largest possible result. This is equivalent to how, in
-            --- decimal, 9 × 9 + 9 + 9 = 81 + 18 = 99 = 9×10⁰ + 9×10¹ = 10² - 1.
-            ---
-            --- Performs "long multiplication" which takes in an extra amount to add, and may return an
-            --- additional amount of overflow. This allows for chaining together multiple
-            --- multiplications to create "big integers" which represent larger values.
-            ---
-            --- If you don't need the `add` part, then you can use [`Self::carrying_mul`] instead.
-            ---
-            --- # Examples
-            ---
-            --- Please note that this example is shared between integer types,
-            --- which explains why `u32` is used here.
-            ---
-            --- ```
-            --- assert_eq!(5u32.carrying_mul_add(2, 0, 0), (10, 0));
-            --- assert_eq!(5u32.carrying_mul_add(2, 10, 10), (30, 0));
-            --- assert_eq!(1_000_000_000u32.carrying_mul_add(10, 0, 0), (1410065408, 2));
-            --- assert_eq!(1_000_000_000u32.carrying_mul_add(10, 10, 10), (1410065428, 2));
-            --- assert_eq!(u16::MAX.carrying_mul_add(u16::MAX, u16::MAX, u16::MAX), (u16::MAX, u16::MAX));
-            --- ```
-            ---
-            --- This is the core per-digit operation for "grade school" O(n²) multiplication.
-            ---
-            --- Please note that this example is shared between integer types,
-            --- using `u8` for simplicity of the demonstration.
-            ---
-            --- ```
-            --- fn quadratic_mul<const N: usize>(a: [u8; N], b: [u8; N]) -> [u8; N] {
-            ---     let mut out = [0; N];
-            ---     for j in 0..N {
-            ---         let mut carry = 0;
-            ---         for i in 0..(N - j) {
-            ---             (out[j + i], carry) = u8::carrying_mul_add(a[i], b[j], out[j + i], carry);
-            ---         }
-            ---     }
-            ---     out
-            --- }
-            ---
-            --- // -1 * -1 == 1
-            --- assert_eq!(quadratic_mul([0xFF; 3], [0xFF; 3]), [1, 0, 0]);
-            ---
-            --- assert_eq!(u32::wrapping_mul(0x9e3779b9, 0x7f4a7c15), 0xcffc982d);
-            --- assert_eq!(
-            ---     quadratic_mul(u32::to_le_bytes(0x9e3779b9), u32::to_le_bytes(0x7f4a7c15)),
-            ---     u32::to_le_bytes(0xcffc982d)
-            --- );
-            --- ```
-            carrying_mul_add: (self: number, rhs: number, carry: number, add: number) -> (number, number),
             --- Returns the bit pattern of `self` reinterpreted as a signed integer of the same size.
             ---
             --- This produces the same result as an `as` cast, but ensures that the bit-width remains
@@ -13800,221 +19955,6 @@ return (nil :: any) :: {
             --- assert_eq!(n.cast_signed(), -1i16);
             --- ```
             cast_signed: (self: number) -> number,
-            --- Checked integer addition. Computes `self + rhs`, returning `None`
-            --- if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((u16::MAX - 2).checked_add(1), Some(u16::MAX - 1));
-            --- assert_eq!((u16::MAX - 2).checked_add(3), None);
-            --- ```
-            checked_add: (self: number, rhs: number) -> number?,
-            --- Checked addition with a signed integer. Computes `self + rhs`,
-            --- returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1u16.checked_add_signed(2), Some(3));
-            --- assert_eq!(1u16.checked_add_signed(-2), None);
-            --- assert_eq!((u16::MAX - 2).checked_add_signed(3), None);
-            --- ```
-            checked_add_signed: (self: number, rhs: number) -> number?,
-            --- Checked integer division. Computes `self / rhs`, returning `None`
-            --- if `rhs == 0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(128u16.checked_div(2), Some(64));
-            --- assert_eq!(1u16.checked_div(0), None);
-            --- ```
-            checked_div: (self: number, rhs: number) -> number?,
-            --- Checked Euclidean division. Computes `self.div_euclid(rhs)`, returning `None`
-            --- if `rhs == 0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(128u16.checked_div_euclid(2), Some(64));
-            --- assert_eq!(1u16.checked_div_euclid(0), None);
-            --- ```
-            checked_div_euclid: (self: number, rhs: number) -> number?,
-            --- Returns the logarithm of the number with respect to an arbitrary base,
-            --- rounded down.
-            ---
-            --- Returns `None` if the number is zero, or if the base is not at least 2.
-            ---
-            --- This method might not be optimized owing to implementation details;
-            --- `checked_ilog2` can produce results more efficiently for base 2, and
-            --- `checked_ilog10` can produce results more efficiently for base 10.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u16.checked_ilog(5), Some(1));
-            --- assert_eq!(4u16.checked_ilog(5), Some(0));
-            --- assert_eq!(5u16.checked_ilog(0), None);
-            --- assert_eq!(5u16.checked_ilog(1), None);
-            --- assert_eq!(0u16.checked_ilog(1), None);
-            --- ```
-            checked_ilog: (self: number, base: number) -> number?,
-            --- Returns the base 10 logarithm of the number, rounded down.
-            ---
-            --- Returns `None` if the number is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(10u16.checked_ilog10(), Some(1));
-            --- ```
-            checked_ilog10: (self: number) -> number?,
-            --- Returns the base 2 logarithm of the number, rounded down.
-            ---
-            --- Returns `None` if the number is zero.
-            ---
-            --- Note that this is equivalent to [`highest_one`](Self::highest_one).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2u16.checked_ilog2(), Some(1));
-            --- ```
-            checked_ilog2: (self: number) -> number?,
-            --- Checked integer multiplication. Computes `self * rhs`, returning
-            --- `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u16.checked_mul(1), Some(5));
-            --- assert_eq!(u16::MAX.checked_mul(2), None);
-            --- ```
-            checked_mul: (self: number, rhs: number) -> number?,
-            --- Checked negation. Computes `-self`, returning `None` unless `self ==
-            --- 0`.
-            ---
-            --- Note that negating any positive integer will overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0u16.checked_neg(), Some(0));
-            --- assert_eq!(1u16.checked_neg(), None);
-            --- ```
-            checked_neg: (self: number) -> number?,
-            --- Calculates the smallest value greater than or equal to `self` that
-            --- is a multiple of `rhs`. Returns `None` if `rhs` is zero or the
-            --- operation would result in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(16_u16.checked_next_multiple_of(8), Some(16));
-            --- assert_eq!(23_u16.checked_next_multiple_of(8), Some(24));
-            --- assert_eq!(1_u16.checked_next_multiple_of(0), None);
-            --- assert_eq!(u16::MAX.checked_next_multiple_of(2), None);
-            --- ```
-            checked_next_multiple_of: (self: number, rhs: number) -> number?,
-            --- Returns the smallest power of two greater than or equal to `self`. If
-            --- the next power of two is greater than the type's maximum value,
-            --- `None` is returned, otherwise the power of two is wrapped in `Some`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2u16.checked_next_power_of_two(), Some(2));
-            --- assert_eq!(3u16.checked_next_power_of_two(), Some(4));
-            --- assert_eq!(u16::MAX.checked_next_power_of_two(), None);
-            --- ```
-            checked_next_power_of_two: (self: number) -> number?,
-            --- Checked exponentiation. Computes `self.pow(exp)`, returning `None` if
-            --- overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2u16.checked_pow(5), Some(32));
-            --- assert_eq!(0_u16.checked_pow(0), Some(1));
-            --- assert_eq!(u16::MAX.checked_pow(2), None);
-            --- ```
-            checked_pow: (self: number, exp: number) -> number?,
-            --- Checked integer remainder. Computes `self % rhs`, returning `None`
-            --- if `rhs == 0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u16.checked_rem(2), Some(1));
-            --- assert_eq!(5u16.checked_rem(0), None);
-            --- ```
-            checked_rem: (self: number, rhs: number) -> number?,
-            --- Checked Euclidean modulo. Computes `self.rem_euclid(rhs)`, returning `None`
-            --- if `rhs == 0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u16.checked_rem_euclid(2), Some(1));
-            --- assert_eq!(5u16.checked_rem_euclid(0), None);
-            --- ```
-            checked_rem_euclid: (self: number, rhs: number) -> number?,
-            --- Checked shift left. Computes `self << rhs`, returning `None`
-            --- if `rhs` is larger than or equal to the number of bits in `self`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x1u16.checked_shl(4), Some(0x10));
-            --- assert_eq!(0x10u16.checked_shl(129), None);
-            --- assert_eq!(0x10u16.checked_shl(15), Some(0));
-            --- ```
-            checked_shl: (self: number, rhs: number) -> number?,
-            --- Checked shift right. Computes `self >> rhs`, returning `None`
-            --- if `rhs` is larger than or equal to the number of bits in `self`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x10u16.checked_shr(4), Some(0x1));
-            --- assert_eq!(0x10u16.checked_shr(129), None);
-            --- ```
-            checked_shr: (self: number, rhs: number) -> number?,
-            --- Checked integer subtraction. Computes `self - rhs` and checks if the result fits into an [`i16`], returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(10u16.checked_signed_diff(2), Some(8));
-            --- assert_eq!(2u16.checked_signed_diff(10), Some(-8));
-            --- assert_eq!(u16::MAX.checked_signed_diff(i16::MAX as u16), None);
-            --- assert_eq!((i16::MAX as u16).checked_signed_diff(u16::MAX), Some(i16::MIN));
-            --- assert_eq!((i16::MAX as u16 + 1).checked_signed_diff(0), None);
-            --- assert_eq!(u16::MAX.checked_signed_diff(u16::MAX), Some(0));
-            --- ```
-            checked_signed_diff: (self: number, rhs: number) -> number?,
-            --- Checked integer subtraction. Computes `self - rhs`, returning
-            --- `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1u16.checked_sub(1), Some(0));
-            --- assert_eq!(0u16.checked_sub(1), None);
-            --- ```
-            checked_sub: (self: number, rhs: number) -> number?,
-            --- Checked subtraction with a signed integer. Computes `self - rhs`,
-            --- returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1u16.checked_sub_signed(2), None);
-            --- assert_eq!(1u16.checked_sub_signed(-2), Some(3));
-            --- assert_eq!((u16::MAX - 2).checked_sub_signed(-4), None);
-            --- ```
-            checked_sub_signed: (self: number, rhs: number) -> number?,
             --- Returns the number of ones in the binary representation of `self`.
             ---
             --- # Examples
@@ -14162,20 +20102,6 @@ return (nil :: any) :: {
             ---
             --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
             from_str_radix: (src: string, radix: number) -> number,
-            --- Returns the index of the highest bit set to one in `self`, or `None`
-            --- if `self` is `0`.
-            ---
-            --- Note that this is equivalent to [`checked_ilog2`](Self::checked_ilog2).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0b0_u16.highest_one(), None);
-            --- assert_eq!(0b1_u16.highest_one(), Some(0));
-            --- assert_eq!(0b1_0000_u16.highest_one(), Some(4));
-            --- assert_eq!(0b1_1111_u16.highest_one(), Some(4));
-            --- ```
-            highest_one: (self: number) -> number?,
             --- Returns the logarithm of the number with respect to an arbitrary base,
             --- rounded down.
             ---
@@ -14308,18 +20234,6 @@ return (nil :: any) :: {
             --- ```
             --- [`ilog2`]: u16::ilog2
             leading_zeros: (self: number) -> number,
-            --- Returns the index of the lowest bit set to one in `self`, or `None`
-            --- if `self` is `0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0b0_u16.lowest_one(), None);
-            --- assert_eq!(0b1_u16.lowest_one(), Some(0));
-            --- assert_eq!(0b1_0000_u16.lowest_one(), Some(4));
-            --- assert_eq!(0b1_1111_u16.lowest_one(), Some(0));
-            --- ```
-            lowest_one: (self: number) -> number?,
             --- New code should prefer to use
             --- [`u16::MAX`] instead.
             ---
@@ -14376,210 +20290,6 @@ return (nil :: any) :: {
             --- assert_eq!(0u16.next_power_of_two(), 1);
             --- ```
             next_power_of_two: (self: number) -> number,
-            --- Calculates `self` + `rhs`.
-            ---
-            --- Returns a tuple of the addition along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u16.overflowing_add(2), (7, false));
-            --- assert_eq!(u16::MAX.overflowing_add(1), (0, true));
-            --- ```
-            overflowing_add: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` + `rhs` with a signed `rhs`.
-            ---
-            --- Returns a tuple of the addition along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1u16.overflowing_add_signed(2), (3, false));
-            --- assert_eq!(1u16.overflowing_add_signed(-2), (u16::MAX, true));
-            --- assert_eq!((u16::MAX - 2).overflowing_add_signed(4), (1, true));
-            --- ```
-            overflowing_add_signed: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the divisor when `self` is divided by `rhs`.
-            ---
-            --- Returns a tuple of the divisor along with a boolean indicating
-            --- whether an arithmetic overflow would occur. Note that for unsigned
-            --- integers overflow never occurs, so the second value is always
-            --- `false`.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u16.overflowing_div(2), (2, false));
-            --- ```
-            overflowing_div: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the quotient of Euclidean division `self.div_euclid(rhs)`.
-            ---
-            --- Returns a tuple of the divisor along with a boolean indicating
-            --- whether an arithmetic overflow would occur. Note that for unsigned
-            --- integers overflow never occurs, so the second value is always
-            --- `false`.
-            --- Since, for the positive integers, all common
-            --- definitions of division are equal, this
-            --- is exactly equal to `self.overflowing_div(rhs)`.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u16.overflowing_div_euclid(2), (2, false));
-            --- ```
-            overflowing_div_euclid: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the multiplication of `self` and `rhs`.
-            ---
-            --- Returns a tuple of the multiplication along with a boolean
-            --- indicating whether an arithmetic overflow would occur. If an
-            --- overflow would have occurred then the wrapped value is returned.
-            ---
-            --- If you want the *value* of the overflow, rather than just *whether*
-            --- an overflow occurred, see [`Self::carrying_mul`].
-            ---
-            --- # Examples
-            ---
-            --- Please note that this example is shared among integer types, which is why `u32` is used.
-            ---
-            --- ```
-            --- assert_eq!(5u32.overflowing_mul(2), (10, false));
-            --- assert_eq!(1_000_000_000u32.overflowing_mul(10), (1410065408, true));
-            --- ```
-            overflowing_mul: (self: number, rhs: number) -> (number, boolean),
-            --- Negates self in an overflowing fashion.
-            ---
-            --- Returns `!self + 1` using wrapping operations to return the value
-            --- that represents the negation of this unsigned value. Note that for
-            --- positive unsigned values overflow always occurs, but negating 0 does
-            --- not overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0u16.overflowing_neg(), (0, false));
-            --- assert_eq!(2u16.overflowing_neg(), (-2i32 as u16, true));
-            --- ```
-            overflowing_neg: (self: number) -> (number, boolean),
-            --- Raises self to the power of `exp`, using exponentiation by squaring.
-            ---
-            --- Returns a tuple of the exponentiation along with a bool indicating
-            --- whether an overflow happened.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(3u16.overflowing_pow(5), (243, false));
-            --- assert_eq!(0_u16.overflowing_pow(0), (1, false));
-            --- assert_eq!(3u8.overflowing_pow(6), (217, true));
-            --- ```
-            overflowing_pow: (self: number, exp: number) -> (number, boolean),
-            --- Calculates the remainder when `self` is divided by `rhs`.
-            ---
-            --- Returns a tuple of the remainder after dividing along with a boolean
-            --- indicating whether an arithmetic overflow would occur. Note that for
-            --- unsigned integers overflow never occurs, so the second value is
-            --- always `false`.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u16.overflowing_rem(2), (1, false));
-            --- ```
-            overflowing_rem: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the remainder `self.rem_euclid(rhs)` as if by Euclidean division.
-            ---
-            --- Returns a tuple of the modulo after dividing along with a boolean
-            --- indicating whether an arithmetic overflow would occur. Note that for
-            --- unsigned integers overflow never occurs, so the second value is
-            --- always `false`.
-            --- Since, for the positive integers, all common
-            --- definitions of division are equal, this operation
-            --- is exactly equal to `self.overflowing_rem(rhs)`.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u16.overflowing_rem_euclid(2), (1, false));
-            --- ```
-            overflowing_rem_euclid: (self: number, rhs: number) -> (number, boolean),
-            --- Shifts self left by `rhs` bits.
-            ---
-            --- Returns a tuple of the shifted version of self along with a boolean
-            --- indicating whether the shift value was larger than or equal to the
-            --- number of bits. If the shift value is too large, then value is
-            --- masked (N-1) where N is the number of bits, and this value is then
-            --- used to perform the shift.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x1u16.overflowing_shl(4), (0x10, false));
-            --- assert_eq!(0x1u16.overflowing_shl(132), (0x10, true));
-            --- assert_eq!(0x10u16.overflowing_shl(15), (0, false));
-            --- ```
-            overflowing_shl: (self: number, rhs: number) -> (number, boolean),
-            --- Shifts self right by `rhs` bits.
-            ---
-            --- Returns a tuple of the shifted version of self along with a boolean
-            --- indicating whether the shift value was larger than or equal to the
-            --- number of bits. If the shift value is too large, then value is
-            --- masked (N-1) where N is the number of bits, and this value is then
-            --- used to perform the shift.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x10u16.overflowing_shr(4), (0x1, false));
-            --- assert_eq!(0x10u16.overflowing_shr(132), (0x1, true));
-            --- ```
-            overflowing_shr: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` - `rhs`.
-            ---
-            --- Returns a tuple of the subtraction along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u16.overflowing_sub(2), (3, false));
-            --- assert_eq!(0u16.overflowing_sub(1), (u16::MAX, true));
-            --- ```
-            overflowing_sub: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` - `rhs` with a signed `rhs`
-            ---
-            --- Returns a tuple of the subtraction along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1u16.overflowing_sub_signed(2), (u16::MAX, true));
-            --- assert_eq!(1u16.overflowing_sub_signed(-2), (3, false));
-            --- assert_eq!((u16::MAX - 2).overflowing_sub_signed(-4), (1, true));
-            --- ```
-            overflowing_sub_signed: (self: number, rhs: number) -> (number, boolean),
             --- Raises self to the power of `exp`, using exponentiation by squaring.
             ---
             --- # Examples
@@ -15403,199 +21113,6 @@ return (nil :: any) :: {
             --- assert_eq!(u32::MAX.bit_width(), 32);
             --- ```
             bit_width: (self: number) -> number,
-            --- Calculates `self` &minus; `rhs` &minus; `borrow` and returns a tuple
-            --- containing the difference and the output borrow.
-            ---
-            --- Performs "ternary subtraction" by subtracting both an integer
-            --- operand and a borrow-in bit from `self`, and returns an output
-            --- integer and a borrow-out bit. This allows chaining together multiple
-            --- subtractions to create a wider subtraction, and can be useful for
-            --- bignum subtraction.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- //    9    6    (a = 9 × 2^32 + 6)
-            --- // -  5    7    (b = 5 × 2^32 + 7)
-            --- // ---------
-            --- //    3  MAX    (diff = 3 × 2^32 + 2^32 - 1)
-            ---
-            --- let (a1, a0): (u32, u32) = (9, 6);
-            --- let (b1, b0): (u32, u32) = (5, 7);
-            --- let borrow0 = false;
-            ---
-            --- let (diff0, borrow1) = a0.borrowing_sub(b0, borrow0);
-            --- assert_eq!(borrow1, true);
-            --- let (diff1, borrow2) = a1.borrowing_sub(b1, borrow1);
-            --- assert_eq!(borrow2, false);
-            ---
-            --- assert_eq!((diff1, diff0), (3, u32::MAX));
-            --- ```
-            borrowing_sub: (self: number, rhs: number, borrow: boolean) -> (number, boolean),
-            --- Calculates `self` + `rhs` + `carry` and returns a tuple containing
-            --- the sum and the output carry (in that order).
-            ---
-            --- Performs "ternary addition" of two integer operands and a carry-in
-            --- bit, and returns an output integer and a carry-out bit. This allows
-            --- chaining together multiple additions to create a wider addition, and
-            --- can be useful for bignum addition.
-            ---
-            --- This can be thought of as a 32-bit "full adder", in the electronics sense.
-            ---
-            --- If the input carry is false, this method is equivalent to
-            --- [`overflowing_add`](Self::overflowing_add), and the output carry is
-            --- equal to the overflow flag. Note that although carry and overflow
-            --- flags are similar for unsigned integers, they are different for
-            --- signed integers.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- //    3  MAX    (a = 3 × 2^32 + 2^32 - 1)
-            --- // +  5    7    (b = 5 × 2^32 + 7)
-            --- // ---------
-            --- //    9    6    (sum = 9 × 2^32 + 6)
-            ---
-            --- let (a1, a0): (u32, u32) = (3, u32::MAX);
-            --- let (b1, b0): (u32, u32) = (5, 7);
-            --- let carry0 = false;
-            ---
-            --- let (sum0, carry1) = a0.carrying_add(b0, carry0);
-            --- assert_eq!(carry1, true);
-            --- let (sum1, carry2) = a1.carrying_add(b1, carry1);
-            --- assert_eq!(carry2, false);
-            ---
-            --- assert_eq!((sum1, sum0), (9, 6));
-            --- ```
-            carrying_add: (self: number, rhs: number, carry: boolean) -> (number, boolean),
-            --- Calculates the "full multiplication" `self * rhs + carry`
-            --- without the possibility to overflow.
-            ---
-            --- This returns the low-order (wrapping) bits and the high-order (overflow) bits
-            --- of the result as two separate values, in that order.
-            ---
-            --- Performs "long multiplication" which takes in an extra amount to add, and may return an
-            --- additional amount of overflow. This allows for chaining together multiple
-            --- multiplications to create "big integers" which represent larger values.
-            ---
-            --- If you also need to add a value, then use [`Self::carrying_mul_add`].
-            ---
-            --- # Examples
-            ---
-            --- Please note that this example is shared among integer types, which is why `u32` is used.
-            ---
-            --- ```
-            --- assert_eq!(5u32.carrying_mul(2, 0), (10, 0));
-            --- assert_eq!(5u32.carrying_mul(2, 10), (20, 0));
-            --- assert_eq!(1_000_000_000u32.carrying_mul(10, 0), (1410065408, 2));
-            --- assert_eq!(1_000_000_000u32.carrying_mul(10, 10), (1410065418, 2));
-            --- assert_eq!(u32::MAX.carrying_mul(u32::MAX, u32::MAX), (0, u32::MAX));
-            --- ```
-            ---
-            --- This is the core operation needed for scalar multiplication when
-            --- implementing it for wider-than-native types.
-            ---
-            --- ```
-            --- fn scalar_mul_eq(little_endian_digits: &mut Vec<u16>, multiplicand: u16) {
-            ---     let mut carry = 0;
-            ---     for d in little_endian_digits.iter_mut() {
-            ---         (*d, carry) = d.carrying_mul(multiplicand, carry);
-            ---     }
-            ---     if carry != 0 {
-            ---         little_endian_digits.push(carry);
-            ---     }
-            --- }
-            ---
-            --- let mut v = vec![10, 20];
-            --- scalar_mul_eq(&mut v, 3);
-            --- assert_eq!(v, [30, 60]);
-            ---
-            --- assert_eq!(0x87654321_u64 * 0xFEED, 0x86D3D159E38D);
-            --- let mut v = vec![0x4321, 0x8765];
-            --- scalar_mul_eq(&mut v, 0xFEED);
-            --- assert_eq!(v, [0xE38D, 0xD159, 0x86D3]);
-            --- ```
-            ---
-            --- If `carry` is zero, this is similar to [`overflowing_mul`](Self::overflowing_mul),
-            --- except that it gives the value of the overflow instead of just whether one happened:
-            ---
-            --- ```
-            --- # #![allow(unused_features)]
-            --- #![feature(const_unsigned_bigint_helpers)]
-            --- let r = u8::carrying_mul(7, 13, 0);
-            --- assert_eq!((r.0, r.1 != 0), u8::overflowing_mul(7, 13));
-            --- let r = u8::carrying_mul(13, 42, 0);
-            --- assert_eq!((r.0, r.1 != 0), u8::overflowing_mul(13, 42));
-            --- ```
-            ---
-            --- The value of the first field in the returned tuple matches what you'd get
-            --- by combining the [`wrapping_mul`](Self::wrapping_mul) and
-            --- [`wrapping_add`](Self::wrapping_add) methods:
-            ---
-            --- ```
-            --- # #![allow(unused_features)]
-            --- #![feature(const_unsigned_bigint_helpers)]
-            --- assert_eq!(
-            ---     789_u16.carrying_mul(456, 123).0,
-            ---     789_u16.wrapping_mul(456).wrapping_add(123),
-            --- );
-            --- ```
-            carrying_mul: (self: number, rhs: number, carry: number) -> (number, number),
-            --- Calculates the "full multiplication" `self * rhs + carry + add`.
-            ---
-            --- This returns the low-order (wrapping) bits and the high-order (overflow) bits
-            --- of the result as two separate values, in that order.
-            ---
-            --- This cannot overflow, as the double-width result has exactly enough
-            --- space for the largest possible result. This is equivalent to how, in
-            --- decimal, 9 × 9 + 9 + 9 = 81 + 18 = 99 = 9×10⁰ + 9×10¹ = 10² - 1.
-            ---
-            --- Performs "long multiplication" which takes in an extra amount to add, and may return an
-            --- additional amount of overflow. This allows for chaining together multiple
-            --- multiplications to create "big integers" which represent larger values.
-            ---
-            --- If you don't need the `add` part, then you can use [`Self::carrying_mul`] instead.
-            ---
-            --- # Examples
-            ---
-            --- Please note that this example is shared between integer types,
-            --- which explains why `u32` is used here.
-            ---
-            --- ```
-            --- assert_eq!(5u32.carrying_mul_add(2, 0, 0), (10, 0));
-            --- assert_eq!(5u32.carrying_mul_add(2, 10, 10), (30, 0));
-            --- assert_eq!(1_000_000_000u32.carrying_mul_add(10, 0, 0), (1410065408, 2));
-            --- assert_eq!(1_000_000_000u32.carrying_mul_add(10, 10, 10), (1410065428, 2));
-            --- assert_eq!(u32::MAX.carrying_mul_add(u32::MAX, u32::MAX, u32::MAX), (u32::MAX, u32::MAX));
-            --- ```
-            ---
-            --- This is the core per-digit operation for "grade school" O(n²) multiplication.
-            ---
-            --- Please note that this example is shared between integer types,
-            --- using `u8` for simplicity of the demonstration.
-            ---
-            --- ```
-            --- fn quadratic_mul<const N: usize>(a: [u8; N], b: [u8; N]) -> [u8; N] {
-            ---     let mut out = [0; N];
-            ---     for j in 0..N {
-            ---         let mut carry = 0;
-            ---         for i in 0..(N - j) {
-            ---             (out[j + i], carry) = u8::carrying_mul_add(a[i], b[j], out[j + i], carry);
-            ---         }
-            ---     }
-            ---     out
-            --- }
-            ---
-            --- // -1 * -1 == 1
-            --- assert_eq!(quadratic_mul([0xFF; 3], [0xFF; 3]), [1, 0, 0]);
-            ---
-            --- assert_eq!(u32::wrapping_mul(0x9e3779b9, 0x7f4a7c15), 0xcffc982d);
-            --- assert_eq!(
-            ---     quadratic_mul(u32::to_le_bytes(0x9e3779b9), u32::to_le_bytes(0x7f4a7c15)),
-            ---     u32::to_le_bytes(0xcffc982d)
-            --- );
-            --- ```
-            carrying_mul_add: (self: number, rhs: number, carry: number, add: number) -> (number, number),
             --- Returns the bit pattern of `self` reinterpreted as a signed integer of the same size.
             ---
             --- This produces the same result as an `as` cast, but ensures that the bit-width remains
@@ -15609,221 +21126,6 @@ return (nil :: any) :: {
             --- assert_eq!(n.cast_signed(), -1i32);
             --- ```
             cast_signed: (self: number) -> number,
-            --- Checked integer addition. Computes `self + rhs`, returning `None`
-            --- if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((u32::MAX - 2).checked_add(1), Some(u32::MAX - 1));
-            --- assert_eq!((u32::MAX - 2).checked_add(3), None);
-            --- ```
-            checked_add: (self: number, rhs: number) -> number?,
-            --- Checked addition with a signed integer. Computes `self + rhs`,
-            --- returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1u32.checked_add_signed(2), Some(3));
-            --- assert_eq!(1u32.checked_add_signed(-2), None);
-            --- assert_eq!((u32::MAX - 2).checked_add_signed(3), None);
-            --- ```
-            checked_add_signed: (self: number, rhs: number) -> number?,
-            --- Checked integer division. Computes `self / rhs`, returning `None`
-            --- if `rhs == 0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(128u32.checked_div(2), Some(64));
-            --- assert_eq!(1u32.checked_div(0), None);
-            --- ```
-            checked_div: (self: number, rhs: number) -> number?,
-            --- Checked Euclidean division. Computes `self.div_euclid(rhs)`, returning `None`
-            --- if `rhs == 0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(128u32.checked_div_euclid(2), Some(64));
-            --- assert_eq!(1u32.checked_div_euclid(0), None);
-            --- ```
-            checked_div_euclid: (self: number, rhs: number) -> number?,
-            --- Returns the logarithm of the number with respect to an arbitrary base,
-            --- rounded down.
-            ---
-            --- Returns `None` if the number is zero, or if the base is not at least 2.
-            ---
-            --- This method might not be optimized owing to implementation details;
-            --- `checked_ilog2` can produce results more efficiently for base 2, and
-            --- `checked_ilog10` can produce results more efficiently for base 10.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u32.checked_ilog(5), Some(1));
-            --- assert_eq!(4u32.checked_ilog(5), Some(0));
-            --- assert_eq!(5u32.checked_ilog(0), None);
-            --- assert_eq!(5u32.checked_ilog(1), None);
-            --- assert_eq!(0u32.checked_ilog(1), None);
-            --- ```
-            checked_ilog: (self: number, base: number) -> number?,
-            --- Returns the base 10 logarithm of the number, rounded down.
-            ---
-            --- Returns `None` if the number is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(10u32.checked_ilog10(), Some(1));
-            --- ```
-            checked_ilog10: (self: number) -> number?,
-            --- Returns the base 2 logarithm of the number, rounded down.
-            ---
-            --- Returns `None` if the number is zero.
-            ---
-            --- Note that this is equivalent to [`highest_one`](Self::highest_one).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2u32.checked_ilog2(), Some(1));
-            --- ```
-            checked_ilog2: (self: number) -> number?,
-            --- Checked integer multiplication. Computes `self * rhs`, returning
-            --- `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u32.checked_mul(1), Some(5));
-            --- assert_eq!(u32::MAX.checked_mul(2), None);
-            --- ```
-            checked_mul: (self: number, rhs: number) -> number?,
-            --- Checked negation. Computes `-self`, returning `None` unless `self ==
-            --- 0`.
-            ---
-            --- Note that negating any positive integer will overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0u32.checked_neg(), Some(0));
-            --- assert_eq!(1u32.checked_neg(), None);
-            --- ```
-            checked_neg: (self: number) -> number?,
-            --- Calculates the smallest value greater than or equal to `self` that
-            --- is a multiple of `rhs`. Returns `None` if `rhs` is zero or the
-            --- operation would result in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(16_u32.checked_next_multiple_of(8), Some(16));
-            --- assert_eq!(23_u32.checked_next_multiple_of(8), Some(24));
-            --- assert_eq!(1_u32.checked_next_multiple_of(0), None);
-            --- assert_eq!(u32::MAX.checked_next_multiple_of(2), None);
-            --- ```
-            checked_next_multiple_of: (self: number, rhs: number) -> number?,
-            --- Returns the smallest power of two greater than or equal to `self`. If
-            --- the next power of two is greater than the type's maximum value,
-            --- `None` is returned, otherwise the power of two is wrapped in `Some`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2u32.checked_next_power_of_two(), Some(2));
-            --- assert_eq!(3u32.checked_next_power_of_two(), Some(4));
-            --- assert_eq!(u32::MAX.checked_next_power_of_two(), None);
-            --- ```
-            checked_next_power_of_two: (self: number) -> number?,
-            --- Checked exponentiation. Computes `self.pow(exp)`, returning `None` if
-            --- overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2u32.checked_pow(5), Some(32));
-            --- assert_eq!(0_u32.checked_pow(0), Some(1));
-            --- assert_eq!(u32::MAX.checked_pow(2), None);
-            --- ```
-            checked_pow: (self: number, exp: number) -> number?,
-            --- Checked integer remainder. Computes `self % rhs`, returning `None`
-            --- if `rhs == 0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u32.checked_rem(2), Some(1));
-            --- assert_eq!(5u32.checked_rem(0), None);
-            --- ```
-            checked_rem: (self: number, rhs: number) -> number?,
-            --- Checked Euclidean modulo. Computes `self.rem_euclid(rhs)`, returning `None`
-            --- if `rhs == 0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u32.checked_rem_euclid(2), Some(1));
-            --- assert_eq!(5u32.checked_rem_euclid(0), None);
-            --- ```
-            checked_rem_euclid: (self: number, rhs: number) -> number?,
-            --- Checked shift left. Computes `self << rhs`, returning `None`
-            --- if `rhs` is larger than or equal to the number of bits in `self`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x1u32.checked_shl(4), Some(0x10));
-            --- assert_eq!(0x10u32.checked_shl(129), None);
-            --- assert_eq!(0x10u32.checked_shl(31), Some(0));
-            --- ```
-            checked_shl: (self: number, rhs: number) -> number?,
-            --- Checked shift right. Computes `self >> rhs`, returning `None`
-            --- if `rhs` is larger than or equal to the number of bits in `self`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x10u32.checked_shr(4), Some(0x1));
-            --- assert_eq!(0x10u32.checked_shr(129), None);
-            --- ```
-            checked_shr: (self: number, rhs: number) -> number?,
-            --- Checked integer subtraction. Computes `self - rhs` and checks if the result fits into an [`i32`], returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(10u32.checked_signed_diff(2), Some(8));
-            --- assert_eq!(2u32.checked_signed_diff(10), Some(-8));
-            --- assert_eq!(u32::MAX.checked_signed_diff(i32::MAX as u32), None);
-            --- assert_eq!((i32::MAX as u32).checked_signed_diff(u32::MAX), Some(i32::MIN));
-            --- assert_eq!((i32::MAX as u32 + 1).checked_signed_diff(0), None);
-            --- assert_eq!(u32::MAX.checked_signed_diff(u32::MAX), Some(0));
-            --- ```
-            checked_signed_diff: (self: number, rhs: number) -> number?,
-            --- Checked integer subtraction. Computes `self - rhs`, returning
-            --- `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1u32.checked_sub(1), Some(0));
-            --- assert_eq!(0u32.checked_sub(1), None);
-            --- ```
-            checked_sub: (self: number, rhs: number) -> number?,
-            --- Checked subtraction with a signed integer. Computes `self - rhs`,
-            --- returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1u32.checked_sub_signed(2), None);
-            --- assert_eq!(1u32.checked_sub_signed(-2), Some(3));
-            --- assert_eq!((u32::MAX - 2).checked_sub_signed(-4), None);
-            --- ```
-            checked_sub_signed: (self: number, rhs: number) -> number?,
             --- Returns the number of ones in the binary representation of `self`.
             ---
             --- # Examples
@@ -15971,20 +21273,6 @@ return (nil :: any) :: {
             ---
             --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
             from_str_radix: (src: string, radix: number) -> number,
-            --- Returns the index of the highest bit set to one in `self`, or `None`
-            --- if `self` is `0`.
-            ---
-            --- Note that this is equivalent to [`checked_ilog2`](Self::checked_ilog2).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0b0_u32.highest_one(), None);
-            --- assert_eq!(0b1_u32.highest_one(), Some(0));
-            --- assert_eq!(0b1_0000_u32.highest_one(), Some(4));
-            --- assert_eq!(0b1_1111_u32.highest_one(), Some(4));
-            --- ```
-            highest_one: (self: number) -> number?,
             --- Returns the logarithm of the number with respect to an arbitrary base,
             --- rounded down.
             ---
@@ -16117,18 +21405,6 @@ return (nil :: any) :: {
             --- ```
             --- [`ilog2`]: u32::ilog2
             leading_zeros: (self: number) -> number,
-            --- Returns the index of the lowest bit set to one in `self`, or `None`
-            --- if `self` is `0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0b0_u32.lowest_one(), None);
-            --- assert_eq!(0b1_u32.lowest_one(), Some(0));
-            --- assert_eq!(0b1_0000_u32.lowest_one(), Some(4));
-            --- assert_eq!(0b1_1111_u32.lowest_one(), Some(0));
-            --- ```
-            lowest_one: (self: number) -> number?,
             --- New code should prefer to use
             --- [`u32::MAX`] instead.
             ---
@@ -16185,210 +21461,6 @@ return (nil :: any) :: {
             --- assert_eq!(0u32.next_power_of_two(), 1);
             --- ```
             next_power_of_two: (self: number) -> number,
-            --- Calculates `self` + `rhs`.
-            ---
-            --- Returns a tuple of the addition along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u32.overflowing_add(2), (7, false));
-            --- assert_eq!(u32::MAX.overflowing_add(1), (0, true));
-            --- ```
-            overflowing_add: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` + `rhs` with a signed `rhs`.
-            ---
-            --- Returns a tuple of the addition along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1u32.overflowing_add_signed(2), (3, false));
-            --- assert_eq!(1u32.overflowing_add_signed(-2), (u32::MAX, true));
-            --- assert_eq!((u32::MAX - 2).overflowing_add_signed(4), (1, true));
-            --- ```
-            overflowing_add_signed: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the divisor when `self` is divided by `rhs`.
-            ---
-            --- Returns a tuple of the divisor along with a boolean indicating
-            --- whether an arithmetic overflow would occur. Note that for unsigned
-            --- integers overflow never occurs, so the second value is always
-            --- `false`.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u32.overflowing_div(2), (2, false));
-            --- ```
-            overflowing_div: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the quotient of Euclidean division `self.div_euclid(rhs)`.
-            ---
-            --- Returns a tuple of the divisor along with a boolean indicating
-            --- whether an arithmetic overflow would occur. Note that for unsigned
-            --- integers overflow never occurs, so the second value is always
-            --- `false`.
-            --- Since, for the positive integers, all common
-            --- definitions of division are equal, this
-            --- is exactly equal to `self.overflowing_div(rhs)`.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u32.overflowing_div_euclid(2), (2, false));
-            --- ```
-            overflowing_div_euclid: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the multiplication of `self` and `rhs`.
-            ---
-            --- Returns a tuple of the multiplication along with a boolean
-            --- indicating whether an arithmetic overflow would occur. If an
-            --- overflow would have occurred then the wrapped value is returned.
-            ---
-            --- If you want the *value* of the overflow, rather than just *whether*
-            --- an overflow occurred, see [`Self::carrying_mul`].
-            ---
-            --- # Examples
-            ---
-            --- Please note that this example is shared among integer types, which is why `u32` is used.
-            ---
-            --- ```
-            --- assert_eq!(5u32.overflowing_mul(2), (10, false));
-            --- assert_eq!(1_000_000_000u32.overflowing_mul(10), (1410065408, true));
-            --- ```
-            overflowing_mul: (self: number, rhs: number) -> (number, boolean),
-            --- Negates self in an overflowing fashion.
-            ---
-            --- Returns `!self + 1` using wrapping operations to return the value
-            --- that represents the negation of this unsigned value. Note that for
-            --- positive unsigned values overflow always occurs, but negating 0 does
-            --- not overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0u32.overflowing_neg(), (0, false));
-            --- assert_eq!(2u32.overflowing_neg(), (-2i32 as u32, true));
-            --- ```
-            overflowing_neg: (self: number) -> (number, boolean),
-            --- Raises self to the power of `exp`, using exponentiation by squaring.
-            ---
-            --- Returns a tuple of the exponentiation along with a bool indicating
-            --- whether an overflow happened.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(3u32.overflowing_pow(5), (243, false));
-            --- assert_eq!(0_u32.overflowing_pow(0), (1, false));
-            --- assert_eq!(3u8.overflowing_pow(6), (217, true));
-            --- ```
-            overflowing_pow: (self: number, exp: number) -> (number, boolean),
-            --- Calculates the remainder when `self` is divided by `rhs`.
-            ---
-            --- Returns a tuple of the remainder after dividing along with a boolean
-            --- indicating whether an arithmetic overflow would occur. Note that for
-            --- unsigned integers overflow never occurs, so the second value is
-            --- always `false`.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u32.overflowing_rem(2), (1, false));
-            --- ```
-            overflowing_rem: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the remainder `self.rem_euclid(rhs)` as if by Euclidean division.
-            ---
-            --- Returns a tuple of the modulo after dividing along with a boolean
-            --- indicating whether an arithmetic overflow would occur. Note that for
-            --- unsigned integers overflow never occurs, so the second value is
-            --- always `false`.
-            --- Since, for the positive integers, all common
-            --- definitions of division are equal, this operation
-            --- is exactly equal to `self.overflowing_rem(rhs)`.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u32.overflowing_rem_euclid(2), (1, false));
-            --- ```
-            overflowing_rem_euclid: (self: number, rhs: number) -> (number, boolean),
-            --- Shifts self left by `rhs` bits.
-            ---
-            --- Returns a tuple of the shifted version of self along with a boolean
-            --- indicating whether the shift value was larger than or equal to the
-            --- number of bits. If the shift value is too large, then value is
-            --- masked (N-1) where N is the number of bits, and this value is then
-            --- used to perform the shift.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x1u32.overflowing_shl(4), (0x10, false));
-            --- assert_eq!(0x1u32.overflowing_shl(132), (0x10, true));
-            --- assert_eq!(0x10u32.overflowing_shl(31), (0, false));
-            --- ```
-            overflowing_shl: (self: number, rhs: number) -> (number, boolean),
-            --- Shifts self right by `rhs` bits.
-            ---
-            --- Returns a tuple of the shifted version of self along with a boolean
-            --- indicating whether the shift value was larger than or equal to the
-            --- number of bits. If the shift value is too large, then value is
-            --- masked (N-1) where N is the number of bits, and this value is then
-            --- used to perform the shift.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x10u32.overflowing_shr(4), (0x1, false));
-            --- assert_eq!(0x10u32.overflowing_shr(132), (0x1, true));
-            --- ```
-            overflowing_shr: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` - `rhs`.
-            ---
-            --- Returns a tuple of the subtraction along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u32.overflowing_sub(2), (3, false));
-            --- assert_eq!(0u32.overflowing_sub(1), (u32::MAX, true));
-            --- ```
-            overflowing_sub: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` - `rhs` with a signed `rhs`
-            ---
-            --- Returns a tuple of the subtraction along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1u32.overflowing_sub_signed(2), (u32::MAX, true));
-            --- assert_eq!(1u32.overflowing_sub_signed(-2), (3, false));
-            --- assert_eq!((u32::MAX - 2).overflowing_sub_signed(-4), (1, true));
-            --- ```
-            overflowing_sub_signed: (self: number, rhs: number) -> (number, boolean),
             --- Raises self to the power of `exp`, using exponentiation by squaring.
             ---
             --- # Examples
@@ -17212,199 +22284,6 @@ return (nil :: any) :: {
             --- assert_eq!(u64::MAX.bit_width(), 64);
             --- ```
             bit_width: (self: number | u64) -> number,
-            --- Calculates `self` &minus; `rhs` &minus; `borrow` and returns a tuple
-            --- containing the difference and the output borrow.
-            ---
-            --- Performs "ternary subtraction" by subtracting both an integer
-            --- operand and a borrow-in bit from `self`, and returns an output
-            --- integer and a borrow-out bit. This allows chaining together multiple
-            --- subtractions to create a wider subtraction, and can be useful for
-            --- bignum subtraction.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- //    9    6    (a = 9 × 2^64 + 6)
-            --- // -  5    7    (b = 5 × 2^64 + 7)
-            --- // ---------
-            --- //    3  MAX    (diff = 3 × 2^64 + 2^64 - 1)
-            ---
-            --- let (a1, a0): (u64, u64) = (9, 6);
-            --- let (b1, b0): (u64, u64) = (5, 7);
-            --- let borrow0 = false;
-            ---
-            --- let (diff0, borrow1) = a0.borrowing_sub(b0, borrow0);
-            --- assert_eq!(borrow1, true);
-            --- let (diff1, borrow2) = a1.borrowing_sub(b1, borrow1);
-            --- assert_eq!(borrow2, false);
-            ---
-            --- assert_eq!((diff1, diff0), (3, u64::MAX));
-            --- ```
-            borrowing_sub: (self: number | u64, rhs: number | u64, borrow: boolean) -> (u64, boolean),
-            --- Calculates `self` + `rhs` + `carry` and returns a tuple containing
-            --- the sum and the output carry (in that order).
-            ---
-            --- Performs "ternary addition" of two integer operands and a carry-in
-            --- bit, and returns an output integer and a carry-out bit. This allows
-            --- chaining together multiple additions to create a wider addition, and
-            --- can be useful for bignum addition.
-            ---
-            --- This can be thought of as a 64-bit "full adder", in the electronics sense.
-            ---
-            --- If the input carry is false, this method is equivalent to
-            --- [`overflowing_add`](Self::overflowing_add), and the output carry is
-            --- equal to the overflow flag. Note that although carry and overflow
-            --- flags are similar for unsigned integers, they are different for
-            --- signed integers.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- //    3  MAX    (a = 3 × 2^64 + 2^64 - 1)
-            --- // +  5    7    (b = 5 × 2^64 + 7)
-            --- // ---------
-            --- //    9    6    (sum = 9 × 2^64 + 6)
-            ---
-            --- let (a1, a0): (u64, u64) = (3, u64::MAX);
-            --- let (b1, b0): (u64, u64) = (5, 7);
-            --- let carry0 = false;
-            ---
-            --- let (sum0, carry1) = a0.carrying_add(b0, carry0);
-            --- assert_eq!(carry1, true);
-            --- let (sum1, carry2) = a1.carrying_add(b1, carry1);
-            --- assert_eq!(carry2, false);
-            ---
-            --- assert_eq!((sum1, sum0), (9, 6));
-            --- ```
-            carrying_add: (self: number | u64, rhs: number | u64, carry: boolean) -> (u64, boolean),
-            --- Calculates the "full multiplication" `self * rhs + carry`
-            --- without the possibility to overflow.
-            ---
-            --- This returns the low-order (wrapping) bits and the high-order (overflow) bits
-            --- of the result as two separate values, in that order.
-            ---
-            --- Performs "long multiplication" which takes in an extra amount to add, and may return an
-            --- additional amount of overflow. This allows for chaining together multiple
-            --- multiplications to create "big integers" which represent larger values.
-            ---
-            --- If you also need to add a value, then use [`Self::carrying_mul_add`].
-            ---
-            --- # Examples
-            ---
-            --- Please note that this example is shared among integer types, which is why `u32` is used.
-            ---
-            --- ```
-            --- assert_eq!(5u32.carrying_mul(2, 0), (10, 0));
-            --- assert_eq!(5u32.carrying_mul(2, 10), (20, 0));
-            --- assert_eq!(1_000_000_000u32.carrying_mul(10, 0), (1410065408, 2));
-            --- assert_eq!(1_000_000_000u32.carrying_mul(10, 10), (1410065418, 2));
-            --- assert_eq!(u64::MAX.carrying_mul(u64::MAX, u64::MAX), (0, u64::MAX));
-            --- ```
-            ---
-            --- This is the core operation needed for scalar multiplication when
-            --- implementing it for wider-than-native types.
-            ---
-            --- ```
-            --- fn scalar_mul_eq(little_endian_digits: &mut Vec<u16>, multiplicand: u16) {
-            ---     let mut carry = 0;
-            ---     for d in little_endian_digits.iter_mut() {
-            ---         (*d, carry) = d.carrying_mul(multiplicand, carry);
-            ---     }
-            ---     if carry != 0 {
-            ---         little_endian_digits.push(carry);
-            ---     }
-            --- }
-            ---
-            --- let mut v = vec![10, 20];
-            --- scalar_mul_eq(&mut v, 3);
-            --- assert_eq!(v, [30, 60]);
-            ---
-            --- assert_eq!(0x87654321_u64 * 0xFEED, 0x86D3D159E38D);
-            --- let mut v = vec![0x4321, 0x8765];
-            --- scalar_mul_eq(&mut v, 0xFEED);
-            --- assert_eq!(v, [0xE38D, 0xD159, 0x86D3]);
-            --- ```
-            ---
-            --- If `carry` is zero, this is similar to [`overflowing_mul`](Self::overflowing_mul),
-            --- except that it gives the value of the overflow instead of just whether one happened:
-            ---
-            --- ```
-            --- # #![allow(unused_features)]
-            --- #![feature(const_unsigned_bigint_helpers)]
-            --- let r = u8::carrying_mul(7, 13, 0);
-            --- assert_eq!((r.0, r.1 != 0), u8::overflowing_mul(7, 13));
-            --- let r = u8::carrying_mul(13, 42, 0);
-            --- assert_eq!((r.0, r.1 != 0), u8::overflowing_mul(13, 42));
-            --- ```
-            ---
-            --- The value of the first field in the returned tuple matches what you'd get
-            --- by combining the [`wrapping_mul`](Self::wrapping_mul) and
-            --- [`wrapping_add`](Self::wrapping_add) methods:
-            ---
-            --- ```
-            --- # #![allow(unused_features)]
-            --- #![feature(const_unsigned_bigint_helpers)]
-            --- assert_eq!(
-            ---     789_u16.carrying_mul(456, 123).0,
-            ---     789_u16.wrapping_mul(456).wrapping_add(123),
-            --- );
-            --- ```
-            carrying_mul: (self: number | u64, rhs: number | u64, carry: number | u64) -> (u64, u64),
-            --- Calculates the "full multiplication" `self * rhs + carry + add`.
-            ---
-            --- This returns the low-order (wrapping) bits and the high-order (overflow) bits
-            --- of the result as two separate values, in that order.
-            ---
-            --- This cannot overflow, as the double-width result has exactly enough
-            --- space for the largest possible result. This is equivalent to how, in
-            --- decimal, 9 × 9 + 9 + 9 = 81 + 18 = 99 = 9×10⁰ + 9×10¹ = 10² - 1.
-            ---
-            --- Performs "long multiplication" which takes in an extra amount to add, and may return an
-            --- additional amount of overflow. This allows for chaining together multiple
-            --- multiplications to create "big integers" which represent larger values.
-            ---
-            --- If you don't need the `add` part, then you can use [`Self::carrying_mul`] instead.
-            ---
-            --- # Examples
-            ---
-            --- Please note that this example is shared between integer types,
-            --- which explains why `u32` is used here.
-            ---
-            --- ```
-            --- assert_eq!(5u32.carrying_mul_add(2, 0, 0), (10, 0));
-            --- assert_eq!(5u32.carrying_mul_add(2, 10, 10), (30, 0));
-            --- assert_eq!(1_000_000_000u32.carrying_mul_add(10, 0, 0), (1410065408, 2));
-            --- assert_eq!(1_000_000_000u32.carrying_mul_add(10, 10, 10), (1410065428, 2));
-            --- assert_eq!(u64::MAX.carrying_mul_add(u64::MAX, u64::MAX, u64::MAX), (u64::MAX, u64::MAX));
-            --- ```
-            ---
-            --- This is the core per-digit operation for "grade school" O(n²) multiplication.
-            ---
-            --- Please note that this example is shared between integer types,
-            --- using `u8` for simplicity of the demonstration.
-            ---
-            --- ```
-            --- fn quadratic_mul<const N: usize>(a: [u8; N], b: [u8; N]) -> [u8; N] {
-            ---     let mut out = [0; N];
-            ---     for j in 0..N {
-            ---         let mut carry = 0;
-            ---         for i in 0..(N - j) {
-            ---             (out[j + i], carry) = u8::carrying_mul_add(a[i], b[j], out[j + i], carry);
-            ---         }
-            ---     }
-            ---     out
-            --- }
-            ---
-            --- // -1 * -1 == 1
-            --- assert_eq!(quadratic_mul([0xFF; 3], [0xFF; 3]), [1, 0, 0]);
-            ---
-            --- assert_eq!(u32::wrapping_mul(0x9e3779b9, 0x7f4a7c15), 0xcffc982d);
-            --- assert_eq!(
-            ---     quadratic_mul(u32::to_le_bytes(0x9e3779b9), u32::to_le_bytes(0x7f4a7c15)),
-            ---     u32::to_le_bytes(0xcffc982d)
-            --- );
-            --- ```
-            carrying_mul_add: (self: number | u64, rhs: number | u64, carry: number | u64, add: number | u64) -> (u64, u64),
             --- Returns the bit pattern of `self` reinterpreted as a signed integer of the same size.
             ---
             --- This produces the same result as an `as` cast, but ensures that the bit-width remains
@@ -17418,221 +22297,6 @@ return (nil :: any) :: {
             --- assert_eq!(n.cast_signed(), -1i64);
             --- ```
             cast_signed: (self: number | u64) -> i64,
-            --- Checked integer addition. Computes `self + rhs`, returning `None`
-            --- if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((u64::MAX - 2).checked_add(1), Some(u64::MAX - 1));
-            --- assert_eq!((u64::MAX - 2).checked_add(3), None);
-            --- ```
-            checked_add: (self: number | u64, rhs: number | u64) -> u64?,
-            --- Checked addition with a signed integer. Computes `self + rhs`,
-            --- returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1u64.checked_add_signed(2), Some(3));
-            --- assert_eq!(1u64.checked_add_signed(-2), None);
-            --- assert_eq!((u64::MAX - 2).checked_add_signed(3), None);
-            --- ```
-            checked_add_signed: (self: number | u64, rhs: number | i64) -> u64?,
-            --- Checked integer division. Computes `self / rhs`, returning `None`
-            --- if `rhs == 0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(128u64.checked_div(2), Some(64));
-            --- assert_eq!(1u64.checked_div(0), None);
-            --- ```
-            checked_div: (self: number | u64, rhs: number | u64) -> u64?,
-            --- Checked Euclidean division. Computes `self.div_euclid(rhs)`, returning `None`
-            --- if `rhs == 0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(128u64.checked_div_euclid(2), Some(64));
-            --- assert_eq!(1u64.checked_div_euclid(0), None);
-            --- ```
-            checked_div_euclid: (self: number | u64, rhs: number | u64) -> u64?,
-            --- Returns the logarithm of the number with respect to an arbitrary base,
-            --- rounded down.
-            ---
-            --- Returns `None` if the number is zero, or if the base is not at least 2.
-            ---
-            --- This method might not be optimized owing to implementation details;
-            --- `checked_ilog2` can produce results more efficiently for base 2, and
-            --- `checked_ilog10` can produce results more efficiently for base 10.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u64.checked_ilog(5), Some(1));
-            --- assert_eq!(4u64.checked_ilog(5), Some(0));
-            --- assert_eq!(5u64.checked_ilog(0), None);
-            --- assert_eq!(5u64.checked_ilog(1), None);
-            --- assert_eq!(0u64.checked_ilog(1), None);
-            --- ```
-            checked_ilog: (self: number | u64, base: number | u64) -> number?,
-            --- Returns the base 10 logarithm of the number, rounded down.
-            ---
-            --- Returns `None` if the number is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(10u64.checked_ilog10(), Some(1));
-            --- ```
-            checked_ilog10: (self: number | u64) -> number?,
-            --- Returns the base 2 logarithm of the number, rounded down.
-            ---
-            --- Returns `None` if the number is zero.
-            ---
-            --- Note that this is equivalent to [`highest_one`](Self::highest_one).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2u64.checked_ilog2(), Some(1));
-            --- ```
-            checked_ilog2: (self: number | u64) -> number?,
-            --- Checked integer multiplication. Computes `self * rhs`, returning
-            --- `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u64.checked_mul(1), Some(5));
-            --- assert_eq!(u64::MAX.checked_mul(2), None);
-            --- ```
-            checked_mul: (self: number | u64, rhs: number | u64) -> u64?,
-            --- Checked negation. Computes `-self`, returning `None` unless `self ==
-            --- 0`.
-            ---
-            --- Note that negating any positive integer will overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0u64.checked_neg(), Some(0));
-            --- assert_eq!(1u64.checked_neg(), None);
-            --- ```
-            checked_neg: (self: number | u64) -> u64?,
-            --- Calculates the smallest value greater than or equal to `self` that
-            --- is a multiple of `rhs`. Returns `None` if `rhs` is zero or the
-            --- operation would result in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(16_u64.checked_next_multiple_of(8), Some(16));
-            --- assert_eq!(23_u64.checked_next_multiple_of(8), Some(24));
-            --- assert_eq!(1_u64.checked_next_multiple_of(0), None);
-            --- assert_eq!(u64::MAX.checked_next_multiple_of(2), None);
-            --- ```
-            checked_next_multiple_of: (self: number | u64, rhs: number | u64) -> u64?,
-            --- Returns the smallest power of two greater than or equal to `self`. If
-            --- the next power of two is greater than the type's maximum value,
-            --- `None` is returned, otherwise the power of two is wrapped in `Some`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2u64.checked_next_power_of_two(), Some(2));
-            --- assert_eq!(3u64.checked_next_power_of_two(), Some(4));
-            --- assert_eq!(u64::MAX.checked_next_power_of_two(), None);
-            --- ```
-            checked_next_power_of_two: (self: number | u64) -> u64?,
-            --- Checked exponentiation. Computes `self.pow(exp)`, returning `None` if
-            --- overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2u64.checked_pow(5), Some(32));
-            --- assert_eq!(0_u64.checked_pow(0), Some(1));
-            --- assert_eq!(u64::MAX.checked_pow(2), None);
-            --- ```
-            checked_pow: (self: number | u64, exp: number) -> u64?,
-            --- Checked integer remainder. Computes `self % rhs`, returning `None`
-            --- if `rhs == 0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u64.checked_rem(2), Some(1));
-            --- assert_eq!(5u64.checked_rem(0), None);
-            --- ```
-            checked_rem: (self: number | u64, rhs: number | u64) -> u64?,
-            --- Checked Euclidean modulo. Computes `self.rem_euclid(rhs)`, returning `None`
-            --- if `rhs == 0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u64.checked_rem_euclid(2), Some(1));
-            --- assert_eq!(5u64.checked_rem_euclid(0), None);
-            --- ```
-            checked_rem_euclid: (self: number | u64, rhs: number | u64) -> u64?,
-            --- Checked shift left. Computes `self << rhs`, returning `None`
-            --- if `rhs` is larger than or equal to the number of bits in `self`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x1u64.checked_shl(4), Some(0x10));
-            --- assert_eq!(0x10u64.checked_shl(129), None);
-            --- assert_eq!(0x10u64.checked_shl(63), Some(0));
-            --- ```
-            checked_shl: (self: number | u64, rhs: number) -> u64?,
-            --- Checked shift right. Computes `self >> rhs`, returning `None`
-            --- if `rhs` is larger than or equal to the number of bits in `self`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x10u64.checked_shr(4), Some(0x1));
-            --- assert_eq!(0x10u64.checked_shr(129), None);
-            --- ```
-            checked_shr: (self: number | u64, rhs: number) -> u64?,
-            --- Checked integer subtraction. Computes `self - rhs` and checks if the result fits into an [`i64`], returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(10u64.checked_signed_diff(2), Some(8));
-            --- assert_eq!(2u64.checked_signed_diff(10), Some(-8));
-            --- assert_eq!(u64::MAX.checked_signed_diff(i64::MAX as u64), None);
-            --- assert_eq!((i64::MAX as u64).checked_signed_diff(u64::MAX), Some(i64::MIN));
-            --- assert_eq!((i64::MAX as u64 + 1).checked_signed_diff(0), None);
-            --- assert_eq!(u64::MAX.checked_signed_diff(u64::MAX), Some(0));
-            --- ```
-            checked_signed_diff: (self: number | u64, rhs: number | u64) -> i64?,
-            --- Checked integer subtraction. Computes `self - rhs`, returning
-            --- `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1u64.checked_sub(1), Some(0));
-            --- assert_eq!(0u64.checked_sub(1), None);
-            --- ```
-            checked_sub: (self: number | u64, rhs: number | u64) -> u64?,
-            --- Checked subtraction with a signed integer. Computes `self - rhs`,
-            --- returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1u64.checked_sub_signed(2), None);
-            --- assert_eq!(1u64.checked_sub_signed(-2), Some(3));
-            --- assert_eq!((u64::MAX - 2).checked_sub_signed(-4), None);
-            --- ```
-            checked_sub_signed: (self: number | u64, rhs: number | i64) -> u64?,
             --- Returns the number of ones in the binary representation of `self`.
             ---
             --- # Examples
@@ -17780,20 +22444,6 @@ return (nil :: any) :: {
             ---
             --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
             from_str_radix: (src: string, radix: number) -> u64,
-            --- Returns the index of the highest bit set to one in `self`, or `None`
-            --- if `self` is `0`.
-            ---
-            --- Note that this is equivalent to [`checked_ilog2`](Self::checked_ilog2).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0b0_u64.highest_one(), None);
-            --- assert_eq!(0b1_u64.highest_one(), Some(0));
-            --- assert_eq!(0b1_0000_u64.highest_one(), Some(4));
-            --- assert_eq!(0b1_1111_u64.highest_one(), Some(4));
-            --- ```
-            highest_one: (self: number | u64) -> number?,
             --- Returns the logarithm of the number with respect to an arbitrary base,
             --- rounded down.
             ---
@@ -17926,18 +22576,6 @@ return (nil :: any) :: {
             --- ```
             --- [`ilog2`]: u64::ilog2
             leading_zeros: (self: number | u64) -> number,
-            --- Returns the index of the lowest bit set to one in `self`, or `None`
-            --- if `self` is `0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0b0_u64.lowest_one(), None);
-            --- assert_eq!(0b1_u64.lowest_one(), Some(0));
-            --- assert_eq!(0b1_0000_u64.lowest_one(), Some(4));
-            --- assert_eq!(0b1_1111_u64.lowest_one(), Some(0));
-            --- ```
-            lowest_one: (self: number | u64) -> number?,
             --- New code should prefer to use
             --- [`u64::MAX`] instead.
             ---
@@ -17994,210 +22632,6 @@ return (nil :: any) :: {
             --- assert_eq!(0u64.next_power_of_two(), 1);
             --- ```
             next_power_of_two: (self: number | u64) -> u64,
-            --- Calculates `self` + `rhs`.
-            ---
-            --- Returns a tuple of the addition along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u64.overflowing_add(2), (7, false));
-            --- assert_eq!(u64::MAX.overflowing_add(1), (0, true));
-            --- ```
-            overflowing_add: (self: number | u64, rhs: number | u64) -> (u64, boolean),
-            --- Calculates `self` + `rhs` with a signed `rhs`.
-            ---
-            --- Returns a tuple of the addition along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1u64.overflowing_add_signed(2), (3, false));
-            --- assert_eq!(1u64.overflowing_add_signed(-2), (u64::MAX, true));
-            --- assert_eq!((u64::MAX - 2).overflowing_add_signed(4), (1, true));
-            --- ```
-            overflowing_add_signed: (self: number | u64, rhs: number | i64) -> (u64, boolean),
-            --- Calculates the divisor when `self` is divided by `rhs`.
-            ---
-            --- Returns a tuple of the divisor along with a boolean indicating
-            --- whether an arithmetic overflow would occur. Note that for unsigned
-            --- integers overflow never occurs, so the second value is always
-            --- `false`.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u64.overflowing_div(2), (2, false));
-            --- ```
-            overflowing_div: (self: number | u64, rhs: number | u64) -> (u64, boolean),
-            --- Calculates the quotient of Euclidean division `self.div_euclid(rhs)`.
-            ---
-            --- Returns a tuple of the divisor along with a boolean indicating
-            --- whether an arithmetic overflow would occur. Note that for unsigned
-            --- integers overflow never occurs, so the second value is always
-            --- `false`.
-            --- Since, for the positive integers, all common
-            --- definitions of division are equal, this
-            --- is exactly equal to `self.overflowing_div(rhs)`.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u64.overflowing_div_euclid(2), (2, false));
-            --- ```
-            overflowing_div_euclid: (self: number | u64, rhs: number | u64) -> (u64, boolean),
-            --- Calculates the multiplication of `self` and `rhs`.
-            ---
-            --- Returns a tuple of the multiplication along with a boolean
-            --- indicating whether an arithmetic overflow would occur. If an
-            --- overflow would have occurred then the wrapped value is returned.
-            ---
-            --- If you want the *value* of the overflow, rather than just *whether*
-            --- an overflow occurred, see [`Self::carrying_mul`].
-            ---
-            --- # Examples
-            ---
-            --- Please note that this example is shared among integer types, which is why `u32` is used.
-            ---
-            --- ```
-            --- assert_eq!(5u32.overflowing_mul(2), (10, false));
-            --- assert_eq!(1_000_000_000u32.overflowing_mul(10), (1410065408, true));
-            --- ```
-            overflowing_mul: (self: number | u64, rhs: number | u64) -> (u64, boolean),
-            --- Negates self in an overflowing fashion.
-            ---
-            --- Returns `!self + 1` using wrapping operations to return the value
-            --- that represents the negation of this unsigned value. Note that for
-            --- positive unsigned values overflow always occurs, but negating 0 does
-            --- not overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0u64.overflowing_neg(), (0, false));
-            --- assert_eq!(2u64.overflowing_neg(), (-2i32 as u64, true));
-            --- ```
-            overflowing_neg: (self: number | u64) -> (u64, boolean),
-            --- Raises self to the power of `exp`, using exponentiation by squaring.
-            ---
-            --- Returns a tuple of the exponentiation along with a bool indicating
-            --- whether an overflow happened.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(3u64.overflowing_pow(5), (243, false));
-            --- assert_eq!(0_u64.overflowing_pow(0), (1, false));
-            --- assert_eq!(3u8.overflowing_pow(6), (217, true));
-            --- ```
-            overflowing_pow: (self: number | u64, exp: number) -> (u64, boolean),
-            --- Calculates the remainder when `self` is divided by `rhs`.
-            ---
-            --- Returns a tuple of the remainder after dividing along with a boolean
-            --- indicating whether an arithmetic overflow would occur. Note that for
-            --- unsigned integers overflow never occurs, so the second value is
-            --- always `false`.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u64.overflowing_rem(2), (1, false));
-            --- ```
-            overflowing_rem: (self: number | u64, rhs: number | u64) -> (u64, boolean),
-            --- Calculates the remainder `self.rem_euclid(rhs)` as if by Euclidean division.
-            ---
-            --- Returns a tuple of the modulo after dividing along with a boolean
-            --- indicating whether an arithmetic overflow would occur. Note that for
-            --- unsigned integers overflow never occurs, so the second value is
-            --- always `false`.
-            --- Since, for the positive integers, all common
-            --- definitions of division are equal, this operation
-            --- is exactly equal to `self.overflowing_rem(rhs)`.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u64.overflowing_rem_euclid(2), (1, false));
-            --- ```
-            overflowing_rem_euclid: (self: number | u64, rhs: number | u64) -> (u64, boolean),
-            --- Shifts self left by `rhs` bits.
-            ---
-            --- Returns a tuple of the shifted version of self along with a boolean
-            --- indicating whether the shift value was larger than or equal to the
-            --- number of bits. If the shift value is too large, then value is
-            --- masked (N-1) where N is the number of bits, and this value is then
-            --- used to perform the shift.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x1u64.overflowing_shl(4), (0x10, false));
-            --- assert_eq!(0x1u64.overflowing_shl(132), (0x10, true));
-            --- assert_eq!(0x10u64.overflowing_shl(63), (0, false));
-            --- ```
-            overflowing_shl: (self: number | u64, rhs: number) -> (u64, boolean),
-            --- Shifts self right by `rhs` bits.
-            ---
-            --- Returns a tuple of the shifted version of self along with a boolean
-            --- indicating whether the shift value was larger than or equal to the
-            --- number of bits. If the shift value is too large, then value is
-            --- masked (N-1) where N is the number of bits, and this value is then
-            --- used to perform the shift.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x10u64.overflowing_shr(4), (0x1, false));
-            --- assert_eq!(0x10u64.overflowing_shr(132), (0x1, true));
-            --- ```
-            overflowing_shr: (self: number | u64, rhs: number) -> (u64, boolean),
-            --- Calculates `self` - `rhs`.
-            ---
-            --- Returns a tuple of the subtraction along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u64.overflowing_sub(2), (3, false));
-            --- assert_eq!(0u64.overflowing_sub(1), (u64::MAX, true));
-            --- ```
-            overflowing_sub: (self: number | u64, rhs: number | u64) -> (u64, boolean),
-            --- Calculates `self` - `rhs` with a signed `rhs`
-            ---
-            --- Returns a tuple of the subtraction along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1u64.overflowing_sub_signed(2), (u64::MAX, true));
-            --- assert_eq!(1u64.overflowing_sub_signed(-2), (3, false));
-            --- assert_eq!((u64::MAX - 2).overflowing_sub_signed(-4), (1, true));
-            --- ```
-            overflowing_sub_signed: (self: number | u64, rhs: number | i64) -> (u64, boolean),
             --- Raises self to the power of `exp`, using exponentiation by squaring.
             ---
             --- # Examples
@@ -19021,199 +23455,6 @@ return (nil :: any) :: {
             --- assert_eq!(u8::MAX.bit_width(), 8);
             --- ```
             bit_width: (self: number) -> number,
-            --- Calculates `self` &minus; `rhs` &minus; `borrow` and returns a tuple
-            --- containing the difference and the output borrow.
-            ---
-            --- Performs "ternary subtraction" by subtracting both an integer
-            --- operand and a borrow-in bit from `self`, and returns an output
-            --- integer and a borrow-out bit. This allows chaining together multiple
-            --- subtractions to create a wider subtraction, and can be useful for
-            --- bignum subtraction.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- //    9    6    (a = 9 × 2^8 + 6)
-            --- // -  5    7    (b = 5 × 2^8 + 7)
-            --- // ---------
-            --- //    3  MAX    (diff = 3 × 2^8 + 2^8 - 1)
-            ---
-            --- let (a1, a0): (u8, u8) = (9, 6);
-            --- let (b1, b0): (u8, u8) = (5, 7);
-            --- let borrow0 = false;
-            ---
-            --- let (diff0, borrow1) = a0.borrowing_sub(b0, borrow0);
-            --- assert_eq!(borrow1, true);
-            --- let (diff1, borrow2) = a1.borrowing_sub(b1, borrow1);
-            --- assert_eq!(borrow2, false);
-            ---
-            --- assert_eq!((diff1, diff0), (3, u8::MAX));
-            --- ```
-            borrowing_sub: (self: number, rhs: number, borrow: boolean) -> (number, boolean),
-            --- Calculates `self` + `rhs` + `carry` and returns a tuple containing
-            --- the sum and the output carry (in that order).
-            ---
-            --- Performs "ternary addition" of two integer operands and a carry-in
-            --- bit, and returns an output integer and a carry-out bit. This allows
-            --- chaining together multiple additions to create a wider addition, and
-            --- can be useful for bignum addition.
-            ---
-            --- This can be thought of as a 8-bit "full adder", in the electronics sense.
-            ---
-            --- If the input carry is false, this method is equivalent to
-            --- [`overflowing_add`](Self::overflowing_add), and the output carry is
-            --- equal to the overflow flag. Note that although carry and overflow
-            --- flags are similar for unsigned integers, they are different for
-            --- signed integers.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- //    3  MAX    (a = 3 × 2^8 + 2^8 - 1)
-            --- // +  5    7    (b = 5 × 2^8 + 7)
-            --- // ---------
-            --- //    9    6    (sum = 9 × 2^8 + 6)
-            ---
-            --- let (a1, a0): (u8, u8) = (3, u8::MAX);
-            --- let (b1, b0): (u8, u8) = (5, 7);
-            --- let carry0 = false;
-            ---
-            --- let (sum0, carry1) = a0.carrying_add(b0, carry0);
-            --- assert_eq!(carry1, true);
-            --- let (sum1, carry2) = a1.carrying_add(b1, carry1);
-            --- assert_eq!(carry2, false);
-            ---
-            --- assert_eq!((sum1, sum0), (9, 6));
-            --- ```
-            carrying_add: (self: number, rhs: number, carry: boolean) -> (number, boolean),
-            --- Calculates the "full multiplication" `self * rhs + carry`
-            --- without the possibility to overflow.
-            ---
-            --- This returns the low-order (wrapping) bits and the high-order (overflow) bits
-            --- of the result as two separate values, in that order.
-            ---
-            --- Performs "long multiplication" which takes in an extra amount to add, and may return an
-            --- additional amount of overflow. This allows for chaining together multiple
-            --- multiplications to create "big integers" which represent larger values.
-            ---
-            --- If you also need to add a value, then use [`Self::carrying_mul_add`].
-            ---
-            --- # Examples
-            ---
-            --- Please note that this example is shared among integer types, which is why `u32` is used.
-            ---
-            --- ```
-            --- assert_eq!(5u32.carrying_mul(2, 0), (10, 0));
-            --- assert_eq!(5u32.carrying_mul(2, 10), (20, 0));
-            --- assert_eq!(1_000_000_000u32.carrying_mul(10, 0), (1410065408, 2));
-            --- assert_eq!(1_000_000_000u32.carrying_mul(10, 10), (1410065418, 2));
-            --- assert_eq!(u8::MAX.carrying_mul(u8::MAX, u8::MAX), (0, u8::MAX));
-            --- ```
-            ---
-            --- This is the core operation needed for scalar multiplication when
-            --- implementing it for wider-than-native types.
-            ---
-            --- ```
-            --- fn scalar_mul_eq(little_endian_digits: &mut Vec<u16>, multiplicand: u16) {
-            ---     let mut carry = 0;
-            ---     for d in little_endian_digits.iter_mut() {
-            ---         (*d, carry) = d.carrying_mul(multiplicand, carry);
-            ---     }
-            ---     if carry != 0 {
-            ---         little_endian_digits.push(carry);
-            ---     }
-            --- }
-            ---
-            --- let mut v = vec![10, 20];
-            --- scalar_mul_eq(&mut v, 3);
-            --- assert_eq!(v, [30, 60]);
-            ---
-            --- assert_eq!(0x87654321_u64 * 0xFEED, 0x86D3D159E38D);
-            --- let mut v = vec![0x4321, 0x8765];
-            --- scalar_mul_eq(&mut v, 0xFEED);
-            --- assert_eq!(v, [0xE38D, 0xD159, 0x86D3]);
-            --- ```
-            ---
-            --- If `carry` is zero, this is similar to [`overflowing_mul`](Self::overflowing_mul),
-            --- except that it gives the value of the overflow instead of just whether one happened:
-            ---
-            --- ```
-            --- # #![allow(unused_features)]
-            --- #![feature(const_unsigned_bigint_helpers)]
-            --- let r = u8::carrying_mul(7, 13, 0);
-            --- assert_eq!((r.0, r.1 != 0), u8::overflowing_mul(7, 13));
-            --- let r = u8::carrying_mul(13, 42, 0);
-            --- assert_eq!((r.0, r.1 != 0), u8::overflowing_mul(13, 42));
-            --- ```
-            ---
-            --- The value of the first field in the returned tuple matches what you'd get
-            --- by combining the [`wrapping_mul`](Self::wrapping_mul) and
-            --- [`wrapping_add`](Self::wrapping_add) methods:
-            ---
-            --- ```
-            --- # #![allow(unused_features)]
-            --- #![feature(const_unsigned_bigint_helpers)]
-            --- assert_eq!(
-            ---     789_u16.carrying_mul(456, 123).0,
-            ---     789_u16.wrapping_mul(456).wrapping_add(123),
-            --- );
-            --- ```
-            carrying_mul: (self: number, rhs: number, carry: number) -> (number, number),
-            --- Calculates the "full multiplication" `self * rhs + carry + add`.
-            ---
-            --- This returns the low-order (wrapping) bits and the high-order (overflow) bits
-            --- of the result as two separate values, in that order.
-            ---
-            --- This cannot overflow, as the double-width result has exactly enough
-            --- space for the largest possible result. This is equivalent to how, in
-            --- decimal, 9 × 9 + 9 + 9 = 81 + 18 = 99 = 9×10⁰ + 9×10¹ = 10² - 1.
-            ---
-            --- Performs "long multiplication" which takes in an extra amount to add, and may return an
-            --- additional amount of overflow. This allows for chaining together multiple
-            --- multiplications to create "big integers" which represent larger values.
-            ---
-            --- If you don't need the `add` part, then you can use [`Self::carrying_mul`] instead.
-            ---
-            --- # Examples
-            ---
-            --- Please note that this example is shared between integer types,
-            --- which explains why `u32` is used here.
-            ---
-            --- ```
-            --- assert_eq!(5u32.carrying_mul_add(2, 0, 0), (10, 0));
-            --- assert_eq!(5u32.carrying_mul_add(2, 10, 10), (30, 0));
-            --- assert_eq!(1_000_000_000u32.carrying_mul_add(10, 0, 0), (1410065408, 2));
-            --- assert_eq!(1_000_000_000u32.carrying_mul_add(10, 10, 10), (1410065428, 2));
-            --- assert_eq!(u8::MAX.carrying_mul_add(u8::MAX, u8::MAX, u8::MAX), (u8::MAX, u8::MAX));
-            --- ```
-            ---
-            --- This is the core per-digit operation for "grade school" O(n²) multiplication.
-            ---
-            --- Please note that this example is shared between integer types,
-            --- using `u8` for simplicity of the demonstration.
-            ---
-            --- ```
-            --- fn quadratic_mul<const N: usize>(a: [u8; N], b: [u8; N]) -> [u8; N] {
-            ---     let mut out = [0; N];
-            ---     for j in 0..N {
-            ---         let mut carry = 0;
-            ---         for i in 0..(N - j) {
-            ---             (out[j + i], carry) = u8::carrying_mul_add(a[i], b[j], out[j + i], carry);
-            ---         }
-            ---     }
-            ---     out
-            --- }
-            ---
-            --- // -1 * -1 == 1
-            --- assert_eq!(quadratic_mul([0xFF; 3], [0xFF; 3]), [1, 0, 0]);
-            ---
-            --- assert_eq!(u32::wrapping_mul(0x9e3779b9, 0x7f4a7c15), 0xcffc982d);
-            --- assert_eq!(
-            ---     quadratic_mul(u32::to_le_bytes(0x9e3779b9), u32::to_le_bytes(0x7f4a7c15)),
-            ---     u32::to_le_bytes(0xcffc982d)
-            --- );
-            --- ```
-            carrying_mul_add: (self: number, rhs: number, carry: number, add: number) -> (number, number),
             --- Returns the bit pattern of `self` reinterpreted as a signed integer of the same size.
             ---
             --- This produces the same result as an `as` cast, but ensures that the bit-width remains
@@ -19227,221 +23468,6 @@ return (nil :: any) :: {
             --- assert_eq!(n.cast_signed(), -1i8);
             --- ```
             cast_signed: (self: number) -> number,
-            --- Checked integer addition. Computes `self + rhs`, returning `None`
-            --- if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((u8::MAX - 2).checked_add(1), Some(u8::MAX - 1));
-            --- assert_eq!((u8::MAX - 2).checked_add(3), None);
-            --- ```
-            checked_add: (self: number, rhs: number) -> number?,
-            --- Checked addition with a signed integer. Computes `self + rhs`,
-            --- returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1u8.checked_add_signed(2), Some(3));
-            --- assert_eq!(1u8.checked_add_signed(-2), None);
-            --- assert_eq!((u8::MAX - 2).checked_add_signed(3), None);
-            --- ```
-            checked_add_signed: (self: number, rhs: number) -> number?,
-            --- Checked integer division. Computes `self / rhs`, returning `None`
-            --- if `rhs == 0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(128u8.checked_div(2), Some(64));
-            --- assert_eq!(1u8.checked_div(0), None);
-            --- ```
-            checked_div: (self: number, rhs: number) -> number?,
-            --- Checked Euclidean division. Computes `self.div_euclid(rhs)`, returning `None`
-            --- if `rhs == 0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(128u8.checked_div_euclid(2), Some(64));
-            --- assert_eq!(1u8.checked_div_euclid(0), None);
-            --- ```
-            checked_div_euclid: (self: number, rhs: number) -> number?,
-            --- Returns the logarithm of the number with respect to an arbitrary base,
-            --- rounded down.
-            ---
-            --- Returns `None` if the number is zero, or if the base is not at least 2.
-            ---
-            --- This method might not be optimized owing to implementation details;
-            --- `checked_ilog2` can produce results more efficiently for base 2, and
-            --- `checked_ilog10` can produce results more efficiently for base 10.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u8.checked_ilog(5), Some(1));
-            --- assert_eq!(4u8.checked_ilog(5), Some(0));
-            --- assert_eq!(5u8.checked_ilog(0), None);
-            --- assert_eq!(5u8.checked_ilog(1), None);
-            --- assert_eq!(0u8.checked_ilog(1), None);
-            --- ```
-            checked_ilog: (self: number, base: number) -> number?,
-            --- Returns the base 10 logarithm of the number, rounded down.
-            ---
-            --- Returns `None` if the number is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(10u8.checked_ilog10(), Some(1));
-            --- ```
-            checked_ilog10: (self: number) -> number?,
-            --- Returns the base 2 logarithm of the number, rounded down.
-            ---
-            --- Returns `None` if the number is zero.
-            ---
-            --- Note that this is equivalent to [`highest_one`](Self::highest_one).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2u8.checked_ilog2(), Some(1));
-            --- ```
-            checked_ilog2: (self: number) -> number?,
-            --- Checked integer multiplication. Computes `self * rhs`, returning
-            --- `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u8.checked_mul(1), Some(5));
-            --- assert_eq!(u8::MAX.checked_mul(2), None);
-            --- ```
-            checked_mul: (self: number, rhs: number) -> number?,
-            --- Checked negation. Computes `-self`, returning `None` unless `self ==
-            --- 0`.
-            ---
-            --- Note that negating any positive integer will overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0u8.checked_neg(), Some(0));
-            --- assert_eq!(1u8.checked_neg(), None);
-            --- ```
-            checked_neg: (self: number) -> number?,
-            --- Calculates the smallest value greater than or equal to `self` that
-            --- is a multiple of `rhs`. Returns `None` if `rhs` is zero or the
-            --- operation would result in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(16_u8.checked_next_multiple_of(8), Some(16));
-            --- assert_eq!(23_u8.checked_next_multiple_of(8), Some(24));
-            --- assert_eq!(1_u8.checked_next_multiple_of(0), None);
-            --- assert_eq!(u8::MAX.checked_next_multiple_of(2), None);
-            --- ```
-            checked_next_multiple_of: (self: number, rhs: number) -> number?,
-            --- Returns the smallest power of two greater than or equal to `self`. If
-            --- the next power of two is greater than the type's maximum value,
-            --- `None` is returned, otherwise the power of two is wrapped in `Some`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2u8.checked_next_power_of_two(), Some(2));
-            --- assert_eq!(3u8.checked_next_power_of_two(), Some(4));
-            --- assert_eq!(u8::MAX.checked_next_power_of_two(), None);
-            --- ```
-            checked_next_power_of_two: (self: number) -> number?,
-            --- Checked exponentiation. Computes `self.pow(exp)`, returning `None` if
-            --- overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2u8.checked_pow(5), Some(32));
-            --- assert_eq!(0_u8.checked_pow(0), Some(1));
-            --- assert_eq!(u8::MAX.checked_pow(2), None);
-            --- ```
-            checked_pow: (self: number, exp: number) -> number?,
-            --- Checked integer remainder. Computes `self % rhs`, returning `None`
-            --- if `rhs == 0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u8.checked_rem(2), Some(1));
-            --- assert_eq!(5u8.checked_rem(0), None);
-            --- ```
-            checked_rem: (self: number, rhs: number) -> number?,
-            --- Checked Euclidean modulo. Computes `self.rem_euclid(rhs)`, returning `None`
-            --- if `rhs == 0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u8.checked_rem_euclid(2), Some(1));
-            --- assert_eq!(5u8.checked_rem_euclid(0), None);
-            --- ```
-            checked_rem_euclid: (self: number, rhs: number) -> number?,
-            --- Checked shift left. Computes `self << rhs`, returning `None`
-            --- if `rhs` is larger than or equal to the number of bits in `self`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x1u8.checked_shl(4), Some(0x10));
-            --- assert_eq!(0x10u8.checked_shl(129), None);
-            --- assert_eq!(0x10u8.checked_shl(7), Some(0));
-            --- ```
-            checked_shl: (self: number, rhs: number) -> number?,
-            --- Checked shift right. Computes `self >> rhs`, returning `None`
-            --- if `rhs` is larger than or equal to the number of bits in `self`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x10u8.checked_shr(4), Some(0x1));
-            --- assert_eq!(0x10u8.checked_shr(129), None);
-            --- ```
-            checked_shr: (self: number, rhs: number) -> number?,
-            --- Checked integer subtraction. Computes `self - rhs` and checks if the result fits into an [`i8`], returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(10u8.checked_signed_diff(2), Some(8));
-            --- assert_eq!(2u8.checked_signed_diff(10), Some(-8));
-            --- assert_eq!(u8::MAX.checked_signed_diff(i8::MAX as u8), None);
-            --- assert_eq!((i8::MAX as u8).checked_signed_diff(u8::MAX), Some(i8::MIN));
-            --- assert_eq!((i8::MAX as u8 + 1).checked_signed_diff(0), None);
-            --- assert_eq!(u8::MAX.checked_signed_diff(u8::MAX), Some(0));
-            --- ```
-            checked_signed_diff: (self: number, rhs: number) -> number?,
-            --- Checked integer subtraction. Computes `self - rhs`, returning
-            --- `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1u8.checked_sub(1), Some(0));
-            --- assert_eq!(0u8.checked_sub(1), None);
-            --- ```
-            checked_sub: (self: number, rhs: number) -> number?,
-            --- Checked subtraction with a signed integer. Computes `self - rhs`,
-            --- returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1u8.checked_sub_signed(2), None);
-            --- assert_eq!(1u8.checked_sub_signed(-2), Some(3));
-            --- assert_eq!((u8::MAX - 2).checked_sub_signed(-4), None);
-            --- ```
-            checked_sub_signed: (self: number, rhs: number) -> number?,
             --- Returns the number of ones in the binary representation of `self`.
             ---
             --- # Examples
@@ -19519,6 +23545,24 @@ return (nil :: any) :: {
             --- assert_eq!(7u8.div_euclid(4), 1); // or any other integer type
             --- ```
             div_euclid: (self: number, rhs: number) -> number,
+            --- Returns an iterator that produces an escaped version of a `u8`,
+            --- treating it as an ASCII character.
+            ---
+            --- The behavior is identical to [`ascii::escape_default`].
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!("0", b'0'.escape_ascii().to_string());
+            --- assert_eq!("\\t", b'\t'.escape_ascii().to_string());
+            --- assert_eq!("\\r", b'\r'.escape_ascii().to_string());
+            --- assert_eq!("\\n", b'\n'.escape_ascii().to_string());
+            --- assert_eq!("\\'", b'\''.escape_ascii().to_string());
+            --- assert_eq!("\\\"", b'"'.escape_ascii().to_string());
+            --- assert_eq!("\\\\", b'\\'.escape_ascii().to_string());
+            --- assert_eq!("\\x9d", b'\x9d'.escape_ascii().to_string());
+            --- ```
+            escape_ascii: (self: number) -> ascii_EscapeDefault,
             --- Converts an integer from big endian to the target's endianness.
             ---
             --- On big endian this is a no-op. On little endian the bytes are
@@ -19589,20 +23633,6 @@ return (nil :: any) :: {
             ---
             --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
             from_str_radix: (src: string, radix: number) -> number,
-            --- Returns the index of the highest bit set to one in `self`, or `None`
-            --- if `self` is `0`.
-            ---
-            --- Note that this is equivalent to [`checked_ilog2`](Self::checked_ilog2).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0b0_u8.highest_one(), None);
-            --- assert_eq!(0b1_u8.highest_one(), Some(0));
-            --- assert_eq!(0b1_0000_u8.highest_one(), Some(4));
-            --- assert_eq!(0b1_1111_u8.highest_one(), Some(4));
-            --- ```
-            highest_one: (self: number) -> number?,
             --- Returns the logarithm of the number with respect to an arbitrary base,
             --- rounded down.
             ---
@@ -19735,18 +23765,6 @@ return (nil :: any) :: {
             --- ```
             --- [`ilog2`]: u8::ilog2
             leading_zeros: (self: number) -> number,
-            --- Returns the index of the lowest bit set to one in `self`, or `None`
-            --- if `self` is `0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0b0_u8.lowest_one(), None);
-            --- assert_eq!(0b1_u8.lowest_one(), Some(0));
-            --- assert_eq!(0b1_0000_u8.lowest_one(), Some(4));
-            --- assert_eq!(0b1_1111_u8.lowest_one(), Some(0));
-            --- ```
-            lowest_one: (self: number) -> number?,
             --- New code should prefer to use
             --- [`u8::MAX`] instead.
             ---
@@ -19803,210 +23821,6 @@ return (nil :: any) :: {
             --- assert_eq!(0u8.next_power_of_two(), 1);
             --- ```
             next_power_of_two: (self: number) -> number,
-            --- Calculates `self` + `rhs`.
-            ---
-            --- Returns a tuple of the addition along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u8.overflowing_add(2), (7, false));
-            --- assert_eq!(u8::MAX.overflowing_add(1), (0, true));
-            --- ```
-            overflowing_add: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` + `rhs` with a signed `rhs`.
-            ---
-            --- Returns a tuple of the addition along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1u8.overflowing_add_signed(2), (3, false));
-            --- assert_eq!(1u8.overflowing_add_signed(-2), (u8::MAX, true));
-            --- assert_eq!((u8::MAX - 2).overflowing_add_signed(4), (1, true));
-            --- ```
-            overflowing_add_signed: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the divisor when `self` is divided by `rhs`.
-            ---
-            --- Returns a tuple of the divisor along with a boolean indicating
-            --- whether an arithmetic overflow would occur. Note that for unsigned
-            --- integers overflow never occurs, so the second value is always
-            --- `false`.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u8.overflowing_div(2), (2, false));
-            --- ```
-            overflowing_div: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the quotient of Euclidean division `self.div_euclid(rhs)`.
-            ---
-            --- Returns a tuple of the divisor along with a boolean indicating
-            --- whether an arithmetic overflow would occur. Note that for unsigned
-            --- integers overflow never occurs, so the second value is always
-            --- `false`.
-            --- Since, for the positive integers, all common
-            --- definitions of division are equal, this
-            --- is exactly equal to `self.overflowing_div(rhs)`.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u8.overflowing_div_euclid(2), (2, false));
-            --- ```
-            overflowing_div_euclid: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the multiplication of `self` and `rhs`.
-            ---
-            --- Returns a tuple of the multiplication along with a boolean
-            --- indicating whether an arithmetic overflow would occur. If an
-            --- overflow would have occurred then the wrapped value is returned.
-            ---
-            --- If you want the *value* of the overflow, rather than just *whether*
-            --- an overflow occurred, see [`Self::carrying_mul`].
-            ---
-            --- # Examples
-            ---
-            --- Please note that this example is shared among integer types, which is why `u32` is used.
-            ---
-            --- ```
-            --- assert_eq!(5u32.overflowing_mul(2), (10, false));
-            --- assert_eq!(1_000_000_000u32.overflowing_mul(10), (1410065408, true));
-            --- ```
-            overflowing_mul: (self: number, rhs: number) -> (number, boolean),
-            --- Negates self in an overflowing fashion.
-            ---
-            --- Returns `!self + 1` using wrapping operations to return the value
-            --- that represents the negation of this unsigned value. Note that for
-            --- positive unsigned values overflow always occurs, but negating 0 does
-            --- not overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0u8.overflowing_neg(), (0, false));
-            --- assert_eq!(2u8.overflowing_neg(), (-2i32 as u8, true));
-            --- ```
-            overflowing_neg: (self: number) -> (number, boolean),
-            --- Raises self to the power of `exp`, using exponentiation by squaring.
-            ---
-            --- Returns a tuple of the exponentiation along with a bool indicating
-            --- whether an overflow happened.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(3u8.overflowing_pow(5), (243, false));
-            --- assert_eq!(0_u8.overflowing_pow(0), (1, false));
-            --- assert_eq!(3u8.overflowing_pow(6), (217, true));
-            --- ```
-            overflowing_pow: (self: number, exp: number) -> (number, boolean),
-            --- Calculates the remainder when `self` is divided by `rhs`.
-            ---
-            --- Returns a tuple of the remainder after dividing along with a boolean
-            --- indicating whether an arithmetic overflow would occur. Note that for
-            --- unsigned integers overflow never occurs, so the second value is
-            --- always `false`.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u8.overflowing_rem(2), (1, false));
-            --- ```
-            overflowing_rem: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the remainder `self.rem_euclid(rhs)` as if by Euclidean division.
-            ---
-            --- Returns a tuple of the modulo after dividing along with a boolean
-            --- indicating whether an arithmetic overflow would occur. Note that for
-            --- unsigned integers overflow never occurs, so the second value is
-            --- always `false`.
-            --- Since, for the positive integers, all common
-            --- definitions of division are equal, this operation
-            --- is exactly equal to `self.overflowing_rem(rhs)`.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u8.overflowing_rem_euclid(2), (1, false));
-            --- ```
-            overflowing_rem_euclid: (self: number, rhs: number) -> (number, boolean),
-            --- Shifts self left by `rhs` bits.
-            ---
-            --- Returns a tuple of the shifted version of self along with a boolean
-            --- indicating whether the shift value was larger than or equal to the
-            --- number of bits. If the shift value is too large, then value is
-            --- masked (N-1) where N is the number of bits, and this value is then
-            --- used to perform the shift.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x1u8.overflowing_shl(4), (0x10, false));
-            --- assert_eq!(0x1u8.overflowing_shl(132), (0x10, true));
-            --- assert_eq!(0x10u8.overflowing_shl(7), (0, false));
-            --- ```
-            overflowing_shl: (self: number, rhs: number) -> (number, boolean),
-            --- Shifts self right by `rhs` bits.
-            ---
-            --- Returns a tuple of the shifted version of self along with a boolean
-            --- indicating whether the shift value was larger than or equal to the
-            --- number of bits. If the shift value is too large, then value is
-            --- masked (N-1) where N is the number of bits, and this value is then
-            --- used to perform the shift.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x10u8.overflowing_shr(4), (0x1, false));
-            --- assert_eq!(0x10u8.overflowing_shr(132), (0x1, true));
-            --- ```
-            overflowing_shr: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` - `rhs`.
-            ---
-            --- Returns a tuple of the subtraction along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5u8.overflowing_sub(2), (3, false));
-            --- assert_eq!(0u8.overflowing_sub(1), (u8::MAX, true));
-            --- ```
-            overflowing_sub: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` - `rhs` with a signed `rhs`
-            ---
-            --- Returns a tuple of the subtraction along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1u8.overflowing_sub_signed(2), (u8::MAX, true));
-            --- assert_eq!(1u8.overflowing_sub_signed(-2), (3, false));
-            --- assert_eq!((u8::MAX - 2).overflowing_sub_signed(-4), (1, true));
-            --- ```
-            overflowing_sub_signed: (self: number, rhs: number) -> (number, boolean),
             --- Raises self to the power of `exp`, using exponentiation by squaring.
             ---
             --- # Examples
@@ -20830,199 +24644,6 @@ return (nil :: any) :: {
             --- assert_eq!(usize::MAX.bit_width(), 64);
             --- ```
             bit_width: (self: number) -> number,
-            --- Calculates `self` &minus; `rhs` &minus; `borrow` and returns a tuple
-            --- containing the difference and the output borrow.
-            ---
-            --- Performs "ternary subtraction" by subtracting both an integer
-            --- operand and a borrow-in bit from `self`, and returns an output
-            --- integer and a borrow-out bit. This allows chaining together multiple
-            --- subtractions to create a wider subtraction, and can be useful for
-            --- bignum subtraction.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- //    9    6    (a = 9 × 2^64 + 6)
-            --- // -  5    7    (b = 5 × 2^64 + 7)
-            --- // ---------
-            --- //    3  MAX    (diff = 3 × 2^64 + 2^64 - 1)
-            ---
-            --- let (a1, a0): (usize, usize) = (9, 6);
-            --- let (b1, b0): (usize, usize) = (5, 7);
-            --- let borrow0 = false;
-            ---
-            --- let (diff0, borrow1) = a0.borrowing_sub(b0, borrow0);
-            --- assert_eq!(borrow1, true);
-            --- let (diff1, borrow2) = a1.borrowing_sub(b1, borrow1);
-            --- assert_eq!(borrow2, false);
-            ---
-            --- assert_eq!((diff1, diff0), (3, usize::MAX));
-            --- ```
-            borrowing_sub: (self: number, rhs: number, borrow: boolean) -> (number, boolean),
-            --- Calculates `self` + `rhs` + `carry` and returns a tuple containing
-            --- the sum and the output carry (in that order).
-            ---
-            --- Performs "ternary addition" of two integer operands and a carry-in
-            --- bit, and returns an output integer and a carry-out bit. This allows
-            --- chaining together multiple additions to create a wider addition, and
-            --- can be useful for bignum addition.
-            ---
-            --- This can be thought of as a 64-bit "full adder", in the electronics sense.
-            ---
-            --- If the input carry is false, this method is equivalent to
-            --- [`overflowing_add`](Self::overflowing_add), and the output carry is
-            --- equal to the overflow flag. Note that although carry and overflow
-            --- flags are similar for unsigned integers, they are different for
-            --- signed integers.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- //    3  MAX    (a = 3 × 2^64 + 2^64 - 1)
-            --- // +  5    7    (b = 5 × 2^64 + 7)
-            --- // ---------
-            --- //    9    6    (sum = 9 × 2^64 + 6)
-            ---
-            --- let (a1, a0): (usize, usize) = (3, usize::MAX);
-            --- let (b1, b0): (usize, usize) = (5, 7);
-            --- let carry0 = false;
-            ---
-            --- let (sum0, carry1) = a0.carrying_add(b0, carry0);
-            --- assert_eq!(carry1, true);
-            --- let (sum1, carry2) = a1.carrying_add(b1, carry1);
-            --- assert_eq!(carry2, false);
-            ---
-            --- assert_eq!((sum1, sum0), (9, 6));
-            --- ```
-            carrying_add: (self: number, rhs: number, carry: boolean) -> (number, boolean),
-            --- Calculates the "full multiplication" `self * rhs + carry`
-            --- without the possibility to overflow.
-            ---
-            --- This returns the low-order (wrapping) bits and the high-order (overflow) bits
-            --- of the result as two separate values, in that order.
-            ---
-            --- Performs "long multiplication" which takes in an extra amount to add, and may return an
-            --- additional amount of overflow. This allows for chaining together multiple
-            --- multiplications to create "big integers" which represent larger values.
-            ---
-            --- If you also need to add a value, then use [`Self::carrying_mul_add`].
-            ---
-            --- # Examples
-            ---
-            --- Please note that this example is shared among integer types, which is why `u32` is used.
-            ---
-            --- ```
-            --- assert_eq!(5u32.carrying_mul(2, 0), (10, 0));
-            --- assert_eq!(5u32.carrying_mul(2, 10), (20, 0));
-            --- assert_eq!(1_000_000_000u32.carrying_mul(10, 0), (1410065408, 2));
-            --- assert_eq!(1_000_000_000u32.carrying_mul(10, 10), (1410065418, 2));
-            --- assert_eq!(usize::MAX.carrying_mul(usize::MAX, usize::MAX), (0, usize::MAX));
-            --- ```
-            ---
-            --- This is the core operation needed for scalar multiplication when
-            --- implementing it for wider-than-native types.
-            ---
-            --- ```
-            --- fn scalar_mul_eq(little_endian_digits: &mut Vec<u16>, multiplicand: u16) {
-            ---     let mut carry = 0;
-            ---     for d in little_endian_digits.iter_mut() {
-            ---         (*d, carry) = d.carrying_mul(multiplicand, carry);
-            ---     }
-            ---     if carry != 0 {
-            ---         little_endian_digits.push(carry);
-            ---     }
-            --- }
-            ---
-            --- let mut v = vec![10, 20];
-            --- scalar_mul_eq(&mut v, 3);
-            --- assert_eq!(v, [30, 60]);
-            ---
-            --- assert_eq!(0x87654321_u64 * 0xFEED, 0x86D3D159E38D);
-            --- let mut v = vec![0x4321, 0x8765];
-            --- scalar_mul_eq(&mut v, 0xFEED);
-            --- assert_eq!(v, [0xE38D, 0xD159, 0x86D3]);
-            --- ```
-            ---
-            --- If `carry` is zero, this is similar to [`overflowing_mul`](Self::overflowing_mul),
-            --- except that it gives the value of the overflow instead of just whether one happened:
-            ---
-            --- ```
-            --- # #![allow(unused_features)]
-            --- #![feature(const_unsigned_bigint_helpers)]
-            --- let r = u8::carrying_mul(7, 13, 0);
-            --- assert_eq!((r.0, r.1 != 0), u8::overflowing_mul(7, 13));
-            --- let r = u8::carrying_mul(13, 42, 0);
-            --- assert_eq!((r.0, r.1 != 0), u8::overflowing_mul(13, 42));
-            --- ```
-            ---
-            --- The value of the first field in the returned tuple matches what you'd get
-            --- by combining the [`wrapping_mul`](Self::wrapping_mul) and
-            --- [`wrapping_add`](Self::wrapping_add) methods:
-            ---
-            --- ```
-            --- # #![allow(unused_features)]
-            --- #![feature(const_unsigned_bigint_helpers)]
-            --- assert_eq!(
-            ---     789_u16.carrying_mul(456, 123).0,
-            ---     789_u16.wrapping_mul(456).wrapping_add(123),
-            --- );
-            --- ```
-            carrying_mul: (self: number, rhs: number, carry: number) -> (number, number),
-            --- Calculates the "full multiplication" `self * rhs + carry + add`.
-            ---
-            --- This returns the low-order (wrapping) bits and the high-order (overflow) bits
-            --- of the result as two separate values, in that order.
-            ---
-            --- This cannot overflow, as the double-width result has exactly enough
-            --- space for the largest possible result. This is equivalent to how, in
-            --- decimal, 9 × 9 + 9 + 9 = 81 + 18 = 99 = 9×10⁰ + 9×10¹ = 10² - 1.
-            ---
-            --- Performs "long multiplication" which takes in an extra amount to add, and may return an
-            --- additional amount of overflow. This allows for chaining together multiple
-            --- multiplications to create "big integers" which represent larger values.
-            ---
-            --- If you don't need the `add` part, then you can use [`Self::carrying_mul`] instead.
-            ---
-            --- # Examples
-            ---
-            --- Please note that this example is shared between integer types,
-            --- which explains why `u32` is used here.
-            ---
-            --- ```
-            --- assert_eq!(5u32.carrying_mul_add(2, 0, 0), (10, 0));
-            --- assert_eq!(5u32.carrying_mul_add(2, 10, 10), (30, 0));
-            --- assert_eq!(1_000_000_000u32.carrying_mul_add(10, 0, 0), (1410065408, 2));
-            --- assert_eq!(1_000_000_000u32.carrying_mul_add(10, 10, 10), (1410065428, 2));
-            --- assert_eq!(usize::MAX.carrying_mul_add(usize::MAX, usize::MAX, usize::MAX), (usize::MAX, usize::MAX));
-            --- ```
-            ---
-            --- This is the core per-digit operation for "grade school" O(n²) multiplication.
-            ---
-            --- Please note that this example is shared between integer types,
-            --- using `u8` for simplicity of the demonstration.
-            ---
-            --- ```
-            --- fn quadratic_mul<const N: usize>(a: [u8; N], b: [u8; N]) -> [u8; N] {
-            ---     let mut out = [0; N];
-            ---     for j in 0..N {
-            ---         let mut carry = 0;
-            ---         for i in 0..(N - j) {
-            ---             (out[j + i], carry) = u8::carrying_mul_add(a[i], b[j], out[j + i], carry);
-            ---         }
-            ---     }
-            ---     out
-            --- }
-            ---
-            --- // -1 * -1 == 1
-            --- assert_eq!(quadratic_mul([0xFF; 3], [0xFF; 3]), [1, 0, 0]);
-            ---
-            --- assert_eq!(u32::wrapping_mul(0x9e3779b9, 0x7f4a7c15), 0xcffc982d);
-            --- assert_eq!(
-            ---     quadratic_mul(u32::to_le_bytes(0x9e3779b9), u32::to_le_bytes(0x7f4a7c15)),
-            ---     u32::to_le_bytes(0xcffc982d)
-            --- );
-            --- ```
-            carrying_mul_add: (self: number, rhs: number, carry: number, add: number) -> (number, number),
             --- Returns the bit pattern of `self` reinterpreted as a signed integer of the same size.
             ---
             --- This produces the same result as an `as` cast, but ensures that the bit-width remains
@@ -21036,221 +24657,6 @@ return (nil :: any) :: {
             --- assert_eq!(n.cast_signed(), -1isize);
             --- ```
             cast_signed: (self: number) -> number,
-            --- Checked integer addition. Computes `self + rhs`, returning `None`
-            --- if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!((usize::MAX - 2).checked_add(1), Some(usize::MAX - 1));
-            --- assert_eq!((usize::MAX - 2).checked_add(3), None);
-            --- ```
-            checked_add: (self: number, rhs: number) -> number?,
-            --- Checked addition with a signed integer. Computes `self + rhs`,
-            --- returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1usize.checked_add_signed(2), Some(3));
-            --- assert_eq!(1usize.checked_add_signed(-2), None);
-            --- assert_eq!((usize::MAX - 2).checked_add_signed(3), None);
-            --- ```
-            checked_add_signed: (self: number, rhs: number) -> number?,
-            --- Checked integer division. Computes `self / rhs`, returning `None`
-            --- if `rhs == 0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(128usize.checked_div(2), Some(64));
-            --- assert_eq!(1usize.checked_div(0), None);
-            --- ```
-            checked_div: (self: number, rhs: number) -> number?,
-            --- Checked Euclidean division. Computes `self.div_euclid(rhs)`, returning `None`
-            --- if `rhs == 0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(128usize.checked_div_euclid(2), Some(64));
-            --- assert_eq!(1usize.checked_div_euclid(0), None);
-            --- ```
-            checked_div_euclid: (self: number, rhs: number) -> number?,
-            --- Returns the logarithm of the number with respect to an arbitrary base,
-            --- rounded down.
-            ---
-            --- Returns `None` if the number is zero, or if the base is not at least 2.
-            ---
-            --- This method might not be optimized owing to implementation details;
-            --- `checked_ilog2` can produce results more efficiently for base 2, and
-            --- `checked_ilog10` can produce results more efficiently for base 10.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5usize.checked_ilog(5), Some(1));
-            --- assert_eq!(4usize.checked_ilog(5), Some(0));
-            --- assert_eq!(5usize.checked_ilog(0), None);
-            --- assert_eq!(5usize.checked_ilog(1), None);
-            --- assert_eq!(0usize.checked_ilog(1), None);
-            --- ```
-            checked_ilog: (self: number, base: number) -> number?,
-            --- Returns the base 10 logarithm of the number, rounded down.
-            ---
-            --- Returns `None` if the number is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(10usize.checked_ilog10(), Some(1));
-            --- ```
-            checked_ilog10: (self: number) -> number?,
-            --- Returns the base 2 logarithm of the number, rounded down.
-            ---
-            --- Returns `None` if the number is zero.
-            ---
-            --- Note that this is equivalent to [`highest_one`](Self::highest_one).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2usize.checked_ilog2(), Some(1));
-            --- ```
-            checked_ilog2: (self: number) -> number?,
-            --- Checked integer multiplication. Computes `self * rhs`, returning
-            --- `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5usize.checked_mul(1), Some(5));
-            --- assert_eq!(usize::MAX.checked_mul(2), None);
-            --- ```
-            checked_mul: (self: number, rhs: number) -> number?,
-            --- Checked negation. Computes `-self`, returning `None` unless `self ==
-            --- 0`.
-            ---
-            --- Note that negating any positive integer will overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0usize.checked_neg(), Some(0));
-            --- assert_eq!(1usize.checked_neg(), None);
-            --- ```
-            checked_neg: (self: number) -> number?,
-            --- Calculates the smallest value greater than or equal to `self` that
-            --- is a multiple of `rhs`. Returns `None` if `rhs` is zero or the
-            --- operation would result in overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(16_usize.checked_next_multiple_of(8), Some(16));
-            --- assert_eq!(23_usize.checked_next_multiple_of(8), Some(24));
-            --- assert_eq!(1_usize.checked_next_multiple_of(0), None);
-            --- assert_eq!(usize::MAX.checked_next_multiple_of(2), None);
-            --- ```
-            checked_next_multiple_of: (self: number, rhs: number) -> number?,
-            --- Returns the smallest power of two greater than or equal to `self`. If
-            --- the next power of two is greater than the type's maximum value,
-            --- `None` is returned, otherwise the power of two is wrapped in `Some`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2usize.checked_next_power_of_two(), Some(2));
-            --- assert_eq!(3usize.checked_next_power_of_two(), Some(4));
-            --- assert_eq!(usize::MAX.checked_next_power_of_two(), None);
-            --- ```
-            checked_next_power_of_two: (self: number) -> number?,
-            --- Checked exponentiation. Computes `self.pow(exp)`, returning `None` if
-            --- overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(2usize.checked_pow(5), Some(32));
-            --- assert_eq!(0_usize.checked_pow(0), Some(1));
-            --- assert_eq!(usize::MAX.checked_pow(2), None);
-            --- ```
-            checked_pow: (self: number, exp: number) -> number?,
-            --- Checked integer remainder. Computes `self % rhs`, returning `None`
-            --- if `rhs == 0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5usize.checked_rem(2), Some(1));
-            --- assert_eq!(5usize.checked_rem(0), None);
-            --- ```
-            checked_rem: (self: number, rhs: number) -> number?,
-            --- Checked Euclidean modulo. Computes `self.rem_euclid(rhs)`, returning `None`
-            --- if `rhs == 0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5usize.checked_rem_euclid(2), Some(1));
-            --- assert_eq!(5usize.checked_rem_euclid(0), None);
-            --- ```
-            checked_rem_euclid: (self: number, rhs: number) -> number?,
-            --- Checked shift left. Computes `self << rhs`, returning `None`
-            --- if `rhs` is larger than or equal to the number of bits in `self`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x1usize.checked_shl(4), Some(0x10));
-            --- assert_eq!(0x10usize.checked_shl(129), None);
-            --- assert_eq!(0x10usize.checked_shl(63), Some(0));
-            --- ```
-            checked_shl: (self: number, rhs: number) -> number?,
-            --- Checked shift right. Computes `self >> rhs`, returning `None`
-            --- if `rhs` is larger than or equal to the number of bits in `self`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x10usize.checked_shr(4), Some(0x1));
-            --- assert_eq!(0x10usize.checked_shr(129), None);
-            --- ```
-            checked_shr: (self: number, rhs: number) -> number?,
-            --- Checked integer subtraction. Computes `self - rhs` and checks if the result fits into an [`isize`], returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(10usize.checked_signed_diff(2), Some(8));
-            --- assert_eq!(2usize.checked_signed_diff(10), Some(-8));
-            --- assert_eq!(usize::MAX.checked_signed_diff(isize::MAX as usize), None);
-            --- assert_eq!((isize::MAX as usize).checked_signed_diff(usize::MAX), Some(isize::MIN));
-            --- assert_eq!((isize::MAX as usize + 1).checked_signed_diff(0), None);
-            --- assert_eq!(usize::MAX.checked_signed_diff(usize::MAX), Some(0));
-            --- ```
-            checked_signed_diff: (self: number, rhs: number) -> number?,
-            --- Checked integer subtraction. Computes `self - rhs`, returning
-            --- `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1usize.checked_sub(1), Some(0));
-            --- assert_eq!(0usize.checked_sub(1), None);
-            --- ```
-            checked_sub: (self: number, rhs: number) -> number?,
-            --- Checked subtraction with a signed integer. Computes `self - rhs`,
-            --- returning `None` if overflow occurred.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1usize.checked_sub_signed(2), None);
-            --- assert_eq!(1usize.checked_sub_signed(-2), Some(3));
-            --- assert_eq!((usize::MAX - 2).checked_sub_signed(-4), None);
-            --- ```
-            checked_sub_signed: (self: number, rhs: number) -> number?,
             --- Returns the number of ones in the binary representation of `self`.
             ---
             --- # Examples
@@ -21398,20 +24804,6 @@ return (nil :: any) :: {
             ---
             --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
             from_str_radix: (src: string, radix: number) -> number,
-            --- Returns the index of the highest bit set to one in `self`, or `None`
-            --- if `self` is `0`.
-            ---
-            --- Note that this is equivalent to [`checked_ilog2`](Self::checked_ilog2).
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0b0_usize.highest_one(), None);
-            --- assert_eq!(0b1_usize.highest_one(), Some(0));
-            --- assert_eq!(0b1_0000_usize.highest_one(), Some(4));
-            --- assert_eq!(0b1_1111_usize.highest_one(), Some(4));
-            --- ```
-            highest_one: (self: number) -> number?,
             --- Returns the logarithm of the number with respect to an arbitrary base,
             --- rounded down.
             ---
@@ -21544,18 +24936,6 @@ return (nil :: any) :: {
             --- ```
             --- [`ilog2`]: usize::ilog2
             leading_zeros: (self: number) -> number,
-            --- Returns the index of the lowest bit set to one in `self`, or `None`
-            --- if `self` is `0`.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0b0_usize.lowest_one(), None);
-            --- assert_eq!(0b1_usize.lowest_one(), Some(0));
-            --- assert_eq!(0b1_0000_usize.lowest_one(), Some(4));
-            --- assert_eq!(0b1_1111_usize.lowest_one(), Some(0));
-            --- ```
-            lowest_one: (self: number) -> number?,
             --- New code should prefer to use
             --- [`usize::MAX`] instead.
             ---
@@ -21612,210 +24992,6 @@ return (nil :: any) :: {
             --- assert_eq!(0usize.next_power_of_two(), 1);
             --- ```
             next_power_of_two: (self: number) -> number,
-            --- Calculates `self` + `rhs`.
-            ---
-            --- Returns a tuple of the addition along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5usize.overflowing_add(2), (7, false));
-            --- assert_eq!(usize::MAX.overflowing_add(1), (0, true));
-            --- ```
-            overflowing_add: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` + `rhs` with a signed `rhs`.
-            ---
-            --- Returns a tuple of the addition along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1usize.overflowing_add_signed(2), (3, false));
-            --- assert_eq!(1usize.overflowing_add_signed(-2), (usize::MAX, true));
-            --- assert_eq!((usize::MAX - 2).overflowing_add_signed(4), (1, true));
-            --- ```
-            overflowing_add_signed: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the divisor when `self` is divided by `rhs`.
-            ---
-            --- Returns a tuple of the divisor along with a boolean indicating
-            --- whether an arithmetic overflow would occur. Note that for unsigned
-            --- integers overflow never occurs, so the second value is always
-            --- `false`.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5usize.overflowing_div(2), (2, false));
-            --- ```
-            overflowing_div: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the quotient of Euclidean division `self.div_euclid(rhs)`.
-            ---
-            --- Returns a tuple of the divisor along with a boolean indicating
-            --- whether an arithmetic overflow would occur. Note that for unsigned
-            --- integers overflow never occurs, so the second value is always
-            --- `false`.
-            --- Since, for the positive integers, all common
-            --- definitions of division are equal, this
-            --- is exactly equal to `self.overflowing_div(rhs)`.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5usize.overflowing_div_euclid(2), (2, false));
-            --- ```
-            overflowing_div_euclid: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the multiplication of `self` and `rhs`.
-            ---
-            --- Returns a tuple of the multiplication along with a boolean
-            --- indicating whether an arithmetic overflow would occur. If an
-            --- overflow would have occurred then the wrapped value is returned.
-            ---
-            --- If you want the *value* of the overflow, rather than just *whether*
-            --- an overflow occurred, see [`Self::carrying_mul`].
-            ---
-            --- # Examples
-            ---
-            --- Please note that this example is shared among integer types, which is why `u32` is used.
-            ---
-            --- ```
-            --- assert_eq!(5u32.overflowing_mul(2), (10, false));
-            --- assert_eq!(1_000_000_000u32.overflowing_mul(10), (1410065408, true));
-            --- ```
-            overflowing_mul: (self: number, rhs: number) -> (number, boolean),
-            --- Negates self in an overflowing fashion.
-            ---
-            --- Returns `!self + 1` using wrapping operations to return the value
-            --- that represents the negation of this unsigned value. Note that for
-            --- positive unsigned values overflow always occurs, but negating 0 does
-            --- not overflow.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0usize.overflowing_neg(), (0, false));
-            --- assert_eq!(2usize.overflowing_neg(), (-2i32 as usize, true));
-            --- ```
-            overflowing_neg: (self: number) -> (number, boolean),
-            --- Raises self to the power of `exp`, using exponentiation by squaring.
-            ---
-            --- Returns a tuple of the exponentiation along with a bool indicating
-            --- whether an overflow happened.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(3usize.overflowing_pow(5), (243, false));
-            --- assert_eq!(0_usize.overflowing_pow(0), (1, false));
-            --- assert_eq!(3u8.overflowing_pow(6), (217, true));
-            --- ```
-            overflowing_pow: (self: number, exp: number) -> (number, boolean),
-            --- Calculates the remainder when `self` is divided by `rhs`.
-            ---
-            --- Returns a tuple of the remainder after dividing along with a boolean
-            --- indicating whether an arithmetic overflow would occur. Note that for
-            --- unsigned integers overflow never occurs, so the second value is
-            --- always `false`.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5usize.overflowing_rem(2), (1, false));
-            --- ```
-            overflowing_rem: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates the remainder `self.rem_euclid(rhs)` as if by Euclidean division.
-            ---
-            --- Returns a tuple of the modulo after dividing along with a boolean
-            --- indicating whether an arithmetic overflow would occur. Note that for
-            --- unsigned integers overflow never occurs, so the second value is
-            --- always `false`.
-            --- Since, for the positive integers, all common
-            --- definitions of division are equal, this operation
-            --- is exactly equal to `self.overflowing_rem(rhs)`.
-            ---
-            --- # Panics
-            ---
-            --- This function will panic if `rhs` is zero.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5usize.overflowing_rem_euclid(2), (1, false));
-            --- ```
-            overflowing_rem_euclid: (self: number, rhs: number) -> (number, boolean),
-            --- Shifts self left by `rhs` bits.
-            ---
-            --- Returns a tuple of the shifted version of self along with a boolean
-            --- indicating whether the shift value was larger than or equal to the
-            --- number of bits. If the shift value is too large, then value is
-            --- masked (N-1) where N is the number of bits, and this value is then
-            --- used to perform the shift.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x1usize.overflowing_shl(4), (0x10, false));
-            --- assert_eq!(0x1usize.overflowing_shl(132), (0x10, true));
-            --- assert_eq!(0x10usize.overflowing_shl(63), (0, false));
-            --- ```
-            overflowing_shl: (self: number, rhs: number) -> (number, boolean),
-            --- Shifts self right by `rhs` bits.
-            ---
-            --- Returns a tuple of the shifted version of self along with a boolean
-            --- indicating whether the shift value was larger than or equal to the
-            --- number of bits. If the shift value is too large, then value is
-            --- masked (N-1) where N is the number of bits, and this value is then
-            --- used to perform the shift.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(0x10usize.overflowing_shr(4), (0x1, false));
-            --- assert_eq!(0x10usize.overflowing_shr(132), (0x1, true));
-            --- ```
-            overflowing_shr: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` - `rhs`.
-            ---
-            --- Returns a tuple of the subtraction along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(5usize.overflowing_sub(2), (3, false));
-            --- assert_eq!(0usize.overflowing_sub(1), (usize::MAX, true));
-            --- ```
-            overflowing_sub: (self: number, rhs: number) -> (number, boolean),
-            --- Calculates `self` - `rhs` with a signed `rhs`
-            ---
-            --- Returns a tuple of the subtraction along with a boolean indicating
-            --- whether an arithmetic overflow would occur. If an overflow would
-            --- have occurred then the wrapped value is returned.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- assert_eq!(1usize.overflowing_sub_signed(2), (usize::MAX, true));
-            --- assert_eq!(1usize.overflowing_sub_signed(-2), (3, false));
-            --- assert_eq!((usize::MAX - 2).overflowing_sub_signed(-4), (1, true));
-            --- ```
-            overflowing_sub_signed: (self: number, rhs: number) -> (number, boolean),
             --- Raises self to the power of `exp`, using exponentiation by squaring.
             ---
             --- # Examples
@@ -22764,65 +25940,144 @@ return (nil :: any) :: {
     ---
     --- [`CreateProcessW`]: https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw
     process: {
-        --- Terminates the process in an abnormal fashion.
+        --- Representation of a running or exited child process.
         ---
-        --- The function will never return and will immediately terminate the current
-        --- process in a platform specific "abnormal" manner. As a consequence,
-        --- no destructors on the current stack or any other thread's stack
-        --- will be run, Rust IO buffers (eg, from `BufWriter`) will not be flushed,
-        --- and C stdio buffers will (on most platforms) not be flushed.
+        --- This structure is used to represent and manage child processes. A child
+        --- process is created via the [`Command`] struct, which configures the
+        --- spawning process and can itself be constructed using a builder-style
+        --- interface.
         ---
-        --- This is in contrast to the default behavior of [`panic!`] which unwinds
-        --- the current thread's stack and calls all destructors.
-        --- When `panic="abort"` is set, either as an argument to `rustc` or in a
-        --- crate's Cargo.toml, [`panic!`] and `abort` are similar. However,
-        --- [`panic!`] will still call the [panic hook] while `abort` will not.
+        --- There is no implementation of [`Drop`] for child processes,
+        --- so if you do not ensure the `Child` has exited then it will continue to
+        --- run, even after the `Child` handle to the child process has gone out of
+        --- scope.
         ---
-        --- If a clean shutdown is needed it is recommended to only call
-        --- this function at a known point where there are no more destructors left
-        --- to run.
+        --- Calling [`wait`] (or other functions that wrap around it) will make
+        --- the parent process wait until the child has actually exited before
+        --- continuing.
         ---
-        --- The process's termination will be similar to that from the C `abort()`
-        --- function.  On Unix, the process will terminate with signal `SIGABRT`, which
-        --- typically means that the shell prints "Aborted".
+        --- # Warning
+        ---
+        --- On some systems, calling [`wait`] or similar is necessary for the OS to
+        --- release resources. A process that terminated but has not been waited on is
+        --- still around as a "zombie". Leaving too many zombies around may exhaust
+        --- global resources (for example process IDs).
+        ---
+        --- The standard library does *not* automatically wait on child processes (not
+        --- even if the `Child` is dropped), it is up to the application developer to do
+        --- so. As a consequence, dropping `Child` handles without waiting on them first
+        --- is not recommended in long-running applications.
         ---
         --- # Examples
         ---
-        --- ```no_run
-        --- use std::process;
+        --- ```should_panic
+        --- use std::process::Command;
         ---
-        --- fn main() {
-        ---     println!("aborting");
+        --- let mut child = Command::new("/bin/cat")
+        ---     .arg("file.txt")
+        ---     .spawn()
+        ---     .expect("child should spawn");
         ---
-        ---     process::abort();
+        --- let ecode = child.wait().expect("child should be running");
         ---
-        ---     // execution never gets here
-        --- }
+        --- assert!(ecode.success());
         --- ```
         ---
-        --- The `abort` function terminates the process, so the destructor will not
-        --- get run on the example below:
+        --- [`wait`]: Child::wait
+        Child: process_ChildFunctions,
+        --- A process builder, providing fine-grained control
+        --- over how a new process should be spawned.
         ---
-        --- ```no_run
-        --- use std::process;
+        --- A default configuration can be
+        --- generated using `Command::new(program)`, where `program` gives a path to the
+        --- program to be executed. Additional builder methods allow the configuration
+        --- to be changed (for example, by adding arguments) prior to spawning:
         ---
-        --- struct HasDrop;
+        --- ```
+        --- # if cfg!(not(all(target_vendor = "apple", not(target_os = "macos")))) {
+        --- use std::process::Command;
         ---
-        --- impl Drop for HasDrop {
-        ---     fn drop(&mut self) {
-        ---         println!("This will never be printed!");
-        ---     }
-        --- }
+        --- let output = if cfg!(target_os = "windows") {
+        ---     Command::new("cmd")
+        ---         .args(["/C", "echo hello"])
+        ---         .output()
+        ---         .expect("process should execute successfully")
+        --- } else {
+        ---     Command::new("sh")
+        ---         .arg("-c")
+        ---         .arg("echo hello")
+        ---         .output()
+        ---         .expect("process should execute successfully")
+        --- };
         ---
-        --- fn main() {
-        ---     let _x = HasDrop;
-        ---     process::abort();
-        ---     // the destructor implemented for HasDrop will never get run
-        --- }
+        --- let hello = output.stdout;
+        --- # }
         --- ```
         ---
-        --- [panic hook]: crate::panic::set_hook
-        abort: () -> (),
+        --- `Command` can be reused to spawn multiple processes. The builder methods
+        --- change the command without needing to immediately spawn the process.
+        ---
+        --- ```no_run
+        --- use std::process::Command;
+        ---
+        --- let mut echo_hello = Command::new("sh");
+        --- echo_hello.arg("-c").arg("echo hello");
+        --- let hello_1 = echo_hello.output().expect("process should execute successfully");
+        --- let hello_2 = echo_hello.output().expect("process should execute successfully");
+        --- ```
+        ---
+        --- Similarly, you can call builder methods after spawning a process and then
+        --- spawn a new process with the modified settings.
+        ---
+        --- ```no_run
+        --- use std::process::Command;
+        ---
+        --- let mut list_dir = Command::new("ls");
+        ---
+        --- // Execute `ls` in the current directory of the program.
+        --- list_dir.status().expect("process should execute successfully");
+        ---
+        --- println!();
+        ---
+        --- // Change `ls` to execute in the root directory.
+        --- list_dir.current_dir("/");
+        ---
+        --- // And then execute `ls` again but in the root directory.
+        --- list_dir.status().expect("process should execute successfully");
+        --- ```
+        Command: process_CommandFunctions,
+        --- Describes the result of a process after it has terminated.
+        ---
+        --- This `struct` is used to represent the exit status or other termination of a child process.
+        --- Child processes are created via the [`Command`] struct and their exit
+        --- status is exposed through the [`status`] method, or the [`wait`] method
+        --- of a [`Child`] process.
+        ---
+        --- An `ExitStatus` represents every possible disposition of a process.  On Unix this
+        --- is the **wait status**.  It is *not* simply an *exit status* (a value passed to `exit`).
+        ---
+        --- For proper error reporting of failed processes, print the value of `ExitStatus` or
+        --- `ExitStatusError` using their implementations of [`Display`](crate::fmt::Display).
+        ---
+        --- # Differences from `ExitCode`
+        ---
+        --- [`ExitCode`] is intended for terminating the currently running process, via
+        --- the `Termination` trait, in contrast to `ExitStatus`, which represents the
+        --- termination of a child process. These APIs are separate due to platform
+        --- compatibility differences and their expected usage; it is not generally
+        --- possible to exactly reproduce an `ExitStatus` from a child for the current
+        --- process after the fact.
+        ---
+        --- [`status`]: Command::status
+        --- [`wait`]: Child::wait
+        ExitStatus: process_ExitStatusFunctions,
+        --- Describes what to do with a standard I/O stream for a child process when
+        --- passed to the [`stdin`], [`stdout`], and [`stderr`] methods of [`Command`].
+        ---
+        --- [`stdin`]: Command::stdin
+        --- [`stdout`]: Command::stdout
+        --- [`stderr`]: Command::stderr
+        Stdio: process_StdioFunctions,
         --- Terminates the current process with the specified exit code.
         ---
         --- This function will never return and will immediately terminate the current
@@ -22911,6 +26166,46 @@ return (nil :: any) :: {
     ---
     --- *[See also the `str` primitive type](str).*
     str: {
+        --- Errors which can occur when attempting to interpret a sequence of [`u8`]
+        --- as a string.
+        ---
+        --- As such, the `from_utf8` family of functions and methods for both [`String`]s
+        --- and [`&str`]s make use of this error, for example.
+        ---
+        --- [`String`]: ../../std/string/struct.String.html#method.from_utf8
+        --- [`&str`]: super::from_utf8
+        ---
+        --- # Examples
+        ---
+        --- This error type’s methods can be used to create functionality
+        --- similar to `String::from_utf8_lossy` without allocating heap memory:
+        ---
+        --- ```
+        --- fn from_utf8_lossy<F>(mut input: &[u8], mut push: F) where F: FnMut(&str) {
+        ---     loop {
+        ---         match std::str::from_utf8(input) {
+        ---             Ok(valid) => {
+        ---                 push(valid);
+        ---                 break
+        ---             }
+        ---             Err(error) => {
+        ---                 let (valid, after_valid) = input.split_at(error.valid_up_to());
+        ---                 unsafe {
+        ---                     push(std::str::from_utf8_unchecked(valid))
+        ---                 }
+        ---                 push("\u{FFFD}");
+        ---
+        ---                 if let Some(invalid_sequence_length) = error.error_len() {
+        ---                     input = &after_valid[invalid_sequence_length..]
+        ---                 } else {
+        ---                     break
+        ---                 }
+        ---             }
+        ---         }
+        ---     }
+        --- }
+        --- ```
+        Utf8Error: str_Utf8ErrorFunctions,
         --- Converts a slice of bytes to a string slice.
         ---
         --- This is an alias to [`str::from_utf8`].
@@ -23036,6 +26331,38 @@ return (nil :: any) :: {
     --- assert_eq!(bytes, [240, 159, 146, 150]);
     --- ```
     string: {
+        --- A possible error value when converting a `String` from a UTF-8 byte vector.
+        ---
+        --- This type is the error type for the [`from_utf8`] method on [`String`]. It
+        --- is designed in such a way to carefully avoid reallocations: the
+        --- [`into_bytes`] method will give back the byte vector that was used in the
+        --- conversion attempt.
+        ---
+        --- [`from_utf8`]: String::from_utf8
+        --- [`into_bytes`]: FromUtf8Error::into_bytes
+        ---
+        --- The [`Utf8Error`] type provided by [`std::str`] represents an error that may
+        --- occur when converting a slice of [`u8`]s to a [`&str`]. In this sense, it's
+        --- an analogue to `FromUtf8Error`, and you can get one from a `FromUtf8Error`
+        --- through the [`utf8_error`] method.
+        ---
+        --- [`Utf8Error`]: str::Utf8Error "std::str::Utf8Error"
+        --- [`std::str`]: core::str "std::str"
+        --- [`&str`]: prim@str "&str"
+        --- [`utf8_error`]: FromUtf8Error::utf8_error
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- // some invalid bytes, in a vector
+        --- let bytes = vec![0, 159];
+        ---
+        --- let value = String::from_utf8(bytes);
+        ---
+        --- assert!(value.is_err());
+        --- assert_eq!(vec![0, 159], value.unwrap_err().into_bytes());
+        --- ```
+        FromUtf8Error: string_FromUtf8ErrorFunctions,
         --- A UTF-8–encoded, growable string.
         ---
         --- `String` is the most common string type. It has ownership over the contents
@@ -23428,46 +26755,6 @@ return (nil :: any) :: {
             --- let s = String::new();
             --- ```
             new: () -> string,
-            --- Creates a new empty `String` with at least the specified capacity.
-            ---
-            --- `String`s have an internal buffer to hold their data. The capacity is
-            --- the length of that buffer, and can be queried with the [`capacity`]
-            --- method. This method creates an empty `String`, but one with an initial
-            --- buffer that can hold at least `capacity` bytes. This is useful when you
-            --- may be appending a bunch of data to the `String`, reducing the number of
-            --- reallocations it needs to do.
-            ---
-            --- [`capacity`]: String::capacity
-            ---
-            --- If the given capacity is `0`, no allocation will occur, and this method
-            --- is identical to the [`new`] method.
-            ---
-            --- [`new`]: String::new
-            ---
-            --- # Panics
-            ---
-            --- Panics if the capacity exceeds `isize::MAX` _bytes_.
-            ---
-            --- # Examples
-            ---
-            --- ```
-            --- let mut s = String::with_capacity(10);
-            ---
-            --- // The String contains no chars, even though it has capacity for more
-            --- assert_eq!(s.len(), 0);
-            ---
-            --- // These are all done without reallocating...
-            --- let cap = s.capacity();
-            --- for _ in 0..10 {
-            ---     s.push('a');
-            --- }
-            ---
-            --- assert_eq!(s.capacity(), cap);
-            ---
-            --- // ...but this may make the string reallocate
-            --- s.push('a');
-            --- ```
-            with_capacity: (capacity: number) -> string,
         },
     },
     --- Useful synchronization primitives.
@@ -23645,6 +26932,115 @@ return (nil :: any) :: {
     --- This is only of note to platforms which disallow blocking, such as multithreaded WebAssembly on the main thread.
     --- None of the implementations in `std::sync` are guaranteed to be (or remain) non-blocking in this regard.
     sync: {
+        --- A barrier enables multiple threads to synchronize the beginning
+        --- of some computation.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::Barrier;
+        --- use std::thread;
+        ---
+        --- let n = 10;
+        --- let barrier = Barrier::new(n);
+        --- thread::scope(|s| {
+        ---     for _ in 0..n {
+        ---         // The same messages will be printed together.
+        ---         // You will NOT see any interleaving.
+        ---         s.spawn(|| {
+        ---             println!("before wait");
+        ---             barrier.wait();
+        ---             println!("after wait");
+        ---         });
+        ---     }
+        --- });
+        --- ```
+        Barrier: sync_BarrierFunctions,
+        --- A `BarrierWaitResult` is returned by [`Barrier::wait()`] when all threads
+        --- in the [`Barrier`] have rendezvoused.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::Barrier;
+        ---
+        --- let barrier = Barrier::new(1);
+        --- let barrier_wait_result = barrier.wait();
+        --- ```
+        BarrierWaitResult: sync_BarrierWaitResultFunctions,
+        --- A Condition Variable
+        ---
+        --- Condition variables represent the ability to block a thread such that it
+        --- consumes no CPU time while waiting for an event to occur. Condition
+        --- variables are typically associated with a boolean predicate (a condition)
+        --- and a mutex. The predicate is always verified inside of the mutex before
+        --- determining that a thread must block.
+        ---
+        --- Functions in this module will block the current **thread** of execution.
+        --- Note that any attempt to use multiple mutexes on the same condition
+        --- variable may result in a runtime panic.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::{Arc, Mutex, Condvar};
+        --- use std::thread;
+        ---
+        --- let pair = Arc::new((Mutex::new(false), Condvar::new()));
+        --- let pair2 = Arc::clone(&pair);
+        ---
+        --- // Inside of our lock, spawn a new thread, and then wait for it to start.
+        --- thread::spawn(move || {
+        ---     let (lock, cvar) = &*pair2;
+        ---     let mut started = lock.lock().unwrap();
+        ---     *started = true;
+        ---     // We notify the condvar that the value has changed.
+        ---     cvar.notify_one();
+        --- });
+        ---
+        --- // Wait for the thread to start up.
+        --- let (lock, cvar) = &*pair;
+        --- let mut started = lock.lock().unwrap();
+        --- while !*started {
+        ---     started = cvar.wait(started).unwrap();
+        --- }
+        --- ```
+        Condvar: sync_CondvarFunctions,
+        --- A low-level synchronization primitive for one-time global execution.
+        ---
+        --- Previously this was the only "execute once" synchronization in `std`.
+        --- Other libraries implemented novel synchronizing types with `Once`, like
+        --- [`OnceLock<T>`] or [`LazyLock<T, F>`], before those were added to `std`.
+        --- `OnceLock<T>` in particular supersedes `Once` in functionality and should
+        --- be preferred for the common case where the `Once` is associated with data.
+        ---
+        --- This type can only be constructed with [`Once::new()`].
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::Once;
+        ---
+        --- static START: Once = Once::new();
+        ---
+        --- START.call_once(|| {
+        ---     // run initialization here
+        --- });
+        --- ```
+        ---
+        --- [`OnceLock<T>`]: crate::sync::OnceLock
+        --- [`LazyLock<T, F>`]: crate::sync::LazyLock
+        Once: sync_OnceFunctions,
+        --- State yielded to [`Once::call_once_force()`]’s closure parameter. The state
+        --- can be used to query the poison status of the [`Once`].
+        OnceState: sync_OnceStateFunctions,
+        --- A type indicating whether a timed wait on a condition variable returned
+        --- due to a time out or not.
+        ---
+        --- It is returned by the [`wait_timeout`] method.
+        ---
+        --- [`wait_timeout`]: Condvar::wait_timeout
+        WaitTimeoutResult: sync_WaitTimeoutResultFunctions,
         --- Atomic types
         ---
         --- Atomic types provide primitive shared-memory communication between
@@ -23881,6 +27277,226 @@ return (nil :: any) :: {
         --- println!("live threads: {}", old_thread_count + 1);
         --- ```
         atomic: {
+            --- An atomic fence for synchronization within a single thread.
+            ---
+            --- Like [`fence`], this function establishes synchronization with other atomic operations and
+            --- fences. However, unlike [`fence`], `compiler_fence` only establishes synchronization with
+            --- operations *in the same thread*. This may at first sound rather useless, since code within a
+            --- thread is typically already totally ordered and does not need any further synchronization.
+            --- However, there are cases where code can run on the same thread without being synchronized:
+            --- - The most common case is that of a *signal handler*: a signal handler runs in the same thread
+            ---   as the code it interrupted, but it is not synchronized with that code. `compiler_fence`
+            ---   can be used to establish synchronization between a thread and its signal handler, the same way
+            ---   that `fence` can be used to establish synchronization across threads.
+            --- - Similar situations can arise in embedded programming with interrupt handlers, or in custom
+            ---   implementations of preemptive green threads. In general, `compiler_fence` can establish
+            ---   synchronization with code that is guaranteed to run on the same hardware CPU.
+            ---
+            --- See [`fence`] for how a fence can be used to achieve synchronization. Note that just like
+            --- [`fence`], synchronization still requires atomic operations to be used in both threads -- it is
+            --- not possible to perform synchronization entirely with fences and non-atomic operations.
+            ---
+            --- `compiler_fence` does not emit any machine code. However, note that `compiler_fence` is also
+            --- *not* a "compiler barrier". It can be helpful to think of a `compiler_fence` as preventing the
+            --- compiler from reordering certain types of memory operations around it, but that is a simplified
+            --- model which fails to capture some of the nuances. The only actual guarantee made by
+            --- `compiler_fence` is establishing synchronization with signal handlers and similar kinds of code,
+            --- under the rules described in the [`fence`] documentation.
+            ---
+            --- `compiler_fence` corresponds to [`atomic_signal_fence`] in C and C++.
+            ---
+            --- [`atomic_signal_fence`]: https://en.cppreference.com/w/cpp/atomic/atomic_signal_fence
+            ---
+            --- # Panics
+            ---
+            --- Panics if `order` is [`Relaxed`].
+            ---
+            --- # Examples
+            ---
+            --- Without the two `compiler_fence` calls, the read of `IMPORTANT_VARIABLE` in `signal_handler`
+            --- is *undefined behavior* due to a data race, despite everything happening in a single thread.
+            --- This is because the signal handler is considered to run concurrently with its associated
+            --- thread, and explicit synchronization is required to pass data between a thread and its
+            --- signal handler. The code below uses two `compiler_fence` calls to establish the usual
+            --- release-acquire synchronization pattern (see [`fence`] for an image).
+            ---
+            --- ```
+            --- use std::sync::atomic::AtomicBool;
+            --- use std::sync::atomic::Ordering;
+            --- use std::sync::atomic::compiler_fence;
+            ---
+            --- static mut IMPORTANT_VARIABLE: usize = 0;
+            --- static IS_READY: AtomicBool = AtomicBool::new(false);
+            ---
+            --- fn main() {
+            ---     unsafe { IMPORTANT_VARIABLE = 42 };
+            ---     // Marks earlier writes as being released with future relaxed stores.
+            ---     compiler_fence(Ordering::Release);
+            ---     IS_READY.store(true, Ordering::Relaxed);
+            --- }
+            ---
+            --- fn signal_handler() {
+            ---     if IS_READY.load(Ordering::Relaxed) {
+            ---         // Acquires writes that were released with relaxed stores that we read from.
+            ---         compiler_fence(Ordering::Acquire);
+            ---         assert_eq!(unsafe { IMPORTANT_VARIABLE }, 42);
+            ---     }
+            --- }
+            --- ```
+            compiler_fence: (order: sync_atomic_Ordering) -> (),
+            --- An atomic fence.
+            ---
+            --- Fences create synchronization between themselves and atomic operations or fences in other
+            --- threads. It can be helpful to think of a fence as preventing the compiler and CPU from
+            --- reordering certain types of memory operations around it, but that is a simplified model which
+            --- fails to capture some of the nuances.
+            ---
+            --- There are 3 different ways to use an atomic fence:
+            ---
+            --- - atomic - fence synchronization: an atomic operation with (at least) [`Release`] ordering
+            ---   semantics synchronizes with a fence with (at least) [`Acquire`] ordering semantics.
+            --- - fence - atomic synchronization: a fence with (at least) [`Release`] ordering semantics
+            ---   synchronizes with an atomic operation with (at least) [`Acquire`] ordering semantics.
+            --- - fence - fence synchronization: a fence with (at least) [`Release`] ordering semantics
+            ---   synchronizes with a fence with (at least) [`Acquire`] ordering semantics.
+            ---
+            --- These 3 ways complement the regular, fence-less, atomic - atomic synchronization.
+            ---
+            --- ## Atomic - Fence
+            ---
+            --- An atomic operation on one thread will synchronize with a fence on another thread when:
+            ---
+            --- -   on thread 1:
+            ---     -   an atomic operation 'X' with (at least) [`Release`] ordering semantics on some atomic
+            ---         object 'm',
+            ---
+            --- -   is paired on thread 2 with:
+            ---     -   an atomic read 'Y' with any order on 'm',
+            ---     -   followed by a fence 'B' with (at least) [`Acquire`] ordering semantics.
+            ---
+            --- This provides a happens-before dependence between X and B.
+            ---
+            --- ```text
+            ---     Thread 1                                          Thread 2
+            ---
+            --- m.store(3, Release); X ---------
+            ---                                |
+            ---                                |
+            ---                                -------------> Y  if m.load(Relaxed) == 3 {
+            ---                                               B      fence(Acquire);
+            ---                                                      ...
+            ---                                                  }
+            --- ```
+            ---
+            --- ## Fence - Atomic
+            ---
+            --- A fence on one thread will synchronize with an atomic operation on another thread when:
+            ---
+            --- -   on thread:
+            ---     -   a fence 'A' with (at least) [`Release`] ordering semantics,
+            ---     -   followed by an atomic write 'X' with any ordering on some atomic object 'm',
+            ---
+            --- -   is paired on thread 2 with:
+            ---     -   an atomic operation 'Y' with (at least) [`Acquire`] ordering semantics.
+            ---
+            --- This provides a happens-before dependence between A and Y.
+            ---
+            --- ```text
+            ---     Thread 1                                          Thread 2
+            ---
+            --- fence(Release);      A
+            --- m.store(3, Relaxed); X ---------
+            ---                                |
+            ---                                |
+            ---                                -------------> Y  if m.load(Acquire) == 3 {
+            ---                                                      ...
+            ---                                                  }
+            --- ```
+            ---
+            --- ## Fence - Fence
+            ---
+            --- A fence on one thread will synchronize with a fence on another thread when:
+            ---
+            --- -   on thread 1:
+            ---     -   a fence 'A' which has (at least) [`Release`] ordering semantics,
+            ---     -   followed by an atomic write 'X' with any ordering on some atomic object 'm',
+            ---
+            --- -   is paired on thread 2 with:
+            ---     -   an atomic read 'Y' with any ordering on 'm',
+            ---     -   followed by a fence 'B' with (at least) [`Acquire`] ordering semantics.
+            ---
+            --- This provides a happens-before dependence between A and B.
+            ---
+            --- ```text
+            ---     Thread 1                                          Thread 2
+            ---
+            --- fence(Release);      A --------------
+            --- m.store(3, Relaxed); X ---------    |
+            ---                                |    |
+            ---                                |    |
+            ---                                -------------> Y  if m.load(Relaxed) == 3 {
+            ---                                     |-------> B      fence(Acquire);
+            ---                                                      ...
+            ---                                                  }
+            --- ```
+            ---
+            --- ## Mandatory Atomic
+            ---
+            --- Note that in the examples above, it is crucial that the access to `m` are atomic. Fences cannot
+            --- be used to establish synchronization between non-atomic accesses in different threads. However,
+            --- thanks to the happens-before relationship, any non-atomic access that happen-before the atomic
+            --- operation or fence with (at least) [`Release`] ordering semantics are now also properly
+            --- synchronized with any non-atomic accesses that happen-after the atomic operation or fence with
+            --- (at least) [`Acquire`] ordering semantics.
+            ---
+            --- ## Memory Ordering
+            ---
+            --- A fence which has [`SeqCst`] ordering, in addition to having both [`Acquire`] and [`Release`]
+            --- semantics, participates in the global program order of the other [`SeqCst`] operations and/or
+            --- fences.
+            ---
+            --- Accepts [`Acquire`], [`Release`], [`AcqRel`] and [`SeqCst`] orderings.
+            ---
+            --- # Panics
+            ---
+            --- Panics if `order` is [`Relaxed`].
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::atomic::AtomicBool;
+            --- use std::sync::atomic::fence;
+            --- use std::sync::atomic::Ordering;
+            ---
+            --- // A mutual exclusion primitive based on spinlock.
+            --- pub struct Mutex {
+            ---     flag: AtomicBool,
+            --- }
+            ---
+            --- impl Mutex {
+            ---     pub fn new() -> Mutex {
+            ---         Mutex {
+            ---             flag: AtomicBool::new(false),
+            ---         }
+            ---     }
+            ---
+            ---     pub fn lock(&self) {
+            ---         // Wait until the old value is `false`.
+            ---         while self
+            ---             .flag
+            ---             .compare_exchange_weak(false, true, Ordering::Relaxed, Ordering::Relaxed)
+            ---             .is_err()
+            ---         {}
+            ---         // This fence synchronizes-with store in `unlock`.
+            ---         fence(Ordering::Acquire);
+            ---     }
+            ---
+            ---     pub fn unlock(&self) {
+            ---         self.flag.store(false, Ordering::Release);
+            ---     }
+            --- }
+            --- ```
+            fence: (order: sync_atomic_Ordering) -> (),
             --- Signals the processor that it is inside a busy-wait spin-loop ("spin lock").
             ---
             --- This function is deprecated in favor of [`hint::spin_loop`].
@@ -23888,6 +27504,36 @@ return (nil :: any) :: {
             --- [`hint::spin_loop`]: crate::hint::spin_loop
             spin_loop_hint: () -> (),
         },
+    },
+    --- Types and Traits for working with asynchronous tasks.
+    task: {
+        --- A `Waker` is a handle for waking up a task by notifying its executor that it
+        --- is ready to be run.
+        ---
+        --- This handle encapsulates a [`RawWaker`] instance, which defines the
+        --- executor-specific wakeup behavior.
+        ---
+        --- The typical life of a `Waker` is that it is constructed by an executor, wrapped in a
+        --- [`Context`], then passed to [`Future::poll()`]. Then, if the future chooses to return
+        --- [`Poll::Pending`], it must also store the waker somehow and call [`Waker::wake()`] when
+        --- the future should be polled again.
+        ---
+        --- Implements [`Clone`], [`Send`], and [`Sync`]; therefore, a waker may be invoked
+        --- from any thread, including ones not in any way managed by the executor. For example,
+        --- this might be done to wake a future when a blocking function call completes on another
+        --- thread.
+        ---
+        --- Note that it is preferable to use `waker.clone_from(&new_waker)` instead
+        --- of `*waker = new_waker.clone()`, as the former will avoid cloning the waker
+        --- unnecessarily if the two wakers [wake the same task](Self::will_wake).
+        ---
+        --- Constructing a `Waker` from a [`RawWaker`] is unsafe.
+        --- Implementing the [`Wake`] trait is a safe alternative that requires memory allocation.
+        ---
+        --- [`Future::poll()`]: core::future::Future::poll
+        --- [`Poll::Pending`]: core::task::Poll::Pending
+        --- [`Wake`]: ../../alloc/task/trait.Wake.html
+        Waker: task_WakerFunctions,
     },
     --- Native threads.
     ---
@@ -24043,6 +27689,91 @@ return (nil :: any) :: {
     --- [`with`]: LocalKey::with
     --- [`thread_local!`]: crate::thread_local
     thread: {
+        --- Thread factory, which can be used in order to configure the properties of
+        --- a new thread.
+        ---
+        --- Methods can be chained on it in order to configure it.
+        ---
+        --- The two configurations available are:
+        ---
+        --- - [`name`]: specifies an [associated name for the thread][naming-threads]
+        --- - [`stack_size`]: specifies the [desired stack size for the thread][stack-size]
+        ---
+        --- The [`spawn`] method will take ownership of the builder and create an
+        --- [`io::Result`] to the thread handle with the given configuration.
+        ---
+        --- The [`thread::spawn`] free function uses a `Builder` with default
+        --- configuration and [`unwrap`]s its return value.
+        ---
+        --- You may want to use [`spawn`] instead of [`thread::spawn`], when you want
+        --- to recover from a failure to launch a thread, indeed the free function will
+        --- panic where the `Builder` method will return a [`io::Result`].
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::thread;
+        ---
+        --- let builder = thread::Builder::new();
+        ---
+        --- let handler = builder.spawn(|| {
+        ---     // thread code
+        --- }).unwrap();
+        ---
+        --- handler.join().unwrap();
+        --- ```
+        ---
+        --- [`stack_size`]: Builder::stack_size
+        --- [`name`]: Builder::name
+        --- [`spawn`]: Builder::spawn
+        --- [`thread::spawn`]: super::spawn
+        --- [`unwrap`]: crate::result::Result::unwrap
+        --- [naming-threads]: ./index.html#naming-threads
+        --- [stack-size]: ./index.html#stack-size
+        Builder: thread_BuilderFunctions,
+        --- A handle to a thread.
+        ---
+        --- Threads are represented via the `Thread` type, which you can get in one of
+        --- two ways:
+        ---
+        --- * By spawning a new thread, e.g., using the [`thread::spawn`]
+        ---   function, and calling [`thread`] on the [`JoinHandle`].
+        --- * By requesting the current thread, using the [`thread::current`] function.
+        ---
+        --- The [`thread::current`] function is available even for threads not spawned
+        --- by the APIs of this module.
+        ---
+        --- There is usually no need to create a `Thread` struct yourself, one
+        --- should instead use a function like `spawn` to create new threads, see the
+        --- docs of [`Builder`] and [`spawn`] for more details.
+        ---
+        --- [`thread::spawn`]: super::spawn
+        --- [`thread`]: super::JoinHandle::thread
+        --- [`JoinHandle`]: super::JoinHandle
+        --- [`thread::current`]: super::current::current
+        --- [`Builder`]: super::Builder
+        --- [`spawn`]: super::spawn
+        Thread: thread_ThreadFunctions,
+        --- Gets a handle to the thread that invokes it.
+        ---
+        --- # Examples
+        ---
+        --- Getting a handle to the current thread with `thread::current()`:
+        ---
+        --- ```
+        --- use std::thread;
+        ---
+        --- let handler = thread::Builder::new()
+        ---     .name("named thread".into())
+        ---     .spawn(|| {
+        ---         let handle = thread::current();
+        ---         assert_eq!(handle.name(), Some("named thread"));
+        ---     })
+        ---     .unwrap();
+        ---
+        --- handler.join().unwrap();
+        --- ```
+        current: () -> thread_Thread,
         --- Determines whether the current thread is panicking.
         ---
         --- This returns `true` both when the thread is unwinding due to a panic,
@@ -24214,6 +27945,45 @@ return (nil :: any) :: {
         --- [`thread::park_timeout`]: park_timeout
         --- [release sequence]: https://en.cppreference.com/w/cpp/atomic/memory_order#Release_sequence
         park: () -> (),
+        --- Blocks unless or until the current thread's token is made available or
+        --- the specified duration has been reached (may wake spuriously).
+        ---
+        --- The semantics of this function are equivalent to [`park`][park] except
+        --- that the thread will be blocked for roughly no longer than `dur`. This
+        --- method should not be used for precise timing due to anomalies such as
+        --- preemption or platform differences that might not cause the maximum
+        --- amount of time waited to be precisely `dur` long.
+        ---
+        --- See the [park documentation][park] for more details.
+        ---
+        --- # Platform-specific behavior
+        ---
+        --- Platforms which do not support nanosecond precision for sleeping will have
+        --- `dur` rounded up to the nearest granularity of time they can sleep for.
+        ---
+        --- # Examples
+        ---
+        --- Waiting for the complete expiration of the timeout:
+        ---
+        --- ```rust,no_run
+        --- use std::thread::park_timeout;
+        --- use std::time::{Instant, Duration};
+        ---
+        --- let timeout = Duration::from_secs(2);
+        --- let beginning_park = Instant::now();
+        ---
+        --- let mut timeout_remaining = timeout;
+        --- loop {
+        ---     park_timeout(timeout_remaining);
+        ---     let elapsed = beginning_park.elapsed();
+        ---     if elapsed >= timeout {
+        ---         break;
+        ---     }
+        ---     println!("restarting park_timeout after {elapsed:?}");
+        ---     timeout_remaining = timeout - elapsed;
+        --- }
+        --- ```
+        park_timeout: (dur: time_Duration) -> (),
         --- Uses [`park_timeout`].
         ---
         --- Blocks unless or until the current thread's token is made available or
@@ -24227,6 +27997,44 @@ return (nil :: any) :: {
         ---
         --- See the [park documentation][`park`] for more detail.
         park_timeout_ms: (ms: number) -> (),
+        --- Puts the current thread to sleep for at least the specified amount of time.
+        ---
+        --- The thread may sleep longer than the duration specified due to scheduling
+        --- specifics or platform-dependent functionality. It will never sleep less.
+        ---
+        --- This function is blocking, and should not be used in `async` functions.
+        ---
+        --- # Platform-specific behavior
+        ---
+        --- On Unix platforms, the underlying syscall may be interrupted by a
+        --- spurious wakeup or signal handler. To ensure the sleep occurs for at least
+        --- the specified duration, this function may invoke that system call multiple
+        --- times.
+        --- Platforms which do not support nanosecond precision for sleeping will
+        --- have `dur` rounded up to the nearest granularity of time they can sleep for.
+        ---
+        --- Currently, specifying a zero duration on Unix platforms returns immediately
+        --- without invoking the underlying [`nanosleep`] syscall, whereas on Windows
+        --- platforms the underlying [`Sleep`] syscall is always invoked.
+        --- If the intention is to yield the current time-slice you may want to use
+        --- [`yield_now`] instead.
+        ---
+        --- [`nanosleep`]: https://linux.die.net/man/2/nanosleep
+        --- [`Sleep`]: https://docs.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-sleep
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::{thread, time};
+        ---
+        --- let ten_millis = time::Duration::from_millis(10);
+        --- let now = time::Instant::now();
+        ---
+        --- thread::sleep(ten_millis);
+        ---
+        --- assert!(now.elapsed() >= ten_millis);
+        --- ```
+        sleep: (dur: time_Duration) -> (),
         --- Uses [`sleep`].
         ---
         --- Puts the current thread to sleep for at least the specified amount of time.
@@ -24285,5 +28093,292 @@ return (nil :: any) :: {
         --- [`Condvar`]: crate::sync::Condvar
         --- [`Mutex`]: crate::sync::Mutex
         yield_now: () -> (),
+    },
+    --- Temporal quantification.
+    ---
+    --- # Examples
+    ---
+    --- There are multiple ways to create a new [`Duration`]:
+    ---
+    --- ```
+    --- # use std::time::Duration;
+    --- let five_seconds = Duration::from_secs(5);
+    --- assert_eq!(five_seconds, Duration::from_millis(5_000));
+    --- assert_eq!(five_seconds, Duration::from_micros(5_000_000));
+    --- assert_eq!(five_seconds, Duration::from_nanos(5_000_000_000));
+    ---
+    --- let ten_seconds = Duration::from_secs(10);
+    --- let seven_nanos = Duration::from_nanos(7);
+    --- let total = ten_seconds + seven_nanos;
+    --- assert_eq!(total, Duration::new(10, 7));
+    --- ```
+    ---
+    --- Using [`Instant`] to calculate how long a function took to run:
+    ---
+    --- ```ignore (incomplete)
+    --- let now = Instant::now();
+    ---
+    --- // Calling a slow function, it may take a while
+    --- slow_function();
+    ---
+    --- let elapsed_time = now.elapsed();
+    --- println!("Running slow_function() took {} seconds.", elapsed_time.as_secs());
+    --- ```
+    time: {
+        --- A `Duration` type to represent a span of time, typically used for system
+        --- timeouts.
+        ---
+        --- Each `Duration` is composed of a whole number of seconds and a fractional part
+        --- represented in nanoseconds. If the underlying system does not support
+        --- nanosecond-level precision, APIs binding a system timeout will typically round up
+        --- the number of nanoseconds.
+        ---
+        --- [`Duration`]s implement many common traits, including [`Add`], [`Sub`], and other
+        --- [`ops`] traits. It implements [`Default`] by returning a zero-length `Duration`.
+        ---
+        --- [`ops`]: crate::ops
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::time::Duration;
+        ---
+        --- let five_seconds = Duration::new(5, 0);
+        --- let five_seconds_and_five_nanos = five_seconds + Duration::new(0, 5);
+        ---
+        --- assert_eq!(five_seconds_and_five_nanos.as_secs(), 5);
+        --- assert_eq!(five_seconds_and_five_nanos.subsec_nanos(), 5);
+        ---
+        --- let ten_millis = Duration::from_millis(10);
+        --- ```
+        ---
+        --- # Formatting `Duration` values
+        ---
+        --- `Duration` intentionally does not have a `Display` impl, as there are a
+        --- variety of ways to format spans of time for human readability. `Duration`
+        --- provides a `Debug` impl that shows the full precision of the value.
+        ---
+        --- The `Debug` output uses the non-ASCII "µs" suffix for microseconds. If your
+        --- program output may appear in contexts that cannot rely on full Unicode
+        --- compatibility, you may wish to format `Duration` objects yourself or use a
+        --- crate to do so.
+        Duration: time_DurationFunctions,
+        --- A measurement of a monotonically nondecreasing clock.
+        --- Opaque and useful only with [`Duration`].
+        ---
+        --- Instants are always guaranteed, barring [platform bugs], to be no less than any previously
+        --- measured instant when created, and are often useful for tasks such as measuring
+        --- benchmarks or timing how long an operation takes.
+        ---
+        --- Note, however, that instants are **not** guaranteed to be **steady**. In other
+        --- words, each tick of the underlying clock might not be the same length (e.g.
+        --- some seconds may be longer than others). An instant may jump forwards or
+        --- experience time dilation (slow down or speed up), but it will never go
+        --- backwards.
+        --- As part of this non-guarantee it is also not specified whether system suspends count as
+        --- elapsed time or not. The behavior varies across platforms and Rust versions.
+        ---
+        --- Instants are opaque types that can only be compared to one another. There is
+        --- no method to get "the number of seconds" from an instant. Instead, it only
+        --- allows measuring the duration between two instants (or comparing two
+        --- instants).
+        ---
+        --- The size of an `Instant` struct may vary depending on the target operating
+        --- system.
+        ---
+        --- Example:
+        ---
+        --- ```no_run
+        --- use std::time::{Duration, Instant};
+        --- use std::thread::sleep;
+        ---
+        --- fn main() {
+        ---    let now = Instant::now();
+        ---
+        ---    // we sleep for 2 seconds
+        ---    sleep(Duration::new(2, 0));
+        ---    // it prints '2'
+        ---    println!("{}", now.elapsed().as_secs());
+        --- }
+        --- ```
+        ---
+        --- [platform bugs]: Instant#monotonicity
+        ---
+        --- # OS-specific behaviors
+        ---
+        --- An `Instant` is a wrapper around system-specific types and it may behave
+        --- differently depending on the underlying operating system. For example,
+        --- the following snippet is fine on Linux but panics on macOS:
+        ---
+        --- ```no_run
+        --- use std::time::{Instant, Duration};
+        ---
+        --- let now = Instant::now();
+        --- let days_per_10_millennia = 365_2425;
+        --- let solar_seconds_per_day = 60 * 60 * 24;
+        --- let millennium_in_solar_seconds = 31_556_952_000;
+        --- assert_eq!(millennium_in_solar_seconds, days_per_10_millennia * solar_seconds_per_day / 10);
+        ---
+        --- let duration = Duration::new(millennium_in_solar_seconds, 0);
+        --- println!("{:?}", now + duration);
+        --- ```
+        ---
+        --- For cross-platform code, you can comfortably use durations of up to around one hundred years.
+        ---
+        --- # Underlying System calls
+        ---
+        --- The following system calls are [currently] being used by `now()` to find out
+        --- the current time:
+        ---
+        --- |  Platform |               System call                                            |
+        --- |-----------|----------------------------------------------------------------------|
+        --- | SGX       | [`insecure_time` usercall]. More information on [timekeeping in SGX] |
+        --- | UNIX      | [clock_gettime] with `CLOCK_MONOTONIC`                               |
+        --- | WASI      | [clock_gettime] with `CLOCK_MONOTONIC`                               |
+        --- | Darwin    | [clock_gettime] with `CLOCK_UPTIME_RAW`                              |
+        --- | VXWorks   | [clock_gettime] with `CLOCK_MONOTONIC`                               |
+        --- | SOLID     | `get_tim`                                                            |
+        --- | Windows   | [QueryPerformanceCounter]                                            |
+        ---
+        --- [currently]: crate::io#platform-specific-behavior
+        --- [QueryPerformanceCounter]: https://docs.microsoft.com/en-us/windows/win32/api/profileapi/nf-profileapi-queryperformancecounter
+        --- [`insecure_time` usercall]: https://edp.fortanix.com/docs/api/fortanix_sgx_abi/struct.Usercalls.html#method.insecure_time
+        --- [timekeeping in SGX]: https://edp.fortanix.com/docs/concepts/rust-std/#codestdtimecode
+        --- [clock_gettime]: https://pubs.opengroup.org/onlinepubs/9799919799/functions/clock_getres.html
+        ---
+        --- **Disclaimer:** These system calls might change over time.
+        ---
+        --- > Note: mathematical operations like [`add`] may panic if the underlying
+        --- > structure cannot represent the new point in time.
+        ---
+        --- [`add`]: Instant::add
+        ---
+        --- ## Monotonicity
+        ---
+        --- On all platforms `Instant` will try to use an OS API that guarantees monotonic behavior
+        --- if available, which is the case for all [tier 1] platforms.
+        --- In practice such guarantees are – under rare circumstances – broken by hardware, virtualization
+        --- or operating system bugs. To work around these bugs and platforms not offering monotonic clocks
+        --- [`duration_since`], [`elapsed`] and [`sub`](#impl-Sub-for-Instant) saturate to zero. In older
+        --- Rust versions this lead to a panic instead. [`checked_duration_since`] can be used to detect and
+        --- handle situations where monotonicity is violated, or `Instant`s are subtracted in the wrong order.
+        ---
+        --- This workaround obscures programming errors where earlier and later instants are accidentally
+        --- swapped. For this reason future Rust versions may reintroduce panics.
+        ---
+        --- [tier 1]: https://doc.rust-lang.org/rustc/platform-support.html
+        --- [`duration_since`]: Instant::duration_since
+        --- [`elapsed`]: Instant::elapsed
+        --- [`sub`]: Instant::sub
+        --- [`checked_duration_since`]: Instant::checked_duration_since
+        Instant: time_InstantFunctions,
+        --- A measurement of the system clock, useful for talking to
+        --- external entities like the file system or other processes.
+        ---
+        --- Distinct from the [`Instant`] type, this time measurement **is not
+        --- monotonic**. This means that you can save a file to the file system, then
+        --- save another file to the file system, **and the second file has a
+        --- `SystemTime` measurement earlier than the first**. In other words, an
+        --- operation that happens after another operation in real time may have an
+        --- earlier `SystemTime`!
+        ---
+        --- Consequently, comparing two `SystemTime` instances to learn about the
+        --- duration between them returns a [`Result`] instead of an infallible [`Duration`]
+        --- to indicate that this sort of time drift may happen and needs to be handled.
+        ---
+        --- Although a `SystemTime` cannot be directly inspected, the [`UNIX_EPOCH`]
+        --- constant is provided in this module as an anchor in time to learn
+        --- information about a `SystemTime`. By calculating the duration from this
+        --- fixed point in time, a `SystemTime` can be converted to a human-readable time,
+        --- or perhaps some other string representation.
+        ---
+        --- The size of a `SystemTime` struct may vary depending on the target operating
+        --- system.
+        ---
+        --- A `SystemTime` does not count leap seconds.
+        --- `SystemTime::now()`'s behavior around a leap second
+        --- is the same as the operating system's wall clock.
+        --- The precise behavior near a leap second
+        --- (e.g. whether the clock appears to run slow or fast, or stop, or jump)
+        --- depends on platform and configuration,
+        --- so should not be relied on.
+        ---
+        --- Example:
+        ---
+        --- ```no_run
+        --- use std::time::{Duration, SystemTime};
+        --- use std::thread::sleep;
+        ---
+        --- fn main() {
+        ---    let now = SystemTime::now();
+        ---
+        ---    // we sleep for 2 seconds
+        ---    sleep(Duration::new(2, 0));
+        ---    match now.elapsed() {
+        ---        Ok(elapsed) => {
+        ---            // it prints '2'
+        ---            println!("{}", elapsed.as_secs());
+        ---        }
+        ---        Err(e) => {
+        ---            // the system clock went backwards!
+        ---            println!("Great Scott! {e:?}");
+        ---        }
+        ---    }
+        --- }
+        --- ```
+        ---
+        --- # Platform-specific behavior
+        ---
+        --- The precision of `SystemTime` can depend on the underlying OS-specific time format.
+        --- For example, on Windows the time is represented in 100 nanosecond intervals whereas Linux
+        --- can represent nanosecond intervals.
+        ---
+        --- The following system calls are [currently] being used by `now()` to find out
+        --- the current time:
+        ---
+        --- |  Platform |               System call                                            |
+        --- |-----------|----------------------------------------------------------------------|
+        --- | SGX       | [`insecure_time` usercall]. More information on [timekeeping in SGX] |
+        --- | UNIX      | [clock_gettime (Realtime Clock)]                                     |
+        --- | WASI      | [clock_gettime (Realtime Clock)]                                     |
+        --- | Darwin    | [clock_gettime (Realtime Clock)]                                     |
+        --- | VXWorks   | [clock_gettime (Realtime Clock)]                                     |
+        --- | SOLID     | `SOLID_RTC_ReadTime`                                                 |
+        --- | Windows   | [GetSystemTimePreciseAsFileTime] / [GetSystemTimeAsFileTime]         |
+        ---
+        --- [currently]: crate::io#platform-specific-behavior
+        --- [`insecure_time` usercall]: https://edp.fortanix.com/docs/api/fortanix_sgx_abi/struct.Usercalls.html#method.insecure_time
+        --- [timekeeping in SGX]: https://edp.fortanix.com/docs/concepts/rust-std/#codestdtimecode
+        --- [clock_gettime (Realtime Clock)]: https://pubs.opengroup.org/onlinepubs/9799919799/functions/clock_getres.html
+        --- [GetSystemTimePreciseAsFileTime]: https://docs.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimepreciseasfiletime
+        --- [GetSystemTimeAsFileTime]: https://docs.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemtimeasfiletime
+        ---
+        --- **Disclaimer:** These system calls might change over time.
+        ---
+        --- > Note: mathematical operations like [`add`] may panic if the underlying
+        --- > structure cannot represent the new point in time.
+        ---
+        --- [`add`]: SystemTime::add
+        --- [`UNIX_EPOCH`]: SystemTime::UNIX_EPOCH
+        SystemTime: time_SystemTimeFunctions,
+        --- An error returned from the `duration_since` and `elapsed` methods on
+        --- `SystemTime`, used to learn how far in the opposite direction a system time
+        --- lies.
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::thread::sleep;
+        --- use std::time::{Duration, SystemTime};
+        ---
+        --- let sys_time = SystemTime::now();
+        --- sleep(Duration::from_secs(1));
+        --- let new_sys_time = SystemTime::now();
+        --- match sys_time.duration_since(new_sys_time) {
+        ---     Ok(_) => {}
+        ---     Err(e) => println!("SystemTimeError difference: {:?}", e.duration()),
+        --- }
+        --- ```
+        SystemTimeError: time_SystemTimeErrorFunctions,
     },
 }
