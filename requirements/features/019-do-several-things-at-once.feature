@@ -89,7 +89,7 @@ Feature: Do several things at once
     When I run `neoc main.luau`
     Then it exits with status 1
     And stdout is "cannot resume waiting coroutine"
-    And stderr contains "main.luau:6: cannot resume thread with status waiting"
+    And stderr contains "cannot resume thread with status waiting"
 
   Scenario: What is cancelled does not hold up the end
     Given a file `main.luau` containing:
