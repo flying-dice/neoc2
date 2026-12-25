@@ -43,11 +43,13 @@ pub struct Calls<'tcx> {
     system: System,
 }
 
-/// Functions of Rust itself that end the program at once: the crate that defines each, and its path there. Another function that
-/// calls one of them is still offered, because its signature does not say so.
+/// Functions of Rust itself that end the program at once: a type by whose name rustc knows the crate, and the path in that crate.
+/// Another function that calls one of them is still offered, because its signature does not say so.
 const ABORTING: &[(&str, &str)] = &[
-    ("alloc", "::alloc::handle_alloc_error"),
-    ("std", "::process::abort"),
+    // `alloc`
+    ("Vec", "::alloc::handle_alloc_error"),
+    // `std`
+    ("HashMap", "::process::abort"),
 ];
 
 /// How far rustc and `luau-vm` agreed to a call before one of them refused it, in this order.
@@ -155,12 +157,8 @@ impl<'tcx> Calls<'tcx> {
         if tcx.trait_of_assoc(id).is_some() {
             return Some("it belongs to a trait".to_owned());
         }
-        let path_in_crate = tcx.def_path(id).to_string_no_crate_verbose();
-        if ABORTING.contains(&(tcx.crate_name(id.krate).as_str(), &path_in_crate)) {
+        if self.aborts(id) {
             return Some("it aborts the program".to_owned());
-        }
-        if self.is_hidden_by_variant(id) {
-            return Some("in Rust, its path leads to the variant with the same name".to_owned());
         }
         if signature.safety().is_unsafe() && !attributes.safe_target_features {
             return Some("it is unsafe".to_owned());
@@ -179,18 +177,11 @@ impl<'tcx> Calls<'tcx> {
         None
     }
 
-    /// Whether it is in an `impl` of an enum that has a tuple or unit variant with its name.
-    fn is_hidden_by_variant(&self, id: DefId) -> bool {
-        let tcx = self.tcx;
-        let Some(implementation) = tcx.inherent_impl_of_assoc(id) else {
-            return false;
-        };
-        let of = tcx.type_of(implementation).instantiate_identity();
-        let definition = of.skip_norm_wip().ty_adt_def();
-        let name = tcx.item_name(id);
-        definition.filter(|of| of.is_enum()).is_some_and(|of| {
-            let mut variants = of.variants().iter();
-            variants.any(|variant| variant.name == name && variant.ctor.is_some())
+    fn aborts(&self, id: DefId) -> bool {
+        let path = self.tcx.def_path(id).to_string_no_crate_verbose();
+        ABORTING.iter().any(|(of_crate, aborting)| {
+            let of_crate = self.tcx.get_diagnostic_item(Symbol::intern(of_crate));
+            path == *aborting && of_crate.is_some_and(|other| other.krate == id.krate)
         })
     }
 
@@ -222,6 +213,19 @@ impl<'tcx> Calls<'tcx> {
 /// All types fit, and still nobody can make the call.
 fn refused<'tcx, T>(reason: String) -> Result<T, Stop<'tcx>> {
     Err(Stop::Refused(Stage::Whole, reason))
+}
+
+fn result_in_source(value: Ty<'_>, luau: &LuauType) -> Returns {
+    if let LuauType::Held(_) = luau {
+        return Returns::Object;
+    }
+    match value.kind() {
+        ty::Never => Returns::Never,
+        ty::Ref(..) => Returns::Text,
+        // The short name can be one that only the crate has for it.
+        ty::Adt(..) => Returns::Other(format!("::{}", with_no_trimmed_paths!(value.to_string()))),
+        _ => Returns::Other(value.to_string()),
+    }
 }
 
 /// Why no choice of types has fitted so far.
@@ -313,9 +317,10 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }
         let result = self.result(value, written_value)?;
         let fitting = Fitting {
+            function: self.tcx.def_path_hash(self.id),
             path: self.path,
             parameters,
-            result_in_source: self.result_in_source(value, &result.luau),
+            result_in_source: result_in_source(value, &result.luau),
             result,
             code: error
                 .map(|error| self.code(error, written_error))
@@ -561,21 +566,6 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }
         let reason = format!("it gives `{}`", self.short(value, written));
         Err(Stop::Refused(Stage::Result, reason))
-    }
-
-    fn result_in_source(&self, value: Ty<'tcx>, luau: &LuauType) -> Returns {
-        if let LuauType::Held(_) = luau {
-            return Returns::Object;
-        }
-        match value.kind() {
-            ty::Never => Returns::Never,
-            ty::Ref(..) => Returns::Text,
-            // The short name can be one that only the crate has for it.
-            ty::Adt(..) => {
-                Returns::Other(format!("::{}", with_no_trimmed_paths!(value.to_string())))
-            }
-            _ => Returns::Other(value.to_string()),
-        }
     }
 
     /// The name of the error's type as a code. For every crate it is the same rule, so it makes no difference if

@@ -2,19 +2,19 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 98 | 32 |
+| all | 99 | 34 |
 | associated function | 5 | 5 |
 | crate | 2 | 0 |
 | enum | 3 | 0 |
-| field | 0 | 6 |
-| function | 36 | 3 |
+| field | 0 | 7 |
+| function | 37 | 3 |
 | macro | 0 | 1 |
 | method | 1 | 6 |
 | module | 40 | 4 |
 | primitive type | 1 | 0 |
 | struct | 8 | 1 |
 | type alias | 1 | 0 |
-| variant | 1 | 6 |
+| variant | 1 | 7 |
 
 ## Every public item
 
@@ -72,6 +72,9 @@
 - module `paths::hides_variants`: a table
 - function `paths::hides_variants::Circle`: offered as `() -> u32`
 - variant `paths::hides_variants::Circle`: not available: scripts only get functions
+- function `paths::hides_variants::Cube`: offered as `(f64) -> paths::hides_variants::Shape`
+- variant `paths::hides_variants::Cube`: not available: rustc refuses it: its path leads to another item
+- field `paths::hides_variants::Cube::0`: not available: scripts only get functions
 - enum `paths::hides_variants::Shape`: a table
 - function `paths::hides_variants::Square`: offered as `() -> u32`
 - variant `paths::hides_variants::Square`: not available: rustc refuses it: this function takes 0 arguments but 1 argument was supplied
