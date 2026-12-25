@@ -67,7 +67,7 @@ const MODULES: &[Module] = &[Module {
     methods_of: None,
 }];
 
-/// Files that wait. One of them tries to go on after that.
+/// Files that wait or yield. Some of them try to go on after that.
 struct WaitingFiles;
 
 impl Files for WaitingFiles {
@@ -80,10 +80,14 @@ impl Files for WaitingFiles {
     }
 
     fn real_path(&self, file: &Path) -> Option<PathBuf> {
-        ["/shop/waits.luau", "/shop/escapes.luau"]
-            .iter()
-            .any(|known| file == Path::new(known))
-            .then(|| file.to_owned())
+        [
+            "/shop/waits.luau",
+            "/shop/escapes.luau",
+            "/shop/yields.luau",
+        ]
+        .iter()
+        .any(|known| file == Path::new(known))
+        .then(|| file.to_owned())
     }
 
     fn is_directory(&self, path: &Path) -> bool {
@@ -91,19 +95,19 @@ impl Files for WaitingFiles {
     }
 
     fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
-        let escape = if file.ends_with("escapes.luau") {
+        let source = if file.ends_with("waits.luau") {
+            "task.wait()"
+        } else if file.ends_with("escapes.luau") {
             "task.defer(function(me)
                 for _, resume in { task.defer, task.spawn, coroutine.resume } do
                     note((string.gsub(select(-1, pcall(resume, me)), '^.*: ', '')))
                 end
-            end, coroutine.running())"
+            end, coroutine.running())
+            task.wait()"
         } else {
-            ""
+            "task.defer(coroutine.resume, coroutine.running()) coroutine.yield()"
         };
-        Ok(format!(
-            "local task = require('@neoc/task') {escape} task.wait() note('went on') return 1"
-        )
-        .into())
+        Ok(format!("local task = require('@neoc/task') {source} note('went on') return 1").into())
     }
 
     fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> {
@@ -514,12 +518,14 @@ fn odd_times_are_no_time_or_a_very_long_one() {
 
 #[test]
 fn a_module_that_waits_does_not_go_on() {
-    let source = "note(select(2, pcall(require, './waits')))";
-    assert!(notes(source).ends_with("module can not yield"));
+    for name in ["waits", "yields"] {
+        let source = format!("note(select(2, pcall(require, './{name}')))");
+        assert!(notes(&source).ends_with("module can not yield"), "{name}");
+    }
     let source = "pcall(require, './escapes')";
     assert_eq!(
         notes(source),
-        "this coroutine is already waiting or deferred cannot resume thread with status waiting cannot resume waiting coroutine"
+        "cannot resume dead coroutine cannot resume thread with status dead cannot resume dead coroutine"
     );
 }
 
@@ -1000,16 +1006,17 @@ fn what_ends_before_its_turn_lets_go_of_its_arguments() {
     });
     let source = "
         for i = 1, 60 do
-            local delayed = task.delay(60, function() end, string.rep(tostring(i), 200000))
+            local text = string.rep(tostring(i), 200000)
+            local delayed = task.delay(60, function() end, text)
             assert(coroutine.resume(delayed))
             local wrapped = coroutine.wrap(function(text)
                 task.delay(60, coroutine.running(), text)
                 error('failed')
             end)
-            assert(not pcall(wrapped, string.rep(tostring(i), 200000)))
+            assert(not pcall(wrapped, text))
             task.spawn(function(text)
                 task.delay(60, coroutine.running(), text)
-            end, string.rep(tostring(i), 200000))
+            end, text)
         end
         note('done')";
     assert_eq!(run_in(&mut vm, source), ("done".into(), Ok(())));

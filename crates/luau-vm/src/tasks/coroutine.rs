@@ -7,7 +7,7 @@ use std::{
 
 use luau_sys::*;
 
-use super::{has_ended, is_script, is_waiting, resume_script, set_waiting, unschedule};
+use super::{has_ended, is_script, is_waiting, resume_script, stop_waiting, unschedule};
 use crate::{schedule::Coroutine, state::raise};
 
 /// Puts these in the place of Luau's own.
@@ -44,8 +44,7 @@ unsafe extern "C-unwind" fn close(l: *mut lua_State) -> c_int {
         let can_close = !coroutine.is_null()
             && (lua_costatus(l, coroutine) == LUA_COSUS || has_ended(l, coroutine));
         if can_close {
-            unschedule(l, coroutine);
-            set_waiting(coroutine, false);
+            stop_waiting(l, coroutine);
         }
         call_in_place(l, FIRST_UPVALUE)
     }

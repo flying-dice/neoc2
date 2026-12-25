@@ -113,7 +113,7 @@ pub(crate) struct Turn {
     pub finish: Option<Finish>,
 }
 
-/// A coroutine is in here at most once.
+/// A coroutine is in here at most once, and not when it has ended: whatever resumes coroutines takes them out then.
 #[derive(Default)]
 pub(crate) struct Schedule {
     entries: HashMap<Coroutine, Entry>,
@@ -123,8 +123,6 @@ pub(crate) struct Schedule {
     turns: BTreeMap<u64, Coroutine>,
     /// Of two for the same moment, the one that was scheduled first comes first.
     timers: BTreeMap<(Instant, u64), Coroutine>,
-    /// How many were added by something else since [`Self::count_new_and_sweep`] last looked.
-    new_since_sweep: usize,
     /// The calls that have not started.
     new_calls: BTreeMap<u64, (Coroutine, Call)>,
     /// Made when a script first needs it, and gone at its end.
@@ -232,43 +230,6 @@ impl Schedule {
             ResumeWhen::AfterCall(Some(call)) => call.cancel(self.background.as_ref()),
         }
         Some(entry.anchor)
-    }
-
-    /// Takes out the coroutines that have ended before their turn, because something else resumed them. Call it once for each one that did
-    /// not add itself, because it counts these. Those that wait leave by themselves when they are resumed.
-    ///
-    /// It looks only when a third of those with a turn or a time can be new, so that the cost for each one stays the same.
-    pub fn count_new_and_sweep(&mut self, has_ended: impl Fn(Coroutine) -> bool) -> Vec<Anchor> {
-        const FEWEST: usize = 64;
-        self.new_since_sweep += 1;
-        // One that waits for a call cannot have ended.
-        let count = self.turns.len() + self.timers.len();
-        if self.new_since_sweep < FEWEST.max(count / 3) {
-            return Vec::new();
-        }
-        self.new_since_sweep = 0;
-        // Going through `entries` would take as long as for the most that it ever held.
-        let ended: Vec<_> = self
-            .turns
-            .values()
-            .chain(self.timers.values())
-            .copied()
-            .filter(|coroutine| has_ended(*coroutine))
-            .collect();
-        ended
-            .into_iter()
-            .filter_map(|coroutine| self.remove(coroutine))
-            .collect()
-    }
-
-    /// The coroutine with the earliest time, if none has its turn. A call may still finish before that.
-    pub fn next_timer(&self) -> Option<Coroutine> {
-        if !self.turns.is_empty() {
-            return None;
-        }
-        self.timers
-            .first_key_value()
-            .map(|(_, coroutine)| *coroutine)
     }
 
     /// The last turn that there is now. What comes up later is for the next round, so that calls go on in between.

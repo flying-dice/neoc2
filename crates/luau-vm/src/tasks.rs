@@ -89,7 +89,7 @@ impl<T: ?Sized> KeptText<T> {
 /// raise it. One that has called `coroutine.yield` waits for just that.
 ///
 /// A coroutine has one turn or time at most. `spawn` and `resume` use it up, and `defer` and `delay` refuse a coroutine that has one.
-/// `coroutine.resume` leaves one from `defer` or `delay` as it is, so the coroutine is resumed again then, unless it waits by then.
+/// `coroutine.resume` leaves one from `defer` or `delay` as it is, so the coroutine is resumed again then, unless it has ended or waits by then.
 ///
 /// `coroutine.close` cancels one, and drops what it waits for.
 ///
@@ -208,12 +208,6 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
     // SAFETY: as for `run`.
     unsafe {
         loop {
-            // The script need not stay for one that something else resumed until its end.
-            while let Some(coroutine) = with_tasks(main, |tasks| tasks.schedule.next_timer())
-                && lua_costatus(main, coroutine) != LUA_COSUS
-            {
-                unschedule(main, coroutine);
-            }
             if with_tasks(main, |tasks| tasks.schedule.is_empty()) {
                 return Ok(());
             }
@@ -313,10 +307,11 @@ unsafe fn take_turn(l: *mut lua_State, turn: Turn) {
     // SAFETY: as above. The coroutine is alive because of its anchor, and then because of what is on the stack.
     unsafe {
         let count = push_anchored(l, anchor);
-        // It may have ended before its turn, if something else resumed it.
-        if lua_costatus(l, coroutine) != LUA_COSUS {
-            return;
-        }
+        debug_assert_eq!(
+            lua_costatus(l, coroutine),
+            LUA_COSUS,
+            "a coroutine that has ended still has a turn"
+        );
         move_arguments(l, coroutine, count);
         lua_settop(l, 1);
         with_tasks(l, |tasks| tasks.finish = finish);
@@ -798,26 +793,7 @@ unsafe fn prepare_to_schedule(
     unsafe {
         let coroutine = coroutine_to_schedule(l, argument, expected);
         check_can_schedule(l, coroutine);
-        release_ended(l);
         (coroutine, anchor_with_arguments(l, argument))
-    }
-}
-
-/// Lets go of coroutines that something else has finished before their turn. Without this, a script could fill the memory with them.
-///
-/// # Safety
-/// `l` must be running a call.
-unsafe fn release_ended(l: *mut lua_State) {
-    // SAFETY: as above. The anchors come from the schedule, so nothing uses them again.
-    unsafe {
-        let ended = with_tasks(l, |tasks| {
-            tasks
-                .schedule
-                .count_new_and_sweep(|coroutine| has_ended(l, coroutine))
-        });
-        for anchor in ended {
-            release(l, anchor);
-        }
     }
 }
 
@@ -835,8 +811,7 @@ unsafe fn has_ended(l: *mut lua_State, coroutine: Coroutine) -> bool {
 unsafe fn check_can_schedule(l: *mut lua_State, coroutine: Coroutine) {
     // SAFETY: as above.
     unsafe {
-        // One can wait and not be scheduled: that of a module, which cannot wait, and stays where it is.
-        if is_waiting(coroutine) || with_tasks(l, |tasks| tasks.schedule.contains(coroutine)) {
+        if with_tasks(l, |tasks| tasks.schedule.contains(coroutine)) {
             raise(l, "this coroutine is already waiting or deferred");
         }
         if has_ended(l, coroutine) {
@@ -881,11 +856,23 @@ unsafe fn check_can_wait(l: *mut lua_State) {
     }
 }
 
+/// Drops what a coroutine waits for, and takes its turn away. The caller must see to it that nothing goes on with it. Raises nothing.
+///
+/// # Safety
+/// As for [`unschedule`]. The coroutine must be alive.
+pub(crate) unsafe fn stop_waiting(l: *mut lua_State, coroutine: Coroutine) {
+    // SAFETY: as above.
+    unsafe {
+        unschedule(l, coroutine);
+        set_waiting(coroutine, false);
+    }
+}
+
 /// Raises nothing.
 ///
 /// # Safety
 /// `l` must belong to a VM with [`install`]ed tasks, and be running a call or be the idle main state.
-pub(crate) unsafe fn unschedule(l: *mut lua_State, coroutine: Coroutine) {
+unsafe fn unschedule(l: *mut lua_State, coroutine: Coroutine) {
     // SAFETY: as above.
     unsafe {
         if let Some(anchor) = with_tasks(l, |tasks| tasks.schedule.remove(coroutine)) {
