@@ -62,7 +62,7 @@ pub struct Key(pub Item);
 /// Any value of a script, for a function that does nothing with it but take it, such as Rust's `drop`. An object is
 /// gone for the script. Of others, the function gets nothing.
 ///
-/// As a `&str`, it is only there for the call, so no object can keep one. Otherwise a script could put one into another
+/// Like a `&str` argument, it is only there for the call, so no object can keep one. Otherwise a script could put one into another
 /// without an end, and to drop them all would need more stack than there is:
 ///
 /// ```compile_fail

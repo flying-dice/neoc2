@@ -93,8 +93,8 @@ static int count(lua_State* L) {
     Counter* counter = static_cast<Counter*>(lua_touserdatatagged(L, 1, OBJECT_TAG));
     if (!counter || counter->type != &COUNTER_TYPE) luaL_typeerrorL(L, 1, "Counter");
     if (counter->uses != 0 || counter->is_gone) luaL_error(L, "in use or gone");
+    double by = luaL_checknumber(L, 2); // It can raise, so it comes before the mark.
     counter->uses = -1;
-    double by = luaL_checknumber(L, 2);
     counter->count += by;
     lua_pushnumber(L, counter->count);
     counter->uses = 0;

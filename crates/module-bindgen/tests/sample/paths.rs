@@ -232,6 +232,12 @@ pub mod hides_variants {
     pub enum Shape {
         Circle,
         Square(f64),
+        Cube(f64),
+    }
+    /// With the types of the variant, so rustc would take it for that one.
+    #[expect(non_snake_case)]
+    pub fn Cube(_: f64) -> Shape {
+        Shape::Circle
     }
     #[expect(non_snake_case)]
     pub fn Circle() -> u32 {

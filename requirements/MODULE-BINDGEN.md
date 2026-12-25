@@ -67,7 +67,9 @@ And this prints its bindings, for a file `bindings.rs` of the package:
 
 The package passes them to `luau-vm`, and then `require("@rust/shop")` works in its scripts:
 
-    vm.add_require(files, &[bindings::MODULE])?;
+    vm.add_require(files, &[bindings::MODULE], luau_vm::Permissions::everything())?;
+
+For scripts that are not to get every function, the package says instead [what each one needs](../decisions/2026-12-25-refuse-what-a-script-was-not-allowed.md).
 
 All three take the name that the package has for the crate. `std`, `core` and `alloc` are always there. If the package calls another crate `core`,
 only that one gets a report under this name, and so with `alloc`. The package must have the Rust version of our `rust-toolchain.toml`. It must not
@@ -98,7 +100,8 @@ A line of the report says one of these:
     A function can return one.
   - "it aborts the program": the bindgen knows this of `std::process::abort` and `std::alloc::handle_alloc_error`. A function that calls one of
     them is still offered, because a compiled crate does not say so. A second `Module` can refuse it, as described below.
-  - "in Rust, its path leads to the variant with the same name": as with a function `Shape::Circle` of an enum with a variant `Circle(f64)`.
+  - "rustc refuses it: its path leads to another item": as with a function `Shape::Circle` of an enum with a variant `Circle(f64)`. Rust calls the
+    variant.
   - "a compiled crate does not say whether its `extern crate` is hidden": a `pub use` does say it. So what `alloc` offers is there with
     `pub extern crate alloc as inner;` and `pub use inner as alloc;`. For a crate that the package uses, `pub use other_crate;` is enough
     from edition 2018 on.
@@ -143,7 +146,7 @@ and `&mut String` are not available.
 - To the checker too, a type is the same one in the files of all crates, whatever name each of them has for it. Only if a crate uses two versions of
   another one, their types get an id that the files of others do not have. And a type that each system defines somewhere else is only the same one in
   the files of two crates if both have it on the same systems.
-- There are three mistakes that the checker does not find, and that are errors when the script runs:
+- Between crates, there are three mistakes that the checker does not find, and that are errors when the script runs:
   - a method that does not exist, on a value from a function of another crate, as in `local age = shop.age()` and then `age:refuel()`. Only the file
     of the type's own crate has its methods.
   - with Luau's new solver, a variable of the wrong type between two crates, as in `local opened = shop.opened()`, which gives an `Instant`, and

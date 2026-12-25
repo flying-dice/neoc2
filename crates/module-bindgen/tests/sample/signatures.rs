@@ -209,7 +209,7 @@ pub mod held {
         }
     }
 
-    /// The path of each function leads to the variant, except for `Names`: that variant is no function.
+    /// A tuple variant hides the associated function with its name, and a variant with named fields does not.
     pub enum Hiding {
         Make(u32),
         Give(u32),
@@ -218,10 +218,12 @@ pub mod held {
 
     #[expect(non_snake_case)]
     impl Hiding {
+        /// With the types of the variant, so rustc would take the wrong one.
         pub fn Make(_: u32) -> Self {
             Self::Names { field: 0 }
         }
 
+        /// Its type has no name that a binding could check.
         pub fn Give(_: u32) -> private::Unnamed {
             private::Unnamed
         }

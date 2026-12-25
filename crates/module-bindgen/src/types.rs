@@ -87,7 +87,7 @@ impl<'a> SignaturePrinter<'a> {
         let mut names = BTreeMap::new();
         let mut taken = BTreeSet::new();
         for of in held_types {
-            let mut name = luau_name(&of.path, crate_name);
+            let mut name = luau_type_name(&of.path, crate_name);
             while !taken.insert(name.clone()) {
                 name.push('_');
             }
@@ -200,8 +200,9 @@ impl<'a> SignaturePrinter<'a> {
     }
 }
 
-/// As in `time_Duration` for `std::time::Duration`, or `std_time_Duration` in the file of another crate.
-fn luau_name(path: &str, crate_name: &str) -> String {
+/// As in `time_Duration` for `std::time::Duration`, or `std_time_Duration` in the file of another crate. It gets a
+/// `_` behind it where it could be another name of Luau or of the file.
+fn luau_type_name(path: &str, crate_name: &str) -> String {
     let mut in_path: Vec<_> = names_in(path).collect();
     if in_path[0] == crate_name {
         in_path.remove(0);

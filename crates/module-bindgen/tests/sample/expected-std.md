@@ -77,7 +77,7 @@
 - associated function `std::fs::File::options`: offered as `() -> OpenOptions`
 - method `std::fs::File::set_len`: offered as `(&File, u64) -> (), or an error by its kind, else 'error'`
 - method `std::fs::File::set_modified`: offered as `(&File, SystemTime) -> (), or an error by its kind, else 'error'`
-- method `std::fs::File::set_permissions`: offered as `(&File, Permissions) -> (), or an error by its kind, else 'error'`
+- method `std::fs::File::set_permissions`: offered as `(&File, std::fs::Permissions) -> (), or an error by its kind, else 'error'`
 - method `std::fs::File::set_times`: offered as `(&File, FileTimes) -> (), or an error by its kind, else 'error'`
 - method `std::fs::File::sync_all`: offered as `(&File) -> (), or an error by its kind, else 'error'`
 - method `std::fs::File::sync_data`: offered as `(&File) -> (), or an error by its kind, else 'error'`
@@ -99,11 +99,11 @@
 - method `std::fs::Metadata::is_symlink`: offered as `(&Metadata) -> bool`
 - method `std::fs::Metadata::len`: offered as `(&Metadata) -> u64`
 - method `std::fs::Metadata::modified`: offered as `(&Metadata) -> SystemTime, or an error by its kind, else 'error'`
-- method `std::fs::Metadata::permissions`: offered as `(&Metadata) -> Permissions`
+- method `std::fs::Metadata::permissions`: offered as `(&Metadata) -> std::fs::Permissions`
 - associated function `std::fs::OpenOptions::new`: offered as `() -> OpenOptions`
 - method `std::fs::OpenOptions::open`: offered as `(&OpenOptions, &str) -> File, or an error by its kind, else 'error'`
-- method `std::fs::Permissions::readonly`: offered as `(&Permissions) -> bool`
-- method `std::fs::Permissions::set_readonly`: offered as `(&mut Permissions, bool) -> ()`
+- method `std::fs::Permissions::readonly`: offered as `(&std::fs::Permissions) -> bool`
+- method `std::fs::Permissions::set_readonly`: offered as `(&mut std::fs::Permissions, bool) -> ()`
 - variant `std::fs::TryLockError::Error`: offered as `(std::io::Error) -> std::fs::TryLockError`
 - function `std::fs::canonicalize`: offered as `(&str) -> PathBuf, or an error by its kind, else 'error'`
 - function `std::fs::copy`: offered as `(&str, &str) -> u64, or an error by its kind, else 'error'`
@@ -120,7 +120,7 @@
 - function `std::fs::remove_dir_all`: offered as `(&str) -> (), or an error by its kind, else 'error'`
 - function `std::fs::remove_file`: offered as `(&str) -> (), or an error by its kind, else 'error'`
 - function `std::fs::rename`: offered as `(&str, &str) -> (), or an error by its kind, else 'error'`
-- function `std::fs::set_permissions`: offered as `(&str, Permissions) -> (), or an error by its kind, else 'error'`
+- function `std::fs::set_permissions`: offered as `(&str, std::fs::Permissions) -> (), or an error by its kind, else 'error'`
 - function `std::fs::set_times`: offered as `(&str, FileTimes) -> (), or an error by its kind, else 'error'`
 - function `std::fs::set_times_nofollow`: offered as `(&str, FileTimes) -> (), or an error by its kind, else 'error'`
 - function `std::fs::soft_link`: offered as `(&str, &str) -> (), or an error by its kind, else 'error'`

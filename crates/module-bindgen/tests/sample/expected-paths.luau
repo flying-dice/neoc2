@@ -43,6 +43,8 @@ export type i64 = typeof(setmetatable({} :: {
 
 export type hidden_by_constructors_Shape = typeof(setmetatable({} :: { ["@type"]: "paths::hidden_by_constructors::Shape" }, {} :: {  }))
 
+export type hides_variants_Shape = typeof(setmetatable({} :: { ["@type"]: "paths::hides_variants::Shape" }, {} :: {  }))
+
 type stability_CursorFunctions = {
     count: () -> number,
     method: (self: stability_Cursor) -> (),
@@ -101,6 +103,8 @@ return (nil :: any) :: {
     --- The variants keep their names as such, and have lines too.
     hides_variants: {
         Circle: () -> number,
+        --- With the types of the variant, so rustc would take it for that one.
+        Cube: (number) -> hides_variants_Shape,
         Square: () -> number,
     },
     --- In the alphabet, `type` comes after `sun`. In Rust source it is `r#type`, which would come before.
