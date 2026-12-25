@@ -12,6 +12,7 @@ pub enum Error {
     CurrentDirectory(io::Error),
     EndOfInput,
     ExecutablePath(io::Error),
+    ExpensivePasswordHash,
     Input(io::Error),
     NoHandleLeft,
     NoHomeDirectory,
@@ -43,10 +44,9 @@ pub enum Error {
     UnknownHash(String),
     UnknownMode(String),
     UnknownOutput(String),
-    /// No processor at this place.
-    UnknownProcessor,
     VariableName(String),
     VariableValue(String),
+    VariableWithoutValue(String),
     Writing(io::Error),
     /// What has another length than this number of bytes.
     WrongLength(&'static str, usize),
@@ -66,7 +66,10 @@ impl Error {
             | Self::Spawning(error)
             | Self::Writing(error) => error.kind(),
             Self::CannotOpen => io::ErrorKind::InvalidData,
-            Self::CannotSeal | Self::PasswordHash(_) | Self::Random(_) => io::ErrorKind::Other,
+            Self::CannotSeal
+            | Self::ExpensivePasswordHash
+            | Self::PasswordHash(_)
+            | Self::Random(_) => io::ErrorKind::Other,
             Self::EndOfInput => io::ErrorKind::UnexpectedEof,
             Self::NoHandleLeft => io::ErrorKind::QuotaExceeded,
             Self::NoHomeDirectory => io::ErrorKind::NotFound,
@@ -76,9 +79,9 @@ impl Error {
             | Self::UnknownHash(_)
             | Self::UnknownMode(_)
             | Self::UnknownOutput(_)
-            | Self::UnknownProcessor
             | Self::VariableName(_)
             | Self::VariableValue(_)
+            | Self::VariableWithoutValue(_)
             | Self::WrongLength(..) => io::ErrorKind::InvalidInput,
         }
     }
@@ -95,6 +98,9 @@ impl fmt::Display for Error {
             }
             Self::EndOfInput => f.write_str("end of file"),
             Self::ExecutablePath(error) => write!(f, "failed to get executable path: {error}"),
+            Self::ExpensivePasswordHash => f.write_str(
+                "the password hash asks for more memory or time than any that this makes",
+            ),
             Self::Input(error) => write!(f, "Error reading input: {error}"),
             Self::NoHandleLeft => f.write_str("This thread has opened too many files"),
             Self::NoHomeDirectory => f.write_str("failed to get home directory"),
@@ -127,12 +133,14 @@ impl fmt::Display for Error {
             Self::UnknownHash(name) => write!(f, "unknown hash function: {name}"),
             Self::UnknownMode(mode) => write!(f, "Error decoding mode: {mode}"),
             Self::UnknownOutput(kind) => write!(f, "Invalid stdio kind: {kind}"),
-            Self::UnknownProcessor => f.write_str("there is no processor at this place"),
             Self::VariableName(name) => {
                 write!(f, "not a name of an environment variable: {name:?}")
             }
             Self::VariableValue(name) => {
                 write!(f, "the environment variable {name} cannot hold a zero byte")
+            }
+            Self::VariableWithoutValue(name) => {
+                write!(f, "the environment variable {name} has no value")
             }
             Self::Writing(error) => write!(f, "Error writing file: {error}"),
             Self::WrongLength(what, expected) => write!(f, "{what} should be {expected} bytes"),

@@ -76,3 +76,17 @@ fn a_hash_knows_its_password() {
     assert!(!is_password(&hash, b"plums").unwrap());
     assert!(!is_password(b"pears", b"pears").unwrap());
 }
+
+/// These costs would keep the script busy for hours, or take all the memory.
+#[test]
+fn a_hash_cannot_ask_for_more_than_this_would() {
+    for costs in [
+        "m=1048577,t=1,p=1",
+        "m=1048576,t=5,p=1",
+        "m=8,t=4294967295,p=1",
+    ] {
+        let hash = format!("$argon2id$v=19${costs}$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3g");
+        let refused = is_password(hash.as_bytes(), b"pears").unwrap_err();
+        assert!(matches!(refused, Error::ExpensivePasswordHash), "{costs}");
+    }
+}

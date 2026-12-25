@@ -110,11 +110,10 @@ Feature: Run my Lute project
       """
 
   Scenario: A file that is older than 1970 counts as from 1970, because no duration is less than 0
-    Given a file `main.luau` containing:
+    Given a file `prices` that was last changed in 1960
+    And a file `main.luau` containing:
       """
       local fs = require("@lute/fs")
-      fs.close(fs.open("prices", "w"))
-      require("@lute/process").run({ "touch", "-t", "196001010000", "prices" })
       print(fs.stat("prices").type, fs.stat("prices").modified:toSeconds())
       """
     When I run `neoc main.luau`
@@ -126,8 +125,12 @@ Feature: Run my Lute project
       local process = require("@lute/process")
       print("pears")
       require("@lute/io").write("and ", "plums\n")
-      process.system("echo cherries", { stdio = "inherit" })
+      process.run({ process.execPath(), "child.luau" }, { stdio = "inherit" })
       print("closed")
+      """
+    And a file `child.luau` containing:
+      """
+      print("cherries")
       """
     When I run `neoc main.luau`
     Then stdout is:
@@ -144,6 +147,7 @@ Feature: Run my Lute project
       local duration = require("@lute/time").duration
       local hour = duration.hours(1)
       print(select(2, pcall(function() return hour / 0 end)))
+      print(select(2, pcall(function() return hour / -0 end)))
       print(select(2, pcall(function() return hour * math.huge end)))
       print(select(2, pcall(function() return duration.weeks(1e300) end)))
       print(select(2, pcall(function() return duration.create(0, 0) / 0 end)))
@@ -155,6 +159,23 @@ Feature: Run my Lute project
       main.luau:4: duration is too large
       main.luau:5: duration is too large
       main.luau:6: duration is too large
+      main.luau:7: duration is too large
+      """
+
+  Scenario: A duration has the digits that it has in Lute
+    Given a file `main.luau` containing:
+      """
+      local duration = require("@lute/time").duration
+      print(tostring(duration.seconds(1.2)), tostring(duration.milliseconds(1200)))
+      print(tostring(duration.create(10000000, 1) * 1))
+      print(duration.create(18143999, 999999999):toDays())
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      1.199999999	1.200000000
+      10000000.000000000
+      210
       """
 
   Scenario: The programs that a script starts see the environment that it has set
@@ -163,6 +184,7 @@ Feature: Run my Lute project
       local process = require("@lute/process")
       process.env.PEARS = "3"
       process.env.PLUMS = "4"
+      process.env.CHERRIES = nil
       print(process.env.PEARS, process.env.CHERRIES)
       print(process.run({ process.execPath(), "child.luau" }, { env = { PLUMS = "5" } }).stdout)
       process.env.PEARS = nil

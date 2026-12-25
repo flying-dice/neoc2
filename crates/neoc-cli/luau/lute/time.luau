@@ -1,5 +1,8 @@
 --!strict
 -- `@lute/time`. A duration or an instant is a frozen table with whole seconds, and the nanoseconds on top of them.
+--
+-- A script gets the same numbers as in Lute 1.0.0, also where that loses a nanosecond: `seconds(1.2)` is 1.199999999 in
+-- both. What Lute makes a wrong duration of, such as a division by 0, is an error here.
 local time = require("@rust/lute").time
 
 local NANOSECONDS_PER_SECOND = 1_000_000_000
@@ -12,18 +15,26 @@ type Span = { read seconds: number, read nanoseconds: number }
 
 local duration_methods = {}
 local duration_metatable = { __index = duration_methods }
-export type Duration = setmetatable<Span, typeof(duration_metatable)>
+export type Duration = setmetatable<Span, {
+	read __index: typeof(duration_methods),
+	read __add: (Duration, Duration) -> Duration,
+	read __sub: (Duration, Duration) -> Duration,
+	read __mul: (Duration, number) -> Duration,
+	read __div: (Duration, number) -> Duration,
+	read __eq: (Duration, Duration) -> boolean,
+	read __lt: (Duration, Duration) -> boolean,
+	read __le: (Duration, Duration) -> boolean,
+}>
 
 -- For a function that a script calls: errors are at its line. The nanoseconds are whole, and can be a second or more, or
 -- less than 0. No duration is less than 0. One that is too large, or no number, as after a division by 0, is an error.
 local function from_parts(seconds: number, nanoseconds: number): Duration
 	seconds += nanoseconds // NANOSECONDS_PER_SECOND
 	nanoseconds %= NANOSECONDS_PER_SECOND
-	if seconds < 0 then
-		seconds, nanoseconds = 0, 0
-	end
-	if not (seconds < 2 ^ 63) then
+	if not (math.abs(seconds) < 2 ^ 63) then
 		error("duration is too large", 3)
+	elseif seconds < 0 then
+		seconds, nanoseconds = 0, 0
 	end
 	return table.freeze(setmetatable({ seconds = seconds, nanoseconds = nanoseconds }, duration_metatable)) :: any
 end
@@ -57,7 +68,7 @@ local duration = table.freeze({
 		check(seconds >= 0 and subsecnanos >= 0, "duration components cannot be negative")
 		return from_parts(seconds // 1, subsecnanos // 1)
 	end,
-	nanoseconds = from_part_of_second(1_000_000_000),
+	nanoseconds = from_part_of_second(NANOSECONDS_PER_SECOND),
 	microseconds = from_part_of_second(1_000_000),
 	milliseconds = from_part_of_second(1_000),
 	seconds = from_unit(1),
@@ -163,7 +174,7 @@ function instant_methods.elapsed(self: Instant): number
 	return since(self)
 end
 
--- In the metatable only now, because some of them make a `Duration`, whose type comes from that metatable.
+-- In the metatable only now, because they need functions that make a duration with it.
 local operators = {
 	__add = function(left: Span, right: Span): Duration
 		return from_parts(left.seconds + right.seconds, left.nanoseconds + right.nanoseconds)

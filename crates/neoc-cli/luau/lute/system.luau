@@ -26,12 +26,25 @@ return table.freeze({
 		local _, free = system.memory()
 		return free / BYTES_PER_MEBIBYTE
 	end,
+	-- An error on any system but Linux, where nothing safe says this.
 	cpus = function(): { CpuInfo }
 		local cpus = {}
-		for place = 0, system.processor_count() - 1 do
-			local model, speed, user, nice, sys, idle, irq = system.processor(place)
-			local times = { sys = sys, idle = idle, irq = irq, nice = nice, user = user }
-			table.insert(cpus, { model = model, speed = speed, times = times })
+		local texts = system.processors()
+		local function number(place: number): number
+			return tonumber(texts[place]) or 0
+		end
+		for place = 1, #texts, 7 do
+			table.insert(cpus, {
+				model = texts[place],
+				speed = number(place + 1),
+				times = {
+					user = number(place + 2),
+					nice = number(place + 3),
+					sys = number(place + 4),
+					idle = number(place + 5),
+					irq = number(place + 6),
+				},
+			})
 		end
 		return cpus
 	end,

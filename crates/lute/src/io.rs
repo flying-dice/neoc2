@@ -5,10 +5,9 @@ use crate::error::Error;
 /// Writes the texts to stdout, one right after the other, and all of them before it returns.
 pub fn write(texts: Vec<&[u8]>) -> Result<(), Error> {
     let mut output = io::stdout().lock();
-    output
-        .write_all(&texts.concat())
-        .and_then(|()| output.flush())
-        .map_err(Error::Output)
+    let mut written = texts.iter().try_for_each(|text| output.write_all(text));
+    written = written.and_then(|()| output.flush());
+    written.map_err(Error::Output)
 }
 
 /// What stdin has next: a line from a terminal, and from a pipe or a file as much as there is, up to 64 KiB. It

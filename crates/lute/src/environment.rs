@@ -1,13 +1,15 @@
 //! The environment variables that scripts see, and that the programs they start get.
 //!
 //! What a script changes is kept here, and does not change the environment of this process. Rust calls that unsafe,
-//! because another thread can read it meanwhile.
+//! because another thread can read it meanwhile. The changes belong to a thread, because `neoc` gives each VM a thread of
+//! its own, which ends with it. So no script gets those of another VM.
 
 use std::{
+    cell::RefCell,
     collections::BTreeMap,
     env,
     ffi::{OsStr, OsString},
-    sync::{Mutex, MutexGuard, PoisonError},
+    process::Command,
 };
 
 use crate::{error::Error, os_text};
@@ -15,14 +17,16 @@ use crate::{error::Error, os_text};
 /// Each variable that a script has changed, by the [`key`] of its name.
 type Changes = BTreeMap<OsString, Change>;
 
-pub(crate) struct Change {
+struct Change {
     /// As the script wrote it.
-    pub name: OsString,
+    name: OsString,
     /// `None` if it was removed.
-    pub value: Option<OsString>,
+    value: Option<OsString>,
 }
 
-static CHANGES: Mutex<Changes> = Mutex::new(Changes::new());
+thread_local! {
+    static CHANGES: RefCell<Changes> = const { RefCell::new(Changes::new()) };
+}
 
 /// Nothing if there is no such variable.
 pub fn get(name: &[u8]) -> Result<Option<Vec<u8>>, Error> {
@@ -32,54 +36,88 @@ pub fn get(name: &[u8]) -> Result<Option<Vec<u8>>, Error> {
 
 /// Sets a variable, or removes it if there is no value.
 pub fn set(name: &[u8], value: Option<&[u8]>) -> Result<(), Error> {
-    let shown = || String::from_utf8_lossy(name).into_owned();
-    if name.is_empty() || name.contains(&b'=') || name.contains(&0) {
-        return Err(Error::VariableName(shown()));
-    }
-    if value.is_some_and(|value| value.contains(&0)) {
-        return Err(Error::VariableValue(shown()));
-    }
-    let name = os_text::from_bytes(name)?;
-    let value = value.map(os_text::from_bytes).transpose()?;
-    let change = Change {
-        name: name.to_owned(),
-        value: value.map(OsStr::to_owned),
-    };
-    changes().insert(key(name), change);
+    let name = checked_name(name)?.to_owned();
+    let value = value.map(|value| checked_value(&name, value)).transpose()?;
+    let value = value.map(OsStr::to_owned);
+    CHANGES.with_borrow_mut(|changes| changes.insert(key(&name), Change { name, value }));
     Ok(())
 }
 
 /// Every variable: each name, and behind it the value.
 pub fn all() -> Result<Vec<Vec<u8>>, Error> {
-    let changes = changes();
-    let unchanged = env::vars_os().filter(|(name, _)| !changes.contains_key(&key(name)));
-    let changed = changes
-        .values()
-        .filter_map(|change| Some((change.name.clone(), change.value.clone()?)));
-    unchanged
-        .chain(changed)
-        .flat_map(|(name, value)| [name, value].map(os_text::into_bytes))
-        .collect()
+    CHANGES.with_borrow(|changes| {
+        let unchanged = env::vars_os().filter(|(name, _)| !changes.contains_key(&key(name)));
+        let changed = changes
+            .values()
+            .filter_map(|change| Some((change.name.clone(), change.value.clone()?)));
+        unchanged
+            .chain(changed)
+            .flat_map(|(name, value)| [name, value].map(os_text::into_bytes))
+            .collect()
+    })
 }
 
 pub(crate) fn value(name: &OsStr) -> Option<OsString> {
-    match changes().get(&key(name)) {
+    CHANGES.with_borrow(|changes| match changes.get(&key(name)) {
         Some(change) => change.value.clone(),
         None => env::var_os(name),
+    })
+}
+
+/// Gives the program what scripts see, and on top of it these variables: each name, and behind it the value.
+pub(crate) fn give_to(command: &mut Command, extra_variables: &[&[u8]]) -> Result<(), Error> {
+    CHANGES.with_borrow(|changes| {
+        for Change { name, value } in changes.values() {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
+    });
+    let (variables, rest) = extra_variables.as_chunks();
+    if let [name] = rest {
+        return Err(Error::VariableWithoutValue(shown(name)));
+    }
+    for [name, value] in variables {
+        let name = checked_name(name)?;
+        command.env(name, checked_value(name, value)?);
+    }
+    Ok(())
+}
+
+/// Any other name would be read as another variable, or as none.
+fn checked_name(name: &[u8]) -> Result<&OsStr, Error> {
+    if name.is_empty() || name.contains(&b'=') || name.contains(&0) {
+        return Err(Error::VariableName(shown(name)));
+    }
+    os_text::from_bytes(name)
+}
+
+fn checked_value<'a>(name: &OsStr, value: &'a [u8]) -> Result<&'a OsStr, Error> {
+    if value.contains(&0) {
+        return Err(Error::VariableValue(name.to_string_lossy().into_owned()));
+    }
+    os_text::from_bytes(value)
+}
+
+fn shown(name: &[u8]) -> String {
+    String::from_utf8_lossy(name).into_owned()
+}
+
+/// The same for all names of one variable: Windows does not tell `Path` from `PATH`.
+fn key(name: &OsStr) -> OsString {
+    match name.to_str() {
+        Some(name) if cfg!(windows) => name.chars().map(upper_case).collect::<String>().into(),
+        _ => name.to_owned(),
     }
 }
 
-pub(crate) fn changes() -> MutexGuard<'static, Changes> {
-    // A panic cannot leave it half changed.
-    CHANGES.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// Windows does not tell `Path` from `PATH`.
-fn key(name: &OsStr) -> OsString {
-    if cfg!(windows) {
-        name.to_ascii_uppercase()
-    } else {
-        name.to_owned()
+/// As Windows does it, which leaves a letter as it is if it would become several, such as `ß`.
+fn upper_case(letter: char) -> char {
+    let mut letters = letter.to_uppercase();
+    match (letters.next(), letters.next()) {
+        (Some(upper), None) => upper,
+        _ => letter,
     }
 }
 
@@ -106,5 +144,20 @@ mod tests {
             let refused = set(name.as_bytes(), Some(value.as_bytes())).unwrap_err();
             assert_eq!(refused.kind(), ErrorKind::InvalidInput, "{name:?}");
         }
+    }
+
+    #[test]
+    fn a_program_gets_no_wrong_variable() {
+        let mut command = Command::new("no such program");
+        for variables in [&["A=B", "3"][..], &["A", "3\0"], &["A", "3", "B"]] {
+            let variables: Vec<_> = variables.iter().map(|text| text.as_bytes()).collect();
+            let refused = give_to(&mut command, &variables).unwrap_err();
+            assert_eq!(refused.kind(), ErrorKind::InvalidInput, "{variables:?}");
+        }
+    }
+
+    #[test]
+    fn only_one_letter_becomes_one_letter() {
+        assert_eq!(['a', 'ä', 'ß', '1'].map(upper_case), ['A', 'Ä', 'ß', '1']);
     }
 }

@@ -1,30 +1,25 @@
 //! What Linux says about each processor in `/proc`. For other systems, no safe crate gives the times.
 
-use std::{fs, str::FromStr};
+use std::{fs, iter, str::FromStr};
 
 use crate::error::Error;
 
-/// `(model, speed, user, nice, system, idle, irq)`. The speed is in MHz. The others are for how many milliseconds since
-/// the start of the system it has worked for programs, for such that give way to others, for the system itself, for
-/// nobody, and for interrupts.
-pub type Processor = (String, f64, f64, f64, f64, f64, f64);
-
-/// How many [`processor`] knows.
-pub fn processor_count() -> Result<usize, Error> {
-    Ok(times(&read("/proc/stat")?).count())
-}
-
-/// The processor at this place, of which the first is 0.
-pub fn processor(place: usize) -> Result<Processor, Error> {
+/// Seven texts for each processor, one behind the other: model, speed, user, nice, system, idle and irq. The speed is in
+/// MHz. The others are for how many milliseconds since the start of the system it has worked for programs, for such that
+/// give way to others, for the system itself, for nobody, and for interrupts. It is one flat list of texts, because
+/// `luau-vm` gives scripts no other lists.
+pub fn processors() -> Result<Vec<String>, Error> {
     let statistics = read("/proc/stat")?;
-    let [user, nice, system, idle, _, irq] = times(&statistics)
-        .nth(place)
-        .ok_or(Error::UnknownProcessor)?;
     let about_all = read("/proc/cpuinfo")?;
-    let about = about_all.split("\n\n").nth(place).unwrap_or_default();
-    let model = field(about, "model name").unwrap_or("unknown").to_owned();
-    let speed = field(about, "cpu MHz").map_or(0.0, number);
-    Ok((model, speed, user, nice, system, idle, irq))
+    let about_each = about_all.split("\n\n").chain(iter::repeat(""));
+    let processors = times(&statistics).zip(about_each);
+    let described = processors.flat_map(|([user, nice, system, idle, _, irq], about)| {
+        let model = field(about, "model name").unwrap_or("unknown").to_owned();
+        let speed = field(about, "cpu MHz").map_or(0.0, number);
+        let numbers = [speed, user, nice, system, idle, irq].map(|number| number.to_string());
+        iter::once(model).chain(numbers)
+    });
+    Ok(described.collect())
 }
 
 fn read(file: &'static str) -> Result<String, Error> {

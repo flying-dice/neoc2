@@ -2,7 +2,7 @@
 
 use argon2::{
     Algorithm, Argon2, Params, PasswordHasher, PasswordVerifier, Version,
-    password_hash::Error as HashingError,
+    password_hash::{Error as HashingError, phc::PasswordHash},
 };
 use blake2::{Blake2b, digest::consts::U32};
 use crypto_secretbox::{Key, KeyInit, Nonce, XSalsa20Poly1305, aead::Aead};
@@ -14,6 +14,10 @@ use crate::error::Error;
 
 const KEY_SIZE: usize = 32;
 const NONCE_SIZE: usize = 24;
+/// What a password hash costs. `crypto_pwhash_MEMLIMIT_SENSITIVE`, in KiB.
+const PASSWORD_MEMORY: u32 = 1 << 20;
+/// `crypto_pwhash_OPSLIMIT_SENSITIVE`.
+const PASSWORD_ROUNDS: u32 = 4;
 
 /// The hash of a message, by `md5`, `sha1`, `sha256`, `sha512` or `blake2b256`.
 pub fn digest(hash: &str, message: &[u8]) -> Result<Vec<u8>, Error> {
@@ -42,7 +46,8 @@ pub fn seal(message: &[u8], key: &[u8]) -> Result<(Vec<u8>, Vec<u8>), Error> {
     Ok((sealed, nonce.into()))
 }
 
-/// The message that [`seal`] got. [`Error::CannotOpen`] if the sealed bytes, the nonce or the key are not those of it.
+/// The message that [`seal`] got. [`Error::CannotOpen`] if the sealed bytes, the nonce or the key are not
+/// those of it, and [`Error::WrongLength`] if a nonce or a key cannot have this length.
 pub fn open(sealed: &[u8], nonce: &[u8], key: &[u8]) -> Result<Vec<u8>, Error> {
     let nonce: [u8; NONCE_SIZE] = nonce
         .try_into()
@@ -54,12 +59,7 @@ pub fn open(sealed: &[u8], nonce: &[u8], key: &[u8]) -> Result<Vec<u8>, Error> {
 /// What to keep of a password, so that [`is_password`] knows it again: a text for all of libsodium's functions, with
 /// zeros up to 128 bytes. It takes seconds and 1 GiB of memory, to make guessing expensive.
 pub fn hash_password(password: &[u8]) -> Result<Vec<u8>, Error> {
-    /// `crypto_pwhash_MEMLIMIT_SENSITIVE`, in KiB.
-    const MEMORY: u32 = 1 << 20;
-    /// `crypto_pwhash_OPSLIMIT_SENSITIVE`.
-    const ROUNDS: u32 = 4;
-
-    hash_with(password, MEMORY, ROUNDS)
+    hash_with(password, PASSWORD_MEMORY, PASSWORD_ROUNDS)
 }
 
 fn hash_with(password: &[u8], memory: u32, rounds: u32) -> Result<Vec<u8>, Error> {
@@ -77,14 +77,28 @@ fn hash_with(password: &[u8], memory: u32, rounds: u32) -> Result<Vec<u8>, Error
     Ok(hash)
 }
 
-/// Whether the hash is one of this password. A hash that is none of any password belongs to no password.
+/// Whether the hash is one of this password. `false` also for a text that is no hash.
+///
+/// How much memory and time it takes is in the hash. An error if that is more than for one of [`hash_password`], because
+/// a hash can come from a stranger, or if the system does not have the memory.
 pub fn is_password(hash: &[u8], password: &[u8]) -> Result<bool, Error> {
     let text = hash.split(|&byte| byte == 0).next().unwrap_or_default();
-    let Ok(hash) = str::from_utf8(text) else {
+    let Ok(text) = str::from_utf8(text) else {
         return Ok(false);
     };
-    // How much memory and time it takes is in the hash.
-    match Argon2::default().verify_password(password, hash) {
+    let Ok(hash) = PasswordHash::new(text) else {
+        return Ok(false);
+    };
+    let Ok(costs) = Params::try_from(&hash) else {
+        return Ok(false);
+    };
+    let work = |memory: u32, rounds: u32| u64::from(memory) * u64::from(rounds);
+    if costs.m_cost() > PASSWORD_MEMORY
+        || work(costs.m_cost(), costs.t_cost()) > work(PASSWORD_MEMORY, PASSWORD_ROUNDS)
+    {
+        return Err(Error::ExpensivePasswordHash);
+    }
+    match Argon2::default().verify_password(password, &hash) {
         Ok(()) => Ok(true),
         Err(error @ HashingError::OutOfMemory) => Err(Error::PasswordHash(error)),
         Err(_) => Ok(false),
