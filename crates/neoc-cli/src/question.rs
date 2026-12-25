@@ -76,6 +76,8 @@ impl Question<'_> {
 
     /// The note is a line in front of the question.
     fn show_and_read(&self, note: &str) -> io::Result<Reply> {
+        // Before anything is changed, shown or dropped.
+        self.ensure_fits()?;
         let mut output = output()?;
         let terminal = Terminal::prepared()?;
         // What was typed until the question is there is dropped, and only then comes the mark that asks for an answer.
@@ -84,10 +86,8 @@ impl Question<'_> {
         write!(output, "{start}{note}{}", self.text())?;
         wait_until_shown()?;
         terminal.drop_input()?;
-        // Only now, because somebody could have made the window smaller.
-        if !self.fits()? {
-            return Err(io::Error::other("the terminal is too small"));
-        }
+        // Again, because somebody could have made the window smaller.
+        self.ensure_fits()?;
         let input = terminal.start_input()?;
         write!(output, "{MARK}")?;
         Ok(match read_answer(BufReader::new(input))? {
@@ -97,6 +97,13 @@ impl Question<'_> {
             }
             reply => reply,
         })
+    }
+
+    fn ensure_fits(&self) -> io::Result<()> {
+        if self.fits()? {
+            return Ok(());
+        }
+        Err(io::Error::other("the terminal is too small"))
     }
 
     /// Whether the last line, which has the name, is on the screen. A terminal that does not say its size is large enough.

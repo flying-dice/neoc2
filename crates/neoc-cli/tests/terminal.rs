@@ -166,6 +166,7 @@ fn a_question_that_does_not_fit_is_a_no() {
     // The last line takes 38 characters, and the cursor one more.
     let shown = run_on((2, 19), dir.path(), &[]);
     assert!(shown.contains("the terminal is too small"), "{shown}");
+    assert!(!shown.contains("Allow @lute/fs?"), "{shown}");
     assert!(shown.contains("permission denied"), "{shown}");
     let shown = run_on((3, 13), dir.path(), &["o\n"]);
     assert!(shown.contains("Allow @lute/fs?"), "{shown}");
