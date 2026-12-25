@@ -1,9 +1,9 @@
 // `typeofModule` of Lute 1.0.0, on Luau's type checker. Lute's own `type.cpp` makes the tables from the types.
 
-#include <exception>
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 #include "Luau/Ast.h"
 #include "Luau/BuiltinDefinitions.h"
@@ -50,8 +50,12 @@ struct Files
         lua_pushlstring(L, required.data(), required.size());
         std::string name = "@" + script;
         lua_pushlstring(L, name.data(), name.size());
-        if (lua_pcall(L, 2, 1, 0) == LUA_OK)
+        int status = lua_pcall(L, 2, 1, 0);
+        if (status == LUA_OK)
             return popText();
+        // This says nothing about the module.
+        if (status == LUA_ERRMEM)
+            lua_error(L);
         // As in Lute, what comes from a module that is not there has no type, which is an error if it is returned.
         lua_pop(L, 1);
         return std::nullopt;
@@ -93,9 +97,9 @@ private:
     }
 };
 
-struct ModuleFiles : Luau::FileResolver
+struct ModuleFinder : Luau::FileResolver
 {
-    explicit ModuleFiles(const Files& files)
+    explicit ModuleFinder(const Files& files)
         : files(files)
     {
     }
@@ -137,9 +141,8 @@ struct ConfigurationFiles : Luau::ConfigResolver
 
     const Luau::Config& getConfig(const Luau::ModuleName& name, const Luau::TypeCheckLimits&) const override
     {
-        // Modules in one folder have the same.
-        std::string folder = name.substr(0, name.find_last_of('/') + 1);
-        auto [entry, isNew] = configurations.try_emplace(folder);
+        // By the whole name, because only the host knows which part of it is the folder.
+        auto [entry, isNew] = configurations.try_emplace(name);
         if (isNew)
         {
             // As in Lute: without a configuration, what a module returns has a type only as far as Luau can tell that without
@@ -169,12 +172,12 @@ extern "C" int lute_type_of_module(lua_State* L, lute_ModuleFiles functions)
         luaL_argerror(L, 1, "a path cannot have a zero byte");
 
     Files files{L, functions};
-    ModuleFiles moduleFiles(files);
+    ModuleFinder moduleFinder(files);
     ConfigurationFiles configurationFiles(files);
     Luau::FrontendOptions options;
     options.retainFullTypeGraphs = true;
     // The types that Lute 1.0.0 returns are those of the old solver.
-    Luau::Frontend frontend(Luau::SolverMode::Old, &moduleFiles, &configurationFiles, options);
+    Luau::Frontend frontend(Luau::SolverMode::Old, &moduleFinder, &configurationFiles, options);
     Luau::registerBuiltinGlobals(frontend, frontend.globals);
     Luau::freeze(frontend.globals.globalTypes);
 

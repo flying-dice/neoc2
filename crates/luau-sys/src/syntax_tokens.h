@@ -99,17 +99,34 @@ static int ltSpan(lua_State* L)
     return 1;
 }
 
+// Leaves the metatable of a type, which `fill` completes the first time. Only then does the registry get it: a script can
+// catch it if memory runs out before, and must not find half of one later.
+template<typename F>
+static void pushMetatable(lua_State* L, const char* type, F fill)
+{
+    lua_rawcheckstack(L, 3);
+
+    if (lua_getfield(L, LUA_REGISTRYINDEX, type) != LUA_TNIL)
+        return;
+    lua_pop(L, 1);
+    lua_createtable(L, 0, 2);
+    fill(L);
+    lua_setreadonly(L, -1, 1);
+    lua_pushvalue(L, -1);
+    lua_setfield(L, LUA_REGISTRYINDEX, type);
+}
+
 static void pushSpanMetatable(lua_State* L)
 {
-    lua_rawcheckstack(L, 2);
-
-    if (luaL_newmetatable(L, kSpanType))
-    {
-        lua_pushcfunction(L, ltSpan, "span.__lt");
-        lua_setfield(L, -2, "__lt");
-
-        lua_setreadonly(L, -1, 1);
-    }
+    pushMetatable(
+        L,
+        kSpanType,
+        [](lua_State* L)
+        {
+            lua_pushcfunction(L, ltSpan, "span.__lt");
+            lua_setfield(L, -2, "__lt");
+        }
+    );
 }
 
 static void pushSpan(lua_State* L, const Span& span)
@@ -185,7 +202,8 @@ struct TokenSerialize : Luau::AstVisitor
         return result;
     }
 
-    // Lute 1.0.0 leaves out what it does not know, or crashes. Every token goes through `serializeToken`, so what is
+    // Lute 1.0.0 leaves out what it does not know, or crashes. Every token goes through `serializeUncheckedToken`, which
+    // looks at what is before it, and all but those in quotes through `serializeToken`, which looks at their text. So what is
     // left out would be in the whitespace between two tokens, or not where a token should be.
     [[noreturn]] void refuse(Luau::Position position)
     {
@@ -222,7 +240,7 @@ struct TokenSerialize : Luau::AstVisitor
             currentPosition.column += unsigned(contents.size());
     }
 
-    std::vector<Trivia> extractWhitespace(const Luau::Position& newPos)
+    void extractWhitespace(const Luau::Position& newPos, std::vector<Trivia>& result)
     {
         auto beginPosition = currentPosition;
 
@@ -237,8 +255,6 @@ struct TokenSerialize : Luau::AstVisitor
                 refuse(currentPosition);
 
         // Tokenize whitespace into smaller parts. Whitespace is separated by `\n` characters
-        std::vector<Trivia> result;
-
         while (!trivia.empty())
         {
             auto index = trivia.find('\n');
@@ -259,8 +275,6 @@ struct TokenSerialize : Luau::AstVisitor
                 break;
         }
         LUAU_ASSERT(currentPosition == newPos);
-
-        return result;
     }
 
     std::vector<Trivia> extractTrivia(const Luau::Position& newPos)
@@ -280,10 +294,7 @@ struct TokenSerialize : Luau::AstVisitor
         for (; comment != commentLocations.end() && comment->location.end <= newPos; ++comment)
         {
             if (currentPosition < comment->location.begin)
-            {
-                auto whitespace = extractWhitespace(comment->location.begin);
-                result.insert(result.end(), whitespace.begin(), whitespace.end());
-            }
+                extractWhitespace(comment->location.begin, result);
 
             size_t startOffset = offsetOf(comment->location.begin);
             size_t endOffset = offsetOf(comment->location.end);
@@ -301,10 +312,7 @@ struct TokenSerialize : Luau::AstVisitor
         }
 
         if (currentPosition < newPos)
-        {
-            auto whitespace = extractWhitespace(newPos);
-            result.insert(result.end(), whitespace.begin(), whitespace.end());
-        }
+            extractWhitespace(newPos, result);
 
         LUAU_ASSERT(currentPosition == newPos);
 
@@ -384,18 +392,18 @@ struct TokenSerialize : Luau::AstVisitor
         }
     }
 
-    // For correct trivia computation, everything must end up going through serializeQuoted. This also compares the text with
-    // the source
+    // For correct trivia computation, everything must end up going through `serializeUncheckedToken`. This also compares the
+    // text with the source.
     void serializeToken(Luau::Position position, const char* text)
     {
         if (source.substr(offsetOf(position), strlen(text)) != text)
             refuse(position);
-        serializeQuoted(position, text);
+        serializeUncheckedToken(position, text);
     }
 
     // For what is inside of quotes, where the position is the one of the quote. As in Lute 1.0.0, the location of the token
     // ends as if the quotes and the ends of lines in it were not there. A script gets the same numbers from both.
-    void serializeQuoted(Luau::Position position, const char* text)
+    void serializeUncheckedToken(Luau::Position position, const char* text)
     {
         lua_rawcheckstack(L, 3);
         lua_createtable(L, 0, 5);

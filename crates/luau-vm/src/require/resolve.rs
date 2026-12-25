@@ -80,8 +80,6 @@ unsafe extern "C-unwind" fn resolve_file(l: *mut lua_State) -> c_int {
         resolve_module(l);
         if with_navigator(navigator(l), |navigator| navigator.is_at_rust_module()) {
             lua_pushnil(l);
-        } else {
-            lua_settop(l, -2);
         }
     }
     1
@@ -121,8 +119,6 @@ unsafe fn ask_about_path<R>(
     }
 }
 
-/// Leaves it on the stack.
-///
 /// # Safety
 /// `l` must be running a call. The navigator lives as long as the VM, and nothing may call Luau while it is in use.
 unsafe fn navigator(l: *mut lua_State) -> *mut c_void {
@@ -130,6 +126,8 @@ unsafe fn navigator(l: *mut lua_State) -> *mut c_void {
     unsafe {
         lua_getfield(l, LUA_REGISTRYINDEX, NAVIGATOR.as_ptr());
         let navigator = lua_touserdata(l, -1);
+        // The registry keeps it.
+        lua_settop(l, -2);
         if navigator.is_null() {
             raise(l, "there is no `require` here");
         }

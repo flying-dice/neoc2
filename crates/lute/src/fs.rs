@@ -237,41 +237,6 @@ fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
     }
 }
 
-/// Copies the content of a file and its permissions, as [`std::fs::copy`] does, and as Lute does: into the target if that
-/// is there. The source must be a regular file. The target can be another thing that takes bytes, such as a pipe.
-///
-/// As in Lute, and unlike with `std::fs::copy`, a file that is copied onto itself stays whole, whatever names it has.
-pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
-    let (source, target) = (path_of(source)?, path_of(target)?);
-    copy_file(source, target).map_err(failed_between("Error copying file", source, "to", target))
-}
-
-fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
-    // Before anything is opened, because opening a pipe waits for whoever writes to it.
-    if !fs::metadata(source)?.is_file() {
-        let problem = "the source is not a regular file";
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
-    }
-    if !is_same_file(source, target) {
-        fs::copy(source, target)?;
-    }
-    Ok(())
-}
-
-/// Without opening what is there, which could wait.
-#[cfg(unix)]
-fn is_same_file(path: &Path, other: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-
-    let place = |path| fs::metadata(path).map(|found| (found.dev(), found.ino()));
-    matches!((place(path), place(other)), (Ok(one), Ok(two)) if one == two)
-}
-
-#[cfg(not(unix))]
-fn is_same_file(path: &Path, other: &Path) -> bool {
-    same_file::is_same_file(path, other).unwrap_or_default()
-}
-
 fn failed(action: &'static str, path: &Path) -> impl FnOnce(io::Error) -> Error {
     move |error| Error::Path {
         action,

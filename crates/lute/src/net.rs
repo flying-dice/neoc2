@@ -7,28 +7,30 @@
 pub mod client;
 pub mod server;
 pub mod socket;
+#[cfg(test)]
+mod tests;
 mod tls;
 
-use std::sync::OnceLock;
+use std::{io, sync::OnceLock};
 
 use tokio::runtime::{Builder, Runtime};
 
 use crate::error::Error;
 
 fn runtime() -> Result<&'static Runtime, Error> {
-    static RUNTIME: OnceLock<Runtime> = OnceLock::new();
+    // With the error in it, so that no two threads each make one. A runtime cannot be dropped while another one runs tasks.
+    static RUNTIME: OnceLock<io::Result<Runtime>> = OnceLock::new();
 
-    if let Some(runtime) = RUNTIME.get() {
-        return Ok(runtime);
-    }
-    let runtime = Builder::new_multi_thread()
-        .worker_threads(1)
-        .thread_name("network")
-        .enable_all()
-        .build();
-    let runtime = runtime.map_err(failed("starting the network"))?;
-    // Another thread can be first. Nothing runs on ours yet, so it can end without waiting for that.
-    Ok(RUNTIME.get_or_init(|| runtime))
+    let runtime = RUNTIME.get_or_init(|| {
+        Builder::new_multi_thread()
+            .worker_threads(1)
+            .thread_name("network")
+            .enable_all()
+            .build()
+    });
+    runtime.as_ref().map_err(|error| {
+        failed("starting the network")(io::Error::new(error.kind(), error.to_string()))
+    })
 }
 
 fn failed<E>(action: &'static str) -> impl FnOnce(E) -> Error
@@ -37,7 +39,7 @@ where
 {
     move |error| Error::Network {
         action,
-        error: std::io::Error::other(error),
+        error: io::Error::other(error),
     }
 }
 

@@ -1,5 +1,5 @@
 --!strict
--- `@lute/fs`.
+-- `@lute/fs`. Lute's `copy` is not built yet.
 local fs = require("@rust/lute").fs
 local task = require("@neoc/task")
 local time = require("@lute/time")
@@ -83,7 +83,6 @@ return table.freeze({
 		})
 	end,
 	exists = fs.exists,
-	copy = fs.copy,
 	listdir = function(path: string): { DirectoryEntry }
 		local names_and_types = fs.list_directory(path)
 		local entries = table.create(#names_and_types // 2)

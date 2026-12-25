@@ -54,13 +54,16 @@ Feature: Run my Lute project
       | std/syntax/utils.test.luau   |
       | std/luau.test.luau           |
 
+    Examples: `@lute/net`
+      | file               |
+      | lute/net.test.luau |
+      | std/net.test.luau  |
+
     @next
-    Examples: `@lute/net`, `@lute/vm` and watching files
-      | file                |
-      | lute/net.test.luau  |
-      | lute/vm.test.luau   |
-      | std/fs.test.luau    |
-      | std/net.test.luau   |
+    Examples: `@lute/vm`, and copying files
+      | file              |
+      | lute/vm.test.luau |
+      | std/fs.test.luau  |
 
   Scenario: A script writes, reads and lists files
     Given a file `main.luau` containing:
@@ -107,6 +110,121 @@ Feature: Run my Lute project
       file	0	false
       true
       """
+
+  Scenario: A script hears of changes in a folder
+    Given a file `main.luau` containing:
+      """
+      local fs = require("@std/fs")
+      local lute = require("@lute/fs")
+      fs.createDirectory("shop")
+      local watch
+      watch = lute.watch("shop", function(name, event)
+        print(name, event.change, event.rename)
+        watch:close()
+      end)
+      fs.writeStringToFile("shop/pears", "3")
+      """
+    When I run `neoc main.luau`
+    Then it prints a line containing "pears	false	true"
+    And it exits with status 0
+
+  Scenario: A script answers requests over HTTP
+    Given a file `main.luau` containing:
+      """
+      local net = require("@lute/net")
+      local server = net.server.serve({
+        port = 0,
+        handler = function(request)
+          if request.path == "/broken" then error("no pears", 0) end
+          if request.path == "/text" then return "pears" end
+          if request.path == "/nothing" then return nil end
+          return {
+            status = 201,
+            headers = { ["X-Shop"] = "open" },
+            body = `{request.method} {request.path} {request.query.fruit} {request.headers["x-pears"]} {request.body}`,
+          }
+        end,
+      })
+      local function ask(path, metadata)
+        return net.client.request(`http://{server.hostname}:{server.port}{path}`, metadata)
+      end
+      local answer = ask("/buy?fruit=red%20pears&fruit=plums", { method = "POST", headers = { ["X-Pears"] = "3" }, body = "now" })
+      print(answer.status, answer.ok, answer.headers["x-shop"], answer.body)
+      for _, path in { "/text", "/broken", "/nothing" } do
+        local answer = ask(path)
+        print(answer.status, answer.ok, answer.body)
+      end
+      print(server.close(), server.close())
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      201	true	open	POST /buy red pears 3 now
+      200	true	pears
+      500	false	Server error: no pears
+      500	false	Handler must return a string or a response table
+      true	false
+      """
+
+  Scenario: A client and a server talk over a WebSocket
+    Given a file `main.luau` containing:
+      """
+      local net = require("@lute/net")
+      local server
+      server = net.server.serve({
+        port = 0,
+        websocket = {
+          message = function(socket, message)
+            print("server", typeof(message), socket:send(message))
+          end,
+          close = function(socket, code)
+            print("server closed", code, socket:send("too late"))
+            server.close()
+          end,
+        },
+      })
+      local socket
+      socket = net.client.websocket(`ws://{server.hostname}:{server.port}`, {
+        onopen = function()
+          socket:send("pears")
+          socket:send(buffer.fromstring("plums"))
+        end,
+        onmessage = function(message)
+          print("client", typeof(message), if type(message) == "buffer" then buffer.tostring(message) else message)
+          if type(message) == "buffer" then
+            socket:close()
+            print(pcall(socket.send, socket, "too late"))
+          end
+        end,
+      })
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 0
+    And it prints a line containing "server	string	5"
+    And it prints a line containing "server	buffer	5"
+    And it prints a line containing "client	string	pears"
+    And it prints a line containing "client	buffer	plums"
+    And it prints a line containing "Invalid or closed websocket"
+    And it prints a line containing "server closed	1005	0"
+
+  Scenario: A server that cannot start says why
+    Given a file `main.luau` containing:
+      """
+      local net = require("@lute/net")
+      local function answer() return "pears" end
+      local server = net.server.serve({ port = 0, handler = answer })
+      print(pcall(net.server.serve, { port = server.port, handler = answer }))
+      print(pcall(net.server.serve, { port = 0 }))
+      print(pcall(net.server.serve, { port = 0, handler = answer, tls = { certfilename = "shop.pem" } }))
+      print(pcall(net.client.request, "http://127.0.0.1:0/"))
+      server.close()
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 0
+    And it prints a line containing "is it already in use? consider the reuseport option"
+    And it prints a line containing "config table requires a handler function, websocket config, or both"
+    And it prints a line containing "tls config requires 'keyfilename' (string)"
+    And it prints a line containing "network request failed"
 
   Scenario: What a script prints, writes and starts comes out in the order of the script
     Given a file `main.luau` containing:
@@ -481,10 +599,10 @@ Feature: Run my Lute project
   Scenario: What is not built yet is not there
     Given a file `main.luau` containing:
       """
-      print(require("@lute/fs").watch)
-      print(pcall(require, "@lute/net") == false)
-      print(type(require("@std/fs").watch))
-      print(pcall(require("@std/fs").watch, ".") == false)
+      print(require("@lute/fs").copy)
+      print(pcall(require, "@lute/vm") == false)
+      print(type(require("@std/fs").copy))
+      print(pcall(require("@std/fs").copy, "main.luau", "copy.luau") == false)
       """
     When I run `neoc main.luau`
     Then stdout is:
