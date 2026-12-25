@@ -127,6 +127,7 @@ impl Plan {
             other => &[other],
         };
         let is_there = |definition: &Definition| crates.contains(&&*definition.crate_name);
+        // One is enough. Where the type comes from another crate, this one has the same name for it, and its module the methods.
         of.definitions.keys().any(is_there)
     }
 }
@@ -294,7 +295,8 @@ impl<'a> SignaturePrinter<'a> {
     }
 
     /// Luau checks a script for all systems at once. So if they only differ in what a call gives, it gives one of
-    /// several types, and if some take 64-bit integers where others take numbers, it takes what all of them do.
+    /// several types, or `...any` if the number of results differs too. And if some take 64-bit integers where others take
+    /// numbers, it takes what all of them do.
     fn signatures_by_kinds(&self, signatures: &[(&Binding, Systems)]) -> Vec<String> {
         let kind = |parameter: &Parameter| match &parameter.of.luau {
             LuauType::U64 | LuauType::I64 => LuauType::Number,
@@ -333,20 +335,26 @@ impl<'a> SignaturePrinter<'a> {
         {
             return self.signature(&merged);
         }
+        format!(
+            "{} -> {}",
+            self.parameters(&merged),
+            self.merged_result(bindings)
+        )
+    }
+
+    fn merged_result(&self, bindings: &[&Binding]) -> String {
         let results = bindings.iter().map(|one| match &one.result.luau {
             LuauType::Several(all) => &all[..],
             one => slice::from_ref(one),
         });
         let results: Vec<_> = results.collect();
         let count = results[0].len();
-        let result = if results.iter().all(|one| one.len() == count) {
-            let places = (0..count).map(|place| self.any_of(results.iter().map(|one| &one[place])));
-            format!("({})", places.collect::<Vec<_>>().join(", "))
-        } else {
-            // Luau has no choice between one result and several.
-            "...any".to_owned()
-        };
-        format!("{} -> {result}", self.parameters(&merged))
+        if results.iter().any(|one| one.len() != count) {
+            // Luau has no choice between different numbers of results.
+            return "...any".to_owned();
+        }
+        let places = (0..count).map(|place| self.any_of(results.iter().map(|one| &one[place])));
+        format!("({})", places.collect::<Vec<_>>().join(", "))
     }
 
     fn any_of<'b>(&self, all: impl Iterator<Item = &'b LuauType>) -> String {

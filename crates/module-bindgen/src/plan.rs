@@ -179,8 +179,9 @@ pub struct HeldType {
 pub struct Definition {
     /// Such as `core`.
     pub crate_name: String,
-    /// If the crate of the plan uses several with this name, such as two versions of one. It stands for none of the versions:
-    /// rustc does not know them, and an id for a single one would change with how that was built, though the type is the same.
+    /// rustc's stable id of that crate, only if the crate of the plan uses several with this name, such as two versions of one.
+    /// It tells them apart, but not which version each is. It changes with how the crate was built, so a single one has none:
+    /// its types would be others for each build.
     pub crate_id: Option<u64>,
     /// In that crate, such as `::time::Duration`.
     pub path: String,

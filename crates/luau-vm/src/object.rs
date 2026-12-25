@@ -48,7 +48,8 @@ use crate::{
 /// If several values panic when a function drops them, the script gets the first panic as its error. That is no longer
 /// so for one that was taken [out of the object](Object::into_inner): there Rust ends the process, as it does anywhere.
 ///
-/// The `T` must own all that it has, because a script can keep it for as long as the VM is there:
+/// The `T` must be `'static`, because a script can keep it for as long as the VM is there. So it can have references to what is
+/// always there, but not to what a call passes:
 ///
 /// ```compile_fail
 /// # let mut vm = luau_vm::Vm::new().unwrap();
@@ -173,7 +174,7 @@ impl ObjectType {
     pub const fn of<T: 'static>() -> Self {
         Self {
             id: TypeId::of::<T>,
-            name: name::<T>,
+            name: short_name_for_luau::<T>,
         }
     }
 
@@ -210,8 +211,8 @@ fn short_name<T>() -> String {
     without_path(type_name::<T>())
 }
 
-/// The same for Luau.
-fn name<T>() -> CString {
+/// The same as a text of C.
+fn short_name_for_luau<T>() -> CString {
     // No name in Rust source has a zero.
     CString::new(short_name::<T>()).unwrap_or_default()
 }
@@ -221,8 +222,16 @@ fn without_path(whole: &str) -> String {
     let mut groups = 0;
     let mut before = ' ';
     let mut path = String::new();
-    for character in whole.chars() {
+    let mut characters = whole.chars();
+    while let Some(character) = characters.next() {
         match character {
+            // One that is a parameter, as in `Delimiter<'>'>`, which can also be `'\''` or `'\u{..}'`.
+            '\'' if groups > 0 => {
+                if characters.next() == Some('\\') {
+                    characters.next();
+                }
+                characters.find(|&end| end == '\'');
+            }
             '<' => groups += 1,
             '>' if before != '-' => groups -= 1,
             _ if groups == 0 => path.push(character),
@@ -436,7 +445,7 @@ fn content_or_refuse<'call, T: 'static>(
     }
     state
         .object(argument)
-        .unwrap_or_else(|| state.refuse_type(argument, &name::<T>()))
+        .unwrap_or_else(|| state.refuse_type(argument, &short_name_for_luau::<T>()))
 }
 
 /// The value cannot be taken while the result is there, nor changed. That ends with the call.

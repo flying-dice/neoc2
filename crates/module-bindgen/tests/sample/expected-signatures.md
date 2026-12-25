@@ -2,7 +2,7 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 145 | 111 |
+| all | 145 | 113 |
 | associated constant | 0 | 2 |
 | associated function | 9 | 7 |
 | associated type | 0 | 6 |
@@ -10,7 +10,7 @@
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
-| function | 68 | 55 |
+| function | 68 | 57 |
 | method | 12 | 8 |
 | module | 12 | 0 |
 | static | 0 | 3 |
@@ -219,9 +219,11 @@
 - function `signatures::not_yet::many`: not available: it takes more arguments than `luau-vm` passes
 - function `signatures::not_yet::maybe_maybe`: not available: it gives `Option<Option<u32>>`
 - function `signatures::not_yet::maybe_nothing`: not available: it gives `Option<()>`
+- function `signatures::not_yet::maybe_two_and_one`: not available: it gives `(Option<(u32, bool)>, u32)`
 - function `signatures::not_yet::nested`: not available: it takes `Result<u32, u32>`
 - function `signatures::not_yet::nothing_as_error`: not available: it fails with `()`, which is no `Error`
 - function `signatures::not_yet::object_as_error`: not available: it fails with `signatures::not_yet::Object`, which is no `Error`
+- function `signatures::not_yet::one_maybe_two_and_one`: not available: it gives `((u32, Option<(u32, bool)>), u32)`
 - function `signatures::not_yet::optional`: not available: it takes `Option<u32>`
 - function `signatures::not_yet::owned`: not available: it takes `String`
 - function `signatures::not_yet::paths`: not available: it takes `&Path`

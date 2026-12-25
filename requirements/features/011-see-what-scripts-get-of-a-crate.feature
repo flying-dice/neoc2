@@ -192,6 +192,13 @@ Feature: See what scripts get of a crate
             pub const try_reserve: u32 = 3;
             pub fn reserve(&self, _: u32) {}
         }
+        pub struct Tray(Vec<u8>);
+        impl Tray {
+            pub fn reserve(&mut self, more: usize) { self.try_reserve(more).unwrap() }
+            fn try_reserve(&mut self, more: usize) -> Result<(), std::collections::TryReserveError> {
+                self.0.try_reserve(more)
+            }
+        }
         """
       When I ask for the report of `shop`
       Then the report lists only:
@@ -210,6 +217,8 @@ Feature: See what scripts get of a crate
         - struct `shop::Till`: a table
         - method `shop::Till::reserve`: offered as `(&Till, u32) -> ()`
         - method `shop::Till::try_reserve`: offered as `(&Till, u32) -> bool`
+        - struct `shop::Tray`: a table
+        - method `shop::Tray::reserve`: offered as `(&mut Tray, usize) -> ()`
         """
 
     Scenario: For a type that the caller could choose, a value holds whatever the script puts in

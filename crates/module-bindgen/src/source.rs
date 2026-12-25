@@ -90,6 +90,15 @@ pub enum Returns {
 }
 
 impl Returns {
+    /// Whether a call can give fewer results than there are types: for a `None`, `luau-vm` gives one `nil`, whatever is inside.
+    pub fn can_be_shorter(&self) -> bool {
+        match self {
+            Self::Optional(inside) => matches!(**inside, Self::Pair(_)),
+            Self::Pair(both) => both[1].can_be_shorter(),
+            Self::Never | Self::Text | Self::Borrowed | Self::Object(_) | Self::AsItIs(_) => false,
+        }
+    }
+
     /// The type, if `luau-vm` takes it as the function gives it.
     pub fn as_it_is(&self) -> Option<String> {
         match self {
