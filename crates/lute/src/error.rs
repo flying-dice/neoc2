@@ -110,7 +110,9 @@ impl fmt::Display for Error {
                 "the password hash needs more than 1 GiB of memory, or more work than 4 rounds with that much",
             ),
             Self::Stdin(error) => write!(f, "Error reading input: {error}"),
-            Self::HandlesExhausted => f.write_str("This thread has opened too many files"),
+            Self::HandlesExhausted => {
+                f.write_str("This thread has no number left for another file, even after closing some")
+            }
             Self::NoHomeDirectory => f.write_str("failed to get home directory"),
             Self::NotUtf8(path) => write!(f, "not UTF-8: {}", path.display()),
             Self::Stdout(error) => write!(f, "Error writing output: {error}"),
