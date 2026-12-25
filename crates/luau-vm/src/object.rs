@@ -259,10 +259,13 @@ fn read<'call, T: 'static>(state: &State<'call>, argument: c_int) -> Ref<'call, 
     .unwrap_or_else(|content| refuse_taken(state, argument, &content))
 }
 
-/// As [`read`], but nobody else can use the value at all. It is `Here`. The caller asks for it again, because that is 3
-/// instructions a call less than `RefMut::filter_map`.
+/// As [`read`], but nobody else can use the value at all. The result is always `Here`, because a value that is gone
+/// raises an error. The caller asks for it again, which is 3 instructions a call less than `RefMut::filter_map`.
 #[inline]
-fn change<'call, T: 'static>(state: &State<'call>, argument: c_int) -> RefMut<'call, Content<T>> {
+fn borrow_exclusively<'call, T: 'static>(
+    state: &State<'call>,
+    argument: c_int,
+) -> RefMut<'call, Content<T>> {
     let Ok(content) = content_or_refuse::<T>(state, argument).try_borrow_mut() else {
         refuse_used::<T>(state, argument)
     };
@@ -320,10 +323,13 @@ impl<T: 'static> Argument for &mut T {
 
     #[inline]
     fn hold<'state>(state: &State<'state>, argument: c_int) -> RefMut<'state, T> {
-        RefMut::map(change(state, argument), |content| match content {
-            Content::Here(value) => value,
-            Content::TakenBy(_) => unreachable!("`change` refuses it"),
-        })
+        RefMut::map(
+            borrow_exclusively(state, argument),
+            |content| match content {
+                Content::Here(value) => value,
+                Content::TakenBy(_) => unreachable!("`borrow_exclusively` refuses it"),
+            },
+        )
     }
 
     #[inline]
@@ -343,7 +349,7 @@ impl<T: 'static> Argument for Object<T> {
     }
 
     fn hold<'state>(state: &State<'state>, argument: c_int) -> Self::Held<'state> {
-        (change(state, argument), state.function_name())
+        (borrow_exclusively(state, argument), state.function_name())
     }
 
     /// Only now it is taken: every other argument is a right one too.
@@ -351,7 +357,7 @@ impl<T: 'static> Argument for Object<T> {
         let taken = Content::TakenBy(mem::take(function));
         match mem::replace(&mut **content, taken) {
             Content::Here(value) => Self(value),
-            Content::TakenBy(_) => unreachable!("`change` refuses it"),
+            Content::TakenBy(_) => unreachable!("`borrow_exclusively` refuses it"),
         }
     }
 }
