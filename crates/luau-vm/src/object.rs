@@ -8,7 +8,7 @@ use std::{
     cell::{Ref, RefCell, RefMut},
     ffi::{CString, c_int, c_void},
     hash::{Hash, Hasher},
-    mem,
+    mem::{self, ManuallyDrop},
     panic::{AssertUnwindSafe, catch_unwind},
     ptr,
 };
@@ -41,6 +41,10 @@ const TYPE_KEY: c_int = 3;
 /// # Ok::<(), luau_vm::Error>(())
 /// ```
 ///
+/// Luau's collector drops a value some time after no script can reach it. It does not know how much memory the value
+/// has, so a script that makes many large ones can use up all there is, and then the process ends. Offer a function
+/// that takes such a value for itself, and so drops it at once.
+///
 /// It must own all that it has, because a script can keep it for as long as the VM is there:
 ///
 /// ```compile_fail
@@ -57,7 +61,19 @@ struct Stored {
     /// Of the `T`. It is here so that asking for it needs no call.
     id: TypeId,
     /// A `RefCell<Content<T>>`.
-    value: Box<dyn Any>,
+    value: ManuallyDrop<Box<dyn Any>>,
+}
+
+/// Luau's collector drops these, and so does an error of Luau that unwinds. Neither could pass on a panic. What it
+/// says is on stderr.
+impl Drop for Stored {
+    fn drop(&mut self) {
+        // SAFETY: nobody uses the value after this.
+        let value = unsafe { ManuallyDrop::take(&mut self.value) };
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(value))) {
+            drop_panic(panic);
+        }
+    }
 }
 
 /// Public, because the type of a public trait's member has it, but nobody can name it.
@@ -124,15 +140,9 @@ fn name<T>() -> CString {
 /// `l` must be alive.
 pub(crate) unsafe fn prepare(l: *mut lua_State) {
     unsafe extern "C-unwind" fn drop_object(_: *mut lua_State, data: *mut c_void) {
-        // Luau's collector calls this, and could not pass on a panic. What it says is on stderr.
-        let result = catch_unwind(AssertUnwindSafe(|| {
-            // SAFETY: only `push` makes userdata with this tag, and Luau calls this once for each, as the last one
-            // that uses it.
-            drop(unsafe { data.cast::<Stored>().read() });
-        }));
-        if let Err(panic) = result {
-            drop_panic(panic);
-        }
+        // SAFETY: only `push` makes userdata with this tag, and Luau calls this once for each, as the last one that
+        // uses it.
+        drop(unsafe { data.cast::<Stored>().read() });
     }
 
     // SAFETY: as above.
@@ -144,7 +154,7 @@ pub(crate) unsafe fn prepare(l: *mut lua_State) {
 pub(crate) unsafe fn push<T: 'static>(l: *mut lua_State, value: T) {
     let value = Stored {
         id: TypeId::of::<T>(),
-        value: Box::new(RefCell::new(Content::Here(value))),
+        value: ManuallyDrop::new(Box::new(RefCell::new(Content::Here(value)))),
     };
     // SAFETY: as above. Luau aligns the memory for any type of C. If there is none, this raises, and drops the
     // value. Nothing can raise between getting the memory and filling it.
@@ -216,7 +226,7 @@ pub(crate) unsafe fn content<'a, T: 'static>(
     if stored.id != TypeId::of::<T>() {
         return None;
     }
-    let value: *const dyn Any = &*stored.value;
+    let value: *const dyn Any = &**stored.value;
     // SAFETY: `push` only stores this type beside its `id`.
     Some(unsafe { &*value.cast::<RefCell<Content<T>>>() })
 }

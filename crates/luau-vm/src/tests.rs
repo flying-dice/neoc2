@@ -959,6 +959,38 @@ fn a_panic_while_an_object_is_dropped_is_no_crash() {
 }
 
 #[test]
+fn a_panic_while_an_object_is_dropped_for_lack_of_memory_is_no_crash() {
+    struct Bomb;
+    impl Drop for Bomb {
+        fn drop(&mut self) {
+            panic!("no")
+        }
+    }
+
+    // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
+    let mut vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) }.unwrap();
+    vm.offer(c"make", || {
+        ALLOCATIONS_LEFT.set(Some(0));
+        Object(Bomb)
+    })
+    .unwrap();
+    vm.offer(c"refuse_no_more", || ALLOCATIONS_LEFT.set(None))
+        .unwrap();
+    vm.run(
+        c"=test",
+        b"local kept, refused = {}, 0
+        for n = 1, 2000 do
+            local ok, result = pcall(make)
+            refuse_no_more()
+            kept[n] = result
+            if not ok then refused += 1 end
+        end
+        assert(refused > 0)",
+    )
+    .unwrap();
+}
+
+#[test]
 fn an_object_can_have_any_size_and_alignment() {
     #[repr(align(256))]
     struct Wide([u8; 300]);
