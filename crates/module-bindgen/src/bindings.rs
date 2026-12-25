@@ -38,18 +38,20 @@ fn write_module(text: &mut String, indentation: &str, name: &str, entry: &Entry<
         }
     }
     *text += &format!("{deeper}],\n");
-    let none = "methods_of: ::std::option::Option::None,\n";
+    let without_methods = "methods_of: ::std::option::Option::None,\n";
     if let Some((HeldType { path, .. }, systems)) = &entry.held_type {
         let object_type = format!("::luau_vm::ObjectType::of::<::{path}>()");
-        let some = format!("methods_of: ::std::option::Option::Some({object_type}),\n");
+        let with_methods = format!("methods_of: ::std::option::Option::Some({object_type}),\n");
         *text += &match condition(systems, &entry.table_on) {
             Some(condition) => {
-                format!("{deeper}#[cfg({condition})] {some}{deeper}#[cfg(not({condition}))] {none}")
+                format!(
+                    "{deeper}#[cfg({condition})] {with_methods}{deeper}#[cfg(not({condition}))] {without_methods}"
+                )
             }
-            None => format!("{deeper}{some}"),
+            None => format!("{deeper}{with_methods}"),
         };
     } else {
-        *text += &format!("{deeper}{none}");
+        *text += &format!("{deeper}{without_methods}");
     }
     *text += &format!("{deeper}modules: || ::std::vec![\n");
     for (name, table) in entry.offered().filter(|(_, entry)| entry.is_table()) {

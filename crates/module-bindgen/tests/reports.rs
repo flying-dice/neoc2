@@ -168,38 +168,43 @@ fn in_luau(rust: &str, luau: &LuauType, is_parameter: bool) -> String {
 
 /// The functions of a file of types, in its order, each with its path and its signatures.
 fn functions_in(types: &str, crate_name: &str) -> Vec<(String, Vec<String>)> {
-    // The functions of a type that scripts hold are in a table before the others.
-    let mut tables = BTreeMap::new();
-    let mut lines = types.lines();
-    while let Some(line) = lines.next() {
-        let line = line.trim_end_matches(" = {");
-        if let Some(name) = line.strip_prefix("type ") {
-            let inside: Vec<_> = lines.by_ref().take_while(|line| *line != "}").collect();
-            tables.insert(name, inside);
-        } else if line.starts_with("return ") {
-            break;
-        }
-    }
+    let (before, returned) = types.split_once("\nreturn ").unwrap();
+    let tables = tables_of_types(before);
     let mut functions = Vec::new();
     let mut path = vec![crate_name.to_owned()];
-    for line in lines {
+    for line in returned.lines().skip(1) {
         let line = line.trim();
         if let Some((name, of)) = line.split_once(": ")
             && let Some(inside) = tables.get(of.trim_end_matches(','))
         {
             enter(name, &mut path);
             for line in inside {
-                add_line(line.trim(), &mut path, &mut functions);
+                read_line(line.trim(), &mut path, &mut functions);
             }
             path.pop();
         } else {
-            add_line(line, &mut path, &mut functions);
+            read_line(line, &mut path, &mut functions);
         }
     }
     functions
 }
 
-fn add_line(line: &str, path: &mut Vec<String>, functions: &mut Vec<(String, Vec<String>)>) {
+/// The functions of a type that scripts hold are in a table before the others.
+fn tables_of_types(types: &str) -> BTreeMap<&str, Vec<&str>> {
+    let mut tables = BTreeMap::new();
+    let mut lines = types.lines();
+    while let Some(line) = lines.next() {
+        let start = line.strip_prefix("type ");
+        if let Some(name) = start.and_then(|line| line.strip_suffix(" = {")) {
+            let inside = lines.by_ref().take_while(|line| *line != "}").collect();
+            tables.insert(name, inside);
+        }
+    }
+    tables
+}
+
+/// `path` is that of the table that the line is in, and then that of the next line.
+fn read_line(line: &str, path: &mut Vec<String>, functions: &mut Vec<(String, Vec<String>)>) {
     if line.starts_with("---") {
         return;
     }
@@ -258,10 +263,10 @@ fn signatures_in(crate_name: &str) -> BTreeMap<(&'static str, String), Vec<Vec<S
         }
         let functions = signatures.entry((item.kind, item.path)).or_default();
         if let Answer::Offered(Offer::Function(bindings)) = item.answer {
-            let signatures = bindings.iter().map(Binding::to_string);
+            let printed = bindings.iter().map(Binding::to_string);
             // Where a type's short name is not enough, it is under the name of the crate.
-            let signatures = signatures.map(|one| one.replace(&format!("{crate_name}::"), "std::"));
-            functions.push(signatures.collect());
+            let printed = printed.map(|one| one.replace(&format!("{crate_name}::"), "std::"));
+            functions.push(printed.collect());
         }
     }
     signatures

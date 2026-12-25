@@ -1,7 +1,7 @@
 //! The calls that a script can make, as rustc's trait solver sees them with the traits of `luau-vm`.
 
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeMap, HashMap},
     iter,
 };
 
@@ -26,7 +26,7 @@ use rustc_trait_selection::{
 
 use crate::{
     names::Through,
-    plan::{Definition, HeldType, LuauType, Parameter, Type},
+    plan::{Definition, HeldType, LuauType, Parameter, System, Systems, Type},
     rustc::{short, solve},
     source::{Alternatives, Fitting, Passed, Returns},
 };
@@ -40,6 +40,7 @@ pub struct Calls<'tcx> {
     error: DefId,
     /// The types that the crate has a public name for, also those of other crates.
     paths_of_types: HashMap<DefId, String>,
+    system: System,
 }
 
 /// How far rustc and `luau-vm` agreed to a call before one of them refused it, in this order.
@@ -73,6 +74,7 @@ impl<'tcx> Calls<'tcx> {
         tcx: TyCtxt<'tcx>,
         luau_vm: CrateNum,
         paths_of_types: HashMap<DefId, String>,
+        system: System,
     ) -> Result<Self, String> {
         let find = |name: &str| {
             let mut traits = tcx.traits(luau_vm).iter().copied();
@@ -87,6 +89,7 @@ impl<'tcx> Calls<'tcx> {
             function: find("Function")?,
             error: error.ok_or("this Rust has no trait `Error`")?,
             paths_of_types,
+            system,
         })
     }
 
@@ -489,8 +492,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }))
     }
 
-    /// A type whose values scripts can hold: for now one of a crate without parameters of its own, also
-    /// for lifetimes, since a script can hold it for ever.
+    /// A type whose values scripts can hold: for now a struct, enum or union without type, const or lifetime
+    /// parameters. An owned text is none, since scripts get it as a string.
     fn held_type(&self, of: Ty<'tcx>) -> Option<HeldType> {
         let ty::Adt(definition, _) = *of.kind() else {
             return None;
@@ -502,7 +505,10 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let path = self.calls.paths_of_types.get(&id).cloned();
         Some(HeldType {
             path: path.unwrap_or_else(|| with_no_trimmed_paths!(self.tcx.def_path_str(id))),
-            definitions: BTreeSet::from([self.definition(id)]),
+            definitions: BTreeMap::from([(
+                self.definition(id),
+                Systems::from([self.calls.system.clone()]),
+            )]),
         })
     }
 
