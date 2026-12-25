@@ -7,47 +7,35 @@ use std::{
 
 use tokio::sync::Notify;
 
+use super::budget::{Budget, Full, Room};
+
 /// One worker takes from it, and any number of callers add to it.
 pub(super) struct Queue<Request> {
     waiting: Mutex<Waiting<Request>>,
     /// Told of each change that the worker may wait for.
     changed: Notify,
-    /// How many bytes all in it can have. One that is larger than that has the queue for itself.
-    most_bytes: usize,
+    /// For all that is in it.
+    budget: Arc<Budget>,
 }
 
 struct Waiting<Request> {
-    /// The first is the next. Each comes with how many bytes it has.
-    requests: BTreeMap<u64, (Request, usize)>,
-    /// How many bytes they have together.
-    bytes: usize,
+    /// The first is the next.
+    requests: BTreeMap<u64, (Request, Room)>,
     last_id: u64,
     /// Whether the callers or the worker have gone, so that nothing is added any more.
     is_closed: bool,
 }
-
-impl<Request> Waiting<Request> {
-    fn count_out(&mut self, (request, bytes): (Request, usize)) -> Request {
-        self.bytes -= bytes;
-        request
-    }
-}
-
-/// The queue has no room for a request until the worker has taken others.
-#[derive(Debug, PartialEq)]
-pub(super) struct Full;
 
 impl<Request> Queue<Request> {
     pub fn new(most_bytes: usize) -> Self {
         Self {
             waiting: Mutex::new(Waiting {
                 requests: BTreeMap::new(),
-                bytes: 0,
                 last_id: 0,
                 is_closed: false,
             }),
             changed: Notify::new(),
-            most_bytes,
+            budget: Budget::new(most_bytes),
         }
     }
 
@@ -58,16 +46,12 @@ impl<Request> Queue<Request> {
 
     /// Drops the request if the queue is closed.
     pub fn add(self: &Arc<Self>, request: Request, bytes: usize) -> Result<Place<Request>, Full> {
+        let room = self.budget.reserve(bytes)?;
         let mut waiting = self.lock();
-        let together = waiting.bytes.saturating_add(bytes);
-        if together > self.most_bytes && !waiting.requests.is_empty() {
-            return Err(Full);
-        }
         waiting.last_id += 1;
         let id = waiting.last_id;
         if !waiting.is_closed {
-            waiting.requests.insert(id, (request, bytes));
-            waiting.bytes = together;
+            waiting.requests.insert(id, (request, room));
         }
         drop(waiting);
         self.changed.notify_one();
@@ -82,8 +66,8 @@ impl<Request> Queue<Request> {
         loop {
             {
                 let mut waiting = self.lock();
-                if let Some((_, request)) = waiting.requests.pop_first() {
-                    return Some(waiting.count_out(request));
+                if let Some((_, (request, _))) = waiting.requests.pop_first() {
+                    return Some(request);
                 }
                 if waiting.is_closed {
                     return None;
@@ -104,7 +88,6 @@ impl<Request> Queue<Request> {
     pub fn close_and_clear(&self) {
         let mut waiting = self.lock();
         waiting.is_closed = true;
-        waiting.bytes = 0;
         let requests = std::mem::take(&mut waiting.requests);
         drop(waiting);
         drop(requests);
@@ -122,7 +105,6 @@ impl<Request> Drop for Place<Request> {
     fn drop(&mut self) {
         let mut waiting = self.queue.lock();
         let request = waiting.requests.remove(&self.id);
-        let request = request.map(|request| waiting.count_out(request));
         drop(waiting);
         // Not while the queue is locked.
         drop(request);

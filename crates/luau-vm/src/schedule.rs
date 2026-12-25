@@ -143,7 +143,7 @@ struct Background {
 
 enum Event {
     Finished(Finished),
-    Failed(Error),
+    WatchFailed(Error),
 }
 
 struct Finished {
@@ -211,7 +211,7 @@ impl Schedule {
         background.runtime.spawn_local(async move {
             if let Err(error) = watch.await {
                 // It fails only when the script is over.
-                let _ = sender.send(Event::Failed(error));
+                let _ = sender.send(Event::WatchFailed(error));
             }
         });
         Ok(())
@@ -369,7 +369,7 @@ impl Schedule {
     fn accept(&mut self, event: Event) {
         let finished = match event {
             Event::Finished(finished) => finished,
-            Event::Failed(error) => {
+            Event::WatchFailed(error) => {
                 self.watch_failure.get_or_insert(error);
                 return;
             }

@@ -20,9 +20,10 @@ static_assert(std::is_same_v<lua_CFunction, int (*)(lua_State*)>);
 static_assert(std::is_same_v<lua_Continuation, int (*)(lua_State*, int)>);
 static_assert(sizeof(size_t) == sizeof(void*)); // Rust's usize
 
-#define CHECK_FIELD(type, place, field, ...) \
-    static_assert(offsetof(type, field) == place * sizeof(void*), #field " has moved"); \
+#define CHECK_FIELD_AT(type, offset, field, ...) \
+    static_assert(offsetof(type, field) == offset, #field " has moved"); \
     static_assert(std::is_same_v<decltype(type::field), __VA_ARGS__>, #field " has changed")
+#define CHECK_FIELD(type, place, field, ...) CHECK_FIELD_AT(type, place * sizeof(void*), field, __VA_ARGS__)
 
 CHECK_FIELD(lua_Callbacks, 0, userdata, void*);
 static_assert(sizeof(AtomicInterrupt) == sizeof(void*));
@@ -37,14 +38,13 @@ CHECK_FIELD(lua_Debug, 2, source, const char*);
 CHECK_FIELD(lua_Debug, 3, short_src, const char*);
 CHECK_FIELD(lua_Debug, 4, linedefined, int);
 // These are smaller than a pointer, so they are counted from the first of them.
-#define CHECK_SMALL_FIELD(field, offset) \
-    static_assert(offsetof(lua_Debug, field) == offsetof(lua_Debug, linedefined) + offset)
-CHECK_SMALL_FIELD(currentline, 4);
-CHECK_SMALL_FIELD(protoid, 8);
-CHECK_SMALL_FIELD(bytecodeid, 12);
-CHECK_SMALL_FIELD(nupvals, 16);
-CHECK_SMALL_FIELD(nparams, 17);
-CHECK_SMALL_FIELD(isvararg, 18);
+#define CHECK_SMALL_FIELD(offset, field, type) CHECK_FIELD_AT(lua_Debug, offsetof(lua_Debug, linedefined) + offset, field, type)
+CHECK_SMALL_FIELD(4, currentline, int);
+CHECK_SMALL_FIELD(8, protoid, int);
+CHECK_SMALL_FIELD(12, bytecodeid, int);
+CHECK_SMALL_FIELD(16, nupvals, unsigned char);
+CHECK_SMALL_FIELD(17, nparams, unsigned char);
+CHECK_SMALL_FIELD(18, isvararg, char);
 CHECK_FIELD(lua_Debug, 7, userdata, void*);
 static_assert(sizeof(lua_Debug) == 8 * sizeof(void*) + LUA_IDSIZE && LUA_IDSIZE == 256);
 

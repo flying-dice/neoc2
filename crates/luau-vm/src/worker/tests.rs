@@ -7,10 +7,13 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU32, Ordering},
+        mpsc,
     },
+    thread,
     time::{Duration, Instant},
 };
 
+use super::{LONGEST_END, WorkerThread};
 use crate::{
     Error, Files, Module, Permissions, Vm, limits::Limits, task_functions, tests::ALLOCATIONS_LEFT,
     worker_functions,
@@ -75,7 +78,6 @@ const FILES: [(&str, &str); 12] = [
             fail_and_change = function()
                 error(setmetatable({ code = 'changes' }, { __tostring = function(self) self.f = print return 'changed' end }))
             end,
-            block = function(seconds) local start = os.clock() while os.clock() - start < seconds do end end,
             nest = function(depth) return if depth == 0 then 0 else 1 + select(2, vm.create('./echo').nest(depth - 1)) end,
             count_all = function(...) return select('#', ...) end,
             give = function(count) return table.unpack(table.create(count, 1)) end,
@@ -85,6 +87,22 @@ const FILES: [(&str, &str); 12] = [
             forge = function()
                 task.spawn(debug.info(3, 'f'), 1, function() return 'forged' end)
                 return 'mine'
+            end,
+            pry = function()
+                local caller, found = coroutine.running(), {}
+                error(setmetatable({}, { __tostring = function()
+                    for level = 0, 100 do
+                        local name, runs, known = debug.info(caller, level, 'nsf')
+                        if not name then break end
+                        if runs == '[C]' then
+                            table.insert(found, name)
+                            for _, arguments in { {}, { 1, 2 }, { {}, {} }, { 'text', print } } do
+                                task.spawn(pcall, known, table.unpack(arguments))
+                            end
+                        end
+                    end
+                    return table.concat(found, ' ')
+                end }))
             end,
             break_later = function() task.delay(0, error, 'broken') end,
             not_a_function = 1,
@@ -605,4 +623,30 @@ fn running_out_of_memory_leaves_the_vm_in_order() {
             .unwrap();
     }
     assert!(refused > 20, "{refused}");
+}
+
+/// Its thread is there until a function of Rust returns, which can take for ever.
+#[test]
+fn a_worker_that_blocks_does_not_hold_up_the_end() {
+    let start = || {
+        let (running, ended) = mpsc::channel();
+        let (release, blocked) = mpsc::channel::<()>();
+        let thread = thread::spawn(move || {
+            let _running = running;
+            let _ = blocked.recv();
+        });
+        (WorkerThread { thread, ended }, release)
+    };
+    let (blocked, _release) = start();
+    assert!(!blocked.join(Instant::now()));
+    let (released, release) = start();
+    drop(release);
+    assert!(released.join(Instant::now() + LONGEST_END));
+}
+
+/// `debug.info` gives a script the functions that run in a coroutine that it knows.
+#[test]
+fn a_module_can_do_no_harm_with_functions_of_its_worker() {
+    let source = "note(tostring(select(2, pcall(vm.create('./echo').pry))))";
+    assert_eq!(notes(source), "fail");
 }

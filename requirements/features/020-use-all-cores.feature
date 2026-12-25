@@ -8,7 +8,7 @@ Feature: Use all cores
 
   As in Lute, a call returns its arguments and then the results.
 
-  A script and its workers share no memory. Arguments and results are copied: `nil`, booleans, numbers, `u64`, `i64`, texts, and tables of these.
+  Each worker has its own values, and none of them are those of the script. Arguments and results are copied: `nil`, booleans, numbers, `u64`, `i64`, texts, and tables of these.
 
   Scenario: A worker calculates while the script goes on
     Given a file `main.luau` containing:

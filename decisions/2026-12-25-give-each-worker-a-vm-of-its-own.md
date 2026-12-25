@@ -38,7 +38,10 @@ another thread, and gives the script its functions.
 - `print` writes each line in one piece, because Luau's own writes each value separately, and lines of two threads would mix.
 - A call has room for 7,000 values, arguments and results together, because that is what fits on Luau's stack. A table is one value, however much is in it.
 - Copies are not memory of a VM, so nothing else would stop a script that fills a busy worker's queue with large ones. The calls that wait there can have
-  arguments of 1 GB together, and another one is an error. Node.js, Deno and Bun have no limit.
+  arguments of 1 GB together, and another one is an error. The same goes for the results of a worker that a busy script has not taken yet. Node.js, Deno
+  and Bun have no limit.
+- Nothing can stop a function of Rust that blocks, such as one that sleeps. A script that ends waits 5 seconds for such a worker, and then leaves its
+  thread behind, which ends when the function returns, or with the program.
 - A cancelled call goes on in the worker if that has begun it, and its answer is dropped. If not, it never runs, and its arguments are dropped at once.
 - A call whose coroutine nobody can resume any more fails, once Luau has collected that in the worker. An idle worker with open calls looks after a
   second, and then after twice as long each time, up to a minute.

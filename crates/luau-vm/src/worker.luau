@@ -36,17 +36,22 @@ local function reply(call, is_ok, ...)
 end
 
 local function run(call, called, ...)
-	-- Only the first answer counts, so this is for a call that closes its own coroutine.
+	-- For a call that closes its own coroutine.
+	local is_answered = false
 	finally(running(), function()
-		fail(call, "the call was cancelled")
+		if not is_answered then
+			fail(call, "the call was cancelled")
+		end
 	end)
 	reply(call, pcall(called, ...))
+	is_answered = true
 end
 
 local collections = 0
 
--- Takes what `next_call` returns: a call, `false` after a collection, or nothing at the end. Returns whether the worker goes on.
-local function goes_on_after(call, place, ...)
+-- Takes what `next_call` returns: a call, `false` after a collection, or nothing at the end. Starts the call. Returns whether to take
+-- another one.
+local function start(call, place, ...)
 	if call then
 		collections = 0
 		spawn(run, call, functions[place], ...)
@@ -56,5 +61,5 @@ local function goes_on_after(call, place, ...)
 	return call ~= nil
 end
 
-while goes_on_after(next_call(collections)) do
+while start(next_call(collections)) do
 end

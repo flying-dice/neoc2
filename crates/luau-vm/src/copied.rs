@@ -46,8 +46,8 @@ impl Shared {
     }
 }
 
-/// How many fields of a table are items of a list. Luau gives those first, in their order.
-fn count_list_items(fields: &[(Value, Value)]) -> usize {
+/// How many fields at the start have the keys 1, 2, 3 and so on. Luau gives the items of a list first, in their order.
+fn count_list_prefix(fields: &[(Value, Value)]) -> usize {
     (1..)
         .zip(fields)
         .take_while(|(i, (key, _))| matches!(key, Value::Number(n) if *n == f64::from(*i)))
@@ -64,6 +64,7 @@ impl Copied {
     pub unsafe fn read(l: *mut lua_State, first: c_int) -> Result<Self, String> {
         // SAFETY: as above.
         unsafe {
+            // The list, and in it a table, its key, its value, and the table that `add_shared` pushes again.
             luaL_checkstack(l, 5, c"values".as_ptr());
             let last = lua_gettop(l);
             // Luau's list of what is shared, in the same order.
@@ -104,7 +105,7 @@ impl Copied {
                 match shared {
                     Shared::Text(text) => lua_pushlstring(l, text.as_ptr().cast(), text.len()),
                     Shared::Table(fields) => {
-                        let items = count_list_items(fields);
+                        let items = count_list_prefix(fields);
                         lua_createtable(
                             l,
                             saturating_c_int(items),

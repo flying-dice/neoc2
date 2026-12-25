@@ -318,8 +318,9 @@ impl<'call> State<'call> {
         Returned(count, PhantomData)
     }
 
-    /// Raises an error that came from another VM: one value if it could be copied, and the text that it shows as.
+    /// Raises an error that came from another VM: the value if it is exactly one, and the text that it shows as.
     pub(crate) fn raise_copy(&self, value: Option<&Copied>, text: &[u8]) -> ! {
+        let value = value.filter(|value| value.count() == 1);
         // SAFETY: the call is running, and has room for these values.
         unsafe { raise_copy(self.0, value, text) }
     }

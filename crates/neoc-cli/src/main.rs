@@ -28,7 +28,7 @@ const MODULES: &[Module] = &[
     lute::MODULE,
     program::MODULE,
     TASK,
-    VM,
+    WORKERS,
     rust_std::MODULE,
     program::CHANGES_IN_STD,
 ];
@@ -41,7 +41,7 @@ const TASK: Module = Module {
     methods_of: None,
 };
 
-const VM: Module = Module {
+const WORKERS: Module = Module {
     name: c"@neoc/vm",
     functions: worker_functions,
     modules: Vec::new,
