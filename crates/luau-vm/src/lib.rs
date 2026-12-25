@@ -27,6 +27,7 @@ pub use coded::Coded;
 pub use native::NativeModule;
 pub use neoc_module::ErrorCode;
 pub use permissions::{Permission, Permissions};
-pub use require::{Files, Module};
+pub use require::{Files, Module, Refused};
 pub use state::{Returned, State, flush_output};
+pub use typed::Either;
 pub use vm::{Error, Offer, Vm};

@@ -56,6 +56,14 @@ Feature: Install packages
       And my project has the packages:
         | example/pears@v2.0.0 |
 
+    Scenario: A version that differs only in upper and lower case replaces the other
+      Given `example/figs` has released `v1.0.0-RC.1`, `v1.0.0-rc.1` and `v1.0.0`
+      And I ran `neoc install example/figs@v1.0.0-RC.1`
+      When I run `neoc install example/figs@v1.0.0-rc.1`
+      Then `@figs` is a file with "return "v1.0.0-rc.1""
+      And my project has the packages:
+        | example/figs@v1.0.0-rc.1 |
+
     Scenario: My own settings and comments stay
       Given a file `.luaurc` containing:
         """
@@ -110,6 +118,14 @@ Feature: Install packages
       When I run `neoc install`
       Then my project has no packages
       And there is no `.luaurc`
+
+    Scenario: The names of packages that are gone go away too
+      Given I ran `neoc install example/pears`
+      And I deleted `neoc.toml`
+      And I deleted `neoc.lock`
+      And I deleted `neoc_packages`
+      When I run `neoc install`
+      Then `.luaurc` does not contain "pears"
 
   Rule: Everyone gets the same
 
@@ -218,31 +234,11 @@ Feature: Install packages
       And `example/pears` has released `v1.0.0` with the files:
         | neoc.toml | dependencies.plums = "example/plums@v1.0.0"                                     |
         | .luaurc   | { "aliases": { "plums": "./neoc_packages/github.com/example/plums@v1.0.0/plums", "src": "./src" } } |
+        | src/.luaurc | { "aliases": { "plums": "./neoc_packages/plums" } } |
       When I run `neoc install example/pears`
       Then the `.luaurc` of `example/pears@v1.0.0` does not contain "plums"
+      And `neoc_packages/github.com/example/pears@v1.0.0/pears/src/.luaurc` does not contain "plums"
       And the `.luaurc` of `example/pears@v1.0.0` contains ""src": "./src""
-
-    Scenario: A name that a package forgot to explain is pointed out
-      Given `example/pears` has released `v1.0.0` with the files:
-        | init.luau | return require("@plums") + require("@std/json") + require("@self/b")                                  |
-        | b.luau    | return require("@src/a")                                                                            |
-        | .luaurc   | { "aliases": { "plums": "./neoc_packages/github.com/example/plums@v1.0.0/plums", "src": "./src" } } |
-      When I run `neoc install example/pears`
-      Then it prints a line containing "warning: it loads `@plums`, which its neoc.toml does not name"
-
-    Scenario: The names of a `.config.luau` are not known, so nothing is said about them
-      Given `example/pears` has released `v1.0.0` with the files:
-        | a.luau       | return require("@src/b")                     |
-        | .config.luau | return { luau = { aliases = { src = "./src" } } } |
-      When I run `neoc install example/pears`
-      Then stdout is "installed example/pears@v1.0.0"
-
-    Scenario: An `init.luau` does not see the names in the `.luaurc` next to it
-      Given `example/pears` has released `v1.0.0` with the files:
-        | init.luau | return require("@src/a")              |
-        | .luaurc   | { "aliases": { "src": "./src" } } |
-      When I run `neoc install example/pears`
-      Then it prints a line containing "warning: it loads `@src`"
 
   Rule: Native modules are installed for my system
 
@@ -283,6 +279,19 @@ Feature: Install packages
         """
       When I check `main.luau` with Luau's type checker
       Then it reports line 3, because `pears` has no `weight`
+
+    Scenario Outline: A lock file that has lost native modules is refused, also if the package is there already
+      Given the release `v1.2.0` of `example/pears` has native modules for all its systems
+      And I ran `neoc install example/pears`
+      And `neoc.lock` has lost everything from "<start>" on
+      When I run `neoc install --locked`
+      Then it exits with status 1
+      And stderr contains "neoc.lock does not have what `example/pears@v1.2.0` needs"
+
+      Examples:
+        | start            |
+        | [package.native] |
+        | z80-sharp-mz700  |
 
     Scenario: No module for my system
       Given `example/pears` has released `v1.2.1` with the files:

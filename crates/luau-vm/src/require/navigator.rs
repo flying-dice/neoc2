@@ -67,7 +67,8 @@ enum Found {
 
 /// What a module is made from.
 pub(super) enum ModuleSource {
-    Rust(&'static Module, Rc<Permissions>),
+    /// All modules with this name. Each changes those before it.
+    Rust(Vec<&'static Module>, Rc<Permissions>),
     Native(NativeModule),
     File(Vec<u8>),
 }
@@ -331,13 +332,19 @@ impl Navigator {
     /// What to load for the module that was found, or why it cannot be loaded.
     pub(super) fn source(&self) -> Result<ModuleSource, String> {
         match &self.found {
-            Found::Rust(module) => Ok(ModuleSource::Rust(module, Rc::clone(&self.permissions))),
+            Found::Rust(found) => {
+                let same = self.modules.iter().filter(|other| other.name == found.name);
+                Ok(ModuleSource::Rust(
+                    same.collect(),
+                    Rc::clone(&self.permissions),
+                ))
+            }
             Found::File(File { path, real_path }) => {
                 let name = format!("the native module of '{}'", self.files.name(path).display());
                 let load = |library: PathBuf| {
                     // Opening a library already runs its code.
-                    match self.permissions.refusal_of_native_code() {
-                        Some(refusal) => Err(refusal),
+                    match self.permissions.denial_of_native_code() {
+                        Some(denial) => Err(denial),
                         None => self.files.load_native(&library),
                     }
                 };

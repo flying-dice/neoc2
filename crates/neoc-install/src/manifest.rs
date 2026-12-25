@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::{collections::BTreeSet, path::Path};
 
 use toml_edit::{DocumentMut, Item, Table, Value};
 
@@ -15,7 +15,7 @@ pub struct Manifest {
     document: DocumentMut,
     pub dependencies: Dependencies,
     /// The systems that the package has a native module for.
-    pub systems: Vec<String>,
+    pub systems: BTreeSet<String>,
 }
 
 impl Manifest {
@@ -62,12 +62,10 @@ pub fn parse_dependencies(item: Option<&Item>) -> Result<Dependencies, Error> {
         .as_table_like()
         .ok_or("`dependencies` is not a table")?;
     let mut dependencies = Dependencies::new();
+    let mut lower_case_names = BTreeSet::new();
     for (name, release) in table.iter() {
         names::check(name)?;
-        if dependencies
-            .keys()
-            .any(|other: &String| other.eq_ignore_ascii_case(name))
-        {
+        if !lower_case_names.insert(name.to_ascii_lowercase()) {
             return Err(format!(
                 "`{name}` is there twice, because Luau does not tell upper from lower case"
             ));
@@ -80,9 +78,9 @@ pub fn parse_dependencies(item: Option<&Item>) -> Result<Dependencies, Error> {
     Ok(dependencies)
 }
 
-fn parse_systems(native: Option<&Item>) -> Result<Vec<String>, Error> {
+fn parse_systems(native: Option<&Item>) -> Result<BTreeSet<String>, Error> {
     let Some(native) = native else {
-        return Ok(Vec::new());
+        return Ok(BTreeSet::new());
     };
     let systems = native.get("systems").and_then(Item::as_array);
     let systems = systems.and_then(|systems| {
@@ -92,7 +90,7 @@ fn parse_systems(native: Option<&Item>) -> Result<Vec<String>, Error> {
             .collect()
     });
     systems
-        .filter(|systems: &Vec<_>| !systems.is_empty())
+        .filter(|systems: &BTreeSet<_>| !systems.is_empty())
         .ok_or_else(|| {
             "`native` needs `systems`, such as [\"x86_64-unknown-linux-gnu\"]".to_owned()
         })

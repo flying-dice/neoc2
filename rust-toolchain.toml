@@ -2,3 +2,12 @@
 channel = "1.100.0"
 profile = "minimal"
 components = ["clippy", "llvm-tools", "rustc-dev", "rustfmt"]
+# The tests of the module bindgen ask rustc what each system that `neoc` runs on has in std.
+targets = [
+    "aarch64-apple-darwin",
+    "aarch64-pc-windows-msvc",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+]

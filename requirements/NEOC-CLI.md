@@ -45,7 +45,8 @@ In `init.luau`, load your own files with `@self` only: Luau does not look at the
 if they lead to folders inside the package. For the same reason, an `init.luau` finds the packages that it uses only where it is installed. To try it, load
 it as a package from another project.
 
-GitHub leaves some files out of a release, and neoc does not notice: those of submodules, those in Git LFS, and what `.gitattributes` excludes. With `export-subst`
+GitHub leaves some files out of a release, and neoc does not notice: those of submodules, and what `.gitattributes` excludes. Of files in
+Git LFS it has only the pointers, unless you turn on "Include Git LFS objects in archives" for the repository. With `export-subst`
 there, files can change after the release, which every project then refuses.
 
 ## Write a native module

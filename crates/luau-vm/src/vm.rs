@@ -8,7 +8,7 @@ use luau_sys::*;
 
 use crate::{
     integer::add_types,
-    permissions::{Permission, Permissions},
+    permissions::Permissions,
     require::{Files, Module, Navigator, push_require},
     state::{Returned, State, abort_on_panic, c_function, set_function, text_at},
     typed::Function,
@@ -191,8 +191,14 @@ impl Vm {
     /// own rules, and these modules of Rust functions. Only a script whose name starts with `@` can
     /// use it: what follows is its path.
     ///
-    /// The permissions are for the functions in `modules`, and stay the same for the life of the VM. Loading a Luau file needs
-    /// none. What the host gives with [`offer`](Self::offer) or [`register`](Self::register) is for every script.
+    /// If several modules have the same name, scripts get them as one, and so with the modules inside them. Each
+    /// changes those before it: its functions take the place of theirs, and to read a name that it
+    /// [refuses](Module::refused) is an error with its reason. So a host can take a generated module, and decide on
+    /// some functions itself.
+    ///
+    /// The permissions are for the functions in `modules`, and stay the same for the life of the VM. Loading a Luau
+    /// file needs none. What the host gives with [`offer`](Self::offer) or [`register`](Self::register) is for every
+    /// script.
     ///
     /// Each VM can try this once. If that fails, such as for too little memory, it stays without
     /// `require`. A second call returns an error, and changes nothing.
@@ -268,14 +274,12 @@ pub struct Offer {
     /// From [`c_function`], so any script may call it.
     pub(crate) function: lua_CFunction,
     pub(crate) needs_integer_types: bool,
-    pub(crate) needs: &'static [Permission],
     /// A function can only capture values without a size, but even such a value can be for this thread only.
     this_thread: PhantomData<*const ()>,
 }
 
 impl Offer {
-    /// Takes the functions that [`Vm::offer`] takes. A script needs [`Permission::All`] to call it, unless
-    /// [`needs`](Self::needs) says something else.
+    /// Takes the functions that [`Vm::offer`] takes.
     pub fn new<F, Arguments, R>(name: &'static CStr, function: F) -> Self
     where
         F: for<'call> Function<'call, Arguments, R> + 'static,
@@ -284,19 +288,8 @@ impl Offer {
             name,
             function: c_function(move |state: State<'_>| function.call(state)),
             needs_integer_types: <F as Function<'static, Arguments, R>>::NEEDS_INTEGER_TYPES,
-            needs: &[Permission::All],
             this_thread: PhantomData,
         }
-    }
-
-    /// Says which permissions a script needs to call this, all of them together. `&[]` is for a function that reaches
-    /// nothing outside of the script.
-    ///
-    /// Nothing checks what you say here. Think of everything that the function calls: one that only looks whether
-    /// a file is there reads the disk.
-    pub fn needs(mut self, permissions: &'static [Permission]) -> Self {
-        self.needs = permissions;
-        self
     }
 }
 

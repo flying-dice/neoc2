@@ -967,9 +967,6 @@ dependencies = [
 [[package]]
 name = "lute"
 version = "0.1.0"
-dependencies = [
- "module-bindgen",
-]
 
 [[package]]
 name = "memchr"
@@ -1023,6 +1020,7 @@ dependencies = [
  "jsonc-parser",
  "neoc-module",
  "rustls",
+ "same-file",
  "semver",
  "sha2",
  "tar",

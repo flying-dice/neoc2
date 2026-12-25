@@ -62,6 +62,7 @@ fn run_with(allowed: Vec<Permission>, module: &'static Module, script: &str) -> 
     let mut vm = Vm::new()?;
     let permissions = Permissions {
         allowed,
+        needed_for: |_| None,
         how_to_allow: |missing| format!("ask for {missing}"),
     };
     vm.add_require(Library(module), &[], permissions)?;

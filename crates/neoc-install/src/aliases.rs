@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 
 use jsonc_parser::{
     ParseOptions,
-    cst::{CstInputValue, CstObject, CstObjectProp, CstRootNode},
+    cst::{CstInputValue, CstObjectProp, CstRootNode},
 };
 
-use crate::Error;
+use crate::{Error, manifest};
 
 /// Where the aliases of packages are, for Luau.
 pub const FILE: &str = ".luaurc";
@@ -27,20 +27,22 @@ pub fn replace(text: &str, path_prefix: &str, aliases: &Aliases) -> Result<Strin
     let table = object
         .object_value_or_create("aliases")
         .ok_or("its `aliases` are not an object")?;
+    let wanted_names: BTreeMap<_, _> = aliases
+        .iter()
+        .map(|(name, path)| (name.to_ascii_lowercase(), (name, path)))
+        .collect();
     for property in table.properties() {
         let name = name_of(&property);
         let is_ours = has_prefix(&property, path_prefix);
-        let wanted = aliases
-            .keys()
-            .find(|wanted| wanted.eq_ignore_ascii_case(&name));
-        match wanted {
-            Some(wanted) if !is_ours => {
+        match wanted_names.get(&name.to_ascii_lowercase()) {
+            Some((wanted, _)) if !is_ours => {
                 return Err(format!(
-                    "it already has an alias `{name}` for something else. Give the package another name than `{wanted}` in neoc.toml"
+                    "it already has an alias `{name}` for something else. Give the package another name than `{wanted}` in {}",
+                    manifest::FILE
                 ));
             }
-            Some(wanted) if name == *wanted => {
-                property.set_value(CstInputValue::String(aliases[wanted].clone()));
+            Some((wanted, path)) if name == **wanted => {
+                property.set_value(CstInputValue::String((*path).clone()));
             }
             _ if is_ours => property.remove(),
             _ => {}
@@ -51,21 +53,11 @@ pub fn replace(text: &str, path_prefix: &str, aliases: &Aliases) -> Result<Strin
             table.append(name, CstInputValue::String(path.clone()));
         }
     }
-    let mut text = root.to_string();
-    if !text.ends_with('\n') {
-        text.push('\n');
+    let mut changed = root.to_string();
+    if changed != text && !changed.ends_with('\n') {
+        changed.push('\n');
     }
-    Ok(text)
-}
-
-/// The names of the aliases in a `.luaurc` whose paths do not start with `path_prefix`. Empty if it cannot be read.
-pub fn names_of_others(text: &str, path_prefix: &str) -> Vec<String> {
-    let aliases = parse(text)
-        .ok()
-        .and_then(|root| root.object_value()?.object_value("aliases"));
-    let properties = aliases.iter().flat_map(CstObject::properties);
-    let others = properties.filter(|property| !has_prefix(property, path_prefix));
-    others.map(|property| name_of(&property)).collect()
+    Ok(changed)
 }
 
 fn parse(text: &str) -> Result<CstRootNode, Error> {
@@ -132,12 +124,11 @@ mod tests {
 }
 "#;
         assert_eq!(after, expected);
-        assert_eq!(names_of_others(&after, "./p/"), ["shop"]);
     }
 
     #[test]
     fn nothing_changes_without_a_reason() {
-        for text in ["", "{}", "{ \"aliases\": { \"a\": \"./a\" } }\n"] {
+        for text in ["", "{}", "{ \"aliases\": { \"a\": \"./a\" } }"] {
             assert_eq!(replace(text, "./p/", &Aliases::new()).unwrap(), text);
         }
     }

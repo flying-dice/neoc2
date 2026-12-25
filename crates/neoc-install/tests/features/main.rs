@@ -11,6 +11,7 @@ use std::{
 };
 
 use cucumber::{World as _, gherkin::Step, given, then, when, writer::Stats as _};
+use jsonc_parser::{ParseOptions, cst::CstRootNode};
 use tempfile::TempDir;
 
 use github::GitHub;
@@ -79,8 +80,14 @@ impl World {
     fn follow(&self, folder: &str, alias: &str) -> PathBuf {
         let folder = self.project.path().join(folder);
         let text = fs::read_to_string(folder.join(".luaurc")).unwrap();
-        let (_, rest) = text.split_once(&format!("\"{alias}\": \"")).expect(&text);
-        let (path, _) = rest.split_once('"').unwrap();
+        let root = CstRootNode::parse(&text, &ParseOptions::default()).unwrap();
+        let aliases = root
+            .object_value()
+            .unwrap()
+            .object_value("aliases")
+            .unwrap();
+        let path = aliases.get(alias).expect(&text).value().unwrap();
+        let path = path.as_string_lit().unwrap().decoded_value().unwrap();
         folder.join(path)
     }
 }
@@ -169,7 +176,19 @@ fn a_file(world: &mut World, file: String, step: &Step) {
 
 #[given(regex = "^I deleted `(.+)`$")]
 fn i_deleted(world: &mut World, file: String) {
-    fs::remove_file(world.project.path().join(file)).unwrap();
+    let path = world.project.path().join(file);
+    if path.is_dir() {
+        fs::remove_dir_all(path).unwrap();
+    } else {
+        fs::remove_file(path).unwrap();
+    }
+}
+
+#[given(regex = "^`(.+)` has lost everything from \"(.+)\" on$")]
+fn has_lost(world: &mut World, file: String, start: String) {
+    let content = world.read(&file);
+    let (rest, _) = content.split_once(&start).expect(&content);
+    fs::write(world.project.path().join(file), rest).unwrap();
 }
 
 /// So that no folder can have this name.

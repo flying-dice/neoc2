@@ -1,4 +1,4 @@
-use std::{env, time::Duration};
+use std::{env, ffi::OsString, time::Duration};
 
 use rustls::crypto::aws_lc_rs;
 use semver::Version;
@@ -13,7 +13,8 @@ use crate::{
     release::{Release, Repository, parse_version},
 };
 
-/// Where packages come from instead of `https://github.com`, such as a mirror inside a company.
+const GITHUB: &str = "https://github.com";
+/// Where packages come from instead of that, such as a mirror inside a company.
 const MIRROR: &str = "NEOC_GITHUB_URL";
 /// In bytes, for one download.
 const LARGEST_DOWNLOAD: u64 = 1 << 28;
@@ -25,7 +26,7 @@ pub struct GitHub {
 }
 
 impl GitHub {
-    pub fn new() -> Self {
+    pub fn new() -> Result<Self, Error> {
         // Fails if one is chosen already, which serves as well.
         let _ = aws_lc_rs::default_provider().install_default();
         let tls = TlsConfig::builder()
@@ -38,12 +39,14 @@ impl GitHub {
             .timeout_connect(Some(Duration::from_secs(30)))
             .timeout_recv_response(Some(Duration::from_secs(60)))
             .timeout_global(Some(Duration::from_secs(600)));
-        let mirror = env::var(MIRROR).ok().filter(|url| !url.is_empty());
-        let url = mirror.unwrap_or_else(|| "https://github.com".to_owned());
-        Self {
+        let mirror = env::var_os(MIRROR).filter(|url| !url.is_empty());
+        let mirror = mirror.map(OsString::into_string).transpose();
+        let mirror = mirror.map_err(|_| format!("{MIRROR} is not a text in UTF-8"))?;
+        let url = mirror.unwrap_or_else(|| GITHUB.to_owned());
+        Ok(Self {
             agent: config.build().into(),
             url: url.trim_end_matches('/').to_owned(),
-        }
+        })
     }
 
     /// The release that its author has marked as the latest. An author who takes a bad one back marks another.
@@ -112,6 +115,12 @@ impl GitHub {
     }
 
     fn failed(&self, path: &str, reason: &dyn std::fmt::Display) -> Error {
-        format!("cannot get {}/{path}: {reason}", self.url)
+        // The address of a mirror can have a password in it.
+        let server = if self.url == GITHUB {
+            GITHUB
+        } else {
+            &format!("the server in {MIRROR}")
+        };
+        format!("cannot get {path} from {server}: {reason}")
     }
 }

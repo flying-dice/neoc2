@@ -1,4 +1,6 @@
 use std::{
+    collections::{BTreeMap, BTreeSet},
+    ffi::OsString,
     fs,
     path::{Path, PathBuf},
 };
@@ -12,7 +14,7 @@ use crate::{
     manifest::{self, Manifest},
     names::{self, Dependencies},
     project::{
-        FROM_PACKAGE, FROM_PROJECT, PACKAGES, Project, aliases_for, folder_of, in_file, parts_of,
+        FROM_PACKAGE, FROM_PROJECT, PACKAGES, Project, aliases_for, folder_from_project, in_file,
     },
     release::{Release, Repository, parse_version},
     select::select,
@@ -30,40 +32,41 @@ pub enum Request {
     Package(String),
 }
 
-/// Installs into the project around the current directory, completely or not at all. Returns what it did, a line for
-/// each package.
+/// Installs into the project around the current directory, completely or not at all. Returns lines that say
+/// what was installed and removed, or that nothing was.
 pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     let project = Project::find()?;
-    let github = GitHub::new();
-    let read_files = || [manifest::FILE, lock::FILE, aliases::FILE].map(|file| project.read(file));
-    let before = read_files();
-    let mut manifest = read_manifest(&project)?;
+    let github = GitHub::new()?;
+    let before = UserFiles::read(&project)?;
+    let mut manifest = before.manifest(&project)?;
     if let Request::Package(wanted) = request {
         add(&mut manifest, wanted, &github)?;
     }
-    let old_lock = read_lock(&project)?;
+    let old_lock = before.lock(&project)?;
     let lock_fits = old_lock.dependencies == manifest.dependencies;
-    if lock_fits && manifest.dependencies.is_empty() && project.installed().is_empty() {
+    let is_empty = lock_fits && manifest.dependencies.is_empty() && project.installed().is_empty();
+    if is_empty && project_aliases(&project, &before, &old_lock)? == before.aliases {
         return Ok(vec!["nothing to install".to_owned()]);
     }
     let mut downloads = Downloads::new(github);
-    let lock = match request {
-        _ if lock_fits => old_lock,
-        Request::Locked => {
-            return Err(format!(
-                "{} does not fit {}. Run `neoc install` and commit both",
-                lock::FILE,
-                manifest::FILE
-            ));
-        }
-        Request::All | Request::Package(_) => update(&old_lock, &manifest, &mut downloads)?,
+    let lock = if lock_fits {
+        old_lock
+    } else if matches!(request, Request::Locked) {
+        return Err(format!(
+            "{} does not fit {}. Run `neoc install` and commit both",
+            lock::FILE,
+            manifest::FILE
+        ));
+    } else {
+        update(&old_lock, &manifest, &mut downloads)?
     };
+    let missing = missing_packages(&project, &lock.packages);
 
     // Nothing in the project changes before all of it is ready.
     let temporary = project.temporary_folder()?;
     let mut prepared = Prepared::new(&temporary.path().join("new"))?;
-    let mut report = prepare_packages(&project, &lock.packages, &mut downloads, &mut prepared)?;
-    prepare_files(&project, &lock, &mut prepared)?;
+    let mut report = prepare_packages(&missing, &lock.packages, &mut downloads, &mut prepared)?;
+    prepare_files(&project, &before, &lock, &mut prepared)?;
     if matches!(request, Request::Package(_)) {
         prepared.add_file(Path::new(manifest::FILE), &manifest.text())?;
     }
@@ -72,7 +75,8 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     }
     // Others change the project only before this, which the next line notices, or after all of the changes here.
     let _exclusive_access = project.wait_for_exclusive_access()?;
-    if read_files() != before {
+    if UserFiles::read(&project)? != before || missing_packages(&project, &lock.packages) != missing
+    {
         return Err("the project was changed in the meantime. Run `neoc install` again".to_owned());
     }
 
@@ -86,15 +90,42 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     Ok(report)
 }
 
-fn read_manifest(project: &Project) -> Result<Manifest, Error> {
-    let text = project.read(manifest::FILE)?.unwrap_or_default();
-    Manifest::parse(&text, &project.path(manifest::FILE))
+fn missing_packages<'a>(project: &Project, packages: &'a Packages) -> BTreeSet<&'a Release> {
+    let missing = packages.values().filter(|package| !project.has(package));
+    missing.map(|package| &package.release).collect()
 }
 
-fn read_lock(project: &Project) -> Result<Lock, Error> {
-    match project.read(lock::FILE)? {
-        Some(text) => Lock::parse(&text, &project.path(lock::FILE)),
-        None => Ok(Lock::default()),
+/// What everything is prepared from. It is read again and compared before the project changes, because these files are
+/// read one after the other, and somebody can change them in the meantime.
+#[derive(PartialEq)]
+struct UserFiles {
+    manifest: Option<String>,
+    lock: Option<String>,
+    aliases: Option<String>,
+    has_luau_settings: bool,
+}
+
+impl UserFiles {
+    fn read(project: &Project) -> Result<Self, Error> {
+        Ok(Self {
+            manifest: project.read(manifest::FILE)?,
+            lock: project.read(lock::FILE)?,
+            aliases: project.read(aliases::FILE)?,
+            has_luau_settings: project.has_file(aliases::LUAU_FILE)?,
+        })
+    }
+
+    fn manifest(&self, project: &Project) -> Result<Manifest, Error> {
+        let text = self.manifest.as_deref().unwrap_or_default();
+        Manifest::parse(text, &project.path(manifest::FILE))
+    }
+
+    fn lock(&self, project: &Project) -> Result<Lock, Error> {
+        let text = self.lock.as_deref();
+        text.map_or_else(
+            || Ok(Lock::default()),
+            |text| Lock::parse(text, &project.path(lock::FILE)),
+        )
     }
 }
 
@@ -167,41 +198,39 @@ fn update(old: &Lock, manifest: &Manifest, downloads: &mut Downloads) -> Result<
     })
 }
 
-/// Prepares the packages that are missing. Returns a line for each, and one for what is wrong with it.
+/// Prepares the packages that are missing, and new aliases for the others. Returns a line for each that was missing.
 fn prepare_packages(
-    project: &Project,
+    missing: &BTreeSet<&Release>,
     packages: &Packages,
     downloads: &mut Downloads,
     prepared: &mut Prepared,
 ) -> Result<Vec<String>, Error> {
     let mut report = Vec::new();
     for package in packages.values() {
-        let place = folder_of(&package.release);
+        let place = folder_from_project(&package.release);
         let aliases = package_aliases(package, packages)?;
-        if project.has(package) {
+        if !missing.contains(&package.release) {
             // Its dependencies can have other versions now.
             prepared.add_file(&place.join(aliases::FILE), &aliases)?;
             continue;
         }
         let folder = prepared.add_folder(&place)?;
         write_file(&folder.join(aliases::FILE), &aliases)?;
-        let undeclared = downloads.write(package, &folder)?;
+        downloads.write(package, &folder)?;
         report.push(installed_line(package));
-        if !undeclared.is_empty() {
-            let names: Vec<_> = undeclared.iter().map(|name| format!("`@{name}`")).collect();
-            report.push(format!(
-                "  warning: it loads {}, which its neoc.toml does not name",
-                names.join(", ")
-            ));
-        }
     }
     Ok(report)
 }
 
 /// Prepares what makes the packages known to Luau, and unknown to Git.
-fn prepare_files(project: &Project, lock: &Lock, prepared: &mut Prepared) -> Result<(), Error> {
+fn prepare_files(
+    project: &Project,
+    before: &UserFiles,
+    lock: &Lock,
+    prepared: &mut Prepared,
+) -> Result<(), Error> {
     prepared.add_file(&Path::new(PACKAGES).join(".gitignore"), IGNORE_ALL)?;
-    if let Some(aliases) = project_aliases(project, lock)? {
+    if let Some(aliases) = project_aliases(project, before, lock)? {
         prepared.add_file(Path::new(aliases::FILE), &aliases)?;
     }
     Ok(())
@@ -263,21 +292,24 @@ fn installed_line(package: &Package) -> String {
 }
 
 /// `None` if the project has no such file and needs none. Luau does not take an empty one.
-fn project_aliases(project: &Project, lock: &Lock) -> Result<Option<String>, Error> {
-    let other = project.path(aliases::LUAU_FILE);
-    if other.exists() {
-        return Err(format!(
-            "{}: neoc adds the names of packages to a {} only, and Luau does not take both. Move the settings there",
-            other.display(),
-            aliases::FILE
-        ));
-    }
-    let text = project.read(aliases::FILE)?;
+fn project_aliases(
+    project: &Project,
+    before: &UserFiles,
+    lock: &Lock,
+) -> Result<Option<String>, Error> {
+    let text = before.aliases.as_deref();
     if text.is_none() && lock.dependencies.is_empty() {
         return Ok(None);
     }
+    if before.has_luau_settings {
+        return Err(format!(
+            "{}: neoc adds the names of packages to a {} only, and Luau does not take both. Move the settings there",
+            project.path(aliases::LUAU_FILE).display(),
+            aliases::FILE
+        ));
+    }
     let wanted = aliases_for(&lock.dependencies, &lock.packages, FROM_PROJECT);
-    aliases::replace(&text.unwrap_or_default(), FROM_PROJECT, &wanted)
+    aliases::replace(text.unwrap_or_default(), FROM_PROJECT, &wanted)
         .map(Some)
         .map_err(|error| in_file(&project.path(aliases::FILE), &error))
 }
@@ -292,12 +324,18 @@ fn package_aliases(package: &Package, packages: &Packages) -> Result<String, Err
 
 /// What is left over does no harm, so an error here is not one of the installation.
 fn remove_unneeded(project: &Project, packages: &Packages, changes: &mut Changes) -> Vec<String> {
-    let needed: Vec<_> = packages
+    let needed: BTreeMap<_, _> = packages
         .values()
-        .map(|package| parts_of(&project.path("").join(folder_of(&package.release))))
+        .map(|package| {
+            let folder = project.path("").join(folder_from_project(&package.release));
+            (lower_case_name(&folder), folder)
+        })
         .collect();
     // To some systems, `v1.0.0-RC.1` and `v1.0.0-rc.1` are one folder.
-    let is_needed = |folder: &PathBuf| needed.contains(&parts_of(folder));
+    let is_needed = |folder: &PathBuf| {
+        let needed = needed.get(&lower_case_name(folder));
+        needed.is_some_and(|needed| same_file::is_same_file(needed, folder).unwrap_or(true))
+    };
     let unneeded = project
         .installed()
         .into_iter()
@@ -308,4 +346,10 @@ fn remove_unneeded(project: &Project, packages: &Packages, changes: &mut Changes
             Err(error) => format!("warning: cannot remove {}", in_file(&folder, &error)),
         })
         .collect()
+}
+
+/// The owner and the name of the folder for a package.
+fn lower_case_name(folder: &Path) -> Vec<OsString> {
+    let parts = folder.iter().rev().take(2);
+    parts.map(|part| part.to_ascii_lowercase()).collect()
 }

@@ -7,8 +7,8 @@ use crate::{
     release::{Release, ReleaseLine},
 };
 
-/// Chooses the packages of a project: from each line the newest version that anyone names, and never a newer one. So a new
-/// release changes no project, and there is nothing to search for. This is what Go does.
+/// Chooses the packages of a project: from each [`ReleaseLine`] the newest version that anyone names, and never a newer
+/// one. So a new release changes no project, and there is nothing to search for. This is what Go does.
 ///
 /// `get` finds out about one version, and is asked once for each that anyone names.
 pub fn select(

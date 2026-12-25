@@ -1,4 +1,7 @@
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 use toml_edit::{ArrayOfTables, DocumentMut, InlineTable, Item, Table, value};
 
@@ -10,6 +13,8 @@ use crate::{
 };
 
 pub const FILE: &str = "neoc.lock";
+/// What helps if it is damaged.
+pub const REPAIR: &str = "Take it from version control again, or delete it and run `neoc install`";
 const VERSION: i64 = 1;
 const HEADER: &str =
     "# Written by `neoc install`. Keep it in version control, and do not change it.\n";
@@ -22,7 +27,7 @@ pub struct Lock {
     pub packages: Packages,
 }
 
-/// The chosen packages, one for each line.
+/// The chosen packages, one for each [`ReleaseLine`].
 pub type Packages = BTreeMap<ReleaseLine, Package>;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -39,10 +44,7 @@ pub struct Package {
 impl Lock {
     pub fn parse(text: &str, origin: &Path) -> Result<Self, Error> {
         let origin = origin.display();
-        let damaged = |error: Error| {
-            let repair = "Take it from version control again, or delete it and run `neoc install`";
-            format!("{origin}: {}. {repair}", error.trim_end())
-        };
+        let damaged = |error: Error| format!("{origin}: {}. {REPAIR}", error.trim_end());
         let document: DocumentMut = text.parse().map_err(|error| damaged(format!("{error}")))?;
         match document.get("version").and_then(Item::as_integer) {
             Some(VERSION) => Self::read(&document).map_err(damaged),
@@ -75,19 +77,24 @@ impl Lock {
         Ok(lock)
     }
 
-    /// A merge of two branches can leave a file that lacks something.
+    /// A merge of two branches can leave a file that lacks something, or that has what nobody needs any more.
     fn check_complete(&self) -> Result<(), Error> {
-        let of_packages = self
-            .packages
-            .values()
-            .flat_map(|package| package.dependencies.values());
-        for wanted in self.dependencies.values().chain(of_packages) {
-            let found = self.packages.get(&wanted.release_line());
-            if found.is_none_or(|found| found.release.version < wanted.version) {
-                return Err(format!("it lacks `{wanted}`"));
+        let mut needed = BTreeSet::new();
+        let mut open: Vec<_> = self.dependencies.values().collect();
+        while let Some(wanted) = open.pop() {
+            let line = wanted.release_line();
+            let package = self.packages.get(&line);
+            let package = package.filter(|found| found.release.version >= wanted.version);
+            let package = package.ok_or_else(|| format!("it lacks `{wanted}`"))?;
+            if needed.insert(line) {
+                open.extend(package.dependencies.values());
             }
         }
-        Ok(())
+        let mut packages = self.packages.iter();
+        match packages.find(|(line, _)| !needed.contains(line)) {
+            Some((_, package)) => Err(format!("nothing needs its `{}`", package.release)),
+            None => Ok(()),
+        }
     }
 
     pub fn text(&self) -> String {
@@ -138,6 +145,11 @@ impl Package {
             checksum,
             native,
         })
+    }
+
+    /// The same entries as in the file, as a document of its own by which packages are compared.
+    pub fn record(&self) -> String {
+        DocumentMut::from(self.table()).to_string()
     }
 
     fn table(&self) -> Table {
@@ -218,6 +230,7 @@ mod tests {
                 .contains("lacks `a/pears@v1.0.0`")
         );
         let text = lock(&[], &[package("a/pears@v1.2.0", &[])]).text();
+        assert!(error(&text).contains("nothing needs its `a/pears@v1.2.0`"));
         assert!(error(&text.replace(&checksum::of(b"library"), "")).contains("checksum"));
         let lines: Vec<_> = text
             .lines()

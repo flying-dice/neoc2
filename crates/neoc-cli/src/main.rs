@@ -3,9 +3,19 @@ mod files;
 mod install;
 mod lute;
 mod native;
+mod permissions;
 mod program;
 
-use std::{env, error::Error, ffi::CString, fs, path::Path, process::ExitCode, thread};
+use std::{
+    env,
+    error::Error,
+    ffi::CString,
+    fs,
+    io::{self, Write},
+    path::Path,
+    process::ExitCode,
+    thread,
+};
 
 use luau_vm::{Files, Module, Permissions, Vm};
 
@@ -16,31 +26,24 @@ const MODULES: &[Module] = &[lute::MODULE, program::MODULE];
 const USAGE: &str = "usage: neoc [--no-native] [--allow=PERMISSION,...] FILE [ARGUMENT...]\n       neoc install [ARGUMENT...]";
 
 fn main() -> ExitCode {
+    // Returning, unlike `process::exit`, writes out what C still holds of the script's output.
+    run_command_line().unwrap_or_else(|error| {
+        // If nobody can read the error, the status still says it. `eprintln!` would panic.
+        let _ = writeln!(io::stderr(), "{error}");
+        ExitCode::FAILURE
+    })
+}
+
+fn run_command_line() -> Result<ExitCode, Box<dyn Error + Send + Sync>> {
     // A script with this name runs as `./install`.
     let mut arguments = env::args_os().skip(1);
     if arguments.next().is_some_and(|first| first == "install") {
-        return install::run(arguments).unwrap_or_else(|error| {
-            eprintln!("{error}");
-            ExitCode::FAILURE
-        });
+        return install::run(arguments);
     }
-    let arguments = match Arguments::get() {
-        Ok(arguments) => arguments,
-        Err(error) => {
-            eprintln!("{error}\n{USAGE}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let Some(file) = arguments.of_script.first().map(Path::new) else {
-        eprintln!("{USAGE}");
-        return ExitCode::FAILURE;
-    };
-    if let Err(error) = run_with_enough_stack(file, arguments) {
-        eprintln!("{error}");
-        return ExitCode::FAILURE;
-    }
-    // Returning, unlike `process::exit`, writes out what C still holds of the script's output.
-    ExitCode::SUCCESS
+    let arguments = Arguments::get().map_err(|error| format!("{error}\n{USAGE}"))?;
+    let file = arguments.of_script.first().ok_or(USAGE)?;
+    run_with_enough_stack(Path::new(file), arguments)?;
+    Ok(ExitCode::SUCCESS)
 }
 
 type Outcome = Result<(), Box<dyn Error + Send + Sync>>;
@@ -90,6 +93,7 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome {
     };
     let permissions = Permissions {
         allowed: arguments.allowed.clone(),
+        needed_for: permissions::needed_for,
         how_to_allow: |missing| format!("To allow it, run neoc with --allow={missing}"),
     };
     vm.add_require(files, MODULES, permissions)?;

@@ -23,8 +23,9 @@ are against a question in the terminal.
   both Deno and Node.js have had holes there.
 
 **Who says what a function can reach**
-- **Whoever gives functions to scripts marks each one** with the permissions that it needs, which can be none. The bindgen does not guess. None are
-  needed by a function that reaches nothing, or that only tells what a script may always learn, as listed under Consequences.
+- **Whoever gives functions to scripts marks each one** with the permissions that it needs, which can be none. The marks are a list by the names that
+  scripts use, written by hand and apart from the generated bindings: the bindgen does not guess. None are needed by a function that reaches
+  nothing, or that only tells what a script may always learn, as listed under Consequences.
 - **A function without a mark needs `all`.** So what nobody has looked at is refused, and not let through.
 - **Native code of a package needs `all`**, because it can do whatever the program can. A permission for single packages can come with the [package
   manager](2026-12-23-install-modules-as-packages.md).
@@ -37,8 +38,8 @@ are against a question in the terminal.
 - **`luau-vm` takes the permissions from its host**, for each VM. So the command line has one set, and NeoCloud can have one for each app.
 
 **Where it is enforced**
-- **When a VM hands a function out.** A refused one is replaced by one that raises an error. So a module loads as always, and a call that is
-  allowed costs nothing more.
+- **When a VM hands out a function of a module.** A refused one is replaced by one that raises an error. So a module loads as always, and a call that
+  is allowed costs nothing more. What a host gives to every script as a global has no permissions.
 - **A permission holds for the whole VM**, and cannot be taken back while it runs. A VM that a script starts gets the same permissions or fewer.
 
 ## Consequences
