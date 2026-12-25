@@ -50,7 +50,7 @@ unsafe extern "C-unwind" fn type_of_module(l: *mut lua_State) -> c_int {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Files, Module, Vm};
+    use crate::{Files, Module, Permissions, Vm};
     use std::{
         io,
         path::{Path, PathBuf},
@@ -93,7 +93,8 @@ mod tests {
     #[track_caller]
     fn run(source: &str) {
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Shop, &[LUAU]).unwrap();
+        vm.add_require(Shop, &[LUAU], Permissions::everything())
+            .unwrap();
         let source = format!("local luau = require('@test/luau') {source}");
         vm.run(c"@/shop/main.luau", source.as_bytes()).unwrap();
     }
@@ -154,7 +155,8 @@ mod tests {
         path: &str,
     ) -> String {
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Listed(files), &[LUAU]).unwrap();
+        vm.add_require(Listed(files), &[LUAU], Permissions::everything())
+            .unwrap();
         let source =
             format!("error(require('@test/luau').type_of_module('{path}').head[1].tag, 0)");
         let error = vm.run(c"@/shop/main.luau", source.as_bytes()).unwrap_err();
@@ -252,7 +254,8 @@ mod tests {
         }
 
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Deep, &[LUAU]).unwrap();
+        vm.add_require(Deep, &[LUAU], Permissions::everything())
+            .unwrap();
         let source = b"local luau = require('@test/luau')
             local path = string.rep('/folder', 100) .. '/main.luau'
             assert(luau.type_of_module(path).head[1].tag == 'number')

@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Why the system did not do what a script asked for, or did not say what it wanted to know.
+/// Why a function of this crate failed: the system refused it, or a script passed what it cannot use.
 #[derive(Debug)]
 pub enum Error {
     CannotOpen,
@@ -15,8 +15,8 @@ pub enum Error {
     EndOfInput,
     ExecutablePath(io::Error),
     ExpensivePasswordHash,
+    HandlesExhausted,
     Stdin(io::Error),
-    NoHandleLeft,
     /// No server can start at this port.
     Listening(u16, io::Error),
     Network {
@@ -101,7 +101,7 @@ impl Error {
             | Self::PasswordHash(_)
             | Self::Random(_) => io::ErrorKind::Other,
             Self::EndOfInput => io::ErrorKind::UnexpectedEof,
-            Self::NoHandleLeft | Self::TooManyVariables => io::ErrorKind::QuotaExceeded,
+            Self::HandlesExhausted | Self::TooManyVariables => io::ErrorKind::QuotaExceeded,
             Self::NoHomeDirectory => io::ErrorKind::NotFound,
             Self::NotUtf8(_) => io::ErrorKind::InvalidFilename,
             Self::SystemInformation { .. } => io::ErrorKind::Unsupported,
@@ -135,7 +135,9 @@ impl fmt::Display for Error {
                 "the password hash needs more than 1 GiB of memory, or more work than 4 rounds with that much",
             ),
             Self::Stdin(error) => write!(f, "Error reading input: {error}"),
-            Self::NoHandleLeft => f.write_str("This program has opened too many files and connections"),
+            Self::HandlesExhausted => f.write_str(
+                "This program has no number left for another file or connection, even after closing some",
+            ),
             Self::Listening(port, error) => write!(
                 f,
                 "failed to listen on port {port}, is it already in use? consider the reuseport option: {error}"

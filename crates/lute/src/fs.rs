@@ -96,7 +96,7 @@ fn read_all_within(handle: usize, size: usize) -> Result<Vec<u8>, Error> {
 /// Writes all of it where the last call has stopped, or at the end of a file that was opened with the mode `a` or `a+`.
 pub fn write(handle: usize, contents: &[u8]) -> Result<(), Error> {
     let mut file = &*open_file(handle)?;
-    // `write_all` does not ask the system about nothing, and so would accept a file that is only open to read.
+    // Without contents, `write_all` does not call the system, and so would accept a file that is only open to read.
     if contents.is_empty() {
         return file.write(contents).map(|_| ()).map_err(Error::Writing);
     }
@@ -230,7 +230,13 @@ fn make_symlink(_: &Path, _: &Path) -> io::Result<()> {
 #[cfg(windows)]
 fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
     let seen_from_link = link.parent().unwrap_or(link).join(target);
-    if seen_from_link.is_dir() {
+    let is_folder = match fs::metadata(seen_from_link) {
+        Ok(found) => found.is_dir(),
+        // A link can lead to what is not there yet.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(error) => return Err(error),
+    };
+    if is_folder {
         std::os::windows::fs::symlink_dir(target, link)
     } else {
         std::os::windows::fs::symlink_file(target, link)

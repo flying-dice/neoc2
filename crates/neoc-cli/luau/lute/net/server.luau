@@ -130,9 +130,9 @@ local function new_socket(id: number): ServerWebSocket
 	})
 end
 
-local function read_encryption(tls: unknown): ({ string }, string?)
+local function read_encryption(tls: unknown): number?
 	if type(tls) ~= "table" then
-		return {}, nil
+		return nil
 	end
 	local given = tls :: { [string]: unknown }
 	local certificate, key = text(given.certfilename), text(given.keyfilename)
@@ -141,10 +141,7 @@ local function read_encryption(tls: unknown): ({ string }, string?)
 	elseif key == nil then
 		error("tls config requires 'keyfilename' (string)", 0)
 	end
-	local files = { certificate, key }
-	-- There may be none, and then this adds nothing.
-	files[3] = text(given.passphrase) :: any
-	return files, text(given.cafilename)
+	return net.server.read_encryption(certificate, key, text(given.passphrase), text(given.cafilename))
 end
 
 local function serve(config: Handler | Configuration): Server
@@ -162,10 +159,10 @@ local function serve(config: Handler | Configuration): Server
 	if handler == nil and not has_sockets then
 		error("config table requires a handler function, websocket config, or both", 0)
 	end
-	local files, authority = read_encryption(given.tls)
+	local encryption = read_encryption(given.tls)
 	local hostname = text(given.hostname) or "127.0.0.1"
 	local id, port =
-		net.server.serve(hostname, tonumber(given.port) or 3000, given.reuseport == true, has_sockets, files, authority)
+		net.server.serve(hostname, tonumber(given.port) or 3000, given.reuseport == true, has_sockets, encryption)
 
 	-- The numbers of the requests that the handler has not answered yet.
 	local requests: { [ReceivedRequest]: number } = setmetatable({}, { __mode = "k" }) :: any

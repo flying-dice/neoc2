@@ -26,6 +26,7 @@ pub(crate) use resolve::{add_resolve, resolve_module};
 
 use crate::{
     integer::add_types,
+    permissions::{Permissions, push_denied},
     state::{abort_on_panic, bytes_at, raise, set_function},
     tasks::unschedule,
     vm::{Offer, load_source},
@@ -86,7 +87,7 @@ pub trait Files {
 /// #     fn read(&self, _: &Path) -> std::io::Result<Vec<u8>> { unreachable!() }
 /// #     fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> { None }
 /// # }
-/// use luau_vm::{Module, Offer};
+/// use luau_vm::{Module, Offer, Permissions};
 ///
 /// const NUMBERS: Module = Module {
 ///     name: c"@rust/numbers",
@@ -97,7 +98,12 @@ pub trait Files {
 ///
 /// let mut vm = luau_vm::Vm::new()?;
 /// # let files = NoFiles;
-/// vm.add_require(files, &[NUMBERS])?;
+/// let permissions = Permissions {
+///     allowed: vec![],
+///     needed_for: |function| (function == ["@rust/numbers", "double"]).then_some(&[]),
+///     how_to_allow: |missing| format!("Ask us for: {missing}"),
+/// };
+/// vm.add_require(files, &[NUMBERS], permissions)?;
 /// vm.run(c"@example", br#"assert(require("@rust/numbers").double(4) == 8)"#)?;
 /// # Ok::<(), luau_vm::Error>(())
 /// ```
@@ -417,7 +423,7 @@ unsafe extern "C-unwind" fn load(
     unsafe {
         // The library found this module just before, and has gone nowhere since.
         match with_navigator(context, |navigator| navigator.source()) {
-            Ok(ModuleSource::Rust(layers)) => push_module(l, &layers),
+            Ok(ModuleSource::Rust(layers, permissions)) => push_module(l, &layers, &permissions),
             Ok(ModuleSource::File(source)) => {
                 abort_on_panic(|| run_file(l, CStr::from_ptr(chunk_name), source));
             }
@@ -528,21 +534,25 @@ impl Table {
 ///
 /// # Safety
 /// `l` must be running a protected call.
-unsafe fn push_module(l: *mut lua_State, layers: &[&'static Module]) {
+unsafe fn push_module(l: *mut lua_State, layers: &[&'static Module], permissions: &Permissions) {
     let mut table = Table::default();
     let added = abort_on_panic(|| layers.iter().try_for_each(|module| table.add(module, 1)));
+    // All layers have the same name.
+    let path = layers.first().map(|module| module.name);
     // SAFETY: as above. Raising drops the table.
     unsafe {
         match added {
-            Ok(()) => push_table(l, table),
+            Ok(()) => push_table(l, path.as_slice(), table, permissions),
             Err(problem) => raise(l, problem),
         }
     }
 }
 
+/// `path` has the names by which a script finds the table, such as `@rust/std` and `fs`.
+///
 /// # Safety
 /// `l` must be running a protected call.
-unsafe fn push_table(l: *mut lua_State, table: Table) {
+unsafe fn push_table(l: *mut lua_State, path: &[&CStr], table: Table, permissions: &Permissions) {
     // SAFETY: as above. Luau copies the names. Each level leaves its table on the stack.
     unsafe {
         luaL_checkstack(l, LUA_MINSTACK, c"modules inside modules".as_ptr());
@@ -555,10 +565,16 @@ unsafe fn push_table(l: *mut lua_State, table: Table) {
         }
         lua_createtable(l, 0, table.functions.len().try_into().unwrap_or(0));
         for offer in table.functions {
-            set_function(l, -2, offer.name, offer.function);
+            match abort_on_panic(|| permissions.denial(&[path, &[offer.name]].concat())) {
+                None => set_function(l, -2, offer.name, offer.function),
+                Some(denial) => {
+                    push_denied(l, &denial);
+                    lua_setfield(l, -2, offer.name.as_ptr());
+                }
+            }
         }
         for (name, inside) in table.inside {
-            push_table(l, inside);
+            push_table(l, &[path, &[name]].concat(), inside, permissions);
             lua_setfield(l, -2, name.as_ptr());
         }
         if !table.refused.is_empty() {

@@ -23,6 +23,7 @@ use hyper::{
     upgrade::OnUpgrade,
 };
 use hyper_util::rt::{TokioIo, TokioTimer};
+use rustls::ServerConfig;
 use socket2::{Domain, Socket as RawSocket, Type};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
@@ -63,6 +64,8 @@ struct Stop {
 
 thread_local! {
     static SERVERS: RefCell<Handles<Server>> = const { RefCell::new(Handles::new()) };
+    /// Those that no server has yet.
+    static ENCRYPTIONS: RefCell<Handles<Arc<ServerConfig>>> = const { RefCell::new(Handles::new()) };
     /// The requests that a script has not answered yet.
     static REQUESTS: RefCell<Handles<Pending>> = const { RefCell::new(Handles::new()) };
 }
@@ -94,34 +97,44 @@ impl From<SocketEvent> for ServerEvent {
     }
 }
 
+/// Gives a handle to what [`serve`] needs to encrypt, from the paths of files in PEM: the certificate, its private key, for
+/// which there can be a passphrase, and the certificates that vouch for clients.
+///
+/// It is apart from `serve` because it reads files, for which a script can lack the permission.
+pub fn read_encryption(
+    certificate: &[u8],
+    key: &[u8],
+    passphrase: Option<&[u8]>,
+    authority: Option<&[u8]>,
+) -> Result<usize, Error> {
+    let files = tls::Files {
+        certificate,
+        key,
+        passphrase,
+        authority,
+    };
+    let config = Arc::new(files.config()?);
+    let handle = new_handle()?;
+    ENCRYPTIONS.with_borrow_mut(|encryptions| encryptions.keep(handle, config));
+    Ok(handle)
+}
+
 /// Starts a server, and gives its handle for [`next_event`] and its port, which the system chooses for port 0. Only with
 /// `has_sockets` can a request become a WebSocket.
 ///
-/// `tls` is empty, or has the paths of the certificate and of its private key, and if the key needs one, its passphrase.
-/// `authority` is the path of the certificates that vouch for clients. All these files are PEM.
+/// `encryption` is a handle from [`read_encryption`], which cannot be used again.
 pub fn serve(
     host: &str,
     port: u16,
     can_share_port: bool,
     has_sockets: bool,
-    tls: Vec<&[u8]>,
-    authority: Option<&[u8]>,
+    encryption: Option<usize>,
 ) -> Result<(usize, u16), Error> {
-    let files = match tls[..] {
-        [certificate, key] => Some((certificate, key, None)),
-        [certificate, key, passphrase] => Some((certificate, key, Some(passphrase))),
-        _ => None,
-    };
-    let encryption = files.map(|(certificate, key, passphrase)| {
-        let files = tls::Files {
-            certificate,
-            key,
-            passphrase,
-            authority,
-        };
-        files.config()
+    let encryption = encryption.map(|handle| {
+        let config = ENCRYPTIONS.with_borrow_mut(|encryptions| encryptions.remove(handle));
+        config.ok_or(Error::Closed)
     });
-    let encryption = encryption.transpose()?.map(Arc::new);
+    let encryption = encryption.transpose()?;
     let handle = new_handle()?;
     let failed = |error| Error::Listening(port, error);
     let listener = listen(host, port, can_share_port).map_err(failed)?;

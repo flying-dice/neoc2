@@ -43,5 +43,6 @@ pub fn new_handle() -> Result<usize, Error> {
     let last = LAST.try_update(Ordering::Relaxed, Ordering::Relaxed, |last| {
         last.checked_add(1)
     });
-    last.map(|last| last + 1).map_err(|_| Error::NoHandleLeft)
+    last.map(|last| last + 1)
+        .map_err(|_| Error::HandlesExhausted)
 }

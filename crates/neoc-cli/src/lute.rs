@@ -105,8 +105,9 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"close", ::lute::net::server::close),
                         ::luau_vm::Offer::new_async(c"next_event", async |a0: usize| ::std::result::Result::map_err(::lute::net::server::next_event(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"read_encryption", |a0: &[u8], a1: &[u8], a2: Option<&[u8]>, a3: Option<&[u8]>| ::std::result::Result::map_err(::lute::net::server::read_encryption(a0, a1, a2, a3), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"respond", |a0: usize, a1: u16, a2: Vec<&[u8]>, a3: &[u8]| ::std::result::Result::map_err(::lute::net::server::respond(a0, a1, a2, a3), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"serve", |a0: &str, a1: u16, a2: bool, a3: bool, a4: Vec<&[u8]>, a5: Option<&[u8]>| ::std::result::Result::map_err(::lute::net::server::serve(a0, a1, a2, a3, a4, a5), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"serve", |a0: &str, a1: u16, a2: bool, a3: bool, a4: Option<usize>| ::std::result::Result::map_err(::lute::net::server::serve(a0, a1, a2, a3, a4), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"upgrade", ::lute::net::server::upgrade),
                     ],
                     modules: || ::std::vec![

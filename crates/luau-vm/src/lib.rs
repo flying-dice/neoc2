@@ -15,6 +15,7 @@ compile_error!(
 mod coded;
 mod integer;
 mod luau;
+mod permissions;
 mod require;
 mod schedule;
 mod state;
@@ -26,6 +27,7 @@ mod vm;
 
 pub use coded::Coded;
 pub use luau::luau_functions;
+pub use permissions::{Permission, Permissions};
 pub use require::{Files, Module, Refused};
 pub use state::{Returned, State, flush_output};
 pub use tasks::task_functions;

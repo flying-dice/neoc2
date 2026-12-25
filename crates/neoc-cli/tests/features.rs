@@ -215,7 +215,7 @@ fn run_lutes_tests(world: &mut World, file: String) {
     let runner = include_str!("lute-test.luau").replace("FILE", module);
     world.write("lute-test.luau", &runner);
     let runner = world.dir.path().join("lute-test.luau");
-    world.run_in(&lute, "neoc", &[runner.to_str().unwrap()]);
+    world.run_in(&lute, "neoc", &["--allow=all", runner.to_str().unwrap()]);
 }
 
 #[when("I run the script")]

@@ -13,7 +13,7 @@ use luau_sys::lua_newstate;
 use tokio::time::sleep;
 
 use crate::{
-    Coded, Error, Files, Module, Vm, task_functions,
+    Coded, Error, Files, Module, Permissions, Vm, task_functions,
     tests::{ALLOCATIONS_LEFT, PanicsWhenDropped, allocate},
 };
 
@@ -100,7 +100,8 @@ fn vm() -> Vm {
 }
 
 fn with_functions(mut vm: Vm) -> Vm {
-    vm.add_require(OneFile, MODULES).unwrap();
+    vm.add_require(OneFile, MODULES, Permissions::everything())
+        .unwrap();
     vm.offer(c"note", |text: &str| {
         NOTES.with_borrow_mut(|notes| notes.push(text.to_owned()));
     })

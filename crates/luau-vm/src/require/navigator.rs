@@ -4,6 +4,7 @@ use std::{
     borrow::Cow,
     ffi::{CStr, OsStr, OsString},
     path::{Component, Path, PathBuf},
+    rc::Rc,
 };
 
 use luau_sys::{
@@ -12,6 +13,7 @@ use luau_sys::{
 };
 
 use super::{Files, Module};
+use crate::permissions::Permissions;
 
 const SUFFIXES: [&str; 2] = ["luau", "lua"];
 /// A folder with this file is a module itself: `/shop/init.luau` is the module `/shop`.
@@ -24,6 +26,7 @@ const LUAU_CONFIGURATION: &str = ".config.luau";
 pub(crate) struct Navigator {
     files: Box<dyn Files>,
     modules: &'static [Module],
+    permissions: Rc<Permissions>,
     /// Its path, without the suffix of its file.
     path: PathBuf,
     place: Place,
@@ -72,15 +75,20 @@ enum Found {
 /// What a module is made from.
 pub(super) enum ModuleSource {
     /// All modules with this name. Each changes those before it.
-    Rust(Vec<&'static Module>),
+    Rust(Vec<&'static Module>, Rc<Permissions>),
     File(Vec<u8>),
 }
 
 impl Navigator {
-    pub(crate) fn new(files: Box<dyn Files>, modules: &'static [Module]) -> Self {
+    pub(crate) fn new(
+        files: Box<dyn Files>,
+        modules: &'static [Module],
+        permissions: Permissions,
+    ) -> Self {
         Self {
             files,
             modules,
+            permissions: Rc::new(permissions),
             path: PathBuf::new(),
             place: Place::Files,
             found: Found::Nothing,
@@ -363,7 +371,10 @@ impl Navigator {
         match &self.found {
             Found::Rust(found) => {
                 let same = self.modules.iter().filter(|other| other.name == found.name);
-                Ok(ModuleSource::Rust(same.collect()))
+                Ok(ModuleSource::Rust(
+                    same.collect(),
+                    Rc::clone(&self.permissions),
+                ))
             }
             Found::File(File { path, real_path }) => {
                 let source = self.files.read(real_path).map(ModuleSource::File);

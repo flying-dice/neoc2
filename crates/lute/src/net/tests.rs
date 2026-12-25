@@ -21,7 +21,7 @@ fn run(script: impl Future<Output = ()>) {
 }
 
 fn serve() -> (usize, u16) {
-    server::serve("127.0.0.1", 0, false, true, Vec::new(), None).unwrap()
+    server::serve("127.0.0.1", 0, false, true, None).unwrap()
 }
 
 /// The handles of both ends of a new WebSocket.
@@ -103,7 +103,7 @@ fn a_server_that_closes_ends_its_sockets_and_frees_its_port() {
         let (server, port) = serve();
         let (here, there) = connect(server, port).await;
         assert!(server::close(server));
-        let (other, _) = server::serve("127.0.0.1", port, false, false, Vec::new(), None).unwrap();
+        let (other, _) = server::serve("127.0.0.1", port, false, false, None).unwrap();
         let (kind, socket, _, _, code) = server::next_event(server).await.unwrap();
         assert_eq!((&*kind, socket, code), ("close", there, 1006));
         assert_eq!(server::next_event(server).await.unwrap().0, "end");
@@ -117,9 +117,8 @@ fn a_server_that_closes_ends_its_sockets_and_frees_its_port() {
 
 #[test]
 fn a_port_has_two_servers_only_if_both_say_so() {
-    let serve = |port, can_share_port| {
-        server::serve("127.0.0.1", port, can_share_port, false, Vec::new(), None)
-    };
+    let serve =
+        |port, can_share_port| server::serve("127.0.0.1", port, can_share_port, false, None);
     run(async {
         let (_, port) = serve(0, false).unwrap();
         let refused = serve(port, false).unwrap_err();
@@ -183,18 +182,21 @@ fn a_server_encrypts_with_its_certificate() {
     let document = document.to_pem("ENCRYPTED PRIVATE KEY", pkcs8::LineEnding::LF);
     std::fs::write(&encrypted, document.unwrap()).unwrap();
 
-    let with = |files: &[&str]| {
-        let files = files.iter().map(|text| text.as_bytes()).collect();
-        server::serve("127.0.0.1", 0, false, false, files, None)
+    let read = |certificate: &str, key: &str, passphrase: Option<&str>| {
+        let passphrase = passphrase.map(str::as_bytes);
+        server::read_encryption(certificate.as_bytes(), key.as_bytes(), passphrase, None)
     };
-    assert!(with(&[&certificate, &encrypted, "plums"]).is_err());
-    assert!(with(&[&key, &key]).is_err());
-    for files in [
-        &[&*certificate, &key][..],
-        &[&certificate, &encrypted, "pears"],
-    ] {
+    let serve = |encryption| server::serve("127.0.0.1", 0, false, false, Some(encryption));
+    assert!(read(&certificate, &encrypted, Some("plums")).is_err());
+    assert!(read(&key, &key, None).is_err());
+    for (key, passphrase) in [(&key, None), (&encrypted, Some("pears"))] {
         run(async {
-            let (server, port) = with(files).unwrap();
+            let encryption = read(&certificate, key, passphrase).unwrap();
+            let (server, port) = serve(encryption).unwrap();
+            assert_eq!(
+                serve(encryption).unwrap_err().kind(),
+                ErrorKind::InvalidInput
+            );
             let pem = signed.cert.pem();
             let status = std::thread::spawn(move || first_line_with_encryption(port, &pem));
             let (_, request, ..) = server::next_event(server).await.unwrap();
