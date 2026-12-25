@@ -750,7 +750,7 @@ fn running_out_of_memory_is_an_error_wherever_it_happens() {
         .unwrap();
     vm.offer(c"broken", |n: u32| -> () { panic!("bug {n:2000}") })
         .unwrap();
-    vm.offer(c"hold", |n: u32| Object(n)).unwrap();
+    vm.offer(c"hold", |n: u32| Object::new(n)).unwrap();
     vm.offer(c"held", |n: &u32| *n).unwrap();
     // Luau asks for memory for each long text, but for many small values at once. So this keeps all
     // it makes, until the small ones have had to ask too.
@@ -900,7 +900,7 @@ impl Drop for Counted {
 #[test]
 fn every_object_is_dropped_once() {
     let mut vm = Vm::new().unwrap();
-    vm.offer(c"make", || Object(Counted)).unwrap();
+    vm.offer(c"make", || Object::new(Counted)).unwrap();
     vm.offer(c"take", |_: Object<Counted>| {}).unwrap();
     vm.offer(c"fail", |_: &mut Counted, _: f64| -> () { panic!("no") })
         .unwrap();
@@ -922,11 +922,13 @@ fn every_object_is_dropped_once() {
 #[test]
 fn a_collector_that_runs_during_a_call_leaves_the_arguments_alone() {
     let mut vm = Vm::new().unwrap();
-    vm.offer(c"make", |text: &str| Object(text.to_owned()))
+    vm.offer(c"make", |text: &str| Object::new(text.to_owned()))
         .unwrap();
     // The first result is only on the stack while the second is made.
-    vm.offer(c"join", |a: &String, b: &String| Object(format!("{a}{b}")))
-        .unwrap();
+    vm.offer(c"join", |a: &String, b: &String| {
+        Object::new(format!("{a}{b}"))
+    })
+    .unwrap();
     vm.offer(c"text", |text: &String| text.clone()).unwrap();
     vm.run(
         c"=test",
@@ -955,7 +957,7 @@ fn large_objects_that_no_script_can_reach_do_not_pile_up() {
         fn new(bytes: Vec<u8>) -> Object<Self> {
             ALIVE.set(ALIVE.get() + 1);
             MOST.set(MOST.get().max(ALIVE.get()));
-            Object(Self(bytes))
+            Object::new(Self(bytes))
         }
     }
     impl Drop for Large {
@@ -995,29 +997,49 @@ fn large_objects_that_no_script_can_reach_do_not_pile_up() {
         vm
     };
     let sources = [
-        "for n = 1, 2000 do make(1) end",
-        "for n = 1, 2000 do grow(make(0), 1) end",
-        // Objects that no script can reach, of which each grew after all were made.
-        "for n = 1, 40 do
-            local all = {}
-            for n = 1, 50 do all[n] = make(0) end
-            for n = 1, 50 do grow(all[n], 1) all[n] = nil end
-        end",
-        "for n = 1, 2000 do received() end",
-        "for n = 1, 2000 do take(received()) end for n = 1, 2000 do make(1) end",
-        "for n = 1, 100 do send() end for n = 1, 2000 do make(1) end",
-        "assert(too_much()) for n = 1, 2000 do make(1) end",
-        "take(make(400)) for n = 1, 2000 do make(1) end",
+        ("nothing special", "for n = 1, 2000 do make(1) end"),
+        (
+            "values that grow later, as a map does",
+            "for n = 1, 2000 do grow(make(0), 1) end",
+        ),
+        (
+            "values that all grow after they were made",
+            "for n = 1, 40 do
+                local all = {}
+                for n = 1, 50 do all[n] = make(0) end
+                for n = 1, 50 do grow(all[n], 1) all[n] = nil end
+            end",
+        ),
+        (
+            "memory that another thread asked for",
+            "for n = 1, 2000 do received() end",
+        ),
+        (
+            "such memory, given back before",
+            "for n = 1, 2000 do take(received()) end for n = 1, 2000 do make(1) end",
+        ),
+        (
+            "memory that another thread gave back before",
+            "for n = 1, 100 do send() end for n = 1, 2000 do make(1) end",
+        ),
+        (
+            "an allocation that failed",
+            "assert(too_much()) for n = 1, 2000 do make(1) end",
+        ),
+        (
+            "a threshold from a large value that is gone",
+            "take(make(400)) for n = 1, 2000 do make(1) end",
+        ),
     ];
-    for source in sources {
+    for (what, source) in sources {
         MOST.set(0);
         new_vm().run(c"=test", source.as_bytes()).unwrap();
-        assert!(MOST.get() < 200, "{} at once: {source}", MOST.get());
+        assert!(MOST.get() < 200, "{} at once with {what}", MOST.get());
     }
 
     // Another VM of the thread collects only its own, and does not keep this one from doing so.
     let (mut one, mut other) = (new_vm(), new_vm());
-    other.offer(c"small", || Object(0_u8)).unwrap();
+    other.offer(c"small", || Object::new(0_u8)).unwrap();
     MOST.set(0);
     for _ in 0..500 {
         one.run(c"=one", b"grow(make(0), 64)").unwrap();
@@ -1036,12 +1058,16 @@ fn a_panic_while_an_object_is_dropped_is_no_crash() {
     }
 
     let mut vm = Vm::new().unwrap();
-    vm.offer(c"make", || Object(Bomb)).unwrap();
+    vm.offer(c"make", || Object::new(Bomb)).unwrap();
     vm.offer(c"take", |_: Object<Bomb>| {}).unwrap();
+    vm.offer(c"take_both", |_: Object<Bomb>, _: Object<Bomb>| {})
+        .unwrap();
     vm.run(
         c"=test",
         b"make() local _, message = pcall(take, make())
-        assert(string.find(message, 'take: no'), message)",
+        assert(string.find(message, 'take: no'), message)
+        local _, message = pcall(take_both, make(), make())
+        assert(string.find(message, 'take_both: no'), message)",
     )
     .unwrap();
 }
@@ -1059,7 +1085,7 @@ fn a_panic_while_an_object_is_dropped_for_lack_of_memory_is_no_crash() {
     let mut vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) }.unwrap();
     vm.offer(c"make", || {
         ALLOCATIONS_LEFT.set(Some(0));
-        Object(Bomb)
+        Object::new(Bomb)
     })
     .unwrap();
     vm.offer(c"refuse_no_more", || ALLOCATIONS_LEFT.set(None))
@@ -1085,13 +1111,13 @@ fn an_object_can_have_any_size_and_alignment() {
     struct Nothing;
 
     let mut vm = Vm::new().unwrap();
-    vm.offer(c"wide", || Object(Wide([7; 300]))).unwrap();
+    vm.offer(c"wide", || Object::new(Wide([7; 300]))).unwrap();
     vm.offer(c"last", |wide: &Wide| {
         assert!(ptr::from_ref(wide).is_aligned());
         wide.0[299]
     })
     .unwrap();
-    vm.offer(c"nothing", || Object(Nothing)).unwrap();
+    vm.offer(c"nothing", || Object::new(Nothing)).unwrap();
     vm.offer(c"is_wide", Either(|_: &Wide| true, |_: &Nothing| false))
         .unwrap();
     vm.run(
@@ -1106,7 +1132,7 @@ fn an_object_can_have_any_size_and_alignment() {
 #[test]
 fn a_script_cannot_change_what_all_objects_of_a_type_have() {
     let mut vm = Vm::new().unwrap();
-    vm.offer(c"make", || Object(0)).unwrap();
+    vm.offer(c"make", || Object::new(0)).unwrap();
     vm.run(
         c"=test",
         b"assert(not pcall(function() getmetatable(make()).__index = {} end))

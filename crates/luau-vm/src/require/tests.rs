@@ -1,6 +1,7 @@
 //! `require` with files that are only in memory. `neoc-cli` tests it with those on the disk.
 
 use std::{
+    cell::Cell,
     ffi::{CStr, CString, c_int},
     io,
     path::{Path, PathBuf},
@@ -950,7 +951,7 @@ fn the_functions_for_a_type_are_the_methods_of_its_objects() {
                 name: c"Pear",
                 functions: || {
                     vec![
-                        Offer::new(c"new", |weight: f64| Object(Pear { weight })),
+                        Offer::new(c"new", |weight: f64| Object::new(Pear { weight })),
                         Offer::new(c"weigh", |pear: &Pear| pear.weight),
                         Offer::new(c"grow", |pear: &mut Pear, by: f64| pear.weight += by),
                     ]
@@ -969,7 +970,8 @@ fn the_functions_for_a_type_are_the_methods_of_its_objects() {
     };
     let mut vm = Vm::new().unwrap();
     // An object can be there before its methods are.
-    vm.offer(c"found", || Object(Pear { weight: 1.0 })).unwrap();
+    vm.offer(c"found", || Object::new(Pear { weight: 1.0 }))
+        .unwrap();
     vm.add_require(Memory::new(&[]), &[PEARS]).unwrap();
     let source = b"local early = found()
         assert(typeof(early) == 'Pear')
@@ -1036,13 +1038,85 @@ fn a_module_that_cannot_be_loaded_leaves_the_methods_as_they_are() {
     };
 
     let mut vm = Vm::new().unwrap();
-    vm.offer(c"found", || Object(Pear)).unwrap();
+    vm.offer(c"found", || Object::new(Pear)).unwrap();
     vm.add_require(Memory::new(&[]), &MODULES).unwrap();
     let source = b"require('@rust/good')
         local _, message = pcall(function() require('@rust/bad') end)
         assert(string.find(message, 'too many modules'), message)
         assert(found():weigh() == 1)";
     vm.run(c"@main.luau", source).unwrap();
+}
+
+#[test]
+fn a_module_that_runs_out_of_memory_leaves_the_methods_as_they_are() {
+    struct Pear;
+    struct Pip;
+    thread_local! {
+        static OTHERS: Cell<u32> = const { Cell::new(0) };
+        static REFUSED: Cell<bool> = const { Cell::new(false) };
+    }
+    const fn module(
+        name: &'static CStr,
+        functions: fn() -> Vec<Offer>,
+        methods_of: ObjectType,
+        modules: fn() -> Vec<Module>,
+    ) -> Module {
+        Module {
+            name,
+            functions,
+            methods_of: Some(methods_of),
+            modules,
+            refused: Vec::new,
+        }
+    }
+    const ONE: Module = module(
+        c"@rust/one",
+        || vec![Offer::new(c"weigh", |_: &Pear| 1.0)],
+        ObjectType::of::<Pear>(),
+        Vec::new,
+    );
+    const OTHER: Module = module(
+        c"@rust/other",
+        || vec![Offer::new(c"weigh", |_: &Pear| 2.0)],
+        ObjectType::of::<Pear>(),
+        || {
+            let functions = || vec![Offer::new(c"count", |_: &Pip| 3.0)];
+            vec![module(c"Pip", functions, ObjectType::of::<Pip>(), Vec::new)]
+        },
+    );
+    let source = b"require('@rust/one')
+        local others = {}
+        for n = 1, others_before() do others[n] = { { n }, function() return n end, { [others] = n } } end
+        refuse_one()
+        local ok = pcall(function() require('@rust/other') end)
+        refuse_no_more()
+        if ok then
+            assert(pear():weigh() == 2 and pip():count() == 3)
+        else
+            was_refused()
+            assert(pear():weigh() == 1)
+            assert(not pcall(function() pip():count() end))
+        end";
+
+    let mut refused = 0;
+    // Luau asks for memory for many small values at once, so other ones must have it ask at each place.
+    for others in 0..500 {
+        OTHERS.set(others);
+        // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
+        let mut vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) }.unwrap();
+        vm.offer(c"pear", || Object::new(Pear)).unwrap();
+        vm.offer(c"pip", || Object::new(Pip)).unwrap();
+        vm.offer(c"others_before", || OTHERS.get()).unwrap();
+        vm.offer(c"refuse_one", || ALLOCATIONS_LEFT.set(Some(0)))
+            .unwrap();
+        vm.offer(c"refuse_no_more", || ALLOCATIONS_LEFT.set(None))
+            .unwrap();
+        vm.offer(c"was_refused", || REFUSED.set(true)).unwrap();
+        vm.add_require(Memory::new(&[]), &[ONE, OTHER]).unwrap();
+        vm.run(c"@main.luau", source).unwrap();
+        refused += u32::from(REFUSED.replace(false));
+    }
+    assert!(refused > 5, "{refused}");
 }
 
 #[test]

@@ -3,12 +3,14 @@
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     cell::Cell,
-    ffi::{c_int, c_void},
+    ffi::c_void,
     ptr,
     sync::atomic::{AtomicIsize, Ordering},
 };
 
 use luau_sys::*;
+
+use crate::tags;
 
 /// Rust's own allocator, which also counts what the program holds. One that gives scripts
 /// [objects](crate::Object) needs it:
@@ -18,11 +20,11 @@ use luau_sys::*;
 /// static ALLOCATOR: luau_vm::CountingAllocator = luau_vm::CountingAllocator;
 /// ```
 ///
-/// When the program holds twice as much as after the last collection of a VM, and at least 64 MB more, the next new
-/// object there has Luau collect all garbage first. What Luau itself holds does not count, since its collector knows
+/// When the program holds twice as much as after the last collection of a VM, and at least 64 MB more, the next call
+/// there that makes an object, or uses one whose type has something to drop, has Luau collect all garbage first. What Luau itself holds does not count, since its collector knows
 /// that. But it is the time that a collection takes, so a VM that holds more than this waits for as much.
 ///
-/// A VM only collects its own garbage, and only when it makes or uses an object.
+/// A VM only collects its own garbage, and only in such calls.
 pub struct CountingAllocator;
 
 /// How many bytes the program asked for, less those that it gave back.
@@ -47,8 +49,6 @@ impl Drop for Uncounted {
 const MOST_UNCOUNTED: isize = 4 << 10;
 /// To collect for less would cost more time than the memory is worth.
 const LEAST_GARBAGE: isize = 64 << 20;
-/// Under which each VM has its threshold in Luau's registry. Not one of the tags in `object`.
-const THRESHOLD_KEY: c_int = 4;
 
 #[inline]
 fn count(change: isize) {
@@ -164,7 +164,8 @@ unsafe fn threshold(l: *mut lua_State) -> *const Cell<isize> {
     // needs no destructor.
     unsafe {
         let is_there =
-            lua_rawgetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), THRESHOLD_KEY) != LUA_TNIL;
+            lua_rawgetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), tags::THRESHOLD_KEY)
+                != LUA_TNIL;
         if !is_there {
             lua_settop(l, -2);
             let threshold = lua_newuserdatatagged(l, size_of::<Cell<isize>>(), 0);
@@ -176,7 +177,7 @@ unsafe fn threshold(l: *mut lua_State) -> *const Cell<isize> {
                 l,
                 LUA_REGISTRYINDEX,
                 ptr::null_mut::<c_void>(),
-                THRESHOLD_KEY,
+                tags::THRESHOLD_KEY,
             );
         }
         let threshold = lua_touserdata(l, -1).cast();

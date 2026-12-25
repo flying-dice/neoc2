@@ -43,7 +43,7 @@ fn script(source: &str) -> Result<(), luau_vm::Error> {
     })?;
     vm.offer(c"typed", add_positive)?;
     vm.offer(c"next_u64", next)?;
-    vm.offer(c"counter", || Object(Counter(0.0)))?;
+    vm.offer(c"counter", || Object::new(Counter(0.0)))?;
     vm.offer(c"count", count)?;
     vm.run(c"=bench", source.as_bytes())
 }

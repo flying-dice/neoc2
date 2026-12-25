@@ -45,7 +45,7 @@ fn offer_ordinary(vm: &mut Vm) -> Result<(), luau_vm::Error> {
     vm.offer(c"largest", || u64::MAX)?;
     vm.offer(c"smallest", || i64::MIN)?;
     vm.offer(c"half", |count: u64| count / 2)?;
-    vm.offer(c"basket", || Object(Basket(Vec::new())))?;
+    vm.offer(c"basket", || Object::new(Basket(Vec::new())))?;
     vm.offer(c"put", |basket: &mut Basket, fruit: &str| {
         basket.0.push(fruit.to_owned())
     })?;
@@ -55,10 +55,9 @@ fn offer_ordinary(vm: &mut Vm) -> Result<(), luau_vm::Error> {
         into.0.append(&mut from.0)
     })?;
     vm.offer(c"same", |one: &Basket, other: &Basket| one.0 == other.0)?;
-    vm.offer(
-        c"sell",
-        |Object(Basket(fruits)): Object<Basket>, price: u32| fruits.len() * price as usize,
-    )?;
+    vm.offer(c"sell", |basket: Object<Basket>, price: u32| {
+        basket.into_inner().0.len() * price as usize
+    })?;
     // Beyond 2^53, so a script that calls it gets an error.
     vm.offer(c"last_position", || usize::MAX)
 }
