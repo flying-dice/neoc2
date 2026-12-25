@@ -86,7 +86,7 @@ pub trait Files {
 /// const NUMBERS: Module = Module {
 ///     name: c"@rust/numbers",
 ///     functions: || vec![Offer::new(c"double", |number: f64| number * 2.0)],
-///     object: None,
+///     methods_of: None,
 ///     modules: Vec::new,
 ///     refused: Vec::new,
 /// };
@@ -109,8 +109,9 @@ pub struct Module {
     /// The type that these functions are for, if it is one. A script can then write `value:double()` for
     /// `numbers.double(value)`, also for a value that it got elsewhere. If several modules are for one type, this
     /// goes for the one that was loaded last.
-    pub object: Option<ObjectType>,
-    /// Makes the modules inside this one, when `functions` makes its functions.
+    pub methods_of: Option<ObjectType>,
+    /// Makes the modules inside this one, when `functions` makes its functions. At most 100 can be inside each
+    /// other, this one included: with more, `require` raises an error.
     pub modules: fn() -> Vec<Module>,
     /// What a script finds here in Rust, but cannot have. To read such a name is an error with the reason. A
     /// loop over the module leaves it out.
@@ -118,7 +119,7 @@ pub struct Module {
     /// It is a function, like the others here, so that a program starts no slower with a large module: the
     /// system has to correct each address in its data first. It must give the same each time, because it is called
     /// again for a name that is not there.
-    pub refused: fn() -> Vec<Refused>,
+    pub refused: RefusedNames,
 }
 
 /// Luau keeps one as an address, so what reads that must have the same type as what wrote it.
@@ -468,13 +469,20 @@ fn refusal(refused: &[Refused], name: &[u8]) -> Option<&'static str> {
 #[derive(Default)]
 struct Table {
     functions: Vec<Offer>,
-    object: Option<ObjectType>,
+    methods_of: Option<ObjectType>,
     inside: Vec<(&'static CStr, Table)>,
     refused: Vec<RefusedNames>,
 }
 
+/// How many modules can be inside each other. That of the crate is the first.
+const DEEPEST_MODULE: usize = 100;
+
 impl Table {
-    fn add(&mut self, module: &Module) {
+    /// Fails at a module that is too deep, as one that has itself inside would always be.
+    fn add(&mut self, module: &Module, depth: usize) -> Result<(), &'static str> {
+        if depth > DEEPEST_MODULE {
+            return Err("too many modules inside each other");
+        }
         let refused = (module.refused)();
         let is_not_refused = |name: &CStr| refusal(&refused, name.to_bytes()).is_none();
         let (functions, modules) = ((module.functions)(), (module.modules)());
@@ -485,20 +493,21 @@ impl Table {
         self.inside
             .retain(|(name, _)| is_not_refused(name) && !is_function(name));
         self.functions.extend(functions);
-        self.object = module.object.or(self.object);
+        self.methods_of = module.methods_of.or(self.methods_of);
         for module in modules {
             let mut inside = self.inside.iter_mut();
             if let Some((_, table)) = inside.find(|(name, _)| *name == module.name) {
-                table.add(&module);
+                table.add(&module, depth + 1)?;
             } else {
                 let mut table = Self::default();
-                table.add(&module);
+                table.add(&module, depth + 1)?;
                 self.inside.push((module.name, table));
             }
         }
         if !refused.is_empty() {
             self.refused.push(module.refused);
         }
+        Ok(())
     }
 }
 
@@ -508,9 +517,14 @@ impl Table {
 /// `l` must be running a protected call.
 unsafe fn push_module(l: *mut lua_State, layers: &[&'static Module]) {
     let mut table = Table::default();
-    abort_on_panic(|| layers.iter().for_each(|module| table.add(module)));
-    // SAFETY: as above.
-    unsafe { push_table(l, table) };
+    let added = abort_on_panic(|| layers.iter().try_for_each(|module| table.add(module, 1)));
+    // SAFETY: as above. Raising drops the table.
+    unsafe {
+        match added {
+            Ok(()) => push_table(l, table),
+            Err(problem) => raise(l, problem),
+        }
+    }
 }
 
 /// # Safety
@@ -539,8 +553,8 @@ unsafe fn push_table(l: *mut lua_State, table: Table) {
             lua_setmetatable(l, -2);
         }
         lua_setreadonly(l, -1, 1);
-        if let Some(object) = table.object {
-            set_methods(l, object);
+        if let Some(of) = table.methods_of {
+            set_methods(l, of);
         }
     }
 }

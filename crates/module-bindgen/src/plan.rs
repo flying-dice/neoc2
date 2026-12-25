@@ -3,7 +3,7 @@
 //! Everything that is printed comes from here, so that it cannot disagree.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
     iter,
 };
 
@@ -113,7 +113,7 @@ impl Plan {
     /// One plan from those of the same crate for several systems. Where they do not agree, there is an item for
     /// each answer. The documentation is that of the first plan with the item.
     ///
-    /// Fails without a plan, and for two that are about one [`System`], since the bindings could not tell them
+    /// Fails without a plan, for those of different crates, and for two that are about one [`System`], since the bindings could not tell them
     /// apart: such as for Linux with another C library.
     pub fn merge(plans: impl IntoIterator<Item = Self>) -> Result<Self, String> {
         let mut plans = plans.into_iter();
@@ -125,6 +125,12 @@ impl Plan {
         };
         let mut items = BTreeMap::new();
         for plan in iter::once(first).chain(plans) {
+            if plan.crate_name != merged.crate_name {
+                let (one, other) = (merged.crate_name, plan.crate_name);
+                return Err(format!(
+                    "the plans are for two crates, `{one}` and `{other}`"
+                ));
+            }
             if let Some(System { os, arch }) = merged.systems.intersection(&plan.systems).next() {
                 return Err(format!("two plans are for {os} with {arch}"));
             }
@@ -136,12 +142,12 @@ impl Plan {
                 // A crate can have several items with the same path and answer.
                 let occurrence = occurrences.entry(key.clone()).or_insert(0);
                 *occurrence += 1;
-                let systems = item.systems.clone();
-                items
-                    .entry((key, *occurrence))
-                    .or_insert(item)
-                    .systems
-                    .extend(systems);
+                match items.entry((key, *occurrence)) {
+                    Entry::Vacant(place) => {
+                        place.insert(item);
+                    }
+                    Entry::Occupied(mut before) => before.get_mut().systems.extend(item.systems),
+                }
             }
         }
         merged.items = items.into_values().collect();

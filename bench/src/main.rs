@@ -1,7 +1,11 @@
 //! `bench SIDE CASE N` prints the nanoseconds per operation of neoc (`rust`) or its twin (`cpp`).
 
-use luau_vm::{Object, Vm};
+use luau_vm::{CountingAllocator, Object, Vm};
 use std::{env, time::Instant};
+
+/// As in `neoc`.
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 // `twin.cpp`. Its errors end the process there, so nothing unwinds out of it.
 unsafe extern "C" {

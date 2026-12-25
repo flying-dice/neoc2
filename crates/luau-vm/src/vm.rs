@@ -99,12 +99,11 @@ impl Vm {
     /// # Ok::<(), luau_vm::Error>(())
     /// ```
     ///
-    /// Scripts can also hold values of your own types: see [`Object`](crate::Object).
-    ///
-    /// It takes up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, and whole numbers of up to 64 bits.
-    /// It returns nothing, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its arguments,
-    /// such a whole number, a `Vec` of `String` or `Vec<u8>`, or a `Result` of one of these with an
-    /// error that implements [`ErrorCode`](crate::ErrorCode). A script that
+    /// The function takes up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, whole numbers of up to 64 bits, and
+    /// for a type `T` of your own `&T`, `&mut T` and `Object<T>`. It returns nothing, `f64`, `bool`, `String`,
+    /// `Vec<u8>`, a `&str` or `&[u8]` from its arguments, such a whole number, a `Vec` of `String` or `Vec<u8>`,
+    /// an `Object<T>`, or a `Result` of one of these with an error that implements
+    /// [`ErrorCode`](crate::ErrorCode). [`Object`](crate::Object) says how scripts hold a `T`. A script that
     /// passes something else gets an error, as it does for an `Err`, and for a panic. When Rust
     /// itself runs out of memory, the process ends.
     ///
@@ -197,8 +196,9 @@ impl Vm {
     /// use it: what follows is its path.
     ///
     /// If several modules have the same name, scripts get them as one, and so with the modules inside them. Each
-    /// changes those before it: its functions take the place of theirs, and what it refuses is gone. So a host
-    /// can take a generated module, and decide on some functions itself.
+    /// changes those before it: its functions take the place of theirs, and to read a name that it
+    /// [refuses](Module::refused) is an error with its reason. So a host can take a generated module, and decide on
+    /// some functions itself.
     ///
     /// Each VM can try this once. If that fails, such as for too little memory, it stays without
     /// `require`. A second call returns an error, and changes nothing.

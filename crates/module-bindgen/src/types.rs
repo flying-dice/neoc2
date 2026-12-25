@@ -5,12 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::{
     plan::{Binding, CodeSource, LuauType, Parameter, Plan, is_luau_name, names_in},
     systems::{Systems, restriction},
-    tree::Entry,
+    tree::{Entry, INDENTATION},
 };
 
 /// The start of every file: the types that `luau-vm` adds to Luau's own.
 const START: &str = include_str!("types.luau");
-const INDENTATION: &str = "    ";
 /// Behind the name of a type for the table with its functions.
 const FUNCTIONS: &str = "Functions";
 
@@ -84,11 +83,69 @@ impl<'a> TypeNames<'a> {
         }
     }
 
+    /// Luau checks a script for all systems at once. So if they only differ in what a call gives, it gives one of
+    /// several types, and if some take 64-bit integers where others take numbers, it takes what all of them do.
+    fn signatures_for_all_systems(&self, signatures: &[(&Binding, Systems)]) -> Vec<String> {
+        let kind = |parameter: &Parameter| match &parameter.of.luau {
+            LuauType::U64 | LuauType::I64 => LuauType::Number,
+            other => other.clone(),
+        };
+        let kinds = |binding: &Binding| binding.parameters.iter().map(kind).collect::<Vec<_>>();
+        let mut calls: Vec<(Vec<LuauType>, Vec<&Binding>)> = Vec::new();
+        for (binding, _) in signatures {
+            let kinds = kinds(binding);
+            match calls.iter_mut().find(|(others, _)| *others == kinds) {
+                Some((_, bindings)) => bindings.push(binding),
+                None => calls.push((kinds, vec![binding])),
+            }
+        }
+        let calls = calls.iter();
+        calls
+            .map(|(kinds, bindings)| self.merged_signature(kinds, bindings))
+            .collect()
+    }
+
+    /// `kinds` are those of the parameters, of which each binding has as many.
+    fn merged_signature(&self, kinds: &[LuauType], bindings: &[&Binding]) -> String {
+        let mut merged = bindings[0].clone();
+        for (place, parameter) in merged.parameters.iter_mut().enumerate() {
+            let of = &parameter.of.luau;
+            if bindings
+                .iter()
+                .any(|one| one.parameters[place].of.luau != *of)
+            {
+                parameter.of.luau = kinds[place].clone();
+            }
+        }
+        let mut results = Vec::new();
+        for binding in bindings {
+            let result = match &binding.result.luau {
+                // The only word for nothing beside another type.
+                LuauType::Nothing => "nil",
+                other => self.of(other),
+            };
+            if !results.contains(&result) {
+                results.push(result);
+            }
+        }
+        match &results[..] {
+            [_] => self.signature(&merged),
+            _ => format!("{} -> ({})", self.parameters(&merged), results.join(" | ")),
+        }
+    }
+
     fn signature(&self, binding: &Binding) -> String {
+        format!(
+            "{} -> {}",
+            self.parameters(binding),
+            self.of(&binding.result.luau)
+        )
+    }
+
+    fn parameters(&self, binding: &Binding) -> String {
         let parameters = binding.parameters.iter();
         let parameters = parameters.map(|parameter| self.parameter(parameter));
-        let parameters = parameters.collect::<Vec<_>>().join(", ");
-        format!("({parameters}) -> {}", self.of(&binding.result.luau))
+        format!("({})", parameters.collect::<Vec<_>>().join(", "))
     }
 
     fn parameter(&self, parameter: &Parameter) -> String {
@@ -139,10 +196,7 @@ impl Entry<'_> {
             *text += &format!("[\"{name}\"]");
         }
         *text += ": ";
-        let signatures = signatures.iter();
-        let mut signatures: Vec<_> = signatures
-            .map(|(binding, _)| names.signature(binding))
-            .collect();
+        let mut signatures = names.signatures_for_all_systems(&signatures);
         // Luau takes no other type beside one without parentheses.
         if signatures.len() > 1 || self.is_table() {
             for signature in &mut signatures {
