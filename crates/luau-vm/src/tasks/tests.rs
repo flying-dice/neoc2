@@ -109,7 +109,7 @@ fn with_functions(mut vm: Vm) -> Vm {
     vm.offer_async(c"never", never).unwrap();
     vm.offer_async(c"fail", fail).unwrap();
     vm.offer_async(c"panics", panics).unwrap();
-    vm.offer_async(c"next", async |count: u64| count + 1)
+    vm.offer_async(c"increment", async |count: u64| count + 1)
         .unwrap();
     vm
 }
@@ -180,15 +180,15 @@ fn arguments_arrive_with_their_nils() {
 fn an_async_function_returns_and_raises_as_any_other() {
     let source = "
         note(echo(0, 'tea'))
-        note(tostring(next(9007199254740992)))
+        note(tostring(increment(9007199254740992)))
         local ok, error = pcall(fail, 'rain')
         note(error.code .. ':' .. error.message .. ':' .. tostring(error))
         note(select(2, pcall(panics)))
         note(select(2, pcall(echo, 1)))
-        note(select(2, pcall(next, -1)))";
+        note(select(2, pcall(increment, -1)))";
     assert_eq!(
         notes(source),
-        "tea 9007199254740993 bad_day:rain:rain panics: a bug missing argument #2 to 'echo' (string expected) invalid argument #1 to 'next' (whole number from 0 to 18446744073709551615 expected)"
+        "tea 9007199254740993 bad_day:rain:rain panics: a bug missing argument #2 to 'echo' (string expected) invalid argument #1 to 'increment' (whole number from 0 to 18446744073709551615 expected)"
     );
 }
 
@@ -482,21 +482,26 @@ fn a_vm_inside_async_code_says_that_it_cannot_wait() {
 }
 
 #[test]
-fn what_runs_at_the_end_changes_nothing_for_the_next_script() {
+fn the_text_of_an_error_changes_nothing_for_the_next_script() {
     let mut vm = vm();
-    let ends = [
-        "error(setmetatable({}, { __tostring = function() setfenv(0, {}) return 'no' end }))",
-        "local waiting = task.delay(60, note)
-        coroutine.finally(waiting, function() setfenv(0, {}) end)
-        error('no')",
-        "local waiting = task.delay(60, note)
-        coroutine.finally(waiting, function() task.spawn(error, 'stale') task.spawn(error, 'stale') end)
-        error('no')",
-    ];
-    for end in ends {
-        run_in(&mut vm, end).1.unwrap_err();
-        assert_eq!(run_in(&mut vm, "note('next')"), ("next".to_owned(), Ok(())));
-    }
+    let source =
+        "error(setmetatable({}, { __tostring = function() setfenv(0, {}) return 'no' end }))";
+    assert_eq!(run_in(&mut vm, source).1.unwrap_err(), "no");
+    assert_eq!(run_in(&mut vm, "note('next')"), ("next".into(), Ok(())));
+}
+
+#[test]
+fn coroutines_that_ended_before_their_turn_take_no_memory() {
+    let source = "
+        local before, most = gcinfo(), 0
+        for i = 1, 5000 do
+            local delayed = task.delay(60, function() end, string.rep('x', 10000) .. i)
+            assert(coroutine.resume(delayed))
+            if i % 2 == 0 then task.deferSelf() end
+            most = math.max(most, gcinfo())
+        end
+        note(if most - before < 10000 then 'little' else `{most - before} KB`)";
+    assert_eq!(notes(source), "little");
 }
 
 /// Valgrind sees what leaks, and what is used after it was freed.

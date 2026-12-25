@@ -50,6 +50,7 @@ const FILES: [(&str, &str); 9] = [
             fail_badly = function() error(setmetatable({}, { __tostring = function() error() end })) end,
             nest = function(depth) return if depth == 0 then 0 else 1 + vm.create('./echo').nest(depth - 1) end,
             count_all = function(...) return select('#', ...) end,
+            give = function(count) return table.unpack(table.create(count, 1)) end,
             break_later = function() task.delay(0, error, 'broken') end,
             not_a_function = 1,
         }",
@@ -200,6 +201,9 @@ fn every_call_gets_one_answer() {
         note(worker.hostile())
         why(worker.count_all, table.unpack(table.create(7001, 1)))
         note(worker.count_all(table.unpack(table.create(7000, 1))) .. ';')
+        why(worker.give, 7001)
+        why(worker.give, 7990)
+        note(select('#', worker.give(7000)) .. ';')
         note(worker.nest(25) .. ';')
         why(vm.create, './fails')
         why(vm.create, './fails_badly')
@@ -219,7 +223,10 @@ fn every_call_gets_one_answer() {
         "a worker shares no memory, so a function cannot go to or from it;",
         "an error that cannot be shown;",
         "answered",
-        "too many arguments for a worker;",
+        "a worker has room for 7000 arguments;",
+        "7000;",
+        "a worker has room for 7000 results;",
+        "a worker has room for 7000 results;",
         "7000;",
         "25;",
         "closedtable: ",

@@ -243,18 +243,19 @@ impl<'call> State<'call> {
 /// As [`State::raise_copy`].
 ///
 /// # Safety
-/// `l` must be running a call, with room for a few values.
+/// `l` must be running a call, with room for a few values. The copy must be of one value.
 pub(crate) unsafe fn raise_copy(l: *mut lua_State, value: Option<&Copied>, text: &[u8]) -> ! {
     // SAFETY: as above.
     unsafe {
-        let is_table =
-            value.is_some_and(|value| value.push(l) == 1 && lua_type(l, -1) == LUA_TTABLE);
-        if value.is_none() || is_table {
+        if let Some(value) = value {
+            value.push(l);
+            if lua_type(l, -1) != LUA_TTABLE {
+                lua_error(l);
+            }
             push_text(l, text);
-        }
-        if is_table {
             raise_table(l);
         }
+        push_text(l, text);
         lua_error(l)
     }
 }

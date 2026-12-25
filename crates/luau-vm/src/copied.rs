@@ -55,7 +55,7 @@ impl Copied {
             // Each table can add others to the list.
             while copied.tables.len() < reader.found.len() {
                 let mut fields = Vec::new();
-                lua_rawgeti(l, reader.list, count(copied.tables.len() + 1));
+                lua_rawgeti(l, reader.list, to_c_int(copied.tables.len() + 1));
                 let mut place = 0;
                 loop {
                     place = lua_rawiter(l, -1, place);
@@ -79,11 +79,11 @@ impl Copied {
     /// # Safety
     /// `l` must be running a call.
     pub unsafe fn push(&self, l: *mut lua_State) -> c_int {
-        let values = count(self.values.len());
+        let values = to_c_int(self.values.len());
         // SAFETY: as above. Each index is of something pushed here.
         unsafe {
             luaL_checkstack(l, values.saturating_add(LUA_MINSTACK), c"values".as_ptr());
-            lua_createtable(l, count(self.tables.len()), 0);
+            lua_createtable(l, to_c_int(self.tables.len()), 0);
             let list = lua_gettop(l);
             for (place, fields) in self.tables.iter().enumerate() {
                 // Luau gives those in the order of a list first.
@@ -93,11 +93,11 @@ impl Copied {
                         |(i, (key, _))| matches!(key, Value::Number(n) if *n == f64::from(*i)),
                     )
                     .count();
-                lua_createtable(l, count(items), count(fields.len() - items));
-                lua_rawseti(l, list, count(place + 1));
+                lua_createtable(l, to_c_int(items), to_c_int(fields.len() - items));
+                lua_rawseti(l, list, to_c_int(place + 1));
             }
             for (place, fields) in self.tables.iter().enumerate() {
-                lua_rawgeti(l, list, count(place + 1));
+                lua_rawgeti(l, list, to_c_int(place + 1));
                 for (key, value) in fields {
                     key.push(l, list);
                     value.push(l, list);
@@ -115,8 +115,8 @@ impl Copied {
 }
 
 /// Luau has no more of anything than this.
-fn count(count: usize) -> c_int {
-    count.try_into().unwrap_or(c_int::MAX)
+fn to_c_int(number: usize) -> c_int {
+    number.try_into().unwrap_or(c_int::MAX)
 }
 
 struct Reader {
@@ -143,7 +143,7 @@ impl Reader {
                         Entry::Occupied(known) => *known.get(),
                         Entry::Vacant(new) => {
                             lua_pushvalue(l, index);
-                            lua_rawseti(l, self.list, count(next + 1));
+                            lua_rawseti(l, self.list, to_c_int(next + 1));
                             *new.insert(next)
                         }
                     })
@@ -181,7 +181,7 @@ impl Value {
                 }
                 Self::Text(text) => lua_pushlstring(l, text.as_ptr().cast(), text.len()),
                 Self::Table(place) => {
-                    lua_rawgeti(l, list, count(place + 1));
+                    lua_rawgeti(l, list, to_c_int(place + 1));
                 }
             }
         }

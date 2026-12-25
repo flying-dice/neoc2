@@ -78,8 +78,10 @@ pub(crate) struct Schedule {
     turns: BTreeMap<u64, Coroutine>,
     /// Of two for the same moment, the one that was scheduled first comes first.
     timers: BTreeMap<(Instant, u64), Coroutine>,
-    /// Why the script has to end, although none of its coroutines failed.
-    failure: Option<Error>,
+    /// The first error of what is [watched](Self::watch).
+    watch_failure: Option<Error>,
+    /// How many coroutines there must be for [`Self::sweep`] to look at them.
+    next_sweep: usize,
     /// The calls that have not started.
     new_calls: BTreeMap<u64, (Coroutine, Call)>,
     /// Made when a script first needs it, and gone at its end.
@@ -177,8 +179,8 @@ impl Schedule {
         Ok(())
     }
 
-    pub fn take_failure(&mut self) -> Option<Error> {
-        self.failure.take()
+    pub fn take_watch_failure(&mut self) -> Option<Error> {
+        self.watch_failure.take()
     }
 
     fn next_number(&mut self) -> u64 {
@@ -213,6 +215,27 @@ impl Schedule {
             Resumed::AfterCall(Some(call)) => call.abort(),
         }
         Some(entry.anchor)
+    }
+
+    /// Takes out the coroutines that have ended before their turn, because something else resumed them. Looks only when there are twice
+    /// as many as were left the last time, so that the cost for each one stays the same.
+    pub fn sweep(&mut self, has_ended: impl Fn(Coroutine) -> bool) -> Vec<Anchor> {
+        const FEWEST: usize = 64;
+        if self.entries.len() < self.next_sweep.max(FEWEST) {
+            return Vec::new();
+        }
+        let ended: Vec<_> = self
+            .entries
+            .keys()
+            .copied()
+            .filter(|coroutine| has_ended(*coroutine))
+            .collect();
+        let anchors = ended
+            .into_iter()
+            .filter_map(|coroutine| self.remove(coroutine))
+            .collect();
+        self.next_sweep = 2 * self.entries.len();
+        anchors
     }
 
     /// The coroutine that the script waits for next, if that is one with a time.
@@ -293,7 +316,7 @@ impl Schedule {
         let finished = match event {
             Event::Finished(finished) => finished,
             Event::Failed(error) => {
-                self.failure.get_or_insert(error);
+                self.watch_failure.get_or_insert(error);
                 return;
             }
         };

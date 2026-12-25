@@ -32,7 +32,7 @@ another thread, and gives the script its functions.
 - To stop a worker that never waits, another thread sets Luau's `interrupt`, which Luau allows. It raises an error wherever the worker is, and
   again if the script catches that. A Rust function that blocks cannot be stopped, so the script only ends after it.
 - `print` writes each line in one piece where there can be workers, because Luau's own writes each value separately, and lines of two threads would mix.
-- A call takes up to 7,000 arguments, because that is what fits on Luau's stack. A table takes more.
+- A call takes and returns up to 7,000 values, because that is what fits on Luau's stack. A table takes more.
 - A cancelled call goes on in the worker, and its answer is dropped.
 - A call whose coroutine nobody resumes any more waits for ever, unless its caller is cancelled.
 - In Lute, a worker with an error in a call ends the process, and one that waits answers with nothing. Neither was worth keeping.

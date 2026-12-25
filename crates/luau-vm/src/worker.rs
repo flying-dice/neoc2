@@ -111,7 +111,7 @@ impl<Text: Into<Vec<u8>>> From<Text> for Failure {
 }
 
 /// More would not fit on the stack of Luau's C functions, together with what the worker puts there.
-const MAX_ARGUMENTS: c_int = 7000;
+const MAX_VALUES: c_int = 7000;
 
 /// What the functions of a worker have in the VM of its caller. The worker can end when all of them are gone.
 #[derive(Clone)]
@@ -525,7 +525,7 @@ unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
 unsafe extern "C-unwind" fn answer(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, with the number of the call and the results.
     unsafe {
-        let results = Copied::read(l, 2).map_err(Failure::from);
+        let results = read(l, 2, "results").map_err(Failure::from);
         serving(l).reply(luaL_checknumber(l, 1), results);
     }
     0
@@ -553,16 +553,27 @@ unsafe fn failure_at(l: *mut lua_State, index: c_int) -> Failure {
     }
 }
 
+/// Copies the arguments or results from `first` on.
+///
+/// # Safety
+/// `l` must be running a call.
+unsafe fn read(l: *mut lua_State, first: c_int, what: &str) -> Result<Copied, String> {
+    // SAFETY: as above.
+    unsafe {
+        if lua_gettop(l) - first + 1 > MAX_VALUES {
+            return Err(format!("a worker has room for {MAX_VALUES} {what}"));
+        }
+        Copied::read(l, first)
+    }
+}
+
 /// A function of a worker, for the script that started it. Its upvalues are its name, a [`Caller`], and its place.
 unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, and `create` made the upvalues.
     unsafe {
         // Before the worker gets something to do.
         check_can_wait(l);
-        if lua_gettop(l) > MAX_ARGUMENTS {
-            raise(l, "too many arguments for a worker");
-        }
-        let arguments = Copied::read(l, 1).unwrap_or_else(|problem| raise(l, &problem));
+        let arguments = read(l, 1, "arguments").unwrap_or_else(|problem| raise(l, &problem));
         let caller = (*lua_touserdata(l, FIRST_UPVALUE - 1).cast::<Caller>()).clone();
         let (reply, answer) = oneshot::channel();
         // It fails if the worker has ended, and so does the answer then.
