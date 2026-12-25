@@ -192,7 +192,7 @@ fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
 }
 
 /// Copies what is in the file, as `cp` does it. A new file gets the permissions of the source, without those that the
-/// umask takes away. A file that is there keeps its owner, its permissions and its other names. Lute differs: it gives any
+/// umask takes away, and does not run as its owner (set-user-ID) where the source does. A file that is there keeps its owner, its permissions and its other names. Lute differs: it gives any
 /// target all permissions of the source. A file copied onto itself stays as it is, whatever names it has.
 pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
     let (source, target) = (path_of(source)?, path_of(target)?);
@@ -214,7 +214,7 @@ fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        options.mode(about_source.permissions().mode());
+        options.mode(about_source.permissions().mode() & 0o777);
     }
     let source_identity = Handle::from_file(source.try_clone()?)?;
     let mut target = match options.open(target) {
