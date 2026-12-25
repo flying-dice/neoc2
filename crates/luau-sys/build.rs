@@ -1,4 +1,7 @@
-use std::{fs, path::Path};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
 
 /// The parts of Luau that run scripts: the VM, the compiler, the generator of native code, `require`, and what
 /// these need.
@@ -23,7 +26,10 @@ fn main() {
         // CodeGen works on the inside of the VM.
         .include(luau.join("VM/src"))
         // As upstream does.
-        .flag_if_supported("-fno-math-errno");
+        .flag_if_supported("-fno-math-errno")
+        // The linker puts Luau's functions somewhere else whenever anything in the program changes. At any other place in
+        // a line of the processor's cache, the same instructions can take 15% longer.
+        .flag_if_supported("-falign-functions=64");
     if build.get_compiler().is_like_msvc() {
         // Errors are C++ exceptions, and may pass through `extern "C"` functions.
         build.flag("/EHs");
@@ -32,7 +38,14 @@ fn main() {
     for part in PARTS {
         let part = luau.join(part);
         println!("cargo::rerun-if-changed={}", part.display());
-        build.include(part.join("include"));
+        if part.ends_with("VM") {
+            let headers = headers_with_atomic_interrupt(&part.join("include"));
+            // For `bench/build.rs`, as `DEP_LUAU_INCLUDE`.
+            println!("cargo::metadata=include={}", headers.display());
+            build.include(headers);
+        } else {
+            build.include(part.join("include"));
+        }
         for entry in fs::read_dir(part.join("src")).expect("run `git submodule update --init`") {
             let file = entry.unwrap().path();
             if file.extension().is_some_and(|extension| extension == "cpp") {
@@ -45,4 +58,24 @@ fn main() {
     build
         .files(["src/check.cpp", "src/stdout.cpp"])
         .compile("luau");
+}
+
+/// A copy of the VM's headers in which `interrupt` has the type in `src/atomic_interrupt.h`.
+fn headers_with_atomic_interrupt(headers: &Path) -> PathBuf {
+    let copies = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("include");
+    fs::create_dir_all(&copies).unwrap();
+    for entry in fs::read_dir(headers).unwrap() {
+        let file = entry.unwrap().path();
+        let mut text = fs::read_to_string(&file).unwrap();
+        if file.ends_with("lua.h") {
+            let field = "void (*interrupt)(lua_State* L, int gc);";
+            assert_eq!(text.matches(field).count(), 1, "`interrupt` has changed");
+            text = text.replace(field, "AtomicInterrupt interrupt;");
+            text.insert_str(0, "#include \"atomic_interrupt.h\"\n");
+        }
+        fs::write(copies.join(file.file_name().unwrap()), text).unwrap();
+    }
+    let own = "atomic_interrupt.h";
+    fs::copy(Path::new("src").join(own), copies.join(own)).unwrap();
+    copies
 }

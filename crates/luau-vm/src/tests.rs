@@ -1107,7 +1107,8 @@ fn a_limit_is_told_as_it_was_set() {
     }
 }
 
-/// With less than a sixteenth of the limit free, a script would do nothing but collect.
+/// With about an eighth of the limit free, garbage is collected in time. With less than a sixteenth, it
+/// stops the script, which would otherwise do nothing but collect.
 #[test]
 fn a_script_needs_room_for_garbage() {
     let mut vm = Vm::new().unwrap();
