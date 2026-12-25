@@ -48,16 +48,6 @@ pub trait Function<'call, Arguments, R> {
     fn call(&self, state: State<'call>) -> Returned<'call>;
 }
 
-/// The later, the better.
-#[derive(PartialEq, PartialOrd)]
-pub enum Fit {
-    OtherKinds,
-    /// The kinds are right, and there are more arguments than the function takes.
-    WithMore,
-    /// The kinds and the count are right. A value can still be one that the type does not have, such as 1.5 for a `u8`.
-    Exact,
-}
-
 /// An `async` function that takes these `Arguments`, a tuple, and returns an `R`.
 #[diagnostic::on_unimplemented(
     message = "scripts cannot call `{Self}` as an async function",
@@ -71,14 +61,20 @@ pub trait AsyncFunction<Arguments, R> {
     fn start(&self, state: &State<'_>) -> Call;
 }
 
+/// The later, the better.
+#[derive(PartialEq, PartialOrd)]
+pub enum Fit {
+    OtherKinds,
+    /// The kinds are right, and there are more arguments than the function takes.
+    WithMore,
+    /// The kinds and the count are right. A value can still be one that the type does not have, such as 1.5 for a `u8`.
+    Exact,
+}
+
 /// A type that a function can take.
 pub trait Argument {
     /// The same type, borrowed for one call.
     type During<'call>;
-
-    /// Whether this is the kind of value that the type is for. Unlike `read`, it does not take a text for a
-    /// number, or a number for a text.
-    fn fits(state: &State<'_>, argument: c_int) -> bool;
 
     /// The same type, for as long as an async function runs.
     type Kept: 'static;
@@ -86,6 +82,10 @@ pub trait Argument {
     fn keep(argument: Self::During<'_>) -> Self::Kept;
 
     fn lend(kept: &Self::Kept) -> Self::During<'_>;
+
+    /// Whether this is the kind of value that the type is for. Unlike `read`, it does not take a text for a
+    /// number, or a number for a text.
+    fn fits(state: &State<'_>, argument: c_int) -> bool;
 
     /// Raises an error in the script if it passed something else.
     fn read<'call>(state: &State<'call>, argument: c_int) -> Self::During<'call>;

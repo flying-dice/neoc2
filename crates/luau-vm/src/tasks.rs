@@ -48,28 +48,33 @@ impl Tasks {
 ///   is already.
 ///
 /// `coroutine.close` cancels one, and drops what it waits for.
+///
+/// Unlike in Lute, an error that nothing catches ends the whole script: see [`Vm::run`](crate::Vm::run).
 pub fn task_functions() -> Vec<Offer> {
     let function = |call| NativeFunction { call, resume: None };
-    vec![
-        Offer::native(c"spawn", function(spawn)),
-        Offer::native(c"defer", function(defer)),
-        Offer::native(c"resume", function(resume)),
-        Offer::native(
-            c"deferSelf",
-            NativeFunction {
-                call: defer_self,
-                resume: Some(finish_defer_self),
-            },
-        ),
-        Offer::native(c"delay", function(delay)),
-        Offer::native(
-            c"wait",
-            NativeFunction {
-                call: wait,
-                resume: Some(finish_wait),
-            },
-        ),
-    ]
+    // SAFETY: any script may call these.
+    unsafe {
+        vec![
+            Offer::native(c"spawn", function(spawn)),
+            Offer::native(c"defer", function(defer)),
+            Offer::native(c"resume", function(resume)),
+            Offer::native(
+                c"deferSelf",
+                NativeFunction {
+                    call: defer_self,
+                    resume: Some(finish_defer_self),
+                },
+            ),
+            Offer::native(c"delay", function(delay)),
+            Offer::native(
+                c"wait",
+                NativeFunction {
+                    call: wait,
+                    resume: Some(finish_wait),
+                },
+            ),
+        ]
+    }
 }
 
 /// # Safety
@@ -88,7 +93,8 @@ pub(crate) unsafe fn install(l: *mut lua_State, tasks: *mut Tasks) {
 }
 
 /// # Safety
-/// `l` must belong to a VM with [`install`]ed tasks. `ask` must not call Luau, which could come back here.
+/// `l` must belong to a VM with [`install`]ed tasks. `ask` must not call what can raise an error or run a script, which could come
+/// back here. It may ask for the status of a coroutine.
 unsafe fn with_tasks<R>(l: *mut lua_State, ask: impl FnOnce(&mut Tasks) -> R) -> R {
     // SAFETY: as above, so nothing else is using the tasks.
     abort_on_panic(|| ask(unsafe { &mut *(*lua_callbacks(l)).userdata.cast::<Tasks>() }))
