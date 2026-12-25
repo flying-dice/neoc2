@@ -7,13 +7,6 @@ include:
       codex-model: gpt-6.3-astra
       codex-effort: high
 
-# The owner lets !38, and nothing else, go on when Codex objects.
-barricade:codex:
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $BARRICADE_PROFILE == "claude-codex" && $CI_MERGE_REQUEST_IID == "38"'
-      allow_failure: true
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $BARRICADE_PROFILE == "claude-codex"'
-
 .rust:
   image: rust:1.100.0-bookworm # as in .devcontainer/Dockerfile
   rules:
