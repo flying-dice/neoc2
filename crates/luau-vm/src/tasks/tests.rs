@@ -5,19 +5,16 @@ use std::{
     future::pending,
     io,
     path::{Path, PathBuf},
-    ptr,
-    rc::Rc,
     time::{Duration, Instant},
 };
 
-use luau_sys::lua_newstate;
 use tokio::time::sleep;
 
 use crate::{
     Coded, Error, Files, Module, Permissions, Vm,
-    limits::{Limiter, Limits},
+    limits::Limits,
     task_functions,
-    tests::{ALLOCATIONS_LEFT, PanicsWhenDropped, allocate},
+    tests::{ALLOCATIONS_LEFT, PanicsWhenDropped},
 };
 
 thread_local! {
@@ -824,14 +821,7 @@ fn a_limit_also_ends_what_shows_an_error() {
 
 #[test]
 fn running_out_of_memory_leaves_the_vm_in_order() {
-    // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
-    let vm = unsafe {
-        Vm::open(
-            lua_newstate(Some(allocate), ptr::null_mut()),
-            Rc::new(Limiter::new()),
-        )
-    };
-    let mut vm = with_functions(vm.unwrap());
+    let mut vm = with_functions(Vm::without_native_code().unwrap());
     vm.offer(c"refuse_after", |allocations: u32| {
         ALLOCATIONS_LEFT.set(Some(allocations));
     })
