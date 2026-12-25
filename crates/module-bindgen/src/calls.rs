@@ -919,14 +919,15 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     fn definition(&self, id: DefId) -> Definition {
         let crate_name = self.tcx.crate_name(id.krate);
         let others = self.tcx.crates(()).iter();
+        let mut others = others.filter(|other| **other != id.krate);
         // What std uses for itself, such as its `hashbrown`, is no other version to anybody else.
-        let mut others =
-            others.filter(|other| **other != id.krate && !self.comes_with_rustc(**other));
-        let is_only_one = others.all(|other| self.tcx.crate_name(*other) != crate_name);
+        let has_other_version = others.any(|other| {
+            self.tcx.crate_name(*other) == crate_name && !self.comes_with_rustc(*other)
+        });
         Definition {
             crate_name: crate_name.to_string(),
             // It depends on how the crate was built, so without a need, no file has it.
-            crate_id: (!is_only_one).then(|| self.tcx.stable_crate_id(id.krate).as_u64()),
+            crate_id: has_other_version.then(|| self.tcx.stable_crate_id(id.krate).as_u64()),
             path: self.tcx.def_path(id).to_string_no_crate_verbose(),
         }
     }
