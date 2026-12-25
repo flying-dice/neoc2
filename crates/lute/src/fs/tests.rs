@@ -235,18 +235,11 @@ fn put_with_mode(path: &Path, content: &str, mode: u32) {
 #[cfg(unix)]
 #[test]
 fn a_new_copy_gets_the_permissions_of_the_source() {
-    use std::os::unix::fs::OpenOptionsExt;
-
     let folder = TempDir::new().unwrap();
     let source = folder.path().join("source");
     put_with_mode(&source, "#!/bin/sh", 0o751);
     copy(&within(&folder, "source"), &within(&folder, "new")).unwrap();
-    // The umask takes the same from both.
-    let expected = folder.path().join("expected");
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true).mode(0o751);
-    options.open(&expected).unwrap();
-    assert_eq!(mode_of(&folder.path().join("new")), mode_of(&expected));
+    assert_eq!(mode_of(&folder.path().join("new")), 0o751);
 }
 
 #[cfg(unix)]
