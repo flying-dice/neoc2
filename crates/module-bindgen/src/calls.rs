@@ -427,13 +427,14 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 // rustc checks later whether the function is content with a text that lives so long.
                 let passed = ty::fold_regions(self.tcx, input, |_, _| self.during);
                 if self.implements(self.calls.argument, input)
+                    && let Some(of) = self.type_in_both_languages(input, written)
                     && self.ocx.sub(&self.cause, self.env, passed, input).is_ok()
                 {
                     return Ok(Parameter {
                         name: name
                             .filter(|name| name.name != kw::Underscore)
                             .map(|name| name.as_str().to_owned()),
-                        of: self.type_in_both_languages(input, written, Stage::Arguments)?,
+                        of,
                     });
                 }
                 let reason = format!("it takes `{}`", self.short(input, written));
@@ -467,8 +468,10 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 luau: LuauType::Nothing,
             });
         }
-        if self.implements(self.calls.value, value) {
-            return self.type_in_both_languages(value, written, Stage::Result);
+        if self.implements(self.calls.value, value)
+            && let Some(of) = self.type_in_both_languages(value, written)
+        {
+            return Ok(of);
         }
         let reason = format!("it gives `{}`", self.short(value, written));
         Err(Stop::Refused(Stage::Result, reason))
@@ -525,25 +528,16 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .must_apply_modulo_regions()
     }
 
-    /// A type that `luau-vm` takes or gives, as a signature has it.
-    fn type_in_both_languages(
-        &self,
-        inferred: Ty<'tcx>,
-        written: Ty<'tcx>,
-        stage: Stage,
-    ) -> Result<Type, Stop<'tcx>> {
-        let Some(luau) = self.luau_type(inferred) else {
-            let shown = self.short(inferred, written);
-            let reason = format!("the bindgen has no Luau type for `{shown}`");
-            return Err(Stop::Refused(stage, reason));
-        };
-        Ok(Type {
+    /// A type that `luau-vm` takes or gives, as a signature has it. `None` if it has one that the bindgen has no
+    /// Luau type for.
+    fn type_in_both_languages(&self, inferred: Ty<'tcx>, written: Ty<'tcx>) -> Option<Type> {
+        Some(Type {
             rust: self.inferred_or_written(inferred, written).to_string(),
-            luau,
+            luau: self.luau_type(inferred)?,
         })
     }
 
-    /// What `luau-vm` makes of a type. `None` if it has learned one that the bindgen has not.
+    /// What `luau-vm` makes of a type.
     fn luau_type(&self, of: Ty<'tcx>) -> Option<LuauType> {
         match *of.kind() {
             ty::Int(IntTy::I64) => Some(LuauType::I64),
