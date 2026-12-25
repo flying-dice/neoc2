@@ -15,7 +15,7 @@ use std::{
 use cucumber::{World as _, gherkin::Step, given, then, when, writer::Stats as _};
 use tempfile::TempDir;
 
-use common::{LUAU_VM, SYSROOT, ask, compile, rustc};
+use common::{LUAU_VM, SYSROOT, ask, ask_for_types, check_types, compile, install_types, rustc};
 
 const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/features");
@@ -103,15 +103,25 @@ impl World {
     }
 
     fn ask(&mut self, name: &str, more: &[String]) {
+        self.output = Some(ask(name, &self.with_its_crates(more)));
+    }
+
+    fn ask_for_types(&mut self, name: &str) {
+        self.output = Some(ask_for_types(name, &self.with_its_crates(&LUAU_VM)));
+    }
+
+    /// The arguments for rustc, and where it finds the crates of the scenario.
+    fn with_its_crates(&self, arguments: &[String]) -> Vec<String> {
         let folder = format!("-L{}", self.dir.path().display());
-        self.output = Some(ask(name, &[&[folder], more].concat()));
+        [&[folder], arguments].concat()
     }
 
     fn output(&self) -> &Output {
         self.output.as_ref().expect("nothing was run")
     }
 
-    fn report(&self) -> &str {
+    /// The report or the types.
+    fn printed(&self) -> &str {
         assert!(self.output().status.success(), "{self:?}");
         str::from_utf8(&self.output().stdout).unwrap()
     }
@@ -450,23 +460,89 @@ fn ask_without_luau_vm(world: &mut World, name: String) {
 
 #[then(regex = "^the report has the line \"(.+)\"$")]
 fn the_report_has_the_line(world: &mut World, line: String) {
-    let report = world.report();
+    let report = world.printed();
     assert!(report.lines().any(|other| other == line), "{report}");
 }
 
-#[then(regex = "^the report does not mention \"(.+)\"$")]
-fn the_report_does_not_mention(world: &mut World, text: String) {
-    let report = world.report();
-    assert!(!report.contains(&text), "{report}");
+#[then(regex = "^the (?:report does|types do) not mention \"(.+)\"$")]
+fn it_does_not_mention(world: &mut World, text: String) {
+    let printed = world.printed();
+    assert!(!printed.contains(&text), "{printed}");
 }
 
 #[then("the report lists only:")]
 fn the_report_lists_only(world: &mut World, step: &Step) {
-    let report = world.report();
+    let report = world.printed();
     let listed = report.lines().filter(|line| line.starts_with("- "));
     let expected = step.docstring().expect("the step has no text").lines();
     let expected = expected.filter(|line| !line.is_empty());
     assert_eq!(listed.collect::<Vec<_>>(), expected.collect::<Vec<_>>());
+}
+
+#[when(regex = "^I ask for the Luau types of `([^`]+)`$")]
+fn ask_for_the_types(world: &mut World, name: String) {
+    world.ask_for_types(&name);
+}
+
+#[given(regex = "^the Luau types of `([^`]+)` are in my project$")]
+fn types_in_the_project(world: &mut World, name: String) {
+    world.ask_for_types(&name);
+    install_types(world.dir.path(), &name, world.printed().as_bytes());
+}
+
+#[given(regex = r"^a file `(.+\.luau)` containing:$")]
+fn a_script(world: &mut World, name: String, step: &Step) {
+    let script = step.docstring().expect("the step has no text");
+    // So that the lines count from the first one of the script.
+    world.write(&name, script.trim_start());
+}
+
+#[when(regex = "^I check `(.+)` with Luau's type checker$")]
+fn check_a_script(world: &mut World, script: String) {
+    world.output = Some(check_types(world.dir.path(), &[&script]));
+}
+
+/// They can be deeper in the types, where a table is inside another one.
+#[then("the types have the lines:")]
+fn the_types_have_the_lines(world: &mut World, step: &Step) {
+    let expected = step.docstring().expect("the step has no text").trim();
+    let types = world.printed();
+    let first = expected.lines().next().unwrap();
+    let is_there = types.lines().enumerate().any(|(place, line)| {
+        let before = line.strip_suffix(first);
+        let Some(indentation) = before.filter(|before| before.trim().is_empty()) else {
+            return false;
+        };
+        let mut lines = types.lines().skip(place);
+        expected.lines().all(|expected| {
+            let line = lines.next().and_then(|line| line.strip_prefix(indentation));
+            line == Some(expected)
+        })
+    });
+    assert!(is_there, "{types}");
+}
+
+#[then(regex = "^the types have the line \"(.+)\"$")]
+fn the_types_have_the_line(world: &mut World, line: String) {
+    let types = world.printed();
+    assert!(types.lines().any(|other| other.trim() == line), "{types}");
+}
+
+#[then("it finds nothing")]
+fn it_finds_nothing(world: &mut World) {
+    let output = world.output();
+    assert!(output.status.success(), "{world:?}");
+    assert_eq!(output.stderr, b"", "{world:?}");
+}
+
+/// Each mistake begins with `./main.luau(3,1): `.
+#[then(regex = "^it reports line ([0-9]+), and no other$")]
+fn it_reports_only_the_line(world: &mut World, line: usize) {
+    assert_eq!(world.output().status.code(), Some(1), "{world:?}");
+    let reported = str::from_utf8(&world.output().stderr).unwrap();
+    assert!(!reported.is_empty());
+    let is_there = |mistake: &str| mistake.contains(&format!("main.luau({line},"));
+    assert!(reported.lines().all(is_there), "{reported}");
 }
 
 #[then(regex = "^it fails with \"(.+)\"$")]

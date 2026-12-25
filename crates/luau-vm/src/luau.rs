@@ -118,6 +118,47 @@ mod tests {
             assert(not pcall(luau.type_of_module, '/shop/pears.luau\\0'))");
     }
 
+    /// Luau's own formatting cuts a text off after 512 bytes.
+    #[test]
+    fn a_module_with_a_long_path_has_a_type() {
+        struct Deep;
+
+        impl Files for Deep {
+            fn locate(&self, name: &Path) -> Option<PathBuf> {
+                Some(name.into())
+            }
+            fn name(&self, file: &Path) -> PathBuf {
+                file.into()
+            }
+            fn real_path(&self, file: &Path) -> Option<PathBuf> {
+                let is_there = file.ends_with("main.luau") || file.ends_with("pears.luau");
+                is_there.then(|| file.into())
+            }
+            fn is_directory(&self, path: &Path) -> bool {
+                path == Path::new("/") || path.ends_with("folder")
+            }
+            fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
+                let is_main = file.ends_with("main.luau");
+                let source = if is_main {
+                    "return require('./pears')"
+                } else {
+                    "return 3"
+                };
+                Ok(format!("--!strict\n{source}").into())
+            }
+            fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> {
+                None
+            }
+        }
+
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(Deep, &[LUAU]).unwrap();
+        let source = b"local luau = require('@test/luau')
+            local path = string.rep('/folder', 100) .. '/main.luau'
+            assert(luau.type_of_module(path).head[1].tag == 'number')";
+        vm.run(c"@/shop/main.luau", source).unwrap();
+    }
+
     #[test]
     fn a_wrong_argument_is_an_error() {
         run("local compiled = luau.compile('return 1')
@@ -134,7 +175,11 @@ mod tests {
             assert(not pcall(luau.load, compiled, '=text', 5))
             assert(luau.load(compiled, '=text')() == 1)
             assert(compiled.bytecode and not compiled['bytecode\\0'])
-            assert(not pcall(luau.parse, 'return 1 \\0 return 2'))
+            for _, take in { luau.parse, luau.parse_expression, luau.compile } do
+                assert(not pcall(take, '1 \\0 + 2') and not pcall(take, 'return 1 \\0 return 2'))
+            end
+            local far = { beginLine = 1, beginColumn = 1, endLine = 1, endColumn = 2 ^ 32 - 1 }
+            assert(luau.create_span(far).endColumn == 2 ^ 32 - 1)
             for _, place in { -1, 0.5, math.huge, 0 / 0, '1' } do
                 local span = { beginLine = 1, beginColumn = place, endLine = 1, endColumn = 1 }
                 assert(not pcall(luau.create_span, span), place)

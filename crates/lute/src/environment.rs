@@ -30,16 +30,25 @@ thread_local! {
 
 /// Nothing if there is no such variable.
 pub fn get(name: &[u8]) -> Result<Option<Vec<u8>>, Error> {
-    let value = value(os_text::from_bytes(name)?);
-    value.map(os_text::into_bytes).transpose()
+    // The system would take a name with a `=` for the start of another variable.
+    let Ok(name) = checked_name(name) else {
+        return Ok(None);
+    };
+    value(name).map(os_text::into_bytes).transpose()
 }
 
-/// Sets a variable, or removes it if there is no value.
+/// Sets a variable, or removes it if there is no value. Remembers it only if it then differs from the one of the process.
 pub fn set(name: &[u8], value: Option<&[u8]>) -> Result<(), Error> {
     let name = checked_name(name)?.to_owned();
     let value = value.map(|value| checked_value(&name, value)).transpose()?;
     let value = value.map(OsStr::to_owned);
-    CHANGES.with_borrow_mut(|changes| changes.insert(key(&name), Change { name, value }));
+    CHANGES.with_borrow_mut(|changes| {
+        if value == env::var_os(&name) {
+            changes.remove(&key(&name));
+        } else {
+            changes.insert(key(&name), Change { name, value });
+        }
+    });
     Ok(())
 }
 
@@ -140,6 +149,8 @@ mod tests {
         );
         set(b"LUTE_PEARS", None).unwrap();
         assert_eq!(get(b"LUTE_PEARS").unwrap(), None);
+        assert!(CHANGES.with_borrow(Changes::is_empty));
+        assert_eq!(get(b"LUTE=PEARS").unwrap(), None);
         for (name, value) in [("", "3"), ("A=B", "3"), ("A\0B", "3"), ("A", "3\0")] {
             let refused = set(name.as_bytes(), Some(value.as_bytes())).unwrap_err();
             assert_eq!(refused.kind(), ErrorKind::InvalidInput, "{name:?}");

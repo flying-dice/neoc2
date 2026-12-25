@@ -6,6 +6,7 @@ fn luau_takes_some_names_after_a_dot() {
         let item = Item {
             path: path.to_owned(),
             kind: "field",
+            documentation: String::new(),
             answer: Answer::Offered(Offer::Table),
         };
         item.is_luau_name()

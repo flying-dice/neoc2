@@ -42,6 +42,7 @@ pub fn run(
     extra_variables: Vec<&[u8]>,
     stdio: &str,
 ) -> Result<Finished, Error> {
+    refuse_too_long(&[&[program], &*arguments, &extra_variables])?;
     let mut command = Command::new(os_text::from_bytes(program)?);
     for argument in arguments {
         command.arg(os_text::from_bytes(argument)?);
@@ -57,9 +58,22 @@ pub fn run_in_shell(
     extra_variables: Vec<&[u8]>,
     stdio: &str,
 ) -> Result<Finished, Error> {
+    refuse_too_long(&[&[command], &extra_variables])?;
     let shell = shell.map(os_text::from_bytes).transpose()?;
     let command = with_shell(os_text::from_bytes(command)?, shell);
     finish(command, directory, &extra_variables, stdio)
+}
+
+/// Before the texts are copied, because a script can pass one long text many times.
+fn refuse_too_long(texts: &[&[&[u8]]]) -> Result<(), Error> {
+    /// More than any system gives a program: Linux up to 6 MiB, macOS 1 MiB and Windows 64 KiB.
+    const MAX_SIZE: usize = 8 << 20;
+
+    let size: usize = texts.iter().copied().flatten().map(|text| text.len()).sum();
+    if size > MAX_SIZE {
+        return Err(Error::TooLongCommand);
+    }
+    Ok(())
 }
 
 #[cfg(not(windows))]
@@ -105,7 +119,7 @@ fn finish(
         "default" => return finish_with_output(command),
         "inherit" => Stdio::inherit,
         "none" => Stdio::null,
-        _ => return Err(Error::UnknownOutput(stdio.to_owned())),
+        _ => return Err(Error::UnknownStdio(stdio.to_owned())),
     };
     command
         .stdin(kind_of_stdio())

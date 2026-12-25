@@ -43,7 +43,8 @@ struct Files
     {
         lua_pushcfunction(L, resolve, "resolve");
         lua_pushlstring(L, required.data(), required.size());
-        lua_pushfstring(L, "@%s", script.c_str());
+        std::string name = "@" + script;
+        lua_pushlstring(L, name.data(), name.size());
         if (lua_pcall(L, 2, 1, 0) == LUA_OK)
             return popText();
         // As in Lute, what comes from a module that is not there has no type, which is an error if it is returned.
@@ -107,23 +108,49 @@ struct ConfigurationFiles : Luau::ConfigResolver
 
     const Luau::Config& getConfig(const Luau::ModuleName& name, const Luau::TypeCheckLimits& limits) const override
     {
-        size_t end = name.find_last_of('/');
-        if (end == std::string::npos)
+        std::optional<std::string> around = folderAround(name);
+        if (!around)
             return outermost;
 
-        std::string folder = name.substr(0, end);
+        const std::string& folder = *around;
         if (auto known = configurations.find(folder); known != configurations.end())
             return known->second;
 
         Luau::Config result = getConfig(folder, limits);
-        // As in Lute, one with an error does not count, and neither do two in one folder.
-        std::optional<std::string> json = files.readFile(folder + "/" + Luau::kConfigName);
-        std::optional<std::string> luau = files.readFile(folder + "/" + Luau::kLuauConfigName);
+        std::string start = folder.empty() || folder.back() == '/' ? folder : folder + "/";
+        std::optional<std::string> json = files.readFile(start + Luau::kConfigName);
+        std::optional<std::string> luau = files.readFile(start + Luau::kLuauConfigName);
+        // Nothing here needs the aliases, but without this option the first one counts as an error.
+        Luau::ConfigOptions::AliasOptions aliases{folder, true};
+        // As in Lute, what comes before an error counts, and two in one folder do not.
         if (json && !luau)
-            Luau::parseConfig(*json, result);
+            Luau::parseConfig(*json, result, Luau::ConfigOptions{false, aliases});
         else if (luau && !json)
-            Luau::extractLuauConfig(*luau, result, std::nullopt, Luau::InterruptCallbacks{});
+            Luau::extractLuauConfig(*luau, result, aliases, Luau::InterruptCallbacks{});
         return configurations[folder] = std::move(result);
+    }
+
+private:
+    // As in Lute, a relative path ends at the working folder, which is empty here. Nothing is around the
+    // root.
+    static std::optional<std::string> folderAround(const std::string& path)
+    {
+#ifdef _WIN32
+        const char* separators = "\\/";
+#else
+        const char* separators = "/";
+#endif
+        if (path.empty() || path == "/")
+            return std::nullopt;
+#ifdef _WIN32
+        // Such as `C:`.
+        if (path.size() == 2 && path.back() == ':')
+            return std::nullopt;
+#endif
+        size_t end = path.find_last_of(separators);
+        if (end == std::string::npos)
+            return "";
+        return end == 0 ? "/" : path.substr(0, end);
     }
 
     const Files& files;

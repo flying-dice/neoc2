@@ -13,6 +13,7 @@ use crate::state::{bytes_at, raise};
 /// Where the VM keeps Luau's function for this. Scripts cannot get at it.
 const RESOLVE: &CStr = c"luau-vm.resolve";
 
+/// Where the VM keeps the pointer to the navigator, for [`read_file`]. Scripts cannot get at it.
 const NAVIGATOR: &CStr = c"luau-vm.navigator";
 
 /// Luau's library caches these with the modules, whose keys start with a `@` or a `=`.

@@ -3,6 +3,8 @@
 local system = require("@rust/lute").system
 
 local BYTES_PER_MEBIBYTE = 2 ^ 20
+-- `system.processors` gives them in this order: model, speed, user, nice, system, idle and irq.
+local TEXTS_PER_PROCESSOR = 7
 
 export type CpuInfo = {
 	model: string,
@@ -33,7 +35,7 @@ return table.freeze({
 		local function number(place: number): number
 			return tonumber(texts[place]) or 0
 		end
-		for place = 1, #texts, 7 do
+		for place = 1, #texts, TEXTS_PER_PROCESSOR do
 			table.insert(cpus, {
 				model = texts[place],
 				speed = number(place + 1),

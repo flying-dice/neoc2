@@ -1,17 +1,21 @@
 //! The calls that a script can make, as rustc's trait solver sees them with the traits of `luau-vm`.
 
+use std::iter;
+
 use heck::ToSnakeCase;
+use rustc_attr_ir::lang_items::LangItem;
 use rustc_hir::{
     Mutability,
+    def::DefKind,
     def_id::{CRATE_DEF_ID, CrateNum, DefId},
 };
 use rustc_infer::infer::{BoundRegionConversionTime::FnCall, InferCtxt};
 use rustc_middle::ty::{
-    self, FnSig, GenericArg, GenericArgsRef, Ty, TyCtxt, TypeVisitableExt,
+    self, FnSig, GenericArg, GenericArgsRef, IntTy, Ty, TyCtxt, TypeVisitableExt, UintTy,
     fast_reject::{TreatParams, simplify_type},
     print::with_no_trimmed_paths,
 };
-use rustc_span::{DUMMY_SP, Symbol, sym};
+use rustc_span::{DUMMY_SP, Ident, Symbol, kw, sym};
 use rustc_trait_selection::{
     infer::InferCtxtExt,
     traits::{FulfillmentError, Obligation, ObligationCause, ObligationCtxt, TraitErrors},
@@ -19,6 +23,7 @@ use rustc_trait_selection::{
 
 use crate::{
     names::Through,
+    plan::{LuauType, Parameter, Type},
     rustc::{short, solve},
     source::{Alternatives, Fitting, Returns},
 };
@@ -277,7 +282,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let fitting = Fitting {
             path: self.path,
             parameters,
-            result_for_people: self.result(value, written_value)?,
+            result: self.result(value, written_value)?,
             result_in_source: result_in_source(value),
             code: error
                 .map(|error| self.code(error, written_error))
@@ -412,21 +417,37 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         &self,
         signature: FnSig<'tcx>,
         written: FnSig<'tcx>,
-    ) -> Result<Vec<String>, Stop<'tcx>> {
+    ) -> Result<Vec<Parameter>, Stop<'tcx>> {
         let inputs = signature.inputs().iter().zip(written.inputs());
+        // `zip` stops at the shorter one, so that each input needs a name or `None`.
+        let names = self.parameter_names().iter().copied();
         inputs
-            .map(|(&input, &written)| {
+            .zip(names.chain(iter::repeat(None)))
+            .map(|((&input, &written), name)| {
                 // rustc checks later whether the function is content with a text that lives so long.
                 let passed = ty::fold_regions(self.tcx, input, |_, _| self.during);
                 if self.implements(self.calls.argument, input)
                     && self.ocx.sub(&self.cause, self.env, passed, input).is_ok()
                 {
-                    return Ok(self.full(input, written));
+                    return Ok(Parameter {
+                        name: name
+                            .filter(|name| name.name != kw::Underscore)
+                            .map(|name| name.as_str().to_owned()),
+                        of: self.type_in_both_languages(input, written, Stage::Arguments)?,
+                    });
                 }
                 let reason = format!("it takes `{}`", self.short(input, written));
                 Err(Stop::Refused(Stage::Arguments, reason))
             })
             .collect()
+    }
+
+    /// rustc only keeps those of functions, and not of variants.
+    fn parameter_names(&self) -> &'tcx [Option<Ident>] {
+        match self.tcx.def_kind(self.id) {
+            DefKind::Fn | DefKind::AssocFn => self.tcx.fn_arg_idents(self.id),
+            _ => &[],
+        }
     }
 
     fn value_and_error(&self, output: Ty<'tcx>) -> (Ty<'tcx>, Option<Ty<'tcx>>) {
@@ -438,13 +459,16 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }
     }
 
-    fn result(&self, value: Ty<'tcx>, written: Ty<'tcx>) -> Result<String, Stop<'tcx>> {
+    fn result(&self, value: Ty<'tcx>, written: Ty<'tcx>) -> Result<Type, Stop<'tcx>> {
         // For a script, a function that never returns is one that returns nothing.
         if value.is_never() {
-            return Ok("()".to_owned());
+            return Ok(Type {
+                rust: "()".to_owned(),
+                luau: LuauType::Nothing,
+            });
         }
         if self.implements(self.calls.value, value) {
-            return Ok(self.full(value, written));
+            return self.type_in_both_languages(value, written, Stage::Result);
         }
         let reason = format!("it gives `{}`", self.short(value, written));
         Err(Stop::Refused(Stage::Result, reason))
@@ -501,9 +525,65 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .must_apply_modulo_regions()
     }
 
-    /// A type as a signature has it.
-    fn full(&self, inferred: Ty<'tcx>, written: Ty<'tcx>) -> String {
-        self.inferred_or_written(inferred, written).to_string()
+    /// A type that `luau-vm` takes or gives, as a signature has it.
+    fn type_in_both_languages(
+        &self,
+        inferred: Ty<'tcx>,
+        written: Ty<'tcx>,
+        stage: Stage,
+    ) -> Result<Type, Stop<'tcx>> {
+        let Some(luau) = self.luau_type(inferred) else {
+            let shown = self.short(inferred, written);
+            let reason = format!("the bindgen has no Luau type for `{shown}`");
+            return Err(Stop::Refused(stage, reason));
+        };
+        Ok(Type {
+            rust: self.inferred_or_written(inferred, written).to_string(),
+            luau,
+        })
+    }
+
+    /// What `luau-vm` makes of a type. `None` if it has learned one that the bindgen has not.
+    fn luau_type(&self, of: Ty<'tcx>) -> Option<LuauType> {
+        match *of.kind() {
+            ty::Int(IntTy::I64) => Some(LuauType::I64),
+            ty::Uint(UintTy::U64) => Some(LuauType::U64),
+            ty::Int(_) | ty::Uint(_) | ty::Float(_) => Some(LuauType::Number),
+            ty::Bool => Some(LuauType::Boolean),
+            ty::Ref(_, to, Mutability::Not) if to.is_str() || self.is_bytes(to) => {
+                Some(LuauType::Text)
+            }
+            ty::Adt(..) if self.is_owned_text(of) => Some(LuauType::Text),
+            ty::Adt(list, of) if self.tcx.is_diagnostic_item(sym::Vec, list.did()) => {
+                let is_text = matches!(self.luau_type(of.type_at(0)), Some(LuauType::Text));
+                is_text.then_some(LuauType::Texts)
+            }
+            ty::Adt(option, of) if self.tcx.is_diagnostic_item(sym::Option, option.did()) => {
+                let of = self.luau_type(of.type_at(0))?;
+                Some(LuauType::Optional(Box::new(of)))
+            }
+            ty::Tuple(of) if of.is_empty() => Some(LuauType::Nothing),
+            ty::Tuple(of) => {
+                let of = of.iter().map(|of| self.luau_type(of));
+                Some(LuauType::Several(of.collect::<Option<_>>()?))
+            }
+            _ => None,
+        }
+    }
+
+    /// `[u8]`.
+    fn is_bytes(&self, of: Ty<'tcx>) -> bool {
+        matches!(*of.kind(), ty::Slice(byte) if byte == self.tcx.types.u8)
+    }
+
+    /// `String` or `Vec<u8>`.
+    fn is_owned_text(&self, of: Ty<'tcx>) -> bool {
+        let ty::Adt(owned, inside) = *of.kind() else {
+            return false;
+        };
+        self.tcx.is_lang_item(owned.did(), LangItem::String)
+            || self.tcx.is_diagnostic_item(sym::Vec, owned.did())
+                && inside.type_at(0) == self.tcx.types.u8
     }
 
     /// A type as a reason has it.
