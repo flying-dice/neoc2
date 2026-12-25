@@ -89,8 +89,19 @@ pub enum LuauType {
     Texts,
     U64,
     I64,
-    /// A value of this type, which the script holds. As Rust source finds it, such as `std::time::Duration`.
-    Object(String),
+    /// A value of this type, which the script holds.
+    Held(HeldType),
+}
+
+/// The type of a value that scripts hold.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct HeldType {
+    /// Where Rust source finds it, such as `std::time::Duration`.
+    pub path: String,
+    /// The crate that defines it, such as `core`. With the place, it is the same whichever crate offers the type.
+    pub crate_name: String,
+    /// Where it is defined in that crate, such as `::time::Duration`.
+    pub place: String,
 }
 
 /// Where the code of a function's error comes from. Every code is a name as in `not_found`.
@@ -156,8 +167,8 @@ impl Plan {
 }
 
 impl Plan {
-    /// The types of the values that scripts hold, as in [`LuauType::Object`].
-    pub(crate) fn object_types(&self) -> BTreeSet<&str> {
+    /// The types of the values that scripts hold.
+    pub(crate) fn held_types(&self) -> BTreeSet<&HeldType> {
         let bindings = self.items.iter().filter_map(|item| match &item.answer {
             Answer::Offered(Offer::Function(bindings)) => Some(bindings),
             _ => None,
@@ -166,11 +177,11 @@ impl Plan {
             let parameters = binding.parameters.iter().map(|parameter| &parameter.of);
             parameters.chain([&binding.result])
         });
-        let objects = parameters.filter_map(|of| match &of.luau {
-            LuauType::Object(path) => Some(&**path),
+        let held = parameters.filter_map(|of| match &of.luau {
+            LuauType::Held(of) => Some(of),
             _ => None,
         });
-        objects.collect()
+        held.collect()
     }
 }
 

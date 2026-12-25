@@ -64,16 +64,25 @@ Feature: Offer a crate to scripts
       mine:put("pear")
       shop.Basket.put(mine, "apple")
       print(mine:count())
-      local coin = mine:sell()
-      print(coin:cents() + coin:cents())
       """
     Then it prints:
       """
       2
+      """
+
+  Scenario: A value that Rust copies stays with the script
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      local coin = shop.Coin.of(20)
+      print(coin:cents() + coin:cents())
+      """
+    Then it prints:
+      """
       40
       """
 
-  Scenario: A function that takes a value leaves the script nothing of it, unless Rust copies it
+  Scenario: A function that takes a value leaves the script nothing of it
     When the package runs a script `main.luau` containing:
       """
       local shop = require("@rust/shop")

@@ -71,9 +71,9 @@ type errors_KindWithoutDebugFunctions = {
 }
 export type errors_KindWithoutDebug = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::KindWithoutDebug" }, {} :: { __index: errors_KindWithoutDebugFunctions }))
 
-export type errors_Unprintable = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::Unprintable" }, {}))
+export type errors_Unprintable = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::Unprintable" }, {} :: {  }))
 
-export type errors_Words = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::Words" }, {}))
+export type errors_Words = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::Words" }, {} :: {  }))
 
 type held_BasketFunctions = {
     change: (self: held_Basket, number) -> (),
@@ -94,19 +94,19 @@ type held_CoinFunctions = {
 }
 export type held_Coin = typeof(setmetatable({} :: { ["@type"]: "signatures::held::Coin" }, {} :: { __index: held_CoinFunctions }))
 
-export type held_OfOneThread = typeof(setmetatable({} :: { ["@type"]: "signatures::held::OfOneThread" }, {}))
+export type held_OfOneThread = typeof(setmetatable({} :: { ["@type"]: "signatures::held::OfOneThread" }, {} :: {  }))
 
-export type held_WithoutFunctions_ = typeof(setmetatable({} :: { ["@type"]: "signatures::held::WithoutFunctions" }, {}))
+export type held_WithoutFunctions_ = typeof(setmetatable({} :: { ["@type"]: "signatures::held::WithoutFunctions" }, {} :: {  }))
 
-export type held_end_Of = typeof(setmetatable({} :: { ["@type"]: "signatures::held::end::Of" }, {}))
+export type held_end_Of = typeof(setmetatable({} :: { ["@type"]: "signatures::held::end::Of" }, {} :: {  }))
 
-export type held_end_Of_ = typeof(setmetatable({} :: { ["@type"]: "signatures::held::end_Of" }, {}))
+export type held_end_Of_ = typeof(setmetatable({} :: { ["@type"]: "signatures::held::end_Of" }, {} :: {  }))
 
-export type held_number_ = typeof(setmetatable({} :: { ["@type"]: "signatures::held::number" }, {}))
+export type held_number_ = typeof(setmetatable({} :: { ["@type"]: "signatures::held::number" }, {} :: {  }))
 
-export type held_private_Unnamed = typeof(setmetatable({} :: { ["@type"]: "signatures::held::private::Unnamed" }, {}))
+export type held_private_Unnamed = typeof(setmetatable({} :: { ["@type"]: "signatures::held::private::Unnamed" }, {} :: {  }))
 
-export type held_secret_Unseen = typeof(setmetatable({} :: { ["@type"]: "signatures::held::secret::Unseen" }, {}))
+export type held_secret_Unseen = typeof(setmetatable({} :: { ["@type"]: "signatures::held::secret::Unseen" }, {} :: {  }))
 
 type offered_WithFunctionFunctions = {
     count: () -> number,
@@ -114,7 +114,7 @@ type offered_WithFunctionFunctions = {
 }
 export type offered_WithFunction = typeof(setmetatable({} :: { ["@type"]: "signatures::offered::WithFunction" }, {} :: { __index: offered_WithFunctionFunctions }))
 
-export type std_time_Duration = typeof(setmetatable({} :: { ["@type"]: "std::time::Duration" }, {}))
+export type std_time_Duration = typeof(setmetatable({} :: { ["@type"]: "core::time::Duration" }, {} :: { __index: any }))
 
 --- What a script gets for a signature.
 return (nil :: any) :: {
@@ -210,7 +210,7 @@ return (nil :: any) :: {
     },
     --- Scripts can hold the values of a type without parameters.
     held: {
-        --- The table and the type have it.
+        --- Both the table and the type have this name.
         Basket: held_BasketFunctions,
         --- The constructor of a variant is a function.
         Choice: held_ChoiceFunctions,

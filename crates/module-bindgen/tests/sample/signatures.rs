@@ -127,7 +127,7 @@ pub mod offered {
 pub mod held {
     use std::time::Duration;
 
-    /// The table and the type have it.
+    /// Both the table and the type have this name.
     pub struct Basket(#[expect(dead_code)] String);
 
     impl Basket {

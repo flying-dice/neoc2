@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    plan::{Binding, CodeSource, LuauType, Parameter, Plan, is_luau_name, names_in},
+    plan::{Binding, CodeSource, HeldType, LuauType, Parameter, Plan, is_luau_name, names_in},
     systems::{Systems, restriction},
     tree::{Entry, INDENTATION},
 };
@@ -18,39 +18,55 @@ impl Plan {
     pub fn luau_types(&self) -> String {
         let root = self.root();
         let mut text = START.to_owned();
-        let names = TypeNames::new(self);
-        for (path, name) in &names.0 {
-            // What makes this type another one than all that have the same functions.
-            let brand = format!("{{}} :: {{ [\"@type\"]: \"{path}\" }}");
-            let functions = root.find(&self.crate_name, path);
-            let metatable = if let Some(functions) = functions.filter(|entry| entry.is_table()) {
+        let names = SignaturePrinter::new(self);
+        for (of, name) in &names.0 {
+            let functions = root.find(&self.crate_name, &of.path);
+            let functions = functions.filter(|entry| entry.is_table());
+            if let Some(functions) = functions {
                 text += &format!("type {name}{FUNCTIONS} = ");
                 functions.write_table(&mut text, "", &names);
                 text.push('\n');
-                format!("{{}} :: {{ __index: {name}{FUNCTIONS} }}")
-            } else {
-                "{}".to_owned()
+            }
+            let index = match functions {
+                // The module of the other crate gives it more methods, which this file does not know. With `any`, Luau
+                // also takes the type for the one in the file of that crate.
+                _ if !self.defines(of) => "__index: any".to_owned(),
+                Some(_) => format!("__index: {name}{FUNCTIONS}"),
+                None => String::new(),
             };
+            // What makes this type another one than all that have the same functions.
+            let brand = format!("[\"@type\"]: \"{}{}\"", of.crate_name, of.place);
             // Luau has a type with a metatable only as that of a value. Its checker prints the short name of it.
-            text += &format!("export type {name} = typeof(setmetatable({brand}, {metatable}))\n\n");
+            text += &format!(
+                "export type {name} = typeof(setmetatable({{}} :: {{ {brand} }}, {{}} :: {{ {index} }}))\n\n"
+            );
         }
         write_documentation(&mut text, "", root.documentation);
         text += "return (nil :: any) :: ";
         root.write_table(&mut text, "", &names);
         text + "\n"
     }
+
+    fn defines(&self, of: &HeldType) -> bool {
+        // Those of `std` include what it offers of the two others.
+        let crates = match &*self.crate_name {
+            "std" => &["std", "core", "alloc"][..],
+            other => &[other],
+        };
+        crates.contains(&&*of.crate_name)
+    }
 }
 
-/// How the file calls the types of the values that scripts hold, by their paths.
-struct TypeNames<'a>(BTreeMap<&'a str, String>);
+/// Writes types and signatures. It knows how the file calls the types of the values that scripts hold, for each type.
+struct SignaturePrinter<'a>(BTreeMap<&'a HeldType, String>);
 
-impl<'a> TypeNames<'a> {
+impl<'a> SignaturePrinter<'a> {
     /// As in `time_Duration` for `std::time::Duration`, or `std_time_Duration` in the file of another crate.
     fn new(plan: &'a Plan) -> Self {
         let mut names = BTreeMap::new();
         let mut taken = BTreeSet::new();
-        for path in plan.object_types() {
-            let mut in_path: Vec<_> = names_in(path).collect();
+        for of in plan.held_types() {
+            let mut in_path: Vec<_> = names_in(&of.path).collect();
             if in_path[0] == plan.crate_name {
                 in_path.remove(0);
             }
@@ -64,7 +80,7 @@ impl<'a> TypeNames<'a> {
             while !taken.insert(name.clone()) {
                 name.push('_');
             }
-            names.insert(path, name);
+            names.insert(of, name);
         }
         Self(names)
     }
@@ -79,7 +95,7 @@ impl<'a> TypeNames<'a> {
             LuauType::U64 => "u64",
             LuauType::I64 => "i64",
             // It has the types of all bindings.
-            LuauType::Object(path) => &self.0[&**path],
+            LuauType::Held(of) => &self.0[of],
         }
     }
 
@@ -163,7 +179,7 @@ impl<'a> TypeNames<'a> {
 }
 
 impl Entry<'_> {
-    fn write_table(&self, text: &mut String, indentation: &str, names: &TypeNames<'_>) {
+    fn write_table(&self, text: &mut String, indentation: &str, names: &SignaturePrinter<'_>) {
         *text += "{\n";
         let deeper = format!("{indentation}{INDENTATION}");
         for (name, entry) in self.offered() {
@@ -178,7 +194,7 @@ impl Entry<'_> {
         indentation: &str,
         name: &str,
         all: &Systems,
-        names: &TypeNames<'_>,
+        names: &SignaturePrinter<'_>,
     ) {
         let signatures = self.signatures();
         let paragraphs = [
@@ -208,8 +224,8 @@ impl Entry<'_> {
             if !signatures.is_empty() {
                 *text += " & ";
             }
-            match self.object {
-                Some(path) => *text += &format!("{}{FUNCTIONS}", names.0[path]),
+            match self.held_type {
+                Some(of) => *text += &format!("{}{FUNCTIONS}", names.0[of]),
                 None => self.write_table(text, indentation, names),
             }
         }
@@ -221,7 +237,7 @@ impl Entry<'_> {
         &self,
         signatures: &[(&Binding, Systems)],
         all: &Systems,
-        names: &TypeNames<'_>,
+        names: &SignaturePrinter<'_>,
     ) -> String {
         let whole =
             restriction(&self.offered_on, all).map(|on| format!("Scripts only get it {on}."));
@@ -249,7 +265,7 @@ impl Entry<'_> {
         &self,
         signatures: &[(&Binding, Systems)],
         all: &Systems,
-        names: &TypeNames<'_>,
+        names: &SignaturePrinter<'_>,
     ) -> String {
         let bindings =
             self.distinct(|one, other| has_same_types(one, other) && one.error == other.error);

@@ -17,7 +17,7 @@ use std::{
 
 use module_bindgen::{
     cargo,
-    plan::{Answer, Binding, LuauType, Offer},
+    plan::{Answer, Binding, HeldType, LuauType, Offer},
 };
 use tempfile::TempDir;
 
@@ -114,7 +114,7 @@ fn signature_in_luau(binding: &Binding) -> String {
     let (parameters, result) = signature[1..].split_once(") -> ").unwrap();
     let in_luau = |rust: &str, luau: &LuauType, is_parameter| match (rust, is_parameter) {
         // The report has the short name.
-        _ if let LuauType::Object(path) = luau => {
+        _ if let LuauType::Held(HeldType { path, .. }) = luau => {
             assert!(
                 path.ends_with(
                     rust.trim_start_matches(['&', ' '])
