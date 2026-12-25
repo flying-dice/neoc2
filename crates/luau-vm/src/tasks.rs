@@ -302,6 +302,10 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
                     lua_unref(main, failure);
                     return result;
                 }
+                // Such as while the text of an error was made. The limiter tells the reason.
+                if with_tasks(main, |tasks| tasks.limiter.was_stopped()) {
+                    return Err("the script was stopped".into());
+                }
             }
         }
     }
@@ -434,8 +438,11 @@ unsafe fn end_with_failure(
             value if value.is_null() => NonNull::dangling().as_ptr(),
             value => value.cast_mut(),
         };
-        // What stops a worker can come up in any of its coroutines.
-        if is_script || with_tasks(l, |tasks| tasks.workers.is_stopped()) {
+        // What stops all, a limit or the end of the script of a worker, can come up in any coroutine.
+        let is_stopped = with_tasks(l, |tasks| {
+            tasks.limiter.was_stopped() || tasks.workers.is_stopped()
+        });
+        if is_script || is_stopped {
             if with_tasks(l, |tasks| tasks.failure.is_none()) {
                 let error = lua_ref(l, -1);
                 with_tasks(l, |tasks| tasks.failure = Some(error));

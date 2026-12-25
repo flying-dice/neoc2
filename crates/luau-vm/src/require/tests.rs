@@ -171,6 +171,25 @@ fn a_limit_holds_in_a_module_and_names_its_line() {
 }
 
 #[test]
+fn a_memory_limit_names_the_line_in_the_module() {
+    let files = Memory::new(&[(
+        "/home/shop/shelf.luau",
+        "local all = {}\nwhile true do table.insert(all, buffer.create(1000)) end",
+    )]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    vm.limit(Limits {
+        time: None,
+        memory: Some(4 << 20),
+    });
+    let error = vm.run(c"@main.luau", b"require('./shelf')").unwrap_err();
+    assert_eq!(
+        error,
+        "shelf.luau:2: the script needs more memory than its limit of 4 MiB"
+    );
+}
+
+#[test]
 fn what_a_stopped_script_put_in_a_module_is_gone() {
     let files = Memory::new(&[("/home/shop/shelf.luau", "return {}")]);
     let mut vm = Vm::new().unwrap();

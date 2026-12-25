@@ -18,6 +18,16 @@ from there is safe in native code: Luau stores where the script is before it cal
 not: the optimiser relies on it that "interrupt handlers must never change state". Luau also calls it before and after each step of a collection.
 There the VM may change, but an error is not possible.
 
+We also follow the original neoc, where NeoCloud
+[keeps an app within limits](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc/-/blob/main/crates/neocloud/requirements/stories/033-keep-an-app-within-limits.md):
+the host sets a time for each call, waiting included, and a size for each VM, `neoc` itself has no limits, and after a failed call it collects all garbage
+and goes on. Three things differ:
+
+- Its memory error can be caught by the script, and does not name a line. [#7](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/7) asks that a
+  script cannot catch it, and that the error names the place.
+- It looks at the clock at every loop turn, call and return, which made a loop 16 times slower here.
+- It says `time budget exceeded (100 ms)`, without a line.
+
 ## Decision
 
 - **The program that runs the scripts sets limits**, with `Vm::limit`. There are none by default. `neoc` has no flags for them: it runs your own
@@ -29,8 +39,8 @@ There the VM may change, but an error is not possible.
 - **One thread for the whole process** watches the time. It sets `interrupt` when a deadline has passed, and never after the run has ended.
   So a script can go on for as long as the operating system takes to wake that thread. To ask the clock at every loop turn, call and return instead
   made a loop 16 times slower.
-- **Garbage hardly counts.** When half of what was free is used up, we have Luau call `interrupt` at its next step of a collection, and collect
-  everything there. We also collect before a script, if more than a sixteenth of the limit is in use. That much must be used between two
+- **We collect garbage before the limit is reached.** It counts until then. When half of what was free is used up, we have Luau call
+  `interrupt` at its next step of a collection, and collect everything there. We also collect before a script, if more than a sixteenth of the limit is in use. That much must be used between two
   collections, so that a script near its limit does not only collect.
 - **Over a limit, the script ends.** Each turn of a loop, call and return raises again, so catching it does not help. The script gets no time to
   clean up, and no warning before. The error names the limit, its value and the line. If no line runs, because the script has already ended or
@@ -50,7 +60,6 @@ There the VM may change, but an error is not possible.
 - In native code, a script stops as safely as in the interpreter: a test stops one at many places, and Valgrind finds nothing wrong. To *pause* a
   script there is another matter, which we have not tested. It belongs to
   [#5](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/5).
-- If memory runs out in a coroutine or a module, the line can be the one that resumed or required it.
 - Until its next loop turn, call or return, a stopped script may still reach a Rust function as an error handler or metamethod.
 - The time to compile counts, but nothing stops the compiler: a script that takes too long to compile fails as it starts. The same goes for a
   Rust function until it returns, and for a `.config.luau`, which has up to 2 seconds of its own.
@@ -63,5 +72,6 @@ There the VM may change, but an error is not possible.
 
 - How much a script may print has no limit.
 - Files, connections and tasks have none either: scripts cannot open any yet. Each can get one with the module that opens it.
-- A limit for an app with several VMs, and what an app gets by default: with NeoCloud.
+- What an app gets by default, and how many VMs: with NeoCloud. The original has 10 seconds for a call, 64 MiB for a VM and 2 VMs for an app on a node
+  ([its decision 028](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc/-/blob/main/crates/neocloud/requirements/decisions/028-set-fixed-default-limits.md)).
 - A way for a Rust function to see the deadline, or to count its own memory: when one needs it.

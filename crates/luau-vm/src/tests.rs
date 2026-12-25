@@ -1108,6 +1108,38 @@ fn a_limit_is_told_as_it_was_set() {
 }
 
 #[test]
+fn a_memory_limit_names_the_line_in_the_coroutine_that_runs() {
+    for start in [
+        "coroutine.resume(coroutine.create(fill))",
+        "coroutine.wrap(fill)()",
+        "pcall(coroutine.resume, coroutine.create(fill))",
+        "coroutine.wrap(function() coroutine.wrap(fill)() end)()",
+        // The script waits for this one, so its status is the same as of what runs.
+        "local outer = coroutine.running()
+         coroutine.wrap(function(...) fill(...) end)(outer)",
+    ] {
+        let source = format!(
+            "local function fill()
+                local all = {{}}
+                while true do
+                    table.insert(all, buffer.create(1000))
+                end
+            end
+            {start}"
+        );
+        for vm in [Vm::new(), Vm::without_native_code()] {
+            let mut vm = vm.unwrap();
+            vm.limit(memory_limit(4 << 20));
+            let error = vm.run(c"=test", source.as_bytes()).unwrap_err();
+            assert_eq!(
+                error, "test:4: the script needs more memory than its limit of 4 MiB",
+                "{start}"
+            );
+        }
+    }
+}
+
+#[test]
 fn discarded_values_are_reclaimed_within_the_limit() {
     let limits = memory_limit(16 << 20);
     let sources: [&[u8]; 5] = [
@@ -1122,7 +1154,7 @@ fn discarded_values_are_reclaimed_within_the_limit() {
     ];
     for vm in [Vm::new(), Vm::without_native_code()] {
         let mut vm = vm.unwrap();
-        // What was there before the limit does not count either.
+        // Garbage from before the limit was set is collected too.
         vm.run(c"=test", b"local a = buffer.create(4e7)").unwrap();
         vm.limit(limits);
         for source in sources {
