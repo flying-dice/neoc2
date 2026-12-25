@@ -255,7 +255,7 @@ fn name_of_argument(luau: &LuauType) -> String {
             LuauType::U64 | LuauType::I64 => format!("({})?", name_of_argument(of)),
             _ => format!("{}?", name_of_argument(of)),
         },
-        // `luau-vm` only gives the last two, and takes no argument of such a type.
+        // `luau-vm` only gives `Nothing` and `Several`, and takes no argument of such a type.
         LuauType::Number
         | LuauType::Boolean
         | LuauType::Text

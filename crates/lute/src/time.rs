@@ -1,3 +1,7 @@
+//! A clock, and what `@std/time` calculates with durations. An `f64` alone would lose nanoseconds, so a duration is a pair: whole
+//! seconds, and the nanoseconds on top of them. Where the seconds of a result are below 0, infinite or no number, there
+//! is no such duration.
+
 use std::{sync::LazyLock, time::Instant};
 
 /// Nanoseconds since the first call, on a clock that never goes back. Exact for 104 days, and then to
@@ -19,7 +23,9 @@ pub fn multiply(seconds: f64, nanoseconds: f64, factor: f64) -> (f64, f64) {
         halved(nanoseconds, numerator, halvings)
     };
     let inexact = inexact_seconds(seconds, nanoseconds) * factor;
-    let clamp_overflow = [seconds, nanoseconds, factor].map(f64::is_finite) == [true; 3];
+    let clamp_overflow = [seconds, nanoseconds, factor]
+        .into_iter()
+        .all(f64::is_finite);
     in_parts(exact(), inexact, clamp_overflow)
 }
 
@@ -114,17 +120,28 @@ fn divided(nanoseconds: u128, divisor: u128, halvings: u32) -> Option<u128> {
     quotient.checked_add(is_rounded_up.into())
 }
 
-/// The seconds and the nanoseconds on top of them. If there is no exact result, it is below 0, infinite or no number, or
-/// longer than any duration, or it is 0 because the divisor is so large. For all of these, `seconds` alone tell enough.
+/// The seconds and the nanoseconds on top of them. If there is no exact result, a number was below 0, 2^97 or more, or none
+/// at all, or the result is longer than any duration. Then it is `fallback_seconds`, as exact as an `f64` is.
 /// `clamp_overflow` is for a finite result, which only has no room in an `f64`: this gives the largest instead.
-fn in_parts(nanoseconds: Option<u128>, seconds: f64, clamp_overflow: bool) -> (f64, f64) {
-    let Some(nanoseconds) = nanoseconds else {
+fn in_parts(
+    exact_nanoseconds: Option<u128>,
+    fallback_seconds: f64,
+    clamp_overflow: bool,
+) -> (f64, f64) {
+    let Some(nanoseconds) = exact_nanoseconds else {
         let seconds = if clamp_overflow {
-            seconds.clamp(f64::MIN, f64::MAX)
+            fallback_seconds.clamp(f64::MIN, f64::MAX)
         } else {
-            seconds
+            fallback_seconds
         };
-        return (seconds.floor(), 0.0);
+        let has_nanoseconds = seconds.is_finite() && seconds > 0.0;
+        let part_of_second = if has_nanoseconds {
+            seconds.fract()
+        } else {
+            0.0
+        };
+        let nanoseconds = part_of_second * NANOSECONDS_PER_SECOND as f64;
+        return (seconds.floor(), nanoseconds.floor());
     };
     let whole_seconds = nanoseconds / NANOSECONDS_PER_SECOND;
     let rest = nanoseconds % NANOSECONDS_PER_SECOND;
@@ -169,6 +186,9 @@ mod tests {
             (multiply(9e15, 0.0, f64::from_bits(1)), (0.0, 0.0)),
             (multiply(9e15, 0.0, 0.75), (6.75e15, 0.0)),
             (multiply(1e15, 0.0, 6e-25), (0.0, 1.0)),
+            // More than an exact result starts from.
+            (multiply(2_f64.powi(97), 0.0, 2_f64.powi(-98)), (0.0, 5e8)),
+            (divide(2_f64.powi(97), 0.0, 2_f64.powi(98)), (0.0, 5e8)),
         ];
         for (result, expected) in results {
             assert_eq!(result, expected);

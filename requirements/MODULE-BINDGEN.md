@@ -160,8 +160,9 @@ functions from the program that offers them, and nothing from here.
   `(string, number?)`. It cannot be a parameter, and `()` is no single value.
 - Luau's checker does not know the system. So if a function gives a number on one and an integer on another, its result is `number | i64`, and the
   documentation says which is where. If a call with the same parameters gives several results on one, as
-  `(string, number)`, and something else on another, as `string`, the type is `...any`, because Luau has none for that. If a call
-  takes something else on another system, there is a signature for each. The checker takes both, and the documentation says which is where.
+  `(string, number)`, and something else on another, as `string`, the result is `...any`, because Luau has no type for that. A
+  parameter that is an integer on one and a number on another is a number. If a call takes something else on another system, there is a
+  signature for each. The checker takes both, and the documentation says which is where.
 - `u64` and `i64` are types of their own, as in a script. A parameter takes a number too, which must be whole and in range when the script runs. The
   checker sees a table with a metatable there, so it does not report `#count`, which is an error in a script. It does not know `u64` and `i64` as
   results of `typeof` either, so cast the result before you compare it: `(typeof(count) :: string) == "u64"`.

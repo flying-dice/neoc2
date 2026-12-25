@@ -12,6 +12,9 @@ impl Ord for Name {
     fn cmp(&self, other: &Self) -> Ordering {
         use std::os::windows::ffi::OsStrExt;
 
+        /// How many units the system gets behind the first that differ.
+        const MORE_UNITS: usize = 255;
+
         let mut units = self.0.encode_wide();
         let mut others = other.0.encode_wide();
         loop {
@@ -30,10 +33,14 @@ impl Ord for Name {
             if upper < 128 && other_upper < 128 {
                 return upper.cmp(&other_upper);
             }
-            // In parts, so that a long name is not copied for a difference at its start.
+            // In parts, so that a long name is not copied for a difference at its start. Both are as long, or the order is wrong.
             let order = compare_as_system(
-                iter::once(unit).chain(units.by_ref().take(255)).collect(),
-                iter::once(other).chain(others.by_ref().take(255)).collect(),
+                iter::once(unit)
+                    .chain(units.by_ref().take(MORE_UNITS))
+                    .collect(),
+                iter::once(other)
+                    .chain(others.by_ref().take(MORE_UNITS))
+                    .collect(),
             );
             if order.is_ne() {
                 return order;

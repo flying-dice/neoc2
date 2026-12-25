@@ -38,7 +38,8 @@ pub type Finished = (Option<i32>, Option<i32>, Vec<u8>, Vec<u8>);
 /// value behind it. Later ones win: those of this program, then what a script has changed with
 /// [`environment::set`], and then these.
 ///
-/// `stdio` is as in Lute: with `default` this gives what the program writes, with `\r\n` as `\n`.
+/// `stdio` is as in Lute: with `default` this gives what the program writes, with `\r\n` as `\n`,
+/// and its stdin is empty.
 /// With `inherit` the program has the stdin, stdout and stderr of this one, and with `none` it has none.
 pub fn run(
     program: &[u8],

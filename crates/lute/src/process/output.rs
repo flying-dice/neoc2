@@ -80,7 +80,11 @@ mod system {
                 let (source, output) = &mut left[place];
                 match source.read(&mut part) {
                     Ok(0) => drop(left.remove(place)),
-                    Ok(read) => append_within(output, &part[..read], max_size)?,
+                    Ok(read) => {
+                        append_within(output, &part[..read], max_size)?;
+                        // The other is first now. Otherwise it would wait for as long as this one always has something.
+                        left.rotate_left(place + 1);
+                    }
                     Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                     Err(error) => return Err(error),
                 }
@@ -90,7 +94,7 @@ mod system {
         }
     }
 
-    /// The place of one that has something to read or was closed.
+    /// The place of the first one that has something to read or was closed.
     fn wait_for_one<T>(sources: &[(PipeReader, T)], program: &mut Child) -> io::Result<usize> {
         let mut asked: Vec<_> = sources
             .iter()

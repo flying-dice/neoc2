@@ -112,10 +112,10 @@ fn words(text: &str) -> Vec<String> {
 }
 
 fn joined(words: Vec<&str>, separator: Option<&str>) -> String {
-    let separator = separator.unwrap_or(" ");
     /// Luau's own limit for a text, `MAXSSIZE`.
     const MAX_SIZE: usize = 1 << 30;
 
+    let separator = separator.unwrap_or(" ");
     // A script can name one long text many times. As with any panic, it gets an error.
     let separators = separator.len().checked_mul(words.len().saturating_sub(1));
     let mut sizes = words.iter().map(|word| word.len());

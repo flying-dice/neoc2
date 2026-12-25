@@ -3,6 +3,8 @@
 local fs = require("@rust/lute").fs
 local time = require("@lute/time")
 
+local NANOSECONDS_PER_SECOND = 1_000_000_000
+
 export type FileHandle = { read fd: number, read err: number }
 export type HandleMode = "r" | "w" | "x" | "a" | "r+" | "w+" | "x+" | "a+"
 export type FileType = "file" | "dir" | "link" | "fifo" | "socket" | "char" | "block" | "unknown"
@@ -28,8 +30,8 @@ end
 
 -- An `i64` counts exactly, and becomes a number where that is exact too.
 local function duration_since_1970(nanoseconds: any): time.Duration
-	local per_second = 1_000_000_000
-	return time.duration.create((nanoseconds // per_second):tonumber(), (nanoseconds % per_second):tonumber())
+	local seconds, rest = nanoseconds // NANOSECONDS_PER_SECOND, nanoseconds % NANOSECONDS_PER_SECOND
+	return time.duration.create(seconds:tonumber(), rest:tonumber())
 end
 
 return table.freeze({
