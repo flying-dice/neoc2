@@ -73,6 +73,9 @@ const FILES: [(&str, &str); 14] = [
             nest = function(depth) return if depth == 0 then 0 else 1 + select(2, vm.create('./echo').nest(depth - 1)) end,
             give_text = function(size) return string.rep('x', size) end,
             fail_with_text = function(size) error(string.rep('x', size)) end,
+            fail_with_code = function(size)
+                error(setmetatable({ code = string.rep('x', size) }, { __tostring = function(self) return self.code .. '.' end }))
+            end,
             count_all = function(...) return select('#', ...) end,
             give = function(count) return table.unpack(table.create(count, 1)) end,
             forget = function() coroutine.yield() end,
@@ -740,6 +743,16 @@ fn a_script_has_failed_if_a_worker_has() {
 }
 
 #[test]
+fn a_long_error_of_the_host_is_in_the_budget() {
+    let mut vm = with_notes(worker_vm().unwrap());
+    for (size, expected) in [(10, "main.luau:1: xxxxxxxxxx"), (2 << 20, "1 MiB together")] {
+        vm.add_workers(FEW_WORKERS, move || Err("x".repeat(size)));
+        let error = run_in(&mut vm, "vm.create('./echo')").1.unwrap_err();
+        assert!(error.contains(expected) && error.len() < 200);
+    }
+}
+
+#[test]
 fn copies_have_a_budget_together() {
     let mut vm = gated_vm(FEW_WORKERS);
     let source = "
@@ -757,6 +770,9 @@ fn copies_have_a_budget_together() {
         why(function() vm.create('./fails_with_long_text') end)
         -- An error that is a text goes once.
         assert(#select(2, pcall(other.fail_with_text, 600000)) > 600000)
+        -- One that is a table goes as its text if there is no room for both.
+        local shown = select(2, pcall(other.fail_with_code, 600000))
+        assert(type(shown) == 'string' and #shown == 600001)
         -- What waits for one worker takes the room of another.
         task.spawn(one.wait)
         task.wait(0.05)

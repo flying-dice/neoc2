@@ -16,7 +16,7 @@ another thread, and gives the script its functions.
 
 ## Decision
 
-- **Scripts get Lute's `vm.create`.** A worker is one thread with one VM, which never moves to another thread. A script picks how many it wants.
+- **Scripts get Lute's `vm.create`.** A worker is one VM on a thread of its own, which never moves to another. A second, small thread waits for its end. A script picks how many it wants.
 - **The two share nothing.** Arguments and results are copied: `nil`, booleans, numbers, `u64`, `i64`, texts, and tables of these without their metatables, and
   not frozen. A table that is there twice, or inside itself, arrives that way. Anything else is an error.
 - **A script and all of its workers have one scope**, those that its workers start included. It belongs to the VM of the script and has:
@@ -49,7 +49,7 @@ another thread, and gives the script its functions.
 - A call has room for 7,000 values, arguments and results together, because that is what fits on Luau's stack. A table is one value, however much is in it.
 - Copies are not memory of a VM, so without the budget nothing would stop a script that fills the queue of a busy worker with large ones. Node.js, Deno and Bun
   have no limit. `neoc` allows 1 GiB and 256 workers. What a copy takes is counted to a few bytes for each value, not exactly.
-- Each worker has a second, small thread that only waits for its end. What is local to a thread goes after its last function, and can block too, so nothing
+- The second thread of a worker is there because what is local to a thread goes after its last function, and can block too, so nothing
   else knows when a worker is really gone.
 - At the most workers, `vm.create` first lets Luau look for those that nothing can call any more, and waits a tenth of a second for them to end.
 - Nothing can stop a function of Rust that blocks, such as one that sleeps. The thread of such a worker ends when the function returns, or with the program. A

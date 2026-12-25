@@ -54,7 +54,7 @@ struct Registered {
     /// The worker that started it. Nothing if the script did.
     parent: Option<WorkerId>,
     stop: Arc<Stop>,
-    /// A script has ended without it. No other waits for it again.
+    /// Somebody has waited for it in vain: a script at its end, or one that could not start it. Nobody does again.
     is_left_behind: bool,
 }
 
@@ -82,9 +82,9 @@ impl Registry {
     }
 
     /// Waits for nothing.
-    fn stop_below(&self, parent: WorkerId) {
-        for id in self.below(parent) {
-            self.workers[&id].stop.stop();
+    fn stop(&self, ids: &BTreeSet<WorkerId>) {
+        for worker in ids.iter().filter_map(|id| self.workers.get(id)) {
+            worker.stop.stop();
         }
     }
 }
@@ -144,13 +144,13 @@ impl Scope {
         }))
     }
 
-    /// Stops this worker and those below it, whatever they are doing.
-    pub(super) fn stop(&self, id: WorkerId) {
+    /// Stops this worker and those below it, whatever they are doing. Returns all of them.
+    pub(super) fn stop(&self, id: WorkerId) -> BTreeSet<WorkerId> {
         let registry = self.lock();
-        if let Some(worker) = registry.workers.get(&id) {
-            worker.stop.stop();
-        }
-        registry.stop_below(id);
+        let mut stopped = registry.below(id);
+        stopped.insert(id);
+        registry.stop(&stopped);
+        stopped
     }
 
     pub(super) fn stop_all(&self) {
@@ -160,7 +160,8 @@ impl Scope {
     }
 
     pub(super) fn stop_below(&self, id: WorkerId) {
-        self.lock().stop_below(id);
+        let registry = self.lock();
+        registry.stop(&registry.below(id));
     }
 
     pub(super) fn most_workers(&self) -> usize {
@@ -172,16 +173,14 @@ impl Scope {
         self.lock().workers.len()
     }
 
-    /// Waits for a worker to end. If it has not in this time, no other waits for it or those below it.
-    pub(super) fn wait_for(&self, id: WorkerId, time: Duration) {
-        if !self.wait_while(time, |registry| registry.workers.contains_key(&id)) {
-            let mut registry = self.lock();
-            let mut left_behind = registry.below(id);
-            left_behind.insert(id);
-            for id in left_behind {
-                if let Some(worker) = registry.workers.get_mut(&id) {
-                    worker.is_left_behind = true;
-                }
+    /// Waits for these to end. If some have not in this time, nobody waits for them again.
+    pub(super) fn wait_for(&self, ids: &BTreeSet<WorkerId>, time: Duration) {
+        let is_over = self.wait_while(time, |registry| {
+            ids.iter().any(|id| registry.workers.contains_key(id))
+        });
+        if !is_over {
+            for (id, worker) in &mut self.lock().workers {
+                worker.is_left_behind |= ids.contains(id);
             }
         }
     }
@@ -197,7 +196,7 @@ impl Scope {
         self.wait_while(time, |registry| !registry.workers.is_empty())
     }
 
-    /// Waits for all but those that this has waited for in vain before.
+    /// Waits for all but those that somebody has waited for in vain before.
     pub(super) fn wait_at_end(&self, time: Duration) {
         let is_over = self.wait_while(time, |registry| {
             registry
@@ -250,7 +249,7 @@ impl Drop for Slot {
         let Member { scope, id, .. } = &self.0;
         let mut registry = scope.lock();
         // They have nobody left to work for.
-        registry.stop_below(*id);
+        registry.stop(&registry.below(*id));
         registry.workers.remove(id);
         drop(registry);
         scope.has_left.notify_all();
@@ -302,8 +301,12 @@ mod tests {
     fn a_script_waits_only_once_for_what_does_not_end() {
         let scope = scope(3);
         let slot = scope.admit(None).unwrap();
-        let _below = scope.admit(Some(slot.0.id)).unwrap();
-        scope.wait_for(slot.0.id, Duration::ZERO);
+        let between = scope.admit(Some(slot.0.id)).unwrap();
+        let _below = scope.admit(Some(between.0.id)).unwrap();
+        let stopped = scope.stop(slot.0.id);
+        // Nothing connects the others any more.
+        drop(between);
+        scope.wait_for(&stopped, Duration::ZERO);
         // Neither for this nor for what it has started.
         scope.wait_at_end(Duration::from_secs(1000));
         assert_eq!(scope.count(), 2);

@@ -350,15 +350,17 @@ impl<'call> State<'call> {
         }
     }
 
-    /// Raises a table that came from another VM as an error that shows as `text`, or that text if there is no table. Each copy must be of one value.
+    /// Raises a table that came from another VM as an error that shows as `text`, or that text if there is no table. Each copy must be of
+    /// one value, a table and a text.
     pub(crate) fn raise_shown(&self, table: Option<&Copied>, text: &Copied) -> ! {
         let Some(table) = table else {
             self.raise_copy(text)
         };
         assert!(table.count() == 1 && text.count() == 1);
-        // SAFETY: the call is running, and has room for these values.
+        // SAFETY: the call is running, and has room for these values. The first is a table, as `raise_table` needs it.
         unsafe {
             table.push(self.0);
+            assert_eq!(lua_type(self.0, -1), LUA_TTABLE);
             text.push(self.0);
             raise_table(self.0)
         }

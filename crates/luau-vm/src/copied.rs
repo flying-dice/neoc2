@@ -1,7 +1,7 @@
 //! Values on their way between a script and its worker, whose VMs share no memory.
 
 use std::{
-    collections::{HashMap, hash_map::Entry},
+    collections::HashMap,
     ffi::{CStr, c_int, c_void},
     ops::RangeInclusive,
     sync::Arc,
@@ -70,12 +70,26 @@ impl Copied {
                 l,
                 list: last + 1,
                 place_by_address: HashMap::new(),
-                room_to_find: budget.room(),
+                address_map_room: budget.room(),
             };
             let copied = reader.read(first..=last, budget.room());
             lua_settop(l, last);
             copied
         }
+    }
+
+    /// A text of Rust, as a script could have given it.
+    pub fn of_text(text: &str, budget: &Arc<Budget>) -> Result<Self, Full> {
+        let mut room = budget.room();
+        let (mut values, mut shared) = (Vec::new(), Vec::new());
+        room.grow(text.len())?;
+        room.push(&mut shared, Shared::Text(text.as_bytes().into()))?;
+        room.push(&mut values, Value::SharedAt(0))?;
+        Ok(Self {
+            values,
+            shared,
+            room,
+        })
     }
 
     pub fn count(&self) -> c_int {
@@ -143,8 +157,8 @@ struct Reader {
     list: c_int,
     /// Where each text and table is in the list, and will be in [`Copied::shared`], which is filled after it.
     place_by_address: HashMap<*const c_void, usize>,
-    /// What that has of the budget.
-    room_to_find: Room,
+    /// What that has of the budget, only until the values are read.
+    address_map_room: Room,
 }
 
 impl Reader {
@@ -234,21 +248,19 @@ impl Reader {
     /// # Safety
     /// As for [`value`](Self::value), with the address of the value.
     unsafe fn add_shared(&mut self, address: *const c_void, index: c_int) -> Result<Value, Full> {
+        if let Some(place) = self.place_by_address.get(&address) {
+            return Ok(Value::SharedAt(*place));
+        }
+        self.address_map_room
+            .reserve_one(&mut self.place_by_address)?;
         let next = self.place_by_address.len();
-        self.room_to_find.reserve_one(&mut self.place_by_address)?;
-        Ok(Value::SharedAt(
-            match self.place_by_address.entry(address) {
-                Entry::Occupied(known) => *known.get(),
-                Entry::Vacant(new) => {
-                    // SAFETY: as above.
-                    unsafe {
-                        lua_pushvalue(self.l, index);
-                        lua_rawseti(self.l, self.list, list_index(next));
-                    }
-                    *new.insert(next)
-                }
-            },
-        ))
+        // SAFETY: as above.
+        unsafe {
+            lua_pushvalue(self.l, index);
+            lua_rawseti(self.l, self.list, list_index(next));
+        }
+        self.place_by_address.insert(address, next);
+        Ok(Value::SharedAt(next))
     }
 }
 

@@ -432,7 +432,7 @@ impl Vm {
         &mut self,
         name: &CStr,
         source: &[u8],
-        add_globals: impl Fn(*mut lua_State),
+        add_globals: impl FnMut(*mut lua_State),
     ) -> Result<(), Error> {
         if thread::panicking() {
             return Err("cannot run a script while the thread is panicking".into());
@@ -451,7 +451,7 @@ impl Vm {
         &self,
         name: &CStr,
         source: &[u8],
-        add_globals: impl Fn(*mut lua_State),
+        add_globals: impl FnMut(*mut lua_State),
     ) -> Result<(), Error> {
         let mut script = ptr::null_mut();
         let mut reference = 0;
@@ -615,7 +615,7 @@ unsafe fn load_script(
     script: *mut lua_State,
     name: &CStr,
     source: &[u8],
-    add_globals: impl Fn(*mut lua_State),
+    mut add_globals: impl FnMut(*mut lua_State),
     limiter: &Limiter,
 ) -> Result<(), Error> {
     // SAFETY: as above, and each has room for the few values pushed here. The function is on `main` for a moment, because a

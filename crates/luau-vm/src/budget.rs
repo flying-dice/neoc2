@@ -3,18 +3,19 @@
 use std::{
     collections::HashMap,
     hash::Hash,
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
 use crate::limits::size_text;
 
 #[derive(Debug)]
-pub(crate) struct Budget {
-    used_bytes: AtomicUsize,
-    limit_bytes: AtomicUsize,
+pub(crate) struct Budget(Mutex<Account>);
+
+/// Both change under one lock, so that whoever asks for room has the limit of now.
+#[derive(Debug)]
+struct Account {
+    used_bytes: usize,
+    limit_bytes: usize,
 }
 
 /// There is no room until others give theirs back. Nobody waits for that: who would have to give it back can be the one who asks.
@@ -34,15 +35,20 @@ impl From<Full> for String {
 
 impl Budget {
     pub fn new(limit_bytes: usize) -> Arc<Self> {
-        Arc::new(Self {
-            used_bytes: AtomicUsize::new(0),
-            limit_bytes: limit_bytes.into(),
-        })
+        Arc::new(Self(Mutex::new(Account {
+            used_bytes: 0,
+            limit_bytes,
+        })))
+    }
+
+    /// Nothing panics halfway through a change.
+    fn lock(&self) -> MutexGuard<'_, Account> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// What is in use stays, also if it is more than this.
     pub fn set_limit(&self, bytes: usize) {
-        self.limit_bytes.store(bytes, Ordering::Relaxed);
+        self.lock().limit_bytes = bytes;
     }
 
     pub fn room(self: &Arc<Self>) -> Room {
@@ -63,13 +69,14 @@ pub(crate) struct Room {
 impl Room {
     /// Call this before the memory is allocated.
     pub fn grow(&mut self, bytes: usize) -> Result<(), Full> {
-        let limit_bytes = self.budget.limit_bytes.load(Ordering::Relaxed);
-        self.budget
+        let mut account = self.budget.lock();
+        let limit_bytes = account.limit_bytes;
+        account.used_bytes = account
             .used_bytes
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
-                used.checked_add(bytes).filter(|used| *used <= limit_bytes)
-            })
-            .map_err(|_| Full { limit_bytes })?;
+            .checked_add(bytes)
+            .filter(|used| *used <= limit_bytes)
+            .ok_or(Full { limit_bytes })?;
+        drop(account);
         self.bytes += bytes;
         Ok(())
     }
@@ -77,38 +84,49 @@ impl Room {
     /// Call this after the memory is given back.
     fn shrink(&mut self, bytes: usize) {
         self.bytes -= bytes;
-        self.budget.used_bytes.fetch_sub(bytes, Ordering::Relaxed);
+        self.budget.lock().used_bytes -= bytes;
     }
 
-    /// As `Vec::push`, but it makes room first. While the list moves to a larger place, both count.
+    /// For what moves to a larger place when `allocate` is called. Until it has moved, both count.
+    fn move_to_larger(
+        &mut self,
+        old_bytes: usize,
+        new_bytes: usize,
+        allocate: impl FnOnce(),
+    ) -> Result<(), Full> {
+        self.grow(new_bytes)?;
+        allocate();
+        self.shrink(old_bytes);
+        Ok(())
+    }
+
+    /// As `Vec::push`, but it makes room first.
     pub fn push<T>(&mut self, all: &mut Vec<T>, item: T) -> Result<(), Full> {
         if all.len() == all.capacity() {
             let old = all.capacity();
             let more = old.max(4);
-            self.grow((old + more).saturating_mul(size_of::<T>()))?;
-            all.reserve_exact(more);
-            self.shrink(old * size_of::<T>());
+            let bytes = |count: usize| count.saturating_mul(size_of::<T>());
+            self.move_to_larger(bytes(old), bytes(old + more), || all.reserve_exact(more))?;
         }
         all.push(item);
         Ok(())
     }
 
-    /// Makes room for one more entry in a map, and as for a list, both count while it moves.
+    /// Makes room for one more entry in a map.
     pub fn reserve_one<K: Eq + Hash, V>(&mut self, map: &mut HashMap<K, V>) -> Result<(), Full> {
         if map.len() == map.capacity() {
             let old = map.capacity();
             // What fits in 16 places.
             let more = old.max(14);
-            self.grow(map_bytes::<K, V>(old + more))?;
-            map.reserve(more);
-            self.shrink(map_bytes::<K, V>(old));
+            let bytes = estimated_map_bytes::<K, V>;
+            self.move_to_larger(bytes(old), bytes(old + more), || map.reserve(more))?;
         }
         Ok(())
     }
 }
 
-/// What a map of Rust allocates: a power of two of places, of which it fills seven in eight, each with a byte more, and 16 bytes at the end.
-fn map_bytes<K, V>(entries: usize) -> usize {
+/// What a `HashMap` allocates today, which Rust does not promise: a power of two of places, of which it fills seven in eight, each with a byte more, and 16 bytes at the end.
+fn estimated_map_bytes<K, V>(entries: usize) -> usize {
     if entries == 0 {
         return 0;
     }
@@ -118,9 +136,7 @@ fn map_bytes<K, V>(entries: usize) -> usize {
 
 impl Drop for Room {
     fn drop(&mut self) {
-        self.budget
-            .used_bytes
-            .fetch_sub(self.bytes, Ordering::Relaxed);
+        self.shrink(self.bytes);
     }
 }
 
@@ -140,6 +156,11 @@ mod tests {
         drop(one);
         other.grow(8).unwrap();
         assert!(other.grow(usize::MAX).is_err());
+        // What is there stays when the limit falls below it.
+        budget.set_limit(5);
+        assert!(other.grow(0).is_err());
+        drop(other);
+        budget.room().grow(5).unwrap();
     }
 
     #[test]

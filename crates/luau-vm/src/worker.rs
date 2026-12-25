@@ -91,13 +91,20 @@ enum Failure {
         /// How it shows, which a script can decide.
         text: Copied,
     },
-    /// By Rust.
+    /// By Rust, and short. A longer one is [`Failure::of`].
     Said(String),
 }
 
 impl<T: Into<String>> From<T> for Failure {
     fn from(problem: T) -> Self {
         Self::Said(problem.into())
+    }
+}
+
+impl Failure {
+    /// For an error of the host, which can be of any size.
+    fn of(error: &Error, budget: &Arc<Budget>) -> Self {
+        Copied::of_text(error, budget).map_or_else(Self::from, Self::Value)
     }
 }
 
@@ -266,8 +273,8 @@ unsafe fn start_worker(l: *mut lua_State) -> Result<(Arc<WorkerHandle>, Copied),
         };
         let names = wait_until_ready(&names, must_end).inspect_err(|_| {
             // Its module can have started tasks before it was refused.
-            scope.stop(id);
-            scope.wait_for(id, LONGEST_END);
+            let stopped = scope.stop(id);
+            scope.wait_for(&stopped, LONGEST_END);
         })?;
         Ok((handle, names))
     }
@@ -276,7 +283,7 @@ unsafe fn start_worker(l: *mut lua_State) -> Result<(Arc<WorkerHandle>, Copied),
 /// # Safety
 /// `l` must be running a call.
 unsafe fn admit(l: *mut lua_State, scope: &Arc<Scope>) -> Result<Slot, String> {
-    /// A worker that nobody can call any more is idle, so it ends sooner than this.
+    /// For those that Luau has just found that nothing can call. One that is busy with a cancelled call takes longer, and this does not wait for it.
     const LONGEST_WAIT: Duration = Duration::from_millis(100);
 
     // SAFETY: as above.
@@ -336,15 +343,15 @@ fn spawn_worker(
     let failure = WorkerFailure::default();
     let queue = Arc::new(Queue::new());
     let (ready, names) = mpsc::channel();
-    let worker = slot.0.clone();
+    let member = slot.0.clone();
     // Only who waits for a thread knows when it has ended for good, with all that is local to it. The script cannot: that can take for ever.
-    let (thread, started) = mpsc::channel::<JoinHandle<()>>();
+    let (handle_sender, handle_receiver) = mpsc::channel::<JoinHandle<()>>();
     thread::Builder::new()
         .stack_size(SMALL_STACK)
         .spawn(move || {
-            if let Ok(thread) = started.recv() {
+            if let Ok(worker_thread) = handle_receiver.recv() {
                 // Rust has shown the panic already, if there was one.
-                drop_quietly(thread.join());
+                drop_quietly(worker_thread.join());
             }
             drop(slot);
         })
@@ -352,20 +359,20 @@ fn spawn_worker(
     let serving = {
         let (queue, own_failure) = (queue.clone(), failure.clone());
         let first_failure = failures.first.clone();
-        move || Serving::new(queue, ready, own_failure, first_failure, worker)
+        move || Serving::new(queue, ready, own_failure, first_failure, member)
     };
     let serve_and_report = move || {
-        if let Err(error) = serve(&new_vm, &origin, serving()) {
+        if let Err(error) = serve(&new_vm, origin, serving()) {
             // It fails if the script has ended already.
             let _ = failures.sender.send(error);
         }
     };
-    let worker = thread::Builder::new()
+    let worker_thread = thread::Builder::new()
         .stack_size(Vm::STACK_SIZE)
         .spawn(serve_and_report)
         .map_err(cannot_start)?;
-    // It waits for this, or for the end of `thread` if there is none.
-    let _ = thread.send(worker);
+    // It waits for this, or until `handle_sender` is gone without one.
+    let _ = handle_sender.send(worker_thread);
     Ok(Started {
         handle: Arc::new(WorkerHandle { queue, failure }),
         names,

@@ -38,8 +38,9 @@ pub(crate) struct Serving {
     /// For the names of the functions, once.
     ready: Cell<Option<mpsc::Sender<Reply>>>,
     has_failed_to_start: Cell<bool>,
+    /// The error that ends this worker.
     own_failure: WorkerFailure,
-    /// That of all workers of the script.
+    /// The first error that ended any worker of the script. All of them share it.
     first_failure: WorkerFailure,
     worker: Member,
     /// Has a clone in each call without an answer.
@@ -93,7 +94,7 @@ impl Serving {
     /// Tells why the worker ends: whoever starts it, for whom it is an error of `create`, or else its callers. The first reason
     /// counts. The script has failed then too, also if it ends as soon as a caller has heard of it. A worker that was told to end has not failed.
     pub fn fail(&self, error: &Error) {
-        if self.report_start(Err(error.as_str().into())) {
+        if self.report_start(Err(Failure::of(error, self.copy_budget()))) {
             self.has_failed_to_start.set(true);
         }
         if self.has_failed_to_start.get() {
@@ -185,18 +186,18 @@ unsafe fn reply(l: *mut lua_State, result: Reply) {
 
 /// Runs a worker from its start to its end, on its own thread. Returns the error that ended it after its start, unless it was told to end. One of
 /// the start goes to the caller of `create` instead.
-pub(super) fn serve(new_vm: &NewVm, origin: &Origin, serving: Serving) -> Result<(), Error> {
+pub(super) fn serve(new_vm: &NewVm, origin: Origin, serving: Serving) -> Result<(), Error> {
     let mut vm = match new_vm() {
         Ok(vm) => vm,
         Err(error) => {
-            serving.report_start(Err(error.into()));
+            serving.report_start(Err(Failure::of(&error, serving.copy_budget())));
             return Ok(());
         }
     };
     let serving = Rc::new(serving);
     let tasks = vm.tasks();
     tasks.serving = Some(serving.clone());
-    tasks.has_failed_task = origin.has_failed_task.clone();
+    tasks.has_failed_task = origin.has_failed_task;
     if let Some(workers) = &mut tasks.workers {
         // Whatever limits its VM got for workers, it shares those of the script.
         workers.scope = serving.worker.scope.clone();
@@ -213,11 +214,15 @@ pub(super) fn serve(new_vm: &NewVm, origin: &Origin, serving: Serving) -> Result
         .schedule
         .watch(stopped)
         .map_err(|error| cannot_wait(&error));
+    // Dropped as soon as the VM has it.
+    let mut path = Some(origin.path);
     // SAFETY: the VM is open, and stays so until this is detached below. `add_globals` gets the state that it needs.
     let result = watched.and_then(|()| unsafe {
         stop.attach(vm.main());
         let result = vm.run_with(&origin.script, include_bytes!("../worker.luau"), |l| {
-            add_globals(l, &origin.path);
+            if let Some(path) = path.take() {
+                add_globals(l, &path);
+            }
         });
         stop.detach();
         result
@@ -239,7 +244,7 @@ const FUNCTIONS: [(&CStr, lua_CFunction, Option<lua_Continuation>); 6] = [
     (c"refuse", refuse, None),
     (c"next_call", next_call, Some(finish_wait_for_call)),
     (c"answer", answer, None),
-    (c"fail", fail, None),
+    (c"fail", fail_call, None),
     (c"spawn", spawn, None),
 ];
 
@@ -270,7 +275,7 @@ unsafe fn serving(l: *mut lua_State) -> Rc<Serving> {
 unsafe extern "C-unwind" fn ready(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, with a list of texts.
     unsafe {
-        let names = read(l, 1, "names").map_err(Failure::Said);
+        let names = Copied::read(l, 1, &copy_budget(l)).map_err(Failure::Said);
         serving(l).report_start(names);
     }
     0
@@ -279,7 +284,8 @@ unsafe extern "C-unwind" fn ready(l: *mut lua_State) -> c_int {
 unsafe extern "C-unwind" fn refuse(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, with a text.
     unsafe {
-        let problem = read(l, 1, "problems").map_or_else(Failure::Said, Failure::Value);
+        let problem = Copied::read(l, 1, &copy_budget(l));
+        let problem = problem.map_or_else(Failure::Said, Failure::Value);
         serving(l).report_start(Err(problem));
     }
     0
@@ -324,7 +330,7 @@ unsafe extern "C-unwind" fn answer(l: *mut lua_State) -> c_int {
     0
 }
 
-unsafe extern "C-unwind" fn fail(l: *mut lua_State) -> c_int {
+unsafe extern "C-unwind" fn fail_call(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, with the call and an error, and room for a few more values.
     unsafe {
         lua_settop(l, 2);
@@ -333,9 +339,14 @@ unsafe extern "C-unwind" fn fail(l: *mut lua_State) -> c_int {
         let failure = match Copied::read(l, 2, &budget) {
             Ok(value) if lua_type(l, 2) != LUA_TTABLE => Failure::Value(value),
             value => {
-                let table = value.ok().map(Box::new);
+                let mut table = value.ok().map(Box::new);
                 push_text_and_schedule_finalizer(l);
-                match Copied::read(l, 3, &budget) {
+                let text = Copied::read(l, 3, &budget).or_else(|_| {
+                    // There may be room for the text alone.
+                    table = None;
+                    Copied::read(l, 3, &budget)
+                });
+                match text {
                     Ok(text) => Failure::Shown { table, text },
                     Err(problem) => Failure::Said(problem),
                 }
