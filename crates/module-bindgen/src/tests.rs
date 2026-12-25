@@ -308,3 +308,17 @@ fn the_functions_of_a_module_are_no_methods_of_a_type_on_another_system() {
     assert!(!of_type.contains("list"), "{types}");
     assert!(of_module.contains("        list: () -> (),"), "{types}");
 }
+
+#[test]
+fn a_method_says_where_a_value_does_not_have_it() {
+    let handle = ("shop::open", "shop::Handle", "::Handle");
+    let on_linux = plan_with_types(
+        "linux",
+        &[handle, ("shop::Handle::copy", handle.1, handle.2)],
+    );
+    let on_windows = plan_with_types("windows", &[handle]);
+    let types = Plan::merge([on_linux, on_windows]).unwrap().luau_types();
+    let methods =
+        "HandleFunctions = {\n    --- Scripts only get it on linux.\n    copy: () -> Handle,\n}";
+    assert!(types.contains(methods), "{types}");
+}

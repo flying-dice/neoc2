@@ -94,6 +94,11 @@ type held_CoinFunctions = {
 }
 export type held_Coin = typeof(setmetatable({} :: { ["@type"]: "signatures::held::Coin" }, {} :: { __index: held_CoinFunctions }))
 
+type held_HidingFunctions = {
+    Make: (number) -> held_Hiding,
+}
+export type held_Hiding = typeof(setmetatable({} :: { ["@type"]: "signatures::held::Hiding" }, {} :: { __index: held_HidingFunctions }))
+
 export type held_OfOneThread = typeof(setmetatable({} :: { ["@type"]: "signatures::held::OfOneThread" }, {} :: {  }))
 
 export type held_WithoutFunctions_ = typeof(setmetatable({} :: { ["@type"]: "signatures::held::WithoutFunctions" }, {} :: {  }))
@@ -215,6 +220,8 @@ return (nil :: any) :: {
         --- The constructor of a variant is a function.
         Choice: held_ChoiceFunctions,
         Coin: held_CoinFunctions,
+        --- The path of its function leads to the variant.
+        Hiding: held_HidingFunctions,
         --- The paths of two types give one name in Luau, so the second one gets a `_` behind it.
         ["end"]: {
             give: () -> held_end_Of,
@@ -223,7 +230,7 @@ return (nil :: any) :: {
         of_another_crate: (of: std_time_Duration) -> std_time_Duration,
         of_one_thread: () -> held_OfOneThread,
         one: () -> held_WithoutFunctions_,
-        --- Nobody can name its type.
+        --- Rust outside of this crate has no name for its type.
         unnamed: () -> held_private_Unnamed,
         unseen: () -> held_secret_Unseen,
         zero: () -> held_number_,

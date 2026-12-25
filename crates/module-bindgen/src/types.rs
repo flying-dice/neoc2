@@ -21,13 +21,14 @@ impl Plan {
     pub fn luau_types(&self) -> String {
         let root = self.root();
         let mut text = START.to_owned();
-        let printer = SignaturePrinter::new(self);
-        for (of, held_on) in self.held_types() {
-            self.write_held_type(&mut text, of, &held_on, &root, &printer);
+        let held_types = self.held_types();
+        let printer = SignaturePrinter::new(&self.crate_name, held_types.keys().copied());
+        for (of, held_on) in &held_types {
+            self.write_held_type(&mut text, of, held_on, &root, &printer);
         }
         write_documentation(&mut text, "", root.documentation);
         text += "return (nil :: any) :: ";
-        root.write_table(&mut text, "", &printer);
+        root.write_table(&mut text, "", &self.systems, &printer);
         text + "\n"
     }
 
@@ -46,7 +47,7 @@ impl Plan {
         let functions = functions.filter(Entry::is_table);
         if let Some(functions) = &functions {
             *text += &format!("type {name}{FUNCTIONS} = ");
-            functions.write_table(text, "", printer);
+            functions.write_table(text, "", held_on, printer);
             text.push('\n');
         }
         let index = match functions {
@@ -83,12 +84,12 @@ struct SignaturePrinter<'a> {
 
 impl<'a> SignaturePrinter<'a> {
     /// As in `time_Duration` for `std::time::Duration`, or `std_time_Duration` in the file of another crate.
-    fn new(plan: &'a Plan) -> Self {
+    fn new(crate_name: &str, held_types: impl Iterator<Item = &'a HeldType>) -> Self {
         let mut names = BTreeMap::new();
         let mut taken = BTreeSet::new();
-        for of in plan.held_types().into_keys() {
+        for of in held_types {
             let mut in_path: Vec<_> = names_in(&of.path).collect();
-            if in_path[0] == plan.crate_name {
+            if in_path[0] == crate_name {
                 in_path.remove(0);
             }
             let is_in_luau = |character: char| character.is_ascii_alphanumeric();
@@ -200,11 +201,19 @@ impl<'a> SignaturePrinter<'a> {
 }
 
 impl Entry<'_> {
-    fn write_table(&self, text: &mut String, indentation: &str, printer: &SignaturePrinter<'_>) {
+    /// `on` are the systems where a script has this table, or a value with its functions as methods. What is not there on
+    /// all of them says so.
+    fn write_table(
+        &self,
+        text: &mut String,
+        indentation: &str,
+        on: &Systems,
+        printer: &SignaturePrinter<'_>,
+    ) {
         *text += "{\n";
         let deeper = format!("{indentation}{INDENTATION}");
         for (name, entry) in self.offered() {
-            entry.write(text, &deeper, name, &self.table_on, printer);
+            entry.write(text, &deeper, name, on, printer);
         }
         *text += &format!("{indentation}}}");
     }
@@ -249,7 +258,7 @@ impl Entry<'_> {
                 Some((of, _)) if self.is_always_of_held_type() => {
                     *text += &format!("{}{FUNCTIONS}", printer.names[of]);
                 }
-                _ => self.write_table(text, indentation, printer),
+                _ => self.write_table(text, indentation, &self.table_on, printer),
             }
         }
         *text += ",\n";
