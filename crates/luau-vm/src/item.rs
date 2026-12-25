@@ -160,19 +160,36 @@ impl Hash for Item {
     }
 }
 
-impl Item {
-    /// Takes the same types as `fits` below, which makes no copy of a text.
-    fn read(state: &State<'_>, argument: c_int) -> Self {
-        Self(if let Some(number) = state.number_only(argument) {
-            Scalar::Number(number)
+/// What can become an [`Item`], before the text is copied.
+enum Passed<'a> {
+    Number(f64),
+    Text(&'a [u8]),
+    Boolean(bool),
+    Integer(Integer),
+}
+
+impl<'a> Passed<'a> {
+    fn find(state: &'a State<'_>, argument: c_int) -> Option<Self> {
+        if let Some(number) = state.number_only(argument) {
+            Some(Self::Number(number))
         } else if state.is_text(argument) {
-            Scalar::Text(state.text(argument).into())
+            Some(Self::Text(state.text(argument)))
         } else if state.is_boolean(argument) {
-            Scalar::Boolean(state.boolean(argument))
-        } else if let Some(integer) = state.integer(argument) {
-            Scalar::Integer(integer)
+            Some(Self::Boolean(state.boolean(argument)))
         } else {
-            state.refuse_type(argument, c"boolean, number, string, u64 or i64")
+            state.integer(argument).map(Self::Integer)
+        }
+    }
+}
+
+impl Item {
+    fn read(state: &State<'_>, argument: c_int) -> Self {
+        Self(match Passed::find(state, argument) {
+            Some(Passed::Number(number)) => Scalar::Number(number),
+            Some(Passed::Text(text)) => Scalar::Text(text.into()),
+            Some(Passed::Boolean(boolean)) => Scalar::Boolean(boolean),
+            Some(Passed::Integer(integer)) => Scalar::Integer(integer),
+            None => state.refuse_type(argument, c"boolean, number, string, u64 or i64"),
         })
     }
 }
@@ -183,10 +200,7 @@ impl Argument for Item {
     type Held<'state> = Option<Self>;
 
     fn fits(state: &State<'_>, argument: c_int) -> bool {
-        state.is_number(argument)
-            || state.is_text(argument)
-            || state.is_boolean(argument)
-            || state.integer(argument).is_some()
+        Passed::find(state, argument).is_some()
     }
 
     fn hold(state: &State<'_>, argument: c_int) -> Option<Self> {
