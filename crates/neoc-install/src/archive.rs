@@ -1,0 +1,306 @@
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::{self, File},
+    io::{self, Read, Write},
+    path::Path,
+};
+
+use flate2::read::GzDecoder;
+use tar::{Archive, EntryType};
+
+use crate::{Error, checksum, names};
+
+/// In bytes, for the whole archive once it is unpacked, also what is between the files. A larger one is refused, because its files are in
+/// memory.
+const LARGEST_ARCHIVE: u64 = 1 << 29;
+
+/// Longer paths in a package are refused. macOS takes 1024 bytes, with the folders around the package.
+const LONGEST_PATH: usize = 900;
+
+/// The files of a package by their paths, which have `/` on every system.
+pub struct Files(BTreeMap<String, Vec<u8>>);
+
+impl Files {
+    /// Unpacks what GitHub makes of a tag: all files, in one folder that is left out here. Links are left out too, because
+    /// not every system has them, and no file is marked as a program.
+    pub fn unpack(archive: impl Read) -> Result<Self, Error> {
+        let mut unpacked = GzDecoder::new(archive).take(LARGEST_ARCHIVE + 1);
+        let files = Self::read(&mut unpacked).and_then(|files| {
+            // Reads the end of the gzip file too, which says whether something is missing or broken.
+            io::copy(&mut unpacked, &mut io::sink()).map_err(broken)?;
+            Ok(files)
+        });
+        if unpacked.limit() == 0 {
+            return Err(format!("it has more than {} MB", LARGEST_ARCHIVE >> 20));
+        }
+        files
+    }
+
+    fn read(archive: &mut impl Read) -> Result<Self, Error> {
+        let mut files = BTreeMap::new();
+        for entry in Archive::new(archive).entries().map_err(broken)? {
+            let mut entry = entry.map_err(broken)?;
+            if entry.header().entry_type() != EntryType::Regular {
+                continue;
+            }
+            let path = path_in_package(&entry.path_bytes())?;
+            let mut content = Vec::new();
+            entry.read_to_end(&mut content).map_err(broken)?;
+            if files.insert(path.clone(), content).is_some() {
+                return Err(format!("it has two files with the name `{path}`"));
+            }
+        }
+        refuse_names_that_collide(files.keys())?;
+        Ok(Self(files))
+    }
+
+    /// One checksum for all names and contents, as `sha256sum` gives it for its own output for the files in the order of
+    /// their names. That of the archive would not do: GitHub may compress the same files in another way later.
+    pub fn checksum(&self) -> String {
+        let lines = self
+            .0
+            .iter()
+            .map(|(path, content)| format!("{}  {path}\n", checksum::of(content)));
+        checksum::of(lines.collect::<String>().as_bytes())
+    }
+
+    pub fn has(&self, path: &str) -> bool {
+        self.0.contains_key(path)
+    }
+
+    pub fn has_scripts(&self) -> bool {
+        self.0.keys().any(|path| is_script(path))
+    }
+
+    /// The paths and texts of the files with code, without those that are not in UTF-8.
+    pub fn scripts(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.texts(is_script)
+    }
+
+    fn texts(&self, is_wanted: impl Fn(&str) -> bool) -> impl Iterator<Item = (&str, &str)> {
+        let files = self.0.iter();
+        let files = files.filter(move |(path, _)| is_wanted(path));
+        files.filter_map(|(path, content)| Some((path.as_str(), str::from_utf8(content).ok()?)))
+    }
+
+    /// `None` if there is no such file.
+    pub fn text(&self, path: &str) -> Result<Option<&str>, Error> {
+        let text = self.0.get(path).map(|content| str::from_utf8(content));
+        text.transpose()
+            .map_err(|_| format!("{path}: it is not a text in UTF-8"))
+    }
+
+    /// The paths and texts of the files with this name, in any folder and in upper or lower case, without those that are not in UTF-8.
+    pub fn named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
+        self.texts(move |path| {
+            let last = path.rsplit('/').next();
+            last.is_some_and(|last| last.eq_ignore_ascii_case(name))
+        })
+    }
+
+    pub fn write(&self, folder: &Path) -> io::Result<()> {
+        fs::create_dir_all(folder)?;
+        let mut folders = BTreeSet::new();
+        // Some systems take names for one that `refuse_names_that_collide` tells apart, such as a letter with an accent
+        // written in two ways. This fails then, instead of replacing a file or putting two folders together.
+        for (path, content) in &self.0 {
+            for (end, _) in path.match_indices('/') {
+                let parent = &path[..end];
+                if folders.insert(parent) {
+                    fs::create_dir(folder.join(parent))?;
+                }
+            }
+            File::create_new(folder.join(path))?.write_all(content)?;
+        }
+        Ok(())
+    }
+}
+
+/// In upper and lower case, as for `require`.
+fn is_script(path: &str) -> bool {
+    let ending = path.rsplit_once('.').map(|(_, ending)| ending);
+    ending.is_some_and(|ending| {
+        ["luau", "lua"]
+            .iter()
+            .any(|known| ending.eq_ignore_ascii_case(known))
+    })
+}
+
+fn broken(error: io::Error) -> Error {
+    format!("the archive is broken: {error}")
+}
+
+/// Leaves out the first folder. Refuses a path that leads elsewhere, or that only some systems can have. Its names are apart by `/`
+/// on every system: a `\` is part of a name, and refused.
+fn path_in_package(path: &[u8]) -> Result<String, Error> {
+    let refused = || {
+        format!(
+            "it has a file with the name `{}`, which not every system can have",
+            String::from_utf8_lossy(path)
+        )
+    };
+    if path.len() > LONGEST_PATH {
+        return Err(refused());
+    }
+    let path = str::from_utf8(path).map_err(|_| refused())?;
+    let (_, path) = path.split_once('/').ok_or_else(refused)?;
+    if !path.split('/').all(names::is_portable) {
+        return Err(refused());
+    }
+    Ok(path.to_owned())
+}
+
+/// On Windows and most Macs, one of two such files would replace the other or stand where the other needs a folder, and two
+/// such folders would become one.
+fn refuse_names_that_collide<'a>(paths: impl Iterator<Item = &'a String>) -> Result<(), Error> {
+    let paths = paths.map(|path| (path.to_lowercase(), path));
+    let mut paths: Vec<_> = paths.collect();
+    // Those in one folder come one after the other, however it is written.
+    paths.sort_by(|(one, _), (other, _)| one.split('/').cmp(other.split('/')));
+    for pair in paths.windows(2) {
+        let (path, next_path) = (pair[0].1, pair[1].1);
+        let mut parts = path.split('/').zip(next_path.split('/'));
+        let difference = parts.find(|(part, next_part)| part != next_part);
+        // Without a difference, one path is the start of the other: a file is where that needs a folder.
+        let collide = difference
+            .is_none_or(|(part, next_part)| part.to_lowercase() == next_part.to_lowercase());
+        if collide {
+            return Err(if difference.is_none() {
+                format!("it has a file `{path}`, which `{next_path}` needs as a folder")
+            } else {
+                format!(
+                    "it has two files or folders with one name, in upper and lower case: `{path}` and `{next_path}`"
+                )
+            });
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use flate2::{Compression, write::GzEncoder};
+    use tar::{Builder, Header};
+
+    use super::*;
+
+    fn archive(files: &[(&str, &str)], level: Compression) -> Vec<u8> {
+        let mut builder = Builder::new(GzEncoder::new(Vec::new(), level));
+        for (path, content) in files {
+            let mut header = Header::new_gnu();
+            // `set_path` refuses what a hostile archive can have.
+            header.as_mut_bytes()[..path.len()].copy_from_slice(path.as_bytes());
+            header.set_size(content.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            builder.append(&header, content.as_bytes()).unwrap();
+        }
+        builder.into_inner().unwrap().finish().unwrap()
+    }
+
+    fn unpack(files: &[(&str, &str)]) -> Result<Files, Error> {
+        Files::unpack(&*archive(files, Compression::fast()))
+    }
+
+    #[test]
+    fn a_name_that_windows_takes_for_a_device_is_refused() {
+        for name in [
+            "p/aux.luau",
+            "p/NUL",
+            "p/com1.txt",
+            "p/lpt9",
+            "p/con .luau",
+            "p/a/prn",
+        ] {
+            assert!(unpack(&[(name, "")]).is_err(), "{name}");
+        }
+        for name in ["p/console.luau", "p/com10", "p/com", "p/a.aux"] {
+            assert!(unpack(&[(name, "")]).is_ok(), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_checksum_is_about_the_files_only() {
+        let one = unpack(&[("pears-1/a", "1"), ("pears-1/b", "2")]).unwrap();
+        let same = archive(&[("other/b", "2"), ("other/a", "1")], Compression::best());
+        assert_eq!(one.checksum(), Files::unpack(&same[..]).unwrap().checksum());
+        for other in [
+            [("p/a", "2"), ("p/b", "2")],
+            [("p/a", "1"), ("p/c", "2")],
+            [("p/a", "12"), ("p/b", "")],
+        ] {
+            assert_ne!(one.checksum(), unpack(&other).unwrap().checksum());
+        }
+        // printf 1 > a; printf 2 > b; sha256sum a b | sha256sum
+        assert_eq!(
+            one.checksum(),
+            "68c2919f4305e50800082ab7f11eb17d96c7832f59154e97b1d373a5179a63ea"
+        );
+    }
+
+    #[test]
+    fn nothing_leads_out_of_the_package() {
+        for path in [
+            "p/../../x",
+            "p/..",
+            "p",
+            "p/",
+            "p//x",
+            "p/a\\x",
+            "p/a\\..\\x",
+            "p/C:x",
+            "p/x.",
+        ] {
+            assert!(unpack(&[(path, "")]).is_err(), "{path}");
+        }
+        // Without its first part, this is an ordinary path in the package.
+        let files = unpack(&[("/etc/x", "")]).unwrap();
+        assert_eq!(files.text("etc/x"), Ok(Some("")));
+    }
+
+    #[test]
+    fn names_that_are_one_on_some_systems_are_refused() {
+        for other in ["p/pears", "p/pears/init.luau"] {
+            let error = unpack(&[("p/Pears", ""), (other, "")]).err().unwrap();
+            assert!(error.contains("upper and lower case"), "{other}: {error}");
+        }
+        // Without the first folder, these are one.
+        assert!(unpack(&[("p/pears", "1"), ("q/pears", "2")]).is_err());
+        // There, these two folders are one.
+        assert!(unpack(&[("p/Pears/a", ""), ("p/pears/b", "")]).is_err());
+        assert!(unpack(&[("p/pears/a", ""), ("p/pears/b", "")]).is_ok());
+    }
+
+    #[test]
+    fn a_script_is_known_in_upper_and_lower_case() {
+        for path in ["p/init.LUAU", "p/a.Lua", "p/a.b.luau"] {
+            let files = unpack(&[(path, "return 1")]).unwrap();
+            assert!(files.has_scripts(), "{path}");
+            assert_eq!(files.scripts().count(), 1, "{path}");
+        }
+        assert!(!unpack(&[("p/luau", "")]).unwrap().has_scripts());
+    }
+
+    #[test]
+    fn a_name_that_not_every_drive_takes_is_refused() {
+        let path = |name: String| path_in_package(format!("p/{name}").as_bytes());
+        assert!(path("水".repeat(85)).is_ok());
+        assert!(path("水".repeat(85) + "a").is_err());
+    }
+
+    #[test]
+    fn a_long_path_is_refused() {
+        let path = |length| format!("p/{}a", "a/".repeat(length / 2)).into_bytes();
+        assert!(path_in_package(&path(LONGEST_PATH - 10)).is_ok());
+        assert!(path_in_package(&path(LONGEST_PATH + 10)).is_err());
+    }
+
+    #[test]
+    fn what_is_no_archive_is_an_error() {
+        assert!(Files::unpack(&b"<html>"[..]).is_err());
+        let cut = archive(&[("p/a", "1")], Compression::fast());
+        for length in [cut.len() / 2, cut.len() - 1] {
+            assert!(Files::unpack(&cut[..length]).is_err(), "{length}");
+        }
+    }
+}

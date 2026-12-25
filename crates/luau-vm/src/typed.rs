@@ -1,5 +1,5 @@
 //! What lets [`Vm::offer`](crate::Vm::offer) take an ordinary Rust function, and [`Vm::offer_async`](crate::Vm::offer_async) an `async` one.
-//! Such a one goes on after the call, so it borrows from what is kept for that long: see [`AsyncArgument`].
+//! Such a one borrows texts from the stack of the coroutine that waits for it, and gets copies of the rest: see [`AsyncArgument`].
 //!
 //! Nearly all of it is safe code on top of [`State`]. A Luau error must not reach `catch_unwind`, which
 //! would end the process, so only the function itself runs in there, and what it returns is made
@@ -81,7 +81,10 @@ pub trait AsyncFunction<A, R> {
     const NEEDS_INTEGER_TYPES: bool;
 
     /// Reads the arguments. The function itself runs when the call is polled for the first time.
-    fn prepare(&self, state: &State<'_>) -> Call;
+    ///
+    /// # Safety
+    /// What this returns must be gone before the running call of Luau is. That is so if `wait_for_call` gets it.
+    unsafe fn prepare(&self, state: &State<'_>) -> Call;
 }
 
 /// The later, the better.
@@ -113,13 +116,17 @@ pub trait Argument {
     fn lend<'call>(held: &'call mut Self::Held<'_>) -> Self::During<'call>;
 }
 
-/// An [`Argument`] that an async function can take too, because it can outlive the call.
+/// An [`Argument`] that an async function can take too. Luau keeps it on the stack of the coroutine while that waits, so it stays valid until
+/// the function has ended or is dropped.
 pub trait AsyncArgument: Argument {
-    /// The same type, for as long as an async function runs.
+    /// What the future of the function has for as long as it runs. [`Self::lend_kept`] makes the argument from it.
     type Kept: 'static;
 
     /// Reads the argument, as [`Argument::hold`] does.
-    fn keep(state: &State<'_>, argument: c_int) -> Self::Kept;
+    ///
+    /// # Safety
+    /// What this returns must be gone before the running call of Luau is. That is so in the future of `wait_for_call`.
+    unsafe fn keep(state: &State<'_>, argument: c_int) -> Self::Kept;
 
     fn lend_kept(kept: &Self::Kept) -> Self::During<'_>;
 }
@@ -318,7 +325,7 @@ where
 {
     const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
 
-    fn prepare(&self, _: &State<'_>) -> Call {
+    unsafe fn prepare(&self, _: &State<'_>) -> Call {
         let function = *self;
         finish_later(async move { function().await })
     }
@@ -336,9 +343,10 @@ macro_rules! async_function {
             const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
 
             #[allow(non_snake_case)]
-            fn prepare(&self, state: &State<'_>) -> Call {
+            unsafe fn prepare(&self, state: &State<'_>) -> Call {
                 let function = *self;
-                $(let $Argument = $Argument::keep(state, $index);)*
+                // SAFETY: as for this function. Only the future has them.
+                $(let $Argument = unsafe { $Argument::keep(state, $index) };)*
                 finish_later(async move { function($($Argument::lend_kept(&$Argument)),*).await })
             }
         }
@@ -439,8 +447,15 @@ fn message_of(panic: Panic) -> String {
     said
 }
 
+/// What a panic of the value says is on stderr.
+pub(crate) fn drop_quietly<T>(value: T) {
+    if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(value))) {
+        drop_panic(panic);
+    }
+}
+
 /// What a function panics with can panic again when dropped. Then that is not dropped.
-pub(crate) fn drop_panic(panic: Box<dyn Any + Send>) {
+fn drop_panic(panic: Panic) {
     if let Err(again) = catch_unwind(AssertUnwindSafe(|| drop(panic))) {
         mem::forget(again);
     }
@@ -452,7 +467,7 @@ macro_rules! async_by_copy {
         impl AsyncArgument for $Type {
             type Kept = $Type;
 
-            fn keep(state: &State<'_>, argument: c_int) -> $Type {
+            unsafe fn keep(state: &State<'_>, argument: c_int) -> $Type {
                 Self::hold(state, argument)
             }
 
@@ -469,8 +484,8 @@ macro_rules! async_by_reference {
         impl AsyncArgument for &$Type {
             type Kept = KeptText<$Type>;
 
-            fn keep(state: &State<'_>, argument: c_int) -> KeptText<$Type> {
-                // SAFETY: the text is that of the argument, and only the future of this call gets what this returns.
+            unsafe fn keep(state: &State<'_>, argument: c_int) -> KeptText<$Type> {
+                // SAFETY: the text is that of the argument, and the rest is as for this function.
                 unsafe { KeptText::new(Self::hold(state, argument)) }
             }
 
@@ -624,6 +639,46 @@ macro_rules! borrowed_text {
 }
 
 borrowed_text!(str, [u8]);
+
+/// `nil` in place of `None`.
+impl<T: Value> Value for Option<T> {
+    type During<'call> = Option<T::During<'call>>;
+    const NEEDS_INTEGER_TYPES: bool = T::NEEDS_INTEGER_TYPES;
+
+    #[inline]
+    fn give<'call>(value: Self::During<'call>, state: State<'call>) -> Returned<'call> {
+        match value {
+            Some(value) => T::give(value, state),
+            None => state.return_nil(),
+        }
+    }
+}
+
+/// The results of `A` and then those of `B`: `(f64, f64)` gives two, and `((f64, f64), f64)` three.
+impl<A: Value, B: Value> Value for (A, B) {
+    type During<'call> = (A::During<'call>, B::During<'call>);
+    const NEEDS_INTEGER_TYPES: bool = A::NEEDS_INTEGER_TYPES || B::NEEDS_INTEGER_TYPES;
+
+    #[inline]
+    fn give<'call>((a, b): Self::During<'call>, state: State<'call>) -> Returned<'call> {
+        let mut b = Pending(Some(b));
+        state.return_both(
+            |state| A::give(a, state),
+            move |state| B::give(b.0.take().expect("only this takes it"), state),
+        )
+    }
+}
+
+/// A result that waits while another one is given. That can raise an error of Luau, which nothing may panic during.
+struct Pending<T>(Option<T>);
+
+impl<T> Drop for Pending<T> {
+    fn drop(&mut self) {
+        if mem::needs_drop::<T>() {
+            drop_quietly(self.0.take());
+        }
+    }
+}
 
 impl Value for () {
     type During<'call> = ();

@@ -1,4 +1,5 @@
-//! How much memory the Rust values have that scripts hold, which Luau's collector does not see.
+//! Luau's collector does not see how much memory the Rust values have that scripts hold. So this counts what the whole program
+//! asks for, and has Luau collect when that has grown a lot.
 
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -20,14 +21,16 @@ use crate::{limits::collect, tags};
 /// static ALLOCATOR: luau_vm::CountingAllocator = luau_vm::CountingAllocator;
 /// ```
 ///
-/// When the program holds twice as much as after the last collection of a VM, and at least 64 MB more, the next call
-/// there that makes an object, or uses one whose type has something to drop, has Luau collect all garbage first. In a new VM, it
-/// is when the program holds 64 MB. If the program gives back memory by itself, less than before is enough for the next one.
+/// Luau's own collector runs by itself, but only counts what Luau allocated. This adds collections of all garbage, for when
+/// the program holds twice as much as after the last one of a VM, and at least 64 MB more. They happen in a call from a
+/// script: before it gets a new object, or before the function gets one whose type has something to drop, or any as
+/// [`Anything`](crate::Anything). In a new VM, the first one is due when the program holds 64 MB. If the program gives
+/// back memory by itself, less than before is enough for the next one.
 ///
 /// The count is that of the whole program, but for the last few kilobytes of each thread. Each VM compares it with a
-/// threshold of its own, and collects only its own garbage. What Luau itself holds does not count, since its collector knows that. But the more it holds, the longer a
-/// collection takes. So a VM whose own values take more than the 64 MB, and more than the program held after the last
-/// collection, waits until the program holds that much more.
+/// threshold of its own, and collects only its own garbage. What Luau itself holds does not count, since its collector
+/// knows that. But the more it holds, the longer a collection takes. So a VM whose own values take more than the 64 MB, and
+/// more than the program held after the last collection, waits until the program holds that much more.
 pub struct CountingAllocator;
 
 /// How many bytes the program asked for, less those that it gave back.
@@ -36,7 +39,7 @@ static HELD: AtomicIsize = AtomicIsize::new(0);
 thread_local! {
     /// So that threads seldom wait for each other. Rust lets an allocator use it: what it needs itself comes from
     /// `System`.
-    static CHANGE: Uncounted = const { Uncounted(Cell::new(0)) };
+    static UNCOUNTED: Uncounted = const { Uncounted(Cell::new(0)) };
 }
 
 /// What a thread has not added to `HELD` yet.
@@ -55,13 +58,13 @@ const LEAST_GROWTH: isize = 64 << 20;
 
 #[inline]
 fn count(change: isize) {
-    let access = CHANGE.try_with(|Uncounted(uncounted)| {
-        let change = uncounted.get() + change;
-        if change.unsigned_abs() > MOST_UNCOUNTED.unsigned_abs() {
+    let access = UNCOUNTED.try_with(|Uncounted(uncounted)| {
+        let pending = uncounted.get() + change;
+        if pending.unsigned_abs() > MOST_UNCOUNTED.unsigned_abs() {
             uncounted.set(0);
-            HELD.fetch_add(change, Ordering::Relaxed);
+            HELD.fetch_add(pending, Ordering::Relaxed);
         } else {
-            uncounted.set(change);
+            uncounted.set(pending);
         }
     });
     // At its end, a thread can still ask for memory after it added its last changes.
@@ -166,9 +169,12 @@ unsafe fn threshold_of(l: *mut lua_State) -> *const Cell<isize> {
     // SAFETY: as above. Only this function uses the key, and only for userdata with room for the threshold, which
     // needs no destructor.
     unsafe {
-        let is_there =
-            lua_rawgetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), tags::THRESHOLD_KEY)
-                != LUA_TNIL;
+        let is_there = lua_rawgetptagged(
+            l,
+            LUA_REGISTRYINDEX,
+            ptr::null_mut(),
+            tags::light::THRESHOLD_KEY,
+        ) != LUA_TNIL;
         if !is_there {
             lua_settop(l, -2);
             let memory = lua_newuserdatatagged(l, size_of::<Cell<isize>>(), 0);
@@ -178,7 +184,7 @@ unsafe fn threshold_of(l: *mut lua_State) -> *const Cell<isize> {
                 l,
                 LUA_REGISTRYINDEX,
                 ptr::null_mut::<c_void>(),
-                tags::THRESHOLD_KEY,
+                tags::light::THRESHOLD_KEY,
             );
         }
         let memory = lua_touserdata(l, -1);

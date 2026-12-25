@@ -129,7 +129,7 @@ fn a_low_level_function(_: &mut World) {}
     regex = "^the Rust function `(?:async fn fetch|fn (?:copies|load|broken|opposite|reversed|words|largest|smallest|half|last_position|basket|put|count|first|pour|same|sell))\\(.*$"
 )]
 fn a_typed_function(world: &mut World) {
-    world.functions = "ordinary";
+    world.functions = "typed";
 }
 
 #[given("the Rust type `Basket`, which holds the names of fruits")]
@@ -350,8 +350,8 @@ fn main() {
             let rule = rule.iter().flat_map(|rule| &rule.tags);
             let tags = rule.chain(&feature.tags).chain(&scenario.tags);
             let has_tag = |tag| tags.clone().any(|other| other == tag);
-            // `crates/module-bindgen/tests/features.rs` runs the scenarios with `@module-bindgen`.
-            let is_of_neoc = !has_tag("module-bindgen");
+            // The features of these have tests in their own crates.
+            let is_of_neoc = !has_tag("module-bindgen") && !has_tag("neoc-install");
             let is_left_out = has_tag("next") || (has_tag("native") && !native);
             LEFT_OUT.fetch_add((is_of_neoc && is_left_out).into(), Ordering::Relaxed);
             is_of_neoc && !is_left_out

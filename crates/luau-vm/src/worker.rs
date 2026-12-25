@@ -23,7 +23,7 @@ use crate::{
     schedule::Finish,
     state::{NativeFunction, abort_on_panic, bytes_at, raise},
     tasks::{Tasks, cannot_wait, check_can_wait, finish_with_arguments, wait_for_call, with_tasks},
-    typed::drop_panic,
+    typed::drop_quietly,
     vm::{Error, Offer, Vm},
 };
 use budget::{Full, Room};
@@ -164,9 +164,7 @@ impl WorkerThread {
             return false;
         }
         // Rust has shown the panic already, if there was one.
-        if let Err(panic) = self.thread.join() {
-            drop_panic(panic);
-        }
+        drop_quietly(self.thread.join());
         true
     }
 }

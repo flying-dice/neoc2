@@ -22,10 +22,10 @@ use navigator::{ModuleSource, path_of};
 
 use crate::{
     integer::add_types,
-    object::{ObjectType, prepare_methods, set_methods},
+    object::{ObjectType, prepare_methods, publish_methods},
     permissions::{Permissions, push_denied},
     state::{abort_on_panic, bytes_at, raise, set_function},
-    tasks::unschedule,
+    tasks::retire,
     vm::{Offer, load_source},
 };
 
@@ -68,6 +68,12 @@ pub trait Files {
     /// folder that an `init.luau` is the module of, if that has a name. For an alias in a configuration it is
     /// the folder of that.
     fn alias(&self, name: &str, from: &Path) -> Option<PathBuf>;
+
+    /// The last folder, on the way out from this script or module, whose configuration has aliases for it, such as the one of an
+    /// installed package. `None` if there is no such limit.
+    fn outermost_configuration_folder(&self, _file: &Path) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// Rust functions that scripts load together, as in `require("@rust/std")`.
@@ -445,12 +451,14 @@ unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: Vec<u8>) {
             let refuse = |problem: &str| -> ! {
                 let name = chunk_name.to_string_lossy();
                 let name = name.strip_prefix('@').unwrap_or(&name);
-                // It may have scheduled itself. With results on its stack, it would still count as suspended.
-                unschedule(l, state);
-                lua_settop(state, 0);
+                // Else the script could go on with one that has yielded.
+                lua_resetthread(state);
                 raise(l, &format!("{name}: {problem}"))
             };
-            match lua_resume(state, l, 0) {
+            let status = lua_resume(state, l, 0);
+            // Also if it has yielded: nothing goes on with it.
+            retire(l, state);
+            match status {
                 LUA_OK if lua_gettop(state) == 1 => {
                     lua_xmove(state, l, 1);
                     lua_remove(l, -2);
@@ -579,8 +587,8 @@ unsafe fn push_table(l: *mut lua_State, path: &[&CStr], table: &Table, permissio
     }
 }
 
-/// Gives the types their methods, from the table on top of the stack. It comes after all that can fail in a module, so
-/// one that fails leaves the types as they were.
+/// Gives the types their methods, from the table on top of the stack. It comes last in a module. What can fail here comes before
+/// the first type gets anything, so a module that fails leaves the types as they were.
 ///
 /// # Safety
 /// `l` must be running a protected call, with the result of `push_table` for the same table on top.
@@ -620,7 +628,7 @@ unsafe fn publish_methods_of(l: *mut lua_State, table: &Table) {
     // SAFETY: as above. Luau has the names already, as keys, so it needs no memory for them.
     unsafe {
         if let Some(of) = table.methods_of {
-            set_methods(l, of);
+            publish_methods(l, of);
         }
         for (name, inside) in &table.inside {
             lua_rawgetfield(l, -1, name.as_ptr());

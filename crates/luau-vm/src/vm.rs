@@ -145,13 +145,24 @@ impl Vm {
     /// # Ok::<(), luau_vm::Error>(())
     /// ```
     ///
-    /// The function takes up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, whole numbers of up to 64 bits, and
-    /// for a type `T` of your own `&T`, `&mut T` and `Object<T>`. It returns nothing, `f64`, `bool`, `String`,
-    /// `Vec<u8>`, a `&str` or `&[u8]` from its arguments, such a whole number, a `Vec` of `String` or `Vec<u8>`,
-    /// an `Object<T>`, or a `Result` of one of these with an error that implements
-    /// [`ErrorCode`](crate::ErrorCode). [`Object`](crate::Object) says how scripts hold a `T`. A script that
-    /// passes something else gets an error, as it does for an `Err`, and for a panic. When Rust
-    /// itself runs out of memory, the process ends.
+    /// The function takes up to 8 arguments, of these types:
+    ///
+    /// - `f64`, `bool`, `&str`, `&[u8]`, and whole numbers of up to 64 bits
+    /// - `&T`, `&mut T` and `Object<T>` for a type `T` of your own: [`Object`](crate::Object) says how scripts hold one
+    /// - [`Item`](crate::Item) for a type that the script chooses, [`Key`](crate::Key) for an `Item` that the function
+    ///   compares, and [`Anything`](crate::Anything) for a value that it only takes
+    ///
+    /// A script that passes something else gets an error.
+    ///
+    /// The function returns one of these:
+    ///
+    /// - nothing, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its arguments, a whole number, a `Vec` of
+    ///   `String` or `Vec<u8>`, an `Object<T>`, or an `Item`
+    /// - a pair of any of these, also of pairs, whose results follow each other: `((1.0, 2.0), 3.0)` gives three
+    /// - an `Option` of any of these: all results of what is inside, or one `nil` for `None`, also in place of a pair
+    /// - a `Result` of any of these and an error that implements [`ErrorCode`](crate::ErrorCode)
+    ///
+    /// The script gets an error for an `Err`, and for a panic. When Rust itself runs out of memory, the process ends.
     ///
     /// A closure must name the types of its arguments, and cannot return a `&str`: only a `fn` can.
     ///
@@ -210,9 +221,10 @@ impl Vm {
     ///
     /// It runs on the thread of the VM, in a tokio runtime with everything that the program has enabled in tokio. So it
     /// must not block that thread: `tokio::task::spawn_blocking` is for what does. A text that it gets stays in the memory of the VM
-    /// until the call is over. What it returns must be its own, such as a `String` and not a `&str`. It cannot take an [`Object`](crate::Object).
+    /// until the call is over. What it returns must be its own, such as a `String` and not a `&str`. It can borrow a `&str` or
+    /// a `&[u8]`, but it cannot take a type of the program: no [`Object`](crate::Object), and no `&T` or `&mut T` of one.
     ///
-    /// A script always waits for it, also if it has nothing to wait for itself. If the script ends or closes the coroutine
+    /// A script always waits for it, so others can have their turn before it gets the result, even if that is there at once. If the script ends or closes the coroutine
     /// before that, the future is dropped. If it tries to resume the coroutine by other means, that is an error
     /// where it tries, and the call goes on.
     ///
@@ -225,13 +237,8 @@ impl Vm {
         if F::NEEDS_INTEGER_TYPES {
             self.add_integer_types()?;
         }
-        // SAFETY: `async_c_function` makes one that is sound to call from any script.
-        unsafe {
-            self.set_global_function(
-                name,
-                async_c_function(move |state: &State<'_>| function.prepare(state)),
-            )
-        }
+        // SAFETY: `native_async_function` makes one that is sound to call from any script.
+        unsafe { self.set_global_function(name, native_async_function(function)) }
     }
 
     /// Gives every script that runs from now on a global function that reads its arguments itself.
@@ -361,12 +368,8 @@ impl Vm {
     /// panic in `report` ends the process. A worker has the one of its own VM.
     ///
     /// ```
-    /// # use std::{cell::RefCell, rc::Rc};
     /// let mut vm = luau_vm::Vm::new()?;
-    /// let errors = Rc::new(RefCell::new(vec![]));
-    /// let log = errors.clone();
-    /// vm.report_failed_tasks(move |error| log.borrow_mut().push(error.to_owned()));
-    /// # let _ = errors;
+    /// vm.report_failed_tasks(|error| println!("a task failed: {error}"));
     /// # Ok::<(), luau_vm::Error>(())
     /// ```
     pub fn report_failed_tasks(&mut self, report: impl Fn(&str) + 'static) {
@@ -504,8 +507,8 @@ impl Offer {
     where
         F: AsyncFunction<A, R> + 'static,
     {
-        let native = async_c_function(move |state: &State<'_>| function.prepare(state));
-        // SAFETY: `async_c_function` makes one that is sound to call from any script.
+        let native = native_async_function(function);
+        // SAFETY: `native_async_function` makes one that is sound to call from any script.
         unsafe { Self::from_native_function(name, native, F::NEEDS_INTEGER_TYPES) }
     }
 
@@ -532,6 +535,17 @@ impl Offer {
             this_thread: PhantomData,
         }
     }
+}
+
+/// One that is sound to call from any script.
+fn native_async_function<F, A, R>(function: F) -> NativeFunction
+where
+    F: AsyncFunction<A, R> + 'static,
+{
+    async_c_function(move |state: &State<'_>| {
+        // SAFETY: the C function gives this to `wait_for_call`.
+        unsafe { function.prepare(state) }
+    })
 }
 
 /// Runs `body` with an empty stack, in a call where Luau catches the errors of `l`, so that none can escape.

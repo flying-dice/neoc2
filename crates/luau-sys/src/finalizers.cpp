@@ -30,7 +30,7 @@ static int resume_finalizers(lua_State* L, int status)
 // Gives a new coroutine, `to`, a function with its arguments that runs what one that has ended left. It fails only if a part of that does, or if
 // there is no room for the results, which are among the arguments. Returns how many arguments there are. Nothing is left on `from` then.
 //
-// `L` must be running a call, with room for two values. What this raises, it raises there.
+// `from` has its results on its stack, or its error on top. `L` must be running a call, with room for two values. What this raises, it raises there.
 extern "C" int move_finalizers(lua_State* L, lua_State* from, lua_State* to)
 {
     lua_pushthread(to);
@@ -39,12 +39,15 @@ extern "C" int move_finalizers(lua_State* L, lua_State* from, lua_State* to)
     lua_xmove(L, to, 1);
 
     bool has_failed = from->status != LUA_OK;
+    if (has_failed && lua_gettop(from) == 0)
+        luaL_error(L, "the error of the coroutine is gone");
     int results = has_failed ? 1 : lua_gettop(from);
     // With more than enough for what comes below the results.
     if (!lua_checkstack(to, results + LUA_MINSTACK))
     {
         lua_settop(from, 0);
         from->finalizers = nullptr;
+        // Without arguments, `run_finalizers` raises an error.
         return 0;
     }
     int before = lua_gettop(to);
@@ -53,5 +56,7 @@ extern "C" int move_finalizers(lua_State* L, lua_State* from, lua_State* to)
     to->top++;
     luaD_preparefinalizestate(to, from, has_failed ? FinallyResult::Error : FinallyResult::Finished);
     lua_xmove(from, to, results);
+    // There can be more below an error.
+    lua_settop(from, 0);
     return lua_gettop(to) - before;
 }

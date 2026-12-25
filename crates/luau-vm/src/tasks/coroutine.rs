@@ -7,8 +7,8 @@ use std::{
 
 use luau_sys::*;
 
-use super::{has_ended, is_waiting, set_waiting, unschedule};
-use crate::state::raise;
+use super::{has_ended, is_script, is_waiting, resume_script, retire};
+use crate::{schedule::Coroutine, state::raise};
 
 /// Puts these in the place of Luau's own.
 ///
@@ -18,7 +18,7 @@ pub(super) unsafe fn replace(l: *mut lua_State) {
     // SAFETY: as above. There is room for the few values pushed here.
     unsafe {
         lua_getfield(l, LUA_GLOBALSINDEX, c"coroutine".as_ptr());
-        for (name, call, resume) in [
+        for (name, call, continuation) in [
             (
                 c"close",
                 close as lua_CFunction,
@@ -28,7 +28,7 @@ pub(super) unsafe fn replace(l: *mut lua_State) {
             (c"wrap", wrap, None),
         ] {
             lua_getfield(l, -1, name.as_ptr());
-            lua_pushcclosurek(l, Some(call), name.as_ptr(), 1, resume);
+            lua_pushcclosurek(l, Some(call), name.as_ptr(), 1, continuation);
             lua_setfield(l, -2, name.as_ptr());
         }
         lua_settop(l, -2);
@@ -44,24 +44,54 @@ unsafe extern "C-unwind" fn close(l: *mut lua_State) -> c_int {
         let can_close = !coroutine.is_null()
             && (lua_costatus(l, coroutine) == LUA_COSUS || has_ended(l, coroutine));
         if can_close {
-            unschedule(l, coroutine);
-            set_waiting(coroutine, false);
+            retire(l, coroutine);
         }
         call_in_place(l, FIRST_UPVALUE)
     }
 }
 
-/// Luau's own `coroutine.resume`, which is the first upvalue, but for coroutines that wait.
+/// Luau's own `coroutine.resume`, which is the first upvalue, but for coroutines that wait, and for the script. One that ends like this loses the
+/// turn that it still had.
 unsafe extern "C-unwind" fn resume(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     unsafe {
         let coroutine = lua_tothread(l, 1);
-        if !coroutine.is_null() && is_waiting(coroutine) {
+        if coroutine.is_null() {
+            // Luau raises an error.
+            return call_in_place(l, FIRST_UPVALUE);
+        }
+        if is_waiting(coroutine) {
             lua_pushboolean(l, 0);
             lua_pushstring(l, CANNOT_RESUME_WAITING.as_ptr());
             return 2;
         }
-        call_in_place(l, FIRST_UPVALUE)
+        let _guard = RetireIfEnded { l, coroutine };
+        let is_suspended_script =
+            is_script(l, coroutine) && lua_costatus(l, coroutine) == LUA_COSUS;
+        if is_suspended_script {
+            resume_script(l, coroutine)
+        } else {
+            call_in_place(l, FIRST_UPVALUE)
+        }
+    }
+}
+
+/// [`retire`]s a coroutine at the end of the scope if it has ended by then, also when an error of Luau leaves the scope.
+///
+/// `l` must be running a call, and the coroutine must stay alive as long as this.
+struct RetireIfEnded {
+    l: *mut lua_State,
+    coroutine: Coroutine,
+}
+
+impl Drop for RetireIfEnded {
+    fn drop(&mut self) {
+        // SAFETY: as the type requires. Neither of the two raises an error.
+        unsafe {
+            if has_ended(self.l, self.coroutine) {
+                retire(self.l, self.coroutine);
+            }
+        }
     }
 }
 
@@ -71,7 +101,7 @@ unsafe extern "C-unwind" fn continue_first_upvalue(l: *mut lua_State, status: c_
     unsafe { continue_in_place(l, FIRST_UPVALUE, status) }
 }
 
-/// Luau's own `coroutine.wrap`, which is the first upvalue, but for coroutines that wait.
+/// Luau's own `coroutine.wrap`, which is the first upvalue, with the same differences as [`resume`].
 unsafe extern "C-unwind" fn wrap(l: *mut lua_State) -> c_int {
     /// Behind the coroutine, which is all that Luau's function has.
     const LUAU_FUNCTION: c_int = FIRST_UPVALUE - 1;
@@ -79,9 +109,11 @@ unsafe extern "C-unwind" fn wrap(l: *mut lua_State) -> c_int {
     unsafe extern "C-unwind" fn resume_wrapped(l: *mut lua_State) -> c_int {
         // SAFETY: called by Luau, with these upvalues.
         unsafe {
-            if is_waiting(lua_tothread(l, FIRST_UPVALUE)) {
+            let coroutine = lua_tothread(l, FIRST_UPVALUE);
+            if is_waiting(coroutine) {
                 raise(l, &CANNOT_RESUME_WAITING.to_string_lossy());
             }
+            let _guard = RetireIfEnded { l, coroutine };
             call_in_place(l, LUAU_FUNCTION)
         }
     }
@@ -112,8 +144,8 @@ unsafe extern "C-unwind" fn wrap(l: *mut lua_State) -> c_int {
 /// costs next to nothing, and no script can get at it with `debug.info`.
 ///
 /// # Safety
-/// `l` must be running a call of a function with this upvalue, which must be a C function. It gets the same upvalues. If it can
-/// yield, the running one needs a continuation with [`continue_in_place`].
+/// `l` must be running a call of a function with this upvalue, which must be a C function. That finds the
+/// upvalues of the running one in the place of its own, so those that it uses must be the same. Others can follow. If it can yield, the running one needs a continuation with [`continue_in_place`].
 unsafe fn call_in_place(l: *mut lua_State, upvalue: c_int) -> c_int {
     // SAFETY: as above.
     unsafe { lua_tocfunction(l, upvalue).map_or(0, |function| function(l)) }

@@ -15,6 +15,7 @@ compile_error!(
 mod coded;
 mod copied;
 mod integer;
+mod item;
 mod limits;
 mod memory;
 mod object;
@@ -33,6 +34,7 @@ mod watchdog;
 mod worker;
 
 pub use coded::Coded;
+pub use item::{Anything, Item, Key};
 pub use limits::Limits;
 pub use memory::CountingAllocator;
 pub use object::{Object, ObjectType};

@@ -111,6 +111,99 @@ Feature: See what scripts get of a crate
       Then the report has the line "- function `mirrors::count`: offered as `() -> u32`"
       And the report has the line "- function `mirrors::look`: not available: rustc gives up on its bounds"
 
+  Rule: Scripts can hold the values of a type without parameters
+
+    Scenario: A function can give one, change it, look at it, and take it
+      Given a Rust crate `shop` containing:
+        """
+        pub struct Basket(Vec<String>);
+        impl Basket {
+            pub fn new() -> Basket { Basket(Vec::new()) }
+            pub fn put(&mut self, fruit: &str) { self.0.push(fruit.to_owned()) }
+            pub fn count(&self) -> usize { self.0.len() }
+            pub fn sell(self) -> u32 { 5 }
+        }
+        pub fn sleep(_: &std::time::Duration) {}
+        """
+      When I ask for the report of `shop`
+      Then the report lists only:
+        """
+        - crate `shop`: a table
+        - struct `shop::Basket`: a table
+        - method `shop::Basket::count`: offered as `(&Basket) -> usize`
+        - associated function `shop::Basket::new`: offered as `() -> Basket`
+        - method `shop::Basket::put`: offered as `(&mut Basket, &str) -> ()`
+        - method `shop::Basket::sell`: offered as `(Basket) -> u32`
+        - function `shop::sleep`: offered as `(&Duration) -> ()`
+        """
+
+    Scenario: A script can hold a value of a dependency that the crate does not re-export
+      Given a Rust crate `prices`, which `shop` calls `inner`, containing:
+        """
+        pub struct Price(pub u32);
+        """
+      And a Rust crate `shop` containing:
+        """
+        pub fn price() -> inner::Price { inner::Price(3) }
+        pub fn show(price: &inner::Price) -> u32 { price.0 }
+        pub fn pay(price: inner::Price) -> u32 { price.0 }
+        /// With a parameter, so it is no public name for `Price`.
+        pub type Priced<const N: usize> = inner::Price;
+        """
+      When I ask for the report of `shop`
+      Then the report lists only:
+        """
+        - crate `shop`: a table
+        - type alias `shop::Priced`: not available: scripts only get functions
+        - function `shop::pay`: offered as `(prices::Price) -> u32`
+        - function `shop::price`: offered as `() -> prices::Price`
+        - function `shop::show`: offered as `(&prices::Price) -> u32`
+        """
+
+    Scenario: A crate's own way to reserve something is offered, even if it has another one that can fail
+      Given a Rust crate `shop` containing:
+        """
+        pub struct Tables(Vec<u32>);
+        impl Tables {
+            pub fn reserve(&mut self, _: u32) -> bool { false }
+            pub fn try_reserve(&mut self, more: usize) -> Result<(), std::collections::TryReserveError> {
+                self.0.try_reserve(more)
+            }
+        }
+        """
+      When I ask for the report of `shop`
+      Then the report lists only:
+        """
+        - crate `shop`: a table
+        - struct `shop::Tables`: a table
+        - method `shop::Tables::reserve`: offered as `(&mut Tables, u32) -> bool`
+        - method `shop::Tables::try_reserve`: offered as `(&mut Tables, usize) -> (), or the error 'try_reserve_error'`
+        """
+
+    Scenario: A borrowed result, or a value of a type with parameters, is not available
+      Given a Rust crate `shop` containing:
+        """
+        pub struct Fruit;
+        pub struct Basket(Fruit);
+        impl Basket { pub fn first(&self) -> &Fruit { &self.0 } }
+        pub struct Label<T>(T);
+        pub fn label() -> Label<u32> { Label(3) }
+        pub struct View<'a>(&'a str);
+        pub fn view(_: &View) {}
+        """
+      When I ask for the report of `shop`
+      Then the report lists only:
+        """
+        - crate `shop`: a table
+        - struct `shop::Basket`: a table
+        - method `shop::Basket::first`: not available: it gives `&Fruit`
+        - struct `shop::Fruit`: a table
+        - struct `shop::Label`: a table
+        - struct `shop::View`: a table
+        - function `shop::label`: not available: it gives `Label<u32>`
+        - function `shop::view`: not available: it takes `&View<'_>`
+        """
+
   Rule: Scripts use the names of the crate
 
     Scenario: A hidden function is not offered under the name of a public one

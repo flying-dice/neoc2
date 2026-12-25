@@ -24,7 +24,7 @@ use crate::{
     schedule::Finish,
     state::{NativeFunction, abort_on_panic, bytes_at, set_function, text_at},
     tags,
-    tasks::{bytes_of_error, cannot_wait, finish_wait_for_call, spawn, wait_for_call, with_tasks},
+    tasks::{cannot_wait, finish_wait_for_call, spawn, tell_error, wait_for_call, with_tasks},
     vm::Error,
 };
 
@@ -131,7 +131,8 @@ unsafe fn push_request(l: *mut lua_State, request: Request, open: Rc<()>) -> c_i
     const { assert!(align_of::<PendingCall>() <= 8, "Luau aligns to 8 bytes") };
     // SAFETY: as above, and Luau gives it as much memory as this needs.
     unsafe {
-        let memory = lua_newuserdatatagged(l, size_of::<PendingCall>(), tags::PENDING_CALL);
+        let memory =
+            lua_newuserdatatagged(l, size_of::<PendingCall>(), tags::userdata::PENDING_CALL);
         memory.cast::<PendingCall>().write(Cell::new(Some(OpenCall {
             reply: request.reply,
             _open: open,
@@ -148,7 +149,7 @@ unsafe fn push_request(l: *mut lua_State, request: Request, open: Rc<()>) -> c_i
 unsafe fn reply(l: *mut lua_State, result: Result<Copied, Failure>) {
     // SAFETY: as above. Only `push_request` makes something with this tag.
     unsafe {
-        let call = lua_touserdatatagged(l, 1, tags::PENDING_CALL).cast::<PendingCall>();
+        let call = lua_touserdatatagged(l, 1, tags::userdata::PENDING_CALL).cast::<PendingCall>();
         if let Some(call) = call.as_ref().and_then(Cell::take) {
             let bytes = result.as_ref().map_or_else(Failure::bytes, Copied::bytes);
             let reply = match serving(l).replies.reserve(bytes) {
@@ -237,7 +238,7 @@ const FUNCTIONS: [(&CStr, lua_CFunction, Option<lua_Continuation>); 6] = [
 unsafe fn add_globals(l: *mut lua_State, path: &[u8]) {
     // SAFETY: as above, and the functions are sound in any script of a worker.
     unsafe {
-        lua_setuserdatadtor(l, tags::PENDING_CALL, Some(drop_pending_call));
+        lua_setuserdatadtor(l, tags::userdata::PENDING_CALL, Some(drop_pending_call));
         lua_pushlstring(l, path.as_ptr().cast(), path.len());
         lua_setfield(l, LUA_GLOBALSINDEX, c"path".as_ptr());
         for (name, call, resume) in FUNCTIONS {
@@ -320,7 +321,7 @@ unsafe extern "C-unwind" fn fail(l: *mut lua_State) -> c_int {
         lua_settop(l, 2);
         // First, because a function of the script can make the text, and could change the error.
         let value = Copied::read(l, 2).ok();
-        let text = bytes_of_error(l);
+        let text = tell_error(l);
         reply(l, Err(Failure { value, text }));
     }
     0

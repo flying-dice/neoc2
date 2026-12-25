@@ -2,20 +2,20 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 73 | 53 |
+| all | 78 | 48 |
 | associated constant | 0 | 1 |
 | associated function | 17 | 9 |
 | associated type | 0 | 2 |
 | crate | 1 | 2 |
 | enum | 2 | 0 |
 | field | 0 | 7 |
-| function | 16 | 11 |
-| method | 0 | 4 |
+| function | 17 | 10 |
+| method | 2 | 2 |
 | module | 14 | 0 |
 | struct | 10 | 0 |
 | trait | 0 | 7 |
 | type alias | 13 | 4 |
-| variant | 0 | 6 |
+| variant | 2 | 4 |
 
 ## Every public item
 
@@ -96,7 +96,7 @@
 - function `hostile::hidden::out_of_a_hidden_module`: offered as `() -> ()`
 - module `hostile::hidden_by_a_variant`: a table
 - enum `hostile::hidden_by_a_variant::Answer`: a table
-- variant `hostile::hidden_by_a_variant::Answer::Ready`: not available: it gives `Answer`
+- variant `hostile::hidden_by_a_variant::Answer::Ready`: offered as `(u32) -> Answer`
 - associated function `hostile::hidden_by_a_variant::Answer::Ready`: not available: rustc refuses it: mismatched types
 - field `hostile::hidden_by_a_variant::Answer::Ready::0`: not available: scripts only get functions
 - method `hostile::hidden_by_a_variant::Answer::map_err`: not available: none of these holds: `f64: FnOnce(std::io::Error)`, `&str: FnOnce(std::io::Error)`
@@ -115,14 +115,14 @@
 - struct `hostile::reasons::String`: a table
 - function `hostile::reasons::many_choices`: not available: it takes more arguments than `luau-vm` passes
 - function `hostile::reasons::neither_number_nor_text`: not available: none of these holds: `f64: Into<u32>`, `&str: Into<u32>`
-- function `hostile::reasons::own_string`: not available: it takes `hostile::reasons::String`
+- function `hostile::reasons::own_string`: offered as `(hostile::reasons::String) -> ()`
 - function `hostile::reasons::string_of_rust`: not available: it takes `std::string::String`
 - function `hostile::reasons::type_that_doubles`: not available: it takes `((((((((((((f64, f64), (f64, f64)), ((f64, f64), (f64, f64))), (((f64, f64), (f64, f64)), ((f64, f64), (f64, f64)))), ((((f64, f64), (f64, f64)), ((f64, f64), _)), _)), _), _), _), _), _), _), _)`
 - module `hostile::results`: a table
 - struct `hostile::results::Borrows`: a table
 - struct `hostile::results::SaysAnotherThing`: a table
-- method `hostile::results::SaysAnotherThing::kind`: not available: it takes `&SaysAnotherThing`
-- method `hostile::results::SaysAnotherThing::to_string`: not available: it takes `&SaysAnotherThing`
+- method `hostile::results::SaysAnotherThing::kind`: offered as `(&SaysAnotherThing) -> &str`
+- method `hostile::results::SaysAnotherThing::to_string`: offered as `(&SaysAnotherThing) -> u32`
 - function `hostile::results::error_that_borrows`: offered as `(&str) -> (), or the error 'borrows'`
 - function `hostile::results::error_with_a_method_to_string`: offered as `() -> (), or an error by its kind, else 'says_another_thing'`
 - function `hostile::results::named_lifetime`: offered as `(&str) -> &str`
@@ -134,7 +134,7 @@
 - struct `hostile::same_path::Box`: a table
 - associated function `hostile::same_path::Box::size`: offered as `() -> u32`
 - enum `hostile::same_path::Shape`: a table
-- variant `hostile::same_path::Shape::Circle`: not available: it gives `hostile::same_path::Shape`
+- variant `hostile::same_path::Shape::Circle`: offered as `(f64) -> hostile::same_path::Shape`
 - associated function `hostile::same_path::Shape::Circle`: not available: rustc refuses it: mismatched types
 - field `hostile::same_path::Shape::Circle::0`: not available: scripts only get functions
 - variant `hostile::same_path::Shape::Square`: not available: scripts only get functions
