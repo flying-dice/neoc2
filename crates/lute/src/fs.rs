@@ -246,7 +246,7 @@ fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
     target.set_permissions(fs::Permissions::from_mode(mode))
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
 fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
     if !fs::metadata(source)?.is_file() {
         return Err(not_regular());
@@ -255,11 +255,19 @@ fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
         Ok(true) => return Ok(()),
         // There is no target yet.
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        result => drop(result?),
+        Ok(false) => {}
+        Err(error) => return Err(error),
     }
     fs::copy(source, target).map(drop)
 }
 
+/// Nothing there tells whether the target is the source.
+#[cfg(not(any(unix, windows)))]
+fn copy_file(_: &Path, _: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+#[cfg(any(unix, windows))]
 fn not_regular() -> io::Error {
     let problem = "the source is not a regular file";
     io::Error::new(io::ErrorKind::InvalidInput, problem)
