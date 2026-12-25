@@ -35,7 +35,9 @@ another thread, and gives the script its functions.
 - `print` writes each line in one piece, because Luau's own writes each value separately, and lines of two threads would mix.
 - A call takes and returns up to 7,000 values, because that is what fits on Luau's stack. A table takes more.
 - A cancelled call goes on in the worker, and its answer is dropped.
-- A call whose coroutine nobody can resume any more fails, once Luau has collected that in the worker.
+- A call whose coroutine nobody can resume any more fails, once Luau has collected that in the worker. An idle worker with open calls looks after a
+  second, and then after twice as long each time, up to a minute.
+- A module that returns a function without a name, such as one in a list, is an error of `vm.create`.
 - In Lute, a worker with an error in a call ends the process, and one that waits answers with nothing. Neither was worth keeping.
 - `lute/vm.test.luau` needs files, so it is still to pass.
 - Open: memory that two VMs share, for large data, and a pool that picks a free worker.

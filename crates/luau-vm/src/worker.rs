@@ -8,7 +8,7 @@ use std::{
     cell::{Cell, RefCell},
     ffi::{CStr, CString, c_int, c_void},
     future::poll_fn,
-    mem,
+    io, mem,
     ptr::{self, NonNull},
     rc::Rc,
     sync::{
@@ -21,16 +21,21 @@ use std::{
 };
 
 use luau_sys::*;
-use tokio::sync::{
-    mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
-    oneshot,
+use tokio::{
+    sync::{
+        mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
+        oneshot,
+    },
+    time::timeout,
 };
 
 use crate::{
     copied::Copied,
     schedule::Finish,
     state::{NativeFunction, abort_on_panic, bytes_at, raise, raise_copy, set_function},
-    tasks::{cannot_wait, check_can_wait, finish_wait_for_call, spawn, wait_for_call, with_tasks},
+    tasks::{
+        Tasks, cannot_wait, check_can_wait, finish_wait_for_call, spawn, wait_for_call, with_tasks,
+    },
     vm::{Error, Offer, Vm},
 };
 
@@ -39,7 +44,7 @@ pub(crate) type NewVm = Arc<dyn Fn() -> Result<Vm, Error> + Send + Sync>;
 /// The function of Lute's `vm`, for a [`Module`](crate::Module) of a VM with [`Vm::add_workers`].
 ///
 /// `create(path)` loads the module at `path`, as `require` would, but in a new VM on a new thread. It holds up all tasks of the
-/// script until then. It returns a table with a function for each one that the module returns. A call of it waits for the one in
+/// script until then. It returns a table with a function for each one that the module returns, under its name. A call of it waits for the one in
 /// the other VM, and others go on. It takes and returns up to 7,000 values. A table can hold more.
 ///
 /// Arguments and results are copied: `nil`, booleans, numbers, `u64`, `i64`, texts, and tables of these, without their
@@ -86,6 +91,9 @@ impl<Text: Into<Vec<u8>>> From<Text> for Failure {
     }
 }
 
+/// Why a worker has ended, once it has with an error. It stays empty in one that just ends.
+type Failed = Arc<OnceLock<Error>>;
+
 /// More would not fit on the stack of Luau's C functions, together with what the worker puts there.
 const MAX_VALUES: c_int = 7000;
 
@@ -93,8 +101,7 @@ const MAX_VALUES: c_int = 7000;
 #[derive(Clone)]
 struct Caller {
     requests: UnboundedSender<Request>,
-    /// Why the worker has ended, if it has.
-    end: Arc<OnceLock<Error>>,
+    failure: Failed,
 }
 
 /// The workers of a script.
@@ -105,6 +112,8 @@ pub(crate) struct Workers {
     depth: usize,
     /// If the script is a worker itself.
     stop: Option<Arc<Stop>>,
+    /// Ends the script with the first error that comes in here. Nothing before it starts its first worker.
+    failures: Option<UnboundedSender<Error>>,
 }
 
 struct Worker {
@@ -112,7 +121,7 @@ struct Worker {
     stop: Arc<Stop>,
     /// Wakes it if it waits. It ends when this is dropped.
     _alive: oneshot::Sender<()>,
-    end: Arc<OnceLock<Error>>,
+    failure: Failed,
 }
 
 /// Ends the script of a VM from another thread, also if it never waits.
@@ -190,7 +199,7 @@ impl Workers {
     /// Also forgets those that have ended, unless they failed.
     fn add(&mut self, worker: Worker) {
         self.running
-            .retain(|worker| !worker.thread.is_finished() || worker.end.get().is_some());
+            .retain(|worker| !worker.thread.is_finished() || worker.failure.get().is_some());
         self.running.push(worker);
     }
 
@@ -199,7 +208,7 @@ impl Workers {
         let failure = self
             .running
             .iter()
-            .find_map(|worker| worker.end.get().cloned());
+            .find_map(|worker| worker.failure.get().cloned());
         let threads: Vec<_> = self
             .running
             .into_iter()
@@ -263,13 +272,7 @@ unsafe fn start_worker(l: *mut lua_State, path: Vec<u8>) -> Result<(Caller, Name
         if depth > MAX_DEPTH {
             return Err("too many workers that start another one while they load".into());
         }
-        let (failed, failure) = oneshot::channel();
-        with_tasks(l, |tasks| {
-            tasks
-                .schedule
-                .watch(async move { failure.await.map_or(Ok(()), Err) })
-        })
-        .map_err(|error| cannot_wait(&error))?;
+        let failures = with_tasks(l, failures_of).map_err(|error| cannot_wait(&error))?;
         let origin = Origin {
             script: script_of_caller(l),
             path,
@@ -279,7 +282,7 @@ unsafe fn start_worker(l: *mut lua_State, path: Vec<u8>) -> Result<(Caller, Name
             worker,
             caller,
             names,
-        } = spawn_worker(new_vm, origin, failed)?;
+        } = spawn_worker(new_vm, origin, failures)?;
         let outer_stop = with_tasks(l, |tasks| {
             tasks.workers.add(worker);
             tasks.workers.stop.clone()
@@ -287,6 +290,19 @@ unsafe fn start_worker(l: *mut lua_State, path: Vec<u8>) -> Result<(Caller, Name
         let names = wait_until_ready(&names, outer_stop.as_deref())?;
         Ok((caller, names))
     }
+}
+
+/// One channel for all workers of a script. So a script that starts them in a loop, and never waits, fills no memory with what
+/// watches them.
+fn failures_of(tasks: &mut Tasks) -> io::Result<UnboundedSender<Error>> {
+    if let Some(failures) = &tasks.workers.failures {
+        return Ok(failures.clone());
+    }
+    let (failures, mut received) = unbounded_channel();
+    tasks
+        .schedule
+        .watch(async move { received.recv().await.map_or(Ok(()), Err) })?;
+    Ok(tasks.workers.failures.insert(failures).clone())
 }
 
 struct Started {
@@ -298,28 +314,29 @@ struct Started {
 fn spawn_worker(
     new_vm: NewVm,
     origin: Origin,
-    failed: oneshot::Sender<Error>,
+    failures: UnboundedSender<Error>,
 ) -> Result<Started, Failure> {
-    let end = Arc::new(OnceLock::new());
+    let failure = Failed::default();
     let stop = Arc::new(Stop::default());
     let (requests, received) = unbounded_channel();
     let (alive, starter) = oneshot::channel();
     let (ready, names) = mpsc::channel();
     let serve_and_report = {
         let stop = stop.clone();
-        let end = end.clone();
+        let failure = failure.clone();
         move || {
             let serving = Serving {
                 requests: RefCell::new(received),
                 ready: Cell::new(Some(ready)),
                 has_failed_to_start: Cell::new(false),
-                end,
+                failure,
+                open_calls: Rc::default(),
             };
             if let Err(error) = serve(&new_vm, &origin, serving, starter, &stop)
                 && !stop.is_stopped()
             {
                 // Who started this may have ended already.
-                let _ = failed.send(error);
+                let _ = failures.send(error);
             }
         }
     };
@@ -332,9 +349,9 @@ fn spawn_worker(
             thread,
             stop,
             _alive: alive,
-            end: end.clone(),
+            failure: failure.clone(),
         },
-        caller: Caller { requests, end },
+        caller: Caller { requests, failure },
         names,
     })
 }
@@ -373,8 +390,22 @@ pub(crate) struct Serving {
     /// For the names of the functions, once.
     ready: Cell<Option<Ready>>,
     has_failed_to_start: Cell<bool>,
-    end: Arc<OnceLock<Error>>,
+    failure: Failed,
+    /// Has a clone in each call without an answer.
+    open_calls: Rc<()>,
 }
+
+/// What a worker does next.
+enum Next {
+    Serve(Request),
+    /// Look for calls that nothing goes on with. Luau only does so when a script makes something, and an idle worker makes nothing.
+    Collect,
+    End,
+}
+
+/// How long a worker is idle before it looks for forgotten calls. This doubles each time, so that calls that take long cost little.
+const FIRST_COLLECTION: Duration = Duration::from_secs(1);
+const LONGEST_BETWEEN_COLLECTIONS: Duration = Duration::from_secs(60);
 
 /// Of the functions of a worker, in the order of their places.
 type Names = Vec<Box<[u8]>>;
@@ -395,19 +426,31 @@ impl Serving {
             self.has_failed_to_start.set(true);
         }
         if !self.has_failed_to_start.get() {
-            let _ = self.end.set(error.clone());
+            let _ = self.failure.set(error.clone());
         }
     }
 
-    /// Nothing when nobody can call any more.
-    async fn next(&self) -> Option<Request> {
-        poll_fn(|context| self.requests.borrow_mut().poll_recv(context)).await
+    /// Waits for a call, or for the end when nobody can call any more.
+    async fn next(&self, until_collection: Duration) -> Next {
+        let request = poll_fn(|context| self.requests.borrow_mut().poll_recv(context));
+        let request = if Rc::strong_count(&self.open_calls) > 1 {
+            match timeout(until_collection, request).await {
+                Ok(request) => request,
+                Err(_) => return Next::Collect,
+            }
+        } else {
+            request.await
+        };
+        request.map_or(Next::End, Next::Serve)
     }
 }
 
 /// A call of the worker, as `worker.luau` holds it. It can be answered once. The caller hears of it when Luau has collected this
 /// without an answer. Scripts cannot make one, or get at that of another call.
-type PendingCall = Cell<Option<oneshot::Sender<Reply>>>;
+struct PendingCall {
+    reply: Cell<Option<oneshot::Sender<Reply>>>,
+    _open: Rc<()>,
+}
 
 /// Tells it apart from everything else that a script can have.
 const PENDING_CALL_TAG: c_int = 1;
@@ -421,14 +464,15 @@ unsafe extern "C-unwind" fn drop_pending_call(_: *mut lua_State, call: *mut c_vo
 ///
 /// # Safety
 /// `l` must be running a call in the VM of a worker.
-unsafe fn push_request(l: *mut lua_State, request: Request) -> c_int {
+unsafe fn push_request(l: *mut lua_State, request: Request, open: Rc<()>) -> c_int {
     const { assert!(align_of::<PendingCall>() <= 8, "Luau aligns to 8 bytes") };
     // SAFETY: as above, and Luau gives it as much memory as this needs.
     unsafe {
         let memory = lua_newuserdatatagged(l, size_of::<PendingCall>(), PENDING_CALL_TAG);
-        memory
-            .cast::<PendingCall>()
-            .write(Cell::new(Some(request.reply)));
+        memory.cast::<PendingCall>().write(PendingCall {
+            reply: Cell::new(Some(request.reply)),
+            _open: open,
+        });
         lua_pushnumber(l, request.function as f64);
         2 + request.arguments.push(l)
     }
@@ -442,7 +486,7 @@ unsafe fn reply(l: *mut lua_State, reply: Reply) {
     // SAFETY: as above. Only `push_request` makes something with this tag.
     unsafe {
         let call = lua_touserdatatagged(l, 1, PENDING_CALL_TAG).cast::<PendingCall>();
-        if let Some(sender) = call.as_ref().and_then(Cell::take) {
+        if let Some(sender) = call.as_ref().and_then(|call| call.reply.take()) {
             // It fails if the caller was cancelled.
             let _ = sender.send(reply);
         }
@@ -542,20 +586,28 @@ unsafe extern "C-unwind" fn refuse(l: *mut lua_State) -> c_int {
 }
 
 unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
-    // SAFETY: called by Luau.
+    // SAFETY: called by Luau, with a number.
     unsafe {
         let serving = serving(l);
+        let until_collection = FIRST_COLLECTION
+            .saturating_mul(2_u32.saturating_pow(luaL_checknumber(l, 1) as u32))
+            .min(LONGEST_BETWEEN_COLLECTIONS);
         wait_for_call(
             l,
             Box::pin(async move {
-                let call = serving.next().await;
-                let finish: Finish = Box::new(move |state| match call {
+                let next = serving.next(until_collection).await;
+                let finish: Finish = Box::new(move |state| match next {
                     // SAFETY: the state is that of this call.
-                    Some(request) => {
-                        let count = push_request(state.0, request);
+                    Next::Serve(request) => {
+                        let count = push_request(state.0, request, serving.open_calls.clone());
                         state.return_pushed(count)
                     }
-                    None => state.return_nothing(),
+                    Next::Collect => {
+                        // SAFETY: as above, and no reference into the VM is held here.
+                        lua_gc(state.0, LUA_GCCOLLECT, 0);
+                        state.return_boolean(false)
+                    }
+                    Next::End => state.return_nothing(),
                 });
                 finish
             }),
@@ -627,11 +679,13 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
             l,
             Box::pin(async move {
                 let answer = answer.await.unwrap_or_else(|_| {
-                    let end = caller
-                        .end
+                    let reason = caller
+                        .failure
                         .get()
-                        .map_or("nothing in the worker goes on with this call", |end| end);
-                    Err(end.into())
+                        .map_or("nothing in the worker goes on with this call", |error| {
+                            error
+                        });
+                    Err(reason.into())
                 });
                 let finish: Finish = Box::new(move |state| match answer {
                     Ok(results) => state.return_copy(&results),

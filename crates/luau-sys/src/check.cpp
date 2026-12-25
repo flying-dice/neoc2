@@ -54,6 +54,7 @@ static_assert(LUA_BREAK == 6);
 static_assert(LUA_MULTRET == -1);
 static_assert(LUA_COSUS == 1);
 static_assert(LUA_COFIN == 3);
+static_assert(LUA_GCCOLLECT == 2);
 static_assert(LUA_COERR == 4);
 
 CHECK(lua_callbacks, lua_Callbacks* (*)(lua_State*));
@@ -64,6 +65,7 @@ CHECK(lua_concat, void (*)(lua_State*, int));
 CHECK(lua_costatus, int (*)(lua_State*, lua_State*));
 CHECK(lua_cpcall, int (*)(lua_State*, lua_CFunction, void*));
 CHECK(lua_createtable, void (*)(lua_State*, int, int));
+CHECK(lua_gc, int (*)(lua_State*, int, int));
 CHECK(lua_getfield, int (*)(lua_State*, int, const char*));
 CHECK(lua_getinfo, int (*)(lua_State*, int, const char*, lua_Debug*));
 CHECK(lua_getlightuserdataname, const char* (*)(lua_State*, int));

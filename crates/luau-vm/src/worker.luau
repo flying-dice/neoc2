@@ -23,7 +23,11 @@ end
 
 local names, functions = {}, {}
 for name, value in next, module do
-	if type(name) == "string" and type(value) == "function" then
+	if type(value) == "function" then
+		if type(name) ~= "string" then
+			refuse(`{path}: a function of a worker needs a name, and the key of this one is a {type(name)}`)
+			return
+		end
 		names[#names + 1] = name
 		functions[#functions + 1] = value
 	end
@@ -46,12 +50,18 @@ local function run(call, called, ...)
 	reply(call, pcall(called, ...))
 end
 
+local collections = 0
+
+-- `next_call` returns `false` after a collection, and nothing at the end.
 local function start(call, place, ...)
 	if call then
+		collections = 0
 		spawn(run, call, functions[place], ...)
+	else
+		collections += 1
 	end
-	return call
+	return call ~= nil
 end
 
-while start(next_call()) do
+while start(next_call(collections)) do
 end

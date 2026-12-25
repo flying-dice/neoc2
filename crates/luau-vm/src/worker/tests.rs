@@ -40,7 +40,7 @@ const MODULES: &[Module] = &[
     },
 ];
 
-const FILES: [(&str, &str); 8] = [
+const FILES: [(&str, &str); 9] = [
     (
         "echo",
         "local calls = 0
@@ -75,6 +75,7 @@ const FILES: [(&str, &str); 8] = [
     ("starts_itself", "return vm.create('./starts_itself')"),
     ("starts_busy", "local busy = vm.create('./busy') return { spin = function() busy.spin() end }"),
     ("nothing", "return 1"),
+    ("list", "return { print }"),
     ("fails", "error({ code = 'closed' })"),
     ("fails_badly", "error(setmetatable({}, { __tostring = function() error() end }))"),
 ];
@@ -235,6 +236,7 @@ fn every_call_gets_one_answer() {
         why(worker.echo, print)
         why(worker.echo, { { print } })
         why(vm.create, './nothing')
+        why(vm.create, './list')
         why(vm.create, './missing')
         why(vm.create, './starts_itself')
         why(vm.create)
@@ -260,6 +262,7 @@ fn every_call_gets_one_answer() {
         "a worker shares no memory, so a function cannot go to or from it;",
         "a worker shares no memory, so a function cannot go to or from it;",
         "./nothing: a worker must return a table with functions;",
+        "./list: a function of a worker needs a name, and the key of this one is a number;",
         "could not resolve child component \"missing\";",
         "too many workers that start another one while they load;",
         "missing argument #1 to 'create' (string expected);",
@@ -367,6 +370,18 @@ fn a_call_that_the_worker_forgets_fails() {
     assert_eq!(
         notes(source),
         "nothing in the worker goes on with this call"
+    );
+}
+
+#[test]
+fn an_idle_worker_finds_the_call_that_it_forgot() {
+    let source = "
+        local worker = vm.create('./echo')
+        note(select(2, pcall(worker.forget)))
+        note(worker.echo('goes on'))";
+    assert_eq!(
+        notes(source),
+        "nothing in the worker goes on with this call goes on"
     );
 }
 

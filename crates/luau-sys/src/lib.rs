@@ -66,6 +66,7 @@ pub const LUA_BREAK: c_int = 6;
 pub const LUA_MULTRET: c_int = -1;
 pub const LUA_COSUS: c_int = 1;
 pub const LUA_COFIN: c_int = 3;
+pub const LUA_GCCOLLECT: c_int = 2;
 pub const LUA_COERR: c_int = 4;
 
 mod require;
@@ -81,6 +82,7 @@ unsafe extern "C-unwind" {
     pub fn lua_cpcall(l: *mut lua_State, f: Option<lua_CFunction>, data: *mut c_void) -> c_int;
     pub fn lua_createtable(l: *mut lua_State, items: c_int, fields: c_int);
     pub fn lua_error(l: *mut lua_State) -> !;
+    pub fn lua_gc(l: *mut lua_State, what: c_int, data: c_int) -> c_int;
     pub fn lua_getfield(l: *mut lua_State, index: c_int, name: *const c_char) -> c_int;
     pub fn lua_getinfo(
         l: *mut lua_State,

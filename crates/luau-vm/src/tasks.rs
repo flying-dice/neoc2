@@ -89,8 +89,8 @@ pub fn task_functions() -> Vec<Offer> {
 }
 
 /// # Safety
-/// `l` must be running a protected call in a VM where nothing has run, and `tasks` must live as long as the VM. Only this file
-/// may use it from now on.
+/// `l` must be running a protected call in a VM where nothing has run, and `tasks` must live as long as the VM. From now on, only
+/// `with_tasks` may use it while a script runs, and only `Vm::tasks` while the VM is idle.
 pub(crate) unsafe fn install(l: *mut lua_State, tasks: *mut Tasks) {
     // SAFETY: as above. There is room for the few values pushed here.
     unsafe {

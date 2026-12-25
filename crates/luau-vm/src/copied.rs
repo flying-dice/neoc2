@@ -36,12 +36,12 @@ enum Shared {
 }
 
 impl Copied {
-    /// Copies the values on the stack from `first` on. The error says which type cannot leave its VM, such as a function.
+    /// Copies the values on the stack from the index `first` on, which counts from 1. That is nothing if `first` is behind the last. The error says which type cannot leave its VM, such as a function.
     ///
     /// Like Lute, it leaves out metatables, and does not copy whether a table is frozen.
     ///
     /// # Safety
-    /// `l` must be running a call.
+    /// `l` must be running a call, and `first` must be positive.
     pub unsafe fn read(l: *mut lua_State, first: c_int) -> Result<Self, String> {
         // SAFETY: as above.
         unsafe {
