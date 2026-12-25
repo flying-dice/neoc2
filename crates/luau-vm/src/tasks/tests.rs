@@ -638,6 +638,28 @@ fn the_limit_of_the_memory_names_the_line_of_the_task() {
 }
 
 /// Valgrind sees what leaks, and what is used after it was freed.
+
+#[test]
+fn a_limit_also_ends_what_shows_an_error() {
+    let mut vm = vm();
+    vm.limit(Limits {
+        memory: Some(4 << 20),
+        ..Limits::default()
+    });
+    let start = Instant::now();
+    let source = "
+        task.delay(60, note, 'never')
+        local function show() return string.rep('x', 8000000) end
+        task.spawn(error, setmetatable({}, { __tostring = show }))
+        task.wait(60)";
+    let error = run_in(&mut vm, source).1.unwrap_err();
+    assert!(
+        error.ends_with("the script needs more memory than its limit of 4 MiB"),
+        "{error}"
+    );
+    assert!(start.elapsed() < Duration::from_secs(30));
+}
+
 #[test]
 fn running_out_of_memory_leaves_the_vm_in_order() {
     // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.

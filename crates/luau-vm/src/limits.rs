@@ -22,6 +22,9 @@ pub struct Limits {
     pub time: Option<Duration>,
     /// How many bytes the VM may hold while a script runs, its own libraries included: about 0.35 MB.
     /// What Rust functions hold themselves, compiling and native code do not count.
+    ///
+    /// What the script no longer uses counts until it is collected, which happens as memory fills up. One
+    /// piece that is larger than half of what is free can be refused before that.
     pub memory: Option<usize>,
 }
 
@@ -39,7 +42,7 @@ pub(crate) struct Limiter {
     deadline: Cell<Option<Instant>>,
     /// Whether `stopped` is for memory that was refused, and nothing has shown yet who asked for it.
     /// Luau asks for some during a collection too, and can do without.
-    refused_just_now: Cell<bool>,
+    pending_refusal: Cell<bool>,
     /// Why the script was stopped, for its host.
     stopped: RefCell<Option<Stopped>>,
 }
@@ -57,7 +60,7 @@ impl Limiter {
             collect_above: Cell::new(usize::MAX),
             main: Cell::new(ptr::null_mut()),
             memory_limited_coroutine: Cell::new(ptr::null_mut()),
-            refused_just_now: Cell::new(false),
+            pending_refusal: Cell::new(false),
             deadline: Cell::new(None),
             stopped: RefCell::default(),
         }
@@ -216,7 +219,7 @@ impl Limiter {
         let limit = size_text(limit);
         let reason = format!("the script needs more memory than its limit of {limit}");
         if !self.was_stopped() {
-            self.refused_just_now.set(true);
+            self.pending_refusal.set(true);
         }
         // SAFETY: as above.
         unsafe {
@@ -280,13 +283,13 @@ impl Limiter {
     pub unsafe fn collect(&self, l: *mut lua_State) {
         // SAFETY: as above, and it raises nothing: Luau catches what can fail in a collection.
         unsafe { lua_gc(l, LUA_GCCOLLECT, 0) };
-        self.excuse_refusal();
+        self.excuse_pending_refusal();
         self.plan_collection();
     }
 
     /// The refusal was during a collection, so it stops no script.
-    fn excuse_refusal(&self) {
-        if self.refused_just_now.take() {
+    fn excuse_pending_refusal(&self) {
+        if self.pending_refusal.take() {
             self.stopped.take();
         }
     }
@@ -301,10 +304,10 @@ impl Limiter {
     /// `l` must be running, and Luau at such a step.
     unsafe fn at_collection_step(&self, l: *mut lua_State, phase: c_int) {
         if phase > 0 {
-            self.excuse_refusal();
+            self.excuse_pending_refusal();
         }
         // What was refused before this step, a script had asked for.
-        self.refused_just_now.set(false);
+        self.pending_refusal.set(false);
         if self.used.get() > self.collect_above.get() {
             // SAFETY: as above.
             unsafe { self.collect(l) };
@@ -327,7 +330,8 @@ unsafe extern "C-unwind" fn allocate(
     // limit while a main state is attached, and a script for it only while that script is alive.
     unsafe {
         let limiter = &*limiter.cast::<Limiter>();
-        let used = limiter.used.get() - old_size + new_size;
+        // More than an address can count is over any limit, and `realloc` refuses it.
+        let used = (limiter.used.get() - old_size).saturating_add(new_size);
         // Luau counts on it that memory can always be made smaller.
         if new_size > old_size && used > limiter.collect_above.get() {
             if let Some(limit) = limiter.limits.get().memory
@@ -444,27 +448,84 @@ unsafe fn interrupt_of<'vm>(l: *mut lua_State) -> &'vm AtomicPtr<()> {
     unsafe { AtomicPtr::from_ptr((&raw mut (*lua_callbacks(l)).interrupt).cast()) }
 }
 
-/// The line that `l` runs, as Luau puts it before an error, or nothing. Needs no memory of Luau's.
+/// The line that runs, as Luau puts it before an error, or nothing: in `l`, or in what that has resumed.
+/// Needs no memory of Luau's.
 ///
 /// # Safety
 /// `l` must be alive.
 unsafe fn place(l: *mut lua_State) -> String {
-    let mut function = MaybeUninit::<lua_Debug>::zeroed();
-    // SAFETY: `lua_getinfo` fills in what "s" and "l" stand for, or returns 0. All zeros are valid.
-    unsafe {
-        for level in 0.. {
-            if lua_getinfo(l, level, c"sl".as_ptr(), function.as_mut_ptr()) == 0 {
-                break;
-            }
-            let function = function.assume_init_ref();
-            // A function of C or Rust has no line.
-            if function.currentline > 0 {
-                let file = CStr::from_ptr(function.short_src).to_string_lossy();
-                return format!("{file}:{}: ", function.currentline);
-            }
+    let mut found = String::new();
+    let mut seen = Vec::new();
+    let mut running = Some(l);
+    while let Some(l) = running {
+        seen.push(l);
+        // SAFETY: as above, and what `l` has resumed is alive for as long as that runs.
+        unsafe {
+            found = line_of(l).unwrap_or(found);
+            running = resumed_by(l, &seen);
         }
     }
-    String::new()
+    found
+}
+
+/// # Safety
+/// `l` must be alive.
+unsafe fn line_of(l: *mut lua_State) -> Option<String> {
+    (0..)
+        // SAFETY: as above.
+        .map_while(|level| unsafe { function_at(l, level) })
+        .find_map(|function| match function {
+            Function::Luau { line } => Some(line),
+            Function::C => None,
+        })
+}
+
+/// The coroutine or module that `l` runs at the moment, if any. Luau does not say, but the function that
+/// runs it is in C, and has it among its values. `seen` has those that wait for `l` itself.
+///
+/// # Safety
+/// `l` must be alive.
+unsafe fn resumed_by(l: *mut lua_State, seen: &[*mut lua_State]) -> Option<*mut lua_State> {
+    // SAFETY: as above. The values of a function in C can be read, and an index without a value has none.
+    unsafe {
+        let Function::C = function_at(l, 0)? else {
+            return None;
+        };
+        (1..=lua_gettop(l))
+            .chain([FIRST_UPVALUE])
+            .map(|index| lua_tothread(l, index))
+            .filter(|other| !other.is_null() && !seen.contains(other))
+            .find(|other| lua_costatus(l, *other) == LUA_CONOR)
+    }
+}
+
+enum Function {
+    /// The line as `file:12: `.
+    Luau { line: String },
+    /// Or Rust.
+    C,
+}
+
+/// A function that `l` is in, from the one that runs at level 0 to the first one.
+///
+/// # Safety
+/// `l` must be alive.
+unsafe fn function_at(l: *mut lua_State, level: c_int) -> Option<Function> {
+    let mut function = MaybeUninit::<lua_Debug>::zeroed();
+    // SAFETY: as above. `lua_getinfo` fills in what "s" and "l" stand for, or returns 0. All zeros are
+    // valid. The name of the file can be in `function` itself, which does not move.
+    unsafe {
+        if lua_getinfo(l, level, c"sl".as_ptr(), function.as_mut_ptr()) == 0 {
+            return None;
+        }
+        let function = function.assume_init_ref();
+        if function.currentline <= 0 {
+            return Some(Function::C);
+        }
+        let file = CStr::from_ptr(function.short_src).to_string_lossy();
+        let line = format!("{file}:{}: ", function.currentline);
+        Some(Function::Luau { line })
+    }
 }
 
 /// With less garbage than this, a script near its limit would do nothing but collect.
