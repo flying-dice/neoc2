@@ -74,24 +74,35 @@ mod system {
         pub(crate) fn read(self, max_size: usize, program: &mut Child) -> io::Result<[Vec<u8>; 2]> {
             let mut both = [Vec::new(), Vec::new()];
             let mut part = vec![0; SIZE_OF_PART];
-            let mut left: Vec<_> = self.0.into_iter().zip(&mut both).collect();
-            while !left.is_empty() {
-                let place = wait_for_one(&left, program)?;
-                let (source, output) = &mut left[place];
-                match source.read(&mut part) {
-                    Ok(0) => drop(left.remove(place)),
-                    Ok(read) => {
-                        append_within(output, &part[..read], max_size)?;
-                        // The other is first now. Otherwise it would wait for as long as this one always has something.
-                        left.rotate_left(place + 1);
-                    }
-                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                    Err(error) => return Err(error),
-                }
+            let mut left = self.0.into_iter().zip(&mut both).collect();
+            while !Vec::is_empty(&left) {
+                read_part(&mut left, &mut part, max_size, program)?;
             }
             drop(left);
             Ok(both)
         }
+    }
+
+    /// Waits until one of them has something, and adds that to its output. One that was closed is gone then.
+    fn read_part(
+        left: &mut Vec<(PipeReader, &mut Vec<u8>)>,
+        part: &mut [u8],
+        max_size: usize,
+        program: &mut Child,
+    ) -> io::Result<()> {
+        let place = wait_for_one(left, program)?;
+        let (source, output) = &mut left[place];
+        match source.read(part) {
+            Ok(0) => drop(left.remove(place)),
+            Ok(read) => {
+                append_within(output, &part[..read], max_size)?;
+                // The other is first now. Otherwise it would wait for as long as this one always has something.
+                left.rotate_left(place + 1);
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+        Ok(())
     }
 
     /// The place of the first one that has something to read or was closed.
@@ -113,6 +124,26 @@ mod system {
                 return Ok(ready);
             }
         }
+    }
+
+    #[test]
+    fn two_that_always_have_something_take_turns() {
+        use std::io::Write;
+
+        let mut program = Command::new("true").spawn().unwrap();
+        let pipes = [(); 2].map(|()| {
+            let (reader, mut writer) = io::pipe().unwrap();
+            writer.write_all(b"pears").unwrap();
+            (reader, writer)
+        });
+        let mut both = [Vec::new(), Vec::new()];
+        let readers = pipes.iter().map(|(reader, _)| reader.try_clone().unwrap());
+        let mut left = readers.zip(&mut both).collect();
+        for _ in 0..4 {
+            read_part(&mut left, &mut [0], 5, &mut program).unwrap();
+        }
+        assert_eq!(both, [b"pe", b"pe"]);
+        program.wait().unwrap();
     }
 }
 

@@ -2,19 +2,19 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 97 | 33 |
+| all | 100 | 33 |
 | associated function | 5 | 5 |
 | crate | 2 | 0 |
 | enum | 3 | 0 |
-| field | 0 | 6 |
-| function | 36 | 3 |
+| field | 0 | 7 |
+| function | 37 | 3 |
 | macro | 0 | 1 |
-| method | 1 | 6 |
+| method | 2 | 5 |
 | module | 40 | 4 |
 | primitive type | 1 | 0 |
 | struct | 8 | 1 |
 | type alias | 1 | 0 |
-| variant | 0 | 7 |
+| variant | 1 | 7 |
 
 ## Every public item
 
@@ -40,7 +40,7 @@
 - variant `paths::hidden_by_constructors::Cube`: not available: scripts only get functions
 - function `paths::hidden_by_constructors::Cube`: offered as `() -> ()`
 - enum `paths::hidden_by_constructors::Shape`: a table
-- variant `paths::hidden_by_constructors::Square`: not available: it gives `paths::hidden_by_constructors::Shape`
+- variant `paths::hidden_by_constructors::Square`: offered as `(f64) -> paths::hidden_by_constructors::Shape`
 - field `paths::hidden_by_constructors::Square::0`: not available: scripts only get functions
 - struct `paths::hidden_by_constructors::Unfinished`: a table
 - struct `paths::hidden_by_constructors::Voice`: a table
@@ -72,9 +72,12 @@
 - module `paths::hides_variants`: a table
 - function `paths::hides_variants::Circle`: offered as `() -> u32`
 - variant `paths::hides_variants::Circle`: not available: scripts only get functions
+- function `paths::hides_variants::Cube`: offered as `(f64) -> paths::hides_variants::Shape`
+- variant `paths::hides_variants::Cube`: not available: rustc refuses it: its path leads to another item
+- field `paths::hides_variants::Cube::0`: not available: scripts only get functions
 - enum `paths::hides_variants::Shape`: a table
 - function `paths::hides_variants::Square`: offered as `() -> u32`
-- variant `paths::hides_variants::Square`: not available: it gives `paths::hides_variants::Shape`
+- variant `paths::hides_variants::Square`: not available: rustc refuses it: this function takes 0 arguments but 1 argument was supplied
 - field `paths::hides_variants::Square::0`: not available: scripts only get functions
 - module `paths::insides`: not available: it is not in stable Rust (`insides`)
 - function `paths::insides::hidden_away`: not available: it is not in stable Rust (`insides`)
@@ -110,7 +113,7 @@
 - struct `paths::stability::Cursor`: a table
 - associated function `paths::stability::Cursor::as_unstable_as_the_block`: not available: it is not in stable Rust (`insides`)
 - associated function `paths::stability::Cursor::count`: offered as `() -> u32`
-- method `paths::stability::Cursor::method`: not available: it takes `&paths::stability::Cursor`
+- method `paths::stability::Cursor::method`: offered as `(&paths::stability::Cursor) -> ()`
 - method `paths::stability::Cursor::method_as_unstable_as_the_block`: not available: it is not in stable Rust (`insides`)
 - module `paths::stability::area`: not available: it is not in stable Rust (`insides`)
 - function `paths::stability::area`: offered as `() -> ()`

@@ -33,7 +33,8 @@ impl Ord for Name {
             if upper < 128 && other_upper < 128 {
                 return upper.cmp(&other_upper);
             }
-            // In parts, so that a long name is not copied for a difference at its start. Both are as long, or the order is wrong.
+            // In parts, so that a long name is not copied for a difference at its start. Both parts must have
+            // the same limit, or a name could seem to end before the other.
             let order = compare_as_system(
                 iter::once(unit)
                     .chain(units.by_ref().take(MORE_UNITS))

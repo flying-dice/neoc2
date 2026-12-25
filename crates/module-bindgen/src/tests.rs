@@ -1,6 +1,8 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use crate::plan::{
-    Answer, Binding, CodeSource, Item, LUAU_KEYWORDS, LuauType, Offer, Parameter, Plan, System,
-    Systems, Type,
+    Answer, Binding, CodeSource, Definition, HeldType, Item, LUAU_KEYWORDS, LuauType, Offer,
+    Parameter, Plan, System, Systems, Type,
 };
 
 /// Of the crate `shop` on a system, with these modules and functions.
@@ -32,6 +34,7 @@ fn plan(os: &str, modules: &[&str], functions: &[&str]) -> Plan {
     });
     Plan {
         crate_name: "shop".to_owned(),
+        crate_ids: BTreeSet::new(),
         items: items.collect(),
         systems: systems.clone(),
     }
@@ -150,6 +153,252 @@ fn plans_of_two_crates_cannot_be_merged() {
     );
 }
 
+#[test]
+fn a_merged_plan_cannot_be_merged_again() {
+    let on = |os| plan(os, &[], &["shop::price"]);
+    let merged = Plan::merge([on("linux"), on("windows")]).unwrap();
+    let error = Plan::merge([merged, on("macos")]).err();
+    assert_eq!(
+        error.as_deref(),
+        Some("a plan for several systems cannot be merged again")
+    );
+}
+
+/// A plan with functions that each give a value of a type. The three texts are the path of the function, that of the type, and
+/// where `dep` defines the type.
+fn plan_with_types(os: &str, functions: &[(&str, &str, &str)]) -> Plan {
+    let paths: Vec<_> = functions.iter().map(|(path, _, _)| *path).collect();
+    let mut plan = plan(os, &[], &paths);
+    let systems = plan.systems.clone();
+    for (item, (_, path, definition)) in plan.items.iter_mut().zip(functions) {
+        let Answer::Offered(Offer::Function(bindings)) = &mut item.answer else {
+            unreachable!()
+        };
+        bindings[0].result = Type {
+            rust: "_".to_owned(),
+            luau: LuauType::Held(HeldType {
+                path: (*path).to_owned(),
+                hidden_on: Systems::new(),
+                definitions: BTreeMap::from([(
+                    Definition {
+                        crate_name: "dep".to_owned(),
+                        crate_id: None,
+                        path: (*definition).to_owned(),
+                    },
+                    systems.clone(),
+                )]),
+            }),
+        };
+    }
+    plan
+}
+
+#[test]
+fn a_type_can_be_defined_elsewhere_on_each_system() {
+    let on = |os, definition| plan_with_types(os, &[("shop::open", "shop::Handle", definition)]);
+    let plan = Plan::merge([on("linux", "::unix::A"), on("windows", "::windows::B")]).unwrap();
+    assert_eq!(plan.items.len(), 1);
+    let types = plan.luau_types();
+    assert!(types.contains("open: () -> Handle,"), "{types}");
+    assert_eq!(types.matches("export type Handle").count(), 1, "{types}");
+}
+
+/// As from a module that is private on Linux.
+#[test]
+fn a_type_can_be_hidden_on_some_systems() {
+    let functions = [("shop::open", "shop::sys::Handle", "::sys::Handle")];
+    let mut on_linux = plan_with_types("linux", &functions);
+    hide(on_linux.each_held_type_mut());
+    let on_windows = plan_with_types("windows", &functions);
+    let types = Plan::merge([on_linux, on_windows]).unwrap().luau_types();
+    assert!(types.contains("open: () -> sys_Handle,"), "{types}");
+    assert_eq!(types.matches("export type sys_").count(), 1, "{types}");
+}
+
+#[test]
+fn types_that_differ_on_each_system_do_so_on_all() {
+    let on = |os, x, y| {
+        let functions = [("shop::x", "shop::X", x), ("shop::y", "shop::Y", y)];
+        plan_with_types(os, &functions)
+    };
+    let plan = Plan::merge([on("linux", "::A", "::B"), on("windows", "::B", "::A")]).unwrap();
+    let types = plan.luau_types();
+    let expected = [
+        "dep::A on linux or dep::B on windows",
+        "dep::A on windows or dep::B on linux",
+    ];
+    assert_eq!(brands(&types), BTreeSet::from(expected), "{types}");
+}
+
+fn brands(types: &str) -> BTreeSet<&str> {
+    let after = types.split(r#"["@type"]: ""#).skip(1);
+    after
+        .map(|after| after.split_once('"').unwrap().0)
+        .collect()
+}
+
+#[test]
+fn a_type_is_the_same_one_whatever_name_a_crate_has_for_it() {
+    let merged = |path: &str| {
+        let on = |os, definition| plan_with_types(os, &[("shop::open", path, definition)]);
+        Plan::merge([on("linux", "::unix::A"), on("windows", "::windows::B")]).unwrap()
+    };
+    let [one, other] = ["dep::Handle", "shop::Handle"].map(|path| merged(path).luau_types());
+    assert_eq!(brands(&one), brands(&other));
+}
+
+/// The plan has two types, and each comes from another version of `dep`.
+fn define_in_versions(plan: &mut Plan, ids: [u64; 2]) {
+    for (of, id) in plan.each_held_type_mut().zip(ids) {
+        let mut definition = of.definitions.pop_first().unwrap();
+        definition.0.crate_id = Some(id);
+        of.definitions.extend([definition]);
+    }
+}
+
+fn hide_second_type(plan: &mut Plan) {
+    hide(plan.each_held_type_mut().skip(1));
+}
+
+fn hide<'a>(types: impl Iterator<Item = &'a mut HeldType>) {
+    for of in types {
+        of.hidden_on = of.definitions.values().flatten().cloned().collect();
+    }
+}
+
+/// The module of this version of `shop` does not know the methods of the other one, but some other module can give them.
+#[test]
+fn a_type_of_another_version_of_the_crate_can_have_any_method() {
+    let functions = [
+        ("shop::new", "shop::inside::Till", "::inside::Till"),
+        ("shop::old", "shop::Token", "::Token"),
+    ];
+    let mut plan = plan_with_types("linux", &functions);
+    define_in_versions(&mut plan, [0xa1, 0xb2]);
+    plan.crate_ids = BTreeSet::from([0xa1]);
+    for of in plan.each_held_type_mut() {
+        let definitions = std::mem::take(&mut of.definitions).into_iter();
+        let in_shop = definitions.map(|(mut definition, systems)| {
+            definition.crate_name = "shop".to_owned();
+            (definition, systems)
+        });
+        of.definitions = in_shop.collect();
+    }
+    hide(plan.each_held_type_mut());
+    let types = plan.luau_types();
+    let after = |brand| types.split_once(brand).unwrap().1.lines().next().unwrap();
+    assert!(
+        !after("shop#a1::inside::Till").contains("__index"),
+        "{types}"
+    );
+    assert!(after("shop#b2::Token").contains("__index: any"), "{types}");
+}
+
+/// As from two versions of `dep`, none of which `shop` passes on.
+#[test]
+fn two_types_with_one_path_stay_two() {
+    let functions = [
+        ("shop::old", "dep::Token", "::Token"),
+        ("shop::new", "dep::Token", "::Token"),
+    ];
+    let on = |os| {
+        let mut plan = plan_with_types(os, &functions);
+        define_in_versions(&mut plan, [0xa1, 0xb2]);
+        hide(plan.each_held_type_mut());
+        plan
+    };
+    let types = Plan::merge([on("linux"), on("windows")])
+        .unwrap()
+        .luau_types();
+    let expected = BTreeSet::from(["dep#a1::Token", "dep#b2::Token"]);
+    assert_eq!(brands(&types), expected, "{types}");
+    assert_eq!(types.matches("export type dep_Token").count(), 2, "{types}");
+}
+
+/// The second type has the path of the first one, but is another one.
+const PUBLIC_AND_HIDDEN_TOKEN: [(&str, &str, &str); 2] = [
+    ("shop::Token::copy", "shop::Token", "::Token"),
+    ("shop::old", "shop::Token", "::Token"),
+];
+
+/// As from an older version of `shop`, which something that it uses still has.
+#[test]
+fn a_hidden_type_does_not_get_the_methods_of_what_has_its_path() {
+    let mut plan = plan_with_types("linux", &PUBLIC_AND_HIDDEN_TOKEN);
+    define_in_versions(&mut plan, [0xa1, 0xb2]);
+    hide_second_type(&mut plan);
+    let types = plan.luau_types();
+    let functions = "type TokenFunctions = {\n    copy: () -> Token,\n}";
+    assert!(types.contains(functions), "{types}");
+    assert!(types.contains("old: () -> Token_,"), "{types}");
+    assert_eq!(types.matches("type Token_").count(), 1, "{types}");
+    assert!(!types.contains("Token_Functions"), "{types}");
+}
+
+/// As before, from each system with its own ids.
+#[test]
+fn a_public_type_is_one_on_all_systems_beside_a_hidden_one_with_its_path() {
+    let on = |os, ids| {
+        let mut plan = plan_with_types(os, &PUBLIC_AND_HIDDEN_TOKEN);
+        define_in_versions(&mut plan, ids);
+        hide_second_type(&mut plan);
+        plan
+    };
+    let plans = [on("linux", [0xa1, 0xb2]), on("windows", [0xc3, 0xd4])];
+    let types = Plan::merge(plans).unwrap().luau_types();
+    let public = r#"dep#a1::Token on linux or dep#c3::Token on windows"#;
+    let expected = BTreeSet::from([public, "dep#b2::Token", "dep#d4::Token"]);
+    assert_eq!(brands(&types), expected, "{types}");
+}
+
+#[test]
+fn a_name_can_be_a_type_on_one_system_and_a_module_on_another() {
+    let on_linux = plan_with_types(
+        "linux",
+        &[("shop::Handle::open", "shop::Handle", "::Handle")],
+    );
+    let on_windows = plan("windows", &["shop::Handle"], &["shop::Handle::open"]);
+    let bindings = Plan::merge([on_linux, on_windows]).unwrap().bindings();
+    for line in [
+        r#"#[cfg(target_os = "linux")] methods_of: ::std::option::Option::Some("#,
+        r#"#[cfg(not(target_os = "linux"))] methods_of: ::std::option::Option::None,"#,
+    ] {
+        assert!(bindings.contains(line), "{bindings}");
+    }
+}
+
+/// As when an older version of `shop` has the type on Linux, where this one has a module instead.
+#[test]
+fn a_type_only_has_the_methods_of_its_path_where_the_path_leads_to_it() {
+    let mut on_linux = plan_with_types("linux", &[("shop::open", "shop::Token", "::Token")]);
+    hide(on_linux.each_held_type_mut());
+    on_linux
+        .items
+        .extend(plan("linux", &["shop::Token"], &["shop::Token::copy"]).items);
+    let functions = [
+        ("shop::open", "shop::Token", "::Token"),
+        ("shop::Token::parse", "shop::Token", "::Token"),
+    ];
+    let on_windows = plan_with_types("windows", &functions);
+    let plan = Plan::merge([on_linux, on_windows]).unwrap();
+    let bindings = plan.bindings();
+    for line in [
+        r#"#[cfg(target_os = "windows")] methods_of: ::std::option::Option::Some("#,
+        r#"#[cfg(not(target_os = "windows"))] methods_of: ::std::option::Option::None,"#,
+    ] {
+        assert!(bindings.contains(line), "{bindings}");
+    }
+    let types = plan.luau_types();
+    let (_, functions) = types.split_once("type TokenFunctions = {").unwrap();
+    let (functions, _) = functions.split_once('}').unwrap();
+    assert!(functions.contains("parse:"), "{types}");
+    assert!(
+        functions.contains("--- Scripts only get it on windows."),
+        "{types}"
+    );
+    assert!(!functions.contains("copy:"), "{types}");
+}
+
 /// As with C's `long`. A script gets a type that holds for both, or the documentation says which is where.
 #[test]
 fn what_a_call_gives_can_differ_between_systems() {
@@ -219,4 +468,28 @@ fn what_a_call_gives_can_differ_between_systems() {
         on("windows", vec![LuauType::Text], LuauType::Text),
     ]);
     assert!(types.contains("price: (string) -> ...any,"), "{types}");
+}
+
+#[test]
+fn the_functions_of_a_module_are_no_methods_of_a_type_on_another_system() {
+    let on_linux = plan_with_types("linux", &[("shop::open", "shop::Handle", "::Handle")]);
+    let on_windows = plan("windows", &["shop::Handle"], &["shop::Handle::list"]);
+    let types = Plan::merge([on_linux, on_windows]).unwrap().luau_types();
+    let (of_type, of_module) = types.split_once("\nreturn ").unwrap();
+    assert!(!of_type.contains("list"), "{types}");
+    assert!(of_module.contains("        list: () -> (),"), "{types}");
+}
+
+#[test]
+fn a_method_says_where_a_value_does_not_have_it() {
+    let handle = ("shop::open", "shop::Handle", "::Handle");
+    let on_linux = plan_with_types(
+        "linux",
+        &[handle, ("shop::Handle::copy", handle.1, handle.2)],
+    );
+    let on_windows = plan_with_types("windows", &[handle]);
+    let types = Plan::merge([on_linux, on_windows]).unwrap().luau_types();
+    let methods =
+        "HandleFunctions = {\n    --- Scripts only get it on linux.\n    copy: () -> Handle,\n}";
+    assert!(types.contains(methods), "{types}");
 }

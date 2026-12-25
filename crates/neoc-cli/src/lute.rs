@@ -9,6 +9,31 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
     methods_of: ::std::option::Option::None,
     modules: || ::std::vec![
         ::luau_vm::Module {
+            name: c"Error",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"CurrentDirectory", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::CurrentDirectory(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"ExecutablePath", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::ExecutablePath(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"NotUtf8", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::NotUtf8(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"PasswordHash", |a0: &_| ::luau_vm::Object::new(::lute::Error::PasswordHash(*a0))),
+                ::luau_vm::Offer::new(c"ProgramOutput", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::ProgramOutput(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"Random", |a0: &_| ::luau_vm::Object::new(::lute::Error::Random(*a0))),
+                ::luau_vm::Offer::new(c"Reading", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::Reading(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"Spawning", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::Spawning(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"Stdin", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::Stdin(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"Stdout", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::Stdout(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"Waiting", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::Waiting(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"Writing", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::Writing(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"kind", |a0: &::lute::Error| ::luau_vm::Object::new(::lute::Error::kind(a0))),
+            ],
+            methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::lute::Error>()),
+            modules: || ::std::vec![
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "it takes `String`", names: "UnknownHash UnknownMode UnknownStdio VariableName VariableValue VariableWithoutValue" },
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "CannotOpenBox CannotSealBox Closed EndOfInput ExpensivePasswordHash HandlesExhausted NoHomeDirectory NotEnoughMemory Path Paths SystemInformation TooLongCommand VariablesTooLarge WrongLength" },
+            ],
+        },
+        ::luau_vm::Module {
             name: c"crypto",
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"digest", |a0: &str, a1: &[u8]| ::std::result::Result::map_err(::lute::crypto::digest(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
@@ -112,6 +137,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Module {
             name: c"time",
             functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"count", ::lute::time::count),
                 ::luau_vm::Offer::new(c"divide", ::lute::time::divide),
                 ::luau_vm::Offer::new(c"multiply", ::lute::time::multiply),
                 ::luau_vm::Offer::new(c"now", ::lute::time::now),
@@ -124,6 +150,5 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         },
     ],
     refused: || ::std::vec![
-        ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Error" },
     ],
 };

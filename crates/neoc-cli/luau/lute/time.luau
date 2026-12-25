@@ -104,15 +104,15 @@ local function in_seconds(span: Span): number
 end
 
 function duration_methods.toNanoseconds(self: Duration): number
-	return self.seconds * NANOSECONDS_PER_SECOND + self.nanoseconds
+	return time.count(self.seconds, self.nanoseconds, NANOSECONDS_PER_SECOND)
 end
 
 function duration_methods.toMicroseconds(self: Duration): number
-	return self.seconds * MICROSECONDS_PER_SECOND + self:subsecmicros()
+	return time.count(self.seconds, self.nanoseconds, MICROSECONDS_PER_SECOND)
 end
 
 function duration_methods.toMilliseconds(self: Duration): number
-	return self.seconds * MILLISECONDS_PER_SECOND + self:subsecmillis()
+	return time.count(self.seconds, self.nanoseconds, MILLISECONDS_PER_SECOND)
 end
 
 function duration_methods.toSeconds(self: Duration): number

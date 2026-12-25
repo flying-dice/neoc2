@@ -41,12 +41,13 @@ pub fn new_key() -> Result<Vec<u8>, Error> {
 /// Encrypts a message, so that [`open`] also notices any change to it. Gives what it has become, and the nonce, which
 /// is random and no secret.
 pub fn seal(message: &[u8], key: &[u8]) -> Result<(Vec<u8>, Vec<u8>), Error> {
+    let cipher = cipher(key)?;
     let nonce = random::<NONCE_SIZE>()?;
     let mut sealed = copied(&[&[0; TAG_SIZE], message])?;
-    let (tag, message) = sealed.split_at_mut(TAG_SIZE);
-    let made = cipher(key)?.encrypt_in_place_detached(&Nonce::from(nonce), b"", message);
+    let (place_of_tag, message) = sealed.split_at_mut(TAG_SIZE);
+    let tag = cipher.encrypt_in_place_detached(&Nonce::from(nonce), b"", message);
     // It only fails for a message that is longer than any memory.
-    tag.copy_from_slice(&made.map_err(|_| Error::CannotSealBox)?);
+    place_of_tag.copy_from_slice(&tag.map_err(|_| Error::CannotSealBox)?);
     Ok((sealed, nonce.into()))
 }
 

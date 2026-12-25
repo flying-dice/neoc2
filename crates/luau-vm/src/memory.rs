@@ -1,4 +1,5 @@
-//! How much memory the Rust values have that scripts hold, which Luau's collector does not see.
+//! Luau's collector does not see how much memory the Rust values have that scripts hold. So this counts what the whole program
+//! asks for, and has Luau collect when that has grown a lot.
 
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -36,7 +37,7 @@ static HELD: AtomicIsize = AtomicIsize::new(0);
 thread_local! {
     /// So that threads seldom wait for each other. Rust lets an allocator use it: what it needs itself comes from
     /// `System`.
-    static CHANGE: Uncounted = const { Uncounted(Cell::new(0)) };
+    static UNCOUNTED: Uncounted = const { Uncounted(Cell::new(0)) };
 }
 
 /// What a thread has not added to `HELD` yet.
@@ -55,13 +56,13 @@ const LEAST_GROWTH: isize = 64 << 20;
 
 #[inline]
 fn count(change: isize) {
-    let access = CHANGE.try_with(|Uncounted(uncounted)| {
-        let change = uncounted.get() + change;
-        if change.unsigned_abs() > MOST_UNCOUNTED.unsigned_abs() {
+    let access = UNCOUNTED.try_with(|Uncounted(uncounted)| {
+        let pending = uncounted.get() + change;
+        if pending.unsigned_abs() > MOST_UNCOUNTED.unsigned_abs() {
             uncounted.set(0);
-            HELD.fetch_add(change, Ordering::Relaxed);
+            HELD.fetch_add(pending, Ordering::Relaxed);
         } else {
-            uncounted.set(change);
+            uncounted.set(pending);
         }
     });
     // At its end, a thread can still ask for memory after it added its last changes.

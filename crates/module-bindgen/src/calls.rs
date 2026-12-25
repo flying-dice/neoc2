@@ -1,6 +1,9 @@
 //! The calls that a script can make, as rustc's trait solver sees them with the traits of `luau-vm`.
 
-use std::iter;
+use std::{
+    collections::{BTreeMap, HashMap},
+    iter,
+};
 
 use heck::ToSnakeCase;
 use rustc_attr_ir::lang_items::LangItem;
@@ -23,19 +26,33 @@ use rustc_trait_selection::{
 
 use crate::{
     names::Through,
-    plan::{LuauType, Parameter, Type},
+    plan::{Definition, HeldType, LuauType, Parameter, System, Systems, Type},
     rustc::{short, solve},
-    source::{Alternatives, Fitting, Returns},
+    source::{Alternatives, Fitting, Passed, Returns},
 };
 
-/// The traits that decide about a call: Rust's own `Error`, and three of `luau-vm`.
+/// What decides about a call: four traits, Rust's own `Error` and three of `luau-vm`, the public paths of types, and the system
+/// that rustc works for.
 pub struct Calls<'tcx> {
     tcx: TyCtxt<'tcx>,
     argument: DefId,
     value: DefId,
     function: DefId,
     error: DefId,
+    /// The types that the crate has a public name for, also those of other crates.
+    paths_of_types: HashMap<DefId, String>,
+    system: System,
 }
+
+/// Functions of Rust itself that abort the program: a type by whose name rustc knows the crate, and the path in that crate.
+/// Another function that calls one of them is still offered, because its signature does not say so. `std::process::exit` is
+/// none: it ends the program as a script may want it.
+const ABORTING: &[(Symbol, &str)] = &[
+    // `alloc`
+    (sym::Vec, "::alloc::handle_alloc_error"),
+    // `std`
+    (sym::HashMap, "::process::abort"),
+];
 
 /// How far rustc and `luau-vm` agreed to a call before one of them refused it, in this order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -64,7 +81,12 @@ enum Choice<'tcx> {
 }
 
 impl<'tcx> Calls<'tcx> {
-    pub fn new(tcx: TyCtxt<'tcx>, luau_vm: CrateNum) -> Result<Self, String> {
+    pub fn new(
+        tcx: TyCtxt<'tcx>,
+        luau_vm: CrateNum,
+        paths_of_types: HashMap<DefId, String>,
+        system: System,
+    ) -> Result<Self, String> {
         let find = |name: &str| {
             let mut traits = tcx.traits(luau_vm).iter().copied();
             let found = traits.find(|&id| tcx.item_name(id).as_str() == name);
@@ -77,6 +99,8 @@ impl<'tcx> Calls<'tcx> {
             value: find("Value")?,
             function: find("Function")?,
             error: error.ok_or("this Rust has no trait `Error`")?,
+            paths_of_types,
+            system,
         })
     }
 
@@ -135,6 +159,15 @@ impl<'tcx> Calls<'tcx> {
         if tcx.trait_of_assoc(id).is_some() {
             return Some("it belongs to a trait".to_owned());
         }
+        if self.aborts(id) {
+            return Some("it aborts the program".to_owned());
+        }
+        if self.has_try_reserve_alternative(id) {
+            return Some(
+                "it aborts the program if there is too little memory, and `try_reserve` fails instead"
+                    .to_owned(),
+            );
+        }
         if signature.safety().is_unsafe() && !attributes.safe_target_features {
             return Some("it is unsafe".to_owned());
         }
@@ -150,6 +183,57 @@ impl<'tcx> Calls<'tcx> {
             return Some("it takes more arguments than `luau-vm` passes".to_owned());
         }
         None
+    }
+
+    fn aborts(&self, id: DefId) -> bool {
+        let path = self.tcx.def_path(id).to_string_no_crate_verbose();
+        ABORTING
+            .iter()
+            .any(|(of_crate, aborting)| path == *aborting && self.is_in_crate_with(*of_crate, id))
+    }
+
+    /// Whether it is in the crate that defines the type that rustc knows by this name.
+    fn is_in_crate_with(&self, known_type: Symbol, id: DefId) -> bool {
+        let known = self.tcx.get_diagnostic_item(known_type);
+        known.is_some_and(|known| known.krate == id.krate)
+    }
+
+    /// Whether it gets memory for as many as a script says and cannot fail, of a type of Rust itself that also has a `try_reserve`.
+    /// Then a script loses nothing without it. What the functions of other crates do, their names do not say.
+    fn has_try_reserve_alternative(&self, id: DefId) -> bool {
+        let tcx = self.tcx;
+        let name = tcx.item_name(id);
+        let reserves_memory =
+            ["with_capacity", "reserve", "reserve_exact"].contains(&name.as_str());
+        let is_of_rust = [sym::Vec, sym::HashMap]
+            .iter()
+            .any(|of_crate| self.is_in_crate_with(*of_crate, id));
+        if !(reserves_memory && is_of_rust) {
+            return false;
+        }
+        let Some(impl_id) = tcx.inherent_impl_of_assoc(id) else {
+            return false;
+        };
+        let self_type = tcx.type_of(impl_id).instantiate_identity().skip_norm_wip();
+        let definition = self_type.ty_adt_def().into_iter();
+        let mut functions = definition
+            .flat_map(|definition| tcx.inherent_impls(definition.did()))
+            .flat_map(|impl_id| tcx.associated_item_def_ids(*impl_id));
+        functions.any(|&other| {
+            tcx.item_name(other) == Symbol::intern("try_reserve")
+                && tcx.def_kind(other) == DefKind::AssocFn
+                && tcx.visibility(other).is_public()
+        })
+    }
+
+    /// The parts of a `Result`, or the whole for another type.
+    fn value_and_error(&self, output: Ty<'tcx>) -> (Ty<'tcx>, Option<Ty<'tcx>>) {
+        match *output.kind() {
+            ty::Adt(result, of) if self.tcx.is_diagnostic_item(sym::Result, result.did()) => {
+                (of.type_at(0), Some(of.type_at(1)))
+            }
+            _ => (output, None),
+        }
     }
 
     /// The signature as the crate has it, with type parameters and aliases.
@@ -182,7 +266,10 @@ fn refused<'tcx, T>(reason: String) -> Result<T, Stop<'tcx>> {
     Err(Stop::Refused(Stage::Whole, reason))
 }
 
-fn result_in_source(value: Ty<'_>) -> Returns {
+fn result_in_source(value: Ty<'_>, luau: &LuauType) -> Returns {
+    if let LuauType::Held(_) = luau {
+        return Returns::Object;
+    }
     match value.kind() {
         ty::Never => Returns::Never,
         ty::Ref(..) => Returns::Text,
@@ -273,17 +360,19 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }
         let signature = self.signature(arguments, chosen)?;
         let written = self.calls.written(self.id);
-        let (value, error) = self.value_and_error(signature.output());
-        let (written_value, written_error) = self.value_and_error(written.output());
+        let (value, error) = self.calls.value_and_error(signature.output());
+        let (written_value, written_error) = self.calls.value_and_error(written.output());
         let parameters = self.parameters(signature, written)?;
         if value.is_ty_var() || error.is_some_and(|error| error.has_non_region_infer()) {
             self.check_inferred(arguments)?;
         }
+        let result = self.result(value, written_value)?;
         let fitting = Fitting {
+            function: self.tcx.def_path_hash(self.id),
             path: self.path,
             parameters,
-            result: self.result(value, written_value)?,
-            result_in_source: result_in_source(value),
+            result_in_source: result_in_source(value, &result.luau),
+            result,
             code: error
                 .map(|error| self.code(error, written_error))
                 .transpose()?,
@@ -417,7 +506,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         &self,
         signature: FnSig<'tcx>,
         written: FnSig<'tcx>,
-    ) -> Result<Vec<Parameter>, Stop<'tcx>> {
+    ) -> Result<Vec<(Parameter, Passed)>, Stop<'tcx>> {
         let inputs = signature.inputs().iter().zip(written.inputs());
         // `zip` stops at the shorter one, so that each input needs a name or `None`.
         let names = self.parameter_names().iter().copied();
@@ -425,17 +514,18 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .zip(names.chain(iter::repeat(None)))
             .map(|((&input, &written), name)| {
                 // rustc checks later whether the function is content with a text that lives so long.
-                let passed = ty::fold_regions(self.tcx, input, |_, _| self.during);
-                if self.implements(self.calls.argument, input)
+                let during_call = ty::fold_regions(self.tcx, input, |_, _| self.during);
+                let passed = self.passed(input);
+                if let Some(passed) = passed
                     && let Some(of) = self.type_in_both_languages(input, written)
-                    && self.ocx.sub(&self.cause, self.env, passed, input).is_ok()
+                    && self
+                        .ocx
+                        .sub(&self.cause, self.env, during_call, input)
+                        .is_ok()
                 {
-                    return Ok(Parameter {
-                        name: name
-                            .filter(|name| name.name != kw::Underscore)
-                            .map(|name| name.as_str().to_owned()),
-                        of,
-                    });
+                    let name = name.filter(|name| name.name != kw::Underscore);
+                    let name = name.map(|name| name.as_str().to_owned());
+                    return Ok((Parameter { name, of }, passed));
                 }
                 let reason = format!("it takes `{}`", self.short(input, written));
                 Err(Stop::Refused(Stage::Arguments, reason))
@@ -443,20 +533,84 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .collect()
     }
 
+    /// How the parameter of a closure names a held type. Without a public path, as for one of a crate that this crate only uses
+    /// itself, rustc still finds it out from the function.
+    fn held_in_source(&self, held: Ty<'tcx>) -> Option<String> {
+        let path = self.calls.paths_of_types.get(&self.held_definition(held)?);
+        Some(path.map_or("_".to_owned(), |path| format!("::{path}")))
+    }
+
+    /// `None` if `luau-vm` does not have this type for a function.
+    fn passed(&self, input: Ty<'tcx>) -> Option<Passed> {
+        if let Some(path) = self.held_in_source(input) {
+            let is_copied = self.infcx.type_is_copy_modulo_regions(self.env, input);
+            return Some(if is_copied {
+                Passed::Copied(path)
+            } else {
+                Passed::Taken(path)
+            });
+        }
+        if !self.implements(self.calls.argument, input) {
+            return None;
+        }
+        Some(Passed::AsItIs(match *input.kind() {
+            ty::Ref(_, to, mutability) if let Some(path) = self.held_in_source(to) => {
+                format!("{}{path}", mutability.ref_prefix_str())
+            }
+            _ => self.tcx.erase_and_anonymize_regions(input).to_string(),
+        }))
+    }
+
+    /// Where a type is defined whose values scripts can hold: for now a struct, enum or union without type, const or lifetime
+    /// parameters. An owned text is none, since scripts get it as a string.
+    fn held_definition(&self, of: Ty<'tcx>) -> Option<DefId> {
+        let id = of.ty_adt_def()?.did();
+        let is_held = !self.is_owned_text(of) && self.tcx.generics_of(id).count() == 0;
+        is_held.then_some(id)
+    }
+
+    fn held_type(&self, of: Ty<'tcx>) -> Option<HeldType> {
+        let id = self.held_definition(of)?;
+        let path = self.calls.paths_of_types.get(&id).cloned();
+        let on = Systems::from([self.calls.system.clone()]);
+        Some(HeldType {
+            hidden_on: if path.is_none() {
+                on.clone()
+            } else {
+                Systems::new()
+            },
+            path: path.unwrap_or_else(|| with_no_trimmed_paths!(self.tcx.def_path_str(id))),
+            definitions: BTreeMap::from([(self.definition(id), on)]),
+        })
+    }
+
+    fn comes_with_rustc(&self, krate: CrateNum) -> bool {
+        let folder = &self.tcx.sess.target_tlib_path.dir;
+        let source = self.tcx.used_crate_source(krate);
+        source.paths().any(|path| path.starts_with(folder))
+    }
+
+    fn definition(&self, id: DefId) -> Definition {
+        let crate_name = self.tcx.crate_name(id.krate);
+        let others = self.tcx.crates(()).iter();
+        let mut others = others.filter(|other| **other != id.krate);
+        // What std uses for itself, such as its `hashbrown`, is no other version to anybody else.
+        let has_other_version = others.any(|other| {
+            self.tcx.crate_name(*other) == crate_name && !self.comes_with_rustc(*other)
+        });
+        Definition {
+            crate_name: crate_name.to_string(),
+            // It depends on how the crate was built, so without a need, no file has it.
+            crate_id: has_other_version.then(|| self.tcx.stable_crate_id(id.krate).as_u64()),
+            path: self.tcx.def_path(id).to_string_no_crate_verbose(),
+        }
+    }
+
     /// rustc only keeps those of functions, and not of variants.
     fn parameter_names(&self) -> &'tcx [Option<Ident>] {
         match self.tcx.def_kind(self.id) {
             DefKind::Fn | DefKind::AssocFn => self.tcx.fn_arg_idents(self.id),
             _ => &[],
-        }
-    }
-
-    fn value_and_error(&self, output: Ty<'tcx>) -> (Ty<'tcx>, Option<Ty<'tcx>>) {
-        match *output.kind() {
-            ty::Adt(result, of) if self.tcx.is_diagnostic_item(sym::Result, result.did()) => {
-                (of.type_at(0), Some(of.type_at(1)))
-            }
-            _ => (output, None),
         }
     }
 
@@ -468,7 +622,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 luau: LuauType::Nothing,
             });
         }
-        if self.implements(self.calls.value, value)
+        if (self.held_definition(value).is_some() || self.implements(self.calls.value, value))
             && let Some(of) = self.type_in_both_languages(value, written)
         {
             return Ok(of);
@@ -529,11 +683,16 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     }
 
     /// A type that `luau-vm` takes or gives, as a signature has it. `None` for one that `luau_type` does not know, such as a
-    /// `&T` with a `T` of the crate.
+    /// `&Label<T>` of the crate.
     fn type_in_both_languages(&self, inferred: Ty<'tcx>, written: Ty<'tcx>) -> Option<Type> {
         let luau = self.luau_type(inferred)?;
-        let rust = self.inferred_or_written(inferred, written).to_string();
-        Some(Type { rust, luau })
+        Some(Type {
+            rust: match luau {
+                LuauType::Held(_) => self.short(inferred, written),
+                _ => self.inferred_or_written(inferred, written).to_string(),
+            },
+            luau,
+        })
     }
 
     /// What `luau-vm` makes of a type, if bindings can have it.
@@ -554,16 +713,23 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             ty::Adt(option, arguments)
                 if self.tcx.is_diagnostic_item(sym::Option, option.did()) =>
             {
-                let inner = self.luau_type(arguments.type_at(0))?;
+                let inner = self.luau_type_inside(arguments.type_at(0))?;
                 Some(LuauType::Optional(Box::new(inner)))
             }
             ty::Tuple(of) if of.is_empty() => Some(LuauType::Nothing),
             ty::Tuple(members) => {
-                let members = members.iter().map(|member| self.luau_type(member));
+                let members = members.iter().map(|member| self.luau_type_inside(member));
                 Some(LuauType::Several(members.collect::<Option<_>>()?))
             }
-            _ => None,
+            ty::Ref(_, to, _) => self.held_type(to).map(LuauType::Held),
+            _ => self.held_type(of).map(LuauType::Held),
         }
+    }
+
+    /// Bindings do not have a value that a script holds in an `Option` or a tuple yet.
+    fn luau_type_inside(&self, of: Ty<'tcx>) -> Option<LuauType> {
+        self.luau_type(of)
+            .filter(|luau| !matches!(luau, LuauType::Held(_)))
     }
 
     /// `[u8]`.

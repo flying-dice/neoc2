@@ -9,6 +9,45 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
     methods_of: ::std::option::Option::None,
     modules: || ::std::vec![
         ::luau_vm::Module {
+            name: c"alloc",
+            functions: || ::std::vec![
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"Layout",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"align", ::std::alloc::Layout::align),
+                        ::luau_vm::Offer::new(c"align_to", |a0: &::std::alloc::Layout, a1: usize| ::std::result::Result::map_err(::std::result::Result::map(::std::alloc::Layout::align_to(a0, a1), ::luau_vm::Object::new), |error| ::luau_vm::Coded::new(&error, "layout_error"))),
+                        ::luau_vm::Offer::new(c"extend_packed", |a0: &::std::alloc::Layout, a1: &::std::alloc::Layout| ::std::result::Result::map_err(::std::result::Result::map(::std::alloc::Layout::extend_packed(a0, *a1), ::luau_vm::Object::new), |error| ::luau_vm::Coded::new(&error, "layout_error"))),
+                        ::luau_vm::Offer::new(c"for_value", |a0: &str| ::luau_vm::Object::new(::std::alloc::Layout::for_value(a0))),
+                        ::luau_vm::Offer::new(c"from_size_align", |a0: usize, a1: usize| ::std::result::Result::map_err(::std::result::Result::map(::std::alloc::Layout::from_size_align(a0, a1), ::luau_vm::Object::new), |error| ::luau_vm::Coded::new(&error, "layout_error"))),
+                        ::luau_vm::Offer::new(c"pad_to_align", |a0: &::std::alloc::Layout| ::luau_vm::Object::new(::std::alloc::Layout::pad_to_align(a0))),
+                        ::luau_vm::Offer::new(c"repeat_packed", |a0: &::std::alloc::Layout, a1: usize| ::std::result::Result::map_err(::std::result::Result::map(::std::alloc::Layout::repeat_packed(a0, a1), ::luau_vm::Object::new), |error| ::luau_vm::Coded::new(&error, "layout_error"))),
+                        ::luau_vm::Offer::new(c"size", ::std::alloc::Layout::size),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::alloc::Layout>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `(Layout, usize)`", names: "extend repeat" },
+                        ::luau_vm::Refused { reason: "it gives `NonNull<u8>`", names: "dangling_ptr" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`ptr_alignment_type`)", names: "adjust_alignment_to alignment from_size_alignment from_size_alignment_unchecked padding_needed_for" },
+                        ::luau_vm::Refused { reason: "it is unsafe", names: "for_value_raw from_size_align_unchecked" },
+                        ::luau_vm::Refused { reason: "nothing in a call tells rustc its type parameter `T`", names: "array new" },
+                    ],
+                },
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "it aborts the program", names: "handle_alloc_error" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`alloc_error_hook`)", names: "set_alloc_error_hook take_alloc_error_hook" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`allocator_ext`)", names: "AllocatorClone GlobalAllocator StaticAllocator" },
+                ::luau_vm::Refused { reason: "it is unsafe", names: "alloc alloc_zeroed dealloc realloc" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "AllocError Global LayoutError System" },
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "Allocator GlobalAlloc LayoutErr" },
+            ],
+        },
+        ::luau_vm::Module {
             name: c"any",
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"type_name_of_val", |a0: &str| ::std::borrow::ToOwned::to_owned(::std::any::type_name_of_val(a0))),
@@ -32,6 +71,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"x86_64",
                     functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"__cpuid", |a0: u32| ::luau_vm::Object::new(::std::arch::x86_64::__cpuid(a0))),
+                        ::luau_vm::Offer::new(c"__cpuid_count", |a0: u32, a1: u32| ::luau_vm::Object::new(::std::arch::x86_64::__cpuid_count(a0, a1))),
                         ::luau_vm::Offer::new(c"__get_cpuid_max", ::std::arch::x86_64::__get_cpuid_max),
                         ::luau_vm::Offer::new(c"_bswap", ::std::arch::x86_64::_bswap),
                         ::luau_vm::Offer::new(c"_bswap64", ::std::arch::x86_64::_bswap64),
@@ -41,7 +82,6 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
-                        ::luau_vm::Refused { reason: "it gives `CpuidResult`", names: "__cpuid __cpuid_count" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`movrs_target_feature`)", names: "_m_prefetchrs _movrs_i16 _movrs_i32 _movrs_i64 _movrs_i8" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`simd_x86_clflushopt`)", names: "_mm_clflushopt" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`stdarch_x86_avx512_bf16`)", names: "_mm256_bcstnebf16_ps _mm_bcstnebf16_ps _mm_cvtness_sbh _mm_cvtsbh_ss bf16" },
@@ -70,6 +110,75 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             ],
         },
         ::luau_vm::Module {
+            name: c"ascii",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"escape_default", |a0: u8| ::luau_vm::Object::new(::std::ascii::escape_default(a0))),
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`ascii_char`)", names: "Char" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "EscapeDefault" },
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "AsciiExt" },
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"backtrace",
+            functions: || ::std::vec![
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"Backtrace",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"capture", || ::luau_vm::Object::new(::std::backtrace::Backtrace::capture())),
+                        ::luau_vm::Offer::new(c"disabled", || ::luau_vm::Object::new(::std::backtrace::Backtrace::disabled())),
+                        ::luau_vm::Offer::new(c"force_capture", || ::luau_vm::Object::new(::std::backtrace::Backtrace::force_capture())),
+                        ::luau_vm::Offer::new(c"status", |a0: &::std::backtrace::Backtrace| ::luau_vm::Object::new(::std::backtrace::Backtrace::status(a0))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::backtrace::Backtrace>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`backtrace_frames`)", names: "frames" },
+                    ],
+                },
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`backtrace_frames`)", names: "BacktraceFrame" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "BacktraceStatus" },
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"char",
+            functions: || ::std::vec![
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"DecodeUtf16Error",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"unpaired_surrogate", ::std::char::DecodeUtf16Error::unpaired_surrogate),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::char::DecodeUtf16Error>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "it gives `Option<char>`", names: "from_digit from_u32" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`casefold`)", names: "ToCasefold" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`titlecase`)", names: "CharCase ToTitlecase" },
+                ::luau_vm::Refused { reason: "it is unsafe", names: "from_u32_unchecked" },
+                ::luau_vm::Refused { reason: "none of these holds: `f64: IntoIterator`, `&str: IntoIterator`", names: "decode_utf16" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "CharTryFromError DecodeUtf16 EscapeDebug EscapeDefault EscapeUnicode ParseCharError ToLowercase ToUppercase TryFromCharError" },
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "MAX REPLACEMENT_CHARACTER UNICODE_VERSION" },
+            ],
+        },
+        ::luau_vm::Module {
             name: c"cmp",
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"max", |a0: &str, a1: &str| ::std::borrow::ToOwned::to_owned(::std::cmp::max(a0, a1))),
@@ -77,6 +186,26 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"Ordering",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"is_eq", |a0: &::std::cmp::Ordering| -> bool { ::std::cmp::Ordering::is_eq(*a0) }),
+                        ::luau_vm::Offer::new(c"is_ge", |a0: &::std::cmp::Ordering| -> bool { ::std::cmp::Ordering::is_ge(*a0) }),
+                        ::luau_vm::Offer::new(c"is_gt", |a0: &::std::cmp::Ordering| -> bool { ::std::cmp::Ordering::is_gt(*a0) }),
+                        ::luau_vm::Offer::new(c"is_le", |a0: &::std::cmp::Ordering| -> bool { ::std::cmp::Ordering::is_le(*a0) }),
+                        ::luau_vm::Offer::new(c"is_lt", |a0: &::std::cmp::Ordering| -> bool { ::std::cmp::Ordering::is_lt(*a0) }),
+                        ::luau_vm::Offer::new(c"is_ne", |a0: &::std::cmp::Ordering| -> bool { ::std::cmp::Ordering::is_ne(*a0) }),
+                        ::luau_vm::Offer::new(c"reverse", |a0: &::std::cmp::Ordering| ::luau_vm::Object::new(::std::cmp::Ordering::reverse(*a0))),
+                        ::luau_vm::Offer::new(c"then", |a0: &::std::cmp::Ordering, a1: &::std::cmp::Ordering| ::luau_vm::Object::new(::std::cmp::Ordering::then(*a0, *a1))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::cmp::Ordering>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce()`, `&str: FnOnce()`", names: "then_with" },
+                        ::luau_vm::Refused { reason: "scripts only get functions", names: "Equal Greater Less" },
+                    ],
+                },
             ],
             refused: || ::std::vec![
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`clamp_bounds`)", names: "ClampBounds" },
@@ -84,7 +213,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`cmp_splat`)", names: "largest smallest" },
                 ::luau_vm::Refused { reason: "none of these holds: `for<'a, 'b> f64: FnOnce(&'a f64, &'b f64)`, `for<'a, 'b> &str: FnOnce(&'a f64, &'b f64)`, `for<'a, 'b> f64: FnOnce(&'a &str, &'b &str)`, `for<'a, 'b> &str: FnOnce(&'a &str, &'b &str)`", names: "max_by min_by" },
                 ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a f64)`, `for<'a> &str: FnMut(&'a f64)`, `for<'a> f64: FnMut(&'a &str)`, `for<'a> &str: FnMut(&'a &str)`", names: "max_by_key min_by_key" },
-                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Ordering Reverse" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Reverse" },
                 ::luau_vm::Refused { reason: "scripts only get functions", names: "Eq Ord PartialEq PartialOrd" },
             ],
         },
@@ -106,55 +235,353 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Module {
             name: c"env",
             functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"args", || ::luau_vm::Object::new(::std::env::args())),
+                ::luau_vm::Offer::new(c"args_os", || ::luau_vm::Object::new(::std::env::args_os())),
+                ::luau_vm::Offer::new(c"current_dir", || ::std::result::Result::map_err(::std::result::Result::map(::std::env::current_dir(), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"current_exe", || ::std::result::Result::map_err(::std::result::Result::map(::std::env::current_exe(), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"set_current_dir", |a0: &str| ::std::result::Result::map_err(::std::env::set_current_dir(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"temp_dir", || ::luau_vm::Object::new(::std::env::temp_dir())),
                 ::luau_vm::Offer::new(c"var", |a0: &str| ::std::result::Result::map_err(::std::env::var(a0), |error| ::luau_vm::Coded::new(&error, "var_error"))),
+                ::luau_vm::Offer::new(c"vars", || ::luau_vm::Object::new(::std::env::vars())),
+                ::luau_vm::Offer::new(c"vars_os", || ::luau_vm::Object::new(::std::env::vars_os())),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"VarError",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"NotUnicode", |a0: ::luau_vm::Object<::std::ffi::OsString>| ::luau_vm::Object::new(::std::env::VarError::NotUnicode(a0.into_inner()))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::env::VarError>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "scripts only get functions", names: "NotPresent" },
+                    ],
+                },
             ],
             refused: || ::std::vec![
-                ::luau_vm::Refused { reason: "it gives `ArgsOs`", names: "args_os" },
-                ::luau_vm::Refused { reason: "it gives `Args`", names: "args" },
                 ::luau_vm::Refused { reason: "it gives `Option<OsString>`", names: "var_os" },
                 ::luau_vm::Refused { reason: "it gives `Option<PathBuf>`", names: "home_dir" },
-                ::luau_vm::Refused { reason: "it gives `PathBuf`", names: "current_dir current_exe temp_dir" },
                 ::luau_vm::Refused { reason: "it gives `SplitPaths<'_>`", names: "split_paths" },
-                ::luau_vm::Refused { reason: "it gives `VarsOs`", names: "vars_os" },
-                ::luau_vm::Refused { reason: "it gives `Vars`", names: "vars" },
                 ::luau_vm::Refused { reason: "it is unsafe", names: "remove_var set_var" },
                 ::luau_vm::Refused { reason: "none of these holds: `f64: IntoIterator`, `&str: IntoIterator`", names: "join_paths" },
-                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Args ArgsOs JoinPathsError SplitPaths VarError Vars VarsOs consts" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Args ArgsOs JoinPathsError SplitPaths Vars VarsOs consts" },
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"ffi",
+            functions: || ::std::vec![
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"CString",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"as_bytes", ::std::ffi::CString::as_bytes),
+                        ::luau_vm::Offer::new(c"as_bytes_with_nul", ::std::ffi::CString::as_bytes_with_nul),
+                        ::luau_vm::Offer::new(c"into_bytes", |a0: ::luau_vm::Object<::std::ffi::CString>| -> ::std::vec::Vec<u8> { ::std::ffi::CString::into_bytes(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"into_bytes_with_nul", |a0: ::luau_vm::Object<::std::ffi::CString>| -> ::std::vec::Vec<u8> { ::std::ffi::CString::into_bytes_with_nul(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"into_string", |a0: ::luau_vm::Object<::std::ffi::CString>| ::std::result::Result::map_err(::std::ffi::CString::into_string(a0.into_inner()), |error| ::luau_vm::Coded::new(&error, "into_string_error"))),
+                        ::luau_vm::Offer::new(c"new", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::ffi::CString::new(a0), ::luau_vm::Object::new), |error| ::luau_vm::Coded::new(&error, "nul_error"))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::ffi::CString>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `&CStr`", names: "as_c_str" },
+                        #[cfg(any(all(target_os = "linux", target_arch = "x86_64"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "macos", target_arch = "x86_64"), all(target_os = "windows", target_arch = "aarch64"), all(target_os = "windows", target_arch = "x86_64")))] ::luau_vm::Refused { reason: "it gives `*mut i8`", names: "into_raw" },
+                        #[cfg(all(target_os = "linux", target_arch = "aarch64"))] ::luau_vm::Refused { reason: "it gives `*mut u8`", names: "into_raw" },
+                        ::luau_vm::Refused { reason: "it gives `Box<CStr>`", names: "into_boxed_c_str" },
+                        ::luau_vm::Refused { reason: "it is unsafe", names: "from_raw from_vec_unchecked from_vec_with_nul_unchecked" },
+                        ::luau_vm::Refused { reason: "it takes `Vec<u8>`", names: "from_vec_with_nul" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"FromVecWithNulError",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"as_bytes", ::std::ffi::FromVecWithNulError::as_bytes),
+                        ::luau_vm::Offer::new(c"into_bytes", |a0: ::luau_vm::Object<::std::ffi::FromVecWithNulError>| -> ::std::vec::Vec<u8> { ::std::ffi::FromVecWithNulError::into_bytes(a0.into_inner()) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::ffi::FromVecWithNulError>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"IntoStringError",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"into_cstring", |a0: ::luau_vm::Object<::std::ffi::IntoStringError>| ::luau_vm::Object::new(::std::ffi::IntoStringError::into_cstring(a0.into_inner()))),
+                        ::luau_vm::Offer::new(c"utf8_error", |a0: &::std::ffi::IntoStringError| ::luau_vm::Object::new(::std::ffi::IntoStringError::utf8_error(a0))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::ffi::IntoStringError>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"NulError",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"into_vec", |a0: ::luau_vm::Object<::std::ffi::NulError>| -> ::std::vec::Vec<u8> { ::std::ffi::NulError::into_vec(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"nul_position", ::std::ffi::NulError::nul_position),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::ffi::NulError>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"OsString",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"capacity", ::std::ffi::OsString::capacity),
+                        ::luau_vm::Offer::new(c"clear", ::std::ffi::OsString::clear),
+                        ::luau_vm::Offer::new(c"into_encoded_bytes", |a0: ::luau_vm::Object<::std::ffi::OsString>| -> ::std::vec::Vec<u8> { ::std::ffi::OsString::into_encoded_bytes(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::new(::std::ffi::OsString::new())),
+                        ::luau_vm::Offer::new(c"push", |a0: &mut ::std::ffi::OsString, a1: &str| -> () { ::std::ffi::OsString::push(a0, a1) }),
+                        ::luau_vm::Offer::new(c"shrink_to", ::std::ffi::OsString::shrink_to),
+                        ::luau_vm::Offer::new(c"shrink_to_fit", ::std::ffi::OsString::shrink_to_fit),
+                        ::luau_vm::Offer::new(c"try_reserve", |a0: &mut ::std::ffi::OsString, a1: usize| ::std::result::Result::map_err(::std::ffi::OsString::try_reserve(a0, a1), |error| ::luau_vm::Coded::new(&error, "try_reserve_error"))),
+                        ::luau_vm::Offer::new(c"try_reserve_exact", |a0: &mut ::std::ffi::OsString, a1: usize| ::std::result::Result::map_err(::std::ffi::OsString::try_reserve_exact(a0, a1), |error| ::luau_vm::Coded::new(&error, "try_reserve_error"))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::ffi::OsString>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it aborts the program if there is too little memory, and `try_reserve` fails instead", names: "reserve reserve_exact with_capacity" },
+                        ::luau_vm::Refused { reason: "it fails with `OsString`, which is no `Error`", names: "into_string" },
+                        ::luau_vm::Refused { reason: "it gives `&OsStr`", names: "as_os_str" },
+                        ::luau_vm::Refused { reason: "it gives `&mut OsStr`", names: "leak" },
+                        ::luau_vm::Refused { reason: "it gives `Box<OsStr>`", names: "into_boxed_os_str" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`os_string_truncate`)", names: "truncate" },
+                        ::luau_vm::Refused { reason: "it is unsafe", names: "from_encoded_bytes_unchecked" },
+                    ],
+                },
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`c_size_t`)", names: "c_ptrdiff_t c_size_t c_ssize_t" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`c_variadic_va_arg_safe`)", names: "VaArgSafe" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "CStr FromBytesUntilNulError FromBytesWithNulError OsStr VaList c_str c_void os_str" },
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "c_char c_double c_float c_int c_long c_longlong c_schar c_short c_uchar c_uint c_ulong c_ulonglong c_ushort" },
             ],
         },
         ::luau_vm::Module {
             name: c"fs",
             functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"canonicalize", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::canonicalize(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"copy", |a0: &str, a1: &str| ::std::result::Result::map_err(::std::fs::copy(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"create_dir", |a0: &str| ::std::result::Result::map_err(::std::fs::create_dir(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"create_dir_all", |a0: &str| ::std::result::Result::map_err(::std::fs::create_dir_all(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"exists", |a0: &str| ::std::result::Result::map_err(::std::fs::exists(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"hard_link", |a0: &str, a1: &str| ::std::result::Result::map_err(::std::fs::hard_link(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"metadata", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::metadata(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"read", |a0: &str| ::std::result::Result::map_err(::std::fs::read(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"read_dir", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::read_dir(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"read_link", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::read_link(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"read_to_string", |a0: &str| ::std::result::Result::map_err(::std::fs::read_to_string(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"remove_dir", |a0: &str| ::std::result::Result::map_err(::std::fs::remove_dir(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"remove_dir_all", |a0: &str| ::std::result::Result::map_err(::std::fs::remove_dir_all(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"remove_file", |a0: &str| ::std::result::Result::map_err(::std::fs::remove_file(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"rename", |a0: &str, a1: &str| ::std::result::Result::map_err(::std::fs::rename(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"set_permissions", |a0: &str, a1: ::luau_vm::Object<::std::fs::Permissions>| ::std::result::Result::map_err(::std::fs::set_permissions(a0, a1.into_inner()), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"set_times", |a0: &str, a1: &::std::fs::FileTimes| ::std::result::Result::map_err(::std::fs::set_times(a0, *a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"set_times_nofollow", |a0: &str, a1: &::std::fs::FileTimes| ::std::result::Result::map_err(::std::fs::set_times_nofollow(a0, *a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"soft_link", |a0: &str, a1: &str| ::std::result::Result::map_err(::std::fs::soft_link(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"symlink_metadata", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::symlink_metadata(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"write", |a0: &str, a1: &str| ::std::result::Result::map_err(::std::fs::write(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"DirBuilder",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"create", |a0: &::std::fs::DirBuilder, a1: &str| ::std::result::Result::map_err(::std::fs::DirBuilder::create(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::new(::std::fs::DirBuilder::new())),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::fs::DirBuilder>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `&mut DirBuilder`", names: "recursive" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"DirEntry",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"file_name", |a0: &::std::fs::DirEntry| ::luau_vm::Object::new(::std::fs::DirEntry::file_name(a0))),
+                        ::luau_vm::Offer::new(c"file_type", |a0: &::std::fs::DirEntry| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::DirEntry::file_type(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"metadata", |a0: &::std::fs::DirEntry| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::DirEntry::metadata(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"path", |a0: &::std::fs::DirEntry| ::luau_vm::Object::new(::std::fs::DirEntry::path(a0))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::fs::DirEntry>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"File",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"create", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::File::create(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"create_new", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::File::create_new(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"lock", |a0: &::std::fs::File| ::std::result::Result::map_err(::std::fs::File::lock(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"lock_shared", |a0: &::std::fs::File| ::std::result::Result::map_err(::std::fs::File::lock_shared(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"metadata", |a0: &::std::fs::File| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::File::metadata(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"open", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::File::open(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"options", || ::luau_vm::Object::new(::std::fs::File::options())),
+                        ::luau_vm::Offer::new(c"set_len", |a0: &::std::fs::File, a1: u64| ::std::result::Result::map_err(::std::fs::File::set_len(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"set_modified", |a0: &::std::fs::File, a1: &::std::time::SystemTime| ::std::result::Result::map_err(::std::fs::File::set_modified(a0, *a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"set_permissions", |a0: &::std::fs::File, a1: ::luau_vm::Object<::std::fs::Permissions>| ::std::result::Result::map_err(::std::fs::File::set_permissions(a0, a1.into_inner()), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"set_times", |a0: &::std::fs::File, a1: &::std::fs::FileTimes| ::std::result::Result::map_err(::std::fs::File::set_times(a0, *a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"sync_all", |a0: &::std::fs::File| ::std::result::Result::map_err(::std::fs::File::sync_all(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"sync_data", |a0: &::std::fs::File| ::std::result::Result::map_err(::std::fs::File::sync_data(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::fs::File| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::File::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"try_lock", |a0: &::std::fs::File| ::std::result::Result::map_err(::std::fs::File::try_lock(a0), |error| ::luau_vm::Coded::new(&error, "try_lock_error"))),
+                        ::luau_vm::Offer::new(c"try_lock_shared", |a0: &::std::fs::File| ::std::result::Result::map_err(::std::fs::File::try_lock_shared(a0), |error| ::luau_vm::Coded::new(&error, "try_lock_error"))),
+                        ::luau_vm::Offer::new(c"unlock", |a0: &::std::fs::File| ::std::result::Result::map_err(::std::fs::File::unlock(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::fs::File>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`file_buffered`)", names: "create_buffered open_buffered" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"FileTimes",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::new(::std::fs::FileTimes::new())),
+                        ::luau_vm::Offer::new(c"set_accessed", |a0: &::std::fs::FileTimes, a1: &::std::time::SystemTime| ::luau_vm::Object::new(::std::fs::FileTimes::set_accessed(*a0, *a1))),
+                        ::luau_vm::Offer::new(c"set_modified", |a0: &::std::fs::FileTimes, a1: &::std::time::SystemTime| ::luau_vm::Object::new(::std::fs::FileTimes::set_modified(*a0, *a1))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::fs::FileTimes>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"FileType",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"is_dir", ::std::fs::FileType::is_dir),
+                        ::luau_vm::Offer::new(c"is_file", ::std::fs::FileType::is_file),
+                        ::luau_vm::Offer::new(c"is_symlink", ::std::fs::FileType::is_symlink),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::fs::FileType>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"Metadata",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"accessed", |a0: &::std::fs::Metadata| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::Metadata::accessed(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"created", |a0: &::std::fs::Metadata| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::Metadata::created(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"file_type", |a0: &::std::fs::Metadata| ::luau_vm::Object::new(::std::fs::Metadata::file_type(a0))),
+                        ::luau_vm::Offer::new(c"is_dir", ::std::fs::Metadata::is_dir),
+                        ::luau_vm::Offer::new(c"is_file", ::std::fs::Metadata::is_file),
+                        ::luau_vm::Offer::new(c"is_symlink", ::std::fs::Metadata::is_symlink),
+                        ::luau_vm::Offer::new(c"len", ::std::fs::Metadata::len),
+                        ::luau_vm::Offer::new(c"modified", |a0: &::std::fs::Metadata| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::Metadata::modified(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"permissions", |a0: &::std::fs::Metadata| ::luau_vm::Object::new(::std::fs::Metadata::permissions(a0))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::fs::Metadata>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"OpenOptions",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::new(::std::fs::OpenOptions::new())),
+                        ::luau_vm::Offer::new(c"open", |a0: &::std::fs::OpenOptions, a1: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::OpenOptions::open(a0, a1), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::fs::OpenOptions>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `&mut OpenOptions`", names: "append create create_new read truncate write" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"Permissions",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"readonly", ::std::fs::Permissions::readonly),
+                        ::luau_vm::Offer::new(c"set_readonly", ::std::fs::Permissions::set_readonly),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::fs::Permissions>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"TryLockError",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"Error", |a0: ::luau_vm::Object<::std::io::Error>| ::luau_vm::Object::new(::std::fs::TryLockError::Error(a0.into_inner()))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::fs::TryLockError>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "scripts only get functions", names: "WouldBlock" },
+                    ],
+                },
             ],
             refused: || ::std::vec![
-                ::luau_vm::Refused { reason: "it gives `Metadata`", names: "metadata symlink_metadata" },
-                ::luau_vm::Refused { reason: "it gives `PathBuf`", names: "canonicalize read_link" },
-                ::luau_vm::Refused { reason: "it gives `ReadDir`", names: "read_dir" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`dirfd`)", names: "Dir" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`set_permissions_nofollow`)", names: "set_permissions_nofollow" },
-                ::luau_vm::Refused { reason: "it takes `FileTimes`", names: "set_times set_times_nofollow" },
-                ::luau_vm::Refused { reason: "it takes `std::fs::Permissions`", names: "set_permissions" },
-                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "DirBuilder DirEntry File FileTimes FileType Metadata OpenOptions Permissions ReadDir TryLockError" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "ReadDir" },
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"hash",
+            functions: || ::std::vec![
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"DefaultHasher",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::new(::std::hash::DefaultHasher::new())),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::hash::DefaultHasher>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"RandomState",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::new(::std::hash::RandomState::new())),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::hash::RandomState>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"SipHasher",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::new(::std::hash::SipHasher::new())),
+                        ::luau_vm::Offer::new(c"new_with_keys", |a0: u64, a1: u64| ::luau_vm::Object::new(::std::hash::SipHasher::new_with_keys(a0, a1))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::hash::SipHasher>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "BuildHasherDefault" },
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "BuildHasher Hash Hasher" },
             ],
         },
         ::luau_vm::Module {
@@ -173,6 +600,96 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`hint_prefetch`)", names: "Locality prefetch_read prefetch_read_instruction prefetch_read_non_temporal prefetch_write prefetch_write_non_temporal" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`likely_unlikely`)", names: "likely unlikely" },
                 ::luau_vm::Refused { reason: "it is unsafe", names: "assert_unchecked unreachable_unchecked" },
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"io",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"empty", || ::luau_vm::Object::new(::std::io::empty())),
+                ::luau_vm::Offer::new(c"repeat", |a0: u8| ::luau_vm::Object::new(::std::io::repeat(a0))),
+                ::luau_vm::Offer::new(c"sink", || ::luau_vm::Object::new(::std::io::sink())),
+                ::luau_vm::Offer::new(c"stderr", || ::luau_vm::Object::new(::std::io::stderr())),
+                ::luau_vm::Offer::new(c"stdin", || ::luau_vm::Object::new(::std::io::stdin())),
+                ::luau_vm::Offer::new(c"stdout", || ::luau_vm::Object::new(::std::io::stdout())),
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"Error",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"from_raw_os_error", |a0: i32| ::luau_vm::Object::new(::std::io::Error::from_raw_os_error(a0))),
+                        ::luau_vm::Offer::new(c"kind", |a0: &::std::io::Error| ::luau_vm::Object::new(::std::io::Error::kind(a0))),
+                        ::luau_vm::Offer::new(c"last_os_error", || ::luau_vm::Object::new(::std::io::Error::last_os_error())),
+                        ::luau_vm::Offer::new(c"new", |a0: &::std::io::ErrorKind, a1: &str| ::luau_vm::Object::new(::std::io::Error::new(*a0, a1))),
+                        ::luau_vm::Offer::new(c"other", |a0: &str| ::luau_vm::Object::new(::std::io::Error::other(a0))),
+                        ::luau_vm::Offer::new(c"raw_os_error", ::std::io::Error::raw_os_error),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::io::Error>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `Option<&dyn std::error::Error + Send + Sync>`", names: "get_ref" },
+                        ::luau_vm::Refused { reason: "it gives `Option<&mut dyn std::error::Error + Send + Sync>`", names: "get_mut" },
+                        ::luau_vm::Refused { reason: "it gives `Option<Box<dyn std::error::Error + Send + Sync>>`", names: "into_inner" },
+                        ::luau_vm::Refused { reason: "nothing in a call tells rustc its type parameter `E`", names: "downcast" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"PipeReader",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::io::PipeReader| ::std::result::Result::map_err(::std::result::Result::map(::std::io::PipeReader::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::io::PipeReader>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"PipeWriter",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::io::PipeWriter| ::std::result::Result::map_err(::std::result::Result::map(::std::io::PipeWriter::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::io::PipeWriter>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"SeekFrom",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"Current", |a0: i64| ::luau_vm::Object::new(::std::io::SeekFrom::Current(a0))),
+                        ::luau_vm::Offer::new(c"End", |a0: i64| ::luau_vm::Object::new(::std::io::SeekFrom::End(a0))),
+                        ::luau_vm::Offer::new(c"Start", |a0: u64| ::luau_vm::Object::new(::std::io::SeekFrom::Start(a0))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::io::SeekFrom>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"WriterPanicked",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::io::WriterPanicked>| -> ::std::vec::Vec<u8> { ::std::io::WriterPanicked::into_inner(a0.into_inner()) }),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::io::WriterPanicked>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "it gives `(PipeReader, PipeWriter)`", names: "pipe" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`core_io_borrowed_buf`)", names: "BorrowedBuf BorrowedCursor" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`io_const_error`)", names: "const_error" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`raw_os_error_ty`)", names: "RawOsError" },
+                ::luau_vm::Refused { reason: "it takes `&mut R`", names: "copy" },
+                ::luau_vm::Refused { reason: "none of these holds: `f64: std::io::Read`, `&str: std::io::Read`", names: "read_to_string" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "BufReader BufWriter Bytes Chain Cursor Empty ErrorKind IntoInnerError IoSlice IoSliceMut LineWriter Lines Repeat Result Sink Split Stderr StderrLock Stdin StdinLock Stdout StdoutLock Take prelude" },
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "BufRead IsTerminal Read Seek Write" },
             ],
         },
         ::luau_vm::Module {
@@ -204,6 +721,241 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Refused { reason: "nothing in a call tells rustc its type parameter `T`", names: "align_of min_align_of needs_drop size_of" },
                 ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Discriminant DropGuard ManuallyDrop MaybeUninit" },
                 ::luau_vm::Refused { reason: "scripts only get functions", names: "offset_of" },
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"net",
+            functions: || ::std::vec![
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"IpAddr",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"V4", |a0: &::std::net::Ipv4Addr| ::luau_vm::Object::new(::std::net::IpAddr::V4(*a0))),
+                        ::luau_vm::Offer::new(c"V6", |a0: &::std::net::Ipv6Addr| ::luau_vm::Object::new(::std::net::IpAddr::V6(*a0))),
+                        ::luau_vm::Offer::new(c"is_ipv4", ::std::net::IpAddr::is_ipv4),
+                        ::luau_vm::Offer::new(c"is_ipv6", ::std::net::IpAddr::is_ipv6),
+                        ::luau_vm::Offer::new(c"is_loopback", ::std::net::IpAddr::is_loopback),
+                        ::luau_vm::Offer::new(c"is_multicast", ::std::net::IpAddr::is_multicast),
+                        ::luau_vm::Offer::new(c"is_unspecified", ::std::net::IpAddr::is_unspecified),
+                        ::luau_vm::Offer::new(c"to_canonical", |a0: &::std::net::IpAddr| ::luau_vm::Object::new(::std::net::IpAddr::to_canonical(a0))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::net::IpAddr>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`addr_parse_ascii`)", names: "parse_ascii" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`addr_unspecified_from`)", names: "unspecified_from" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`ip_as_octets`)", names: "as_octets" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`ip`)", names: "is_benchmarking is_documentation is_global" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"Ipv4Addr",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"from_bits", |a0: u32| ::luau_vm::Object::new(::std::net::Ipv4Addr::from_bits(a0))),
+                        ::luau_vm::Offer::new(c"is_broadcast", ::std::net::Ipv4Addr::is_broadcast),
+                        ::luau_vm::Offer::new(c"is_documentation", ::std::net::Ipv4Addr::is_documentation),
+                        ::luau_vm::Offer::new(c"is_link_local", ::std::net::Ipv4Addr::is_link_local),
+                        ::luau_vm::Offer::new(c"is_loopback", ::std::net::Ipv4Addr::is_loopback),
+                        ::luau_vm::Offer::new(c"is_multicast", ::std::net::Ipv4Addr::is_multicast),
+                        ::luau_vm::Offer::new(c"is_private", ::std::net::Ipv4Addr::is_private),
+                        ::luau_vm::Offer::new(c"is_unspecified", ::std::net::Ipv4Addr::is_unspecified),
+                        ::luau_vm::Offer::new(c"new", |a0: u8, a1: u8, a2: u8, a3: u8| ::luau_vm::Object::new(::std::net::Ipv4Addr::new(a0, a1, a2, a3))),
+                        ::luau_vm::Offer::new(c"to_bits", |a0: &::std::net::Ipv4Addr| -> u32 { ::std::net::Ipv4Addr::to_bits(*a0) }),
+                        ::luau_vm::Offer::new(c"to_ipv6_compatible", |a0: &::std::net::Ipv4Addr| ::luau_vm::Object::new(::std::net::Ipv4Addr::to_ipv6_compatible(a0))),
+                        ::luau_vm::Offer::new(c"to_ipv6_mapped", |a0: &::std::net::Ipv4Addr| ::luau_vm::Object::new(::std::net::Ipv4Addr::to_ipv6_mapped(a0))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::net::Ipv4Addr>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `[u8; 4]`", names: "octets" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`addr_parse_ascii`)", names: "parse_ascii" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`ip_as_octets`)", names: "as_octets" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`ip`)", names: "is_benchmarking is_global is_reserved is_shared" },
+                        ::luau_vm::Refused { reason: "it takes `[u8; 4]`", names: "from_octets" },
+                        ::luau_vm::Refused { reason: "scripts only get functions", names: "BITS BROADCAST LOCALHOST UNSPECIFIED" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"Ipv6Addr",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"is_loopback", ::std::net::Ipv6Addr::is_loopback),
+                        ::luau_vm::Offer::new(c"is_multicast", ::std::net::Ipv6Addr::is_multicast),
+                        ::luau_vm::Offer::new(c"is_unicast_link_local", ::std::net::Ipv6Addr::is_unicast_link_local),
+                        ::luau_vm::Offer::new(c"is_unique_local", ::std::net::Ipv6Addr::is_unique_local),
+                        ::luau_vm::Offer::new(c"is_unspecified", ::std::net::Ipv6Addr::is_unspecified),
+                        ::luau_vm::Offer::new(c"new", |a0: u16, a1: u16, a2: u16, a3: u16, a4: u16, a5: u16, a6: u16, a7: u16| ::luau_vm::Object::new(::std::net::Ipv6Addr::new(a0, a1, a2, a3, a4, a5, a6, a7))),
+                        ::luau_vm::Offer::new(c"to_canonical", |a0: &::std::net::Ipv6Addr| ::luau_vm::Object::new(::std::net::Ipv6Addr::to_canonical(a0))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::net::Ipv6Addr>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `Option<Ipv4Addr>`", names: "to_ipv4 to_ipv4_mapped" },
+                        ::luau_vm::Refused { reason: "it gives `[u16; 8]`", names: "segments" },
+                        ::luau_vm::Refused { reason: "it gives `[u8; 16]`", names: "octets" },
+                        ::luau_vm::Refused { reason: "it gives `u128`", names: "to_bits" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`addr_parse_ascii`)", names: "parse_ascii" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`ip_as_octets`)", names: "as_octets" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`ip`)", names: "is_benchmarking is_documentation is_global is_ipv4_mapped is_unicast is_unicast_global multicast_scope" },
+                        ::luau_vm::Refused { reason: "it takes `[u16; 8]`", names: "from_segments" },
+                        ::luau_vm::Refused { reason: "it takes `[u8; 16]`", names: "from_octets" },
+                        ::luau_vm::Refused { reason: "it takes `u128`", names: "from_bits" },
+                        ::luau_vm::Refused { reason: "scripts only get functions", names: "BITS LOCALHOST UNSPECIFIED" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"SocketAddr",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"V4", |a0: &::std::net::SocketAddrV4| ::luau_vm::Object::new(::std::net::SocketAddr::V4(*a0))),
+                        ::luau_vm::Offer::new(c"V6", |a0: &::std::net::SocketAddrV6| ::luau_vm::Object::new(::std::net::SocketAddr::V6(*a0))),
+                        ::luau_vm::Offer::new(c"ip", |a0: &::std::net::SocketAddr| ::luau_vm::Object::new(::std::net::SocketAddr::ip(a0))),
+                        ::luau_vm::Offer::new(c"is_ipv4", ::std::net::SocketAddr::is_ipv4),
+                        ::luau_vm::Offer::new(c"is_ipv6", ::std::net::SocketAddr::is_ipv6),
+                        ::luau_vm::Offer::new(c"new", |a0: &::std::net::IpAddr, a1: u16| ::luau_vm::Object::new(::std::net::SocketAddr::new(*a0, a1))),
+                        ::luau_vm::Offer::new(c"port", ::std::net::SocketAddr::port),
+                        ::luau_vm::Offer::new(c"set_ip", |a0: &mut ::std::net::SocketAddr, a1: &::std::net::IpAddr| -> () { ::std::net::SocketAddr::set_ip(a0, *a1) }),
+                        ::luau_vm::Offer::new(c"set_port", ::std::net::SocketAddr::set_port),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::net::SocketAddr>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`addr_parse_ascii`)", names: "parse_ascii" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`addr_unspecified_from`)", names: "unspecified_from" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"SocketAddrV4",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"new", |a0: &::std::net::Ipv4Addr, a1: u16| ::luau_vm::Object::new(::std::net::SocketAddrV4::new(*a0, a1))),
+                        ::luau_vm::Offer::new(c"port", ::std::net::SocketAddrV4::port),
+                        ::luau_vm::Offer::new(c"set_ip", |a0: &mut ::std::net::SocketAddrV4, a1: &::std::net::Ipv4Addr| -> () { ::std::net::SocketAddrV4::set_ip(a0, *a1) }),
+                        ::luau_vm::Offer::new(c"set_port", ::std::net::SocketAddrV4::set_port),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::net::SocketAddrV4>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `&Ipv4Addr`", names: "ip" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`addr_parse_ascii`)", names: "parse_ascii" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"SocketAddrV6",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"flowinfo", ::std::net::SocketAddrV6::flowinfo),
+                        ::luau_vm::Offer::new(c"new", |a0: &::std::net::Ipv6Addr, a1: u16, a2: u32, a3: u32| ::luau_vm::Object::new(::std::net::SocketAddrV6::new(*a0, a1, a2, a3))),
+                        ::luau_vm::Offer::new(c"port", ::std::net::SocketAddrV6::port),
+                        ::luau_vm::Offer::new(c"scope_id", ::std::net::SocketAddrV6::scope_id),
+                        ::luau_vm::Offer::new(c"set_flowinfo", ::std::net::SocketAddrV6::set_flowinfo),
+                        ::luau_vm::Offer::new(c"set_ip", |a0: &mut ::std::net::SocketAddrV6, a1: &::std::net::Ipv6Addr| -> () { ::std::net::SocketAddrV6::set_ip(a0, *a1) }),
+                        ::luau_vm::Offer::new(c"set_port", ::std::net::SocketAddrV6::set_port),
+                        ::luau_vm::Offer::new(c"set_scope_id", ::std::net::SocketAddrV6::set_scope_id),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::net::SocketAddrV6>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `&Ipv6Addr`", names: "ip" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`addr_parse_ascii`)", names: "parse_ascii" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"TcpListener",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"bind", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpListener::bind(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"local_addr", |a0: &::std::net::TcpListener| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpListener::local_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"only_v6", |a0: &::std::net::TcpListener| ::std::result::Result::map_err(::std::net::TcpListener::only_v6(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"set_nonblocking", |a0: &::std::net::TcpListener, a1: bool| ::std::result::Result::map_err(::std::net::TcpListener::set_nonblocking(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"set_only_v6", |a0: &::std::net::TcpListener, a1: bool| ::std::result::Result::map_err(::std::net::TcpListener::set_only_v6(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"set_ttl", |a0: &::std::net::TcpListener, a1: u32| ::std::result::Result::map_err(::std::net::TcpListener::set_ttl(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::net::TcpListener| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpListener::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"ttl", |a0: &::std::net::TcpListener| ::std::result::Result::map_err(::std::net::TcpListener::ttl(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::net::TcpListener>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `(TcpStream, std::net::SocketAddr)`", names: "accept" },
+                        ::luau_vm::Refused { reason: "it gives `Option<std::io::Error>`", names: "take_error" },
+                        ::luau_vm::Refused { reason: "it gives `std::net::Incoming<'_>`", names: "incoming" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`tcplistener_into_incoming`)", names: "into_incoming" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"TcpStream",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"connect", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpStream::connect(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"connect_timeout", |a0: &::std::net::SocketAddr, a1: &::std::time::Duration| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpStream::connect_timeout(a0, *a1), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"local_addr", |a0: &::std::net::TcpStream| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpStream::local_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"nodelay", |a0: &::std::net::TcpStream| ::std::result::Result::map_err(::std::net::TcpStream::nodelay(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"peer_addr", |a0: &::std::net::TcpStream| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpStream::peer_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"set_nodelay", |a0: &::std::net::TcpStream, a1: bool| ::std::result::Result::map_err(::std::net::TcpStream::set_nodelay(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"set_nonblocking", |a0: &::std::net::TcpStream, a1: bool| ::std::result::Result::map_err(::std::net::TcpStream::set_nonblocking(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"set_ttl", |a0: &::std::net::TcpStream, a1: u32| ::std::result::Result::map_err(::std::net::TcpStream::set_ttl(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"shutdown", |a0: &::std::net::TcpStream, a1: &::std::net::Shutdown| ::std::result::Result::map_err(::std::net::TcpStream::shutdown(a0, *a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::net::TcpStream| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpStream::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"ttl", |a0: &::std::net::TcpStream| ::std::result::Result::map_err(::std::net::TcpStream::ttl(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::net::TcpStream>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `Option<Duration>`", names: "read_timeout write_timeout" },
+                        ::luau_vm::Refused { reason: "it gives `Option<std::io::Error>`", names: "take_error" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`tcp_keepalive`)", names: "keepalive set_keepalive" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`tcp_linger`)", names: "linger set_linger" },
+                        ::luau_vm::Refused { reason: "it takes `&mut [u8]`", names: "peek" },
+                        ::luau_vm::Refused { reason: "it takes `Option<Duration>`", names: "set_read_timeout set_write_timeout" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"UdpSocket",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"bind", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::net::UdpSocket::bind(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"broadcast", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::net::UdpSocket::broadcast(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"connect", |a0: &::std::net::UdpSocket, a1: &str| ::std::result::Result::map_err(::std::net::UdpSocket::connect(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"join_multicast_v4", |a0: &::std::net::UdpSocket, a1: &::std::net::Ipv4Addr, a2: &::std::net::Ipv4Addr| ::std::result::Result::map_err(::std::net::UdpSocket::join_multicast_v4(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"join_multicast_v6", |a0: &::std::net::UdpSocket, a1: &::std::net::Ipv6Addr, a2: u32| ::std::result::Result::map_err(::std::net::UdpSocket::join_multicast_v6(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"leave_multicast_v4", |a0: &::std::net::UdpSocket, a1: &::std::net::Ipv4Addr, a2: &::std::net::Ipv4Addr| ::std::result::Result::map_err(::std::net::UdpSocket::leave_multicast_v4(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"leave_multicast_v6", |a0: &::std::net::UdpSocket, a1: &::std::net::Ipv6Addr, a2: u32| ::std::result::Result::map_err(::std::net::UdpSocket::leave_multicast_v6(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"local_addr", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::result::Result::map(::std::net::UdpSocket::local_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"multicast_loop_v4", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::net::UdpSocket::multicast_loop_v4(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"multicast_loop_v6", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::net::UdpSocket::multicast_loop_v6(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"multicast_ttl_v4", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::net::UdpSocket::multicast_ttl_v4(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"peer_addr", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::result::Result::map(::std::net::UdpSocket::peer_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"send", |a0: &::std::net::UdpSocket, a1: &[u8]| ::std::result::Result::map_err(::std::net::UdpSocket::send(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"send_to", |a0: &::std::net::UdpSocket, a1: &[u8], a2: &str| ::std::result::Result::map_err(::std::net::UdpSocket::send_to(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"set_broadcast", |a0: &::std::net::UdpSocket, a1: bool| ::std::result::Result::map_err(::std::net::UdpSocket::set_broadcast(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"set_multicast_loop_v4", |a0: &::std::net::UdpSocket, a1: bool| ::std::result::Result::map_err(::std::net::UdpSocket::set_multicast_loop_v4(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"set_multicast_loop_v6", |a0: &::std::net::UdpSocket, a1: bool| ::std::result::Result::map_err(::std::net::UdpSocket::set_multicast_loop_v6(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"set_multicast_ttl_v4", |a0: &::std::net::UdpSocket, a1: u32| ::std::result::Result::map_err(::std::net::UdpSocket::set_multicast_ttl_v4(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"set_nonblocking", |a0: &::std::net::UdpSocket, a1: bool| ::std::result::Result::map_err(::std::net::UdpSocket::set_nonblocking(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"set_ttl", |a0: &::std::net::UdpSocket, a1: u32| ::std::result::Result::map_err(::std::net::UdpSocket::set_ttl(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::result::Result::map(::std::net::UdpSocket::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"ttl", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::net::UdpSocket::ttl(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::net::UdpSocket>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `Option<Duration>`", names: "read_timeout write_timeout" },
+                        ::luau_vm::Refused { reason: "it gives `Option<std::io::Error>`", names: "take_error" },
+                        ::luau_vm::Refused { reason: "it takes `&mut [u8]`", names: "peek peek_from recv recv_from" },
+                        ::luau_vm::Refused { reason: "it takes `Option<Duration>`", names: "set_read_timeout set_write_timeout" },
+                    ],
+                },
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`gethostname`)", names: "hostname" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`ip`)", names: "Ipv6MulticastScope" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`tcplistener_into_incoming`)", names: "IntoIncoming" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "AddrParseError Incoming Shutdown" },
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "ToSocketAddrs" },
             ],
         },
         ::luau_vm::Module {
@@ -258,6 +1010,30 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
                 #[cfg(any(target_os = "linux", target_os = "macos"))] ::luau_vm::Module {
+                    name: c"fd",
+                    functions: || ::std::vec![
+                    ],
+                    methods_of: ::std::option::Option::None,
+                    modules: || ::std::vec![
+                        ::luau_vm::Module {
+                            name: c"OwnedFd",
+                            functions: || ::std::vec![
+                                ::luau_vm::Offer::new(c"try_clone", |a0: &::std::os::fd::OwnedFd| ::std::result::Result::map_err(::std::result::Result::map(::std::os::fd::OwnedFd::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                            ],
+                            methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::os::fd::OwnedFd>()),
+                            modules: || ::std::vec![
+                            ],
+                            refused: || ::std::vec![
+                            ],
+                        },
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`stdio_fd_consts`)", names: "STDERR STDIN STDOUT" },
+                        ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "BorrowedFd" },
+                        ::luau_vm::Refused { reason: "scripts only get functions", names: "AsFd AsRawFd FromRawFd IntoRawFd RawFd" },
+                    ],
+                },
+                #[cfg(any(target_os = "linux", target_os = "macos"))] ::luau_vm::Module {
                     name: c"unix",
                     functions: || ::std::vec![
                     ],
@@ -282,6 +1058,106 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                             ],
                         },
                         ::luau_vm::Module {
+                            name: c"net",
+                            functions: || ::std::vec![
+                            ],
+                            methods_of: ::std::option::Option::None,
+                            modules: || ::std::vec![
+                                ::luau_vm::Module {
+                                    name: c"SocketAddr",
+                                    functions: || ::std::vec![
+                                        ::luau_vm::Offer::new(c"from_pathname", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::SocketAddr::from_pathname(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"is_unnamed", ::std::os::unix::net::SocketAddr::is_unnamed),
+                                    ],
+                                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::os::unix::net::SocketAddr>()),
+                                    modules: || ::std::vec![
+                                    ],
+                                    refused: || ::std::vec![
+                                        ::luau_vm::Refused { reason: "it gives `Option<&Path>`", names: "as_pathname" },
+                                    ],
+                                },
+                                ::luau_vm::Module {
+                                    name: c"UnixDatagram",
+                                    functions: || ::std::vec![
+                                        ::luau_vm::Offer::new(c"bind", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::bind(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"bind_addr", |a0: &::std::os::unix::net::SocketAddr| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::bind_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"connect", |a0: &::std::os::unix::net::UnixDatagram, a1: &str| ::std::result::Result::map_err(::std::os::unix::net::UnixDatagram::connect(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"connect_addr", |a0: &::std::os::unix::net::UnixDatagram, a1: &::std::os::unix::net::SocketAddr| ::std::result::Result::map_err(::std::os::unix::net::UnixDatagram::connect_addr(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"local_addr", |a0: &::std::os::unix::net::UnixDatagram| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::local_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"peer_addr", |a0: &::std::os::unix::net::UnixDatagram| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::peer_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"send", |a0: &::std::os::unix::net::UnixDatagram, a1: &[u8]| ::std::result::Result::map_err(::std::os::unix::net::UnixDatagram::send(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"send_to", |a0: &::std::os::unix::net::UnixDatagram, a1: &[u8], a2: &str| ::std::result::Result::map_err(::std::os::unix::net::UnixDatagram::send_to(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"send_to_addr", |a0: &::std::os::unix::net::UnixDatagram, a1: &[u8], a2: &::std::os::unix::net::SocketAddr| ::std::result::Result::map_err(::std::os::unix::net::UnixDatagram::send_to_addr(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"set_nonblocking", |a0: &::std::os::unix::net::UnixDatagram, a1: bool| ::std::result::Result::map_err(::std::os::unix::net::UnixDatagram::set_nonblocking(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"shutdown", |a0: &::std::os::unix::net::UnixDatagram, a1: &::std::net::Shutdown| ::std::result::Result::map_err(::std::os::unix::net::UnixDatagram::shutdown(a0, *a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::os::unix::net::UnixDatagram| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"unbound", || ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::unbound(), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                    ],
+                                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::os::unix::net::UnixDatagram>()),
+                                    modules: || ::std::vec![
+                                    ],
+                                    refused: || ::std::vec![
+                                        ::luau_vm::Refused { reason: "it gives `(UnixDatagram, UnixDatagram)`", names: "pair" },
+                                        ::luau_vm::Refused { reason: "it gives `Option<Duration>`", names: "read_timeout write_timeout" },
+                                        ::luau_vm::Refused { reason: "it gives `Option<std::io::Error>`", names: "take_error" },
+                                        #[cfg(target_os = "linux")] ::luau_vm::Refused { reason: "it is not in stable Rust (`unix_set_mark`)", names: "set_mark" },
+                                        #[cfg(target_os = "linux")] ::luau_vm::Refused { reason: "it is not in stable Rust (`unix_socket_ancillary_data`)", names: "recv_vectored_with_ancillary recv_vectored_with_ancillary_from send_vectored_with_ancillary send_vectored_with_ancillary_to" },
+                                        ::luau_vm::Refused { reason: "it is not in stable Rust (`unix_socket_peek`)", names: "peek peek_from" },
+                                        ::luau_vm::Refused { reason: "it takes `&mut [u8]`", names: "recv recv_from" },
+                                        ::luau_vm::Refused { reason: "it takes `Option<Duration>`", names: "set_read_timeout set_write_timeout" },
+                                    ],
+                                },
+                                ::luau_vm::Module {
+                                    name: c"UnixListener",
+                                    functions: || ::std::vec![
+                                        ::luau_vm::Offer::new(c"bind", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixListener::bind(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"bind_addr", |a0: &::std::os::unix::net::SocketAddr| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixListener::bind_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"local_addr", |a0: &::std::os::unix::net::UnixListener| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixListener::local_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"set_nonblocking", |a0: &::std::os::unix::net::UnixListener, a1: bool| ::std::result::Result::map_err(::std::os::unix::net::UnixListener::set_nonblocking(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::os::unix::net::UnixListener| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixListener::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                    ],
+                                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::os::unix::net::UnixListener>()),
+                                    modules: || ::std::vec![
+                                    ],
+                                    refused: || ::std::vec![
+                                        ::luau_vm::Refused { reason: "it gives `(UnixStream, std::os::unix::net::SocketAddr)`", names: "accept" },
+                                        ::luau_vm::Refused { reason: "it gives `Option<std::io::Error>`", names: "take_error" },
+                                        ::luau_vm::Refused { reason: "it gives `std::os::unix::net::Incoming<'_>`", names: "incoming" },
+                                    ],
+                                },
+                                ::luau_vm::Module {
+                                    name: c"UnixStream",
+                                    functions: || ::std::vec![
+                                        ::luau_vm::Offer::new(c"connect", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::connect(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"connect_addr", |a0: &::std::os::unix::net::SocketAddr| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::connect_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"local_addr", |a0: &::std::os::unix::net::UnixStream| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::local_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"peer_addr", |a0: &::std::os::unix::net::UnixStream| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::peer_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"set_nonblocking", |a0: &::std::os::unix::net::UnixStream, a1: bool| ::std::result::Result::map_err(::std::os::unix::net::UnixStream::set_nonblocking(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"shutdown", |a0: &::std::os::unix::net::UnixStream, a1: &::std::net::Shutdown| ::std::result::Result::map_err(::std::os::unix::net::UnixStream::shutdown(a0, *a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::os::unix::net::UnixStream| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                    ],
+                                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::os::unix::net::UnixStream>()),
+                                    modules: || ::std::vec![
+                                    ],
+                                    refused: || ::std::vec![
+                                        ::luau_vm::Refused { reason: "it gives `(UnixStream, UnixStream)`", names: "pair" },
+                                        ::luau_vm::Refused { reason: "it gives `Option<Duration>`", names: "read_timeout write_timeout" },
+                                        ::luau_vm::Refused { reason: "it gives `Option<std::io::Error>`", names: "take_error" },
+                                        ::luau_vm::Refused { reason: "it is not in stable Rust (`peer_credentials_unix_socket`)", names: "peer_cred" },
+                                        #[cfg(target_os = "linux")] ::luau_vm::Refused { reason: "it is not in stable Rust (`unix_set_mark`)", names: "set_mark" },
+                                        #[cfg(target_os = "linux")] ::luau_vm::Refused { reason: "it is not in stable Rust (`unix_socket_ancillary_data`)", names: "recv_vectored_with_ancillary send_vectored_with_ancillary" },
+                                        ::luau_vm::Refused { reason: "it is not in stable Rust (`unix_socket_peek`)", names: "peek" },
+                                        ::luau_vm::Refused { reason: "it takes `Option<Duration>`", names: "set_read_timeout set_write_timeout" },
+                                    ],
+                                },
+                            ],
+                            refused: || ::std::vec![
+                                ::luau_vm::Refused { reason: "it is not in stable Rust (`peer_credentials_unix_socket`)", names: "UCred" },
+                                #[cfg(target_os = "linux")] ::luau_vm::Refused { reason: "it is not in stable Rust (`unix_socket_ancillary_data`)", names: "AncillaryData AncillaryError Messages ScmCredentials ScmRights SocketAncillary SocketCred" },
+                                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Incoming" },
+                            ],
+                        },
+                        ::luau_vm::Module {
                             name: c"process",
                             functions: || ::std::vec![
                                 ::luau_vm::Offer::new(c"parent_id", ::std::os::unix::process::parent_id),
@@ -294,7 +1170,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         },
                     ],
                     refused: || ::std::vec![
-                        ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "ffi io net prelude raw thread" },
+                        ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "ffi io prelude raw thread" },
                     ],
                 },
                 #[cfg(target_os = "windows")] ::luau_vm::Module {
@@ -319,19 +1195,53 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                                 ::luau_vm::Refused { reason: "scripts only get functions", names: "FileExt FileTimesExt FileTypeExt MetadataExt OpenOptionsExt" },
                             ],
                         },
+                        ::luau_vm::Module {
+                            name: c"io",
+                            functions: || ::std::vec![
+                            ],
+                            methods_of: ::std::option::Option::None,
+                            modules: || ::std::vec![
+                                ::luau_vm::Module {
+                                    name: c"OwnedHandle",
+                                    functions: || ::std::vec![
+                                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::os::windows::io::OwnedHandle| ::std::result::Result::map_err(::std::result::Result::map(::std::os::windows::io::OwnedHandle::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                    ],
+                                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::os::windows::io::OwnedHandle>()),
+                                    modules: || ::std::vec![
+                                    ],
+                                    refused: || ::std::vec![
+                                    ],
+                                },
+                                ::luau_vm::Module {
+                                    name: c"OwnedSocket",
+                                    functions: || ::std::vec![
+                                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::os::windows::io::OwnedSocket| ::std::result::Result::map_err(::std::result::Result::map(::std::os::windows::io::OwnedSocket::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                    ],
+                                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::os::windows::io::OwnedSocket>()),
+                                    modules: || ::std::vec![
+                                    ],
+                                    refused: || ::std::vec![
+                                    ],
+                                },
+                            ],
+                            refused: || ::std::vec![
+                                ::luau_vm::Refused { reason: "it is not in stable Rust (`stdio_swap`)", names: "StdioExt" },
+                                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "BorrowedHandle BorrowedSocket HandleOrInvalid HandleOrNull InvalidHandleError NullHandleError" },
+                                ::luau_vm::Refused { reason: "scripts only get functions", names: "AsHandle AsRawHandle AsRawSocket AsSocket FromRawHandle FromRawSocket IntoRawHandle IntoRawSocket RawHandle RawSocket" },
+                            ],
+                        },
                     ],
                     refused: || ::std::vec![
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`windows_unix_domain_sockets`)", names: "net" },
-                        ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "ffi io prelude process raw thread" },
+                        ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "ffi prelude process raw thread" },
                     ],
                 },
             ],
             refused: || ::std::vec![
                 #[cfg(target_os = "linux")] ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "linux" },
-                #[cfg(any(target_os = "linux", target_os = "macos"))] ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "fd" },
                 ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "raw" },
                 #[cfg(target_os = "macos")] ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "darwin macos" },
-                #[cfg(target_os = "windows")] ::luau_vm::Refused { reason: "scripts only get it on linux and macos", names: "unix" },
+                #[cfg(target_os = "windows")] ::luau_vm::Refused { reason: "scripts only get it on linux and macos", names: "fd unix" },
                 #[cfg(any(target_os = "linux", target_os = "macos"))] ::luau_vm::Refused { reason: "scripts only get it on windows", names: "windows" },
             ],
         },
@@ -354,6 +1264,52 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce()`, `&str: FnOnce()`", names: "catch_unwind" },
                 ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "AssertUnwindSafe Location PanicHookInfo" },
                 ::luau_vm::Refused { reason: "scripts only get functions", names: "PanicInfo RefUnwindSafe UnwindSafe" },
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"path",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"absolute", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::path::absolute(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"PathBuf",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"add_extension", |a0: &mut ::std::path::PathBuf, a1: &str| -> bool { ::std::path::PathBuf::add_extension(a0, a1) }),
+                        ::luau_vm::Offer::new(c"capacity", ::std::path::PathBuf::capacity),
+                        ::luau_vm::Offer::new(c"clear", ::std::path::PathBuf::clear),
+                        ::luau_vm::Offer::new(c"into_os_string", |a0: ::luau_vm::Object<::std::path::PathBuf>| ::luau_vm::Object::new(::std::path::PathBuf::into_os_string(a0.into_inner()))),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::new(::std::path::PathBuf::new())),
+                        ::luau_vm::Offer::new(c"pop", ::std::path::PathBuf::pop),
+                        ::luau_vm::Offer::new(c"push", |a0: &mut ::std::path::PathBuf, a1: &str| -> () { ::std::path::PathBuf::push(a0, a1) }),
+                        ::luau_vm::Offer::new(c"set_extension", |a0: &mut ::std::path::PathBuf, a1: &str| -> bool { ::std::path::PathBuf::set_extension(a0, a1) }),
+                        ::luau_vm::Offer::new(c"set_file_name", |a0: &mut ::std::path::PathBuf, a1: &str| -> () { ::std::path::PathBuf::set_file_name(a0, a1) }),
+                        ::luau_vm::Offer::new(c"shrink_to", ::std::path::PathBuf::shrink_to),
+                        ::luau_vm::Offer::new(c"shrink_to_fit", ::std::path::PathBuf::shrink_to_fit),
+                        ::luau_vm::Offer::new(c"try_reserve", |a0: &mut ::std::path::PathBuf, a1: usize| ::std::result::Result::map_err(::std::path::PathBuf::try_reserve(a0, a1), |error| ::luau_vm::Coded::new(&error, "try_reserve_error"))),
+                        ::luau_vm::Offer::new(c"try_reserve_exact", |a0: &mut ::std::path::PathBuf, a1: usize| ::std::result::Result::map_err(::std::path::PathBuf::try_reserve_exact(a0, a1), |error| ::luau_vm::Coded::new(&error, "try_reserve_error"))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::path::PathBuf>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it aborts the program if there is too little memory, and `try_reserve` fails instead", names: "reserve reserve_exact with_capacity" },
+                        ::luau_vm::Refused { reason: "it fails with `PathBuf`, which is no `Error`", names: "into_string" },
+                        ::luau_vm::Refused { reason: "it gives `&Path`", names: "as_path" },
+                        ::luau_vm::Refused { reason: "it gives `&mut OsString`", names: "as_mut_os_string" },
+                        ::luau_vm::Refused { reason: "it gives `&mut Path`", names: "leak" },
+                        ::luau_vm::Refused { reason: "it gives `Box<Path>`", names: "into_boxed_path" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`path_trailing_sep`)", names: "pop_trailing_sep push_trailing_sep set_trailing_sep" },
+                    ],
+                },
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`const_path_separators`)", names: "SEPARATORS SEPARATORS_STR" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`normalize_lexically`)", names: "NormalizeError" },
+                ::luau_vm::Refused { reason: "it takes `char`", names: "is_separator" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Ancestors Component Components Display Iter Path Prefix PrefixComponent StripPrefixError" },
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "MAIN_SEPARATOR MAIN_SEPARATOR_STR" },
             ],
         },
         ::luau_vm::Module {
@@ -396,6 +1352,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"cbrt", ::std::primitive::f64::cbrt),
                         ::luau_vm::Offer::new(c"ceil", ::std::primitive::f64::ceil),
                         ::luau_vm::Offer::new(c"clamp", ::std::primitive::f64::clamp),
+                        ::luau_vm::Offer::new(c"classify", |a0: f64| ::luau_vm::Object::new(::std::primitive::f64::classify(a0))),
                         ::luau_vm::Offer::new(c"copysign", ::std::primitive::f64::copysign),
                         ::luau_vm::Offer::new(c"cos", ::std::primitive::f64::cos),
                         ::luau_vm::Offer::new(c"cosh", ::std::primitive::f64::cosh),
@@ -447,7 +1404,6 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
-                        ::luau_vm::Refused { reason: "it gives `FpCategory`", names: "classify" },
                         ::luau_vm::Refused { reason: "it gives `[u8; 8]`", names: "to_be_bytes to_le_bytes to_ne_bytes" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`clamp_magnitude`)", names: "clamp_magnitude" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`clamp_to`)", names: "clamp_to" },
@@ -1205,18 +2161,18 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "none of these holds: `f64: Pattern`, `for<'a> <&str as Pattern>::Searcher<'a>: DoubleEndedSearcher<'a>`", names: "trim_matches" },
                         ::luau_vm::Refused { reason: "none of these holds: `f64: SliceIndex<str>`, `&str: SliceIndex<str>`", names: "get get_mut" },
                         ::luau_vm::Refused { reason: "nothing in a call tells rustc its type parameter `F`", names: "parse" },
-                        #[cfg(all(target_os = "windows", target_arch = "aarch64"))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:671:64: 671:115}` as it is", names: "strip_prefix" },
-                        #[cfg(all(target_os = "windows", target_arch = "aarch64"))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:672:64: 672:115}` as it is", names: "strip_suffix" },
-                        #[cfg(all(target_os = "windows", target_arch = "aarch64"))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:673:64: 673:125}` as it is", names: "strip_circumfix" },
-                        #[cfg(any(all(target_os = "linux", target_arch = "aarch64"), all(target_os = "macos", target_arch = "aarch64")))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:674:64: 674:115}` as it is", names: "strip_prefix" },
-                        #[cfg(any(all(target_os = "linux", target_arch = "aarch64"), all(target_os = "macos", target_arch = "aarch64")))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:675:64: 675:115}` as it is", names: "strip_suffix" },
-                        #[cfg(all(target_os = "windows", target_arch = "x86_64"))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:675:64: 675:115}` as it is", names: "strip_prefix" },
-                        #[cfg(all(target_os = "windows", target_arch = "x86_64"))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:676:64: 676:115}` as it is", names: "strip_suffix" },
-                        #[cfg(any(all(target_os = "linux", target_arch = "aarch64"), all(target_os = "macos", target_arch = "aarch64")))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:676:64: 676:125}` as it is", names: "strip_circumfix" },
-                        #[cfg(all(target_os = "windows", target_arch = "x86_64"))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:677:64: 677:125}` as it is", names: "strip_circumfix" },
-                        #[cfg(any(all(target_os = "linux", target_arch = "x86_64"), all(target_os = "macos", target_arch = "x86_64")))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:678:64: 678:115}` as it is", names: "strip_prefix" },
-                        #[cfg(any(all(target_os = "linux", target_arch = "x86_64"), all(target_os = "macos", target_arch = "x86_64")))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:679:64: 679:115}` as it is", names: "strip_suffix" },
-                        #[cfg(any(all(target_os = "linux", target_arch = "x86_64"), all(target_os = "macos", target_arch = "x86_64")))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:680:64: 680:125}` as it is", names: "strip_circumfix" },
+                        #[cfg(all(target_os = "windows", target_arch = "aarch64"))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:903:64: 903:115}` as it is", names: "strip_prefix" },
+                        #[cfg(all(target_os = "windows", target_arch = "aarch64"))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:904:64: 904:115}` as it is", names: "strip_suffix" },
+                        #[cfg(all(target_os = "windows", target_arch = "aarch64"))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:905:64: 905:125}` as it is", names: "strip_circumfix" },
+                        #[cfg(any(all(target_os = "linux", target_arch = "aarch64"), all(target_os = "macos", target_arch = "aarch64")))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:906:64: 906:115}` as it is", names: "strip_prefix" },
+                        #[cfg(any(all(target_os = "linux", target_arch = "aarch64"), all(target_os = "macos", target_arch = "aarch64")))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:907:64: 907:115}` as it is", names: "strip_suffix" },
+                        #[cfg(any(all(target_os = "linux", target_arch = "aarch64"), all(target_os = "macos", target_arch = "aarch64")))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:908:64: 908:125}` as it is", names: "strip_circumfix" },
+                        #[cfg(all(target_os = "windows", target_arch = "x86_64"))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:909:64: 909:115}` as it is", names: "strip_prefix" },
+                        #[cfg(all(target_os = "windows", target_arch = "x86_64"))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:910:64: 910:115}` as it is", names: "strip_suffix" },
+                        #[cfg(all(target_os = "windows", target_arch = "x86_64"))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:911:64: 911:125}` as it is", names: "strip_circumfix" },
+                        #[cfg(any(all(target_os = "linux", target_arch = "x86_64"), all(target_os = "macos", target_arch = "x86_64")))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:912:64: 912:115}` as it is", names: "strip_prefix" },
+                        #[cfg(any(all(target_os = "linux", target_arch = "x86_64"), all(target_os = "macos", target_arch = "x86_64")))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:913:64: 913:115}` as it is", names: "strip_suffix" },
+                        #[cfg(any(all(target_os = "linux", target_arch = "x86_64"), all(target_os = "macos", target_arch = "x86_64")))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:914:64: 914:125}` as it is", names: "strip_circumfix" },
                     ],
                 },
                 ::luau_vm::Module {
@@ -1661,6 +2617,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"count_zeros", ::std::primitive::u8::count_zeros),
                         ::luau_vm::Offer::new(c"div_ceil", ::std::primitive::u8::div_ceil),
                         ::luau_vm::Offer::new(c"div_euclid", ::std::primitive::u8::div_euclid),
+                        ::luau_vm::Offer::new(c"escape_ascii", |a0: u8| ::luau_vm::Object::new(::std::primitive::u8::escape_ascii(a0))),
                         ::luau_vm::Offer::new(c"from_be", ::std::primitive::u8::from_be),
                         ::luau_vm::Offer::new(c"from_le", ::std::primitive::u8::from_le),
                         ::luau_vm::Offer::new(c"from_str_radix", |a0: &str, a1: u32| ::std::result::Result::map_err(::std::primitive::u8::from_str_radix(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "parse_int_error"))),
@@ -1745,7 +2702,6 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     ],
                     refused: || ::std::vec![
                         ::luau_vm::Refused { reason: "it gives `[u8; 1]`", names: "to_be_bytes to_le_bytes to_ne_bytes" },
-                        ::luau_vm::Refused { reason: "it gives `std::ascii::EscapeDefault`", names: "escape_ascii" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`ascii_char`)", names: "as_ascii as_ascii_unchecked" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`disjoint_bitor`)", names: "unchecked_disjoint_bitor" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`exact_bitshifts`)", names: "shl_exact shr_exact unchecked_shl_exact unchecked_shr_exact" },
@@ -1912,18 +2868,83 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Module {
             name: c"process",
             functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"abort", || -> () { ::std::process::abort() }),
                 ::luau_vm::Offer::new(c"exit", |a0: i32| -> () { ::std::process::exit(a0) }),
                 ::luau_vm::Offer::new(c"id", ::std::process::id),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"Child",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"id", ::std::process::Child::id),
+                        ::luau_vm::Offer::new(c"kill", |a0: &mut ::std::process::Child| ::std::result::Result::map_err(::std::process::Child::kill(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"wait", |a0: &mut ::std::process::Child| ::std::result::Result::map_err(::std::result::Result::map(::std::process::Child::wait(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"wait_with_output", |a0: ::luau_vm::Object<::std::process::Child>| ::std::result::Result::map_err(::std::result::Result::map(::std::process::Child::wait_with_output(a0.into_inner()), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::process::Child>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `Option<ExitStatus>`", names: "try_wait" },
+                        ::luau_vm::Refused { reason: "scripts only get functions", names: "stderr stdin stdout" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"Command",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"new", |a0: &str| ::luau_vm::Object::new(::std::process::Command::new(a0))),
+                        ::luau_vm::Offer::new(c"output", |a0: &mut ::std::process::Command| ::std::result::Result::map_err(::std::result::Result::map(::std::process::Command::output(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"spawn", |a0: &mut ::std::process::Command| ::std::result::Result::map_err(::std::result::Result::map(::std::process::Command::spawn(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"status", |a0: &mut ::std::process::Command| ::std::result::Result::map_err(::std::result::Result::map(::std::process::Command::status(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::process::Command>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `&OsStr`", names: "get_program" },
+                        ::luau_vm::Refused { reason: "it gives `&mut Command`", names: "arg current_dir env env_clear env_remove" },
+                        ::luau_vm::Refused { reason: "it gives `CommandArgs<'_>`", names: "get_args" },
+                        ::luau_vm::Refused { reason: "it gives `CommandEnvs<'_>`", names: "get_envs" },
+                        ::luau_vm::Refused { reason: "it gives `Option<&Path>`", names: "get_current_dir" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`command_resolved_envs`)", names: "get_env_clear get_resolved_envs" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: Into<Stdio>`, `&str: Into<Stdio>`", names: "stderr stdin stdout" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: IntoIterator`, `&str: IntoIterator`", names: "args envs" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"ExitStatus",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"code", ::std::process::ExitStatus::code),
+                        ::luau_vm::Offer::new(c"success", ::std::process::ExitStatus::success),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::process::ExitStatus>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`exit_status_error`)", names: "exit_ok" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"Stdio",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"inherit", || ::luau_vm::Object::new(::std::process::Stdio::inherit())),
+                        ::luau_vm::Offer::new(c"null", || ::luau_vm::Object::new(::std::process::Stdio::null())),
+                        ::luau_vm::Offer::new(c"piped", || ::luau_vm::Object::new(::std::process::Stdio::piped())),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::process::Stdio>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`stdio_makes_pipe`)", names: "makes_pipe" },
+                    ],
+                },
             ],
             refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "it aborts the program", names: "abort" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`abort_immediate`)", names: "abort_immediate" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`command_resolved_envs`)", names: "CommandResolvedEnvs" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`exit_status_error`)", names: "ExitStatusError" },
-                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Child ChildStderr ChildStdin ChildStdout Command CommandArgs CommandEnvs ExitCode ExitStatus Output Stdio" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "ChildStderr ChildStdin ChildStdout CommandArgs CommandEnvs ExitCode Output" },
                 ::luau_vm::Refused { reason: "scripts only get functions", names: "Termination" },
             ],
         },
@@ -1934,13 +2955,25 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"Utf8Error",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"error_len", ::std::str::Utf8Error::error_len),
+                        ::luau_vm::Offer::new(c"valid_up_to", ::std::str::Utf8Error::valid_up_to),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::str::Utf8Error>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
             ],
             refused: || ::std::vec![
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`pattern`)", names: "pattern" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`str_from_raw_parts`)", names: "from_raw_parts from_raw_parts_mut" },
                 ::luau_vm::Refused { reason: "it is unsafe", names: "from_boxed_utf8_unchecked from_utf8_unchecked from_utf8_unchecked_mut" },
                 ::luau_vm::Refused { reason: "it takes `&mut [u8]`", names: "from_utf8_mut" },
-                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Bytes CharIndices Chars EncodeUtf16 EscapeDebug EscapeDefault EscapeUnicode Lines LinesAny MatchIndices Matches ParseBoolError RMatchIndices RMatches RSplit RSplitN RSplitTerminator Split SplitAsciiWhitespace SplitInclusive SplitN SplitTerminator SplitWhitespace Utf8Chunk Utf8Chunks Utf8Error" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Bytes CharIndices Chars EncodeUtf16 EscapeDebug EscapeDefault EscapeUnicode Lines LinesAny MatchIndices Matches ParseBoolError RMatchIndices RMatches RSplit RSplitN RSplitTerminator Split SplitAsciiWhitespace SplitInclusive SplitN SplitTerminator SplitWhitespace Utf8Chunk Utf8Chunks" },
                 ::luau_vm::Refused { reason: "scripts only get functions", names: "FromStr" },
             ],
         },
@@ -1951,6 +2984,20 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
                 ::luau_vm::Module {
+                    name: c"FromUtf8Error",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"as_bytes", ::std::string::FromUtf8Error::as_bytes),
+                        ::luau_vm::Offer::new(c"into_bytes", |a0: ::luau_vm::Object<::std::string::FromUtf8Error>| -> ::std::vec::Vec<u8> { ::std::string::FromUtf8Error::into_bytes(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"into_utf8_lossy", |a0: ::luau_vm::Object<::std::string::FromUtf8Error>| -> ::std::string::String { ::std::string::FromUtf8Error::into_utf8_lossy(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"utf8_error", |a0: &::std::string::FromUtf8Error| ::luau_vm::Object::new(::std::string::FromUtf8Error::utf8_error(a0))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::string::FromUtf8Error>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+                ::luau_vm::Module {
                     name: c"String",
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"from_utf16be", |a0: &[u8]| ::std::result::Result::map_err(::std::string::String::from_utf16be(a0), |error| ::luau_vm::Coded::new(&error, "from_utf16_error"))),
@@ -1958,12 +3005,12 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"from_utf16le", |a0: &[u8]| ::std::result::Result::map_err(::std::string::String::from_utf16le(a0), |error| ::luau_vm::Coded::new(&error, "from_utf16_error"))),
                         ::luau_vm::Offer::new(c"from_utf16le_lossy", ::std::string::String::from_utf16le_lossy),
                         ::luau_vm::Offer::new(c"new", ::std::string::String::new),
-                        ::luau_vm::Offer::new(c"with_capacity", ::std::string::String::with_capacity),
                     ],
                     methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it aborts the program if there is too little memory, and `try_reserve` fails instead", names: "reserve reserve_exact with_capacity" },
                         ::luau_vm::Refused { reason: "it gives `Cow<'_, str>`", names: "from_utf8_lossy" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`string_into_chars`)", names: "into_chars" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`string_remove_matches`)", names: "remove_matches" },
@@ -1972,7 +3019,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "it is unsafe", names: "as_mut_vec from_raw_parts from_utf8_unchecked" },
                         ::luau_vm::Refused { reason: "it takes `&String`", names: "as_bytes as_str capacity is_empty len" },
                         ::luau_vm::Refused { reason: "it takes `&[u16]`", names: "from_utf16 from_utf16_lossy" },
-                        ::luau_vm::Refused { reason: "it takes `&mut String`", names: "as_mut_str clear insert insert_str pop push push_str remove reserve reserve_exact shrink_to shrink_to_fit split_off truncate try_reserve try_reserve_exact" },
+                        ::luau_vm::Refused { reason: "it takes `&mut String`", names: "as_mut_str clear insert insert_str pop push push_str remove shrink_to shrink_to_fit split_off truncate try_reserve try_reserve_exact" },
                         ::luau_vm::Refused { reason: "it takes `String`", names: "into_boxed_str into_bytes into_raw_parts leak" },
                         ::luau_vm::Refused { reason: "it takes `Vec<u8>`", names: "from_utf8 from_utf8_lossy_owned" },
                         ::luau_vm::Refused { reason: "none of these holds: `f64: FnMut(char)`, `&str: FnMut(char)`", names: "retain" },
@@ -1982,7 +3029,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             ],
             refused: || ::std::vec![
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`string_into_chars`)", names: "IntoChars" },
-                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Drain FromUtf16Error FromUtf8Error" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Drain FromUtf16Error" },
                 ::luau_vm::Refused { reason: "scripts only get functions", names: "ParseError ToString" },
             ],
         },
@@ -1993,8 +3040,86 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
                 ::luau_vm::Module {
+                    name: c"Barrier",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"new", |a0: usize| ::luau_vm::Object::new(::std::sync::Barrier::new(a0))),
+                        ::luau_vm::Offer::new(c"wait", |a0: &::std::sync::Barrier| ::luau_vm::Object::new(::std::sync::Barrier::wait(a0))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::Barrier>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"BarrierWaitResult",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"is_leader", ::std::sync::BarrierWaitResult::is_leader),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::BarrierWaitResult>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"Condvar",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::new(::std::sync::Condvar::new())),
+                        ::luau_vm::Offer::new(c"notify_all", ::std::sync::Condvar::notify_all),
+                        ::luau_vm::Offer::new(c"notify_one", ::std::sync::Condvar::notify_one),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::Condvar>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it takes `std::sync::MutexGuard<'a, T>`", names: "wait wait_timeout wait_timeout_ms" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a mut _)`, `for<'a> &str: FnMut(&'a mut _)`", names: "wait_timeout_while wait_while" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"Once",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"is_completed", ::std::sync::Once::is_completed),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::new(::std::sync::Once::new())),
+                        ::luau_vm::Offer::new(c"wait", ::std::sync::Once::wait),
+                        ::luau_vm::Offer::new(c"wait_force", ::std::sync::Once::wait_force),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::Once>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce()`, `&str: FnOnce()`", names: "call_once" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a OnceState)`, `for<'a> &str: FnOnce(&'a OnceState)`", names: "call_once_force" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"OnceState",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"is_poisoned", ::std::sync::OnceState::is_poisoned),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::OnceState>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"WaitTimeoutResult",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"timed_out", ::std::sync::WaitTimeoutResult::timed_out),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::WaitTimeoutResult>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+                ::luau_vm::Module {
                     name: c"atomic",
                     functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"compiler_fence", |a0: &::std::sync::atomic::Ordering| -> () { ::std::sync::atomic::compiler_fence(*a0) }),
+                        ::luau_vm::Offer::new(c"fence", |a0: &::std::sync::atomic::Ordering| -> () { ::std::sync::atomic::fence(*a0) }),
                         ::luau_vm::Offer::new(c"spin_loop_hint", ::std::sync::atomic::spin_loop_hint),
                     ],
                     methods_of: ::std::option::Option::None,
@@ -2004,7 +3129,6 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`atomic_internals`)", names: "AtomicPrimitive" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`generic_atomic`)", names: "Atomic" },
                         #[cfg(any(all(target_os = "linux", target_arch = "aarch64"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "macos", target_arch = "x86_64"), all(target_os = "windows", target_arch = "aarch64"), all(target_os = "windows", target_arch = "x86_64")))] ::luau_vm::Refused { reason: "it is not in stable Rust (`integer_atomics`)", names: "AtomicI128 AtomicU128" },
-                        ::luau_vm::Refused { reason: "it takes `std::sync::atomic::Ordering`", names: "compiler_fence fence" },
                         ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "AtomicBool AtomicI16 AtomicI32 AtomicI64 AtomicI8 AtomicIsize AtomicPtr AtomicU16 AtomicU32 AtomicU64 AtomicU8 AtomicUsize Ordering" },
                         ::luau_vm::Refused { reason: "scripts only get functions", names: "ATOMIC_BOOL_INIT ATOMIC_ISIZE_INIT ATOMIC_USIZE_INIT" },
                     ],
@@ -2019,33 +3143,195 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`sync_nonpoison`)", names: "nonpoison" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`sync_poison_mod`)", names: "poison" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`unique_rc_arc`)", names: "UniqueArc" },
-                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Arc Barrier BarrierWaitResult Condvar LazyLock Mutex MutexGuard Once OnceLock OnceState PoisonError RwLock RwLockReadGuard RwLockWriteGuard TryLockError WaitTimeoutResult Weak mpsc" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Arc LazyLock Mutex MutexGuard OnceLock PoisonError RwLock RwLockReadGuard RwLockWriteGuard TryLockError Weak mpsc" },
                 ::luau_vm::Refused { reason: "scripts only get functions", names: "LockResult ONCE_INIT TryLockResult" },
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"task",
+            functions: || ::std::vec![
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"Waker",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"wake", |a0: ::luau_vm::Object<::std::task::Waker>| -> () { ::std::task::Waker::wake(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"wake_by_ref", ::std::task::Waker::wake_by_ref),
+                        ::luau_vm::Offer::new(c"will_wake", ::std::task::Waker::will_wake),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::task::Waker>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `&RawWakerVTable`", names: "vtable" },
+                        ::luau_vm::Refused { reason: "it gives `&Waker`", names: "noop" },
+                        ::luau_vm::Refused { reason: "it gives `*const ()`", names: "data" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`waker_from_fn_ptr`)", names: "from_fn_ptr" },
+                        ::luau_vm::Refused { reason: "it is unsafe", names: "from_raw new" },
+                    ],
+                },
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`local_waker`)", names: "ContextBuilder LocalWake LocalWaker" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`waker_fn`)", names: "local_waker_fn waker_fn" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Context Poll RawWaker RawWakerVTable" },
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "Wake ready" },
             ],
         },
         ::luau_vm::Module {
             name: c"thread",
             functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"current", || ::luau_vm::Object::new(::std::thread::current())),
                 ::luau_vm::Offer::new(c"panicking", ::std::thread::panicking),
                 ::luau_vm::Offer::new(c"park", ::std::thread::park),
+                ::luau_vm::Offer::new(c"park_timeout", |a0: &::std::time::Duration| -> () { ::std::thread::park_timeout(*a0) }),
                 ::luau_vm::Offer::new(c"park_timeout_ms", ::std::thread::park_timeout_ms),
+                ::luau_vm::Offer::new(c"sleep", |a0: &::std::time::Duration| -> () { ::std::thread::sleep(*a0) }),
                 ::luau_vm::Offer::new(c"sleep_ms", ::std::thread::sleep_ms),
                 ::luau_vm::Offer::new(c"yield_now", ::std::thread::yield_now),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"Builder",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::new(::std::thread::Builder::new())),
+                        ::luau_vm::Offer::new(c"stack_size", |a0: ::luau_vm::Object<::std::thread::Builder>, a1: usize| ::luau_vm::Object::new(::std::thread::Builder::stack_size(a0.into_inner(), a1))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::thread::Builder>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`thread_spawn_hook`)", names: "no_hooks" },
+                        ::luau_vm::Refused { reason: "it is unsafe", names: "spawn_unchecked" },
+                        ::luau_vm::Refused { reason: "it takes `String`", names: "name" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce()`, `&str: FnOnce()`", names: "spawn spawn_scoped" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"Thread",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"id", |a0: &::std::thread::Thread| ::luau_vm::Object::new(::std::thread::Thread::id(a0))),
+                        ::luau_vm::Offer::new(c"name", ::std::thread::Thread::name),
+                        ::luau_vm::Offer::new(c"unpark", ::std::thread::Thread::unpark),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::thread::Thread>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`thread_os_id`)", names: "os_id" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`thread_raw`)", names: "from_raw into_raw" },
+                    ],
+                },
             ],
             refused: || ::std::vec![
                 ::luau_vm::Refused { reason: "it gives `NonZero<usize>`", names: "available_parallelism" },
-                ::luau_vm::Refused { reason: "it gives `Thread`", names: "current" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`current_thread_id`)", names: "current_id" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`thread_sleep_until`)", names: "sleep_until" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`thread_spawn_hook`)", names: "add_spawn_hook" },
-                ::luau_vm::Refused { reason: "it takes `Duration`", names: "park_timeout sleep" },
                 ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce()`, `&str: FnOnce()`", names: "spawn" },
                 ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a Scope<'a, '_>)`, `for<'a> &str: FnOnce(&'a Scope<'a, '_>)`", names: "scope" },
-                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "AccessError Builder JoinHandle LocalKey Scope ScopedJoinHandle Thread ThreadId" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "AccessError JoinHandle LocalKey Scope ScopedJoinHandle ThreadId" },
                 ::luau_vm::Refused { reason: "scripts only get functions", names: "Result" },
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"time",
+            functions: || ::std::vec![
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"Duration",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"abs_diff", |a0: &::std::time::Duration, a1: &::std::time::Duration| ::luau_vm::Object::new(::std::time::Duration::abs_diff(*a0, *a1))),
+                        ::luau_vm::Offer::new(c"as_secs", ::std::time::Duration::as_secs),
+                        ::luau_vm::Offer::new(c"as_secs_f64", ::std::time::Duration::as_secs_f64),
+                        ::luau_vm::Offer::new(c"div_duration_f64", |a0: &::std::time::Duration, a1: &::std::time::Duration| -> f64 { ::std::time::Duration::div_duration_f64(*a0, *a1) }),
+                        ::luau_vm::Offer::new(c"div_f64", |a0: &::std::time::Duration, a1: f64| ::luau_vm::Object::new(::std::time::Duration::div_f64(*a0, a1))),
+                        ::luau_vm::Offer::new(c"from_hours", |a0: u64| ::luau_vm::Object::new(::std::time::Duration::from_hours(a0))),
+                        ::luau_vm::Offer::new(c"from_micros", |a0: u64| ::luau_vm::Object::new(::std::time::Duration::from_micros(a0))),
+                        ::luau_vm::Offer::new(c"from_millis", |a0: u64| ::luau_vm::Object::new(::std::time::Duration::from_millis(a0))),
+                        ::luau_vm::Offer::new(c"from_mins", |a0: u64| ::luau_vm::Object::new(::std::time::Duration::from_mins(a0))),
+                        ::luau_vm::Offer::new(c"from_nanos", |a0: u64| ::luau_vm::Object::new(::std::time::Duration::from_nanos(a0))),
+                        ::luau_vm::Offer::new(c"from_secs", |a0: u64| ::luau_vm::Object::new(::std::time::Duration::from_secs(a0))),
+                        ::luau_vm::Offer::new(c"from_secs_f64", |a0: f64| ::luau_vm::Object::new(::std::time::Duration::from_secs_f64(a0))),
+                        ::luau_vm::Offer::new(c"is_zero", ::std::time::Duration::is_zero),
+                        ::luau_vm::Offer::new(c"mul_f64", |a0: &::std::time::Duration, a1: f64| ::luau_vm::Object::new(::std::time::Duration::mul_f64(*a0, a1))),
+                        ::luau_vm::Offer::new(c"new", |a0: u64, a1: u32| ::luau_vm::Object::new(::std::time::Duration::new(a0, a1))),
+                        ::luau_vm::Offer::new(c"saturating_add", |a0: &::std::time::Duration, a1: &::std::time::Duration| ::luau_vm::Object::new(::std::time::Duration::saturating_add(*a0, *a1))),
+                        ::luau_vm::Offer::new(c"saturating_mul", |a0: &::std::time::Duration, a1: u32| ::luau_vm::Object::new(::std::time::Duration::saturating_mul(*a0, a1))),
+                        ::luau_vm::Offer::new(c"saturating_sub", |a0: &::std::time::Duration, a1: &::std::time::Duration| ::luau_vm::Object::new(::std::time::Duration::saturating_sub(*a0, *a1))),
+                        ::luau_vm::Offer::new(c"subsec_micros", ::std::time::Duration::subsec_micros),
+                        ::luau_vm::Offer::new(c"subsec_millis", ::std::time::Duration::subsec_millis),
+                        ::luau_vm::Offer::new(c"subsec_nanos", ::std::time::Duration::subsec_nanos),
+                        ::luau_vm::Offer::new(c"try_from_secs_f64", |a0: f64| ::std::result::Result::map_err(::std::result::Result::map(::std::time::Duration::try_from_secs_f64(a0), ::luau_vm::Object::new), |error| ::luau_vm::Coded::new(&error, "try_from_float_secs_error"))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::time::Duration>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `Option<Duration>`", names: "checked_add checked_div checked_mul checked_sub" },
+                        ::luau_vm::Refused { reason: "it gives `f32`", names: "as_secs_f32 div_duration_f32" },
+                        ::luau_vm::Refused { reason: "it gives `u128`", names: "as_micros as_millis as_nanos" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`duration_constants`)", names: "DAY HOUR MICROSECOND MILLISECOND MINUTE NANOSECOND SECOND WEEK" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`duration_constructors`)", names: "from_days from_weeks" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`duration_integer_division`)", names: "div_duration_ceil div_duration_floor" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`duration_millis_float`)", names: "as_millis_f32 as_millis_f64" },
+                        ::luau_vm::Refused { reason: "it takes `f32`", names: "div_f32 from_secs_f32 mul_f32 try_from_secs_f32" },
+                        ::luau_vm::Refused { reason: "it takes `u128`", names: "from_nanos_u128" },
+                        ::luau_vm::Refused { reason: "scripts only get functions", names: "MAX ZERO" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"Instant",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"duration_since", |a0: &::std::time::Instant, a1: &::std::time::Instant| ::luau_vm::Object::new(::std::time::Instant::duration_since(a0, *a1))),
+                        ::luau_vm::Offer::new(c"elapsed", |a0: &::std::time::Instant| ::luau_vm::Object::new(::std::time::Instant::elapsed(a0))),
+                        ::luau_vm::Offer::new(c"now", || ::luau_vm::Object::new(::std::time::Instant::now())),
+                        ::luau_vm::Offer::new(c"saturating_duration_since", |a0: &::std::time::Instant, a1: &::std::time::Instant| ::luau_vm::Object::new(::std::time::Instant::saturating_duration_since(a0, *a1))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::time::Instant>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `Option<Duration>`", names: "checked_duration_since" },
+                        ::luau_vm::Refused { reason: "it gives `Option<Instant>`", names: "checked_add checked_sub" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"SystemTime",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"duration_since", |a0: &::std::time::SystemTime, a1: &::std::time::SystemTime| ::std::result::Result::map_err(::std::result::Result::map(::std::time::SystemTime::duration_since(a0, *a1), ::luau_vm::Object::new), |error| ::luau_vm::Coded::new(&error, "system_time_error"))),
+                        ::luau_vm::Offer::new(c"elapsed", |a0: &::std::time::SystemTime| ::std::result::Result::map_err(::std::result::Result::map(::std::time::SystemTime::elapsed(a0), ::luau_vm::Object::new), |error| ::luau_vm::Coded::new(&error, "system_time_error"))),
+                        ::luau_vm::Offer::new(c"now", || ::luau_vm::Object::new(::std::time::SystemTime::now())),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::time::SystemTime>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it gives `Option<SystemTime>`", names: "checked_add checked_sub" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`time_saturating_systemtime`)", names: "saturating_add saturating_duration_since saturating_sub" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`time_systemtime_limits`)", names: "MAX MIN" },
+                        ::luau_vm::Refused { reason: "scripts only get functions", names: "UNIX_EPOCH" },
+                    ],
+                },
+                ::luau_vm::Module {
+                    name: c"SystemTimeError",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"duration", |a0: &::std::time::SystemTimeError| ::luau_vm::Object::new(::std::time::SystemTimeError::duration(a0))),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::time::SystemTimeError>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "TryFromFloatSecsError" },
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "UNIX_EPOCH" },
             ],
         },
     ],
@@ -2070,7 +3356,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Refused { reason: "it is not in stable Rust (`trace_macros`)", names: "trace_macros" },
         ::luau_vm::Refused { reason: "it is not in stable Rust (`unsafe_binders`)", names: "unsafe_binder" },
         ::luau_vm::Refused { reason: "it is not in stable Rust (`view_type_macro`)", names: "view" },
-        ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "alloc array ascii backtrace borrow boxed cell char clone collections default error f32 f64 ffi fmt future hash i128 i16 i32 i64 i8 io isize iter marker net num ops path pin prelude ptr range rc result slice task time u128 u16 u32 u64 u8 usize" },
+        ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "array borrow boxed cell clone collections default error f32 f64 fmt future i128 i16 i32 i64 i8 isize iter marker num ops pin prelude ptr range rc result slice u128 u16 u32 u64 u8 usize" },
         #[cfg(target_arch = "aarch64")] ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "arch" },
         ::luau_vm::Refused { reason: "scripts only get functions", names: "assert assert_eq assert_matches assert_ne cfg cfg_select column compile_error concat dbg debug_assert debug_assert_eq debug_assert_matches debug_assert_ne derive eprint eprintln file format format_args include include_bytes include_str is_x86_feature_detected line matches module_path option_env print println stringify thread_local todo try unimplemented unreachable vec write writeln" },
     ],
