@@ -207,22 +207,23 @@ fn a_folder_is_not_copied_not_even_onto_itself() {
     assert!(!exists(&within(&folder, "copy")).unwrap());
 }
 
+/// Only for the owner, because the umask can take away the others.
 #[cfg(unix)]
 #[test]
-fn only_a_new_copy_may_be_used_by_whoever_may_use_the_file() {
+fn only_a_new_copy_gets_the_permissions_of_the_source() {
     use std::os::unix::fs::PermissionsExt;
 
     let folder = TempDir::new().unwrap();
     let (file, new) = (within(&folder, "file"), within(&folder, "new"));
     put(&file, b"#!/bin/sh");
-    let mode = std::fs::Permissions::from_mode(0o750);
-    std::fs::set_permissions(folder.path().join("file"), mode.clone()).unwrap();
+    let mode = std::fs::Permissions::from_mode(0o4700);
+    std::fs::set_permissions(folder.path().join("file"), mode).unwrap();
     copy(&file, &new).unwrap();
     let mode_of = |name| {
         let found = std::fs::metadata(folder.path().join(name)).unwrap();
-        found.permissions().mode() & 0o777
+        found.permissions().mode() & 0o7777
     };
-    assert_eq!(mode_of("new"), mode.mode());
+    assert_eq!(mode_of("new"), 0o700);
 
     let old = within(&folder, "old");
     put(&old, b"mine");
