@@ -222,7 +222,7 @@ impl Vm {
     /// until the call is over. What it returns must be its own, such as a `String` and not a `&str`. It can borrow a `&str` or
     /// a `&[u8]`, but it cannot take a type of the program: no [`Object`](crate::Object), and no `&T` or `&mut T` of one.
     ///
-    /// A script always waits for it, also if it has nothing to wait for itself. If the script ends or closes the coroutine
+    /// A script always waits for it, so others can have their turn before it gets the result, even if that is there at once. If the script ends or closes the coroutine
     /// before that, the future is dropped. If it tries to resume the coroutine by other means, that is an error
     /// where it tries, and the call goes on.
     ///
@@ -331,12 +331,8 @@ impl Vm {
     /// panic in `report` ends the process.
     ///
     /// ```
-    /// # use std::{cell::RefCell, rc::Rc};
     /// let mut vm = luau_vm::Vm::new()?;
-    /// let errors = Rc::new(RefCell::new(vec![]));
-    /// let log = errors.clone();
-    /// vm.report_failed_tasks(move |error| log.borrow_mut().push(error.to_owned()));
-    /// # let _ = errors;
+    /// vm.report_failed_tasks(|error| println!("a task failed: {error}"));
     /// # Ok::<(), luau_vm::Error>(())
     /// ```
     pub fn report_failed_tasks(&mut self, report: impl Fn(&str) + 'static) {

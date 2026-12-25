@@ -955,9 +955,10 @@ fn what_shows_an_error_can_leave_something_for_its_end() {
                 return text
             end })
         end
-        task.spawn(error, show('first', function(how) note(how) task.wait() note('waited') end))
+        local has_waited = false
+        task.spawn(error, show('first', function(how) note(how) task.wait() note('waited') has_waited = true end))
         note('goes on')
-        task.wait(0.01)
+        while not has_waited do task.wait() end
         local left = 1000
         local again
         again = show('again', function() left -= 1 if left > 0 then error(again) end end)
@@ -971,6 +972,22 @@ fn what_shows_an_error_can_leave_something_for_its_end() {
 }
 
 #[test]
+fn what_shows_the_error_of_the_script_can_leave_something_for_its_end() {
+    let source = "
+        task.defer(note, 'never')
+        error(setmetatable({}, { __tostring = function()
+            coroutine.finally(coroutine.running(), function(how)
+                note(how)
+                task.wait()
+                note('never')
+            end)
+            return 'shown'
+        end }))";
+    let (notes, error) = failure(source);
+    assert_eq!((notes.as_str(), error.as_str()), ("finished", "shown"));
+}
+
+#[test]
 fn what_ends_before_its_turn_lets_go_of_its_arguments() {
     let mut vm = vm();
     vm.limit(Limits {
@@ -981,6 +998,11 @@ fn what_ends_before_its_turn_lets_go_of_its_arguments() {
         for i = 1, 60 do
             local delayed = task.delay(60, function() end, string.rep(tostring(i), 200000))
             assert(coroutine.resume(delayed))
+            local wrapped = coroutine.wrap(function(text)
+                task.delay(60, coroutine.running(), text)
+                error('failed')
+            end)
+            assert(not pcall(wrapped, string.rep(tostring(i), 200000)))
         end
         note('done')";
     assert_eq!(run_in(&mut vm, source), ("done".into(), Ok(())));

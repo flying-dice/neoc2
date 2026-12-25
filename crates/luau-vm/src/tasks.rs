@@ -242,6 +242,44 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
 unsafe fn run_turn(main: *mut lua_State, turn: Turn) -> Result<(), Error> {
     // SAFETY: as for `run`.
     unsafe {
+        protect_turn(main, turn)?;
+        if let Some(error) = with_tasks(main, |tasks| tasks.script_error.take()) {
+            let mut shown = (String::new(), None);
+            let result = protect(main, |l| {
+                lua_rawgeti(l, LUA_REGISTRYINDEX, error);
+                shown = text_of_error(l);
+            });
+            lua_unref(main, error);
+            let (text, finalizer) = shown;
+            // As for the script itself: until it waits. Nothing else gets another turn, not even what an error of this leaves in the same way.
+            if let Some(coroutine) = finalizer
+                && let Some(anchor) = with_tasks(main, |tasks| tasks.schedule.remove(coroutine))
+            {
+                let turn = Turn {
+                    coroutine,
+                    anchor,
+                    finish: None,
+                };
+                // The error of the script is the one to tell of.
+                let _ = protect_turn(main, turn);
+            }
+            return result.and(Err(text));
+        }
+        // Such as while the text of an error was made. The limiter tells the reason.
+        if with_tasks(main, |tasks| tasks.limiter.was_stopped()) {
+            return Err("the script was stopped".into());
+        }
+        Ok(())
+    }
+}
+
+/// Takes a turn in a protected call. Fails if there is no memory for that. What the turn itself does is recorded.
+///
+/// # Safety
+/// As for [`run`].
+unsafe fn protect_turn(main: *mut lua_State, turn: Turn) -> Result<(), Error> {
+    // SAFETY: as for `run`.
+    unsafe {
         let mut turn = Some(turn);
         let result = protect(main, |l| {
             if let Some(turn) = turn.take() {
@@ -252,21 +290,7 @@ unsafe fn run_turn(main: *mut lua_State, turn: Turn) -> Result<(), Error> {
             // There was no memory for the protected call.
             release(main, turn.anchor);
         }
-        result?;
-        if let Some(error) = with_tasks(main, |tasks| tasks.script_error.take()) {
-            let mut text = String::new();
-            let result = protect(main, |l| {
-                lua_rawgeti(l, LUA_REGISTRYINDEX, error);
-                text = text_of_error(l);
-            });
-            lua_unref(main, error);
-            return result.and(Err(text));
-        }
-        // Such as while the text of an error was made. The limiter tells the reason.
-        if with_tasks(main, |tasks| tasks.limiter.was_stopped()) {
-            return Err("the script was stopped".into());
-        }
-        Ok(())
+        result
     }
 }
 
@@ -446,7 +470,7 @@ unsafe fn keep_as_script(l: *mut lua_State, coroutine: Coroutine) {
 /// For the error on top of the stack, which a coroutine did not catch: that of the script ends it, and any other is reported.
 ///
 /// # Safety
-/// `l` must be running a protected call, with room for three more values.
+/// `l` must be running a protected call, with room for a few values.
 unsafe fn record_failure(l: *mut lua_State, is_script: bool) {
     // SAFETY: as above.
     unsafe {
@@ -461,17 +485,18 @@ unsafe fn record_failure(l: *mut lua_State, is_script: bool) {
                 tasks.has_failed_task = true;
                 tasks.report.clone()
             });
-            let text = text_of_error(l);
+            let (text, _) = text_of_error(l);
             abort_on_panic(|| report(&text));
         }
     }
 }
 
-/// How the error on top of the stack shows itself. A script can have a part in that, which then runs with globals of its own.
+/// How the error on top of the stack shows itself. A script can have a part in that, which then runs with globals of its own. What that part leaves
+/// for its end is scheduled as a task of its own, which is returned too.
 ///
 /// # Safety
-/// `l` must be running a protected call, with room for three more values.
-unsafe fn text_of_error(l: *mut lua_State) -> String {
+/// `l` must be running a protected call, with room for a few values.
+unsafe fn text_of_error(l: *mut lua_State) -> (String, Option<Coroutine>) {
     unsafe extern "C-unwind" fn show(l: *mut lua_State) -> c_int {
         // SAFETY: called by Luau, with the error.
         unsafe { luaL_tolstring(l, 1, ptr::null_mut()) };
@@ -493,21 +518,20 @@ unsafe fn text_of_error(l: *mut lua_State) -> String {
         };
         // It has ended, whatever the script has planned for it.
         unschedule(l, formatter);
-        if lua_hasfinalizers(formatter) != 0 {
-            schedule_finalizers(l, formatter);
-        }
+        let finalizer =
+            (lua_hasfinalizers(formatter) != 0).then(|| schedule_finalizers(l, formatter));
         lua_settop(formatter, 0);
         lua_settop(l, -2);
-        text
+        (text, finalizer)
     }
 }
 
-/// Runs what a coroutine that has ended left for its end in a task of its own. If it ran at once, an error of it that leaves something again when it
+/// Runs what a coroutine that has ended left for its end in a task of its own, and returns that. If it ran at once, an error of it that leaves something again when it
 /// is shown, and so on, would fill the stack of the thread.
 ///
 /// # Safety
 /// As for [`make_finalizer`], but with room for a few values.
-unsafe fn schedule_finalizers(l: *mut lua_State, coroutine: Coroutine) {
+unsafe fn schedule_finalizers(l: *mut lua_State, coroutine: Coroutine) -> Coroutine {
     // SAFETY: as above.
     unsafe {
         let (finalizer, arguments) = make_finalizer(l, coroutine);
@@ -518,6 +542,7 @@ unsafe fn schedule_finalizers(l: *mut lua_State, coroutine: Coroutine) {
         let anchor = anchor_with_arguments(l, index);
         with_tasks(l, |tasks| tasks.schedule.add(finalizer, anchor));
         lua_settop(l, -2);
+        finalizer
     }
 }
 
@@ -742,7 +767,7 @@ unsafe fn coroutine_to_schedule(l: *mut lua_State, argument: c_int, expected: &s
     }
 }
 
-/// Anchors the function or coroutine that is this argument, with those behind it as its own. Leaves only the coroutine.
+/// Anchors the function or coroutine that is this argument, with those behind it as its own. Leaves the coroutine on top.
 /// Refuses one that cannot be scheduled.
 ///
 /// # Safety
@@ -755,12 +780,9 @@ unsafe fn prepare_to_schedule(
     // SAFETY: as above.
     unsafe {
         let coroutine = coroutine_to_schedule(l, argument, expected);
-        for _ in 1..argument {
-            lua_remove(l, 1);
-        }
         check_can_schedule(l, coroutine);
         release_ended(l);
-        (coroutine, anchor_with_arguments(l, 1))
+        (coroutine, anchor_with_arguments(l, argument))
     }
 }
 

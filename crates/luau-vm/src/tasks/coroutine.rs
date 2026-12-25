@@ -51,7 +51,8 @@ unsafe extern "C-unwind" fn close(l: *mut lua_State) -> c_int {
     }
 }
 
-/// Luau's own `coroutine.resume`, which is the first upvalue, but for coroutines that wait, and for the script.
+/// Luau's own `coroutine.resume`, which is the first upvalue, but for coroutines that wait, and for the script. One that ends like this loses the
+/// turn that it still had.
 unsafe extern "C-unwind" fn resume(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     unsafe {
@@ -65,27 +66,33 @@ unsafe extern "C-unwind" fn resume(l: *mut lua_State) -> c_int {
             lua_pushstring(l, CANNOT_RESUME_WAITING.as_ptr());
             return 2;
         }
+        let _guard = UnscheduleIfEnded { l, coroutine };
         let is_suspended_script =
             is_script(l, coroutine) && lua_costatus(l, coroutine) == LUA_COSUS;
-        let count = if is_suspended_script {
+        if is_suspended_script {
             resume_script(l, coroutine)
         } else {
             call_in_place(l, FIRST_UPVALUE)
-        };
-        unschedule_if_ended(l, coroutine);
-        count
+        }
     }
 }
 
-/// A turn that a coroutine still has when it has ended would keep its arguments in memory until then.
+/// A turn that a coroutine still has when it has ended would keep its arguments in memory until then. This takes the turn away at the end of the
+/// scope, also when an error of Luau leaves that.
 ///
-/// # Safety
-/// `l` must be running a call, and the coroutine must be alive.
-unsafe fn unschedule_if_ended(l: *mut lua_State, coroutine: Coroutine) {
-    // SAFETY: as above.
-    unsafe {
-        if has_ended(l, coroutine) {
-            unschedule(l, coroutine);
+/// `l` must be running a call, and the coroutine must stay alive as long as this.
+struct UnscheduleIfEnded {
+    l: *mut lua_State,
+    coroutine: Coroutine,
+}
+
+impl Drop for UnscheduleIfEnded {
+    fn drop(&mut self) {
+        // SAFETY: as the type requires. Neither of the two raises an error.
+        unsafe {
+            if has_ended(self.l, self.coroutine) {
+                unschedule(self.l, self.coroutine);
+            }
         }
     }
 }
@@ -96,7 +103,7 @@ unsafe extern "C-unwind" fn continue_first_upvalue(l: *mut lua_State, status: c_
     unsafe { continue_in_place(l, FIRST_UPVALUE, status) }
 }
 
-/// Luau's own `coroutine.wrap`, which is the first upvalue, but for coroutines that wait.
+/// Luau's own `coroutine.wrap`, which is the first upvalue, with the same differences as [`resume`].
 unsafe extern "C-unwind" fn wrap(l: *mut lua_State) -> c_int {
     /// Behind the coroutine, which is all that Luau's function has.
     const LUAU_FUNCTION: c_int = FIRST_UPVALUE - 1;
@@ -108,9 +115,8 @@ unsafe extern "C-unwind" fn wrap(l: *mut lua_State) -> c_int {
             if is_waiting(coroutine) {
                 raise(l, &CANNOT_RESUME_WAITING.to_string_lossy());
             }
-            let count = call_in_place(l, LUAU_FUNCTION);
-            unschedule_if_ended(l, coroutine);
-            count
+            let _guard = UnscheduleIfEnded { l, coroutine };
+            call_in_place(l, LUAU_FUNCTION)
         }
     }
     unsafe extern "C-unwind" fn finish_wrapped(l: *mut lua_State, status: c_int) -> c_int {
@@ -140,8 +146,8 @@ unsafe extern "C-unwind" fn wrap(l: *mut lua_State) -> c_int {
 /// costs next to nothing, and no script can get at it with `debug.info`.
 ///
 /// # Safety
-/// `l` must be running a call of a function with this upvalue, which must be a C function. It gets the same upvalues. If it can
-/// yield, the running one needs a continuation with [`continue_in_place`].
+/// `l` must be running a call of a function with this upvalue, which must be a C function. That finds the
+/// upvalues of the running one in the place of its own, so those that it uses must be the same. Others can follow. If it can yield, the running one needs a continuation with [`continue_in_place`].
 unsafe fn call_in_place(l: *mut lua_State, upvalue: c_int) -> c_int {
     // SAFETY: as above.
     unsafe { lua_tocfunction(l, upvalue).map_or(0, |function| function(l)) }
