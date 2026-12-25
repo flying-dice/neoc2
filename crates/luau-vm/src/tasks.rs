@@ -385,10 +385,16 @@ unsafe fn make_finalizer(
         // SAFETY: called by Luau, with these two.
         unsafe { lua_pcallyieldable(l, 0, 0, 0) }
     }
+    /// Such a number is not equal to itself.
+    unsafe fn is_nan(l: *mut lua_State, index: c_int) -> bool {
+        // SAFETY: only for `finish_after_error`, with an index of its stack.
+        unsafe { lua_type(l, index) == LUA_TNUMBER && luaL_checknumber(l, index).is_nan() }
+    }
     unsafe extern "C-unwind" fn finish_after_error(l: *mut lua_State, status: c_int) -> c_int {
         // SAFETY: called by Luau, with the known error at the bottom, and any new one on top.
         unsafe {
-            if status != LUA_OK && lua_rawequal(l, 1, -1) == 0 {
+            let is_new = lua_rawequal(l, 1, -1) == 0 && !(is_nan(l, 1) && is_nan(l, -1));
+            if status != LUA_OK && is_new {
                 lua_error(l);
             }
         }
@@ -580,6 +586,11 @@ unsafe fn resume_with_arguments(l: *mut lua_State, coroutine: Coroutine) -> c_in
         lua_pushvalue(l, 1);
         resume_with_finalizers(l, coroutine, arguments);
         lua_settop(l, 1);
+        if with_tasks(l, |tasks| tasks.failure.is_some()) {
+            // The script ends after this turn. Until then this coroutine waits, which it cannot catch as it could an error.
+            check_can_wait(l);
+            return lua_yield(l, 0);
+        }
     }
     1
 }
@@ -795,16 +806,25 @@ unsafe fn check_can_schedule(l: *mut lua_State, coroutine: Coroutine) {
 unsafe fn prepare_to_wait(l: *mut lua_State) -> Anchor {
     // SAFETY: as above.
     unsafe {
+        check_can_wait(l);
+        unschedule(l, l);
+        lua_settop(l, 0);
+        lua_pushthread(l);
+        anchor_with_arguments(l)
+    }
+}
+
+/// # Safety
+/// `l` must be running a call.
+unsafe fn check_can_wait(l: *mut lua_State) {
+    // SAFETY: as above.
+    unsafe {
         if lua_isyieldable(l) == 0 {
             raise(
                 l,
                 "cannot wait here: a metamethod, or a function that Luau's library calls, must return at once",
             );
         }
-        unschedule(l, l);
-        lua_settop(l, 0);
-        lua_pushthread(l);
-        anchor_with_arguments(l)
     }
 }
 

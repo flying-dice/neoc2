@@ -111,7 +111,6 @@ unsafe extern "C-unwind" {
     pub fn lua_settop(l: *mut lua_State, index: c_int);
     pub fn lua_tolightuserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
     pub fn lua_tolstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;
-    pub fn lua_topointer(l: *mut lua_State, index: c_int) -> *const c_void;
     pub fn lua_tothread(l: *mut lua_State, index: c_int) -> *mut lua_State;
     pub fn lua_touserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
     pub fn lua_type(l: *mut lua_State, index: c_int) -> c_int;

@@ -268,6 +268,12 @@ fn an_error_ends_its_task_and_the_others_go_on() {
     // The error of the script ends all, and is the one to show.
     let source = "task.spawn(error, 'first') task.delay(0.01, note, 'never') error('ends', 0)";
     assert_eq!(failure(source), ("!first".into(), "ends".into()));
+    // Whoever has resumed it does not go on.
+    let source = "
+        task.defer(function(script) pcall(task.resume, script) note('never') end, coroutine.running())
+        coroutine.yield()
+        error('ends', 0)";
+    assert_eq!(failure(source), (String::new(), "ends".into()));
     // The next script starts afresh.
     let mut vm = vm();
     assert!(run_in(&mut vm, "task.spawn(error, 'lost')").1.is_err());
@@ -277,17 +283,17 @@ fn an_error_ends_its_task_and_the_others_go_on() {
 #[test]
 fn what_a_coroutine_leaves_for_its_end_runs() {
     let source = "
-        local finished
-        local function finally(name, delay)
+        local is_finished = false
+        task.spawn(function()
             coroutine.finally(coroutine.running(), function(how)
-                task.wait(delay)
-                note(name .. '-' .. how .. '-' .. echo(1, 'waited'))
-                finished = coroutine.running()
+                task.wait()
+                note('task-' .. how .. '-' .. echo(1, 'waited'))
+                is_finished = true
             end)
-        end
-        task.spawn(function() finally('task', 0) task.wait() end)
+            task.wait()
+        end)
         coroutine.finally(coroutine.running(), function(how)
-            while not finished do task.wait() end
+            while not is_finished do task.wait() end
             note('main-' .. how)
         end)
         note('open')";
@@ -311,14 +317,18 @@ fn what_a_coroutine_leaves_for_its_end_runs() {
             error(5)
         end)
         task.spawn(function()
-            coroutine.finally(coroutine.running(), function() error(2) end)
+            coroutine.finally(coroutine.running(), function() error(2, 0) end)
             error(1, 0)
+        end)
+        task.spawn(function()
+            coroutine.finally(coroutine.running(), function() end)
+            error(0 / 0, 0)
         end)
         note('open')";
     assert_eq!(
         failure(source),
         (
-            "!no !main.luau:8: 5 !worse !1 !main.luau:11: 2 open cleaned up".into(),
+            "!no !main.luau:8: 5 !worse !1 !2 !nan open cleaned up".into(),
             A_TASK_FAILED.into()
         )
     );
