@@ -7,7 +7,9 @@
 - function `std::fs::copy`: offered as `(&str, &str) -> u64, or an error by its kind, else 'error'`
 - function `std::fs::create_dir`: offered as `(&str) -> (), or an error by its kind, else 'error'`
 - function `std::fs::create_dir_all`: offered as `(&str) -> (), or an error by its kind, else 'error'`
+- function `std::fs::exists`: offered as `(&str) -> bool, or an error by its kind, else 'error'`
 - function `std::fs::hard_link`: offered as `(&str, &str) -> (), or an error by its kind, else 'error'`
+- function `std::fs::read`: offered as `(&str) -> Vec<u8>, or an error by its kind, else 'error'`
 - function `std::fs::read_to_string`: offered as `(&str) -> String, or an error by its kind, else 'error'`
 - function `std::fs::remove_dir`: offered as `(&str) -> (), or an error by its kind, else 'error'`
 - function `std::fs::remove_dir_all`: offered as `(&str) -> (), or an error by its kind, else 'error'`
@@ -17,6 +19,7 @@
 - function `std::fs::write`: offered as `(&str, &str) -> (), or an error by its kind, else 'error'`
 - function `std::hint::black_box`: offered as `(f64) -> f64` or `(&str) -> &str`
 - function `std::hint::cold_path`: offered as `() -> ()`
+- function `std::hint::select_unpredictable`: offered as `(bool, f64, f64) -> f64` or `(bool, &str, &str) -> &str`
 - function `std::hint::spin_loop`: offered as `() -> ()`
 - function `std::mem::align_of_val`: offered as `(&str) -> usize`
 - function `std::mem::drop`: offered as `(f64) -> ()` or `(&str) -> ()`
@@ -52,6 +55,13 @@
 - method `std::primitive::f64::fract`: offered as `(f64) -> f64`
 - associated function `std::primitive::f64::from_bits`: offered as `(u64) -> f64`
 - method `std::primitive::f64::hypot`: offered as `(f64, f64) -> f64`
+- method `std::primitive::f64::is_finite`: offered as `(f64) -> bool`
+- method `std::primitive::f64::is_infinite`: offered as `(f64) -> bool`
+- method `std::primitive::f64::is_nan`: offered as `(f64) -> bool`
+- method `std::primitive::f64::is_normal`: offered as `(f64) -> bool`
+- method `std::primitive::f64::is_sign_negative`: offered as `(f64) -> bool`
+- method `std::primitive::f64::is_sign_positive`: offered as `(f64) -> bool`
+- method `std::primitive::f64::is_subnormal`: offered as `(f64) -> bool`
 - method `std::primitive::f64::ln`: offered as `(f64) -> f64`
 - method `std::primitive::f64::ln_1p`: offered as `(f64) -> f64`
 - method `std::primitive::f64::log`: offered as `(f64, f64) -> f64`
@@ -91,6 +101,8 @@
 - method `std::primitive::i16::ilog`: offered as `(i16, i16) -> u32`
 - method `std::primitive::i16::ilog10`: offered as `(i16) -> u32`
 - method `std::primitive::i16::ilog2`: offered as `(i16) -> u32`
+- method `std::primitive::i16::is_negative`: offered as `(i16) -> bool`
+- method `std::primitive::i16::is_positive`: offered as `(i16) -> bool`
 - method `std::primitive::i16::isolate_highest_one`: offered as `(i16) -> i16`
 - method `std::primitive::i16::isolate_lowest_one`: offered as `(i16) -> i16`
 - method `std::primitive::i16::isqrt`: offered as `(i16) -> i16`
@@ -162,6 +174,8 @@
 - method `std::primitive::i32::ilog`: offered as `(i32, i32) -> u32`
 - method `std::primitive::i32::ilog10`: offered as `(i32) -> u32`
 - method `std::primitive::i32::ilog2`: offered as `(i32) -> u32`
+- method `std::primitive::i32::is_negative`: offered as `(i32) -> bool`
+- method `std::primitive::i32::is_positive`: offered as `(i32) -> bool`
 - method `std::primitive::i32::isolate_highest_one`: offered as `(i32) -> i32`
 - method `std::primitive::i32::isolate_lowest_one`: offered as `(i32) -> i32`
 - method `std::primitive::i32::isqrt`: offered as `(i32) -> i32`
@@ -233,6 +247,8 @@
 - method `std::primitive::i64::ilog`: offered as `(i64, i64) -> u32`
 - method `std::primitive::i64::ilog10`: offered as `(i64) -> u32`
 - method `std::primitive::i64::ilog2`: offered as `(i64) -> u32`
+- method `std::primitive::i64::is_negative`: offered as `(i64) -> bool`
+- method `std::primitive::i64::is_positive`: offered as `(i64) -> bool`
 - method `std::primitive::i64::isolate_highest_one`: offered as `(i64) -> i64`
 - method `std::primitive::i64::isolate_lowest_one`: offered as `(i64) -> i64`
 - method `std::primitive::i64::isqrt`: offered as `(i64) -> i64`
@@ -304,6 +320,8 @@
 - method `std::primitive::i8::ilog`: offered as `(i8, i8) -> u32`
 - method `std::primitive::i8::ilog10`: offered as `(i8) -> u32`
 - method `std::primitive::i8::ilog2`: offered as `(i8) -> u32`
+- method `std::primitive::i8::is_negative`: offered as `(i8) -> bool`
+- method `std::primitive::i8::is_positive`: offered as `(i8) -> bool`
 - method `std::primitive::i8::isolate_highest_one`: offered as `(i8) -> i8`
 - method `std::primitive::i8::isolate_lowest_one`: offered as `(i8) -> i8`
 - method `std::primitive::i8::isqrt`: offered as `(i8) -> i8`
@@ -375,6 +393,8 @@
 - method `std::primitive::isize::ilog`: offered as `(isize, isize) -> u32`
 - method `std::primitive::isize::ilog10`: offered as `(isize) -> u32`
 - method `std::primitive::isize::ilog2`: offered as `(isize) -> u32`
+- method `std::primitive::isize::is_negative`: offered as `(isize) -> bool`
+- method `std::primitive::isize::is_positive`: offered as `(isize) -> bool`
 - method `std::primitive::isize::isolate_highest_one`: offered as `(isize) -> isize`
 - method `std::primitive::isize::isolate_lowest_one`: offered as `(isize) -> isize`
 - method `std::primitive::isize::isqrt`: offered as `(isize) -> isize`
@@ -434,12 +454,21 @@
 - method `std::primitive::isize::wrapping_shr`: offered as `(isize, u32) -> isize`
 - method `std::primitive::isize::wrapping_sub`: offered as `(isize, isize) -> isize`
 - method `std::primitive::isize::wrapping_sub_unsigned`: offered as `(isize, usize) -> isize`
+- method `std::primitive::str::as_bytes`: offered as `(&str) -> &[u8]`
 - method `std::primitive::str::ceil_char_boundary`: offered as `(&str, usize) -> usize`
+- method `std::primitive::str::contains`: offered as `(&str, &str) -> bool`
+- method `std::primitive::str::ends_with`: offered as `(&str, &str) -> bool`
+- method `std::primitive::str::eq_ignore_ascii_case`: offered as `(&str, &str) -> bool`
 - method `std::primitive::str::floor_char_boundary`: offered as `(&str, usize) -> usize`
+- associated function `std::primitive::str::from_utf8`: offered as `(&[u8]) -> &str, or the error 'utf8_error'`
+- method `std::primitive::str::is_ascii`: offered as `(&str) -> bool`
+- method `std::primitive::str::is_char_boundary`: offered as `(&str, usize) -> bool`
+- method `std::primitive::str::is_empty`: offered as `(&str) -> bool`
 - method `std::primitive::str::len`: offered as `(&str) -> usize`
 - method `std::primitive::str::repeat`: offered as `(&str, usize) -> String`, which a script writes as `["repeat"]`
 - method `std::primitive::str::replace`: offered as `(&str, &str, &str) -> String`
 - method `std::primitive::str::replacen`: offered as `(&str, &str, &str, usize) -> String`
+- method `std::primitive::str::starts_with`: offered as `(&str, &str) -> bool`
 - method `std::primitive::str::to_ascii_lowercase`: offered as `(&str) -> String`
 - method `std::primitive::str::to_ascii_uppercase`: offered as `(&str) -> String`
 - method `std::primitive::str::to_lowercase`: offered as `(&str) -> String`
@@ -471,6 +500,8 @@
 - method `std::primitive::u16::ilog`: offered as `(u16, u16) -> u32`
 - method `std::primitive::u16::ilog10`: offered as `(u16) -> u32`
 - method `std::primitive::u16::ilog2`: offered as `(u16) -> u32`
+- method `std::primitive::u16::is_multiple_of`: offered as `(u16, u16) -> bool`
+- method `std::primitive::u16::is_power_of_two`: offered as `(u16) -> bool`
 - method `std::primitive::u16::isolate_highest_one`: offered as `(u16) -> u16`
 - method `std::primitive::u16::isolate_lowest_one`: offered as `(u16) -> u16`
 - method `std::primitive::u16::isqrt`: offered as `(u16) -> u16`
@@ -539,6 +570,8 @@
 - method `std::primitive::u32::ilog`: offered as `(u32, u32) -> u32`
 - method `std::primitive::u32::ilog10`: offered as `(u32) -> u32`
 - method `std::primitive::u32::ilog2`: offered as `(u32) -> u32`
+- method `std::primitive::u32::is_multiple_of`: offered as `(u32, u32) -> bool`
+- method `std::primitive::u32::is_power_of_two`: offered as `(u32) -> bool`
 - method `std::primitive::u32::isolate_highest_one`: offered as `(u32) -> u32`
 - method `std::primitive::u32::isolate_lowest_one`: offered as `(u32) -> u32`
 - method `std::primitive::u32::isqrt`: offered as `(u32) -> u32`
@@ -607,6 +640,8 @@
 - method `std::primitive::u64::ilog`: offered as `(u64, u64) -> u32`
 - method `std::primitive::u64::ilog10`: offered as `(u64) -> u32`
 - method `std::primitive::u64::ilog2`: offered as `(u64) -> u32`
+- method `std::primitive::u64::is_multiple_of`: offered as `(u64, u64) -> bool`
+- method `std::primitive::u64::is_power_of_two`: offered as `(u64) -> bool`
 - method `std::primitive::u64::isolate_highest_one`: offered as `(u64) -> u64`
 - method `std::primitive::u64::isolate_lowest_one`: offered as `(u64) -> u64`
 - method `std::primitive::u64::isqrt`: offered as `(u64) -> u64`
@@ -675,6 +710,8 @@
 - method `std::primitive::u8::ilog`: offered as `(u8, u8) -> u32`
 - method `std::primitive::u8::ilog10`: offered as `(u8) -> u32`
 - method `std::primitive::u8::ilog2`: offered as `(u8) -> u32`
+- method `std::primitive::u8::is_multiple_of`: offered as `(u8, u8) -> bool`
+- method `std::primitive::u8::is_power_of_two`: offered as `(u8) -> bool`
 - method `std::primitive::u8::isolate_highest_one`: offered as `(u8) -> u8`
 - method `std::primitive::u8::isolate_lowest_one`: offered as `(u8) -> u8`
 - method `std::primitive::u8::isqrt`: offered as `(u8) -> u8`
@@ -743,6 +780,8 @@
 - method `std::primitive::usize::ilog`: offered as `(usize, usize) -> u32`
 - method `std::primitive::usize::ilog10`: offered as `(usize) -> u32`
 - method `std::primitive::usize::ilog2`: offered as `(usize) -> u32`
+- method `std::primitive::usize::is_multiple_of`: offered as `(usize, usize) -> bool`
+- method `std::primitive::usize::is_power_of_two`: offered as `(usize) -> bool`
 - method `std::primitive::usize::isolate_highest_one`: offered as `(usize) -> usize`
 - method `std::primitive::usize::isolate_lowest_one`: offered as `(usize) -> usize`
 - method `std::primitive::usize::isqrt`: offered as `(usize) -> usize`
@@ -801,9 +840,15 @@
 - function `std::process::abort`: offered as `() -> ()`
 - function `std::process::exit`: offered as `(i32) -> ()`
 - function `std::process::id`: offered as `() -> u32`
+- function `std::str::from_utf8`: offered as `(&[u8]) -> &str, or the error 'utf8_error'`
+- associated function `std::string::String::from_utf16be`: offered as `(&[u8]) -> String, or the error 'from_utf16_error'`
+- associated function `std::string::String::from_utf16be_lossy`: offered as `(&[u8]) -> String`
+- associated function `std::string::String::from_utf16le`: offered as `(&[u8]) -> String, or the error 'from_utf16_error'`
+- associated function `std::string::String::from_utf16le_lossy`: offered as `(&[u8]) -> String`
 - associated function `std::string::String::new`: offered as `() -> String`
 - associated function `std::string::String::with_capacity`: offered as `(usize) -> String`
 - function `std::sync::atomic::spin_loop_hint`: offered as `() -> ()`
+- function `std::thread::panicking`: offered as `() -> bool`
 - function `std::thread::park`: offered as `() -> ()`
 - function `std::thread::park_timeout_ms`: offered as `(u32) -> ()`
 - function `std::thread::sleep_ms`: offered as `(u32) -> ()`
