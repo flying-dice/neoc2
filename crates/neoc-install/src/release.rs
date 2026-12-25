@@ -64,7 +64,7 @@ impl Release {
         format!("v{}", self.version)
     }
 
-    pub fn line(&self) -> Line {
+    pub fn release_line(&self) -> ReleaseLine {
         let Version {
             major,
             minor,
@@ -76,7 +76,7 @@ impl Release {
             (0, _) => (0, minor, 0),
             _ => (major, 0, 0),
         };
-        Line {
+        ReleaseLine {
             repository: self.repository.clone(),
             compatible,
         }
@@ -86,7 +86,7 @@ impl Release {
 /// The versions of a package that can stand in for each other, by the rule that Cargo and npm have too: those with the same
 /// first number that is not 0.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Line {
+pub struct ReleaseLine {
     repository: Repository,
     compatible: (u64, u64, u64),
 }
@@ -157,7 +157,7 @@ mod tests {
             format!("example/pears@{version}")
                 .parse::<Release>()
                 .unwrap()
-                .line()
+                .release_line()
         };
         assert_eq!(line("1.2.0"), line("1.9.3"));
         assert_ne!(line("1.2.0"), line("2.0.0"));

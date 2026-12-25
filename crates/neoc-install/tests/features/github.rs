@@ -58,18 +58,19 @@ impl GitHub {
         );
     }
 
-    /// Adds these files to a release, with a list of the checksums of what `listed` makes of them.
+    /// Adds these files to a release, with a list of checksums. They match if `content_for_checksum`
+    /// returns the name unchanged.
     pub fn add_assets(
         &self,
         repository: &str,
         tag: &str,
         names: &[String],
-        listed: impl Fn(&str) -> String,
+        content_for_checksum: impl Fn(&str) -> String,
     ) {
         let folder = format!("/{repository}/releases/download/{tag}");
         let mut checksums = String::new();
         for name in names {
-            let checksum = Sha256::digest(listed(name));
+            let checksum = Sha256::digest(content_for_checksum(name));
             let checksum: String = checksum.iter().map(|byte| format!("{byte:02x}")).collect();
             checksums += &format!("{checksum}  {name}\n");
             self.set(

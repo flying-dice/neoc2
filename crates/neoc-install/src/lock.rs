@@ -6,7 +6,7 @@ use crate::{
     Error, checksum,
     manifest::parse_dependencies,
     names::Dependencies,
-    release::{Line, Release},
+    release::{Release, ReleaseLine},
 };
 
 pub const FILE: &str = "neoc.lock";
@@ -23,7 +23,7 @@ pub struct Lock {
 }
 
 /// The chosen packages, one for each line.
-pub type Packages = BTreeMap<Line, Package>;
+pub type Packages = BTreeMap<ReleaseLine, Package>;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Package {
@@ -38,26 +38,23 @@ pub struct Package {
 
 impl Lock {
     pub fn parse(text: &str, origin: &Path) -> Result<Self, Error> {
-        let in_origin = |error: Error| {
+        let origin = origin.display();
+        let damaged = |error: Error| {
             let repair = "Take it from version control again, or delete it and run `neoc install`";
-            format!("{}: {}. {repair}", origin.display(), error.trim_end())
+            format!("{origin}: {}. {repair}", error.trim_end())
         };
-        let document: DocumentMut = text
-            .parse()
-            .map_err(|error| in_origin(format!("{error}")))?;
-        Self::read(&document).map_err(in_origin)
+        let document: DocumentMut = text.parse().map_err(|error| damaged(format!("{error}")))?;
+        match document.get("version").and_then(Item::as_integer) {
+            Some(VERSION) => Self::read(&document).map_err(damaged),
+            Some(version) => Err(format!(
+                "{origin}: this neoc knows version {VERSION} of the file, and not {version}. Install the neoc that the others in \
+                 this project have"
+            )),
+            None => Err(damaged("it has no `version`".to_owned())),
+        }
     }
 
     fn read(document: &DocumentMut) -> Result<Self, Error> {
-        match document.get("version").and_then(Item::as_integer) {
-            Some(VERSION) => {}
-            Some(version) => {
-                return Err(format!(
-                    "version {version} is for another neoc, this one knows {VERSION}"
-                ));
-            }
-            None => return Err("it has no `version`".to_owned()),
-        }
         let mut packages = Packages::new();
         if let Some(tables) = document.get("package") {
             for table in tables
@@ -65,7 +62,7 @@ impl Lock {
                 .ok_or("`package` is not a list")?
             {
                 let package = Package::read(table)?;
-                if let Some(other) = packages.insert(package.release.line(), package) {
+                if let Some(other) = packages.insert(package.release.release_line(), package) {
                     return Err(format!("`{}` is there twice", other.release));
                 }
             }
@@ -85,7 +82,7 @@ impl Lock {
             .values()
             .flat_map(|package| package.dependencies.values());
         for wanted in self.dependencies.values().chain(of_packages) {
-            let found = self.packages.get(&wanted.line());
+            let found = self.packages.get(&wanted.release_line());
             if found.is_none_or(|found| found.release.version < wanted.version) {
                 return Err(format!("it lacks `{wanted}`"));
             }
@@ -184,7 +181,7 @@ mod tests {
             dependencies: named(dependencies),
             packages: packages
                 .iter()
-                .map(|package| (package.release.line(), package.clone()))
+                .map(|package| (package.release.release_line(), package.clone()))
                 .collect(),
         }
     }
@@ -214,7 +211,8 @@ mod tests {
     fn it_refuses_what_is_not_whole() {
         let error = |text: &str| parse(text).err().unwrap();
         assert!(error("").contains("no `version`"));
-        assert!(error("version = 2").contains("another neoc"));
+        let newer = error("version = 2");
+        assert!(newer.contains("Install the neoc") && !newer.contains("delete"));
         assert!(
             error(&lock(&[("pears", "a/pears@v1.0.0")], &[]).text())
                 .contains("lacks `a/pears@v1.0.0`")

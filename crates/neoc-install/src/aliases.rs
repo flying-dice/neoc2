@@ -15,10 +15,10 @@ pub const LUAU_FILE: &str = ".config.luau";
 /// Names, without the `@`, and the paths that they stand for.
 pub type Aliases = BTreeMap<String, String>;
 
-/// Changes a `.luaurc` so that these are its aliases that start with `prefix`, and leaves the rest as it is, comments too.
+/// Changes a `.luaurc` so that these are its aliases whose paths start with `path_prefix`, and leaves the rest as it is, comments too.
 ///
 /// `Err` if one of the names is an alias for something else there.
-pub fn replace(text: &str, prefix: &str, aliases: &Aliases) -> Result<String, Error> {
+pub fn replace(text: &str, path_prefix: &str, aliases: &Aliases) -> Result<String, Error> {
     let root = parse(text)?;
     let object = root.object_value_or_create().ok_or("it is not an object")?;
     if object.get("aliases").is_none() && aliases.is_empty() {
@@ -29,7 +29,7 @@ pub fn replace(text: &str, prefix: &str, aliases: &Aliases) -> Result<String, Er
         .ok_or("its `aliases` are not an object")?;
     for property in table.properties() {
         let name = name_of(&property);
-        let is_ours = has_prefix(&property, prefix);
+        let is_ours = has_prefix(&property, path_prefix);
         let wanted = aliases
             .keys()
             .find(|wanted| wanted.eq_ignore_ascii_case(&name));
@@ -58,13 +58,13 @@ pub fn replace(text: &str, prefix: &str, aliases: &Aliases) -> Result<String, Er
     Ok(text)
 }
 
-/// The names of the aliases in a `.luaurc` that do not start with `prefix`. Empty if it cannot be read.
-pub fn names_of_others(text: &str, prefix: &str) -> Vec<String> {
+/// The names of the aliases in a `.luaurc` whose paths do not start with `path_prefix`. Empty if it cannot be read.
+pub fn names_of_others(text: &str, path_prefix: &str) -> Vec<String> {
     let aliases = parse(text)
         .ok()
         .and_then(|root| root.object_value()?.object_value("aliases"));
     let properties = aliases.iter().flat_map(CstObject::properties);
-    let others = properties.filter(|property| !has_prefix(property, prefix));
+    let others = properties.filter(|property| !has_prefix(property, path_prefix));
     others.map(|property| name_of(&property)).collect()
 }
 
@@ -76,11 +76,11 @@ fn name_of(property: &CstObjectProp) -> String {
     property.decoded_name().unwrap_or_default()
 }
 
-fn has_prefix(property: &CstObjectProp, prefix: &str) -> bool {
+fn has_prefix(property: &CstObjectProp, path_prefix: &str) -> bool {
     let path = property
         .value()
         .and_then(|value| value.as_string_lit()?.decoded_value().ok());
-    path.is_some_and(|path| path.starts_with(prefix))
+    path.is_some_and(|path| path.starts_with(path_prefix))
 }
 
 #[cfg(test)]

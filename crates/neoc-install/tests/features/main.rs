@@ -147,8 +147,10 @@ fn has_native_modules(world: &mut World, tag: String, repository: String) {
 )]
 fn has_other_native_modules(world: &mut World, tag: String, repository: String) {
     let modules = native_modules();
-    let listed = |_: &str| "something else".to_owned();
-    world.github.add_assets(&repository, &tag, &modules, listed);
+    let other_content = |_: &str| "something else".to_owned();
+    world
+        .github
+        .add_assets(&repository, &tag, &modules, other_content);
 }
 
 #[given(regex = "^a file `(.+)` containing:$")]

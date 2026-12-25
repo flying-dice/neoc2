@@ -37,11 +37,15 @@ impl Downloads {
     /// Finds out about a release that nobody has locked yet.
     pub fn describe(&mut self, release: &Release) -> Result<Package, Error> {
         let files = self.files(release)?;
-        let origin = Path::new(&release.to_string()).join(manifest::FILE);
+        // Not `join`: this is no path of this system, and looks the same on all of them.
+        let origin = format!("{release}/{}", manifest::FILE);
         if files.has(manifest::FILE) && files.text(manifest::FILE).is_none() {
-            return Err(format!("{}: it is not a text in UTF-8", origin.display()));
+            return Err(format!("{}: it is not a text in UTF-8", origin));
         }
-        let manifest = Manifest::parse(files.text(manifest::FILE).unwrap_or_default(), &origin)?;
+        let manifest = Manifest::parse(
+            files.text(manifest::FILE).unwrap_or_default(),
+            Path::new(&origin),
+        )?;
         let checksum = files.checksum();
         let has_types = files.text(system::TYPES).is_some();
         let native = if manifest.systems.is_empty() {
