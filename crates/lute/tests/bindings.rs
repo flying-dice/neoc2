@@ -65,7 +65,7 @@ fn print_module(plan: &Plan, path: &str, module_name: &str) -> String {
                 let [binding] = bindings.as_slice() else {
                     panic!("{}: cannot print more than one binding yet", item.path);
                 };
-                let permissions = permissions_for(path);
+                let permissions = permissions_for(&item.path);
                 functions += &format!(
                     "Offer::new(c{name:?}, {}).needs(&[{permissions}]),",
                     binding.source
@@ -82,13 +82,19 @@ fn print_module(plan: &Plan, path: &str, module_name: &str) -> String {
     )
 }
 
-/// What a script must be allowed for the functions of this module, as in the source of the bindings. Nobody but us can
-/// know it, so a new module needs a line here.
-fn permissions_for(module: &str) -> &'static str {
-    match module {
+/// What a script must be allowed to call this function, as in the source of the bindings. The crate does not say it,
+/// so each new function needs a line here.
+fn permissions_for(function: &str) -> &'static str {
+    match function {
         // They only say where the program runs, and on what.
-        "lute::process" | "lute::system" => "",
-        _ => panic!("{module}: say here which permissions its functions need"),
+        "lute::process::current_directory"
+        | "lute::process::executable_path"
+        | "lute::process::home_directory"
+        | "lute::system::architecture"
+        | "lute::system::operating_system"
+        | "lute::system::temporary_directory"
+        | "lute::system::thread_count" => "",
+        _ => panic!("{function}: say here which permissions it needs"),
     }
 }
 
