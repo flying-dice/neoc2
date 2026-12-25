@@ -11,6 +11,7 @@ use std::{
 };
 
 mod configuration;
+mod module_files;
 mod navigator;
 mod resolve;
 #[cfg(test)]
@@ -18,9 +19,10 @@ mod tests;
 
 use luau_sys::*;
 
+pub(crate) use module_files::MODULE_FILES;
 pub(crate) use navigator::Navigator;
 use navigator::{ModuleSource, path_of};
-pub(crate) use resolve::{MODULE_FILES, add_resolve, resolve_module};
+pub(crate) use resolve::{add_resolve, resolve_module};
 
 use crate::{
     integer::add_types,

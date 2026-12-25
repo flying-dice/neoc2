@@ -42,6 +42,9 @@ const MAX_ALIASES: usize = 100;
 /// for each path of 4,096 bytes, the most that Linux takes, and is looked through in well under a second.
 const MAX_FOLDERS_LENGTH: usize = 16 << 20;
 
+/// The names of the folders around a module are longer than [`MAX_FOLDERS_LENGTH`] together.
+pub(super) struct TooManyFolders;
+
 /// Where a path belongs. The two are never mixed up, even if a file has a path like a Rust module.
 #[derive(Clone, Copy)]
 enum Place {
@@ -386,16 +389,18 @@ impl Navigator {
 
     /// The configurations of all folders around the module with this name, for [`Self::read`], from the outermost to the
     /// closest, and whether each is written in Luau. As in Lute, the working folder is the outermost for a relative name,
-    /// and a folder with two is left out. `None` if the names of the folders are longer than [`MAX_FOLDERS_LENGTH`]
-    /// together. The module that was found last does not matter.
-    pub(super) fn configurations_around(&self, name: &Path) -> Option<Vec<(PathBuf, bool)>> {
+    /// and a folder with two is left out. The module that was found last does not matter.
+    pub(super) fn configurations_around(
+        &self,
+        name: &Path,
+    ) -> Result<Vec<(PathBuf, bool)>, TooManyFolders> {
         let module = without_detours(name);
         let mut length = 0;
         let mut found = Vec::new();
         for folder in module.ancestors().skip(1) {
             length += folder.as_os_str().len();
             if length > MAX_FOLDERS_LENGTH {
-                return None;
+                return Err(TooManyFolders);
             }
             let find_file = |name: &str| self.file_named(&folder.join(name));
             let (status, file) = configuration_of(find_file);
@@ -404,7 +409,7 @@ impl Navigator {
             }
         }
         found.reverse();
-        Some(found)
+        Ok(found)
     }
 
     /// Looks for the file with the aliases of this folder, and reads it if there is exactly one. The library

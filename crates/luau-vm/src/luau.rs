@@ -2,7 +2,8 @@
 //! the type of what a module returns.
 //!
 //! The functions are those that Lute 1.0.0 has in `@lute/luau`, with the same arguments and results. Only a
-//! zero byte in a text, a place in a span that is no whole number, and syntax that is nested too deeply are errors here. A tree has
+//! zero byte in a text, a place in a span that is no whole number, syntax that is nested too deeply, and the path of a module with too many
+//! folders are errors here. A tree has
 //! one shape for each kind of syntax, and what Lute 1.0.0 has no shape for is an error.
 
 use std::ffi::c_int;
@@ -177,8 +178,9 @@ mod tests {
     fn configurations_count_for_what_is_in_their_folder() {
         const PEARS: Option<&str> = Some("local price = 3 return price");
         const STRICT: Option<&str> = Some("{ \"languageMode\": \"strict\" }");
-        let strict = &[("/shop/pears.luau", PEARS), ("/.luaurc", STRICT)];
-        assert_eq!(tag_of_first_result(strict, "/shop/pears.luau"), "number");
+        const AROUND: [(&str, Option<&str>); 2] =
+            [("/shop/pears.luau", PEARS), ("/.luaurc", STRICT)];
+        assert_eq!(tag_of_first_result(&AROUND, "/shop/pears.luau"), "number");
         // With two there, neither counts, even if one cannot be read.
         let two = &[
             ("/shop/pears.luau", PEARS),
@@ -186,6 +188,30 @@ mod tests {
             ("/shop/.config.luau", None),
         ];
         assert_eq!(tag_of_first_result(two, "/shop/pears.luau"), "any");
+        // One that runs too long, or takes too much memory, is left out as well.
+        const SETTINGS: &str = "/shop/.config.luau";
+        let endless: [&[_]; 3] = [
+            &[AROUND[0], AROUND[1], (SETTINGS, Some("while true do end"))],
+            &[
+                AROUND[0],
+                AROUND[1],
+                (
+                    SETTINGS,
+                    Some("local all = {} while true do table.insert(all, buffer.create(1e6)) end"),
+                ),
+            ],
+            &[
+                AROUND[0],
+                AROUND[1],
+                (
+                    SETTINGS,
+                    Some("coroutine.wrap(function() while true do end end)()"),
+                ),
+            ],
+        ];
+        for files in endless {
+            assert_eq!(tag_of_first_result(files, "/shop/pears.luau"), "number");
+        }
         let beside = &[("pears.luau", PEARS), ("shop/.luaurc", STRICT)];
         assert_eq!(tag_of_first_result(beside, "shop/../pears.luau"), "any");
         let around = &[("pears.luau", PEARS), (".luaurc", STRICT)];

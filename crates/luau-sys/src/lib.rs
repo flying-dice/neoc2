@@ -29,7 +29,7 @@ pub struct lua_Callbacks {
     pub userthread: Option<unsafe extern "C-unwind" fn(*mut lua_State, *mut lua_State)>,
 }
 
-/// How the type checker of `types.cpp` gets at files. A script could call each of these.
+/// How the type checker of `types.cpp` gets at files. A script could call each of these but the last.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct lute_ModuleFiles {
@@ -40,6 +40,9 @@ pub struct lute_ModuleFiles {
     /// Takes the path of a module, and returns the configurations of the folders around it as a list, from the outermost to the closest: the text
     /// of each, and then whether it is written in Luau.
     pub configurations: lua_CFunction,
+    /// Prepares the VM that Luau's library has made for a configuration in Luau, right before that runs. Returns the most
+    /// milliseconds that it can run.
+    pub prepare_configuration: unsafe extern "C-unwind" fn(*mut lua_State) -> c_int,
 }
 
 pub const LUA_REGISTRYINDEX: c_int = -10000;

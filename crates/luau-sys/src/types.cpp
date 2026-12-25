@@ -1,5 +1,7 @@
 // `typeofModule` of Lute 1.0.0, on Luau's type checker. Lute's own `type.cpp` makes the tables from the types.
 
+#include <chrono>
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -25,10 +27,16 @@ struct lute_ModuleFiles
     lua_CFunction read;
     lua_CFunction resolve;
     lua_CFunction configurations;
+    int (*prepare_configuration)(lua_State*);
 };
 
 namespace
 {
+
+using Clock = std::chrono::steady_clock;
+
+// A configuration runs in a VM of its own, for which the limits of the calling one do not count.
+constexpr size_t MAX_CONFIGURATION_MEMORY = 64 << 20;
 
 // The files as `require` finds them.
 struct Files
@@ -78,7 +86,7 @@ struct Files
             lua_pop(L, 2);
             // As in Lute, what comes before an error counts.
             if (isLuau)
-                Luau::extractLuauConfig(configuration, result, aliases, Luau::InterruptCallbacks{});
+                runConfiguration(configuration, result, aliases);
             else
                 Luau::parseConfig(configuration, result, Luau::ConfigOptions{false, aliases});
         }
@@ -86,6 +94,30 @@ struct Files
     }
 
 private:
+    // As `require` does it, but also with a limit for the memory.
+    void runConfiguration(const std::string& source, Luau::Config& result, const Luau::ConfigOptions::AliasOptions& aliases) const
+    {
+        Clock::time_point end;
+        Luau::InterruptCallbacks callbacks;
+        callbacks.initCallback = [&](lua_State* configuration)
+        {
+            end = Clock::now() + std::chrono::milliseconds(functions.prepare_configuration(configuration));
+            // Each coroutine gets the same.
+            lua_setthreaddata(configuration, &end);
+        };
+        callbacks.interruptCallback = [](lua_State* configuration, int collection)
+        {
+            // A garbage collection must not be left with an error.
+            if (collection >= 0)
+                return;
+            if (Clock::now() >= *static_cast<Clock::time_point*>(lua_getthreaddata(configuration)))
+                luaL_errorL(configuration, "configuration execution timed out");
+            if (lua_totalbytes(configuration, 0) > MAX_CONFIGURATION_MEMORY)
+                luaL_errorL(configuration, "the configuration takes too much memory");
+        };
+        Luau::extractLuauConfig(source, result, aliases, callbacks);
+    }
+
     std::optional<std::string> popText() const
     {
         std::optional<std::string> result;
