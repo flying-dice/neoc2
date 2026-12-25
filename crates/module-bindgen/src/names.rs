@@ -58,7 +58,7 @@ pub enum Through {
 /// the alphabet. This is our decision, since all of them lead to the item.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Path {
-    /// Whether there is a `problem`. It is here because the first field decides the order first.
+    /// Whether there is a `problem`. The fields are compared from the top, so a path without one comes first.
     has_problem: bool,
     length: usize,
     /// Without the `r#` of keywords, which would change the order.
@@ -78,6 +78,12 @@ impl Path {
             source,
             problem: None,
         }
+    }
+
+    /// The first problem is the one that counts.
+    fn add_problem(&mut self, problem: impl FnOnce() -> Option<String>) {
+        self.problem = self.problem.take().or_else(problem);
+        self.has_problem = self.problem.is_some();
     }
 }
 
@@ -134,8 +140,7 @@ impl<'tcx> Names<'tcx> {
                 if is_extern_crate(child) {
                     let problem =
                         "a compiled crate does not say whether its `extern crate` is hidden";
-                    path.has_problem = true;
-                    path.problem.get_or_insert(problem.to_owned());
+                    path.add_problem(|| Some(problem.to_owned()));
                 } else if let Some(module) = child.res.module_like_def_id() {
                     pending.insert(path.clone(), module);
                 }
@@ -144,8 +149,10 @@ impl<'tcx> Names<'tcx> {
         }
     }
 
-    /// rustc does not keep `#[doc(hidden)]` for an `extern` block either. But there it warns the author that
-    /// it does nothing.
+    /// The public item under this name, if nothing on the way to it is hidden.
+    ///
+    /// A compiled crate does not keep `#[doc(hidden)]` for an `extern crate` or an `extern` block. So the report
+    /// says that of the crate, and of the functions in the block that would be offered.
     fn leads_to(&self, child: &ModChild) -> Option<Target> {
         let uses = child.reexport_chain.iter().filter_map(|used| used.id());
         let mut passed = uses.chain(child.res.opt_def_id());
@@ -266,11 +273,12 @@ impl<'tcx> Names<'tcx> {
         let is_equal = solve(self.tcx, |infcx| {
             let ocx = ObligationCtxt::new(infcx);
             let (cause, env) = (ObligationCause::dummy(), ty::ParamEnv::empty());
-            let [one, other] = [block, alias].map(|id| {
+            let [impl_type, alias_type] = [block, alias].map(|id| {
                 let any = infcx.fresh_args_for_item(DUMMY_SP, id);
                 ocx.normalize(&cause, env, self.tcx.type_of(id).instantiate(self.tcx, any))
             });
-            ocx.eq(&cause, env, one, other).is_ok() && ocx.try_evaluate_obligations().no_errors()
+            ocx.eq(&cause, env, impl_type, alias_type).is_ok()
+                && ocx.try_evaluate_obligations().no_errors()
         });
         // If rustc gives up here, it does so for each function too, which then has a line that says it.
         is_equal.unwrap_or(true)
@@ -363,14 +371,14 @@ impl<'tcx> Names<'tcx> {
     fn inside(&self, path: &Path, name: Ident, id: Option<DefId>) -> Path {
         // Whether a name is a keyword depends on the edition of our source, and not on that of the crate.
         let name = Ident::with_dummy_span(name.name);
-        let problem = path.problem.clone().or_else(|| self.unstable(id?));
-        Path {
-            has_problem: problem.is_some(),
+        let mut inside = Path {
             length: path.length + 1,
             text: format!("{}::{}", path.text, name.name),
             source: format!("{}::{name}", path.source),
-            problem,
-        }
+            ..path.clone()
+        };
+        inside.add_problem(|| self.unstable(id?));
+        inside
     }
 
     fn unstable(&self, id: DefId) -> Option<String> {
@@ -442,7 +450,7 @@ impl<'tcx> Names<'tcx> {
     }
 }
 
-/// Whether the item has its name from an `extern crate`. A `*` gives it no other one.
+/// Whether the item has its name from an `extern crate`. A `*` passes the name on, so it does not count.
 fn is_extern_crate(child: &ModChild) -> bool {
     let mut names = child.reexport_chain.iter();
     let name = names.find(|name| !matches!(name, Reexport::Glob(_)));

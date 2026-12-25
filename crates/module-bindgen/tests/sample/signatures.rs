@@ -364,27 +364,6 @@ pub mod chosen {
         text.as_ref().len()
     }
 
-    pub trait Maker {
-        type Made;
-    }
-    impl<T, F: Fn() -> T> Maker for F {
-        type Made = T;
-    }
-
-    /// The reason is that `F` is no `Maker`, wherever the function says it.
-    pub fn maker_first<F>(_: F)
-    where
-        F: Maker,
-        <F as Maker>::Made: ToString,
-    {
-    }
-    pub fn maker_last<F>(_: F)
-    where
-        <F as Maker>::Made: ToString,
-        F: Maker,
-    {
-    }
-
     /// `str` does not fit here.
     pub fn behind_a_reference<T: AsRef<str>>(_: &T) {}
 
@@ -406,6 +385,27 @@ pub mod chosen {
     /// The type of the result does not hold either, but the reason names the bound.
     pub fn none<I: IntoIterator>(of: I) -> I::IntoIter {
         of.into_iter()
+    }
+
+    pub trait Maker {
+        type Made;
+    }
+    impl<T, F: Fn() -> T> Maker for F {
+        type Made = T;
+    }
+
+    /// The reason is that `F` is no `Maker`, wherever the function says it.
+    pub fn maker_first<F>(_: F)
+    where
+        F: Maker,
+        <F as Maker>::Made: ToString,
+    {
+    }
+    pub fn maker_last<F>(_: F)
+    where
+        <F as Maker>::Made: ToString,
+        F: Maker,
+    {
     }
 
     pub fn callback(_: impl Fn(u32) -> u32) {}
@@ -550,6 +550,7 @@ pub mod never {
     #[target_feature(enable = "sm4")]
     pub fn special_processor() {}
 
+    /// Every processor has these, but rustc does not take that into account.
     #[cfg_attr(target_arch = "x86_64", target_feature(enable = "sse2"))]
     #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
     pub fn every_processor() {}

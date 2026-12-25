@@ -4,7 +4,7 @@ Date: 2026-12-24
 
 ## Status
 
-Proposed. Once accepted, it supersedes [Generate modules from rustdoc](2026-12-23-generate-modules-from-rustdoc.md).
+Accepted. It supersedes [Generate modules from rustdoc](2026-12-23-generate-modules-from-rustdoc.md).
 
 ## Context
 
@@ -40,7 +40,8 @@ These decisions stay ours, because rustc has no answer to them:
 
 - `f64` and `&str` are tried where the caller chooses a type
 - the best path: a usable one, then the shortest
-- what is `#[doc(hidden)]` is left out
+- what is `#[doc(hidden)]` is left out. An `extern crate` or a function in an `extern` block is not available, because it can be hidden without a
+  trace
 - a name in a Luau table belongs to one item
 - [the code of an error](2026-12-23-take-the-code-of-an-error-from-its-kind.md)
 - which names Luau does not take after a dot
@@ -59,4 +60,5 @@ Every crate goes the same way: std, somebody else's, or the developer's own.
 - The documentation for the Luau types will come from rustc too. We tried it: `rustc_resolve::rustdoc` joins and unindents the text, and
   `doc_link_resolutions`, which panics for a module without links, says where a link leads. For a link to a method, such as ``[`File::open`]``, it
   only knows `File`.
-- What the accepted decision says about functions that end the program, wait, or ask for too much memory is still true.
+- What [the decision before this one](2026-12-23-generate-modules-from-rustdoc.md) says about functions that end the program, wait, or ask for too
+  much memory is still true.

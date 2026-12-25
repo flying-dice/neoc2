@@ -271,6 +271,33 @@ pub mod built {
     /// rustc already gives up when it is asked whether the `impl` with `count` is for this type.
     pub type PairOfNumbers = Pair<f64, u8>;
 
+    /// Two versions of it cannot be in one program, because both have the label.
+    #[allow(named_asm_labels)]
+    pub fn one_label_for_all<T: Display>(value: T) -> String {
+        unsafe { std::arch::asm!("one_label_for_all: nop") };
+        value.to_string()
+    }
+
+    /// The same with two functions. They are so long that rustc would give each a codegen unit of its own.
+    macro_rules! long_with_a_label {
+        ($module:ident) => {
+            pub mod $module {
+                #[allow(named_asm_labels)]
+                pub fn long<T: std::fmt::Display>(value: T) -> String {
+                    unsafe { std::arch::asm!("one_label_for_two: nop") };
+                    let mut text = String::new();
+                    six_times!(six_times!(six_times!(six_times!(text.push_str(&value.to_string())))));
+                    text
+                }
+            }
+        };
+    }
+    macro_rules! six_times {
+        ($line:expr) => {{ $line; $line; $line; $line; $line; $line; }};
+    }
+    long_with_a_label!(one);
+    long_with_a_label!(other);
+
     pub fn type_without_end<T: Display>(value: T) -> usize {
         fn wrap<T: Display>(value: T, times: usize) -> usize {
             if times == 0 {
@@ -367,11 +394,6 @@ pub mod results {
     pub fn error_with_a_method_to_string() -> Result<(), SaysAnotherThing> {
         Err(SaysAnotherThing)
     }
-
-    unsafe extern "C" {
-        /// Nothing links this sample.
-        pub safe fn of_another_library(_: f64) -> f64;
-    }
 }
 
 /// Reasons that could be mistaken for something else.
@@ -407,6 +429,19 @@ pub mod reasons {
 pub extern crate alloc as hidden_crate;
 /// The compiled crate has no difference between the two.
 pub extern crate core as shown_crate;
+
+/// It is the same with blocks. Nothing links this sample, so there need not be such functions.
+#[expect(unused_doc_comments)]
+#[doc(hidden)]
+unsafe extern "C" {
+    pub safe fn hidden_in_a_block(of: f64) -> f64;
+}
+unsafe extern "C" {
+    pub safe fn shown_in_a_block(of: f64) -> f64;
+    pub fn unsafe_in_a_block(of: f64) -> f64;
+    #[doc(hidden)]
+    pub safe fn hidden_itself(of: f64) -> f64;
+}
 
 /// Rust takes the variant for `Answer::Ready`, also where the function would fit.
 #[allow(non_snake_case)]

@@ -132,12 +132,12 @@ fn check_crates(tcx: TyCtxt<'_>) -> Result<(), String> {
 
 fn find_items(tcx: TyCtxt<'_>, crate_name: &str) -> Result<Unbuilt, String> {
     check_crates(tcx)?;
-    let calls = Calls::new(tcx, find(tcx, LUAU_VM)?)?;
+    let calls = Calls::new(tcx, find_crate(tcx, LUAU_VM)?)?;
     let mut unbuilt = Unbuilt {
         items: Vec::new(),
         calls: Vec::new(),
     };
-    for named in names::public_items(tcx, find(tcx, crate_name)?, crate_name) {
+    for named in names::public_items(tcx, find_crate(tcx, crate_name)?, crate_name) {
         let kind = match named.target {
             Target::Defined(id) => tcx.def_descr(id),
             Target::Primitive(_) => "primitive type",
@@ -191,7 +191,7 @@ fn constructor(tcx: TyCtxt<'_>, id: DefId) -> Option<DefId> {
 }
 
 /// A crate that the source names.
-fn find(tcx: TyCtxt<'_>, name: &str) -> Result<CrateNum, String> {
+fn find_crate(tcx: TyCtxt<'_>, name: &str) -> Result<CrateNum, String> {
     let mut items = tcx.hir_crate_items(()).free_items();
     let found = items.find_map(|item| {
         let id = item.owner_id.def_id;

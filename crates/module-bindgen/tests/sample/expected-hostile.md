@@ -2,16 +2,16 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 70 | 49 |
+| all | 73 | 53 |
 | associated constant | 0 | 1 |
 | associated function | 17 | 9 |
 | associated type | 0 | 2 |
 | crate | 1 | 2 |
 | enum | 2 | 0 |
 | field | 0 | 7 |
-| function | 15 | 7 |
+| function | 16 | 11 |
 | method | 0 | 4 |
-| module | 12 | 0 |
+| module | 14 | 0 |
 | struct | 10 | 0 |
 | trait | 0 | 7 |
 | type alias | 13 | 4 |
@@ -74,6 +74,11 @@
 - function `hostile::built::fails_deep_inside`: offered as `(&str) -> ()`
 - function `hostile::built::fails_directly`: offered as `(f64) -> ()`
 - function `hostile::built::fails_with_two_lines`: not available: rustc refuses it: evaluation panicked: the first line, and the second
+- module `hostile::built::one`: a table
+- function `hostile::built::one::long`: offered as `(f64) -> std::string::String`
+- function `hostile::built::one_label_for_all`: offered as `(f64) -> std::string::String`
+- module `hostile::built::other`: a table
+- function `hostile::built::other::long`: not available: rustc refuses it: symbol 'one_label_for_two' is already defined
 - function `hostile::built::type_without_end`: not available: rustc refuses it: reached the recursion limit while instantiating `wrap::<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<Wrapped<_>>>>>>>>>>>>>>>>>>>>>>`
 - module `hostile::free_paths`: a table
 - struct `hostile::free_paths::A`: a table
@@ -96,6 +101,7 @@
 - field `hostile::hidden_by_a_variant::Answer::Ready::0`: not available: scripts only get functions
 - method `hostile::hidden_by_a_variant::Answer::map_err`: not available: none of these holds: `f64: FnOnce(std::io::Error)`, `&str: FnOnce(std::io::Error)`
 - crate `hostile::hidden_crate`: not available: a compiled crate does not say whether its `extern crate` is hidden
+- function `hostile::hidden_in_a_block`: not available: a compiled crate does not say whether its `extern` block is hidden
 - module `hostile::nameless`: a table
 - trait `hostile::nameless::Shape`: not available: scripts only get functions
 - method `hostile::nameless::Shape::area`: not available: it belongs to a trait
@@ -121,7 +127,6 @@
 - function `hostile::results::error_with_a_method_to_string`: offered as `() -> (), or an error by its kind, else 'says_another_thing'`
 - function `hostile::results::named_lifetime`: offered as `(&str) -> &str`
 - function `hostile::results::never`: offered as `() -> ()`
-- function `hostile::results::of_another_library`: offered as `(f64) -> f64`
 - function `hostile::results::text_for_ever`: offered as `(f64) -> &str`
 - function `hostile::results::text_for_ever_or_error`: offered as `(&str) -> &str, or the error 'error'`
 - function `hostile::results::text_of_the_argument_or_error`: offered as `(&str) -> &str, or the error 'utf8_error'`
@@ -138,3 +143,5 @@
 - trait `hostile::same_path::price`: not available: scripts only get functions
 - function `hostile::same_path::price`: offered as `() -> f64`
 - crate `hostile::shown_crate`: not available: a compiled crate does not say whether its `extern crate` is hidden
+- function `hostile::shown_in_a_block`: not available: a compiled crate does not say whether its `extern` block is hidden
+- function `hostile::unsafe_in_a_block`: not available: it is unsafe

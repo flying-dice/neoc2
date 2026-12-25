@@ -32,7 +32,7 @@ pub struct Calls<'tcx> {
     error: DefId,
 }
 
-/// How far rustc and `luau-vm` agreed to a call before one of them refused it.
+/// How far rustc and `luau-vm` agreed to a call before one of them refused it, in this order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Stage {
     Arguments,
@@ -159,14 +159,14 @@ impl<'tcx> Calls<'tcx> {
         let numbers = vec![tcx.types.f64; arity];
         let signature = tcx.mk_fn_sig_safe_rust_abi(numbers.iter().copied(), tcx.types.unit);
         let function = Ty::new_fn_ptr(tcx, ty::Binder::dummy(signature));
-        let of: [GenericArg<'tcx>; 4] = [
+        let arguments: [GenericArg<'tcx>; 4] = [
             function.into(),
             tcx.lifetimes.re_static.into(),
             Ty::new_tup(tcx, &numbers).into(),
             tcx.types.unit.into(),
         ];
         let implements = solve(tcx, |infcx| {
-            infcx.type_implements_trait(self.function, of, ty::ParamEnv::empty())
+            infcx.type_implements_trait(self.function, arguments, ty::ParamEnv::empty())
         });
         implements.is_some_and(|answer| answer.must_apply_modulo_regions())
     }
@@ -287,7 +287,12 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 .generics_of(self.id)
                 .requires_monomorphization(self.tcx),
         };
+        let is_in_a_block = self.tcx.is_foreign_item(self.id);
         self.check_whole(arguments)?;
+        if is_in_a_block {
+            let reason = "a compiled crate does not say whether its `extern` block is hidden";
+            return refused(reason.to_owned());
+        }
         Ok(fitting.bindings())
     }
 
@@ -389,10 +394,10 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         errors: TraitErrors<FulfillmentError<'tcx>>,
     ) -> Result<(), Stop<'tcx>> {
         // That a type lacks a trait says more than that it also lacks something of the trait.
-        let is_about_more = |error: &FulfillmentError<'tcx>| {
+        let is_not_a_trait_bound = |error: &FulfillmentError<'tcx>| {
             error.root_obligation.predicate.as_trait_clause().is_none()
         };
-        match errors.into_iter().min_by_key(is_about_more) {
+        match errors.into_iter().min_by_key(is_not_a_trait_bound) {
             Some(error) => {
                 let bound = error.root_obligation.predicate;
                 let bound = self.infcx.deeply_resolve_ignoring_regions(bound);
@@ -445,7 +450,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         Err(Stop::Refused(Stage::Result, reason))
     }
 
-    /// The name of the error's type as a code.
+    /// The name of the error's type as a code. For every crate it is the same rule, so it makes no difference if
+    /// one knows `luau-vm` and implements its `ErrorCode`.
     fn code(&self, error: Ty<'tcx>, written: Option<Ty<'tcx>>) -> Result<String, Stop<'tcx>> {
         if !self.implements(self.calls.error, error) {
             let shown = self.short(error, written.unwrap_or(error));
