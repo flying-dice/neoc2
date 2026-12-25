@@ -23,9 +23,13 @@ impl FromStr for Repository {
     fn from_str(text: &str) -> Result<Self, Error> {
         match text.split_once('/') {
             Some((owner, name)) if names::is_valid(owner) && names::is_valid(name) => {
-                // neoc has files of its own next to the folder, whose names start with a dot.
-                if !names::is_portable(owner) || !names::is_portable(name) || name.starts_with('.')
-                {
+                // neoc has files of its own next to the folder.
+                if name.starts_with('.') {
+                    return Err(format!(
+                        "`{text}` cannot be a package, because its name starts with a dot"
+                    ));
+                }
+                if !names::is_portable(owner) || !names::is_portable(name) {
                     return Err(format!(
                         "`{text}` cannot be a package, because not every system can have a folder with its name"
                     ));

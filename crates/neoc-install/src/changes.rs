@@ -24,7 +24,7 @@ pub struct Changes {
 
 enum Undo {
     Remove(PathBuf),
-    /// Stays if something is in it, such as what another `neoc install` has put there.
+    /// Stays if something is in it, such as what somebody else has put there.
     RemoveEmptyFolder(PathBuf),
     MoveBack {
         from: PathBuf,
@@ -128,14 +128,10 @@ impl Drop for Changes {
             let (path, result) = match &undo {
                 Undo::Remove(path) if path.is_dir() => (path, fs::remove_dir_all(path)),
                 Undo::Remove(path) => (path, fs::remove_file(path)),
-                Undo::RemoveEmptyFolder(path) => {
-                    let result = fs::remove_dir(path);
-                    let is_used = |error: &io::Error| error.kind() == ErrorKind::DirectoryNotEmpty;
-                    (
-                        path,
-                        result.or_else(|error| if is_used(&error) { Ok(()) } else { Err(error) }),
-                    )
-                }
+                Undo::RemoveEmptyFolder(path) => match fs::remove_dir(path) {
+                    Err(error) if error.kind() == ErrorKind::DirectoryNotEmpty => (path, Ok(())),
+                    result => (path, result),
+                },
                 Undo::MoveBack { from, to } => (to, fs::rename(from, to)),
             };
             if let Err(error) = result {

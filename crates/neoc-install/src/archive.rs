@@ -214,12 +214,12 @@ mod tests {
 
     #[test]
     fn names_that_are_one_on_some_systems_are_refused() {
-        assert!(
-            unpack(&[("p/Pears", ""), ("p/pears", "")])
-                .err()
-                .unwrap()
-                .contains("upper and lower case")
-        );
+        for other in ["p/pears", "p/pears/init.luau"] {
+            let error = unpack(&[("p/Pears", ""), (other, "")]).err().unwrap();
+            assert!(error.contains("upper and lower case"), "{other}: {error}");
+        }
+        // There, these are two files in one folder.
+        assert!(unpack(&[("p/Pears/a", ""), ("p/pears/b", "")]).is_ok());
     }
 
     #[test]

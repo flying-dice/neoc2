@@ -244,7 +244,7 @@ Feature: Install packages
       When I run `neoc install example/pears`
       Then it prints a line containing "warning: it loads `@src`"
 
-  Rule: Native modules are ready to use
+  Rule: Native modules are installed for my system
 
     The Luau types of the native module are the file `native.luau`. The module comes with the release, once for each system.
 
@@ -360,6 +360,19 @@ Feature: Install packages
       Then it exits with status 1
       And stderr contains ".config.luau"
       And my project is as it was
+
+  Rule: Two installs at once do not mix
+
+    Scenario: Two packages are added at the same time
+      Given `example/pears` has released `v1.0.0`, `v1.1.0` and `v1.2.0`
+      And `example/plums` has released `v1.0.0`, `v1.1.0` and `v1.2.0`
+      When I run `neoc install example/pears` and `neoc install example/plums` at the same time
+      And I run the one again that says "the project was changed in the meantime"
+      Then my project has the packages:
+        | example/pears@v1.2.0 |
+        | example/plums@v1.2.0 |
+      And `neoc.toml` contains "example/pears@v1.2.0"
+      And `neoc.toml` contains "example/plums@v1.2.0"
 
   Rule: The types of `@rust/std` fit neoc
 
