@@ -80,6 +80,12 @@ impl<'call> State<'call> {
     }
 
     #[inline]
+    pub(crate) fn argument_count(&self) -> c_int {
+        // SAFETY: the call is running, and has nothing but its arguments on the stack yet.
+        unsafe { lua_gettop(self.0) }
+    }
+
+    #[inline]
     pub(crate) fn is_number(&self, argument: c_int) -> bool {
         self.luau_type(argument) == LUA_TNUMBER
     }

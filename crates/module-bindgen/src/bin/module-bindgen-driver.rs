@@ -13,9 +13,9 @@ use module_bindgen::plan::Plan;
 
 const ISSUES: &str = "https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues";
 
-/// `module-bindgen-driver CRATE [RUSTC ARGUMENT ..]` prints the report of a compiled crate, and with
-/// `--types` or `--bindings` before its name one of these. With the arguments, rustc must find the crate,
-/// `luau_vm`, and those that they use.
+/// `module-bindgen-driver CRATE [RUSTC ARGUMENT ..]` prints the report of a compiled crate. With `--types` before
+/// its name it prints the Luau types instead, and with `--bindings` the bindings. With the arguments, rustc must
+/// find the crate, `luau_vm`, and those that they use.
 fn main() -> ExitCode {
     // If rustc crashes, it names what it was looking at, and where to report it: to us first.
     rustc_driver::install_ice_hook(ISSUES, |_| ());

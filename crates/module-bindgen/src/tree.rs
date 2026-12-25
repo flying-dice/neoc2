@@ -11,11 +11,11 @@ const NOTHING_INSIDE: &str = "scripts can use nothing in it";
 
 /// What scripts find under a name: a function or a table. It can be one on some systems and the other elsewhere.
 #[derive(Default)]
-pub struct Place<'a> {
+pub struct Entry<'a> {
     pub documentation: &'a str,
     /// Systems can have different bindings.
     pub functions: Vec<(&'a Systems, &'a [Binding])>,
-    pub inside: BTreeMap<&'a str, Place<'a>>,
+    pub members: BTreeMap<&'a str, Entry<'a>>,
     /// Where it is a table with a function somewhere inside.
     pub table_on: Systems,
     /// Where it is any of the two.
@@ -27,26 +27,26 @@ pub struct Place<'a> {
 
 impl Plan {
     /// The table of the crate.
-    pub(crate) fn root(&self) -> Place<'_> {
-        let mut root = Place::default();
+    pub(crate) fn root(&self) -> Entry<'_> {
+        let mut root = Entry::default();
         for item in &self.items {
             let mut names = item.names();
             // Of a type without a name, a script cannot even ask for what is inside.
             if names.next() != Some(&self.crate_name) {
                 continue;
             }
-            let place = names.fold(&mut root, |place, name| {
-                place.inside.entry(name).or_default()
+            let entry = names.fold(&mut root, |entry, name| {
+                entry.members.entry(name).or_default()
             });
-            place.exists_on.extend(item.systems.iter().cloned());
+            entry.exists_on.extend(item.systems.iter().cloned());
             match &item.answer {
                 Answer::Offered(offer) => {
-                    place.documentation = &item.documentation;
+                    entry.documentation = &item.documentation;
                     if let Offer::Function(bindings) = offer {
-                        place.functions.push((&item.systems, bindings));
+                        entry.functions.push((&item.systems, bindings));
                     }
                 }
-                Answer::NotAvailable(reason) => place.not_available.push((&item.systems, reason)),
+                Answer::NotAvailable(reason) => entry.not_available.push((&item.systems, reason)),
             }
         }
         root.find_where_offered();
@@ -57,11 +57,11 @@ impl Plan {
     }
 }
 
-impl<'a> Place<'a> {
+impl<'a> Entry<'a> {
     fn find_where_offered(&mut self) {
-        for place in self.inside.values_mut() {
-            place.find_where_offered();
-            self.table_on.extend(place.offered_on.iter().cloned());
+        for entry in self.members.values_mut() {
+            entry.find_where_offered();
+            self.table_on.extend(entry.offered_on.iter().cloned());
         }
         let of_functions = self.functions.iter().flat_map(|(systems, _)| *systems);
         self.offered_on = of_functions.chain(&self.table_on).cloned().collect();
@@ -72,15 +72,15 @@ impl<'a> Place<'a> {
     }
 
     pub fn offered(&self) -> impl Iterator<Item = (&'a str, &Self)> {
-        let all = self.inside.iter().map(|(name, place)| (*name, place));
-        all.filter(|(_, place)| !place.offered_on.is_empty())
+        let all = self.members.iter().map(|(name, entry)| (*name, entry));
+        all.filter(|(_, entry)| !entry.offered_on.is_empty())
     }
 
     /// The names in this table that scripts do not get, by the reason and the systems where it holds.
     pub fn refused(&self) -> BTreeMap<(String, Systems), Vec<&'a str>> {
         let mut refused: BTreeMap<_, Vec<_>> = BTreeMap::new();
-        for (name, place) in &self.inside {
-            for refusal in place.refusals(&self.table_on) {
+        for (name, entry) in &self.members {
+            for refusal in entry.refusals(&self.table_on) {
                 refused.entry(refusal).or_default().push(*name);
             }
         }
@@ -97,8 +97,8 @@ impl<'a> Place<'a> {
                 (*reason).to_owned()
             } else if self.exists_on.contains(system) {
                 NOTHING_INSIDE.to_owned()
-            } else if let Some(restriction) = restriction(&self.offered_on, on)
-                && !self.offered_on.is_empty()
+            } else if !self.offered_on.is_empty()
+                && let Some(restriction) = restriction(&self.offered_on, on)
             {
                 format!("scripts only get it {restriction}")
             } else {

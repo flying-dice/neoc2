@@ -857,12 +857,18 @@ fn a_script_gets_the_function_for_what_it_passes() {
     )
     .unwrap();
     vm.offer(c"count", || -> u64 { 3 }).unwrap();
+    vm.offer(
+        c"taken",
+        Either(|| 0.0, Either(|_: f64| 1.0, |_: f64, _: f64| 2.0)),
+    )
+    .unwrap();
     vm.run(
         c"=test",
         b"assert(kind(1) == 'number')
         assert(kind('1', 2) == 'text and number')
         assert(tostring(kind('1', count())) == '7')
-        assert(kind(false) == 'yes or no')
+        assert(kind(false) == 'yes or no' and kind(false, 1, 2) == 'yes or no')
+        assert(taken() == 0 and taken(5) == 1 and taken(5, 5) == 2 and taken(5, 5, 5) == 0)
         local _, message = pcall(kind, {})
         assert(string.find(message, 'number expected, got table'), message)",
     )

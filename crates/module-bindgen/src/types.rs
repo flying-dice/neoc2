@@ -3,7 +3,7 @@
 use crate::{
     plan::{Binding, CodeSource, LuauType, Parameter, Plan, is_luau_name},
     systems::{Systems, restriction},
-    tree::Place,
+    tree::Entry,
 };
 
 /// The start of every file: the types that `luau-vm` adds to Luau's own.
@@ -22,22 +22,23 @@ impl Plan {
     }
 }
 
-impl Place<'_> {
+impl Entry<'_> {
     fn write_table(&self, text: &mut String, indentation: &str) {
         *text += "{\n";
         let deeper = format!("{indentation}{INDENTATION}");
-        for (name, place) in self.offered() {
-            place.write(text, &deeper, name, &self.table_on);
+        for (name, entry) in self.offered() {
+            entry.write(text, &deeper, name, &self.table_on);
         }
         *text += &format!("{indentation}}}");
     }
 
     fn write(&self, text: &mut String, indentation: &str, name: &str, all: &Systems) {
         let signatures = self.signatures();
-        let bindings: Vec<_> = signatures.iter().map(|(binding, _)| *binding).collect();
-        let own = self.documentation.trim_end().to_owned();
-        let errors = about_errors(&bindings).trim_end().to_owned();
-        let paragraphs = [own, errors, self.about_systems(&signatures, all)];
+        let paragraphs = [
+            self.documentation.trim_end().to_owned(),
+            self.about_errors(&signatures, all),
+            self.about_systems(&signatures, all),
+        ];
         let paragraphs = paragraphs.into_iter().filter(|text| !text.is_empty());
         let documentation = paragraphs.collect::<Vec<_>>().join("\n\n");
         write_documentation(text, indentation, &documentation);
@@ -48,7 +49,8 @@ impl Place<'_> {
             *text += &format!("[\"{name}\"]");
         }
         *text += ": ";
-        let mut signatures: Vec<_> = bindings.into_iter().map(signature).collect();
+        let signatures = signatures.iter();
+        let mut signatures: Vec<_> = signatures.map(|(binding, _)| signature(binding)).collect();
         // Luau takes no other type beside one without parentheses.
         if signatures.len() > 1 || self.is_table() {
             for signature in &mut signatures {
@@ -84,28 +86,57 @@ impl Place<'_> {
         sentences.collect::<Vec<_>>().join("\n")
     }
 
+    /// Luau's types have no word for errors. Each choice of types can have an error of its own, or none, and so can
+    /// each system.
+    fn about_errors(&self, signatures: &[(&Binding, Systems)], all: &Systems) -> String {
+        let bindings =
+            self.distinct(|one, other| has_same_types(one, other) && one.error == other.error);
+        let [(first, _), others @ ..] = &bindings[..] else {
+            return String::new();
+        };
+        if others.iter().all(|(other, _)| other.error == first.error) {
+            let error = first.error.as_ref().map(about_error);
+            return error.map_or(String::new(), |about| format!("If it fails, {about}"));
+        }
+        let failing = bindings.iter().filter_map(|(binding, systems)| {
+            let about = about_error(binding.error.as_ref()?);
+            let is_everywhere = signatures
+                .iter()
+                .any(|(other, on)| has_same_types(binding, other) && on == systems);
+            let on = restriction(systems, all).filter(|_| !is_everywhere);
+            let on = on.map_or(String::new(), |on| format!(" {on}"));
+            Some(format!("If `{}` fails{on}, {about}", signature(binding)))
+        });
+        failing.collect::<Vec<_>>().join("\n")
+    }
+
     /// One binding for each signature that any system has, with all systems that have it.
     fn signatures(&self) -> Vec<(&Binding, Systems)> {
-        let mut signatures: Vec<(&Binding, Systems)> = Vec::new();
-        let all = self.functions.iter();
-        let all =
-            all.flat_map(|(systems, bindings)| bindings.iter().map(move |one| (*systems, one)));
-        for (systems, binding) in all {
-            let is_same = |other: &Binding| {
-                let types = |binding: &Binding| {
-                    let parameters = binding.parameters.iter();
-                    let parameters = parameters.map(|parameter| parameter.of.luau);
-                    (parameters.collect::<Vec<_>>(), binding.result.luau)
-                };
-                types(other) == types(binding) && other.error == binding.error
-            };
-            match signatures.iter_mut().find(|(other, _)| is_same(other)) {
-                Some((_, already)) => already.extend(systems.iter().cloned()),
-                None => signatures.push((binding, systems.clone())),
+        self.distinct(has_same_types)
+    }
+
+    fn distinct(&self, is_same: impl Fn(&Binding, &Binding) -> bool) -> Vec<(&Binding, Systems)> {
+        let mut distinct: Vec<(&Binding, Systems)> = Vec::new();
+        for (systems, bindings) in &self.functions {
+            for binding in *bindings {
+                let mut before = distinct.iter_mut();
+                match before.find(|(other, _)| is_same(other, binding)) {
+                    Some((_, already)) => already.extend(systems.iter().cloned()),
+                    None => distinct.push((binding, (*systems).clone())),
+                }
             }
         }
-        signatures
+        distinct
     }
+}
+
+/// For Luau, whatever the errors are and how the parameters are called.
+fn has_same_types(one: &Binding, other: &Binding) -> bool {
+    let types = |binding: &'_ Binding| -> Vec<LuauType> {
+        let all = binding.parameters.iter().map(|parameter| &parameter.of);
+        all.chain([&binding.result]).map(|of| of.luau).collect()
+    };
+    types(one) == types(other)
 }
 
 /// Luau ends a comment at a carriage return or a zero too, and what follows would be source.
@@ -119,22 +150,6 @@ fn write_documentation(text: &mut String, indentation: &str, documentation: &str
             *text += &format!("{indentation}--- {line}\n");
         }
     }
-}
-
-/// Luau's types have no word for errors. Each choice of types can have an error of its own, or none.
-fn about_errors(bindings: &[&Binding]) -> String {
-    let [first, others @ ..] = bindings else {
-        return String::new();
-    };
-    if others.iter().all(|other| other.error == first.error) {
-        let error = first.error.as_ref().map(about_error);
-        return error.map_or(String::new(), |about| format!("If it fails, {about}"));
-    }
-    let failing = bindings.iter().filter_map(|binding| {
-        let about = about_error(binding.error.as_ref()?);
-        Some(format!("If `{}` fails, {about}\n", signature(binding)))
-    });
-    failing.collect()
 }
 
 fn about_error(error: &CodeSource) -> String {

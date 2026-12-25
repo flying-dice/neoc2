@@ -3,7 +3,7 @@
 use crate::{
     plan::{Binding, Plan},
     systems::{Systems, condition},
-    tree::Place,
+    tree::Entry,
 };
 
 const INDENTATION: &str = "    ";
@@ -23,30 +23,30 @@ impl Plan {
     }
 }
 
-fn write_module(text: &mut String, indentation: &str, name: &str, place: &Place<'_>) {
+fn write_module(text: &mut String, indentation: &str, name: &str, entry: &Entry<'_>) {
     let deeper = format!("{indentation}{INDENTATION}");
     let deepest = format!("{deeper}{INDENTATION}");
     // What is inside is only compiled where this module is.
-    let line_start = |systems: &Systems| match condition(systems, &place.table_on) {
+    let line_start = |systems: &Systems| match condition(systems, &entry.table_on) {
         Some(condition) => format!("{deepest}#[cfg({condition})] "),
         None => deepest.clone(),
     };
     *text += &format!("::luau_vm::Module {{\n{deeper}name: c{name:?},\n");
     *text += &format!("{deeper}functions: || ::std::vec![\n");
-    for (name, function) in place.offered() {
+    for (name, function) in entry.offered() {
         for (systems, bindings) in &function.functions {
-            let (start, binding) = (line_start(systems), in_one(bindings));
+            let (start, binding) = (line_start(systems), nest_in_either(bindings));
             *text += &format!("{start}::luau_vm::Offer::new(c{name:?}, {binding}),\n");
         }
     }
     *text += &format!("{deeper}],\n{deeper}modules: || ::std::vec![\n");
-    for (name, table) in place.offered().filter(|(_, place)| place.is_table()) {
+    for (name, table) in entry.offered().filter(|(_, entry)| entry.is_table()) {
         *text += &line_start(&table.table_on);
         write_module(text, &deepest, name, table);
         *text += ",\n";
     }
     *text += &format!("{deeper}],\n{deeper}refused: || ::std::vec![\n");
-    for ((reason, systems), names) in place.refused() {
+    for ((reason, systems), names) in entry.refused() {
         let (start, names) = (line_start(&systems), names.join(" "));
         *text +=
             &format!("{start}::luau_vm::Refused {{ reason: {reason:?}, names: {names:?} }},\n");
@@ -55,8 +55,9 @@ fn write_module(text: &mut String, indentation: &str, name: &str, place: &Place<
 }
 
 /// If Rust lets the caller choose a type, the arguments decide which binding a script gets.
-fn in_one(bindings: &[Binding]) -> String {
+fn nest_in_either(bindings: &[Binding]) -> String {
     let mut bindings = bindings.iter().rev().map(|binding| binding.source.clone());
+    // `answer_of_function` in `lib.rs` refuses a function without one.
     let last = bindings.next().expect("a function has a binding");
     bindings.fold(last, |others, binding| {
         format!("::luau_vm::Either({binding}, {others})")

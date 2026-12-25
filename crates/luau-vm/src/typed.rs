@@ -41,10 +41,19 @@ pub trait Function<'call, Arguments, R> {
     /// As in the [`Value`] it returns.
     const NEEDS_INTEGER_TYPES: bool;
 
-    /// Whether the script passed the kinds of values that this function takes.
-    fn fits(state: &State<'call>) -> bool;
+    /// How well what the script passed is what this function takes.
+    fn fit(state: &State<'call>) -> Fit;
 
     fn call(&self, state: State<'call>) -> Returned<'call>;
+}
+
+/// The later, the better.
+#[derive(PartialEq, PartialOrd)]
+pub enum Fit {
+    OtherKinds,
+    /// The kinds are right, and there are more arguments than the function takes.
+    WithMore,
+    Exact,
 }
 
 /// A type that a function can take.
@@ -99,8 +108,8 @@ where
     const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
 
     #[inline]
-    fn fits(_: &State<'call>) -> bool {
-        true
+    fn fit(state: &State<'call>) -> Fit {
+        fit_of_count(state, 0)
     }
 
     #[inline]
@@ -109,9 +118,20 @@ where
     }
 }
 
-/// Two functions with one name, for a Rust function whose caller chooses a type. A script gets the first one
-/// whose arguments are of the kinds that it passed: numbers, integers, texts, or `true` and `false`. If neither
-/// fits, the first one gets them, as if it were alone. For more than two, one of them is an `Either` too.
+/// Where all kinds are right.
+#[inline]
+fn fit_of_count(state: &State<'_>, taken: c_int) -> Fit {
+    if state.argument_count() > taken {
+        Fit::WithMore
+    } else {
+        Fit::Exact
+    }
+}
+
+/// Two functions with one name, for a Rust function whose caller chooses a type. A script gets the one whose
+/// arguments are of the kinds that it passed: numbers, integers, texts, or `true` and `false`. If both are, it gets
+/// the one that takes them all, and otherwise the first. If neither is, the first one gets them, as if it were
+/// alone. For more than two, one of them is an `Either` too.
 ///
 /// ```
 /// use luau_vm::{Either, Vm};
@@ -133,13 +153,14 @@ where
     const NEEDS_INTEGER_TYPES: bool = A::NEEDS_INTEGER_TYPES || B::NEEDS_INTEGER_TYPES;
 
     #[inline]
-    fn fits(state: &State<'call>) -> bool {
-        A::fits(state) || B::fits(state)
+    fn fit(state: &State<'call>) -> Fit {
+        let (a, b) = (A::fit(state), B::fit(state));
+        if b > a { b } else { a }
     }
 
     #[inline]
     fn call(&self, state: State<'call>) -> Returned<'call> {
-        if !A::fits(&state) && B::fits(&state) {
+        if B::fit(&state) > A::fit(&state) {
             self.1.call(state)
         } else {
             self.0.call(state)
@@ -159,8 +180,12 @@ macro_rules! function {
             const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
 
             #[inline]
-            fn fits(state: &State<'call>) -> bool {
-                $($Argument::fits(state, $index))&&*
+            fn fit(state: &State<'call>) -> Fit {
+                if $($Argument::fits(state, $index))&&* {
+                    fit_of_count(state, [$($index),*].len() as c_int)
+                } else {
+                    Fit::OtherKinds
+                }
             }
 
             #[inline]

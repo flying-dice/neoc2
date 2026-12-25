@@ -200,14 +200,14 @@ fn check_sample(name: &str) {
     let folder = TempDir::new().unwrap();
     let base = ["--extern=base".to_owned()];
     for (sample, arguments) in [("lower", &[][..]), ("base", &[]), (name, &base)] {
-        let source = self::sample(sample).with_extension("rs");
+        let source = sample_path(sample).with_extension("rs");
         compile(&source, folder.path(), arguments);
     }
     let folder = format!("-L{}", folder.path().display());
     let arguments = [&LUAU_VM[..], &[folder]].concat();
     check(name, &report(name, &arguments));
     let types = printed(ask_for_types(name, &arguments));
-    check_file(&sample(&format!("expected-{name}.luau")), &types);
+    check_file(&sample_path(&format!("expected-{name}.luau")), &types);
     check_with_both_checkers(name, &types);
 }
 
@@ -221,9 +221,9 @@ fn printed(output: Output) -> String {
 }
 
 fn check(name: &str, report: &str) {
-    check_file(&sample(&format!("expected-{name}.md")), report);
+    check_file(&sample_path(&format!("expected-{name}.md")), report);
 }
 
-fn sample(name: &str) -> PathBuf {
+fn sample_path(name: &str) -> PathBuf {
     Path::new(SAMPLES).join(name)
 }

@@ -26,8 +26,8 @@ use crate::{
     vm::{Offer, load_source},
 };
 
-/// `LUAI_MAXUPVALUES`, which Luau does not check.
-const MOST_UPVALUES: c_int = 255;
+/// Luau counts the upvalues of a function in one byte, and does not check it. Its API has no name for this limit.
+const MOST_UPVALUES: c_int = u8::MAX as c_int;
 
 /// Where [`Vm::add_require`](crate::Vm::add_require) finds the files that scripts `require`.
 ///
@@ -110,7 +110,8 @@ pub struct Module {
     /// loop over the module leaves it out.
     ///
     /// It is a function, like the others here, so that a program starts no slower with a large module: the
-    /// system has to correct each address in its data first.
+    /// system has to correct each address in its data first. It must give the same each time, because it is called
+    /// again for a name that is not there.
     pub refused: fn() -> Vec<Refused>,
 }
 
@@ -465,14 +466,14 @@ struct Table {
 impl Table {
     fn add(&mut self, module: &Module) {
         let refused = (module.refused)();
-        let is_left = |name: &CStr| refusal(&refused, name.to_bytes()).is_none();
+        let is_not_refused = |name: &CStr| refusal(&refused, name.to_bytes()).is_none();
         let (functions, modules) = ((module.functions)(), (module.modules)());
         let is_module = |name: &CStr| modules.iter().any(|module| module.name == name);
         let is_function = |name: &CStr| functions.iter().any(|offer| offer.name == name);
         self.functions
-            .retain(|offer| is_left(offer.name) && !is_module(offer.name));
+            .retain(|offer| is_not_refused(offer.name) && !is_module(offer.name));
         self.inside
-            .retain(|(name, _)| is_left(name) && !is_function(name));
+            .retain(|(name, _)| is_not_refused(name) && !is_function(name));
         self.functions.extend(functions);
         for module in modules {
             let mut inside = self.inside.iter_mut();

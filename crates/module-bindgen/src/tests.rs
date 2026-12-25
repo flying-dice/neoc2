@@ -1,5 +1,5 @@
 use crate::plan::{
-    Answer, Binding, Item, LUAU_KEYWORDS, LuauType, Offer, Plan, System, Systems, Type,
+    Answer, Binding, CodeSource, Item, LUAU_KEYWORDS, LuauType, Offer, Plan, System, Systems, Type,
 };
 
 /// Of the crate `shop` on a system, with these modules and functions.
@@ -79,6 +79,30 @@ fn a_name_can_be_a_function_on_one_system_and_a_module_on_another() {
     ] {
         assert!(types.contains(line), "{types}");
     }
+}
+
+#[test]
+fn a_function_can_fail_on_one_system_only() {
+    let mut on_windows = plan("windows", &[], &["shop::price"]);
+    let Answer::Offered(Offer::Function(bindings)) = &mut on_windows.items[0].answer else {
+        unreachable!()
+    };
+    bindings[0].error = Some(CodeSource::Fixed("closed".to_owned()));
+    let plan = Plan::merge([plan("linux", &[], &["shop::price"]), on_windows]).unwrap();
+    let types = plan.luau_types();
+    let expected = "    --- If `() -> ()` fails on windows, the `code` of the error is `closed`.
+    price: () -> (),\n";
+    assert!(types.contains(expected), "{types}");
+}
+
+#[test]
+fn two_plans_for_one_system_cannot_be_merged() {
+    let plans = [(); 2].map(|()| plan("linux", &[], &["shop::price"]));
+    let error = Plan::merge(plans).err();
+    assert_eq!(
+        error.as_deref(),
+        Some("two plans are for linux with x86_64")
+    );
 }
 
 #[test]

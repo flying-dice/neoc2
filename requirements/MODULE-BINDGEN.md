@@ -129,8 +129,8 @@ The bindings are a file of Rust source with one `luau_vm::Module` for the crate,
 
 ## Lute
 
-`neoc` has the bindings of `lute`, and they are committed. A test makes them again and fails if a byte differs. After a change that is meant, this
-writes the new ones, in seconds:
+`neoc` has the bindings of `lute`, and they are committed. A test makes them again and fails if anything but the line endings differs. After a change
+that is meant, this writes the new ones, in seconds:
 
     ACCEPT=1 cargo test --package module-bindgen --test committed
 

@@ -107,10 +107,13 @@ pub(crate) const LUAU_KEYWORDS: &[&str] = &[
 
 impl Plan {
     /// One plan from those of the same crate for several systems. Where they do not agree, there is an item for
-    /// each answer.
-    pub fn merge(plans: impl IntoIterator<Item = Self>) -> Option<Self> {
+    /// each answer. The documentation is that of the first plan with the item.
+    ///
+    /// Fails without a plan, and for two that are about one [`System`], since the bindings could not tell them
+    /// apart: such as for Linux with another C library.
+    pub fn merge(plans: impl IntoIterator<Item = Self>) -> Result<Self, String> {
         let mut plans = plans.into_iter();
-        let first = plans.next()?;
+        let first = plans.next().ok_or("there is no plan to merge")?;
         let mut merged = Self {
             crate_name: first.crate_name.clone(),
             systems: Systems::new(),
@@ -118,6 +121,9 @@ impl Plan {
         };
         let mut items = BTreeMap::new();
         for plan in iter::once(first).chain(plans) {
+            if let Some(System { os, arch }) = merged.systems.intersection(&plan.systems).next() {
+                return Err(format!("two plans are for {os} with {arch}"));
+            }
             merged.systems.extend(plan.systems);
             let mut occurrences = BTreeMap::new();
             for item in plan.items {
@@ -135,7 +141,7 @@ impl Plan {
             }
         }
         merged.items = items.into_values().collect();
-        Some(merged)
+        Ok(merged)
     }
 }
 

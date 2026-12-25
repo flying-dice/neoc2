@@ -44,7 +44,9 @@ pub fn restriction(some: &Systems, all: &Systems) -> Option<String> {
     Some(format!("on {}", names.join(" and ")))
 }
 
+/// `some` must be systems of `all`, and at least one.
 fn mark<'a>(some: &'a Systems, all: &Systems) -> Option<Mark<'a>> {
+    debug_assert!(!some.is_empty() && some.is_subset(all));
     if some == all {
         return None;
     }
@@ -84,7 +86,7 @@ mod tests {
     }
 
     #[test]
-    fn the_shortest_condition_that_tells_them_apart() {
+    fn the_os_tells_them_apart_or_else_the_processor_or_else_both() {
         let all = [
             ("linux", "arm"),
             ("linux", "x86"),
