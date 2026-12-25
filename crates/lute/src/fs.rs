@@ -6,7 +6,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs::{self, File, FileType, OpenOptions},
     io::{self, Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use same_file::Handle;
@@ -61,8 +61,8 @@ fn open(path: &[u8], options: &OpenOptions) -> Result<usize, Error> {
     })
 }
 
-/// What a text in a script can have at most, `MAXSSIZE` in Luau. This crate knows nothing of Luau, so if that ever
-/// changes, Luau is what refuses the text.
+/// What a text in a script can have at most, `MAXSSIZE` in Luau. This crate knows nothing of Luau, so this has to be
+/// changed by hand if that ever is. Until then the smaller of the two counts, as Luau refuses a longer text itself.
 const MAX_TEXT_SIZE: usize = 1 << 30;
 
 /// What is in the file from where the last call has stopped to its end. An error if that is more than a script can have
@@ -201,7 +201,7 @@ fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
 /// the source, except the set-user-ID, set-group-ID and sticky bits, what the umask takes away, and what would let
 /// people read it who cannot read the source. Lute differs, which writes into a target that is there.
 ///
-/// A target that may not be written is an error. A link that leads to a file stays, and that file is replaced. What is
+/// A target that may not be written is an error. A link stays, and the file that it leads to is replaced or made. What is
 /// no regular file, such as a pipe, is written to. A file copied onto itself stays as it is, whatever names it has.
 pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
     let (source, target) = (path_of(source)?, path_of(target)?);
@@ -223,15 +223,35 @@ fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
             return io::copy(&mut source, &mut old).map(|_| ());
         }
         Ok(_) => target.canonicalize()?,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => target.to_owned(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => end_of_links(target)?,
         Err(error) => return Err(error),
     };
     // A name alone has an empty path for its folder.
     let folder = path.parent().filter(|folder| *folder != Path::new(""));
     let mut new = new_file_like(&about_source, folder.unwrap_or(Path::new(".")))?;
     io::copy(&mut source, &mut new)?;
-    new.persist(path)?;
+    let new = new.persist(path)?;
+    if cfg!(not(unix)) {
+        // Whether it is read only is all that there is to take over. On Windows, moving the file would undo that.
+        new.set_permissions(about_source.permissions())?;
+    }
     Ok(())
+}
+
+/// Where a file is made that is not there yet. Unlike `canonicalize`, this does not need it to be there.
+fn end_of_links(path: &Path) -> io::Result<PathBuf> {
+    // As many as Linux follows.
+    const MAX_LINKS: usize = 40;
+
+    let mut path = path.to_owned();
+    for _ in 0..=MAX_LINKS {
+        let Ok(next) = fs::read_link(&path) else {
+            return Ok(path);
+        };
+        path.pop();
+        path.push(next);
+    }
+    Err(io::Error::other("too many links lead to each other"))
 }
 
 /// Has its permissions from the start, because whoever opens a file can read it for as long as they like.
@@ -241,6 +261,8 @@ fn new_file_like(about_source: &fs::Metadata, folder: &Path) -> io::Result<Named
 
     let mode = about_source.mode() & 0o777;
     let file = new_file(mode, folder)?;
+    // Only a file that is there shows which group the folder gives it. If it is another one, that file goes away while
+    // it is still empty.
     if file.as_file().metadata()?.gid() == about_source.gid() {
         return Ok(file);
     }
@@ -262,12 +284,9 @@ fn mode_in_another_group(mode: u32) -> u32 {
     mode & 0o700 | of_both << 3 | of_both
 }
 
-/// Here, all that there is to take over is whether the file is read only.
 #[cfg(not(unix))]
-fn new_file_like(about_source: &fs::Metadata, folder: &Path) -> io::Result<NamedTempFile> {
-    let file = NamedTempFile::new_in(folder)?;
-    file.as_file().set_permissions(about_source.permissions())?;
-    Ok(file)
+fn new_file_like(_: &fs::Metadata, folder: &Path) -> io::Result<NamedTempFile> {
+    NamedTempFile::new_in(folder)
 }
 
 /// On Unix this does not wait at a pipe until someone writes to it, so that its type can be looked at.

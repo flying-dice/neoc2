@@ -270,6 +270,24 @@ fn a_copy_takes_the_place_of_a_file() {
 
 #[cfg(unix)]
 #[test]
+fn a_copy_makes_the_file_that_a_link_waits_for() {
+    let folder = TempDir::new().unwrap();
+    std::fs::write(folder.path().join("source"), "new").unwrap();
+    std::fs::create_dir(folder.path().join("releases")).unwrap();
+    let links = [("current", "releases/latest"), ("releases/latest", "app")];
+    for (link, target) in links {
+        std::os::unix::fs::symlink(target, folder.path().join(link)).unwrap();
+    }
+    copy(&within(&folder, "source"), &within(&folder, "current")).unwrap();
+    for (link, target) in links {
+        let target_now = std::fs::read_link(folder.path().join(link)).unwrap();
+        assert_eq!(target_now, Path::new(target));
+    }
+    assert_eq!(contents(&within(&folder, "releases/app")), b"new");
+}
+
+#[cfg(unix)]
+#[test]
 fn a_copy_over_a_file_has_the_permissions_of_the_source() {
     let folder = TempDir::new().unwrap();
     let (source, old) = (folder.path().join("source"), folder.path().join("old"));
