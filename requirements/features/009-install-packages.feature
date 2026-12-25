@@ -255,11 +255,12 @@ Feature: Install packages
 
     Scenario: A name counts only where Luau looks for it
       Given `example/pears` has released `v1.2.0` with the files:
-        | tests/.luaurc | { "aliases": { "figs": "./figs" } } |
-        | tests/a.luau  | return require("@figs")             |
-        | src/shop.luau | return require("@figs")             |
+        | tests/.luaurc | { "aliases": { "figs": "./figs", "kiwis": "./kiwis" } } |
+        | tests/a.luau  | return { require("@figs"), require("@kiwis") }           |
+        | src/shop.luau | return require("@figs")                                  |
       When I run `neoc install example/pears`
-      Then it prints a line containing "warning: src/shop.luau of `example/pears@v1.2.0` loads `@figs`"
+      Then stdout has 1 lines containing "warning:"
+      And it prints a line containing "warning: src/shop.luau of `example/pears@v1.2.0` loads `@figs`"
 
     Scenario: Only the first 20 names that a package does not explain are listed
       Given `example/pears` has released `v1.2.0` with a file that loads 23 unknown names

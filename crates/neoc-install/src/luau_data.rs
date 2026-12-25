@@ -330,37 +330,28 @@ impl<'a> Reader<'a> {
     fn text(&mut self) -> Result<String, Mistake> {
         let start = self.at;
         let text = self.bytes()?;
-        String::from_utf8(text).map_err(|_| mistake(start, "a text is not UTF-8"))
+        let text = text.and_then(|text| String::from_utf8(text).ok());
+        text.ok_or_else(|| mistake(start, "a text is not UTF-8"))
     }
 
-    /// As [`Self::text`], which need not be UTF-8 for Luau.
-    fn bytes(&mut self) -> Result<Vec<u8>, Mistake> {
+    /// As [`Self::text`], which need not be UTF-8 for Luau. Between backticks, there can be code in it: then this reads nothing and
+    /// returns `None`.
+    fn bytes(&mut self) -> Result<Option<Vec<u8>>, Mistake> {
         let start = self.at;
         let quote = self.take_byte();
         let mut text = Vec::new();
         loop {
             match self.take_byte() {
                 None | Some(b'\n' | b'\r') => return Err(mistake(start, "a text has no end")),
-                byte if byte == quote => return Ok(text),
+                byte if byte == quote => return Ok(Some(text)),
+                Some(b'{') if quote == Some(b'`') => {
+                    self.at = start;
+                    return Ok(None);
+                }
                 Some(b'\\') => self.escape(&mut text)?,
                 Some(byte) => text.push(byte),
             }
         }
-    }
-
-    /// Reads what is between two backticks. `None` if there is code in it.
-    fn text_in_backticks(&mut self) -> Result<Option<Vec<u8>>, Mistake> {
-        let start = self.at;
-        let text = self.bytes()?;
-        // A `{` that is part of the text has a `\` before it.
-        let written = self.file[start..self.at]
-            .replace(r"\\", "")
-            .replace(r"\{", "");
-        if written.contains('{') {
-            self.at = start;
-            return Ok(None);
-        }
-        Ok(Some(text))
     }
 
     /// Reads what is behind a `\`.
