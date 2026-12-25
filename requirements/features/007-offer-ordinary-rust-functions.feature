@@ -7,6 +7,8 @@ Feature: Offer ordinary Rust functions
 
   What a panic says also goes to stderr, with its place in the Rust code, as Rust does for every panic. A panic during another panic still ends the program.
 
+  A text of a script is bytes. A function that takes `&str` only gets UTF-8, and one that takes `&[u8]` gets any bytes. It can give `&str` and `String`, or `&[u8]` and `Vec<u8>` for bytes that may be no UTF-8.
+
   Whole numbers follow two more, "Give 64-bit integers types of their own" and "Calculate with 64-bit integers exactly or not at all". A function that takes or gives one of 128 bits does not compile.
 
   Background:
@@ -17,6 +19,9 @@ Feature: Offer ordinary Rust functions
     And the Rust function `fn smallest() -> i64`, which gives -9223372036854775808
     And the Rust function `fn half(count: u64) -> u64`, which rounds down
     And the Rust function `fn last_position() -> usize`, which gives the largest position there is
+    And the Rust function `fn opposite(answer: bool) -> bool`
+    And the Rust function `fn reversed(text: &[u8]) -> Vec<u8>`, which gives the bytes from the last to the first
+    And the Rust function `fn words(text: &str) -> Vec<String>`
     And the Rust function `fn broken()`, which panics with "a bug"
 
   Scenario: Arguments and results follow from the function
@@ -34,6 +39,36 @@ Feature: Offer ordinary Rust functions
       | copies("ab", 0.5)  | invalid argument #2 to 'copies'                              |
       | copies("ab")       | missing argument #2 to 'copies'                              |
       | copies("\\xff", 1) | invalid argument #1 to 'copies' (UTF-8 text expected)        |
+
+  Scenario Outline: Yes or no is a boolean
+    When a script runs `print(opposite(<answer>))`
+    Then it prints "<opposite>"
+
+    Examples:
+      | answer | opposite |
+      | true   | false    |
+      | false  | true     |
+
+  Scenario Outline: Only a boolean can say yes or no
+    When a script runs `opposite(<argument>)`
+    Then it fails with "<error>"
+
+    Examples:
+      | argument | error                                                            |
+      | 1        | invalid argument #1 to 'opposite' (boolean expected, got number) |
+      | nil      | invalid argument #1 to 'opposite' (boolean expected, got nil)    |
+
+  Scenario: A function can take and give bytes that are no UTF-8
+    When a script runs `print(reversed("\xff\0a") == "a\0\xff")`
+    Then it prints "true"
+
+  Scenario: Several texts are a table, in their order
+    When a script runs `print(table.concat(words("pears and plums"), ","))`
+    Then it prints "pears,and,plums"
+
+  Scenario: No texts are an empty table
+    When a script runs `print(#words(""))`
+    Then it prints "0"
 
   Scenario: A script can tell what failed
     When a script runs `local ok, err = pcall(load, "pears") print(ok, err.code, err)`

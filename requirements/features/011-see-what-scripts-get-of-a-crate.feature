@@ -11,7 +11,7 @@ Feature: See what scripts get of a crate
         """
         pub fn shout(text: &str) -> String { text.to_uppercase() }
         pub unsafe fn peek(_address: usize) -> u8 { 0 }
-        pub fn is_open() -> bool { true }
+        pub fn initial() -> char { 's' }
         pub fn price(_name: &str) -> Result<u32, UnknownName> { Err(UnknownName) }
         #[derive(Debug)]
         pub struct UnknownName;
@@ -37,7 +37,7 @@ Feature: See what scripts get of a crate
         - field `shop::SoldOut::since`: not available: scripts only get functions
         - struct `shop::UnknownName`: a table
         - function `shop::end`: offered as `() -> ()`, which a script writes as `["end"]`
-        - function `shop::is_open`: not available: it gives `bool`
+        - function `shop::initial`: not available: it gives `char`
         - function `shop::order`: not available: it fails with `SoldOut`, which is no `Error`
         - function `shop::peek`: not available: it is unsafe
         - function `shop::price`: offered as `(&str) -> u32, or the error 'unknown_name'`
@@ -276,7 +276,7 @@ Feature: See what scripts get of a crate
         pub use core::primitive::str as text;
         """
       When I ask for the report of `words`
-      Then the report has the line "- method `words::text::is_empty`: not available: it gives `bool`"
+      Then the report has the line "- method `words::text::is_empty`: offered as `(&str) -> bool`"
       But the report does not mention "words::text::to_uppercase"
 
     Scenario: A crate can have a keyword of Rust as its name, and an old one can have them inside
