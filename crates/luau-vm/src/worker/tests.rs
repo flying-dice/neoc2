@@ -60,6 +60,7 @@ const FILES: [(&str, &str); 9] = [
             hostile = function() setfenv(3, {}) for name in getfenv(0) do error(name) end return 'answered' end,
             fail_at_end = function() coroutine.finally(coroutine.running(), function() error('at the end') end) end,
             fail_badly = function() error(setmetatable({}, { __tostring = function() error() end })) end,
+            fail_with_function = function() error(setmetatable({ print }, { __tostring = function() return 'as text' end })) end,
             nest = function(depth) return if depth == 0 then 0 else 1 + select(2, vm.create('./echo').nest(depth - 1)) end,
             count_all = function(...) return select('#', ...) end,
             give = function(count) return table.unpack(table.create(count, 1)) end,
@@ -233,6 +234,7 @@ fn every_call_gets_one_answer() {
         why(worker.cancel)
         why(worker.print)
         why(worker.fail_badly)
+        why(worker.fail_with_function)
         note(worker.hostile())
         why(worker.count_all, table.unpack(table.create(7001, 1)))
         note(select(7000, worker.count_all(table.unpack(table.create(6999, 1)))) .. ';')
@@ -262,6 +264,7 @@ fn every_call_gets_one_answer() {
         "the call was cancelled;",
         "Failed to copy arguments between VMs;",
         "an error that cannot be shown;",
+        "as text;",
         "answered",
         "a worker has room for 7000 arguments;",
         "6999;",

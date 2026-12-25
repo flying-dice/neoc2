@@ -398,8 +398,10 @@ impl Vm {
         unsafe { self.run_with(name, source, |_| ()) }
     }
 
+    /// As [`Self::run`], but `add_globals` first gives the script globals that the modules it loads do not see.
+    ///
     /// # Safety
-    /// `add_globals` must be sound for a new state that runs a protected call. The script finds there what no module does.
+    /// `add_globals` must be sound for a new state that runs a protected call.
     pub(crate) unsafe fn run_with(
         &mut self,
         name: &CStr,

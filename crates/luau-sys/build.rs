@@ -23,7 +23,10 @@ fn main() {
         // CodeGen works on the inside of the VM.
         .include(luau.join("VM/src"))
         // As upstream does.
-        .flag_if_supported("-fno-math-errno");
+        .flag_if_supported("-fno-math-errno")
+        // The linker puts Luau's functions somewhere else whenever anything in the program changes. At any other place in
+        // a line of the processor's cache, the same instructions can take 15% longer.
+        .flag_if_supported("-falign-functions=64");
     if build.get_compiler().is_like_msvc() {
         // Errors are C++ exceptions, and may pass through `extern "C"` functions.
         build.flag("/EHs");
@@ -43,6 +46,6 @@ fn main() {
 
     println!("cargo::rerun-if-changed=src");
     build
-        .files(["src/check.cpp", "src/stdout.cpp"])
+        .files(["src/check.cpp", "src/continuation.cpp", "src/stdout.cpp"])
         .compile("luau");
 }

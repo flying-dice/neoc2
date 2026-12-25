@@ -100,6 +100,7 @@ unsafe extern "C-unwind" {
     pub fn lua_getlightuserdataname(l: *mut lua_State, tag: c_int) -> *const c_char;
     pub fn lua_getthreaddata(l: *mut lua_State) -> *mut c_void;
     pub fn lua_gettop(l: *mut lua_State) -> c_int;
+    pub fn lua_getupvalue(l: *mut lua_State, function: c_int, number: c_int) -> *const c_char;
     pub fn lua_hasfinalizers(l: *mut lua_State) -> c_int;
     pub fn lua_insert(l: *mut lua_State, index: c_int);
     pub fn lua_isyieldable(l: *mut lua_State) -> c_int;
@@ -153,6 +154,7 @@ unsafe extern "C-unwind" {
     pub fn lua_setthreaddata(l: *mut lua_State, data: *mut c_void);
     pub fn lua_settop(l: *mut lua_State, index: c_int);
     pub fn lua_toboolean(l: *mut lua_State, index: c_int) -> c_int;
+    pub fn lua_tocfunction(l: *mut lua_State, index: c_int) -> Option<lua_CFunction>;
     pub fn lua_tolightuserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
     pub fn lua_tolstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;
     pub fn lua_topointer(l: *mut lua_State, index: c_int) -> *const c_void;
@@ -201,6 +203,8 @@ unsafe extern "C" {
     pub fn flush_stdout();
     /// From there too: writes texts as a line with tabs in between, in one piece, behind what Luau printed.
     pub fn write_line(texts: *const *const c_char, sizes: *const usize, count: usize);
+    /// From `continuation.cpp`: what Luau calls when the C function at this index can go on.
+    pub fn continuation_at(l: *mut lua_State, index: c_int) -> Option<lua_Continuation>;
     /// From C, for what `luau_compile` and `realloc` return.
     pub fn free(memory: *mut c_void);
     pub fn realloc(memory: *mut c_void, size: usize) -> *mut c_void;
