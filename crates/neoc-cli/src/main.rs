@@ -18,7 +18,12 @@ use luau_vm::{Files, Module, Permissions, Vm};
 
 use crate::{arguments::Arguments, files::FilesAndLibrary};
 
-const MODULES: &[Module] = &[lute::MODULE, program::MODULE];
+const MODULES: &[Module] = &[
+    lute::MODULE,
+    program::MODULE,
+    rust_std::MODULE,
+    program::CHANGES_IN_STD,
+];
 
 const USAGE: &str = "usage: neoc [--no-native] [--allow=PERMISSION,...] FILE [ARGUMENT...]";
 
