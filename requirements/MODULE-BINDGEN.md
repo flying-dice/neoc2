@@ -126,12 +126,13 @@ The bindings are a file of Rust source with one `luau_vm::Module` for the crate,
   are `nil`, as in any table. What is inside a refused name, or in a type without a name, a script cannot even ask for.
 - If Rust lets the caller choose a type, what the script passes decides: a number, or a text.
 - A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones,
-  and which can refuse some, such as one that ends the program. The types do not know of that.
+  and which can refuse some. `neoc` does so with what ends the program or waits for ever. The types do not know of that.
 
-## Lute
+## Rust's standard library and Lute
 
-`neoc` has the bindings of `lute`, and they are committed. A test makes them again and fails if a byte differs. After a change that is meant, this
-writes the new ones, in seconds:
+[`crates/rust-std`](../crates/rust-std) has the bindings, the types and the report of std, and `neoc` has the bindings of `lute`. All are
+[committed](../decisions/2026-12-23-commit-the-generated-std-module.md). A test makes them again and fails if a byte differs. After a change that is
+meant, this writes the new ones, in seconds:
 
     ACCEPT=1 cargo test --package module-bindgen --test committed
 
@@ -170,9 +171,8 @@ their types](../decisions/2026-12-23-install-modules-as-packages.md).
 
 [Rust's standard library](features/005-use-rusts-standard-library.feature), in this order:
 
-1. The generated files of std, in a crate of their own, and `require("@rust/std")` in `neoc`
-2. Objects without type parameters, such as `Duration`
-3. `BTreeMap`
+1. Objects without type parameters, such as `Duration`
+2. `BTreeMap`
 
 ## Later
 

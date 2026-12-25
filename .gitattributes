@@ -1,2 +1,3 @@
 * text=auto eol=lf
+/crates/rust-std/generated/** linguist-generated gitlab-generated
 /crates/neoc-cli/src/lute.rs linguist-generated gitlab-generated

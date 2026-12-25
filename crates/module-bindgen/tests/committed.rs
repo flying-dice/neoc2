@@ -72,6 +72,15 @@ static LIBRARIES: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
 });
 
 #[test]
+fn std_is_up_to_date() {
+    let plan = plan_for_all_systems("std");
+    let folder = Path::new(REPOSITORY).join("crates/rust-std/generated");
+    check_file(&folder.join("bindings.rs"), &plan.bindings());
+    check_file(&folder.join("std.luau"), &plan.luau_types());
+    check_file(&folder.join("report.md"), &plan.to_string());
+}
+
+#[test]
 fn lute_is_up_to_date() {
     let plan = plan_for_all_systems("lute");
     let file = Path::new(REPOSITORY).join("crates/neoc-cli/src/lute.rs");

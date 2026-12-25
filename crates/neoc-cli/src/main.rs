@@ -9,7 +9,12 @@ use luau_vm::{Files, Module, Vm};
 
 use crate::{arguments::Arguments, files::FilesAndLibrary};
 
-const MODULES: &[Module] = &[lute::MODULE, program::MODULE];
+const MODULES: &[Module] = &[
+    lute::MODULE,
+    program::MODULE,
+    rust_std::MODULE,
+    program::CHANGES_IN_STD,
+];
 
 fn main() -> ExitCode {
     let arguments = Arguments::get();
