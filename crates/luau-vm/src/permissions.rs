@@ -74,6 +74,7 @@ impl FromStr for Permission {
 pub struct Permissions {
     pub allowed: Vec<Permission>,
     /// What an error tells the reader to do, from the names of the missing permissions, such as `read,write`.
+    /// Called for each refused function when a script loads its module. A panic in it ends the process.
     pub how_to_allow: fn(missing: &str) -> String,
 }
 
