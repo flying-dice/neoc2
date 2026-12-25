@@ -4,7 +4,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet, btree_map::Entry},
-    iter,
+    fmt::{self, Display, Formatter},
 };
 
 pub use crate::systems::{System, Systems};
@@ -98,10 +98,44 @@ pub enum LuauType {
 pub struct HeldType {
     /// Where Rust source finds it, such as `std::time::Duration`.
     pub path: String,
-    /// The crate that defines it, such as `core`. With the path there, it is the same whichever crate offers the type.
-    pub defining_crate: String,
-    /// Where it is defined in that crate, such as `::time::Duration`.
-    pub definition_path: String,
+    /// Systems can have different ones.
+    pub definitions: BTreeSet<Definition>,
+}
+
+/// Where a type is defined, which is the same whatever crate offers it.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Definition {
+    /// Such as `core`.
+    pub crate_name: String,
+    /// If there are several crates with this name, such as two versions of one.
+    pub crate_id: Option<u64>,
+    /// In that crate, such as `::time::Duration`.
+    pub path: String,
+}
+
+impl HeldType {
+    /// No two types have the same.
+    pub(crate) fn identity(&self) -> String {
+        let definitions: Vec<_> = self.definitions.iter().map(Definition::to_string).collect();
+        match &definitions[..] {
+            [definition] => definition.clone(),
+            several => format!("{}: {}", self.path, several.join(" or ")),
+        }
+    }
+}
+
+impl Display for Definition {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let Self {
+            crate_name,
+            crate_id,
+            path,
+        } = self;
+        match crate_id {
+            Some(id) => write!(f, "{crate_name}#{id:x}{path}"),
+            None => write!(f, "{crate_name}{path}"),
+        }
+    }
 }
 
 /// Where the code of a function's error comes from. Every code is a name as in `not_found`.
@@ -127,17 +161,16 @@ impl Plan {
     /// Fails without a plan, for those of different crates, and for two that are about one [`System`], since the bindings could not tell them
     /// apart: such as for Linux with another C library.
     pub fn merge(plans: impl IntoIterator<Item = Self>) -> Result<Self, String> {
-        let mut plans = plans.into_iter();
-        let first = plans.next().ok_or("there is no plan to merge")?;
+        let mut plans: Vec<_> = plans.into_iter().collect();
+        unify_held_types(&mut plans);
+        let first = plans.first().ok_or("there is no plan to merge")?;
         let mut merged = Self {
             crate_name: first.crate_name.clone(),
             systems: Systems::new(),
             items: Vec::new(),
         };
         let mut items = BTreeMap::new();
-        // Each system can define a type somewhere else, as `std` does in `sys`. To scripts, it is one type.
-        let mut held_types = BTreeMap::new();
-        for plan in iter::once(first).chain(plans) {
+        for plan in plans {
             if plan.crate_name != merged.crate_name {
                 let (one, other) = (merged.crate_name, plan.crate_name);
                 return Err(format!(
@@ -149,11 +182,7 @@ impl Plan {
             }
             merged.systems.extend(plan.systems);
             let mut occurrences = BTreeMap::new();
-            for mut item in plan.items {
-                for of in held_types_in(&mut item.answer) {
-                    let first = held_types.entry(of.path.clone());
-                    of.clone_from(first.or_insert_with(|| of.clone()));
-                }
+            for item in plan.items {
                 let names: Vec<_> = item.names().map(str::to_owned).collect();
                 let key = (names, item.kind, item.answer.clone());
                 // A crate can have several items with the same path and answer.
@@ -173,31 +202,49 @@ impl Plan {
 }
 
 impl Plan {
-    /// The types of the values that scripts hold.
-    pub(crate) fn held_types(&self) -> BTreeSet<&HeldType> {
-        let bindings = self.items.iter().filter_map(|item| match &item.answer {
-            Answer::Offered(Offer::Function(bindings)) => Some(bindings),
-            _ => None,
-        });
-        let types = bindings.flatten().flat_map(Binding::types);
-        let held = types.filter_map(|of| match &of.luau {
+    /// The types of the values that scripts hold, with the systems where a function has them.
+    pub(crate) fn held_types(&self) -> BTreeMap<&HeldType, Systems> {
+        let mut held_types: BTreeMap<_, Systems> = BTreeMap::new();
+        for item in &self.items {
+            let Answer::Offered(Offer::Function(bindings)) = &item.answer else {
+                continue;
+            };
+            for of in bindings.iter().flat_map(Binding::types) {
+                if let LuauType::Held(of) = &of.luau {
+                    let systems = held_types.entry(of).or_default();
+                    systems.extend(item.systems.iter().cloned());
+                }
+            }
+        }
+        held_types
+    }
+
+    fn held_types_mut(&mut self) -> impl Iterator<Item = &mut HeldType> {
+        let bindings = self
+            .items
+            .iter_mut()
+            .flat_map(|item| match &mut item.answer {
+                Answer::Offered(Offer::Function(bindings)) => &mut bindings[..],
+                _ => &mut [],
+            });
+        let types = bindings.flat_map(Binding::types_mut);
+        types.filter_map(|of| match &mut of.luau {
             LuauType::Held(of) => Some(of),
             _ => None,
-        });
-        held.collect()
+        })
     }
 }
 
-fn held_types_in(answer: &mut Answer) -> impl Iterator<Item = &mut HeldType> {
-    let bindings = match answer {
-        Answer::Offered(Offer::Function(bindings)) => &mut bindings[..],
-        _ => &mut [],
-    };
-    let types = bindings.iter_mut().flat_map(Binding::types_mut);
-    types.filter_map(|of| match &mut of.luau {
-        LuauType::Held(of) => Some(of),
-        _ => None,
-    })
+/// Each system can define a type somewhere else, as in a module of its own. To scripts, what has one path is one type.
+fn unify_held_types(plans: &mut [Plan]) {
+    let mut definitions: BTreeMap<String, BTreeSet<Definition>> = BTreeMap::new();
+    for of in plans.iter().flat_map(|plan| plan.held_types().into_keys()) {
+        let of_path = definitions.entry(of.path.clone()).or_default();
+        of_path.extend(of.definitions.iter().cloned());
+    }
+    for of in plans.iter_mut().flat_map(Plan::held_types_mut) {
+        of.definitions.clone_from(&definitions[&of.path]);
+    }
 }
 
 impl Binding {

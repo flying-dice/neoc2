@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     plan::{
-        Binding, CodeSource, HeldType, LuauType, Parameter, Plan, Type, is_luau_name, names_in,
+        Binding, CodeSource, Definition, HeldType, LuauType, Parameter, Plan, Type, is_luau_name,
+        names_in,
     },
     systems::{Systems, restriction},
     tree::{Entry, INDENTATION},
@@ -53,10 +54,7 @@ impl Plan {
             None => String::new(),
         };
         // What makes this type another one than all that have the same functions.
-        let brand = format!(
-            "[\"@type\"]: \"{}{}\"",
-            of.defining_crate, of.definition_path
-        );
+        let brand = format!("[\"@type\"]: \"{}\"", of.identity());
         // Luau has a type with a metatable only as that of a value. Its checker prints the short name of it.
         *text += &format!(
             "export type {name} = typeof(setmetatable({{}} :: {{ {brand} }}, {{}} :: {{ {index} }}))\n\n"
@@ -69,7 +67,8 @@ impl Plan {
             "std" => &["std", "core", "alloc"][..],
             other => &[other],
         };
-        crates.contains(&&*of.defining_crate)
+        let is_there = |definition: &Definition| crates.contains(&&*definition.crate_name);
+        of.definitions.iter().any(is_there)
     }
 }
 
@@ -84,7 +83,7 @@ impl<'a> SignaturePrinter<'a> {
     fn new(plan: &'a Plan) -> Self {
         let mut names = BTreeMap::new();
         let mut taken = BTreeSet::new();
-        for of in plan.held_types() {
+        for of in plan.held_types().into_keys() {
             let mut in_path: Vec<_> = names_in(&of.path).collect();
             if in_path[0] == plan.crate_name {
                 in_path.remove(0);
@@ -243,8 +242,8 @@ impl Entry<'_> {
             if !signatures.is_empty() {
                 *text += " & ";
             }
-            match self.held_type {
-                Some(of) => *text += &format!("{}{FUNCTIONS}", printer.names[of]),
+            match &self.held_type {
+                Some((of, _)) => *text += &format!("{}{FUNCTIONS}", printer.names[of]),
                 None => self.write_table(text, indentation, printer),
             }
         }

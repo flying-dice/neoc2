@@ -18,8 +18,9 @@ pub struct Entry<'a> {
     /// Systems can have different bindings.
     pub functions: Vec<(&'a Systems, &'a [Binding])>,
     pub members: BTreeMap<&'a str, Entry<'a>>,
-    /// The type that this table belongs to, if scripts can hold values of it.
-    pub held_type: Option<&'a HeldType>,
+    /// The type that this table belongs to, if scripts can hold values of it, with the systems where
+    /// a function has them. Elsewhere it can be a module.
+    pub held_type: Option<(&'a HeldType, Systems)>,
     /// Where it is a table with a function somewhere inside.
     pub table_on: Systems,
     /// Where it is any of the two.
@@ -57,12 +58,12 @@ impl Plan {
         // Without anything for scripts, the table of the crate is empty, but there.
         root.table_on = self.systems.clone();
         root.offered_on = self.systems.clone();
-        for of in self.held_types() {
+        for (of, systems) in self.held_types() {
             if let Some(mut names) = names_inside(&self.crate_name, &of.path)
                 && let Some(entry) =
                     names.try_fold(&mut root, |entry, name| entry.members.get_mut(name))
             {
-                entry.held_type = Some(of);
+                entry.held_type = Some((of, systems));
             }
         }
         root
