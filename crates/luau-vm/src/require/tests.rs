@@ -16,7 +16,7 @@ use luau_sys::{
 use super::configuration;
 use crate::{
     Error, Files, Limits, Module, Offer, Permission, Permissions, Refused, Vm,
-    tests::{ALLOCATIONS_LEFT, allocate},
+    tests::{ALLOCATIONS_LEFT, allocate, memory_limit, time_limit},
     vm::load_source,
 };
 
@@ -152,10 +152,7 @@ fn a_limit_holds_in_a_module_and_names_its_line() {
         state.return_nothing()
     })
     .unwrap();
-    vm.limit(Limits {
-        time: Some(Duration::from_secs(3600)),
-        memory: None,
-    });
+    vm.limit(time_limit(Duration::from_secs(3600)));
     let error = vm
         .run(
             c"@main.luau",
@@ -178,10 +175,7 @@ fn a_memory_limit_names_the_line_in_the_module() {
     )]);
     let mut vm = Vm::new().unwrap();
     vm.add_require(files, &[], nothing_allowed()).unwrap();
-    vm.limit(Limits {
-        time: None,
-        memory: Some(4 << 20),
-    });
+    vm.limit(memory_limit(4 << 20));
     let error = vm.run(c"@main.luau", b"require('./shelf')").unwrap_err();
     assert_eq!(
         error,
@@ -194,10 +188,7 @@ fn what_a_stopped_script_put_in_a_module_is_gone() {
     let files = Memory::new(&[("/home/shop/shelf.luau", "return {}")]);
     let mut vm = Vm::new().unwrap();
     vm.add_require(files, &[], nothing_allowed()).unwrap();
-    vm.limit(Limits {
-        time: None,
-        memory: Some(16 << 20),
-    });
+    vm.limit(memory_limit(16 << 20));
     for ending in [
         "while true do put(100000) end",
         "for _ = 1, 140 do put(100000) end",

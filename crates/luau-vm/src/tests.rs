@@ -856,14 +856,14 @@ fn an_error_keeps_its_message() {
     assert_eq!((error.code(), &*error.to_string()), ("error", "no pears"));
 }
 
-fn time_limit(time: Duration) -> Limits {
+pub(crate) fn time_limit(time: Duration) -> Limits {
     Limits {
         time: Some(time),
         memory: None,
     }
 }
 
-fn memory_limit(memory: usize) -> Limits {
+pub(crate) fn memory_limit(memory: usize) -> Limits {
     Limits {
         time: None,
         memory: Some(memory),
@@ -1105,6 +1105,23 @@ fn a_limit_is_told_as_it_was_set() {
         let expected = format!("test:2: the script needs more memory than its limit of {told}");
         assert_eq!(error, expected);
     }
+}
+
+/// With less than a sixteenth of the limit free, a script would do nothing but collect.
+#[test]
+fn a_script_needs_room_for_garbage() {
+    let mut vm = Vm::new().unwrap();
+    vm.limit(memory_limit(16 << 20));
+    let mut run_with = |kept: f64| {
+        let source = format!(
+            "local kept = buffer.create({kept})
+            for i = 1, 20000 do local dropped = buffer.create(1000) end"
+        );
+        vm.run(c"=test", source.as_bytes())
+    };
+    run_with(14.4e6).unwrap();
+    let error = run_with(16.0e6).unwrap_err();
+    assert!(error.ends_with("its limit of 16 MiB"), "{error}");
 }
 
 #[test]
