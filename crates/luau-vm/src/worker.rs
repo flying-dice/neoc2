@@ -30,7 +30,7 @@ use crate::{
     copied::{Copied, Value},
     schedule::Finish,
     state::{NativeFunction, abort_on_panic, bytes_at, raise, raise_copy, set_function},
-    tasks::{cannot_wait, finish_wait_for_call, prepare_to_wait, spawn, wait_for_call, with_tasks},
+    tasks::{cannot_wait, check_can_wait, finish_wait_for_call, spawn, wait_for_call, with_tasks},
     vm::{Error, Offer, Vm},
 };
 
@@ -558,7 +558,7 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, and `create` made the upvalues.
     unsafe {
         // Before the worker gets something to do.
-        prepare_to_wait(l);
+        check_can_wait(l);
         if lua_gettop(l) > MAX_ARGUMENTS {
             raise(l, "too many arguments for a worker");
         }

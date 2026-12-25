@@ -128,11 +128,16 @@ pub(crate) unsafe fn run(main: *mut lua_State, script: Coroutine) -> Result<(), 
         });
         // They have nobody left to work for.
         let result = result.and(with_tasks(main, |tasks| mem::take(&mut tasks.workers)).end());
-        for anchor in with_tasks(main, |tasks| {
+        let (failure, anchors) = with_tasks(main, |tasks| {
             tasks.finish = None;
-            tasks.schedule.end()
-        }) {
+            (tasks.failure.take(), tasks.schedule.end())
+        });
+        for anchor in anchors {
             release(main, anchor);
+        }
+        // The text of an error can come from a function of the script, which can start others that fail.
+        if let Some(failure) = failure {
+            lua_unref(main, failure);
         }
         result
     }
@@ -153,7 +158,7 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
             if with_tasks(main, |tasks| tasks.schedule.is_empty()) {
                 return Ok(());
             }
-            with_tasks(main, |tasks| tasks.schedule.let_calls_run())
+            with_tasks(main, |tasks| tasks.schedule.wait_for_turns())
                 .map_err(|error| cannot_wait(&error))?;
             if let Some(failure) = with_tasks(main, |tasks| tasks.schedule.take_failure()) {
                 return Err(failure);
@@ -323,10 +328,7 @@ unsafe fn move_arguments(l: *mut lua_State, coroutine: Coroutine, count: c_int) 
 pub(crate) unsafe fn wait_for_call(l: *mut lua_State, call: Call) -> c_int {
     // SAFETY: as above. Luau gives each call room for a few values.
     unsafe {
-        prepare_to_wait(l);
-        lua_settop(l, 0);
-        lua_pushthread(l);
-        let anchor = anchor(l);
+        let anchor = prepare_to_wait(l);
         with_tasks(l, |tasks| tasks.schedule.add_after(call, l, anchor));
         lua_yield(l, 0)
     }
@@ -401,9 +403,7 @@ unsafe extern "C-unwind" fn defer_self(l: *mut lua_State) -> c_int {
         if lua_gettop(l) != 0 {
             raise(l, "task.deferSelf does not take any arguments");
         }
-        prepare_to_wait(l);
-        lua_pushthread(l);
-        let anchor = anchor(l);
+        let anchor = prepare_to_wait(l);
         with_tasks(l, |tasks| tasks.schedule.add(l, anchor));
         lua_yield(l, 0)
     }
@@ -420,6 +420,7 @@ unsafe extern "C-unwind" fn delay(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau. `luaL_checknumber` raises an error if the first argument is missing.
     unsafe {
         let duration = duration(luaL_checknumber(l, 1));
+        check_can_start(l, 2);
         lua_remove(l, 1);
         let (coroutine, anchor) = prepare_to_schedule(l);
         let time = Instant::now() + duration;
@@ -437,10 +438,7 @@ unsafe extern "C-unwind" fn wait(l: *mut lua_State) -> c_int {
         } else {
             0.0
         });
-        prepare_to_wait(l);
-        lua_settop(l, 0);
-        lua_pushthread(l);
-        let anchor = anchor(l);
+        let anchor = prepare_to_wait(l);
         let now = Instant::now();
         let start = with_tasks(l, |tasks| {
             tasks.schedule.add_at(now + duration, l, anchor);
@@ -509,18 +507,26 @@ fn duration(seconds: f64) -> Duration {
 unsafe fn coroutine_to_schedule(l: *mut lua_State) -> Coroutine {
     // SAFETY: as above.
     unsafe {
-        match lua_type(l, 1) {
-            LUA_TTHREAD => {}
-            LUA_TFUNCTION => {
-                luaL_checkstack(l, 2, c"arguments".as_ptr());
-                let coroutine = lua_newthread(l);
-                lua_pushvalue(l, 1);
-                lua_xmove(l, coroutine, 1);
-                lua_replace(l, 1);
-            }
-            _ => luaL_typeerrorL(l, 1, c"function or thread".as_ptr()),
+        check_can_start(l, 1);
+        if lua_type(l, 1) == LUA_TFUNCTION {
+            luaL_checkstack(l, 2, c"arguments".as_ptr());
+            let coroutine = lua_newthread(l);
+            lua_pushvalue(l, 1);
+            lua_xmove(l, coroutine, 1);
+            lua_replace(l, 1);
         }
         lua_tothread(l, 1)
+    }
+}
+
+/// # Safety
+/// `l` must be running a call.
+unsafe fn check_can_start(l: *mut lua_State, argument: c_int) {
+    // SAFETY: as above.
+    unsafe {
+        if ![LUA_TFUNCTION, LUA_TTHREAD].contains(&lua_type(l, argument)) {
+            luaL_typeerrorL(l, argument, c"function or thread".as_ptr());
+        }
     }
 }
 
@@ -554,12 +560,25 @@ unsafe fn check_can_schedule(l: *mut lua_State, coroutine: Coroutine) {
     }
 }
 
-/// Whoever waits gives up any other turn that it had. Without this, one that was deferred, and then resumed by something else,
-/// could not wait.
+/// Empties the stack and anchors the running coroutine, which gives up any other turn that it had. Without this, one that was
+/// deferred, and then resumed by something else, could not wait.
 ///
 /// # Safety
 /// `l` must be running a call.
-pub(crate) unsafe fn prepare_to_wait(l: *mut lua_State) {
+unsafe fn prepare_to_wait(l: *mut lua_State) -> Anchor {
+    // SAFETY: as above.
+    unsafe {
+        check_can_wait(l);
+        unschedule(l, l);
+        lua_settop(l, 0);
+        lua_pushthread(l);
+        anchor(l)
+    }
+}
+
+/// # Safety
+/// `l` must be running a call.
+pub(crate) unsafe fn check_can_wait(l: *mut lua_State) {
     // SAFETY: as above.
     unsafe {
         if lua_isyieldable(l) == 0 {
@@ -568,7 +587,6 @@ pub(crate) unsafe fn prepare_to_wait(l: *mut lua_State) {
                 "cannot wait here: a metamethod, or a function that Luau's library calls, must return at once",
             );
         }
-        unschedule(l, l);
     }
 }
 

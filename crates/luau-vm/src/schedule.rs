@@ -240,7 +240,11 @@ impl Schedule {
         let entry = self.entries.remove(&coroutine)?;
         let finish = match entry.resumed {
             Resumed::InTurn { finish, .. } => finish,
-            _ => None,
+            // It is in `turns` only while it has one.
+            _ => {
+                debug_assert!(false, "a coroutine without a turn gets one");
+                None
+            }
         };
         Some(Turn {
             coroutine,
@@ -249,8 +253,8 @@ impl Schedule {
         })
     }
 
-    /// Lets calls go on, and waits for the next event if no coroutine has its turn.
-    pub fn let_calls_run(&mut self) -> io::Result<()> {
+    /// Lets calls go on, and gives those a turn whose time has come. If nothing has its turn then, this waits for the next event.
+    pub fn wait_for_turns(&mut self) -> io::Result<()> {
         self.start_new_calls()?;
         self.wake_due();
         if !self.turns.is_empty() {
