@@ -1106,18 +1106,51 @@ fn a_panic_while_an_object_is_dropped_for_lack_of_memory_is_no_crash() {
 
 #[test]
 fn the_name_of_a_type_is_without_its_path() {
+    trait Shop {
+        fn open() -> Object<impl Sized>;
+    }
+    struct App;
+    impl Shop for App {
+        fn open() -> Object<impl Sized> {
+            struct Basket;
+            Object::new(Basket)
+        }
+    }
+
     let mut vm = Vm::new().unwrap();
     vm.offer(c"list", || Object::new(vec![String::new()]))
         .unwrap();
+    vm.offer(c"of_functions", || Object::new(Vec::<fn() -> u32>::new()))
+        .unwrap();
+    vm.offer(c"in_a_method", App::open).unwrap();
+    vm.offer(c"in_a_closure", || {
+        struct Basket;
+        Object::new(Basket)
+    })
+    .unwrap();
+    vm.run(
+        c"=test",
+        b"assert(typeof(list()) == 'Vec')
+        assert(typeof(of_functions()) == 'Vec')
+        assert(typeof(in_a_method()) == 'Basket')
+        assert(typeof(in_a_closure()) == 'Basket')",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_type_without_a_path_keeps_all_of_its_name() {
+    let mut vm = Vm::new().unwrap();
     vm.offer(c"pair", || Object::new((String::new(), 1_u32)))
         .unwrap();
     vm.offer(c"array", || Object::new([Cell::new(1.0)]))
         .unwrap();
+    vm.offer(c"text", || Object::new("text")).unwrap();
     vm.run(
         c"=test",
-        b"assert(typeof(list()) == 'Vec')
-        assert(typeof(pair()) == '(alloc::string::String, u32)')
-        assert(typeof(array()) == '[core::cell::Cell<f64>; 1]')",
+        b"assert(typeof(pair()) == '(alloc::string::String, u32)')
+        assert(typeof(array()) == '[core::cell::Cell<f64>; 1]')
+        assert(typeof(text()) == '&str')",
     )
     .unwrap();
 }
