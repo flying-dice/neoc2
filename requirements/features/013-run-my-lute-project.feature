@@ -301,6 +301,7 @@ Feature: Run my Lute project
       """
     And a file `shop/pears.luau` containing:
       """
+      --!strict
       return { price = require("./price") }
       """
     And a file `shop/price.luau` containing:
