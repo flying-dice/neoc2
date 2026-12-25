@@ -31,18 +31,19 @@ Feature: Run my Lute project
       | batteries/glob.test.luau |
       | std/json.test.luau       |
 
-    @next
     Examples: the rest of `@lute/process` and `@lute/system`, and `@lute/io`
       | file                  |
       | std/io.test.luau      |
       | std/process.test.luau |
       | std/test.test.luau    |
 
-    @next
-    Examples: `@lute/time` and `@lute/crypto`
+    Examples: `@lute/time`
+      | file               |
+      | std/time.test.luau |
+
+    Examples: `@lute/crypto`
       | file                  |
       | lute/crypto.test.luau |
-      | std/time.test.luau    |
 
     @next
     Examples: `@lute/luau`. Three cases of the first need Luau's type checker
@@ -104,22 +105,192 @@ Feature: Run my Lute project
     When I run `neoc --allow=read main.luau`
     Then stdout is "false	not_found	true"
 
-  Scenario Outline: Lute's functions for files need a permission
+  Scenario Outline: Files, environment variables and other programs need a permission
     Given a file `main.luau` containing:
       """
-      require("@lute/fs").<call>
+      <call>
       """
     When I run `neoc main.luau`
     Then it exits with status 1
     And stderr contains "--allow=<permission>"
 
     Examples:
-      | call               | permission |
-      | open("prices")     | read       |
-      | exists("prices")   | read       |
-      | open("prices","w") | write      |
-      | remove("prices")   | write      |
-      | copy("prices","p") | read,write |
+      | call                                   | permission  |
+      | require("@lute/fs").open("prices")     | read        |
+      | require("@lute/fs").exists("prices")   | read        |
+      | require("@lute/fs").stat("prices")     | read        |
+      | require("@lute/fs").open("prices","w") | write       |
+      | require("@lute/fs").remove("prices")   | write       |
+      | require("@lute/fs").copy("prices","p") | read,write  |
+      | print(require("@lute/process").env.A)  | environment |
+      | require("@lute/process").env.A = "3"   | environment |
+      | require("@lute/process").run({"ls"})   | programs    |
+      | require("@lute/process").system("ls")  | programs    |
+
+  Scenario: A script can ask about a file
+    Given a file `main.luau` containing:
+      """
+      local fs = require("@lute/fs")
+      fs.close(fs.open("prices", "w"))
+      local prices = fs.stat("prices")
+      print(prices.type, prices.size, type(prices.permissions.readonly))
+      local year_2020 = 50 * 365 * 24 * 60 * 60 -- about, in seconds since 1970
+      print(prices.modified:toSeconds() > year_2020)
+      """
+    When I run `neoc --allow=read,write main.luau`
+    Then stdout is:
+      """
+      file	0	boolean
+      true
+      """
+
+  Scenario: What a script prints, writes and starts comes out in the order of the script
+    Given a file `main.luau` containing:
+      """
+      local process = require("@lute/process")
+      print("pears")
+      require("@lute/io").write("and ", "plums\n")
+      process.run({ process.execPath(), "child.luau" }, { stdio = "inherit" })
+      print("closed")
+      """
+    And a file `child.luau` containing:
+      """
+      print("cherries")
+      """
+    When I run `neoc --allow=programs main.luau`
+    Then stdout is:
+      """
+      pears
+      and plums
+      cherries
+      closed
+      """
+
+  Scenario: A script that writes `nil` behind a text writes nothing
+    Given a file `main.luau` containing:
+      """
+      require("@lute/io").write("pears", nil)
+      """
+    When I run `neoc main.luau`
+    Then it fails with "main.luau:1: invalid argument #2 to 'write' (string expected, got nil)"
+    And stdout is empty
+
+  Scenario: A duration that is too large, or no number, is an error at the line of the script
+    Given a file `main.luau` containing:
+      """
+      local duration = require("@lute/time").duration
+      local hour = duration.hours(1)
+      print(select(2, pcall(function() return hour / 0 end)))
+      print(select(2, pcall(function() return hour / -0 end)))
+      print(select(2, pcall(function() return hour * math.huge end)))
+      print(select(2, pcall(function() return duration.weeks(1e300) end)))
+      print(select(2, pcall(function() return duration.create(0, 0) / 0 end)))
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      main.luau:3: duration is too large
+      main.luau:4: duration is too large
+      main.luau:5: duration is too large
+      main.luau:6: duration is too large
+      main.luau:7: duration is too large
+      """
+
+  Scenario: A duration has the digits that it has in Lute, and loses no nanosecond after that
+    Given a file `main.luau` containing:
+      """
+      local duration = require("@lute/time").duration
+      print(tostring(duration.seconds(1.2)), tostring(duration.milliseconds(1200)))
+      print(tostring(duration.create(10000000, 1) * 1), tostring(duration.seconds(2 ^ 40)))
+      print(tostring(duration.create(4, 2) / 3))
+      print(tostring(duration.seconds(3) / 2.5), tostring(duration.milliseconds(800) * 1.5))
+      print(duration.create(18143999, 999999999):toDays())
+      print(tostring(duration.nanoseconds(2 ^ 33 * 1e9 + 999999488))) -- `//` gives a second too many
+      print(tostring(duration.milliseconds(2 ^ 62 + 25600))) -- the same
+      print(tostring(duration.seconds(2 ^ 47 + 2 ^ 45) * (0.5 + 2 ^ -53))) -- more than 128 bits on the way
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      1.199999999	1.200000000
+      10000000.000000001	1099511627776.000000000
+      1.333333334
+      1.200000000	1.200000000
+      209
+      8589934592.999999488
+      4611686018427413.504000000
+      87960930222080.019531250
+      """
+
+  Scenario: The programs that a script starts see the environment that it has set
+    Given a file `main.luau` containing:
+      """
+      local process = require("@lute/process")
+      process.env.PEARS = "3"
+      process.env.PLUMS = "4"
+      process.env.CHERRIES = nil
+      print(process.env.PEARS, process.env.CHERRIES)
+      print(process.run({ process.execPath(), "--allow=environment", "child.luau" }, { env = { PLUMS = "5" } }).stdout)
+      process.env.PEARS = nil
+      print(process.env.PEARS)
+      """
+    And a file `child.luau` containing:
+      """
+      local env = require("@lute/process").env
+      local found
+      for name, value in env do
+        -- Windows may keep `pears`, which is another variable elsewhere.
+        if string.upper(name) == "PEARS" and value == env.PEARS then found = value end
+      end
+      print(env.PEARS, found, env.PLUMS)
+      """
+    When I run `neoc --allow=environment,programs main.luau`
+    Then stdout is:
+      """
+      3	nil
+      3	3	5
+
+      nil
+      """
+
+  Scenario: A program that does not start is an error with a code
+    Given a file `main.luau` containing:
+      """
+      local ok, problem = pcall(require("@lute/process").run, { "./no such program" })
+      print(ok, problem.code)
+      """
+    When I run `neoc --allow=programs main.luau`
+    Then stdout is "false	not_found"
+
+  Scenario Outline: A script can hash a text or a buffer
+    Given a file `main.luau` containing:
+      """
+      local crypto = require("@lute/crypto")
+      local digest = crypto.digest(crypto.hash.md5, <message>)
+      print(buffer.len(digest), string.format("%08x", bit32.byteswap(buffer.readu32(digest, 0))))
+      """
+    When I run `neoc main.luau`
+    Then stdout is "16	209b673e"
+
+    Examples:
+      | message                    |
+      | "pears"                    |
+      | buffer.fromstring("pears") |
+
+  Scenario: A script knows the computer that it runs on
+    Given a file `main.luau` containing:
+      """
+      local system = require("@lute/system")
+      print(system.hostName() ~= "", system.uptime() >= 0)
+      local total, free = system.totalMemory(), system.freeMemory()
+      print(total > 0, free >= 0 and free <= total)
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      true	true
+      true	true
+      """
 
   Scenario: Lute's library is there without installing anything
     Given a file `main.luau` containing:
@@ -222,16 +393,14 @@ Feature: Run my Lute project
   Scenario: What is not built yet is not there
     Given a file `main.luau` containing:
       """
-      print(require("@lute/process").run)
       print(require("@lute/fs").watch)
       print(pcall(require, "@lute/net") == false)
-      print(type(require("@std/process").run))
-      print(pcall(require("@std/process").run, { "ls" }) == false)
+      print(type(require("@std/fs").watch))
+      print(pcall(require("@std/fs").watch, ".") == false)
       """
     When I run `neoc main.luau`
     Then stdout is:
       """
-      nil
       nil
       true
       function

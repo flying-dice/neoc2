@@ -53,6 +53,16 @@ pub mod offered {
         vec!["pears".to_owned(), "apples".to_owned()]
     }
 
+    pub fn takes_several_texts(_: Vec<&str>, _: Vec<&[u8]>) {}
+
+    pub fn optional(value: Option<u32>) -> Option<u32> {
+        value
+    }
+
+    pub fn several_results(text: &str) -> (&str, Option<u64>) {
+        (text, None)
+    }
+
     pub fn text_for_ever() -> &'static str {
         ""
     }
@@ -655,11 +665,11 @@ pub mod not_yet {
 
     pub fn array(_: [u8; 4]) {}
 
-    pub fn tuple() -> (u32, u32) {
-        (0, 0)
-    }
+    pub fn tuple(_: (u32, u32)) {}
 
-    pub fn optional(_: Option<u32>) {}
+    pub fn nothing_or_nothing() -> Option<()> {
+        None
+    }
 
     pub fn nested(_: Result<u32, u32>) {}
 

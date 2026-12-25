@@ -2,7 +2,7 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 96 | 104 |
+| all | 99 | 104 |
 | associated constant | 0 | 2 |
 | associated function | 7 | 5 |
 | associated type | 0 | 6 |
@@ -10,7 +10,7 @@
 | crate | 1 | 0 |
 | enum | 3 | 0 |
 | field | 0 | 7 |
-| function | 49 | 50 |
+| function | 52 | 50 |
 | method | 0 | 15 |
 | module | 9 | 0 |
 | static | 0 | 3 |
@@ -149,7 +149,7 @@
 - variant `signatures::not_yet::Choice::Unit`: not available: scripts only get functions
 - struct `signatures::not_yet::Object`: a table
 - associated constant `signatures::not_yet::Object::FOR_16_BITS`: not available: scripts only get functions
-- method `signatures::not_yet::Object::consumed`: not available: it takes `Object`
+- method `signatures::not_yet::Object::consumed`: not available: it takes `signatures::not_yet::Object`
 - field `signatures::not_yet::Object::field`: not available: scripts only get functions
 - union `signatures::not_yet::Overlap`: a table
 - field `signatures::not_yet::Overlap::whole`: not available: scripts only get functions
@@ -177,8 +177,8 @@
 - function `signatures::not_yet::many`: not available: it takes more arguments than `luau-vm` passes
 - function `signatures::not_yet::nested`: not available: it takes `Result<u32, u32>`
 - function `signatures::not_yet::nothing_as_error`: not available: it fails with `()`, which is no `Error`
-- function `signatures::not_yet::object_as_error`: not available: it fails with `Object`, which is no `Error`
-- function `signatures::not_yet::optional`: not available: it takes `Option<u32>`
+- function `signatures::not_yet::nothing_or_nothing`: not available: it gives `Option<()>`
+- function `signatures::not_yet::object_as_error`: not available: it fails with `signatures::not_yet::Object`, which is no `Error`
 - function `signatures::not_yet::owned`: not available: it takes `String`
 - function `signatures::not_yet::paths`: not available: it takes `&Path`
 - function `signatures::not_yet::private_type`: not available: it takes `not_yet::Hidden`
@@ -187,7 +187,7 @@
 - function `signatures::not_yet::slice`: not available: it takes `&[u32]`
 - function `signatures::not_yet::small`: not available: it takes `f32`
 - function `signatures::not_yet::trait_object`: not available: it takes `&dyn ToString`
-- function `signatures::not_yet::tuple`: not available: it gives `(u32, u32)`
+- function `signatures::not_yet::tuple`: not available: it takes `(u32, u32)`
 - function `signatures::not_yet::wide`: not available: it takes `u128`
 - module `signatures::offered`: a table
 - enum `signatures::offered::EnumWithFunction`: a table
@@ -217,8 +217,11 @@
 - function `signatures::offered::names::type::plain`: offered as `() -> ()`
 - function `signatures::offered::nothing`: offered as `() -> ()`
 - function `signatures::offered::numbers`: offered as `(u8, u64, usize, f64) -> i64`
+- function `signatures::offered::optional`: offered as `(Option<u32>) -> Option<u32>`
 - function `signatures::offered::parameters`: offered as `(f64, f64, f64, f64) -> f64`
+- function `signatures::offered::several_results`: offered as `(&str) -> (&str, Option<u64>)`
 - function `signatures::offered::several_texts`: offered as `() -> Vec<String>`
+- function `signatures::offered::takes_several_texts`: offered as `(Vec<&str>, Vec<&[u8]>) -> ()`
 - function `signatures::offered::text_for_ever`: offered as `() -> &str`
 - function `signatures::offered::text_through_an_alias`: offered as `(&str) -> String`
 - function `signatures::offered::yes_or_no`: offered as `(bool) -> bool`

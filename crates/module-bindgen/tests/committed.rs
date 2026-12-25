@@ -63,6 +63,15 @@ static LIBRARIES: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
     files.map(|file| file.as_str().unwrap().into()).collect()
 });
 
+#[test]
+fn std_is_up_to_date() {
+    let plan = plan_for_all_systems("std");
+    let folder = Path::new(REPOSITORY).join("crates/rust-std/generated");
+    check_file(&folder.join("bindings.rs"), &plan.bindings());
+    check_file(&folder.join("std.luau"), &plan.luau_types());
+    check_file(&folder.join("report.md"), &plan.to_string());
+}
+
 /// Those that the toolchain has a std for.
 fn systems() -> impl Iterator<Item = &'static str> {
     let toolchain = include_str!("../../../rust-toolchain.toml");
@@ -91,8 +100,13 @@ fn plan_for_all_systems(crate_name: &str) -> Plan {
 }
 
 fn plan(crate_name: &str, system: &str) -> Plan {
-    let is_for_system = |file: &&PathBuf| file.iter().any(|folder| folder == system);
-    let libraries = LIBRARIES.iter().filter(is_for_system);
+    // What it uses of macros is built for the system that runs rustc, and rustc looks for that too.
+    let is_host_dynamic_library =
+        |file: &PathBuf| file.extension() == Some(env::consts::DLL_EXTENSION.as_ref());
+    let is_for_system = |file: &PathBuf| file.iter().any(|folder| folder == system);
+    let libraries = LIBRARIES
+        .iter()
+        .filter(|&file| is_for_system(file) || is_host_dynamic_library(file));
     let mut arguments = vec![format!("--target={system}")];
     for library in libraries {
         let folder = library.parent().unwrap().display();

@@ -48,7 +48,7 @@ impl Entry<'_> {
             *text += &format!("[\"{name}\"]");
         }
         *text += ": ";
-        let mut signatures = signatures_on_any_system(&signatures);
+        let mut signatures = signatures_by_kinds(&signatures);
         // Luau takes no other type beside one without parentheses.
         if signatures.len() > 1 || self.is_table() {
             for signature in &mut signatures {
@@ -140,10 +140,10 @@ fn types_of(binding: &Binding) -> impl Iterator<Item = &LuauType> {
 
 /// Luau checks a script for all systems at once. So if they only differ in what a call gives, it gives one of
 /// several types, and if some take 64-bit integers where others take numbers, it takes what all of them do.
-fn signatures_on_any_system(signatures: &[(&Binding, Systems)]) -> Vec<String> {
-    let kind = |parameter: &Parameter| match parameter.of.luau {
+fn signatures_by_kinds(signatures: &[(&Binding, Systems)]) -> Vec<String> {
+    let kind = |parameter: &Parameter| match required(&parameter.of.luau) {
         LuauType::U64 | LuauType::I64 => LuauType::Number,
-        other => other,
+        other => other.clone(),
     };
     let kinds = |binding: &Binding| binding.parameters.iter().map(kind).collect::<Vec<_>>();
     let mut calls: Vec<(Vec<LuauType>, Vec<&Binding>)> = Vec::new();
@@ -154,34 +154,88 @@ fn signatures_on_any_system(signatures: &[(&Binding, Systems)]) -> Vec<String> {
             None => calls.push((kinds, vec![binding])),
         }
     }
-    let calls = calls.into_iter().map(|(kinds, bindings)| {
-        let mut merged = bindings[0].clone();
-        for (place, parameter) in merged.parameters.iter_mut().enumerate() {
-            let of = parameter.of.luau;
-            if bindings
-                .iter()
-                .any(|one| one.parameters[place].of.luau != of)
-            {
-                parameter.of.luau = kinds[place];
+    let systems: Systems = signatures.iter().flat_map(|(_, on)| on).cloned().collect();
+    // Whether there is a signature on each system, not always the same, that takes a call without the parameter at this place, and
+    // perhaps without all behind it.
+    let every_system_can_do_without = |place: usize, has_those_behind: bool| {
+        let can_do_without = |binding: &Binding| {
+            let mut left_out = binding.parameters.iter().skip(place);
+            if has_those_behind {
+                left_out.next().is_none_or(is_optional)
+            } else {
+                left_out.all(is_optional)
             }
+        };
+        systems.iter().all(|system| {
+            let mut there = signatures.iter().filter(|(_, on)| on.contains(system));
+            there.any(|(binding, _)| can_do_without(binding))
+        })
+    };
+    // On another system, a call can need more. The signature with the most parameters is always left.
+    let calls = calls
+        .iter()
+        .filter(|(kinds, _)| every_system_can_do_without(kinds.len(), false));
+    calls
+        .map(|(kinds, bindings)| merged_signature(kinds, bindings, every_system_can_do_without))
+        .collect()
+}
+
+/// One signature for all of these bindings. A parameter whose types differ gets its kind, and results that differ become a
+/// union. There is at least one. `kinds` are those of the parameters, of which each has as many. A parameter is only
+/// optional if every system can do without it.
+fn merged_signature(
+    kinds: &[LuauType],
+    bindings: &[&Binding],
+    every_system_can_do_without: impl Fn(usize, bool) -> bool,
+) -> String {
+    let mut merged = bindings[0].clone();
+    let mut are_all_behind_optional = true;
+    for (place, parameter) in merged.parameters.iter_mut().enumerate().rev() {
+        let mut others = bindings.iter().map(|one| &one.parameters[place]);
+        let first = required(&parameter.of.luau);
+        let is_same = others
+            .clone()
+            .all(|other| required(&other.of.luau) == first);
+        let of = if is_same { first } else { &kinds[place] }.clone();
+        let can_be_left_out =
+            others.all(is_optional) && every_system_can_do_without(place, !are_all_behind_optional);
+        are_all_behind_optional &= can_be_left_out;
+        parameter.of.luau = if can_be_left_out {
+            LuauType::Optional(Box::new(of))
+        } else {
+            of
+        };
+    }
+    let mut results = Vec::new();
+    for binding in bindings {
+        let result = match &binding.result.luau {
+            // The only word for nothing beside another type.
+            LuauType::Nothing => "nil".to_owned(),
+            other => name_of(other),
+        };
+        if !results.contains(&result) {
+            results.push(result);
         }
-        let mut results = Vec::new();
-        for binding in bindings {
-            let result = match binding.result.luau {
-                // The only word for nothing beside another type.
-                LuauType::Nothing => "nil",
-                other => name_of(other),
-            };
-            if !results.contains(&result) {
-                results.push(result);
-            }
-        }
-        match &results[..] {
-            [_] => signature(&merged),
-            _ => format!("{} -> ({})", parameters(&merged), results.join(" | ")),
-        }
-    });
-    calls.collect()
+    }
+    let has_several = |binding: &&Binding| matches!(binding.result.luau, LuauType::Several(_));
+    match &results[..] {
+        [_] => signature(&merged),
+        // Luau has no type for a choice between several results and others.
+        _ if bindings.iter().any(has_several) => format!("{} -> ...any", parameters(&merged)),
+        _ => format!("{} -> ({})", parameters(&merged), results.join(" | ")),
+    }
+}
+
+fn is_optional(parameter: &Parameter) -> bool {
+    matches!(parameter.of.luau, LuauType::Optional(_))
+}
+
+/// The type without the choice to leave it out.
+fn required(luau: &LuauType) -> &LuauType {
+    match luau {
+        LuauType::Optional(of) => required(of),
+        other => other,
+    }
 }
 
 /// Luau ends a comment at a carriage return or a zero too, and what follows would be source.
@@ -210,7 +264,7 @@ fn signature(binding: &Binding) -> String {
     format!(
         "{} -> {}",
         parameters(binding),
-        name_of(binding.result.luau)
+        name_of(&binding.result.luau)
     )
 }
 
@@ -220,25 +274,33 @@ fn parameters(binding: &Binding) -> String {
 }
 
 fn parameter(parameter: &Parameter) -> String {
-    let of = name_of(parameter.of.luau);
-    let of = match parameter.of.luau {
-        // `luau-vm` takes whole numbers here too.
-        LuauType::U64 | LuauType::I64 => format!("number | {of}"),
-        // `luau-vm` only gives the last two, and takes no argument of such a type.
-        LuauType::Number
-        | LuauType::Boolean
-        | LuauType::Text
-        | LuauType::Nothing
-        | LuauType::Texts => of.to_owned(),
-    };
+    let of = name_of_argument(&parameter.of.luau);
     match &parameter.name {
         Some(name) if is_luau_name(name) => format!("{name}: {of}"),
         _ => of,
     }
 }
 
-fn name_of(luau: LuauType) -> &'static str {
+fn name_of_argument(luau: &LuauType) -> String {
     match luau {
+        // `luau-vm` takes whole numbers here too.
+        LuauType::U64 | LuauType::I64 => format!("number | {}", name_of(luau)),
+        LuauType::Optional(of) => match **of {
+            LuauType::U64 | LuauType::I64 => format!("({})?", name_of_argument(of)),
+            _ => format!("{}?", name_of_argument(of)),
+        },
+        // `luau-vm` only gives the last two, and takes no argument of such a type.
+        LuauType::Number
+        | LuauType::Boolean
+        | LuauType::Text
+        | LuauType::Texts
+        | LuauType::Nothing
+        | LuauType::Several(_) => name_of(luau),
+    }
+}
+
+fn name_of(luau: &LuauType) -> String {
+    let name = match luau {
         LuauType::Nothing => "()",
         LuauType::Number => "number",
         LuauType::Boolean => "boolean",
@@ -246,5 +308,11 @@ fn name_of(luau: LuauType) -> &'static str {
         LuauType::Texts => "{string}",
         LuauType::U64 => "u64",
         LuauType::I64 => "i64",
-    }
+        LuauType::Optional(of) => return format!("{}?", name_of(of)),
+        LuauType::Several(of) => {
+            let of = of.iter().map(name_of).collect::<Vec<_>>();
+            return format!("({})", of.join(", "));
+        }
+    };
+    name.to_owned()
 }

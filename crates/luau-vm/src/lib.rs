@@ -14,15 +14,20 @@ compile_error!(
 
 mod coded;
 mod integer;
+mod memory;
+mod object;
 mod permissions;
 mod require;
 mod state;
+mod tags;
 #[cfg(test)]
 mod tests;
 mod typed;
 mod vm;
 
 pub use coded::Coded;
+pub use memory::CountingAllocator;
+pub use object::{Object, ObjectType};
 pub use permissions::{Permission, Permissions};
 pub use require::{Files, Module, Refused};
 pub use state::{Returned, State, flush_output};

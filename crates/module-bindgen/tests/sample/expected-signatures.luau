@@ -170,9 +170,12 @@ return (nil :: any) :: {
         },
         nothing: () -> (),
         numbers: (whole: number, exact: number | u64, position: number, any: number) -> i64,
+        optional: (value: number?) -> number?,
         --- The types only have names that Luau takes.
         parameters: (number, number, number, type: number) -> number,
+        several_results: (text: string) -> (string, u64?),
         several_texts: () -> {string},
+        takes_several_texts: ({string}, {string}) -> (),
         text_for_ever: () -> string,
         text_through_an_alias: (text: string) -> string,
         yes_or_no: (answer: boolean) -> boolean,

@@ -48,14 +48,22 @@ fn std_offers() {
     // Each system and each processor has its own functions there.
     let is_everywhere =
         |line: &&str| !line.contains("`std::os::") && !line.contains("`std::arch::");
+    // In a file of their own, because Barricade reviews no change to a file that is as long as both.
+    let has_optional_or_several_values =
+        |line: &&str| line.contains("Option<") || line.replace("-> ()", "").contains("-> (");
     let offers = report
         .lines()
         .filter(|line| line.contains("`: offered as `"))
         .filter(is_everywhere);
-    check(
-        "std",
-        &offers.map(|line| format!("{line}\n")).collect::<String>(),
-    );
+    let (optional_or_several, single): (Vec<_>, Vec<_>) =
+        offers.partition(has_optional_or_several_values);
+    for (name, offers) in [
+        ("std", single),
+        ("std-optional-or-several", optional_or_several),
+    ] {
+        let lines = offers.iter().map(|line| format!("{line}\n"));
+        check(name, &lines.collect::<String>());
+    }
 }
 
 /// Each path that is listed for one of these two has the same signatures in std. So a signature that is lost in
@@ -112,11 +120,29 @@ fn signature_in_luau(binding: &Binding) -> String {
     let report = binding.to_string();
     let signature = report.split(", or ").next().unwrap();
     let (parameters, result) = signature[1..].split_once(") -> ").unwrap();
-    let in_luau = |of: &str, is_parameter| match (of, is_parameter) {
+    let parameters = parameters.split(", ").filter(|of| !of.is_empty());
+    let parameters: Vec<_> = parameters.map(|of| in_luau(of, true)).collect();
+    format!("({}) -> {}", parameters.join(", "), in_luau(result, false))
+}
+
+fn in_luau(of: &str, is_parameter: bool) -> String {
+    if let Some(of) = inside(of, "Option<", ">") {
+        let of = in_luau(of, is_parameter);
+        return if of.contains('|') {
+            format!("({of})?")
+        } else {
+            format!("{of}?")
+        };
+    }
+    if let Some(several) = inside(of, "(", ")").filter(|several| !several.is_empty()) {
+        let several = several.split(", ").map(|of| in_luau(of, is_parameter));
+        return format!("({})", several.collect::<Vec<_>>().join(", "));
+    }
+    let luau = match (of, is_parameter) {
         ("()", false) => "()",
         ("bool", _) => "boolean",
         ("&str" | "&[u8]" | "String" | "Vec<u8>", _) => "string",
-        ("Vec<String>" | "Vec<Vec<u8>>", false) => "{string}",
+        ("Vec<String>" | "Vec<Vec<u8>>", false) | ("Vec<&str>" | "Vec<&[u8]>", true) => "{string}",
         ("u64", true) => "number | u64",
         ("i64", true) => "number | i64",
         ("u64", false) => "u64",
@@ -124,9 +150,11 @@ fn signature_in_luau(binding: &Binding) -> String {
         ("f64" | "u8" | "u16" | "u32" | "i8" | "i16" | "i32" | "usize" | "isize", _) => "number",
         _ => panic!("std has no such type for scripts yet: {of}"),
     };
-    let parameters = parameters.split(", ").filter(|of| !of.is_empty());
-    let parameters: Vec<_> = parameters.map(|of| in_luau(of, true)).collect();
-    format!("({}) -> {}", parameters.join(", "), in_luau(result, false))
+    luau.to_owned()
+}
+
+fn inside<'a>(of: &'a str, start: &str, end: &str) -> Option<&'a str> {
+    of.strip_prefix(start)?.strip_suffix(end)
 }
 
 /// The functions of a file of types, in its order, each with its path and its signatures.

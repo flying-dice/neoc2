@@ -6,6 +6,7 @@
 
 use std::{
     any::Any,
+    collections::HashMap,
     ffi::c_int,
     fmt::Display,
     mem,
@@ -30,21 +31,43 @@ pub trait ErrorCode: Display {
 /// `'call`. One that is a `Function` for every such lifetime cannot keep what it borrows.
 #[diagnostic::on_unimplemented(
     message = "scripts cannot call `{Self}` as it is",
-    note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, and whole numbers of up to 64 \
-            bits",
+    note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, whole numbers of up to 64 \
+            bits, a `Vec` of `&str` or `&[u8]`, of a type of your own `&T`, `&mut T` or \
+            `luau_vm::Object<T>`, and an `Option` of one of these",
     note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its \
-            arguments, whole numbers of up to 64 bits, a `Vec` of `String` or `Vec<u8>`, or a \
-            `Result` of one of these and an error with a `luau_vm::ErrorCode`",
+            arguments, whole numbers of up to 64 bits, a `Vec` of `String` or `Vec<u8>`, an `Object`, an \
+            `Option` of one of these but `()`, a tuple of two to eight of these but `()`, or a `Result` of \
+            one of all these and an error with a `luau_vm::ErrorCode`",
     note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
 )]
-pub trait Function<'call, Arguments, R> {
+pub trait Function<'call, A: Arguments, R> {
     /// As in the [`Value`] it returns.
     const NEEDS_INTEGER_TYPES: bool;
 
-    /// How well what the script passed is what this function takes.
-    fn fit(state: &State<'call>) -> Fit;
+    fn call(&self, held: &'call mut A::Held<'_>, state: State<'call>) -> Returned<'call>;
+}
 
-    fn call(&self, state: State<'call>) -> Returned<'call>;
+/// The arguments of a function, as a tuple, or of both functions of an [`Either`].
+pub trait Arguments {
+    /// What they are read from while the function runs.
+    type Held<'state>;
+
+    /// How well what the script passed is what the function takes.
+    fn fit(state: &State<'_>) -> Fit;
+
+    /// Raises an error in the script if it passed something else.
+    fn hold<'state>(state: &State<'state>) -> Self::Held<'state>;
+}
+
+/// Reads the arguments, and calls the function.
+#[inline]
+pub(crate) fn call<'state, F, A, R>(function: &F, state: State<'state>) -> Returned<'state>
+where
+    F: for<'call> Function<'call, A, R>,
+    A: Arguments,
+{
+    let held = A::hold(&state);
+    state.call_with(held, |held, state| function.call(held, state))
 }
 
 /// The later, the better.
@@ -66,8 +89,14 @@ pub trait Argument {
     /// number, or a number for a text.
     fn fits(state: &State<'_>, argument: c_int) -> bool;
 
+    /// What the function borrows the argument from.
+    type Held<'state>;
+
     /// Raises an error in the script if it passed something else.
-    fn read<'call>(state: &State<'call>, argument: c_int) -> Self::During<'call>;
+    fn hold<'state>(state: &State<'state>, argument: c_int) -> Self::Held<'state>;
+
+    /// Called once, when all arguments are held, so that none of them can be a wrong one any more.
+    fn lend<'call>(held: &'call mut Self::Held<'_>) -> Self::During<'call>;
 }
 
 /// A type that a function can return, or that can be in the `Ok` of its `Result`.
@@ -81,6 +110,10 @@ pub trait Value {
 
     fn give<'call>(value: Self::During<'call>, state: State<'call>) -> Returned<'call>;
 }
+
+/// A [`Value`] that is exactly one value in a script, so that it can have a place among others, or
+/// be `nil` instead.
+pub trait Single: Value {}
 
 /// What a function returns: a [`Value`], or a `Result` with one.
 pub trait Outcome {
@@ -109,14 +142,21 @@ where
     const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
 
     #[inline]
-    fn fit(state: &State<'call>) -> Fit {
+    fn call(&self, (): &'call mut (), state: State<'call>) -> Returned<'call> {
+        return_or_raise::<R>(state, self)
+    }
+}
+
+impl Arguments for () {
+    type Held<'state> = ();
+
+    #[inline]
+    fn fit(state: &State<'_>) -> Fit {
         fit_of_count(state, 0)
     }
 
     #[inline]
-    fn call(&self, state: State<'call>) -> Returned<'call> {
-        return_or_raise::<R>(state, self)
-    }
+    fn hold(_: &State<'_>) {}
 }
 
 /// Where all kinds are right.
@@ -153,21 +193,45 @@ impl<'call, A, B, ArgumentsOfA, ArgumentsOfB, ResultOfA, ResultOfB>
 where
     A: Function<'call, ArgumentsOfA, ResultOfA>,
     B: Function<'call, ArgumentsOfB, ResultOfB>,
+    ArgumentsOfA: Arguments,
+    ArgumentsOfB: Arguments,
 {
     const NEEDS_INTEGER_TYPES: bool = A::NEEDS_INTEGER_TYPES || B::NEEDS_INTEGER_TYPES;
 
     #[inline]
-    fn fit(state: &State<'call>) -> Fit {
+    fn call(
+        &self,
+        held: &'call mut OneOf<ArgumentsOfA::Held<'_>, ArgumentsOfB::Held<'_>>,
+        state: State<'call>,
+    ) -> Returned<'call> {
+        match held {
+            OneOf::A(held) => self.0.call(held, state),
+            OneOf::B(held) => self.1.call(held, state),
+        }
+    }
+}
+
+/// The arguments for one of two functions.
+pub enum OneOf<A, B> {
+    A(A),
+    B(B),
+}
+
+impl<A: Arguments, B: Arguments> Arguments for Either<A, B> {
+    type Held<'state> = OneOf<A::Held<'state>, B::Held<'state>>;
+
+    #[inline]
+    fn fit(state: &State<'_>) -> Fit {
         let (a, b) = (A::fit(state), B::fit(state));
         if b > a { b } else { a }
     }
 
     #[inline]
-    fn call(&self, state: State<'call>) -> Returned<'call> {
-        if B::fit(&state) > A::fit(&state) {
-            self.1.call(state)
+    fn hold<'state>(state: &State<'state>) -> Self::Held<'state> {
+        if B::fit(state) > A::fit(state) {
+            OneOf::B(B::hold(state))
         } else {
-            self.0.call(state)
+            OneOf::A(A::hold(state))
         }
     }
 }
@@ -184,7 +248,22 @@ macro_rules! function {
             const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
 
             #[inline]
-            fn fit(state: &State<'call>) -> Fit {
+            #[allow(non_snake_case)]
+            fn call(
+                &self,
+                ($($Argument,)*): &'call mut ($($Argument::Held<'_>,)*),
+                state: State<'call>,
+            ) -> Returned<'call> {
+                $(let $Argument = $Argument::lend($Argument);)*
+                return_or_raise::<R>(state, move || self($($Argument),*))
+            }
+        }
+
+        impl<$($Argument: Argument),*> Arguments for ($($Argument,)*) {
+            type Held<'state> = ($($Argument::Held<'state>,)*);
+
+            #[inline]
+            fn fit(state: &State<'_>) -> Fit {
                 if $($Argument::fits(state, $index))&&* {
                     fit_of_count(state, [$($index),*].len() as c_int)
                 } else {
@@ -193,10 +272,8 @@ macro_rules! function {
             }
 
             #[inline]
-            #[allow(non_snake_case)]
-            fn call(&self, state: State<'call>) -> Returned<'call> {
-                $(let $Argument = $Argument::read(&state, $index);)*
-                return_or_raise::<R>(state, move || self($($Argument),*))
+            fn hold<'state>(state: &State<'state>) -> Self::Held<'state> {
+                ($($Argument::hold(state, $index),)*)
             }
         }
     };
@@ -232,15 +309,20 @@ fn raise_panic(state: &State<'_>, panic: Box<dyn Any + Send>) -> ! {
         .or(panic.downcast_ref::<String>().map(String::as_str))
         .unwrap_or("panicked");
     let message = format!("{}: {said}", state.function_name());
-    // What a function panics with can panic again when dropped. Then that is not dropped.
+    drop_panic(panic);
+    state.raise(&message)
+}
+
+/// What a function panics with can panic again when dropped. Then that is not dropped.
+pub(crate) fn drop_panic(panic: Box<dyn Any + Send>) {
     if let Err(again) = catch_unwind(AssertUnwindSafe(|| drop(panic))) {
         mem::forget(again);
     }
-    state.raise(&message)
 }
 
 impl Argument for f64 {
     type During<'call> = f64;
+    type Held<'state> = f64;
 
     #[inline]
     fn fits(state: &State<'_>, argument: c_int) -> bool {
@@ -248,13 +330,19 @@ impl Argument for f64 {
     }
 
     #[inline]
-    fn read(state: &State<'_>, argument: c_int) -> f64 {
+    fn hold(state: &State<'_>, argument: c_int) -> f64 {
         state.number(argument)
+    }
+
+    #[inline]
+    fn lend(held: &mut f64) -> f64 {
+        *held
     }
 }
 
 impl Argument for bool {
     type During<'call> = bool;
+    type Held<'state> = bool;
 
     #[inline]
     fn fits(state: &State<'_>, argument: c_int) -> bool {
@@ -262,13 +350,19 @@ impl Argument for bool {
     }
 
     #[inline]
-    fn read(state: &State<'_>, argument: c_int) -> bool {
+    fn hold(state: &State<'_>, argument: c_int) -> bool {
         state.boolean(argument)
+    }
+
+    #[inline]
+    fn lend(held: &mut bool) -> bool {
+        *held
     }
 }
 
 impl Argument for &str {
     type During<'call> = &'call str;
+    type Held<'state> = &'state str;
 
     #[inline]
     fn fits(state: &State<'_>, argument: c_int) -> bool {
@@ -276,14 +370,20 @@ impl Argument for &str {
     }
 
     #[inline]
-    fn read<'call>(state: &State<'call>, argument: c_int) -> &'call str {
+    fn hold<'state>(state: &State<'state>, argument: c_int) -> &'state str {
         str::from_utf8(state.text(argument))
             .unwrap_or_else(|_| state.refuse(argument, "UTF-8 text expected"))
+    }
+
+    #[inline]
+    fn lend<'call>(held: &'call mut &str) -> &'call str {
+        held
     }
 }
 
 impl Argument for &[u8] {
     type During<'call> = &'call [u8];
+    type Held<'state> = &'state [u8];
 
     #[inline]
     fn fits(state: &State<'_>, argument: c_int) -> bool {
@@ -291,10 +391,91 @@ impl Argument for &[u8] {
     }
 
     #[inline]
-    fn read<'call>(state: &State<'call>, argument: c_int) -> &'call [u8] {
+    fn hold<'state>(state: &State<'state>, argument: c_int) -> &'state [u8] {
         state.text(argument)
     }
+
+    #[inline]
+    fn lend<'call>(held: &'call mut &[u8]) -> &'call [u8] {
+        held
+    }
 }
+
+impl Argument for Vec<&[u8]> {
+    type During<'call> = Vec<&'call [u8]>;
+    type Held<'state> = Vec<&'state [u8]>;
+
+    fn fits(state: &State<'_>, argument: c_int) -> bool {
+        state.is_table(argument)
+    }
+
+    fn hold<'state>(state: &State<'state>, argument: c_int) -> Vec<&'state [u8]> {
+        state.texts(argument, |_, text| text)
+    }
+
+    #[inline]
+    fn lend<'call>(held: &'call mut Vec<&[u8]>) -> Vec<&'call [u8]> {
+        mem::take(held)
+    }
+}
+
+impl Argument for Vec<&str> {
+    type During<'call> = Vec<&'call str>;
+    type Held<'state> = Vec<&'state str>;
+
+    fn fits(state: &State<'_>, argument: c_int) -> bool {
+        state.is_table(argument)
+    }
+
+    fn hold<'state>(state: &State<'state>, argument: c_int) -> Vec<&'state str> {
+        /// Checking such a text again takes no longer than looking it up.
+        const SHORT: usize = 256;
+
+        // A table can name the same text at each place, and to check a long one so often would take hours.
+        let mut known_texts: HashMap<_, &'state str> = HashMap::new();
+        state.texts(argument, |place, text| {
+            let check = || {
+                str::from_utf8(text).unwrap_or_else(|_| {
+                    state.refuse(argument, &format!("UTF-8 text expected at {place}"))
+                })
+            };
+            if text.len() <= SHORT {
+                check()
+            } else {
+                state.expect_memory(known_texts.try_reserve(1));
+                known_texts.entry(text.as_ptr()).or_insert_with(check)
+            }
+        })
+    }
+
+    #[inline]
+    fn lend<'call>(held: &'call mut Vec<&str>) -> Vec<&'call str> {
+        mem::take(held)
+    }
+}
+
+/// What a script can leave out.
+impl<T: Argument> Argument for Option<T> {
+    type During<'call> = Option<T::During<'call>>;
+    type Held<'state> = Option<T::Held<'state>>;
+
+    #[inline]
+    fn fits(state: &State<'_>, argument: c_int) -> bool {
+        state.is_missing(argument) || T::fits(state, argument)
+    }
+
+    #[inline]
+    fn hold<'state>(state: &State<'state>, argument: c_int) -> Option<T::Held<'state>> {
+        (!state.is_missing(argument)).then(|| T::hold(state, argument))
+    }
+
+    #[inline]
+    fn lend<'call>(held: &'call mut Option<T::Held<'_>>) -> Option<T::During<'call>> {
+        held.as_mut().map(T::lend)
+    }
+}
+
+impl Single for f64 {}
 
 impl Value for f64 {
     type During<'call> = f64;
@@ -304,6 +485,8 @@ impl Value for f64 {
         state.return_number(value)
     }
 }
+
+impl Single for bool {}
 
 impl Value for bool {
     type During<'call> = bool;
@@ -317,6 +500,8 @@ impl Value for bool {
 /// Texts, which are bytes in scripts and need not be UTF-8: one alone, and several as a table.
 macro_rules! owned_text {
     ($($Text:ty),*) => {$(
+        impl Single for $Text {}
+
         impl Value for $Text {
             type During<'call> = $Text;
 
@@ -325,6 +510,8 @@ macro_rules! owned_text {
                 state.return_text(value.as_ref())
             }
         }
+
+        impl Single for Vec<$Text> {}
 
         impl Value for Vec<$Text> {
             type During<'call> = Vec<$Text>;
@@ -341,6 +528,8 @@ owned_text!(String, Vec<u8>);
 /// Texts that a function borrows from its arguments.
 macro_rules! borrowed_text {
     ($($Text:ty),*) => {$(
+        impl Single for &$Text {}
+
         impl Value for &$Text {
             type During<'call> = &'call $Text;
 
@@ -363,6 +552,52 @@ impl Value for () {
     }
 }
 
+impl<T: Single> Single for Option<T> {}
+
+impl<T: Single> Value for Option<T> {
+    type During<'call> = Option<T::During<'call>>;
+    const NEEDS_INTEGER_TYPES: bool = T::NEEDS_INTEGER_TYPES;
+
+    #[inline]
+    fn give<'call>(value: Option<T::During<'call>>, state: State<'call>) -> Returned<'call> {
+        match value {
+            Some(value) => T::give(value, state),
+            None => state.return_nil(),
+        }
+    }
+}
+
+/// Several results, as Luau's own functions give them. A call has room for eight with ease.
+macro_rules! several {
+    ($First:ident $first:ident, $($Next:ident $next:ident),+) => {
+        impl<$First: Single, $($Next: Single),+> Value for ($First, $($Next),+) {
+            type During<'call> = ($First::During<'call>, $($Next::During<'call>),+);
+            const NEEDS_INTEGER_TYPES: bool =
+                $First::NEEDS_INTEGER_TYPES $(|| $Next::NEEDS_INTEGER_TYPES)+;
+
+            #[inline]
+            fn give<'call>(
+                ($first, $($next),+): Self::During<'call>,
+                state: State<'call>,
+            ) -> Returned<'call> {
+                let give = |state| $First::give($first, state);
+                $(let give = |state: State<'call>| {
+                    state.return_both(give, |state| $Next::give($next, state))
+                };)+
+                give(state)
+            }
+        }
+    };
+}
+
+several!(A a, B b);
+several!(A a, B b, C c);
+several!(A a, B b, C c, D d);
+several!(A a, B b, C c, D d, E e);
+several!(A a, B b, C c, D d, E e, G g);
+several!(A a, B b, C c, D d, E e, G g, H h);
+several!(A a, B b, C c, D d, E e, G g, H h, I i);
+
 #[cold]
 fn refuse_number(state: &State<'_>, argument: c_int, min: i128, max: i128) -> ! {
     let expected = format!("whole number from {min} to {max} expected");
@@ -374,6 +609,7 @@ macro_rules! whole_number {
     ($($Number:ident)*) => {$(
         impl Argument for $Number {
             type During<'call> = $Number;
+            type Held<'state> = $Number;
 
             #[inline]
             fn fits(state: &State<'_>, argument: c_int) -> bool {
@@ -381,7 +617,7 @@ macro_rules! whole_number {
             }
 
             #[inline]
-            fn read(state: &State<'_>, argument: c_int) -> $Number {
+            fn hold(state: &State<'_>, argument: c_int) -> $Number {
                 let number = state.number(argument);
                 let whole = number as $Number;
                 if f64::from(whole) != number {
@@ -389,7 +625,14 @@ macro_rules! whole_number {
                 }
                 whole
             }
+
+            #[inline]
+            fn lend(held: &mut $Number) -> $Number {
+                *held
+            }
         }
+
+        impl Single for $Number {}
 
         impl Value for $Number {
             type During<'call> = $Number;
@@ -409,6 +652,7 @@ macro_rules! integer {
     ($($Number:ident $kind:expr),*) => {$(
         impl Argument for $Number {
             type During<'call> = $Number;
+            type Held<'state> = $Number;
 
             #[inline]
             fn fits(state: &State<'_>, argument: c_int) -> bool {
@@ -416,7 +660,7 @@ macro_rules! integer {
             }
 
             #[inline]
-            fn read(state: &State<'_>, argument: c_int) -> $Number {
+            fn hold(state: &State<'_>, argument: c_int) -> $Number {
                 let value = match state.integer_of($kind, argument) {
                     Some(integer) => integer.value(),
                     None => read_number_as($kind, state, argument),
@@ -424,7 +668,14 @@ macro_rules! integer {
                 // Both are in range.
                 value as $Number
             }
+
+            #[inline]
+            fn lend(held: &mut $Number) -> $Number {
+                *held
+            }
         }
+
+        impl Single for $Number {}
 
         impl Value for $Number {
             type During<'call> = $Number;
@@ -463,6 +714,7 @@ macro_rules! position {
     ($($Number:ident)*) => {$(
         impl Argument for $Number {
             type During<'call> = $Number;
+            type Held<'state> = $Number;
 
             #[inline]
             fn fits(state: &State<'_>, argument: c_int) -> bool {
@@ -470,14 +722,21 @@ macro_rules! position {
             }
 
             #[inline]
-            fn read(state: &State<'_>, argument: c_int) -> $Number {
+            fn hold(state: &State<'_>, argument: c_int) -> $Number {
                 let min = ($Number::MIN as i128).max(-LARGEST_EXACT);
                 whole(state.number(argument))
                     .filter(|value| (min..=LARGEST_EXACT).contains(value))
                     .and_then(|value| value.try_into().ok())
                     .unwrap_or_else(|| refuse_number(state, argument, min, LARGEST_EXACT))
             }
+
+            #[inline]
+            fn lend(held: &mut $Number) -> $Number {
+                *held
+            }
         }
+
+        impl Single for $Number {}
 
         impl Value for $Number {
             type During<'call> = $Number;

@@ -3,7 +3,7 @@
 
 use std::{io, process};
 
-use luau_vm::{Coded, Module, Offer, flush_output};
+use luau_vm::{Coded, Module, Offer, Refused, flush_output};
 
 use crate::arguments::Arguments;
 
@@ -14,9 +14,49 @@ pub const MODULE: Module = Module {
             Offer::new(c"argument", argument),
             Offer::new(c"argument_count", || Arguments::of_running_script().len()),
             Offer::new(c"exit", exit),
+            // What scripts print waits in C's own buffer, and what Rust or another program writes does not.
+            Offer::new(c"flush_output", flush_output),
         ]
     },
+    methods_of: None,
     modules: Vec::new,
+    refused: Vec::new,
+};
+
+/// What `neoc` changes in `@rust/std`. It must come behind the module itself, since the later of two functions with one name is
+/// the one that scripts get.
+pub const CHANGES_IN_STD: Module = Module {
+    name: c"@rust/std",
+    functions: Vec::new,
+    methods_of: None,
+    modules: || {
+        vec![
+            Module {
+                name: c"process",
+                functions: || vec![Offer::new(c"exit", exit)],
+                methods_of: None,
+                modules: Vec::new,
+                refused: || {
+                    vec![Refused {
+                        reason: "it would lose what the script has printed",
+                        names: "abort",
+                    }]
+                },
+            },
+            Module {
+                name: c"thread",
+                functions: Vec::new,
+                methods_of: None,
+                modules: Vec::new,
+                refused: || {
+                    vec![Refused {
+                        reason: "nothing could wake the script again",
+                        names: "park",
+                    }]
+                },
+            },
+        ]
+    },
     refused: Vec::new,
 };
 

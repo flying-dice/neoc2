@@ -3,7 +3,10 @@
 
 use std::{env, error::Error, ffi::CString, fmt, fs, process::ExitCode, thread};
 
-use luau_vm::{ErrorCode, Vm};
+use luau_vm::{CountingAllocator, ErrorCode, Object, Vm};
+
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 type Outcome = Result<ExitCode, Box<dyn Error + Send + Sync>>;
 
@@ -39,11 +42,35 @@ fn offer_ordinary(vm: &mut Vm) -> Result<(), luau_vm::Error> {
     vm.offer(c"opposite", |answer: bool| !answer)?;
     vm.offer(c"reversed", reversed)?;
     vm.offer(c"words", words)?;
+    vm.offer(c"joined", joined)?;
+    vm.offer(c"first_word", first_word)?;
     vm.offer(c"largest", || u64::MAX)?;
     vm.offer(c"smallest", || i64::MIN)?;
     vm.offer(c"half", |count: u64| count / 2)?;
+    vm.offer(c"basket", || Object::new(Basket(Vec::new())))?;
+    vm.offer(c"put", |basket: &mut Basket, fruit: &str| {
+        basket.0.push(fruit.to_owned())
+    })?;
+    vm.offer(c"count", |basket: &Basket| basket.0.len())?;
+    vm.offer(c"first", Basket::first)?;
+    vm.offer(c"pour", |from: &mut Basket, into: &mut Basket| {
+        into.0.append(&mut from.0)
+    })?;
+    vm.offer(c"same", |one: &Basket, other: &Basket| one.0 == other.0)?;
+    vm.offer(c"sell", |basket: Object<Basket>, price: u32| {
+        basket.into_inner().0.len() * price as usize
+    })?;
     // Beyond 2^53, so a script that calls it gets an error.
     vm.offer(c"last_position", || usize::MAX)
+}
+
+/// With the names of fruits.
+struct Basket(Vec<String>);
+
+impl Basket {
+    fn first(&self) -> &str {
+        self.0.first().expect("it is empty")
+    }
 }
 
 fn copies(text: &str, count: u32) -> String {
@@ -56,6 +83,37 @@ fn reversed(text: &[u8]) -> Vec<u8> {
 
 fn words(text: &str) -> Vec<String> {
     text.split_whitespace().map(str::to_owned).collect()
+}
+
+fn joined(words: Vec<&str>, separator: Option<&str>) -> String {
+    let separator = separator.unwrap_or(" ");
+    /// Luau's own limit for a text, `MAXSSIZE`.
+    const MAX_SIZE: usize = 1 << 30;
+
+    // A script can name one long text many times. As with any panic, it gets an error.
+    let separators = separator.len().checked_mul(words.len().saturating_sub(1));
+    let mut sizes = words.iter().map(|word| word.len());
+    let size = separators.and_then(|size| sizes.try_fold(size, usize::checked_add));
+    let size = size
+        .filter(|&size| size <= MAX_SIZE)
+        .expect("the text would be too long");
+    let mut text = String::new();
+    text.try_reserve_exact(size)
+        .expect("there is no memory for the text");
+    for (place, word) in words.iter().enumerate() {
+        if place > 0 {
+            text += separator;
+        }
+        text += word;
+    }
+    text
+}
+
+fn first_word(text: &str) -> (&str, Option<&str>) {
+    match text.split_once(' ') {
+        Some((first, rest)) => (first, Some(rest)),
+        None => (text, None),
+    }
 }
 
 fn load(name: &str) -> Result<String, LoadError> {

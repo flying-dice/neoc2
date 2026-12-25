@@ -2,7 +2,10 @@
 //!
 //! Everything that is printed comes from here, so that it cannot disagree.
 
-use std::{collections::BTreeMap, iter};
+use std::{
+    collections::{BTreeMap, btree_map},
+    iter,
+};
 
 pub use crate::systems::{System, Systems};
 
@@ -77,7 +80,7 @@ pub struct Type {
 }
 
 /// What a value of Rust is in a script.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LuauType {
     Nothing,
     Number,
@@ -87,6 +90,10 @@ pub enum LuauType {
     Texts,
     U64,
     I64,
+    /// This or nil.
+    Optional(Box<LuauType>),
+    /// The results of a function that has more than one.
+    Several(Vec<LuauType>),
 }
 
 /// Where the code of a function's error comes from. Every code is a name as in `not_found`.
@@ -138,12 +145,14 @@ impl Plan {
                 // A crate can have several items with the same path and answer.
                 let occurrence = occurrences.entry(key.clone()).or_insert(0);
                 *occurrence += 1;
-                let systems = item.systems.clone();
-                items
-                    .entry((key, *occurrence))
-                    .or_insert(item)
-                    .systems
-                    .extend(systems);
+                match items.entry((key, *occurrence)) {
+                    btree_map::Entry::Vacant(place) => {
+                        place.insert(item);
+                    }
+                    btree_map::Entry::Occupied(mut before) => {
+                        before.get_mut().systems.extend(item.systems)
+                    }
+                }
             }
         }
         merged.items = items.into_values().collect();
