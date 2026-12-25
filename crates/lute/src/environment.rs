@@ -65,6 +65,9 @@ impl Eq for Name {}
 /// For all changes together. No system gives a program as much in its variables.
 const MAX_SIZE_OF_CHANGES: usize = 64 << 20;
 
+/// Linux takes no longer one. Without a limit, a script could have a very long one compared with others over and over.
+const MAX_SIZE_OF_NAME: usize = 128 << 10;
+
 /// More than what the map and the system need for a change besides its texts.
 const OVERHEAD_OF_CHANGE: usize = 256;
 
@@ -165,7 +168,8 @@ pub(crate) fn give_to(command: &mut Command, extra_variables: &[&[u8]]) -> Resul
 
 /// Any other name would be read as another variable, or as none.
 fn checked_name(name: &[u8]) -> Result<&OsStr, Error> {
-    if name.is_empty() || name.contains(&b'=') || name.contains(&0) {
+    let is_too_long = name.len() > MAX_SIZE_OF_NAME;
+    if name.is_empty() || is_too_long || name.contains(&b'=') || name.contains(&0) {
         return Err(Error::VariableName(shown(name)));
     }
     os_text::from_bytes(name)
@@ -205,7 +209,14 @@ mod tests {
         let is_kept = CHANGES.with_borrow(|changes| !changes.variables.is_empty());
         assert_eq!(is_kept, env::var_os("LUTE_PEARS").is_some());
         assert_eq!(get(b"LUTE=PEARS").unwrap(), None);
-        for (name, value) in [("", "3"), ("A=B", "3"), ("A\0B", "3"), ("A", "3\0")] {
+        let long = "A".repeat(MAX_SIZE_OF_NAME + 1);
+        for (name, value) in [
+            (&*long, "3"),
+            ("", "3"),
+            ("A=B", "3"),
+            ("A\0B", "3"),
+            ("A", "3\0"),
+        ] {
             let refused = set(name.as_bytes(), Some(value.as_bytes())).unwrap_err();
             assert_eq!(refused.kind(), ErrorKind::InvalidInput, "{name:?}");
         }

@@ -18,8 +18,8 @@ pub fn multiply(seconds: f64, nanoseconds: f64, factor: f64) -> (f64, f64) {
         let (numerator, halvings) = fraction(factor)?;
         halved(nanoseconds, numerator, halvings)
     };
-    let inexact = || seconds * factor + nanoseconds * factor / NANOSECONDS_PER_SECOND as f64;
-    exact().map_or_else(|| (inexact().floor(), 0.0), split)
+    let inexact = seconds * factor + nanoseconds * factor / NANOSECONDS_PER_SECOND as f64;
+    in_parts(exact(), inexact)
 }
 
 /// As [`multiply`], for a duration that is divided. A part of a nanosecond is left out if the divisor is a whole number.
@@ -29,8 +29,8 @@ pub fn divide(seconds: f64, nanoseconds: f64, divisor: f64) -> (f64, f64) {
         let (numerator, halvings) = fraction(divisor)?;
         divided(nanoseconds, numerator, halvings)
     };
-    let inexact = || seconds / divisor + nanoseconds / divisor / NANOSECONDS_PER_SECOND as f64;
-    exact().map_or_else(|| (inexact().floor(), 0.0), split)
+    let inexact = seconds / divisor + nanoseconds / divisor / NANOSECONDS_PER_SECOND as f64;
+    in_parts(exact(), inexact)
 }
 
 fn in_nanoseconds(seconds: f64, nanoseconds: f64) -> Option<u128> {
@@ -47,9 +47,9 @@ fn whole(number: f64) -> Option<u128> {
 /// number, and else below 2^53. Nothing if it is below 0 or larger than that.
 fn fraction(number: f64) -> Option<(u128, u32)> {
     const TOO_LARGE: f64 = (1_u128 << 97) as f64;
-    // A number is stored as a whole one with these bits, and how often to double it, plus 1075.
-    const BITS: u32 = f64::MANTISSA_DIGITS - 1;
-    const NOT_DOUBLED: u32 = 1075;
+    const SIGNIFICAND_BITS: u32 = f64::MANTISSA_DIGITS - 1;
+    // The number is its significand times 2 to the power of its exponent less this.
+    const BIAS: u32 = 1075;
 
     if !(0.0..TOO_LARGE).contains(&number) {
         return None;
@@ -57,15 +57,18 @@ fn fraction(number: f64) -> Option<(u128, u32)> {
     if number.fract() == 0.0 {
         return Some((number as u128, 0));
     }
-    let stored = number.to_bits();
-    let (doublings, bits) = ((stored >> BITS) as u32, stored & ((1 << BITS) - 1));
-    let (doublings, whole) = match doublings {
-        0 => (1, bits),
-        _ => (doublings, bits | 1 << BITS),
+    let bits = number.to_bits();
+    let biased_exponent = (bits >> SIGNIFICAND_BITS) as u32;
+    let stored = bits & ((1 << SIGNIFICAND_BITS) - 1);
+    // The first bit is not stored, unless the number is among the very smallest.
+    let (biased_exponent, significand) = match biased_exponent {
+        0 => (1, stored),
+        _ => (biased_exponent, stored | 1 << SIGNIFICAND_BITS),
     };
     // It is no whole number, so there are fewer of those than halvings.
-    let zeros = whole.trailing_zeros();
-    Some((u128::from(whole >> zeros), NOT_DOUBLED - doublings - zeros))
+    let zeros = significand.trailing_zeros();
+    let halvings = BIAS - biased_exponent - zeros;
+    Some((u128::from(significand >> zeros), halvings))
 }
 
 /// The product, halved so often and rounded. Nothing if that needs more than 128 bits.
@@ -73,18 +76,18 @@ fn halved(nanoseconds: u128, numerator: u128, halvings: u32) -> Option<u128> {
     if halvings == 0 {
         return nanoseconds.checked_mul(numerator);
     }
-    // The product can need more than 128 bits, so this keeps its last 64 apart. The numerator is below 2^53.
-    const LAST: u128 = u64::MAX as u128;
-    let last = (nanoseconds & LAST) * numerator;
-    let first = (nanoseconds >> 64) * numerator + (last >> 64);
-    let last = last & LAST;
+    // The product can need more than 128 bits, so this keeps the lower 64 apart. The numerator is below 2^53.
+    const LOWER_BITS: u128 = u64::MAX as u128;
+    let lower_product = (nanoseconds & LOWER_BITS) * numerator;
+    let upper = (nanoseconds >> 64) * numerator + (lower_product >> 64);
+    let lower = lower_product & LOWER_BITS;
     let half = |halvings: u32| 1_u128.checked_shl(halvings - 1).unwrap_or(0);
     if halvings > 64 {
         let halvings = halvings - 64;
-        return Some((first + half(halvings)).checked_shr(halvings).unwrap_or(0));
+        return Some((upper + half(halvings)).checked_shr(halvings).unwrap_or(0));
     }
-    let first = first.checked_mul(1 << (64 - halvings))?;
-    first.checked_add((last + half(halvings)) >> halvings)
+    let upper = upper.checked_mul(1 << (64 - halvings))?;
+    upper.checked_add((lower + half(halvings)) >> halvings)
 }
 
 /// The quotient, doubled as often as the divisor is halved. Rounded if that is at all, and else without its fraction.
@@ -104,12 +107,15 @@ fn divided(nanoseconds: u128, divisor: u128, halvings: u32) -> Option<u128> {
     quotient.checked_add(is_rounded_up.into())
 }
 
-fn split(nanoseconds: u128) -> (f64, f64) {
-    let (seconds, rest) = (
-        nanoseconds / NANOSECONDS_PER_SECOND,
-        nanoseconds % NANOSECONDS_PER_SECOND,
-    );
-    (seconds as f64, rest as f64)
+/// The seconds and the nanoseconds on top of them. If there is no exact result, it is below 0, infinite or no number, or
+/// longer than any duration, or it is 0 because the divisor is so large. For all of these, `seconds` alone tell enough.
+fn in_parts(nanoseconds: Option<u128>, seconds: f64) -> (f64, f64) {
+    let Some(nanoseconds) = nanoseconds else {
+        return (seconds.floor(), 0.0);
+    };
+    let whole_seconds = nanoseconds / NANOSECONDS_PER_SECOND;
+    let rest = nanoseconds % NANOSECONDS_PER_SECOND;
+    (whole_seconds as f64, rest as f64)
 }
 
 #[cfg(test)]

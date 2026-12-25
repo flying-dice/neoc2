@@ -15,15 +15,17 @@ fn an_unknown_output_starts_nothing() {
 }
 
 #[cfg(unix)]
-fn read_within(command: &str, size: usize) -> std::io::Result<[Vec<u8>; 2]> {
-    let mut program = Command::new("sh")
-        .args(["-c", command])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let (stdout, stderr) = (program.stdout.take(), program.stderr.take());
-    let output = read_both(stdout.unwrap(), stderr.unwrap(), size);
+fn read_within(
+    command: &str,
+    arguments: &[&std::path::Path],
+    size: usize,
+) -> std::io::Result<[Vec<u8>; 2]> {
+    let mut shell = Command::new("sh");
+    shell.args(["-c", command, "sh"]).args(arguments);
+    let outputs = Outputs::of(&mut shell).unwrap();
+    let mut program = shell.spawn().unwrap();
+    drop(shell);
+    let output = outputs.read(size);
     // If it has ended already, that is just as good.
     let _ = program.kill();
     program.wait().unwrap();
@@ -34,7 +36,7 @@ fn read_within(command: &str, size: usize) -> std::io::Result<[Vec<u8>; 2]> {
 #[cfg(unix)]
 #[test]
 fn a_program_that_writes_too_much_is_an_error_at_once() {
-    let refused = read_within("exec yes", 1000).unwrap_err();
+    let refused = read_within("exec yes", &[], 1000).unwrap_err();
     assert_eq!(refused.kind(), ErrorKind::FileTooLarge);
 }
 
@@ -44,11 +46,8 @@ fn a_program_that_writes_too_much_is_an_error_at_once() {
 fn both_outputs_are_closed_after_an_error() {
     let folder = tempfile::TempDir::new().unwrap();
     let ended = folder.path().join("ended");
-    let command = format!(
-        "(trap '' PIPE; while echo more >&2 2>/dev/null; do sleep 0.01; done; : > '{}') & exec yes",
-        ended.display()
-    );
-    read_within(&command, 1 << 20).unwrap_err();
+    let command = "(trap '' PIPE; while echo more >&2 2>/dev/null; do sleep 0.01; done; : > \"$1\") & exec yes";
+    read_within(command, &[&ended], 1 << 20).unwrap_err();
     let mut waits = 0;
     while !ended.exists() {
         waits += 1;
@@ -60,11 +59,35 @@ fn both_outputs_are_closed_after_an_error() {
 #[cfg(unix)]
 #[test]
 fn both_outputs_can_be_as_long_as_allowed() {
-    let written = read_within("echo out; echo err >&2", 4).unwrap();
+    let written = read_within("echo out; echo err >&2", &[], 4).unwrap();
     assert_eq!(written, [b"out\n", b"err\n"]);
     let long = "head -c 1000000 /dev/zero";
-    let [stdout, stderr] = read_within(&format!("{long} >&2; {long}"), 1_000_000).unwrap();
+    let [stdout, stderr] = read_within(&format!("{long} >&2; {long}"), &[], 1_000_000).unwrap();
     assert_eq!([stdout.len(), stderr.len()], [1_000_000; 2]);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_program_on_windows_writes_what_fits() {
+    let read = |command: &str, size| {
+        let mut shell = Command::new("cmd.exe");
+        shell.args(["/d", "/c", command]);
+        let outputs = Outputs::of(&mut shell).unwrap();
+        let mut program = shell.spawn().unwrap();
+        drop(shell);
+        let output = outputs.read(size);
+        let _ = program.kill();
+        program.wait().unwrap();
+        output
+    };
+    let both = "echo out&echo err>&2";
+    assert_eq!(read(both, 5).unwrap(), [b"out\r\n", b"err\r\n"]);
+    // The first program goes on for half a minute, and holds both pipes.
+    let left_behind = "start /b ping -n 30 127.0.0.1&for /l %i in (0,0,1) do @echo more";
+    let start = std::time::Instant::now();
+    let refused = read(left_behind, 1000).unwrap_err();
+    assert_eq!(refused.kind(), ErrorKind::FileTooLarge);
+    assert!(start.elapsed().as_secs() < 15);
 }
 
 #[test]

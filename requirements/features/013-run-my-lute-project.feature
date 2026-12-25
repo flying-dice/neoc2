@@ -195,8 +195,8 @@ Feature: Run my Lute project
       print(tostring(duration.seconds(3) / 2.5), tostring(duration.milliseconds(800) * 1.5))
       print(duration.create(18143999, 999999999):toDays())
       print(tostring(duration.nanoseconds(2 ^ 33 * 1e9 + 999999488))) -- `//` gives a second too many
-      print(tostring(duration.milliseconds(2 ^ 62 + 25600)))
-      print(tostring(duration.seconds(2 ^ 47 + 2 ^ 45) * (0.5 + 2 ^ -53)))
+      print(tostring(duration.milliseconds(2 ^ 62 + 25600))) -- the same
+      print(tostring(duration.seconds(2 ^ 47 + 2 ^ 45) * (0.5 + 2 ^ -53))) -- more than 128 bits on the way
       """
     When I run `neoc main.luau`
     Then stdout is:
