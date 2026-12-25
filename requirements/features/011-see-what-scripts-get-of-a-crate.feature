@@ -175,6 +175,23 @@ Feature: See what scripts get of a crate
             pub fn reserve(&self, _: u32) {}
             pub fn try_reserve(&self, _: u32) -> bool { false }
         }
+        pub struct Crate(Vec<u8>);
+        impl Crate {
+            pub fn with_capacity(most: usize) -> Result<Self, std::collections::TryReserveError> {
+                let mut all = Vec::new();
+                all.try_reserve(most)?;
+                Ok(Self(all))
+            }
+            pub fn try_reserve(&mut self, more: usize) -> Result<(), std::collections::TryReserveError> {
+                self.0.try_reserve(more)
+            }
+        }
+        pub struct Shelf;
+        impl Shelf {
+            #[allow(non_upper_case_globals)]
+            pub const try_reserve: u32 = 3;
+            pub fn reserve(&self, _: u32) {}
+        }
         """
       When I ask for the report of `shop`
       Then the report lists only:
@@ -184,6 +201,12 @@ Feature: See what scripts get of a crate
         - method `shop::Basket::reserve`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
         - method `shop::Basket::try_reserve`: offered as `(&mut Basket, usize) -> (), or the error 'try_reserve_error'`
         - associated function `shop::Basket::with_capacity`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
+        - struct `shop::Crate`: a table
+        - method `shop::Crate::try_reserve`: offered as `(&mut Crate, usize) -> (), or the error 'try_reserve_error'`
+        - associated function `shop::Crate::with_capacity`: offered as `(usize) -> Crate, or the error 'try_reserve_error'`
+        - struct `shop::Shelf`: a table
+        - method `shop::Shelf::reserve`: offered as `(&Shelf, u32) -> ()`
+        - associated constant `shop::Shelf::try_reserve`: not available: scripts only get functions
         - struct `shop::Till`: a table
         - method `shop::Till::reserve`: offered as `(&Till, u32) -> ()`
         - method `shop::Till::try_reserve`: offered as `(&Till, u32) -> bool`

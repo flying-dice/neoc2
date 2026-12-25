@@ -67,7 +67,7 @@ impl Plan {
         // Without anything for scripts, the table of the crate is empty, but there.
         root.table_on = self.systems.clone();
         root.offered_on = self.systems.clone();
-        for (of, systems) in held_types {
+        for (of, systems) in held_types.iter().filter(|(of, _)| !of.is_hidden) {
             if let Some(mut names) = names_inside(&self.crate_name, &of.path)
                 && let Some(entry) =
                     names.try_fold(&mut root, |entry, name| entry.members.get_mut(name))
@@ -123,13 +123,6 @@ impl<'a> Entry<'a> {
             exists_on: only(&self.exists_on),
             not_available: Vec::new(),
         }
-    }
-
-    /// Whether scripts can hold values of its type on every system where it is a table. On the others it can be a module, or
-    /// the table of a type that no function there takes or gives.
-    pub fn is_always_of_held_type(&self) -> bool {
-        let held_on = self.held_type.as_ref().map(|(_, systems)| systems);
-        held_on.is_some_and(|held_on| self.table_on.is_subset(held_on))
     }
 
     pub fn is_table(&self) -> bool {

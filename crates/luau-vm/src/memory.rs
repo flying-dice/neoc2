@@ -26,10 +26,10 @@ use crate::tags;
 /// [`Anything`](crate::Anything). In a new VM, the first one is due when the program holds 64 MB. If the program gives
 /// back memory by itself, less than before is enough for the next one.
 ///
-/// The count is that of the whole program, but for the last few kilobytes of each thread. Each VM compares it with a threshold of its
-/// own, and collects only its own garbage. What Luau itself holds does not count, since its collector knows that. But the more it holds, the longer a
-/// collection takes. So a VM whose own values take more than the 64 MB, and more than the program held after the last
-/// collection, waits until the program holds that much more.
+/// The count is that of the whole program, but for the last few kilobytes of each thread. Each VM compares it with a
+/// threshold of its own, and collects only its own garbage. What Luau itself holds does not count, since its collector
+/// knows that. But the more it holds, the longer a collection takes. So a VM whose own values take more than the 64 MB, and
+/// more than the program held after the last collection, waits until the program holds that much more.
 pub struct CountingAllocator;
 
 /// How many bytes the program asked for, less those that it gave back.

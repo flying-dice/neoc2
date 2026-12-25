@@ -103,7 +103,7 @@ A line of the report says one of these:
     them is still offered, because a compiled crate does not say so. `std::process::exit` is offered too. A second `Module` can refuse them, as
     described below.
   - "it aborts the program if there is too little memory, and `try_reserve` fails instead": `with_capacity`, `reserve` or `reserve_exact` of a type
-    that has `try_reserve` too. In Rust, an allocation that fails ends the program. Others that allocate as much as a script says are still offered.
+    whose `try_reserve` fails with Rust's `TryReserveError`, unless they give a `Result` themselves. In Rust, an allocation that fails ends the program. Others that allocate as much as a script says are still offered.
   - "rustc refuses it: its path leads to another item": as with a function `Shape::Circle` of an enum with a variant `Circle(f64)`. Rust calls the
     variant.
   - "a compiled crate does not say whether its `extern crate` is hidden": a `pub use` does say it. So what `alloc` offers is there with
@@ -163,7 +163,7 @@ and `&mut String` are not available. Nor are types without a fixed size, such as
   Its name comes from the path:
   - the public one in the crate, as in `time_Duration` for `std::time::Duration`, also if another crate defines it: with
     `pub use std::time::Duration as Age`, it is `shop.Age`
-  - without one, that of the crate that defines it: `std_time_Duration`
+  - without one, the path that rustc prints for it: `std_time_Duration`, though `core` defines it
   - what Luau has no letter for becomes `_`, as in `Gr__e` for `Größe`
   - there is a `_` behind it in each of these cases: the name has no capital letter, as in `held_number_` for `held::number`, it ends in
     `Functions`, or another type has it already

@@ -44,7 +44,9 @@ impl Plan {
         printer: &SignaturePrinter<'_>,
     ) {
         let name = &printer.names[of];
-        let functions = root.find(&self.crate_name, &of.path);
+        let functions = (!of.is_hidden)
+            .then(|| root.find(&self.crate_name, &of.path))
+            .flatten();
         // Elsewhere, a module can have the path, whose functions are no methods.
         let functions = functions.map(|entry| entry.only_on(held_on));
         let functions = functions.filter(Entry::is_table);
@@ -69,7 +71,7 @@ impl Plan {
         has_functions: bool,
         printer: &SignaturePrinter<'_>,
     ) -> String {
-        if !self.brings_methods_of(of) {
+        if !self.knows_all_methods_of(of) {
             // The module of the other crate gives it more methods, which this file does not know. With `any`, Luau also takes
             // the type for the one in the file of that crate. With the functions above, it does not: their first parameter is
             // another type.
@@ -81,8 +83,8 @@ impl Plan {
         }
     }
 
-    /// The module of `std` also brings the methods of the types that it passes on from `core` and `alloc`.
-    fn brings_methods_of(&self, of: &HeldType) -> bool {
+    /// Whether no other module can give the type more methods. That of `std` also has the methods of the types that it passes on from `core` and `alloc`.
+    fn knows_all_methods_of(&self, of: &HeldType) -> bool {
         let crates = match &*self.crate_name {
             "std" => &["std", "core", "alloc"][..],
             other => &[other],
@@ -308,7 +310,8 @@ impl Entry<'_> {
                 *text += " & ";
             }
             match &self.held_type {
-                Some((of, _)) if self.is_always_of_held_type() => {
+                // Elsewhere it can be a module, or the table of a type that no function there takes or gives.
+                Some((of, held_on)) if self.table_on.is_subset(held_on) => {
                     *text += &printer.table_name(of);
                 }
                 _ => self.write_table(text, indentation, &self.table_on, printer),

@@ -125,6 +125,9 @@ pub struct HeldType {
     /// Where Rust source finds it, such as `std::time::Duration`. For a type without a public name in the crate or
     /// elsewhere, where it is defined, so Rust source cannot always have it.
     pub path: String,
+    /// Whether the crate has no public name for it. Then what the crate has at the same path is something else, such as the
+    /// type of a newer version of itself.
+    pub is_hidden: bool,
     /// Where the type is defined, with the systems on which a function has it from there. Each system can define it elsewhere.
     pub definitions: BTreeMap<Definition, Systems>,
 }
@@ -147,8 +150,9 @@ impl HeldType {
     ///
     /// - A plan does not know the definition for a system where no function of its crate has the type. So a type with several
     ///   definitions is another one in the file of a crate that has it on fewer systems.
-    /// - A plan only knows the versions of a crate that its own crate uses. If one uses two, their types are other ones than in
-    ///   the file of a crate that uses one. If two crates each use another one, their two types have the same.
+    /// - A plan only knows the versions of a crate that its own crate uses. If one crate uses two versions, their types are
+    ///   other ones than in the file of a crate that uses one. If two crates use a different version each, the types of both
+    ///   versions have the same identity.
     pub(crate) fn identity(&self) -> String {
         let all: Systems = self.definitions.values().flatten().cloned().collect();
         let definitions = self.definitions.iter();
