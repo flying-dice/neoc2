@@ -692,7 +692,6 @@ name = "lute"
 version = "0.1.0"
 dependencies = [
  "libc",
- "module-bindgen",
  "same-file",
  "tempfile",
 ]

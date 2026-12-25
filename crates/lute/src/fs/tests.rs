@@ -160,6 +160,17 @@ fn a_file_that_nobody_may_write_can_be_copied_onto_itself() {
 }
 
 #[test]
+fn a_file_that_is_open_to_read_does_not_even_take_nothing() {
+    let folder = TempDir::new().unwrap();
+    let path = within(&folder, "file");
+    put(&path, b"content");
+    let file = open_to_read(&path).unwrap();
+    assert!(write(file, b"").is_err());
+    assert!(write(file, b"more").is_err());
+    close(file).unwrap();
+}
+
+#[test]
 fn a_file_with_more_than_a_text_can_have_is_an_error() {
     let folder = TempDir::new().unwrap();
     let path = within(&folder, "file");
@@ -243,16 +254,21 @@ fn a_new_copy_gets_the_permissions_of_the_source() {
 fn a_copy_does_not_show_others_what_the_source_hides() {
     for (source_mode, old_mode, expected) in [
         (0o600, 0o644, 0o600),
-        (0o440, 0o666, 0o640),
+        (0o400, 0o666, 0o400),
         (0o755, 0o600, 0o600),
     ] {
         let folder = TempDir::new().unwrap();
         let old = folder.path().join("old");
         put_with_mode(&folder.path().join("source"), "new", source_mode);
         put_with_mode(&old, "mine", old_mode);
+        let mut open_before = File::open(&old).unwrap();
         copy(&within(&folder, "source"), &within(&folder, "old")).unwrap();
         assert_eq!(std::fs::read(&old).unwrap(), b"new");
         assert_eq!(mode_of(&old), expected);
+        let mut seen = String::new();
+        open_before.read_to_string(&mut seen).unwrap();
+        let shows_more = old_mode != expected;
+        assert_eq!(seen, if shows_more { "mine" } else { "new" });
     }
 }
 

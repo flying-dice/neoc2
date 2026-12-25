@@ -45,8 +45,9 @@ code](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md).
 
 ## Now
 
-The plan, [the report](features/011-see-what-scripts-get-of-a-crate.feature) and [the Luau
-types](features/014-check-scripts-against-a-crate.feature). In a checkout of this repository, this installs it:
+The plan, [the report](features/011-see-what-scripts-get-of-a-crate.feature), [the Luau
+types](features/014-check-scripts-against-a-crate.feature) and [the bindings](features/015-offer-a-crate-to-scripts.feature). In a checkout of this
+repository, this installs it:
 
     cargo install --debug --locked --path crates/module-bindgen
 
@@ -60,10 +61,17 @@ And this prints its Luau types:
 
     module-bindgen --types shop
 
-Both take the name that the package has for the crate. `std`, `core` and `alloc` are always there. If the package calls another crate `core`, only
-that one gets a report under this name, and so with `alloc`. The package must have the Rust version of our `rust-toolchain.toml`. It must not rename
-`luau-vm`, and must not call another crate `std`, because the bindings use both names. The report and the types are about the system on which you run
-it.
+And this prints its bindings, for a file `bindings.rs` of the package:
+
+    module-bindgen --bindings shop
+
+The package passes them to `luau-vm`, and then `require("@rust/shop")` works in its scripts:
+
+    vm.add_require(files, &[bindings::MODULE])?;
+
+All three take the name that the package has for the crate. `std`, `core` and `alloc` are always there. If the package calls another crate `core`,
+only that one gets a report under this name, and so with `alloc`. The package must have the Rust version of our `rust-toolchain.toml`. It must not
+rename `luau-vm`, and must not call another crate `std`, because the bindings use both names. What it prints is about the system on which you run it.
 
 These are two programs. `module-bindgen` has cargo build the package, which also runs its build script and macros, and
 [asks cargo](../decisions/2026-12-24-ask-cargo-for-its-build-plan.md) which crates the package uses, where they are, and which rustc it takes. Then it
@@ -77,7 +85,7 @@ that they use.
 
 A line of the report says one of these:
 
-- **a table**: a module or a type, with what is inside. If nothing there is for scripts, the bindings will leave it out.
+- **a table**: a module or a type, with what is inside. If nothing there is for scripts, the name is refused in the bindings.
 - **offered as** a signature: a script can call the function. There is one signature for each choice of types that fits. If the function can fail,
   its error must implement `Error`. A script gets a code, and what the error displays as the message. The code comes from [the same
   rule](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md) for every crate, so to implement `luau-vm`'s `ErrorCode` changes nothing.
@@ -111,6 +119,28 @@ These have no line:
 - what an `impl` of a trait gives to a type: it comes with objects
 - what is inside any other alias, such as `type Old = New`, or a crate's own `type Result<T> = std::result::Result<T, Error>`
 
+The bindings are a file of Rust source with one `luau_vm::Module` for the crate, and one inside it for each table.
+
+- To read a name that is not available is an error with the reason from the report, as in "transmute is not available: it is unsafe". Other names
+  are `nil`, as in any table. What is inside a refused name, or in a type without a name, a script cannot even ask for.
+- If Rust lets the caller choose a type, what the script passes decides: a number, or a text.
+- A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones,
+  and which can refuse some, such as one that ends the program. The types do not know of that.
+
+## Lute
+
+`neoc` has the bindings of `lute`, and they are committed. A test makes them again and fails if anything but the line endings differs. After a change
+that is meant, this writes the new ones, in seconds:
+
+    ACCEPT=1 cargo test --package module-bindgen --test committed
+
+They are for Linux, Windows and macOS, on x86-64 and ARM, and it does not matter on which of them you run this. rustc only needs its std for each
+system, which `rust-toolchain.toml` names, and nothing is linked, so no C++ compiler for them. The plans of all systems become one. What only some
+have is behind a `#[cfg(..)]` in the bindings, and the types and the report say so in words, also of a
+single signature. On the others, the name is an error such as "unix is not available: scripts only get it on linux and macos".
+
+## The Luau types
+
 The Luau types are a file for Luau's checker and for editors, which find it through `require`. Until the package manager puts it into a project, do it
 by hand: save it as `rust/shop.luau`, and have this in `.luaurc`:
 
@@ -121,6 +151,8 @@ functions from the program that offers them, and nothing from here.
 
 - They have every function that the report offers, under the same path, and nothing else. A module or a type is only in there if it has one inside.
 - If Rust lets the caller choose a type, the function has all its signatures, as in `((value: number) -> string) & ((value: string) -> string)`.
+- Luau's checker does not know the system. So if a function gives a number on one and an integer on another, its result is `number | i64`, and the
+  documentation says which is where.
 - `u64` and `i64` are types of their own, as in a script. A parameter takes a number too, which must be whole and in range when the script runs. The
   checker sees a table with a metatable there, so it does not report `#count`, which is an error in a script. It does not know `u64` and `i64` as
   results of `typeof` either, so cast the result before you compare it: `(typeof(count) :: string) == "u64"`.
@@ -142,9 +174,9 @@ their types](../decisions/2026-12-23-install-modules-as-packages.md).
 
 [Rust's standard library](features/005-use-rusts-standard-library.feature), in this order:
 
-1. `std.fs.read_to_string`: text in, text or an error out. Brings the bindings, which are printed from the plan.
-2. What a script cannot use says so.
-3. Objects, first those without type parameters, such as `Duration`, then `BTreeMap`.
+1. The generated files of std, in a crate of their own, and `require("@rust/std")` in `neoc`
+2. Objects without type parameters, such as `Duration`
+3. `BTreeMap`
 
 ## Later
 

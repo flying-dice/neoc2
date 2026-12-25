@@ -11,5 +11,4 @@ same-file = "1"
 libc = "0.2"
 
 [dev-dependencies]
-module-bindgen = { path = "../module-bindgen" }
 tempfile = "3"

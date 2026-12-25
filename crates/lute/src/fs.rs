@@ -32,11 +32,10 @@ pub fn open_to_write(path: &[u8], mode: &str) -> Result<usize, Error> {
 /// As [`open_to_write`], but to read the file too, and each mode has a `+` behind it. With the mode `r+`, the file must
 /// be there, and keeps what is in it.
 pub fn open_to_read_and_write(path: &[u8], mode: &str) -> Result<usize, Error> {
-    let options = match mode.strip_suffix('+') {
-        Some("r") => Some(OpenOptions::new().write(true).clone()),
-        Some(mode) => write_options_for_mode(mode),
-        None => None,
-    };
+    if mode == "r+" {
+        return open(path, OpenOptions::new().read(true).write(true));
+    }
+    let options = mode.strip_suffix('+').and_then(write_options_for_mode);
     let mut options = options.ok_or_else(|| Error::UnknownMode(mode.to_owned()))?;
     open(path, options.read(true))
 }
@@ -83,8 +82,12 @@ fn read_all_within(handle: usize, size: usize) -> Result<Vec<u8>, Error> {
 
 /// Writes all of it where the last call has stopped, or at the end of a file that was opened with the mode `a` or `a+`.
 pub fn write(handle: usize, contents: &[u8]) -> Result<(), Error> {
-    let file = handles::get(handle)?;
-    (&*file).write_all(contents).map_err(Error::Writing)
+    let mut file = &*handles::get(handle)?;
+    // `write_all` does not ask the system about nothing, and so would accept a file that is only open to read.
+    if contents.is_empty() {
+        return file.write(contents).map(|_| ()).map_err(Error::Writing);
+    }
+    file.write_all(contents).map_err(Error::Writing)
 }
 
 /// Nothing can use the handle afterwards.
@@ -192,9 +195,10 @@ fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
 }
 
 /// Copies what is in the file. A new file gets the permissions of the source, without the set-user-ID, set-group-ID and
-/// sticky bits and without what the umask takes away. A file that is there keeps its owner and its other names, but loses
-/// what its permissions give to others and the source does not. Lute differs: it gives any target all permissions of the
-/// source. A file copied onto itself stays as it is, whatever names it has.
+/// sticky bits and without what the umask takes away. A file that is there keeps its owner, its permissions and its other
+/// names, unless it would show others more than the source does: then a new file takes the place of this name. Lute
+/// differs: it always writes into the file that is there, and gives it all permissions of the source. A file copied onto
+/// itself stays as it is, whatever names it has.
 pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
     let (source, target) = (path_of(source)?, path_of(target)?);
     copy_file(source, target).map_err(failed_between("Error copying file", source, "to", target))
@@ -209,54 +213,72 @@ fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
         let problem = "the source is not a regular file";
         return Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
     }
+    let source_identity = Handle::from_file(source.try_clone()?)?;
     let mut options = OpenOptions::new();
-    options.write(true).create(true).truncate(false);
+    options.write(true);
     // From the start, or others could open a new file before it has the permissions of the source.
     #[cfg(unix)]
     {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
         options.mode(about_source.permissions().mode() & 0o777);
     }
-    #[cfg(not(unix))]
-    let is_new = !target.exists();
-    let source_identity = Handle::from_file(source.try_clone()?)?;
-    let mut target = match options.open(target) {
-        Ok(target) => target,
+    let (mut target_file, is_new) = match open_or_create(target, &options) {
+        Ok(opened) => opened,
         // Nobody needs to write to a file that is copied onto itself.
         Err(_) if leads_to(target, &source_identity) => return Ok(()),
         Err(error) => return Err(error),
     };
-    if Handle::from_file(target.try_clone()?)? == source_identity {
+    if Handle::from_file(target_file.try_clone()?)? == source_identity {
         return Ok(());
     }
-    // A pipe or a device cannot be emptied.
-    if target.metadata()?.is_file() {
-        #[cfg(unix)]
-        hide_as(&about_source, &target)?;
-        target.set_len(0)?;
+    let about_target = target_file.metadata()?;
+    #[cfg(unix)]
+    if !is_new && shows_more(&about_target, &about_source) {
+        // Not with other permissions, because whoever has the old file open can read it for as long as they like.
+        let path = target.canonicalize()?;
+        fs::remove_file(&path)?;
+        target_file = options.create_new(true).open(path)?;
     }
-    io::copy(&mut source, &mut target)?;
+    // A pipe or a device cannot be emptied.
+    if about_target.is_file() {
+        target_file.set_len(0)?;
+    }
+    io::copy(&mut source, &mut target_file)?;
     // Without a mode, whether a file is read only is all that there is to take over.
     #[cfg(not(unix))]
     if is_new {
-        target.set_permissions(about_source.permissions())?;
+        target_file.set_permissions(about_source.permissions())?;
     }
     Ok(())
 }
 
-/// Takes from others what they may do with the target and not with the source. Before the target is emptied, so that it
-/// keeps what is in it if this is not allowed.
+/// Whether anyone but the owner may do more with the regular file `target` than with `source`.
 #[cfg(unix)]
-fn hide_as(about_source: &fs::Metadata, target: &File) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
+fn shows_more(target: &fs::Metadata, source: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
 
-    const OF_THE_OWNER: u32 = 0o700;
-    let mode = target.metadata()?.permissions().mode() & 0o7777;
-    let hidden = mode & (about_source.permissions().mode() | OF_THE_OWNER);
-    if hidden == mode {
-        return Ok(());
+    let of_others = source.mode() & 0o007;
+    // Who is in one group need not be in the other.
+    let same_group = target.gid() == source.gid();
+    let of_group = if same_group {
+        source.mode() & 0o070
+    } else {
+        of_others << 3
+    };
+    target.is_file() && target.mode() & 0o077 & !(of_group | of_others) != 0
+}
+
+/// Also says whether the file is new.
+fn open_or_create(path: &Path, options: &OpenOptions) -> io::Result<(File, bool)> {
+    match options.clone().create_new(true).open(path) {
+        Ok(file) => Ok((file, true)),
+        // To create it is only for a link that leads to nothing yet.
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            let file = options.clone().create(true).truncate(false).open(path)?;
+            Ok((file, false))
+        }
+        Err(error) => Err(error),
     }
-    target.set_permissions(fs::Permissions::from_mode(hidden))
 }
 
 /// On Unix this does not wait at a pipe until someone writes to it, so that its type can be looked at.
