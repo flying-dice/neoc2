@@ -781,7 +781,7 @@ pub mod chosen {
 
 /// Types with parameters, for which the script chooses.
 pub mod containers {
-    use std::{borrow::Borrow, collections::BTreeMap, marker::PhantomData};
+    use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet}, marker::PhantomData};
 
     pub struct Pairs<K, V>(BTreeMap<K, V>);
 
@@ -850,12 +850,101 @@ pub mod containers {
         }
     }
 
+    /// No argument says what `S` is, so the binding has to name the type with its default.
+    pub struct OnlyDefault<S = u8>(PhantomData<S>);
+
+    impl<S> OnlyDefault<S> {
+        pub fn new() -> Self {
+            Self(PhantomData)
+        }
+    }
+
+    /// Luau has no name for the type parameter of the container, but it is the same one for the key.
+    pub fn is_in<Q: Ord + ?Sized>(all: &BTreeSet<impl Borrow<Q> + Ord>, key: &Q) -> bool {
+        all.contains(key)
+    }
+
     /// Scripts have no functions of it here, because this crate does not pass it on.
     pub fn list<T>(first: T) -> Vec<T> {
         vec![first]
     }
 
     pub fn close_list<T>(_: Vec<T>) {}
+}
+
+/// Types that Rust can loop over a reference to.
+pub mod loops {
+    use std::{array, fmt, option, slice};
+
+    /// The functions that give them, and nothing else, so scripts can hold them.
+    pub fn all() -> ((Names, Prices), (Gaps, Lines)) {
+        loop {}
+    }
+
+    pub struct Names(Vec<String>);
+
+    /// A script cannot tell a copy of a text from the text.
+    impl<'a> IntoIterator for &'a Names {
+        type Item = &'a String;
+        type IntoIter = slice::Iter<'a, String>;
+        fn into_iter(self) -> Self::IntoIter {
+            self.0.iter()
+        }
+    }
+
+    pub struct Prices([(Fruit, Option<u32>); 1]);
+
+    /// Only the first result must not be `nil`.
+    impl IntoIterator for &Prices {
+        type Item = (Fruit, Option<u32>);
+        type IntoIter = array::IntoIter<Self::Item, 1>;
+        fn into_iter(self) -> Self::IntoIter {
+            self.0.into_iter()
+        }
+    }
+
+    /// Scripts only get one from the loop above.
+    #[derive(Clone, Copy)]
+    pub struct Fruit(u8);
+
+    impl<'a> IntoIterator for &'a Fruit {
+        type Item = &'a u8;
+        type IntoIter = option::IntoIter<&'a u8>;
+        fn into_iter(self) -> Self::IntoIter {
+            Some(&self.0).into_iter()
+        }
+    }
+
+    pub struct Gaps(Vec<Option<u32>>);
+
+    impl<'a> IntoIterator for &'a Gaps {
+        type Item = &'a Option<u32>;
+        type IntoIter = slice::Iter<'a, Option<u32>>;
+        fn into_iter(self) -> Self::IntoIter {
+            self.0.iter()
+        }
+    }
+
+    pub struct Lines;
+
+    impl IntoIterator for &Lines {
+        type Item = Result<String, fmt::Error>;
+        type IntoIter = option::IntoIter<Self::Item>;
+        fn into_iter(self) -> Self::IntoIter {
+            None.into_iter()
+        }
+    }
+
+    /// No function gives one.
+    pub struct Unseen;
+
+    impl IntoIterator for &Unseen {
+        type Item = u8;
+        type IntoIter = option::IntoIter<u8>;
+        fn into_iter(self) -> Self::IntoIter {
+            None.into_iter()
+        }
+    }
 }
 
 /// What a script passes lives for the call.

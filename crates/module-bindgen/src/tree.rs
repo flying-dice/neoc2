@@ -11,6 +11,9 @@ use crate::{
 pub const INDENTATION: &str = "    ";
 const NOTHING_INSIDE: &str = "scripts can use nothing in it";
 
+/// The bindings of each function, and on which systems it has them.
+pub type FunctionsByName<'a> = BTreeMap<&'a str, Vec<(Systems, Vec<Binding>)>>;
+
 /// What scripts find under a name: a function or a table. It can be one on some systems and the other elsewhere.
 #[derive(Default)]
 pub struct Entry<'a> {
@@ -140,10 +143,7 @@ impl<'a> Entry<'a> {
     }
 
     /// The same table with other bindings for its functions, and only with those. What is a table in it goes too.
-    pub fn with_functions(
-        &self,
-        functions: &'a BTreeMap<&'a str, Vec<(Systems, Vec<Binding>)>>,
-    ) -> Self {
+    pub fn with_functions(&self, functions: &'a FunctionsByName<'a>) -> Self {
         let mut table = self.only_on(&self.table_on);
         table.members.retain(|name, _| functions.contains_key(name));
         for (name, entry) in &mut table.members {

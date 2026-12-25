@@ -40,6 +40,16 @@ Feature: Offer a crate to scripts
           pub fn count(&self, name: &K) -> Option<&V> { self.0.get(name) }
           pub fn first(&self) -> Option<(&K, &V)> { self.0.first_key_value() }
       }
+      impl<'a, K, V> IntoIterator for &'a Stock<K, V> {
+          type Item = (&'a K, &'a V);
+          type IntoIter = std::collections::btree_map::Iter<'a, K, V>;
+          fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+      }
+      impl<'a> IntoIterator for &'a Basket {
+          type Item = &'a String;
+          type IntoIter = std::slice::Iter<'a, String>;
+          fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+      }
       pub fn close<T>(_: T) {}
       """
     And a package that uses `shop` and `luau-vm`
@@ -134,6 +144,43 @@ Feature: Offer a crate to scripts
       nil	3	true	nil
       5	five
       """
+
+  Scenario: A script loops over a value as Rust does over a reference to it
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      local stock = shop.Stock.new()
+      stock:put("pears", 3)
+      stock:put("apples", 5)
+      for name, count in stock do print(name, count, stock:count(name)) end
+      local basket = shop.Basket.new()
+      basket:put("plum")
+      for fruit in basket do print(fruit) end
+      """
+    Then it prints:
+      """
+      apples	5	5
+      pears	3	3
+      plum
+      """
+
+  Scenario Outline: To change or give away a value ends the loops over it
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      local stock = shop.Stock.new()
+      stock:put("pears", 3)
+      for name in stock do
+        <change>
+      end
+      """
+    Then it fails with "main.luau:4:"
+    And it fails with "'<function>' ended this loop"
+
+    Examples:
+      | change              | function |
+      | stock:put(name, 4)  | put      |
+      | shop.close(stock)   | close    |
 
   Scenario Outline: What a container cannot hold is an error
     When the package runs a script `main.luau` containing:

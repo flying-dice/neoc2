@@ -18,14 +18,14 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     name: c"Layout",
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"align", ::std::alloc::Layout::align),
-                        ::luau_vm::Offer::new(c"align_to", |a0: &::std::alloc::Layout, a1: usize| ::std::result::Result::map_err(::std::result::Result::map(::std::alloc::Layout::align_to(a0, a1), ::luau_vm::Object::new), |error| ::luau_vm::Coded::new(&error, "layout_error"))),
-                        ::luau_vm::Offer::new(c"extend", |a0: &::std::alloc::Layout, a1: &::std::alloc::Layout| ::std::result::Result::map_err(::std::result::Result::map(::std::alloc::Layout::extend(a0, *a1), |result| { let (one, other) = result; (::luau_vm::Object::new(one), other) }), |error| ::luau_vm::Coded::new(&error, "layout_error"))),
-                        ::luau_vm::Offer::new(c"extend_packed", |a0: &::std::alloc::Layout, a1: &::std::alloc::Layout| ::std::result::Result::map_err(::std::result::Result::map(::std::alloc::Layout::extend_packed(a0, *a1), ::luau_vm::Object::new), |error| ::luau_vm::Coded::new(&error, "layout_error"))),
-                        ::luau_vm::Offer::new(c"for_value", |a0: &str| ::luau_vm::Object::new(::std::alloc::Layout::for_value(a0))),
-                        ::luau_vm::Offer::new(c"from_size_align", |a0: usize, a1: usize| ::std::result::Result::map_err(::std::result::Result::map(::std::alloc::Layout::from_size_align(a0, a1), ::luau_vm::Object::new), |error| ::luau_vm::Coded::new(&error, "layout_error"))),
-                        ::luau_vm::Offer::new(c"pad_to_align", |a0: &::std::alloc::Layout| ::luau_vm::Object::new(::std::alloc::Layout::pad_to_align(a0))),
-                        ::luau_vm::Offer::new(c"repeat", |a0: &::std::alloc::Layout, a1: usize| ::std::result::Result::map_err(::std::result::Result::map(::std::alloc::Layout::repeat(a0, a1), |result| { let (one, other) = result; (::luau_vm::Object::new(one), other) }), |error| ::luau_vm::Coded::new(&error, "layout_error"))),
-                        ::luau_vm::Offer::new(c"repeat_packed", |a0: &::std::alloc::Layout, a1: usize| ::std::result::Result::map_err(::std::result::Result::map(::std::alloc::Layout::repeat_packed(a0, a1), ::luau_vm::Object::new), |error| ::luau_vm::Coded::new(&error, "layout_error"))),
+                        ::luau_vm::Offer::new(c"align_to", |a0: &::std::alloc::Layout, a1: usize| ::std::result::Result::map_err(::std::result::Result::map(::std::alloc::Layout::align_to(a0, a1), ::luau_vm::Object::<::std::alloc::Layout>::new), |error| ::luau_vm::Coded::new(&error, "layout_error"))),
+                        ::luau_vm::Offer::new(c"extend", |a0: &::std::alloc::Layout, a1: &::std::alloc::Layout| ::std::result::Result::map_err(::std::result::Result::map(::std::alloc::Layout::extend(a0, *a1), |result| { let (one, other) = result; (::luau_vm::Object::<::std::alloc::Layout>::new(one), other) }), |error| ::luau_vm::Coded::new(&error, "layout_error"))),
+                        ::luau_vm::Offer::new(c"extend_packed", |a0: &::std::alloc::Layout, a1: &::std::alloc::Layout| ::std::result::Result::map_err(::std::result::Result::map(::std::alloc::Layout::extend_packed(a0, *a1), ::luau_vm::Object::<::std::alloc::Layout>::new), |error| ::luau_vm::Coded::new(&error, "layout_error"))),
+                        ::luau_vm::Offer::new(c"for_value", |a0: &str| ::luau_vm::Object::<::std::alloc::Layout>::new(::std::alloc::Layout::for_value(a0))),
+                        ::luau_vm::Offer::new(c"from_size_align", |a0: usize, a1: usize| ::std::result::Result::map_err(::std::result::Result::map(::std::alloc::Layout::from_size_align(a0, a1), ::luau_vm::Object::<::std::alloc::Layout>::new), |error| ::luau_vm::Coded::new(&error, "layout_error"))),
+                        ::luau_vm::Offer::new(c"pad_to_align", |a0: &::std::alloc::Layout| ::luau_vm::Object::<::std::alloc::Layout>::new(::std::alloc::Layout::pad_to_align(a0))),
+                        ::luau_vm::Offer::new(c"repeat", |a0: &::std::alloc::Layout, a1: usize| ::std::result::Result::map_err(::std::result::Result::map(::std::alloc::Layout::repeat(a0, a1), |result| { let (one, other) = result; (::luau_vm::Object::<::std::alloc::Layout>::new(one), other) }), |error| ::luau_vm::Coded::new(&error, "layout_error"))),
+                        ::luau_vm::Offer::new(c"repeat_packed", |a0: &::std::alloc::Layout, a1: usize| ::std::result::Result::map_err(::std::result::Result::map(::std::alloc::Layout::repeat_packed(a0, a1), ::luau_vm::Object::<::std::alloc::Layout>::new), |error| ::luau_vm::Coded::new(&error, "layout_error"))),
                         ::luau_vm::Offer::new(c"size", ::std::alloc::Layout::size),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::alloc::Layout>()),
@@ -72,8 +72,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"x86_64",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"__cpuid", |a0: u32| ::luau_vm::Object::new(::std::arch::x86_64::__cpuid(a0))),
-                        ::luau_vm::Offer::new(c"__cpuid_count", |a0: u32, a1: u32| ::luau_vm::Object::new(::std::arch::x86_64::__cpuid_count(a0, a1))),
+                        ::luau_vm::Offer::new(c"__cpuid", |a0: u32| ::luau_vm::Object::<::std::arch::x86_64::CpuidResult>::new(::std::arch::x86_64::__cpuid(a0))),
+                        ::luau_vm::Offer::new(c"__cpuid_count", |a0: u32, a1: u32| ::luau_vm::Object::<::std::arch::x86_64::CpuidResult>::new(::std::arch::x86_64::__cpuid_count(a0, a1))),
                         ::luau_vm::Offer::new(c"__get_cpuid_max", ::std::arch::x86_64::__get_cpuid_max),
                         ::luau_vm::Offer::new(c"_bswap", ::std::arch::x86_64::_bswap),
                         ::luau_vm::Offer::new(c"_bswap64", ::std::arch::x86_64::_bswap64),
@@ -113,7 +113,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Module {
             name: c"ascii",
             functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"escape_default", |a0: u8| ::luau_vm::Object::new(::std::ascii::escape_default(a0))),
+                ::luau_vm::Offer::new(c"escape_default", |a0: u8| ::luau_vm::Object::<::std::ascii::EscapeDefault>::new(::std::ascii::escape_default(a0))),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
@@ -133,10 +133,10 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Backtrace",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"capture", || ::luau_vm::Object::new(::std::backtrace::Backtrace::capture())),
-                        ::luau_vm::Offer::new(c"disabled", || ::luau_vm::Object::new(::std::backtrace::Backtrace::disabled())),
-                        ::luau_vm::Offer::new(c"force_capture", || ::luau_vm::Object::new(::std::backtrace::Backtrace::force_capture())),
-                        ::luau_vm::Offer::new(c"status", |a0: &::std::backtrace::Backtrace| ::luau_vm::Object::new(::std::backtrace::Backtrace::status(a0))),
+                        ::luau_vm::Offer::new(c"capture", || ::luau_vm::Object::<::std::backtrace::Backtrace>::new(::std::backtrace::Backtrace::capture())),
+                        ::luau_vm::Offer::new(c"disabled", || ::luau_vm::Object::<::std::backtrace::Backtrace>::new(::std::backtrace::Backtrace::disabled())),
+                        ::luau_vm::Offer::new(c"force_capture", || ::luau_vm::Object::<::std::backtrace::Backtrace>::new(::std::backtrace::Backtrace::force_capture())),
+                        ::luau_vm::Offer::new(c"status", |a0: &::std::backtrace::Backtrace| ::luau_vm::Object::<::std::backtrace::BacktraceStatus>::new(::std::backtrace::Backtrace::status(a0))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::backtrace::Backtrace>()),
                     modules: || ::std::vec![
@@ -160,9 +160,9 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Box",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"allocator", |a0: &::std::boxed::Box<::luau_vm::Item>| ::luau_vm::Object::new(::std::clone::Clone::clone(::std::boxed::Box::allocator(a0)))),
+                        ::luau_vm::Offer::new(c"allocator", |a0: &::std::boxed::Box<::luau_vm::Item>| ::luau_vm::Object::<::std::alloc::Global>::new(::std::clone::Clone::clone(::std::boxed::Box::allocator(a0)))),
                         ::luau_vm::Offer::new(c"into_non_null", |a0: ::luau_vm::Object<::std::boxed::Box<::luau_vm::Item>>| ::luau_vm::Object::<::std::ptr::NonNull<::luau_vm::Item>>::new(::std::boxed::Box::into_non_null(a0.into_inner()))),
-                        ::luau_vm::Offer::new(c"into_non_null_with_allocator", |a0: ::luau_vm::Object<::std::boxed::Box<::luau_vm::Item>>| { let (one, other) = ::std::boxed::Box::into_non_null_with_allocator(a0.into_inner()); (::luau_vm::Object::<::std::ptr::NonNull<::luau_vm::Item>>::new(one), ::luau_vm::Object::new(other)) }),
+                        ::luau_vm::Offer::new(c"into_non_null_with_allocator", |a0: ::luau_vm::Object<::std::boxed::Box<::luau_vm::Item>>| { let (one, other) = ::std::boxed::Box::into_non_null_with_allocator(a0.into_inner()); (::luau_vm::Object::<::std::ptr::NonNull<::luau_vm::Item>>::new(one), ::luau_vm::Object::<::std::alloc::Global>::new(other)) }),
                         ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::boxed::Box<::luau_vm::Item>>::new(::std::boxed::Box::new(a0))),
                         ::luau_vm::Offer::new(c"new_in", |a0: ::luau_vm::Item, a1: &::std::alloc::Global| ::luau_vm::Object::<::std::boxed::Box<::luau_vm::Item>>::new(::std::boxed::Box::new_in(a0, *a1))),
                     ],
@@ -356,8 +356,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"is_le", |a0: &::std::cmp::Ordering| -> bool { ::std::cmp::Ordering::is_le(*a0) }),
                         ::luau_vm::Offer::new(c"is_lt", |a0: &::std::cmp::Ordering| -> bool { ::std::cmp::Ordering::is_lt(*a0) }),
                         ::luau_vm::Offer::new(c"is_ne", |a0: &::std::cmp::Ordering| -> bool { ::std::cmp::Ordering::is_ne(*a0) }),
-                        ::luau_vm::Offer::new(c"reverse", |a0: &::std::cmp::Ordering| ::luau_vm::Object::new(::std::cmp::Ordering::reverse(*a0))),
-                        ::luau_vm::Offer::new(c"then", |a0: &::std::cmp::Ordering, a1: &::std::cmp::Ordering| ::luau_vm::Object::new(::std::cmp::Ordering::then(*a0, *a1))),
+                        ::luau_vm::Offer::new(c"reverse", |a0: &::std::cmp::Ordering| ::luau_vm::Object::<::std::cmp::Ordering>::new(::std::cmp::Ordering::reverse(*a0))),
+                        ::luau_vm::Offer::new(c"then", |a0: &::std::cmp::Ordering, a1: &::std::cmp::Ordering| ::luau_vm::Object::<::std::cmp::Ordering>::new(::std::cmp::Ordering::then(*a0, *a1))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::cmp::Ordering>()),
                     modules: || ::std::vec![
@@ -701,24 +701,24 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Module {
             name: c"env",
             functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"args", || ::luau_vm::Object::new(::std::env::args())),
-                ::luau_vm::Offer::new(c"args_os", || ::luau_vm::Object::new(::std::env::args_os())),
-                ::luau_vm::Offer::new(c"current_dir", || ::std::result::Result::map_err(::std::result::Result::map(::std::env::current_dir(), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"current_exe", || ::std::result::Result::map_err(::std::result::Result::map(::std::env::current_exe(), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"home_dir", || ::std::option::Option::map(::std::env::home_dir(), ::luau_vm::Object::new)),
+                ::luau_vm::Offer::new(c"args", || ::luau_vm::Object::<::std::env::Args>::new(::std::env::args())),
+                ::luau_vm::Offer::new(c"args_os", || ::luau_vm::Object::<::std::env::ArgsOs>::new(::std::env::args_os())),
+                ::luau_vm::Offer::new(c"current_dir", || ::std::result::Result::map_err(::std::result::Result::map(::std::env::current_dir(), ::luau_vm::Object::<::std::path::PathBuf>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"current_exe", || ::std::result::Result::map_err(::std::result::Result::map(::std::env::current_exe(), ::luau_vm::Object::<::std::path::PathBuf>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"home_dir", || ::std::option::Option::map(::std::env::home_dir(), ::luau_vm::Object::<::std::path::PathBuf>::new)),
                 ::luau_vm::Offer::new(c"set_current_dir", |a0: &str| ::std::result::Result::map_err(::std::env::set_current_dir(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"temp_dir", || ::luau_vm::Object::new(::std::env::temp_dir())),
+                ::luau_vm::Offer::new(c"temp_dir", || ::luau_vm::Object::<::std::path::PathBuf>::new(::std::env::temp_dir())),
                 ::luau_vm::Offer::new(c"var", |a0: &str| ::std::result::Result::map_err(::std::env::var(a0), |error| ::luau_vm::Coded::new(&error, "var_error"))),
-                ::luau_vm::Offer::new(c"var_os", |a0: &str| ::std::option::Option::map(::std::env::var_os(a0), ::luau_vm::Object::new)),
-                ::luau_vm::Offer::new(c"vars", || ::luau_vm::Object::new(::std::env::vars())),
-                ::luau_vm::Offer::new(c"vars_os", || ::luau_vm::Object::new(::std::env::vars_os())),
+                ::luau_vm::Offer::new(c"var_os", |a0: &str| ::std::option::Option::map(::std::env::var_os(a0), ::luau_vm::Object::<::std::ffi::OsString>::new)),
+                ::luau_vm::Offer::new(c"vars", || ::luau_vm::Object::<::std::env::Vars>::new(::std::env::vars())),
+                ::luau_vm::Offer::new(c"vars_os", || ::luau_vm::Object::<::std::env::VarsOs>::new(::std::env::vars_os())),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
                 ::luau_vm::Module {
                     name: c"VarError",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"NotUnicode", |a0: ::luau_vm::Object<::std::ffi::OsString>| ::luau_vm::Object::new(::std::env::VarError::NotUnicode(a0.into_inner()))),
+                        ::luau_vm::Offer::new(c"NotUnicode", |a0: ::luau_vm::Object<::std::ffi::OsString>| ::luau_vm::Object::<::std::env::VarError>::new(::std::env::VarError::NotUnicode(a0.into_inner()))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::env::VarError>()),
                     modules: || ::std::vec![
@@ -749,7 +749,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"into_bytes", |a0: ::luau_vm::Object<::std::ffi::CString>| -> ::std::vec::Vec<u8> { ::std::ffi::CString::into_bytes(a0.into_inner()) }),
                         ::luau_vm::Offer::new(c"into_bytes_with_nul", |a0: ::luau_vm::Object<::std::ffi::CString>| -> ::std::vec::Vec<u8> { ::std::ffi::CString::into_bytes_with_nul(a0.into_inner()) }),
                         ::luau_vm::Offer::new(c"into_string", |a0: ::luau_vm::Object<::std::ffi::CString>| ::std::result::Result::map_err(::std::ffi::CString::into_string(a0.into_inner()), |error| ::luau_vm::Coded::new(&error, "into_string_error"))),
-                        ::luau_vm::Offer::new(c"new", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::ffi::CString::new(a0), ::luau_vm::Object::new), |error| ::luau_vm::Coded::new(&error, "nul_error"))),
+                        ::luau_vm::Offer::new(c"new", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::ffi::CString::new(a0), ::luau_vm::Object::<::std::ffi::CString>::new), |error| ::luau_vm::Coded::new(&error, "nul_error"))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::ffi::CString>()),
                     modules: || ::std::vec![
@@ -778,8 +778,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"IntoStringError",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"into_cstring", |a0: ::luau_vm::Object<::std::ffi::IntoStringError>| ::luau_vm::Object::new(::std::ffi::IntoStringError::into_cstring(a0.into_inner()))),
-                        ::luau_vm::Offer::new(c"utf8_error", |a0: &::std::ffi::IntoStringError| ::luau_vm::Object::new(::std::ffi::IntoStringError::utf8_error(a0))),
+                        ::luau_vm::Offer::new(c"into_cstring", |a0: ::luau_vm::Object<::std::ffi::IntoStringError>| ::luau_vm::Object::<::std::ffi::CString>::new(::std::ffi::IntoStringError::into_cstring(a0.into_inner()))),
+                        ::luau_vm::Offer::new(c"utf8_error", |a0: &::std::ffi::IntoStringError| ::luau_vm::Object::<::std::str::Utf8Error>::new(::std::ffi::IntoStringError::utf8_error(a0))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::ffi::IntoStringError>()),
                     modules: || ::std::vec![
@@ -805,7 +805,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"capacity", ::std::ffi::OsString::capacity),
                         ::luau_vm::Offer::new(c"clear", ::std::ffi::OsString::clear),
                         ::luau_vm::Offer::new(c"into_encoded_bytes", |a0: ::luau_vm::Object<::std::ffi::OsString>| -> ::std::vec::Vec<u8> { ::std::ffi::OsString::into_encoded_bytes(a0.into_inner()) }),
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::new(::std::ffi::OsString::new())),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::ffi::OsString>::new(::std::ffi::OsString::new())),
                         ::luau_vm::Offer::new(c"push", |a0: &mut ::std::ffi::OsString, a1: &str| -> () { ::std::ffi::OsString::push(a0, a1) }),
                         ::luau_vm::Offer::new(c"shrink_to", ::std::ffi::OsString::shrink_to),
                         ::luau_vm::Offer::new(c"shrink_to_fit", ::std::ffi::OsString::shrink_to_fit),
@@ -836,16 +836,16 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Module {
             name: c"fs",
             functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"canonicalize", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::canonicalize(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"canonicalize", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::canonicalize(a0), ::luau_vm::Object::<::std::path::PathBuf>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"copy", |a0: &str, a1: &str| ::std::result::Result::map_err(::std::fs::copy(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"create_dir", |a0: &str| ::std::result::Result::map_err(::std::fs::create_dir(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"create_dir_all", |a0: &str| ::std::result::Result::map_err(::std::fs::create_dir_all(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"exists", |a0: &str| ::std::result::Result::map_err(::std::fs::exists(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"hard_link", |a0: &str, a1: &str| ::std::result::Result::map_err(::std::fs::hard_link(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"metadata", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::metadata(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"metadata", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::metadata(a0), ::luau_vm::Object::<::std::fs::Metadata>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"read", |a0: &str| ::std::result::Result::map_err(::std::fs::read(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"read_dir", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::read_dir(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"read_link", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::read_link(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"read_dir", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::read_dir(a0), ::luau_vm::Object::<::std::fs::ReadDir>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"read_link", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::read_link(a0), ::luau_vm::Object::<::std::path::PathBuf>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"read_to_string", |a0: &str| ::std::result::Result::map_err(::std::fs::read_to_string(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"remove_dir", |a0: &str| ::std::result::Result::map_err(::std::fs::remove_dir(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"remove_dir_all", |a0: &str| ::std::result::Result::map_err(::std::fs::remove_dir_all(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
@@ -855,7 +855,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"set_times", |a0: &str, a1: &::std::fs::FileTimes| ::std::result::Result::map_err(::std::fs::set_times(a0, *a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"set_times_nofollow", |a0: &str, a1: &::std::fs::FileTimes| ::std::result::Result::map_err(::std::fs::set_times_nofollow(a0, *a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"soft_link", |a0: &str, a1: &str| ::std::result::Result::map_err(::std::fs::soft_link(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"symlink_metadata", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::symlink_metadata(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"symlink_metadata", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::symlink_metadata(a0), ::luau_vm::Object::<::std::fs::Metadata>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"write", |a0: &str, a1: &str| ::std::result::Result::map_err(::std::fs::write(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
             ],
             methods_of: ::std::option::Option::None,
@@ -864,7 +864,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     name: c"DirBuilder",
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"create", |a0: &::std::fs::DirBuilder, a1: &str| ::std::result::Result::map_err(::std::fs::DirBuilder::create(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::new(::std::fs::DirBuilder::new())),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::fs::DirBuilder>::new(::std::fs::DirBuilder::new())),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::fs::DirBuilder>()),
                     modules: || ::std::vec![
@@ -876,10 +876,10 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"DirEntry",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"file_name", |a0: &::std::fs::DirEntry| ::luau_vm::Object::new(::std::fs::DirEntry::file_name(a0))),
-                        ::luau_vm::Offer::new(c"file_type", |a0: &::std::fs::DirEntry| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::DirEntry::file_type(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"metadata", |a0: &::std::fs::DirEntry| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::DirEntry::metadata(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"path", |a0: &::std::fs::DirEntry| ::luau_vm::Object::new(::std::fs::DirEntry::path(a0))),
+                        ::luau_vm::Offer::new(c"file_name", |a0: &::std::fs::DirEntry| ::luau_vm::Object::<::std::ffi::OsString>::new(::std::fs::DirEntry::file_name(a0))),
+                        ::luau_vm::Offer::new(c"file_type", |a0: &::std::fs::DirEntry| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::DirEntry::file_type(a0), ::luau_vm::Object::<::std::fs::FileType>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"metadata", |a0: &::std::fs::DirEntry| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::DirEntry::metadata(a0), ::luau_vm::Object::<::std::fs::Metadata>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"path", |a0: &::std::fs::DirEntry| ::luau_vm::Object::<::std::path::PathBuf>::new(::std::fs::DirEntry::path(a0))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::fs::DirEntry>()),
                     modules: || ::std::vec![
@@ -890,20 +890,20 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"File",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"create", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::File::create(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"create_new", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::File::create_new(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"create", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::File::create(a0), ::luau_vm::Object::<::std::fs::File>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"create_new", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::File::create_new(a0), ::luau_vm::Object::<::std::fs::File>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"lock", |a0: &::std::fs::File| ::std::result::Result::map_err(::std::fs::File::lock(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"lock_shared", |a0: &::std::fs::File| ::std::result::Result::map_err(::std::fs::File::lock_shared(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"metadata", |a0: &::std::fs::File| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::File::metadata(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"open", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::File::open(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"options", || ::luau_vm::Object::new(::std::fs::File::options())),
+                        ::luau_vm::Offer::new(c"metadata", |a0: &::std::fs::File| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::File::metadata(a0), ::luau_vm::Object::<::std::fs::Metadata>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"open", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::File::open(a0), ::luau_vm::Object::<::std::fs::File>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"options", || ::luau_vm::Object::<::std::fs::OpenOptions>::new(::std::fs::File::options())),
                         ::luau_vm::Offer::new(c"set_len", |a0: &::std::fs::File, a1: u64| ::std::result::Result::map_err(::std::fs::File::set_len(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"set_modified", |a0: &::std::fs::File, a1: &::std::time::SystemTime| ::std::result::Result::map_err(::std::fs::File::set_modified(a0, *a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"set_permissions", |a0: &::std::fs::File, a1: ::luau_vm::Object<::std::fs::Permissions>| ::std::result::Result::map_err(::std::fs::File::set_permissions(a0, a1.into_inner()), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"set_times", |a0: &::std::fs::File, a1: &::std::fs::FileTimes| ::std::result::Result::map_err(::std::fs::File::set_times(a0, *a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"sync_all", |a0: &::std::fs::File| ::std::result::Result::map_err(::std::fs::File::sync_all(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"sync_data", |a0: &::std::fs::File| ::std::result::Result::map_err(::std::fs::File::sync_data(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::fs::File| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::File::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::fs::File| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::File::try_clone(a0), ::luau_vm::Object::<::std::fs::File>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"try_lock", |a0: &::std::fs::File| ::std::result::Result::map_err(::std::fs::File::try_lock(a0), |error| ::luau_vm::Coded::new(&error, "try_lock_error"))),
                         ::luau_vm::Offer::new(c"try_lock_shared", |a0: &::std::fs::File| ::std::result::Result::map_err(::std::fs::File::try_lock_shared(a0), |error| ::luau_vm::Coded::new(&error, "try_lock_error"))),
                         ::luau_vm::Offer::new(c"unlock", |a0: &::std::fs::File| ::std::result::Result::map_err(::std::fs::File::unlock(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
@@ -918,9 +918,9 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"FileTimes",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::new(::std::fs::FileTimes::new())),
-                        ::luau_vm::Offer::new(c"set_accessed", |a0: &::std::fs::FileTimes, a1: &::std::time::SystemTime| ::luau_vm::Object::new(::std::fs::FileTimes::set_accessed(*a0, *a1))),
-                        ::luau_vm::Offer::new(c"set_modified", |a0: &::std::fs::FileTimes, a1: &::std::time::SystemTime| ::luau_vm::Object::new(::std::fs::FileTimes::set_modified(*a0, *a1))),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::fs::FileTimes>::new(::std::fs::FileTimes::new())),
+                        ::luau_vm::Offer::new(c"set_accessed", |a0: &::std::fs::FileTimes, a1: &::std::time::SystemTime| ::luau_vm::Object::<::std::fs::FileTimes>::new(::std::fs::FileTimes::set_accessed(*a0, *a1))),
+                        ::luau_vm::Offer::new(c"set_modified", |a0: &::std::fs::FileTimes, a1: &::std::time::SystemTime| ::luau_vm::Object::<::std::fs::FileTimes>::new(::std::fs::FileTimes::set_modified(*a0, *a1))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::fs::FileTimes>()),
                     modules: || ::std::vec![
@@ -944,15 +944,15 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Metadata",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"accessed", |a0: &::std::fs::Metadata| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::Metadata::accessed(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"created", |a0: &::std::fs::Metadata| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::Metadata::created(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"file_type", |a0: &::std::fs::Metadata| ::luau_vm::Object::new(::std::fs::Metadata::file_type(a0))),
+                        ::luau_vm::Offer::new(c"accessed", |a0: &::std::fs::Metadata| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::Metadata::accessed(a0), ::luau_vm::Object::<::std::time::SystemTime>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"created", |a0: &::std::fs::Metadata| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::Metadata::created(a0), ::luau_vm::Object::<::std::time::SystemTime>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"file_type", |a0: &::std::fs::Metadata| ::luau_vm::Object::<::std::fs::FileType>::new(::std::fs::Metadata::file_type(a0))),
                         ::luau_vm::Offer::new(c"is_dir", ::std::fs::Metadata::is_dir),
                         ::luau_vm::Offer::new(c"is_file", ::std::fs::Metadata::is_file),
                         ::luau_vm::Offer::new(c"is_symlink", ::std::fs::Metadata::is_symlink),
                         ::luau_vm::Offer::new(c"len", ::std::fs::Metadata::len),
-                        ::luau_vm::Offer::new(c"modified", |a0: &::std::fs::Metadata| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::Metadata::modified(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"permissions", |a0: &::std::fs::Metadata| ::luau_vm::Object::new(::std::fs::Metadata::permissions(a0))),
+                        ::luau_vm::Offer::new(c"modified", |a0: &::std::fs::Metadata| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::Metadata::modified(a0), ::luau_vm::Object::<::std::time::SystemTime>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"permissions", |a0: &::std::fs::Metadata| ::luau_vm::Object::<::std::fs::Permissions>::new(::std::fs::Metadata::permissions(a0))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::fs::Metadata>()),
                     modules: || ::std::vec![
@@ -963,8 +963,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"OpenOptions",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::new(::std::fs::OpenOptions::new())),
-                        ::luau_vm::Offer::new(c"open", |a0: &::std::fs::OpenOptions, a1: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::OpenOptions::open(a0, a1), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::fs::OpenOptions>::new(::std::fs::OpenOptions::new())),
+                        ::luau_vm::Offer::new(c"open", |a0: &::std::fs::OpenOptions, a1: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::OpenOptions::open(a0, a1), ::luau_vm::Object::<::std::fs::File>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::fs::OpenOptions>()),
                     modules: || ::std::vec![
@@ -988,7 +988,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"TryLockError",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"Error", |a0: ::luau_vm::Object<::std::io::Error>| ::luau_vm::Object::new(::std::fs::TryLockError::Error(a0.into_inner()))),
+                        ::luau_vm::Offer::new(c"Error", |a0: ::luau_vm::Object<::std::io::Error>| ::luau_vm::Object::<::std::fs::TryLockError>::new(::std::fs::TryLockError::Error(a0.into_inner()))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::fs::TryLockError>()),
                     modules: || ::std::vec![
@@ -1052,7 +1052,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"DefaultHasher",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::new(::std::hash::DefaultHasher::new())),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::hash::DefaultHasher>::new(::std::hash::DefaultHasher::new())),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::hash::DefaultHasher>()),
                     modules: || ::std::vec![
@@ -1063,7 +1063,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"RandomState",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::new(::std::hash::RandomState::new())),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::hash::RandomState>::new(::std::hash::RandomState::new())),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::hash::RandomState>()),
                     modules: || ::std::vec![
@@ -1074,8 +1074,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"SipHasher",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::new(::std::hash::SipHasher::new())),
-                        ::luau_vm::Offer::new(c"new_with_keys", |a0: u64, a1: u64| ::luau_vm::Object::new(::std::hash::SipHasher::new_with_keys(a0, a1))),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::hash::SipHasher>::new(::std::hash::SipHasher::new())),
+                        ::luau_vm::Offer::new(c"new_with_keys", |a0: u64, a1: u64| ::luau_vm::Object::<::std::hash::SipHasher>::new(::std::hash::SipHasher::new_with_keys(a0, a1))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::hash::SipHasher>()),
                     modules: || ::std::vec![
@@ -1109,13 +1109,13 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Module {
             name: c"io",
             functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"empty", || ::luau_vm::Object::new(::std::io::empty())),
-                ::luau_vm::Offer::new(c"pipe", || ::std::result::Result::map_err(::std::result::Result::map(::std::io::pipe(), |result| { let (one, other) = result; (::luau_vm::Object::new(one), ::luau_vm::Object::new(other)) }), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"repeat", |a0: u8| ::luau_vm::Object::new(::std::io::repeat(a0))),
-                ::luau_vm::Offer::new(c"sink", || ::luau_vm::Object::new(::std::io::sink())),
-                ::luau_vm::Offer::new(c"stderr", || ::luau_vm::Object::new(::std::io::stderr())),
-                ::luau_vm::Offer::new(c"stdin", || ::luau_vm::Object::new(::std::io::stdin())),
-                ::luau_vm::Offer::new(c"stdout", || ::luau_vm::Object::new(::std::io::stdout())),
+                ::luau_vm::Offer::new(c"empty", || ::luau_vm::Object::<::std::io::Empty>::new(::std::io::empty())),
+                ::luau_vm::Offer::new(c"pipe", || ::std::result::Result::map_err(::std::result::Result::map(::std::io::pipe(), |result| { let (one, other) = result; (::luau_vm::Object::<::std::io::PipeReader>::new(one), ::luau_vm::Object::<::std::io::PipeWriter>::new(other)) }), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"repeat", |a0: u8| ::luau_vm::Object::<::std::io::Repeat>::new(::std::io::repeat(a0))),
+                ::luau_vm::Offer::new(c"sink", || ::luau_vm::Object::<::std::io::Sink>::new(::std::io::sink())),
+                ::luau_vm::Offer::new(c"stderr", || ::luau_vm::Object::<::std::io::Stderr>::new(::std::io::stderr())),
+                ::luau_vm::Offer::new(c"stdin", || ::luau_vm::Object::<::std::io::Stdin>::new(::std::io::stdin())),
+                ::luau_vm::Offer::new(c"stdout", || ::luau_vm::Object::<::std::io::Stdout>::new(::std::io::stdout())),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
@@ -1170,11 +1170,11 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Error",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"from_raw_os_error", |a0: i32| ::luau_vm::Object::new(::std::io::Error::from_raw_os_error(a0))),
-                        ::luau_vm::Offer::new(c"kind", |a0: &::std::io::Error| ::luau_vm::Object::new(::std::io::Error::kind(a0))),
-                        ::luau_vm::Offer::new(c"last_os_error", || ::luau_vm::Object::new(::std::io::Error::last_os_error())),
-                        ::luau_vm::Offer::new(c"new", |a0: &::std::io::ErrorKind, a1: &str| ::luau_vm::Object::new(::std::io::Error::new(*a0, a1))),
-                        ::luau_vm::Offer::new(c"other", |a0: &str| ::luau_vm::Object::new(::std::io::Error::other(a0))),
+                        ::luau_vm::Offer::new(c"from_raw_os_error", |a0: i32| ::luau_vm::Object::<::std::io::Error>::new(::std::io::Error::from_raw_os_error(a0))),
+                        ::luau_vm::Offer::new(c"kind", |a0: &::std::io::Error| ::luau_vm::Object::<::std::io::ErrorKind>::new(::std::io::Error::kind(a0))),
+                        ::luau_vm::Offer::new(c"last_os_error", || ::luau_vm::Object::<::std::io::Error>::new(::std::io::Error::last_os_error())),
+                        ::luau_vm::Offer::new(c"new", |a0: &::std::io::ErrorKind, a1: &str| ::luau_vm::Object::<::std::io::Error>::new(::std::io::Error::new(*a0, a1))),
+                        ::luau_vm::Offer::new(c"other", |a0: &str| ::luau_vm::Object::<::std::io::Error>::new(::std::io::Error::other(a0))),
                         ::luau_vm::Offer::new(c"raw_os_error", ::std::io::Error::raw_os_error),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::io::Error>()),
@@ -1190,9 +1190,9 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"IntoInnerError",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"into_error", |a0: ::luau_vm::Object<::std::io::IntoInnerError<::luau_vm::Item>>| ::luau_vm::Object::new(::std::io::IntoInnerError::into_error(a0.into_inner()))),
+                        ::luau_vm::Offer::new(c"into_error", |a0: ::luau_vm::Object<::std::io::IntoInnerError<::luau_vm::Item>>| ::luau_vm::Object::<::std::io::Error>::new(::std::io::IntoInnerError::into_error(a0.into_inner()))),
                         ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::io::IntoInnerError<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::io::IntoInnerError::into_inner(a0.into_inner()) }),
-                        ::luau_vm::Offer::new(c"into_parts", |a0: ::luau_vm::Object<::std::io::IntoInnerError<::luau_vm::Item>>| { let (one, other) = ::std::io::IntoInnerError::into_parts(a0.into_inner()); (::luau_vm::Object::new(one), other) }),
+                        ::luau_vm::Offer::new(c"into_parts", |a0: ::luau_vm::Object<::std::io::IntoInnerError<::luau_vm::Item>>| { let (one, other) = ::std::io::IntoInnerError::into_parts(a0.into_inner()); (::luau_vm::Object::<::std::io::Error>::new(one), other) }),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::io::IntoInnerError<::luau_vm::Item>>()),
                     modules: || ::std::vec![
@@ -1204,7 +1204,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"PipeReader",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::io::PipeReader| ::std::result::Result::map_err(::std::result::Result::map(::std::io::PipeReader::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::io::PipeReader| ::std::result::Result::map_err(::std::result::Result::map(::std::io::PipeReader::try_clone(a0), ::luau_vm::Object::<::std::io::PipeReader>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::io::PipeReader>()),
                     modules: || ::std::vec![
@@ -1215,7 +1215,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"PipeWriter",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::io::PipeWriter| ::std::result::Result::map_err(::std::result::Result::map(::std::io::PipeWriter::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::io::PipeWriter| ::std::result::Result::map_err(::std::result::Result::map(::std::io::PipeWriter::try_clone(a0), ::luau_vm::Object::<::std::io::PipeWriter>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::io::PipeWriter>()),
                     modules: || ::std::vec![
@@ -1226,9 +1226,9 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"SeekFrom",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"Current", |a0: i64| ::luau_vm::Object::new(::std::io::SeekFrom::Current(a0))),
-                        ::luau_vm::Offer::new(c"End", |a0: i64| ::luau_vm::Object::new(::std::io::SeekFrom::End(a0))),
-                        ::luau_vm::Offer::new(c"Start", |a0: u64| ::luau_vm::Object::new(::std::io::SeekFrom::Start(a0))),
+                        ::luau_vm::Offer::new(c"Current", |a0: i64| ::luau_vm::Object::<::std::io::SeekFrom>::new(::std::io::SeekFrom::Current(a0))),
+                        ::luau_vm::Offer::new(c"End", |a0: i64| ::luau_vm::Object::<::std::io::SeekFrom>::new(::std::io::SeekFrom::End(a0))),
+                        ::luau_vm::Offer::new(c"Start", |a0: u64| ::luau_vm::Object::<::std::io::SeekFrom>::new(::std::io::SeekFrom::Start(a0))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::io::SeekFrom>()),
                     modules: || ::std::vec![
@@ -1376,14 +1376,14 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"IpAddr",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"V4", |a0: &::std::net::Ipv4Addr| ::luau_vm::Object::new(::std::net::IpAddr::V4(*a0))),
-                        ::luau_vm::Offer::new(c"V6", |a0: &::std::net::Ipv6Addr| ::luau_vm::Object::new(::std::net::IpAddr::V6(*a0))),
+                        ::luau_vm::Offer::new(c"V4", |a0: &::std::net::Ipv4Addr| ::luau_vm::Object::<::std::net::IpAddr>::new(::std::net::IpAddr::V4(*a0))),
+                        ::luau_vm::Offer::new(c"V6", |a0: &::std::net::Ipv6Addr| ::luau_vm::Object::<::std::net::IpAddr>::new(::std::net::IpAddr::V6(*a0))),
                         ::luau_vm::Offer::new(c"is_ipv4", ::std::net::IpAddr::is_ipv4),
                         ::luau_vm::Offer::new(c"is_ipv6", ::std::net::IpAddr::is_ipv6),
                         ::luau_vm::Offer::new(c"is_loopback", ::std::net::IpAddr::is_loopback),
                         ::luau_vm::Offer::new(c"is_multicast", ::std::net::IpAddr::is_multicast),
                         ::luau_vm::Offer::new(c"is_unspecified", ::std::net::IpAddr::is_unspecified),
-                        ::luau_vm::Offer::new(c"to_canonical", |a0: &::std::net::IpAddr| ::luau_vm::Object::new(::std::net::IpAddr::to_canonical(a0))),
+                        ::luau_vm::Offer::new(c"to_canonical", |a0: &::std::net::IpAddr| ::luau_vm::Object::<::std::net::IpAddr>::new(::std::net::IpAddr::to_canonical(a0))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::net::IpAddr>()),
                     modules: || ::std::vec![
@@ -1398,7 +1398,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Ipv4Addr",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"from_bits", |a0: u32| ::luau_vm::Object::new(::std::net::Ipv4Addr::from_bits(a0))),
+                        ::luau_vm::Offer::new(c"from_bits", |a0: u32| ::luau_vm::Object::<::std::net::Ipv4Addr>::new(::std::net::Ipv4Addr::from_bits(a0))),
                         ::luau_vm::Offer::new(c"is_broadcast", ::std::net::Ipv4Addr::is_broadcast),
                         ::luau_vm::Offer::new(c"is_documentation", ::std::net::Ipv4Addr::is_documentation),
                         ::luau_vm::Offer::new(c"is_link_local", ::std::net::Ipv4Addr::is_link_local),
@@ -1406,10 +1406,10 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"is_multicast", ::std::net::Ipv4Addr::is_multicast),
                         ::luau_vm::Offer::new(c"is_private", ::std::net::Ipv4Addr::is_private),
                         ::luau_vm::Offer::new(c"is_unspecified", ::std::net::Ipv4Addr::is_unspecified),
-                        ::luau_vm::Offer::new(c"new", |a0: u8, a1: u8, a2: u8, a3: u8| ::luau_vm::Object::new(::std::net::Ipv4Addr::new(a0, a1, a2, a3))),
+                        ::luau_vm::Offer::new(c"new", |a0: u8, a1: u8, a2: u8, a3: u8| ::luau_vm::Object::<::std::net::Ipv4Addr>::new(::std::net::Ipv4Addr::new(a0, a1, a2, a3))),
                         ::luau_vm::Offer::new(c"to_bits", |a0: &::std::net::Ipv4Addr| -> u32 { ::std::net::Ipv4Addr::to_bits(*a0) }),
-                        ::luau_vm::Offer::new(c"to_ipv6_compatible", |a0: &::std::net::Ipv4Addr| ::luau_vm::Object::new(::std::net::Ipv4Addr::to_ipv6_compatible(a0))),
-                        ::luau_vm::Offer::new(c"to_ipv6_mapped", |a0: &::std::net::Ipv4Addr| ::luau_vm::Object::new(::std::net::Ipv4Addr::to_ipv6_mapped(a0))),
+                        ::luau_vm::Offer::new(c"to_ipv6_compatible", |a0: &::std::net::Ipv4Addr| ::luau_vm::Object::<::std::net::Ipv6Addr>::new(::std::net::Ipv4Addr::to_ipv6_compatible(a0))),
+                        ::luau_vm::Offer::new(c"to_ipv6_mapped", |a0: &::std::net::Ipv4Addr| ::luau_vm::Object::<::std::net::Ipv6Addr>::new(::std::net::Ipv4Addr::to_ipv6_mapped(a0))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::net::Ipv4Addr>()),
                     modules: || ::std::vec![
@@ -1431,10 +1431,10 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"is_unicast_link_local", ::std::net::Ipv6Addr::is_unicast_link_local),
                         ::luau_vm::Offer::new(c"is_unique_local", ::std::net::Ipv6Addr::is_unique_local),
                         ::luau_vm::Offer::new(c"is_unspecified", ::std::net::Ipv6Addr::is_unspecified),
-                        ::luau_vm::Offer::new(c"new", |a0: u16, a1: u16, a2: u16, a3: u16, a4: u16, a5: u16, a6: u16, a7: u16| ::luau_vm::Object::new(::std::net::Ipv6Addr::new(a0, a1, a2, a3, a4, a5, a6, a7))),
-                        ::luau_vm::Offer::new(c"to_canonical", |a0: &::std::net::Ipv6Addr| ::luau_vm::Object::new(::std::net::Ipv6Addr::to_canonical(a0))),
-                        ::luau_vm::Offer::new(c"to_ipv4", |a0: &::std::net::Ipv6Addr| ::std::option::Option::map(::std::net::Ipv6Addr::to_ipv4(a0), ::luau_vm::Object::new)),
-                        ::luau_vm::Offer::new(c"to_ipv4_mapped", |a0: &::std::net::Ipv6Addr| ::std::option::Option::map(::std::net::Ipv6Addr::to_ipv4_mapped(a0), ::luau_vm::Object::new)),
+                        ::luau_vm::Offer::new(c"new", |a0: u16, a1: u16, a2: u16, a3: u16, a4: u16, a5: u16, a6: u16, a7: u16| ::luau_vm::Object::<::std::net::Ipv6Addr>::new(::std::net::Ipv6Addr::new(a0, a1, a2, a3, a4, a5, a6, a7))),
+                        ::luau_vm::Offer::new(c"to_canonical", |a0: &::std::net::Ipv6Addr| ::luau_vm::Object::<::std::net::IpAddr>::new(::std::net::Ipv6Addr::to_canonical(a0))),
+                        ::luau_vm::Offer::new(c"to_ipv4", |a0: &::std::net::Ipv6Addr| ::std::option::Option::map(::std::net::Ipv6Addr::to_ipv4(a0), ::luau_vm::Object::<::std::net::Ipv4Addr>::new)),
+                        ::luau_vm::Offer::new(c"to_ipv4_mapped", |a0: &::std::net::Ipv6Addr| ::std::option::Option::map(::std::net::Ipv6Addr::to_ipv4_mapped(a0), ::luau_vm::Object::<::std::net::Ipv4Addr>::new)),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::net::Ipv6Addr>()),
                     modules: || ::std::vec![
@@ -1455,12 +1455,12 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"SocketAddr",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"V4", |a0: &::std::net::SocketAddrV4| ::luau_vm::Object::new(::std::net::SocketAddr::V4(*a0))),
-                        ::luau_vm::Offer::new(c"V6", |a0: &::std::net::SocketAddrV6| ::luau_vm::Object::new(::std::net::SocketAddr::V6(*a0))),
-                        ::luau_vm::Offer::new(c"ip", |a0: &::std::net::SocketAddr| ::luau_vm::Object::new(::std::net::SocketAddr::ip(a0))),
+                        ::luau_vm::Offer::new(c"V4", |a0: &::std::net::SocketAddrV4| ::luau_vm::Object::<::std::net::SocketAddr>::new(::std::net::SocketAddr::V4(*a0))),
+                        ::luau_vm::Offer::new(c"V6", |a0: &::std::net::SocketAddrV6| ::luau_vm::Object::<::std::net::SocketAddr>::new(::std::net::SocketAddr::V6(*a0))),
+                        ::luau_vm::Offer::new(c"ip", |a0: &::std::net::SocketAddr| ::luau_vm::Object::<::std::net::IpAddr>::new(::std::net::SocketAddr::ip(a0))),
                         ::luau_vm::Offer::new(c"is_ipv4", ::std::net::SocketAddr::is_ipv4),
                         ::luau_vm::Offer::new(c"is_ipv6", ::std::net::SocketAddr::is_ipv6),
-                        ::luau_vm::Offer::new(c"new", |a0: &::std::net::IpAddr, a1: u16| ::luau_vm::Object::new(::std::net::SocketAddr::new(*a0, a1))),
+                        ::luau_vm::Offer::new(c"new", |a0: &::std::net::IpAddr, a1: u16| ::luau_vm::Object::<::std::net::SocketAddr>::new(::std::net::SocketAddr::new(*a0, a1))),
                         ::luau_vm::Offer::new(c"port", ::std::net::SocketAddr::port),
                         ::luau_vm::Offer::new(c"set_ip", |a0: &mut ::std::net::SocketAddr, a1: &::std::net::IpAddr| -> () { ::std::net::SocketAddr::set_ip(a0, *a1) }),
                         ::luau_vm::Offer::new(c"set_port", ::std::net::SocketAddr::set_port),
@@ -1476,8 +1476,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"SocketAddrV4",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"ip", |a0: &::std::net::SocketAddrV4| ::luau_vm::Object::new(::std::clone::Clone::clone(::std::net::SocketAddrV4::ip(a0)))),
-                        ::luau_vm::Offer::new(c"new", |a0: &::std::net::Ipv4Addr, a1: u16| ::luau_vm::Object::new(::std::net::SocketAddrV4::new(*a0, a1))),
+                        ::luau_vm::Offer::new(c"ip", |a0: &::std::net::SocketAddrV4| ::luau_vm::Object::<::std::net::Ipv4Addr>::new(::std::clone::Clone::clone(::std::net::SocketAddrV4::ip(a0)))),
+                        ::luau_vm::Offer::new(c"new", |a0: &::std::net::Ipv4Addr, a1: u16| ::luau_vm::Object::<::std::net::SocketAddrV4>::new(::std::net::SocketAddrV4::new(*a0, a1))),
                         ::luau_vm::Offer::new(c"port", ::std::net::SocketAddrV4::port),
                         ::luau_vm::Offer::new(c"set_ip", |a0: &mut ::std::net::SocketAddrV4, a1: &::std::net::Ipv4Addr| -> () { ::std::net::SocketAddrV4::set_ip(a0, *a1) }),
                         ::luau_vm::Offer::new(c"set_port", ::std::net::SocketAddrV4::set_port),
@@ -1493,8 +1493,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     name: c"SocketAddrV6",
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"flowinfo", ::std::net::SocketAddrV6::flowinfo),
-                        ::luau_vm::Offer::new(c"ip", |a0: &::std::net::SocketAddrV6| ::luau_vm::Object::new(::std::clone::Clone::clone(::std::net::SocketAddrV6::ip(a0)))),
-                        ::luau_vm::Offer::new(c"new", |a0: &::std::net::Ipv6Addr, a1: u16, a2: u32, a3: u32| ::luau_vm::Object::new(::std::net::SocketAddrV6::new(*a0, a1, a2, a3))),
+                        ::luau_vm::Offer::new(c"ip", |a0: &::std::net::SocketAddrV6| ::luau_vm::Object::<::std::net::Ipv6Addr>::new(::std::clone::Clone::clone(::std::net::SocketAddrV6::ip(a0)))),
+                        ::luau_vm::Offer::new(c"new", |a0: &::std::net::Ipv6Addr, a1: u16, a2: u32, a3: u32| ::luau_vm::Object::<::std::net::SocketAddrV6>::new(::std::net::SocketAddrV6::new(*a0, a1, a2, a3))),
                         ::luau_vm::Offer::new(c"port", ::std::net::SocketAddrV6::port),
                         ::luau_vm::Offer::new(c"scope_id", ::std::net::SocketAddrV6::scope_id),
                         ::luau_vm::Offer::new(c"set_flowinfo", ::std::net::SocketAddrV6::set_flowinfo),
@@ -1512,15 +1512,15 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"TcpListener",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"accept", |a0: &::std::net::TcpListener| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpListener::accept(a0), |result| { let (one, other) = result; (::luau_vm::Object::new(one), ::luau_vm::Object::new(other)) }), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"bind", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpListener::bind(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"local_addr", |a0: &::std::net::TcpListener| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpListener::local_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"accept", |a0: &::std::net::TcpListener| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpListener::accept(a0), |result| { let (one, other) = result; (::luau_vm::Object::<::std::net::TcpStream>::new(one), ::luau_vm::Object::<::std::net::SocketAddr>::new(other)) }), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"bind", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpListener::bind(a0), ::luau_vm::Object::<::std::net::TcpListener>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"local_addr", |a0: &::std::net::TcpListener| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpListener::local_addr(a0), ::luau_vm::Object::<::std::net::SocketAddr>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"only_v6", |a0: &::std::net::TcpListener| ::std::result::Result::map_err(::std::net::TcpListener::only_v6(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"set_nonblocking", |a0: &::std::net::TcpListener, a1: bool| ::std::result::Result::map_err(::std::net::TcpListener::set_nonblocking(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"set_only_v6", |a0: &::std::net::TcpListener, a1: bool| ::std::result::Result::map_err(::std::net::TcpListener::set_only_v6(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"set_ttl", |a0: &::std::net::TcpListener, a1: u32| ::std::result::Result::map_err(::std::net::TcpListener::set_ttl(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"take_error", |a0: &::std::net::TcpListener| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpListener::take_error(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::net::TcpListener| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpListener::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"take_error", |a0: &::std::net::TcpListener| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpListener::take_error(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::<::std::io::Error>::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::net::TcpListener| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpListener::try_clone(a0), ::luau_vm::Object::<::std::net::TcpListener>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"ttl", |a0: &::std::net::TcpListener| ::std::result::Result::map_err(::std::net::TcpListener::ttl(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::net::TcpListener>()),
@@ -1534,20 +1534,20 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"TcpStream",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"connect", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpStream::connect(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"connect_timeout", |a0: &::std::net::SocketAddr, a1: &::std::time::Duration| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpStream::connect_timeout(a0, *a1), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"local_addr", |a0: &::std::net::TcpStream| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpStream::local_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"connect", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpStream::connect(a0), ::luau_vm::Object::<::std::net::TcpStream>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"connect_timeout", |a0: &::std::net::SocketAddr, a1: &::std::time::Duration| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpStream::connect_timeout(a0, *a1), ::luau_vm::Object::<::std::net::TcpStream>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"local_addr", |a0: &::std::net::TcpStream| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpStream::local_addr(a0), ::luau_vm::Object::<::std::net::SocketAddr>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"nodelay", |a0: &::std::net::TcpStream| ::std::result::Result::map_err(::std::net::TcpStream::nodelay(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"peer_addr", |a0: &::std::net::TcpStream| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpStream::peer_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"read_timeout", |a0: &::std::net::TcpStream| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpStream::read_timeout(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"peer_addr", |a0: &::std::net::TcpStream| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpStream::peer_addr(a0), ::luau_vm::Object::<::std::net::SocketAddr>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"read_timeout", |a0: &::std::net::TcpStream| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpStream::read_timeout(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::<::std::time::Duration>::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"set_nodelay", |a0: &::std::net::TcpStream, a1: bool| ::std::result::Result::map_err(::std::net::TcpStream::set_nodelay(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"set_nonblocking", |a0: &::std::net::TcpStream, a1: bool| ::std::result::Result::map_err(::std::net::TcpStream::set_nonblocking(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"set_ttl", |a0: &::std::net::TcpStream, a1: u32| ::std::result::Result::map_err(::std::net::TcpStream::set_ttl(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"shutdown", |a0: &::std::net::TcpStream, a1: &::std::net::Shutdown| ::std::result::Result::map_err(::std::net::TcpStream::shutdown(a0, *a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"take_error", |a0: &::std::net::TcpStream| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpStream::take_error(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::net::TcpStream| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpStream::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"take_error", |a0: &::std::net::TcpStream| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpStream::take_error(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::<::std::io::Error>::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::net::TcpStream| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpStream::try_clone(a0), ::luau_vm::Object::<::std::net::TcpStream>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"ttl", |a0: &::std::net::TcpStream| ::std::result::Result::map_err(::std::net::TcpStream::ttl(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"write_timeout", |a0: &::std::net::TcpStream| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpStream::write_timeout(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"write_timeout", |a0: &::std::net::TcpStream| ::std::result::Result::map_err(::std::result::Result::map(::std::net::TcpStream::write_timeout(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::<::std::time::Duration>::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::net::TcpStream>()),
                     modules: || ::std::vec![
@@ -1562,19 +1562,19 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"UdpSocket",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"bind", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::net::UdpSocket::bind(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"bind", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::net::UdpSocket::bind(a0), ::luau_vm::Object::<::std::net::UdpSocket>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"broadcast", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::net::UdpSocket::broadcast(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"connect", |a0: &::std::net::UdpSocket, a1: &str| ::std::result::Result::map_err(::std::net::UdpSocket::connect(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"join_multicast_v4", |a0: &::std::net::UdpSocket, a1: &::std::net::Ipv4Addr, a2: &::std::net::Ipv4Addr| ::std::result::Result::map_err(::std::net::UdpSocket::join_multicast_v4(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"join_multicast_v6", |a0: &::std::net::UdpSocket, a1: &::std::net::Ipv6Addr, a2: u32| ::std::result::Result::map_err(::std::net::UdpSocket::join_multicast_v6(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"leave_multicast_v4", |a0: &::std::net::UdpSocket, a1: &::std::net::Ipv4Addr, a2: &::std::net::Ipv4Addr| ::std::result::Result::map_err(::std::net::UdpSocket::leave_multicast_v4(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"leave_multicast_v6", |a0: &::std::net::UdpSocket, a1: &::std::net::Ipv6Addr, a2: u32| ::std::result::Result::map_err(::std::net::UdpSocket::leave_multicast_v6(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"local_addr", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::result::Result::map(::std::net::UdpSocket::local_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"local_addr", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::result::Result::map(::std::net::UdpSocket::local_addr(a0), ::luau_vm::Object::<::std::net::SocketAddr>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"multicast_loop_v4", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::net::UdpSocket::multicast_loop_v4(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"multicast_loop_v6", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::net::UdpSocket::multicast_loop_v6(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"multicast_ttl_v4", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::net::UdpSocket::multicast_ttl_v4(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"peer_addr", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::result::Result::map(::std::net::UdpSocket::peer_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"read_timeout", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::result::Result::map(::std::net::UdpSocket::read_timeout(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"peer_addr", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::result::Result::map(::std::net::UdpSocket::peer_addr(a0), ::luau_vm::Object::<::std::net::SocketAddr>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"read_timeout", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::result::Result::map(::std::net::UdpSocket::read_timeout(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::<::std::time::Duration>::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"send", |a0: &::std::net::UdpSocket, a1: &[u8]| ::std::result::Result::map_err(::std::net::UdpSocket::send(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"send_to", |a0: &::std::net::UdpSocket, a1: &[u8], a2: &str| ::std::result::Result::map_err(::std::net::UdpSocket::send_to(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"set_broadcast", |a0: &::std::net::UdpSocket, a1: bool| ::std::result::Result::map_err(::std::net::UdpSocket::set_broadcast(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
@@ -1583,10 +1583,10 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"set_multicast_ttl_v4", |a0: &::std::net::UdpSocket, a1: u32| ::std::result::Result::map_err(::std::net::UdpSocket::set_multicast_ttl_v4(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"set_nonblocking", |a0: &::std::net::UdpSocket, a1: bool| ::std::result::Result::map_err(::std::net::UdpSocket::set_nonblocking(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"set_ttl", |a0: &::std::net::UdpSocket, a1: u32| ::std::result::Result::map_err(::std::net::UdpSocket::set_ttl(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"take_error", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::result::Result::map(::std::net::UdpSocket::take_error(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::result::Result::map(::std::net::UdpSocket::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"take_error", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::result::Result::map(::std::net::UdpSocket::take_error(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::<::std::io::Error>::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::result::Result::map(::std::net::UdpSocket::try_clone(a0), ::luau_vm::Object::<::std::net::UdpSocket>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                         ::luau_vm::Offer::new(c"ttl", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::net::UdpSocket::ttl(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"write_timeout", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::result::Result::map(::std::net::UdpSocket::write_timeout(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"write_timeout", |a0: &::std::net::UdpSocket| ::std::result::Result::map_err(::std::result::Result::map(::std::net::UdpSocket::write_timeout(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::<::std::time::Duration>::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::net::UdpSocket>()),
                     modules: || ::std::vec![
@@ -1614,7 +1614,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"ParseIntError",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"kind", |a0: &::std::num::ParseIntError| ::luau_vm::Object::new(::std::clone::Clone::clone(::std::num::ParseIntError::kind(a0)))),
+                        ::luau_vm::Offer::new(c"kind", |a0: &::std::num::ParseIntError| ::luau_vm::Object::<::std::num::IntErrorKind>::new(::std::clone::Clone::clone(::std::num::ParseIntError::kind(a0)))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::num::ParseIntError>()),
                     modules: || ::std::vec![
@@ -1816,7 +1816,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Module {
                             name: c"OwnedFd",
                             functions: || ::std::vec![
-                                ::luau_vm::Offer::new(c"try_clone", |a0: &::std::os::fd::OwnedFd| ::std::result::Result::map_err(::std::result::Result::map(::std::os::fd::OwnedFd::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                ::luau_vm::Offer::new(c"try_clone", |a0: &::std::os::fd::OwnedFd| ::std::result::Result::map_err(::std::result::Result::map(::std::os::fd::OwnedFd::try_clone(a0), ::luau_vm::Object::<::std::os::fd::OwnedFd>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                             ],
                             methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::os::fd::OwnedFd>()),
                             modules: || ::std::vec![
@@ -1863,7 +1863,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                                 ::luau_vm::Module {
                                     name: c"SocketAddr",
                                     functions: || ::std::vec![
-                                        ::luau_vm::Offer::new(c"from_pathname", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::SocketAddr::from_pathname(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"from_pathname", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::SocketAddr::from_pathname(a0), ::luau_vm::Object::<::std::os::unix::net::SocketAddr>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                                         ::luau_vm::Offer::new(c"is_unnamed", ::std::os::unix::net::SocketAddr::is_unnamed),
                                     ],
                                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::os::unix::net::SocketAddr>()),
@@ -1876,23 +1876,23 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                                 ::luau_vm::Module {
                                     name: c"UnixDatagram",
                                     functions: || ::std::vec![
-                                        ::luau_vm::Offer::new(c"bind", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::bind(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                        ::luau_vm::Offer::new(c"bind_addr", |a0: &::std::os::unix::net::SocketAddr| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::bind_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"bind", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::bind(a0), ::luau_vm::Object::<::std::os::unix::net::UnixDatagram>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"bind_addr", |a0: &::std::os::unix::net::SocketAddr| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::bind_addr(a0), ::luau_vm::Object::<::std::os::unix::net::UnixDatagram>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                                         ::luau_vm::Offer::new(c"connect", |a0: &::std::os::unix::net::UnixDatagram, a1: &str| ::std::result::Result::map_err(::std::os::unix::net::UnixDatagram::connect(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                                         ::luau_vm::Offer::new(c"connect_addr", |a0: &::std::os::unix::net::UnixDatagram, a1: &::std::os::unix::net::SocketAddr| ::std::result::Result::map_err(::std::os::unix::net::UnixDatagram::connect_addr(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                        ::luau_vm::Offer::new(c"local_addr", |a0: &::std::os::unix::net::UnixDatagram| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::local_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                        ::luau_vm::Offer::new(c"pair", || ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::pair(), |result| { let (one, other) = result; (::luau_vm::Object::new(one), ::luau_vm::Object::new(other)) }), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                        ::luau_vm::Offer::new(c"peer_addr", |a0: &::std::os::unix::net::UnixDatagram| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::peer_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                        ::luau_vm::Offer::new(c"read_timeout", |a0: &::std::os::unix::net::UnixDatagram| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::read_timeout(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"local_addr", |a0: &::std::os::unix::net::UnixDatagram| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::local_addr(a0), ::luau_vm::Object::<::std::os::unix::net::SocketAddr>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"pair", || ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::pair(), |result| { let (one, other) = result; (::luau_vm::Object::<::std::os::unix::net::UnixDatagram>::new(one), ::luau_vm::Object::<::std::os::unix::net::UnixDatagram>::new(other)) }), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"peer_addr", |a0: &::std::os::unix::net::UnixDatagram| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::peer_addr(a0), ::luau_vm::Object::<::std::os::unix::net::SocketAddr>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"read_timeout", |a0: &::std::os::unix::net::UnixDatagram| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::read_timeout(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::<::std::time::Duration>::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                                         ::luau_vm::Offer::new(c"send", |a0: &::std::os::unix::net::UnixDatagram, a1: &[u8]| ::std::result::Result::map_err(::std::os::unix::net::UnixDatagram::send(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                                         ::luau_vm::Offer::new(c"send_to", |a0: &::std::os::unix::net::UnixDatagram, a1: &[u8], a2: &str| ::std::result::Result::map_err(::std::os::unix::net::UnixDatagram::send_to(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                                         ::luau_vm::Offer::new(c"send_to_addr", |a0: &::std::os::unix::net::UnixDatagram, a1: &[u8], a2: &::std::os::unix::net::SocketAddr| ::std::result::Result::map_err(::std::os::unix::net::UnixDatagram::send_to_addr(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                                         ::luau_vm::Offer::new(c"set_nonblocking", |a0: &::std::os::unix::net::UnixDatagram, a1: bool| ::std::result::Result::map_err(::std::os::unix::net::UnixDatagram::set_nonblocking(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                                         ::luau_vm::Offer::new(c"shutdown", |a0: &::std::os::unix::net::UnixDatagram, a1: &::std::net::Shutdown| ::std::result::Result::map_err(::std::os::unix::net::UnixDatagram::shutdown(a0, *a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                        ::luau_vm::Offer::new(c"take_error", |a0: &::std::os::unix::net::UnixDatagram| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::take_error(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::os::unix::net::UnixDatagram| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                        ::luau_vm::Offer::new(c"unbound", || ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::unbound(), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                        ::luau_vm::Offer::new(c"write_timeout", |a0: &::std::os::unix::net::UnixDatagram| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::write_timeout(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"take_error", |a0: &::std::os::unix::net::UnixDatagram| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::take_error(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::<::std::io::Error>::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::os::unix::net::UnixDatagram| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::try_clone(a0), ::luau_vm::Object::<::std::os::unix::net::UnixDatagram>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"unbound", || ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::unbound(), ::luau_vm::Object::<::std::os::unix::net::UnixDatagram>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"write_timeout", |a0: &::std::os::unix::net::UnixDatagram| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixDatagram::write_timeout(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::<::std::time::Duration>::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                                     ],
                                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::os::unix::net::UnixDatagram>()),
                                     modules: || ::std::vec![
@@ -1908,13 +1908,13 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                                 ::luau_vm::Module {
                                     name: c"UnixListener",
                                     functions: || ::std::vec![
-                                        ::luau_vm::Offer::new(c"accept", |a0: &::std::os::unix::net::UnixListener| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixListener::accept(a0), |result| { let (one, other) = result; (::luau_vm::Object::new(one), ::luau_vm::Object::new(other)) }), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                        ::luau_vm::Offer::new(c"bind", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixListener::bind(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                        ::luau_vm::Offer::new(c"bind_addr", |a0: &::std::os::unix::net::SocketAddr| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixListener::bind_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                        ::luau_vm::Offer::new(c"local_addr", |a0: &::std::os::unix::net::UnixListener| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixListener::local_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"accept", |a0: &::std::os::unix::net::UnixListener| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixListener::accept(a0), |result| { let (one, other) = result; (::luau_vm::Object::<::std::os::unix::net::UnixStream>::new(one), ::luau_vm::Object::<::std::os::unix::net::SocketAddr>::new(other)) }), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"bind", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixListener::bind(a0), ::luau_vm::Object::<::std::os::unix::net::UnixListener>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"bind_addr", |a0: &::std::os::unix::net::SocketAddr| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixListener::bind_addr(a0), ::luau_vm::Object::<::std::os::unix::net::UnixListener>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"local_addr", |a0: &::std::os::unix::net::UnixListener| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixListener::local_addr(a0), ::luau_vm::Object::<::std::os::unix::net::SocketAddr>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                                         ::luau_vm::Offer::new(c"set_nonblocking", |a0: &::std::os::unix::net::UnixListener, a1: bool| ::std::result::Result::map_err(::std::os::unix::net::UnixListener::set_nonblocking(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                        ::luau_vm::Offer::new(c"take_error", |a0: &::std::os::unix::net::UnixListener| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixListener::take_error(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::os::unix::net::UnixListener| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixListener::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"take_error", |a0: &::std::os::unix::net::UnixListener| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixListener::take_error(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::<::std::io::Error>::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::os::unix::net::UnixListener| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixListener::try_clone(a0), ::luau_vm::Object::<::std::os::unix::net::UnixListener>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                                     ],
                                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::os::unix::net::UnixListener>()),
                                     modules: || ::std::vec![
@@ -1926,17 +1926,17 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                                 ::luau_vm::Module {
                                     name: c"UnixStream",
                                     functions: || ::std::vec![
-                                        ::luau_vm::Offer::new(c"connect", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::connect(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                        ::luau_vm::Offer::new(c"connect_addr", |a0: &::std::os::unix::net::SocketAddr| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::connect_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                        ::luau_vm::Offer::new(c"local_addr", |a0: &::std::os::unix::net::UnixStream| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::local_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                        ::luau_vm::Offer::new(c"pair", || ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::pair(), |result| { let (one, other) = result; (::luau_vm::Object::new(one), ::luau_vm::Object::new(other)) }), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                        ::luau_vm::Offer::new(c"peer_addr", |a0: &::std::os::unix::net::UnixStream| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::peer_addr(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                        ::luau_vm::Offer::new(c"read_timeout", |a0: &::std::os::unix::net::UnixStream| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::read_timeout(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"connect", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::connect(a0), ::luau_vm::Object::<::std::os::unix::net::UnixStream>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"connect_addr", |a0: &::std::os::unix::net::SocketAddr| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::connect_addr(a0), ::luau_vm::Object::<::std::os::unix::net::UnixStream>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"local_addr", |a0: &::std::os::unix::net::UnixStream| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::local_addr(a0), ::luau_vm::Object::<::std::os::unix::net::SocketAddr>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"pair", || ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::pair(), |result| { let (one, other) = result; (::luau_vm::Object::<::std::os::unix::net::UnixStream>::new(one), ::luau_vm::Object::<::std::os::unix::net::UnixStream>::new(other)) }), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"peer_addr", |a0: &::std::os::unix::net::UnixStream| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::peer_addr(a0), ::luau_vm::Object::<::std::os::unix::net::SocketAddr>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"read_timeout", |a0: &::std::os::unix::net::UnixStream| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::read_timeout(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::<::std::time::Duration>::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                                         ::luau_vm::Offer::new(c"set_nonblocking", |a0: &::std::os::unix::net::UnixStream, a1: bool| ::std::result::Result::map_err(::std::os::unix::net::UnixStream::set_nonblocking(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                                         ::luau_vm::Offer::new(c"shutdown", |a0: &::std::os::unix::net::UnixStream, a1: &::std::net::Shutdown| ::std::result::Result::map_err(::std::os::unix::net::UnixStream::shutdown(a0, *a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                        ::luau_vm::Offer::new(c"take_error", |a0: &::std::os::unix::net::UnixStream| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::take_error(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::os::unix::net::UnixStream| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                        ::luau_vm::Offer::new(c"write_timeout", |a0: &::std::os::unix::net::UnixStream| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::write_timeout(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"take_error", |a0: &::std::os::unix::net::UnixStream| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::take_error(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::<::std::io::Error>::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::os::unix::net::UnixStream| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::try_clone(a0), ::luau_vm::Object::<::std::os::unix::net::UnixStream>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"write_timeout", |a0: &::std::os::unix::net::UnixStream| ::std::result::Result::map_err(::std::result::Result::map(::std::os::unix::net::UnixStream::write_timeout(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::<::std::time::Duration>::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                                     ],
                                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::os::unix::net::UnixStream>()),
                                     modules: || ::std::vec![
@@ -2003,7 +2003,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                                 ::luau_vm::Module {
                                     name: c"OwnedHandle",
                                     functions: || ::std::vec![
-                                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::os::windows::io::OwnedHandle| ::std::result::Result::map_err(::std::result::Result::map(::std::os::windows::io::OwnedHandle::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::os::windows::io::OwnedHandle| ::std::result::Result::map_err(::std::result::Result::map(::std::os::windows::io::OwnedHandle::try_clone(a0), ::luau_vm::Object::<::std::os::windows::io::OwnedHandle>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                                     ],
                                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::os::windows::io::OwnedHandle>()),
                                     modules: || ::std::vec![
@@ -2014,7 +2014,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                                 ::luau_vm::Module {
                                     name: c"OwnedSocket",
                                     functions: || ::std::vec![
-                                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::os::windows::io::OwnedSocket| ::std::result::Result::map_err(::std::result::Result::map(::std::os::windows::io::OwnedSocket::try_clone(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                        ::luau_vm::Offer::new(c"try_clone", |a0: &::std::os::windows::io::OwnedSocket| ::std::result::Result::map_err(::std::result::Result::map(::std::os::windows::io::OwnedSocket::try_clone(a0), ::luau_vm::Object::<::std::os::windows::io::OwnedSocket>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                                     ],
                                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::os::windows::io::OwnedSocket>()),
                                     modules: || ::std::vec![
@@ -2068,7 +2068,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Module {
             name: c"path",
             functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"absolute", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::path::absolute(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"absolute", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::path::absolute(a0), ::luau_vm::Object::<::std::path::PathBuf>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
@@ -2078,8 +2078,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"add_extension", |a0: &mut ::std::path::PathBuf, a1: &str| -> bool { ::std::path::PathBuf::add_extension(a0, a1) }),
                         ::luau_vm::Offer::new(c"capacity", ::std::path::PathBuf::capacity),
                         ::luau_vm::Offer::new(c"clear", ::std::path::PathBuf::clear),
-                        ::luau_vm::Offer::new(c"into_os_string", |a0: ::luau_vm::Object<::std::path::PathBuf>| ::luau_vm::Object::new(::std::path::PathBuf::into_os_string(a0.into_inner()))),
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::new(::std::path::PathBuf::new())),
+                        ::luau_vm::Offer::new(c"into_os_string", |a0: ::luau_vm::Object<::std::path::PathBuf>| ::luau_vm::Object::<::std::ffi::OsString>::new(::std::path::PathBuf::into_os_string(a0.into_inner()))),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::path::PathBuf>::new(::std::path::PathBuf::new())),
                         ::luau_vm::Offer::new(c"pop", ::std::path::PathBuf::pop),
                         ::luau_vm::Offer::new(c"push", |a0: &mut ::std::path::PathBuf, a1: &str| -> () { ::std::path::PathBuf::push(a0, a1) }),
                         ::luau_vm::Offer::new(c"set_extension", |a0: &mut ::std::path::PathBuf, a1: &str| -> bool { ::std::path::PathBuf::set_extension(a0, a1) }),
@@ -2151,7 +2151,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"cbrt", ::std::primitive::f64::cbrt),
                         ::luau_vm::Offer::new(c"ceil", ::std::primitive::f64::ceil),
                         ::luau_vm::Offer::new(c"clamp", ::std::primitive::f64::clamp),
-                        ::luau_vm::Offer::new(c"classify", |a0: f64| ::luau_vm::Object::new(::std::primitive::f64::classify(a0))),
+                        ::luau_vm::Offer::new(c"classify", |a0: f64| ::luau_vm::Object::<::std::num::FpCategory>::new(::std::primitive::f64::classify(a0))),
                         ::luau_vm::Offer::new(c"copysign", ::std::primitive::f64::copysign),
                         ::luau_vm::Offer::new(c"cos", ::std::primitive::f64::cos),
                         ::luau_vm::Offer::new(c"cosh", ::std::primitive::f64::cosh),
@@ -3409,7 +3409,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"count_zeros", ::std::primitive::u8::count_zeros),
                         ::luau_vm::Offer::new(c"div_ceil", ::std::primitive::u8::div_ceil),
                         ::luau_vm::Offer::new(c"div_euclid", ::std::primitive::u8::div_euclid),
-                        ::luau_vm::Offer::new(c"escape_ascii", |a0: u8| ::luau_vm::Object::new(::std::primitive::u8::escape_ascii(a0))),
+                        ::luau_vm::Offer::new(c"escape_ascii", |a0: u8| ::luau_vm::Object::<::std::ascii::EscapeDefault>::new(::std::primitive::u8::escape_ascii(a0))),
                         ::luau_vm::Offer::new(c"from_be", ::std::primitive::u8::from_be),
                         ::luau_vm::Offer::new(c"from_le", ::std::primitive::u8::from_le),
                         ::luau_vm::Offer::new(c"from_str_radix", |a0: &str, a1: u32| ::std::result::Result::map_err(::std::primitive::u8::from_str_radix(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "parse_int_error"))),
@@ -3670,9 +3670,9 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"id", ::std::process::Child::id),
                         ::luau_vm::Offer::new(c"kill", |a0: &mut ::std::process::Child| ::std::result::Result::map_err(::std::process::Child::kill(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"try_wait", |a0: &mut ::std::process::Child| ::std::result::Result::map_err(::std::result::Result::map(::std::process::Child::try_wait(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"wait", |a0: &mut ::std::process::Child| ::std::result::Result::map_err(::std::result::Result::map(::std::process::Child::wait(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"wait_with_output", |a0: ::luau_vm::Object<::std::process::Child>| ::std::result::Result::map_err(::std::result::Result::map(::std::process::Child::wait_with_output(a0.into_inner()), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"try_wait", |a0: &mut ::std::process::Child| ::std::result::Result::map_err(::std::result::Result::map(::std::process::Child::try_wait(a0), |result| ::std::option::Option::map(result, ::luau_vm::Object::<::std::process::ExitStatus>::new)), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"wait", |a0: &mut ::std::process::Child| ::std::result::Result::map_err(::std::result::Result::map(::std::process::Child::wait(a0), ::luau_vm::Object::<::std::process::ExitStatus>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"wait_with_output", |a0: ::luau_vm::Object<::std::process::Child>| ::std::result::Result::map_err(::std::result::Result::map(::std::process::Child::wait_with_output(a0.into_inner()), ::luau_vm::Object::<::std::process::Output>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::process::Child>()),
                     modules: || ::std::vec![
@@ -3684,10 +3684,10 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Command",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"new", |a0: &str| ::luau_vm::Object::new(::std::process::Command::new(a0))),
-                        ::luau_vm::Offer::new(c"output", |a0: &mut ::std::process::Command| ::std::result::Result::map_err(::std::result::Result::map(::std::process::Command::output(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"spawn", |a0: &mut ::std::process::Command| ::std::result::Result::map_err(::std::result::Result::map(::std::process::Command::spawn(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"status", |a0: &mut ::std::process::Command| ::std::result::Result::map_err(::std::result::Result::map(::std::process::Command::status(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"new", |a0: &str| ::luau_vm::Object::<::std::process::Command>::new(::std::process::Command::new(a0))),
+                        ::luau_vm::Offer::new(c"output", |a0: &mut ::std::process::Command| ::std::result::Result::map_err(::std::result::Result::map(::std::process::Command::output(a0), ::luau_vm::Object::<::std::process::Output>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"spawn", |a0: &mut ::std::process::Command| ::std::result::Result::map_err(::std::result::Result::map(::std::process::Command::spawn(a0), ::luau_vm::Object::<::std::process::Child>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                        ::luau_vm::Offer::new(c"status", |a0: &mut ::std::process::Command| ::std::result::Result::map_err(::std::result::Result::map(::std::process::Command::status(a0), ::luau_vm::Object::<::std::process::ExitStatus>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::process::Command>()),
                     modules: || ::std::vec![
@@ -3719,9 +3719,9 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Stdio",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"inherit", || ::luau_vm::Object::new(::std::process::Stdio::inherit())),
-                        ::luau_vm::Offer::new(c"null", || ::luau_vm::Object::new(::std::process::Stdio::null())),
-                        ::luau_vm::Offer::new(c"piped", || ::luau_vm::Object::new(::std::process::Stdio::piped())),
+                        ::luau_vm::Offer::new(c"inherit", || ::luau_vm::Object::<::std::process::Stdio>::new(::std::process::Stdio::inherit())),
+                        ::luau_vm::Offer::new(c"null", || ::luau_vm::Object::<::std::process::Stdio>::new(::std::process::Stdio::null())),
+                        ::luau_vm::Offer::new(c"piped", || ::luau_vm::Object::<::std::process::Stdio>::new(::std::process::Stdio::piped())),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::process::Stdio>()),
                     modules: || ::std::vec![
@@ -3962,7 +3962,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"as_bytes", ::std::string::FromUtf8Error::as_bytes),
                         ::luau_vm::Offer::new(c"into_bytes", |a0: ::luau_vm::Object<::std::string::FromUtf8Error>| -> ::std::vec::Vec<u8> { ::std::string::FromUtf8Error::into_bytes(a0.into_inner()) }),
                         ::luau_vm::Offer::new(c"into_utf8_lossy", |a0: ::luau_vm::Object<::std::string::FromUtf8Error>| -> ::std::string::String { ::std::string::FromUtf8Error::into_utf8_lossy(a0.into_inner()) }),
-                        ::luau_vm::Offer::new(c"utf8_error", |a0: &::std::string::FromUtf8Error| ::luau_vm::Object::new(::std::string::FromUtf8Error::utf8_error(a0))),
+                        ::luau_vm::Offer::new(c"utf8_error", |a0: &::std::string::FromUtf8Error| ::luau_vm::Object::<::std::str::Utf8Error>::new(::std::string::FromUtf8Error::utf8_error(a0))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::string::FromUtf8Error>()),
                     modules: || ::std::vec![
@@ -4051,8 +4051,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Barrier",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"new", |a0: usize| ::luau_vm::Object::new(::std::sync::Barrier::new(a0))),
-                        ::luau_vm::Offer::new(c"wait", |a0: &::std::sync::Barrier| ::luau_vm::Object::new(::std::sync::Barrier::wait(a0))),
+                        ::luau_vm::Offer::new(c"new", |a0: usize| ::luau_vm::Object::<::std::sync::Barrier>::new(::std::sync::Barrier::new(a0))),
+                        ::luau_vm::Offer::new(c"wait", |a0: &::std::sync::Barrier| ::luau_vm::Object::<::std::sync::BarrierWaitResult>::new(::std::sync::Barrier::wait(a0))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::Barrier>()),
                     modules: || ::std::vec![
@@ -4074,7 +4074,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Condvar",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::new(::std::sync::Condvar::new())),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::sync::Condvar>::new(::std::sync::Condvar::new())),
                         ::luau_vm::Offer::new(c"notify_all", ::std::sync::Condvar::notify_all),
                         ::luau_vm::Offer::new(c"notify_one", ::std::sync::Condvar::notify_one),
                     ],
@@ -4125,7 +4125,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     name: c"Once",
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"is_completed", ::std::sync::Once::is_completed),
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::new(::std::sync::Once::new())),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::sync::Once>::new(::std::sync::Once::new())),
                         ::luau_vm::Offer::new(c"wait", ::std::sync::Once::wait),
                         ::luau_vm::Offer::new(c"wait_force", ::std::sync::Once::wait_force),
                     ],
@@ -4368,7 +4368,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Waker",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"vtable", |a0: &::std::task::Waker| ::luau_vm::Object::new(::std::clone::Clone::clone(::std::task::Waker::vtable(a0)))),
+                        ::luau_vm::Offer::new(c"vtable", |a0: &::std::task::Waker| ::luau_vm::Object::<::std::task::RawWakerVTable>::new(::std::clone::Clone::clone(::std::task::Waker::vtable(a0)))),
                         ::luau_vm::Offer::new(c"wake", |a0: ::luau_vm::Object<::std::task::Waker>| -> () { ::std::task::Waker::wake(a0.into_inner()) }),
                         ::luau_vm::Offer::new(c"wake_by_ref", ::std::task::Waker::wake_by_ref),
                         ::luau_vm::Offer::new(c"will_wake", ::std::task::Waker::will_wake),
@@ -4394,7 +4394,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Module {
             name: c"thread",
             functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"current", || ::luau_vm::Object::new(::std::thread::current())),
+                ::luau_vm::Offer::new(c"current", || ::luau_vm::Object::<::std::thread::Thread>::new(::std::thread::current())),
                 ::luau_vm::Offer::new(c"panicking", ::std::thread::panicking),
                 ::luau_vm::Offer::new(c"park", ::std::thread::park),
                 ::luau_vm::Offer::new(c"park_timeout", |a0: &::std::time::Duration| -> () { ::std::thread::park_timeout(*a0) }),
@@ -4408,8 +4408,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Builder",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::new(::std::thread::Builder::new())),
-                        ::luau_vm::Offer::new(c"stack_size", |a0: ::luau_vm::Object<::std::thread::Builder>, a1: usize| ::luau_vm::Object::new(::std::thread::Builder::stack_size(a0.into_inner(), a1))),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::thread::Builder>::new(::std::thread::Builder::new())),
+                        ::luau_vm::Offer::new(c"stack_size", |a0: ::luau_vm::Object<::std::thread::Builder>, a1: usize| ::luau_vm::Object::<::std::thread::Builder>::new(::std::thread::Builder::stack_size(a0.into_inner(), a1))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::thread::Builder>()),
                     modules: || ::std::vec![
@@ -4438,7 +4438,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Thread",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"id", |a0: &::std::thread::Thread| ::luau_vm::Object::new(::std::thread::Thread::id(a0))),
+                        ::luau_vm::Offer::new(c"id", |a0: &::std::thread::Thread| ::luau_vm::Object::<::std::thread::ThreadId>::new(::std::thread::Thread::id(a0))),
                         ::luau_vm::Offer::new(c"name", ::std::thread::Thread::name),
                         ::luau_vm::Offer::new(c"unpark", ::std::thread::Thread::unpark),
                     ],
@@ -4471,32 +4471,32 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Duration",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"abs_diff", |a0: &::std::time::Duration, a1: &::std::time::Duration| ::luau_vm::Object::new(::std::time::Duration::abs_diff(*a0, *a1))),
+                        ::luau_vm::Offer::new(c"abs_diff", |a0: &::std::time::Duration, a1: &::std::time::Duration| ::luau_vm::Object::<::std::time::Duration>::new(::std::time::Duration::abs_diff(*a0, *a1))),
                         ::luau_vm::Offer::new(c"as_secs", ::std::time::Duration::as_secs),
                         ::luau_vm::Offer::new(c"as_secs_f64", ::std::time::Duration::as_secs_f64),
-                        ::luau_vm::Offer::new(c"checked_add", |a0: &::std::time::Duration, a1: &::std::time::Duration| ::std::option::Option::map(::std::time::Duration::checked_add(*a0, *a1), ::luau_vm::Object::new)),
-                        ::luau_vm::Offer::new(c"checked_div", |a0: &::std::time::Duration, a1: u32| ::std::option::Option::map(::std::time::Duration::checked_div(*a0, a1), ::luau_vm::Object::new)),
-                        ::luau_vm::Offer::new(c"checked_mul", |a0: &::std::time::Duration, a1: u32| ::std::option::Option::map(::std::time::Duration::checked_mul(*a0, a1), ::luau_vm::Object::new)),
-                        ::luau_vm::Offer::new(c"checked_sub", |a0: &::std::time::Duration, a1: &::std::time::Duration| ::std::option::Option::map(::std::time::Duration::checked_sub(*a0, *a1), ::luau_vm::Object::new)),
+                        ::luau_vm::Offer::new(c"checked_add", |a0: &::std::time::Duration, a1: &::std::time::Duration| ::std::option::Option::map(::std::time::Duration::checked_add(*a0, *a1), ::luau_vm::Object::<::std::time::Duration>::new)),
+                        ::luau_vm::Offer::new(c"checked_div", |a0: &::std::time::Duration, a1: u32| ::std::option::Option::map(::std::time::Duration::checked_div(*a0, a1), ::luau_vm::Object::<::std::time::Duration>::new)),
+                        ::luau_vm::Offer::new(c"checked_mul", |a0: &::std::time::Duration, a1: u32| ::std::option::Option::map(::std::time::Duration::checked_mul(*a0, a1), ::luau_vm::Object::<::std::time::Duration>::new)),
+                        ::luau_vm::Offer::new(c"checked_sub", |a0: &::std::time::Duration, a1: &::std::time::Duration| ::std::option::Option::map(::std::time::Duration::checked_sub(*a0, *a1), ::luau_vm::Object::<::std::time::Duration>::new)),
                         ::luau_vm::Offer::new(c"div_duration_f64", |a0: &::std::time::Duration, a1: &::std::time::Duration| -> f64 { ::std::time::Duration::div_duration_f64(*a0, *a1) }),
-                        ::luau_vm::Offer::new(c"div_f64", |a0: &::std::time::Duration, a1: f64| ::luau_vm::Object::new(::std::time::Duration::div_f64(*a0, a1))),
-                        ::luau_vm::Offer::new(c"from_hours", |a0: u64| ::luau_vm::Object::new(::std::time::Duration::from_hours(a0))),
-                        ::luau_vm::Offer::new(c"from_micros", |a0: u64| ::luau_vm::Object::new(::std::time::Duration::from_micros(a0))),
-                        ::luau_vm::Offer::new(c"from_millis", |a0: u64| ::luau_vm::Object::new(::std::time::Duration::from_millis(a0))),
-                        ::luau_vm::Offer::new(c"from_mins", |a0: u64| ::luau_vm::Object::new(::std::time::Duration::from_mins(a0))),
-                        ::luau_vm::Offer::new(c"from_nanos", |a0: u64| ::luau_vm::Object::new(::std::time::Duration::from_nanos(a0))),
-                        ::luau_vm::Offer::new(c"from_secs", |a0: u64| ::luau_vm::Object::new(::std::time::Duration::from_secs(a0))),
-                        ::luau_vm::Offer::new(c"from_secs_f64", |a0: f64| ::luau_vm::Object::new(::std::time::Duration::from_secs_f64(a0))),
+                        ::luau_vm::Offer::new(c"div_f64", |a0: &::std::time::Duration, a1: f64| ::luau_vm::Object::<::std::time::Duration>::new(::std::time::Duration::div_f64(*a0, a1))),
+                        ::luau_vm::Offer::new(c"from_hours", |a0: u64| ::luau_vm::Object::<::std::time::Duration>::new(::std::time::Duration::from_hours(a0))),
+                        ::luau_vm::Offer::new(c"from_micros", |a0: u64| ::luau_vm::Object::<::std::time::Duration>::new(::std::time::Duration::from_micros(a0))),
+                        ::luau_vm::Offer::new(c"from_millis", |a0: u64| ::luau_vm::Object::<::std::time::Duration>::new(::std::time::Duration::from_millis(a0))),
+                        ::luau_vm::Offer::new(c"from_mins", |a0: u64| ::luau_vm::Object::<::std::time::Duration>::new(::std::time::Duration::from_mins(a0))),
+                        ::luau_vm::Offer::new(c"from_nanos", |a0: u64| ::luau_vm::Object::<::std::time::Duration>::new(::std::time::Duration::from_nanos(a0))),
+                        ::luau_vm::Offer::new(c"from_secs", |a0: u64| ::luau_vm::Object::<::std::time::Duration>::new(::std::time::Duration::from_secs(a0))),
+                        ::luau_vm::Offer::new(c"from_secs_f64", |a0: f64| ::luau_vm::Object::<::std::time::Duration>::new(::std::time::Duration::from_secs_f64(a0))),
                         ::luau_vm::Offer::new(c"is_zero", ::std::time::Duration::is_zero),
-                        ::luau_vm::Offer::new(c"mul_f64", |a0: &::std::time::Duration, a1: f64| ::luau_vm::Object::new(::std::time::Duration::mul_f64(*a0, a1))),
-                        ::luau_vm::Offer::new(c"new", |a0: u64, a1: u32| ::luau_vm::Object::new(::std::time::Duration::new(a0, a1))),
-                        ::luau_vm::Offer::new(c"saturating_add", |a0: &::std::time::Duration, a1: &::std::time::Duration| ::luau_vm::Object::new(::std::time::Duration::saturating_add(*a0, *a1))),
-                        ::luau_vm::Offer::new(c"saturating_mul", |a0: &::std::time::Duration, a1: u32| ::luau_vm::Object::new(::std::time::Duration::saturating_mul(*a0, a1))),
-                        ::luau_vm::Offer::new(c"saturating_sub", |a0: &::std::time::Duration, a1: &::std::time::Duration| ::luau_vm::Object::new(::std::time::Duration::saturating_sub(*a0, *a1))),
+                        ::luau_vm::Offer::new(c"mul_f64", |a0: &::std::time::Duration, a1: f64| ::luau_vm::Object::<::std::time::Duration>::new(::std::time::Duration::mul_f64(*a0, a1))),
+                        ::luau_vm::Offer::new(c"new", |a0: u64, a1: u32| ::luau_vm::Object::<::std::time::Duration>::new(::std::time::Duration::new(a0, a1))),
+                        ::luau_vm::Offer::new(c"saturating_add", |a0: &::std::time::Duration, a1: &::std::time::Duration| ::luau_vm::Object::<::std::time::Duration>::new(::std::time::Duration::saturating_add(*a0, *a1))),
+                        ::luau_vm::Offer::new(c"saturating_mul", |a0: &::std::time::Duration, a1: u32| ::luau_vm::Object::<::std::time::Duration>::new(::std::time::Duration::saturating_mul(*a0, a1))),
+                        ::luau_vm::Offer::new(c"saturating_sub", |a0: &::std::time::Duration, a1: &::std::time::Duration| ::luau_vm::Object::<::std::time::Duration>::new(::std::time::Duration::saturating_sub(*a0, *a1))),
                         ::luau_vm::Offer::new(c"subsec_micros", ::std::time::Duration::subsec_micros),
                         ::luau_vm::Offer::new(c"subsec_millis", ::std::time::Duration::subsec_millis),
                         ::luau_vm::Offer::new(c"subsec_nanos", ::std::time::Duration::subsec_nanos),
-                        ::luau_vm::Offer::new(c"try_from_secs_f64", |a0: f64| ::std::result::Result::map_err(::std::result::Result::map(::std::time::Duration::try_from_secs_f64(a0), ::luau_vm::Object::new), |error| ::luau_vm::Coded::new(&error, "try_from_float_secs_error"))),
+                        ::luau_vm::Offer::new(c"try_from_secs_f64", |a0: f64| ::std::result::Result::map_err(::std::result::Result::map(::std::time::Duration::try_from_secs_f64(a0), ::luau_vm::Object::<::std::time::Duration>::new), |error| ::luau_vm::Coded::new(&error, "try_from_float_secs_error"))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::time::Duration>()),
                     modules: || ::std::vec![
@@ -4516,13 +4516,13 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Instant",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"checked_add", |a0: &::std::time::Instant, a1: &::std::time::Duration| ::std::option::Option::map(::std::time::Instant::checked_add(a0, *a1), ::luau_vm::Object::new)),
-                        ::luau_vm::Offer::new(c"checked_duration_since", |a0: &::std::time::Instant, a1: &::std::time::Instant| ::std::option::Option::map(::std::time::Instant::checked_duration_since(a0, *a1), ::luau_vm::Object::new)),
-                        ::luau_vm::Offer::new(c"checked_sub", |a0: &::std::time::Instant, a1: &::std::time::Duration| ::std::option::Option::map(::std::time::Instant::checked_sub(a0, *a1), ::luau_vm::Object::new)),
-                        ::luau_vm::Offer::new(c"duration_since", |a0: &::std::time::Instant, a1: &::std::time::Instant| ::luau_vm::Object::new(::std::time::Instant::duration_since(a0, *a1))),
-                        ::luau_vm::Offer::new(c"elapsed", |a0: &::std::time::Instant| ::luau_vm::Object::new(::std::time::Instant::elapsed(a0))),
-                        ::luau_vm::Offer::new(c"now", || ::luau_vm::Object::new(::std::time::Instant::now())),
-                        ::luau_vm::Offer::new(c"saturating_duration_since", |a0: &::std::time::Instant, a1: &::std::time::Instant| ::luau_vm::Object::new(::std::time::Instant::saturating_duration_since(a0, *a1))),
+                        ::luau_vm::Offer::new(c"checked_add", |a0: &::std::time::Instant, a1: &::std::time::Duration| ::std::option::Option::map(::std::time::Instant::checked_add(a0, *a1), ::luau_vm::Object::<::std::time::Instant>::new)),
+                        ::luau_vm::Offer::new(c"checked_duration_since", |a0: &::std::time::Instant, a1: &::std::time::Instant| ::std::option::Option::map(::std::time::Instant::checked_duration_since(a0, *a1), ::luau_vm::Object::<::std::time::Duration>::new)),
+                        ::luau_vm::Offer::new(c"checked_sub", |a0: &::std::time::Instant, a1: &::std::time::Duration| ::std::option::Option::map(::std::time::Instant::checked_sub(a0, *a1), ::luau_vm::Object::<::std::time::Instant>::new)),
+                        ::luau_vm::Offer::new(c"duration_since", |a0: &::std::time::Instant, a1: &::std::time::Instant| ::luau_vm::Object::<::std::time::Duration>::new(::std::time::Instant::duration_since(a0, *a1))),
+                        ::luau_vm::Offer::new(c"elapsed", |a0: &::std::time::Instant| ::luau_vm::Object::<::std::time::Duration>::new(::std::time::Instant::elapsed(a0))),
+                        ::luau_vm::Offer::new(c"now", || ::luau_vm::Object::<::std::time::Instant>::new(::std::time::Instant::now())),
+                        ::luau_vm::Offer::new(c"saturating_duration_since", |a0: &::std::time::Instant, a1: &::std::time::Instant| ::luau_vm::Object::<::std::time::Duration>::new(::std::time::Instant::saturating_duration_since(a0, *a1))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::time::Instant>()),
                     modules: || ::std::vec![
@@ -4533,11 +4533,11 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"SystemTime",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"checked_add", |a0: &::std::time::SystemTime, a1: &::std::time::Duration| ::std::option::Option::map(::std::time::SystemTime::checked_add(a0, *a1), ::luau_vm::Object::new)),
-                        ::luau_vm::Offer::new(c"checked_sub", |a0: &::std::time::SystemTime, a1: &::std::time::Duration| ::std::option::Option::map(::std::time::SystemTime::checked_sub(a0, *a1), ::luau_vm::Object::new)),
-                        ::luau_vm::Offer::new(c"duration_since", |a0: &::std::time::SystemTime, a1: &::std::time::SystemTime| ::std::result::Result::map_err(::std::result::Result::map(::std::time::SystemTime::duration_since(a0, *a1), ::luau_vm::Object::new), |error| ::luau_vm::Coded::new(&error, "system_time_error"))),
-                        ::luau_vm::Offer::new(c"elapsed", |a0: &::std::time::SystemTime| ::std::result::Result::map_err(::std::result::Result::map(::std::time::SystemTime::elapsed(a0), ::luau_vm::Object::new), |error| ::luau_vm::Coded::new(&error, "system_time_error"))),
-                        ::luau_vm::Offer::new(c"now", || ::luau_vm::Object::new(::std::time::SystemTime::now())),
+                        ::luau_vm::Offer::new(c"checked_add", |a0: &::std::time::SystemTime, a1: &::std::time::Duration| ::std::option::Option::map(::std::time::SystemTime::checked_add(a0, *a1), ::luau_vm::Object::<::std::time::SystemTime>::new)),
+                        ::luau_vm::Offer::new(c"checked_sub", |a0: &::std::time::SystemTime, a1: &::std::time::Duration| ::std::option::Option::map(::std::time::SystemTime::checked_sub(a0, *a1), ::luau_vm::Object::<::std::time::SystemTime>::new)),
+                        ::luau_vm::Offer::new(c"duration_since", |a0: &::std::time::SystemTime, a1: &::std::time::SystemTime| ::std::result::Result::map_err(::std::result::Result::map(::std::time::SystemTime::duration_since(a0, *a1), ::luau_vm::Object::<::std::time::Duration>::new), |error| ::luau_vm::Coded::new(&error, "system_time_error"))),
+                        ::luau_vm::Offer::new(c"elapsed", |a0: &::std::time::SystemTime| ::std::result::Result::map_err(::std::result::Result::map(::std::time::SystemTime::elapsed(a0), ::luau_vm::Object::<::std::time::Duration>::new), |error| ::luau_vm::Coded::new(&error, "system_time_error"))),
+                        ::luau_vm::Offer::new(c"now", || ::luau_vm::Object::<::std::time::SystemTime>::new(::std::time::SystemTime::now())),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::time::SystemTime>()),
                     modules: || ::std::vec![
@@ -4551,7 +4551,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"SystemTimeError",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"duration", |a0: &::std::time::SystemTimeError| ::luau_vm::Object::new(::std::time::SystemTimeError::duration(a0))),
+                        ::luau_vm::Offer::new(c"duration", |a0: &::std::time::SystemTimeError| ::luau_vm::Object::<::std::time::Duration>::new(::std::time::SystemTimeError::duration(a0))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::time::SystemTimeError>()),
                     modules: || ::std::vec![
@@ -4574,7 +4574,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Vec",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"allocator", |a0: &::std::vec::Vec<::luau_vm::Item>| ::luau_vm::Object::new(::std::clone::Clone::clone(::std::vec::Vec::allocator(a0)))),
+                        ::luau_vm::Offer::new(c"allocator", |a0: &::std::vec::Vec<::luau_vm::Item>| ::luau_vm::Object::<::std::alloc::Global>::new(::std::clone::Clone::clone(::std::vec::Vec::allocator(a0)))),
                         ::luau_vm::Offer::new(c"append", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: &mut ::std::vec::Vec<::luau_vm::Item>| -> () { ::std::vec::Vec::append(a0, a1) }),
                         ::luau_vm::Offer::new(c"capacity", |a0: &::std::vec::Vec<::luau_vm::Item>| -> usize { ::std::vec::Vec::capacity(a0) }),
                         ::luau_vm::Offer::new(c"clear", |a0: &mut ::std::vec::Vec<::luau_vm::Item>| -> () { ::std::vec::Vec::clear(a0) }),

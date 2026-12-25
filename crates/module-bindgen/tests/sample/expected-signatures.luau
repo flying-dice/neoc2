@@ -41,6 +41,11 @@ export type i64 = typeof(setmetatable({} :: {
     __tostring: (i64) -> string,
 }))
 
+type containers_OnlyDefaultFunctions = {
+    new: () -> containers_OnlyDefault,
+}
+export type containers_OnlyDefault = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::OnlyDefault", __index: containers_OnlyDefaultFunctions }))
+
 export type containers_Pairs<K, V> = typeof(setmetatable({} :: {}, {} :: {
     ["@type"]: "signatures::containers::Pairs",
     ["@K"]: K,
@@ -146,11 +151,34 @@ export type held_private_Unnamed = typeof(setmetatable({} :: {}, {} :: { ["@type
 
 export type held_secret_Unseen = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::secret::Unseen" }))
 
+type loops_FruitFunctions = {
+}
+export type loops_Fruit = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::loops::Fruit", __index: loops_FruitFunctions, __iter: (loops_Fruit) -> () -> number? }))
+
+export type loops_Gaps = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::loops::Gaps" }))
+
+export type loops_Lines = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::loops::Lines" }))
+
+type loops_NamesFunctions = {
+}
+export type loops_Names = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::loops::Names", __index: loops_NamesFunctions, __iter: (loops_Names) -> () -> string? }))
+
+type loops_PricesFunctions = {
+}
+export type loops_Prices = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::loops::Prices", __index: loops_PricesFunctions, __iter: (loops_Prices) -> () -> (loops_Fruit?, number?) }))
+
 type offered_WithFunctionFunctions = {
     count: () -> number,
     method: (self: offered_WithFunction) -> (),
 }
 export type offered_WithFunction = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::offered::WithFunction", __index: offered_WithFunctionFunctions }))
+
+export type std_collections_BTreeSet<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::collections::btree::set::BTreeSet",
+    ["@T"]: T,
+    __iter: any,
+    __index: any,
+}))
 
 export type std_time_Duration = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::time::Duration", __index: any, __iter: any }))
 
@@ -190,6 +218,8 @@ return (nil :: any) :: {
     },
     --- Types with parameters, for which the script chooses.
     containers: {
+        --- No argument says what `S` is, so the binding has to name the type with its default.
+        OnlyDefault: containers_OnlyDefaultFunctions,
         Pairs: {
             --- Its own `T` is no parameter of the type.
             ["and"]: ((self: any, number) -> number) & ((self: any, string) -> string),
@@ -212,6 +242,8 @@ return (nil :: any) :: {
             new: <T>(value: T) -> containers_WithDefault<T>,
         },
         close_list: <T>(std_vec_Vec<T>) -> (),
+        --- Luau has no name for the type parameter of the container, but it is the same one for the key.
+        is_in: <T2>(all: std_collections_BTreeSet<T2>, key: T2) -> boolean,
         --- Scripts have no functions of it here, because this crate does not pass it on.
         list: <T>(first: T) -> std_vec_Vec<T>,
     },
@@ -307,6 +339,15 @@ return (nil :: any) :: {
     kept: {
         --- A number has no lifetime.
         value: (number) -> (),
+    },
+    --- Types that Rust can loop over a reference to.
+    loops: {
+        --- Scripts only get one from the loop above.
+        Fruit: loops_FruitFunctions,
+        Names: loops_NamesFunctions,
+        Prices: loops_PricesFunctions,
+        --- The functions that give them, and nothing else, so scripts can hold them.
+        all: () -> (loops_Names, loops_Prices, loops_Gaps, loops_Lines),
     },
     offered: {
         EnumWithFunction: {

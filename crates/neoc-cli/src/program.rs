@@ -1,9 +1,9 @@
 //! What belongs to the program that runs a script. It is here and not in the crate `lute`, because only `neoc`
 //! knows which arguments are for the script, and because `exit` needs `luau_vm` to write the output out first.
 
-use std::{ffi::CStr, io, process};
+use std::{ffi::CStr, io, process, sync::mpsc::Receiver};
 
-use luau_vm::{Coded, Module, Offer, Refused, flush_output};
+use luau_vm::{Coded, Item, Module, ObjectType, Offer, Refused, flush_output};
 
 use crate::arguments::Arguments;
 
@@ -50,6 +50,8 @@ fn changes_in_sync() -> Vec<Module> {
     let of_mpsc = || {
         vec![
             Module {
+                // Without a loop, which could wait for ever too.
+                methods_of: Some(ObjectType::of::<Receiver<Item>>()),
                 refused: || refuse("recv", "it could wait for ever, use `try_recv`"),
                 ..nothing_in(c"Receiver")
             },

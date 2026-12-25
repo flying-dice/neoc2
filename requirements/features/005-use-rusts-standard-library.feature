@@ -5,9 +5,7 @@ Feature: Use Rust's standard library
 
   The module is generated from Rust itself, and keeps Rust's names. By hand, `neoc` only changes `process.exit`, so that no output is lost, and
   refuses the few functions that would only do harm in a script.
-  Loops over what is in a value, such as a `BTreeMap`, are still to come.
 
-  @next
   Scenario: Keep items in order
     Given a file `main.luau` containing:
       """
@@ -53,7 +51,6 @@ Feature: Use Rust's standard library
     And stderr contains "main.luau:4: "
     And stderr contains "os error 2"
 
-  @next
   Scenario: A map changed by its own loop is an error, not a crash
     Given a file `main.luau` containing:
       """
@@ -69,7 +66,6 @@ Feature: Use Rust's standard library
     And stderr contains "main.luau:4:"
     And stderr contains "insert"
 
-  @next
   Scenario: A loop that was left does not hold the map
     Given a file `main.luau` containing:
       """
@@ -82,6 +78,17 @@ Feature: Use Rust's standard library
       """
     When I run `neoc --allow=all main.luau`
     Then stdout is "2"
+
+  Scenario: A loop that could wait for ever is an error
+    Given a file `main.luau` containing:
+      """
+      local std = require("@rust/std")
+      local sender, receiver = std.sync.mpsc.channel()
+      for value in receiver do print(value) end
+      """
+    When I run `neoc --allow=all main.luau`
+    Then it exits with status 1
+    And stderr contains "main.luau:3:"
 
   Scenario Outline: What cannot be in a map says so
     Given a file `main.luau` containing:
