@@ -141,11 +141,11 @@ Feature: Decide what a script may reach
   Rule: Permissions can stay with the project, or be for all that runs inside
 
     A project lists in `neoc.json` what its scripts load. That is a request, because somebody else can have written it. At a terminal, neoc shows
-    the list, at most eight modules at a time, and asks: `no`, `once` for this run, or `always`. It keeps that last answer in your own configuration, and
+    the list, as many modules at a time as fit on the screen, and asks: `no`, `once` for this run, or `always`. It keeps that last answer in your own configuration, and
     asks again only for what is added to the list. Without a terminal, such as in CI, use `NEOC_ALLOW` or `--allow`.
 
-    Your answers are in `neoc/trust.json`, in the folder `$XDG_CONFIG_HOME` if that is set, else on Windows in `%APPDATA%`, else in `~/.config`. To
-    take one back, delete it there.
+    Your answers are in `neoc/trust.json`, in the folder `$XDG_CONFIG_HOME` if that is a full path, else on Windows in `%APPDATA%` if that is one, else in
+    `~/.config`. To take one back, delete it there.
 
     Scenario: What a project lists does not count until I accept it
       Given a file `neoc.json` containing:

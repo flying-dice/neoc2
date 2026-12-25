@@ -15,7 +15,7 @@ use std::{
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use crate::whole_file::{change, error_at};
+use crate::whole_file::{change, error_at, read};
 
 pub const NAME: &str = "neoc.json";
 
@@ -76,6 +76,11 @@ impl ProjectFile {
         path.ok_or_else(|| error_at(&self.path, "the system does not say its full path"))
     }
 
+    /// The full path, or else the other one.
+    pub fn shown_path(&self) -> &Path {
+        self.full_path.as_deref().unwrap_or(&self.path)
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -85,23 +90,11 @@ impl ProjectFile {
     }
 
     pub fn add(&self, module: &str) -> Result<(), String> {
-        change(self.full_path()?, |text| {
+        // Whoever can look into the project can read it.
+        change(self.full_path()?, 0o644, |text| {
             with_allowed(text.unwrap_or("{}"), module)
         })
     }
-}
-
-/// A link can lead to a device that never ends, or to a pipe that waits for ever. No script runs yet, so the file stays
-/// the one that was looked at.
-fn read(path: &Path) -> io::Result<String> {
-    const LARGEST: u64 = 1_000_000;
-    let found = fs::metadata(path)?;
-    if !found.is_file() || found.len() > LARGEST {
-        return Err(io::Error::other(
-            "this is no file, or one of over a megabyte",
-        ));
-    }
-    fs::read_to_string(path)
 }
 
 /// The names and values of the object that the file is, in order.

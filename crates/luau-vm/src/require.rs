@@ -28,9 +28,6 @@ use crate::{
     vm::{Offer, load_source},
 };
 
-/// Luau counts the upvalues of a function in one byte, and does not check it. Its API has no name for this limit.
-const MOST_UPVALUES: c_int = u8::MAX as c_int;
-
 /// Where [`Vm::add_require`](crate::Vm::add_require) finds the files that scripts `require`.
 ///
 /// The paths that lead from one module to another come from [`Self::locate`] or [`Self::alias`], or are made
@@ -741,9 +738,10 @@ const TO_ASK_FOR: c_int = FIRST_UPVALUE - 2;
 const ALLOWED_SINCE: c_int = FIRST_UPVALUE - 3;
 /// For each module that needs a question, the list from `push_methods`.
 const METHODS: c_int = FIRST_UPVALUE - 4;
-/// The first of the names that are refused, which come last.
-const FIRST_REFUSED: c_int = METHODS - 1;
-const BEFORE_REFUSED: c_int = FIRST_UPVALUE - FIRST_REFUSED;
+/// The table from `push_refused`.
+const REFUSED: c_int = FIRST_UPVALUE - 5;
+/// How many these are.
+const UPVALUES: c_int = 6;
 
 /// For a module that has some inside it which are not allowed yet.
 ///
@@ -756,18 +754,19 @@ unsafe fn push_metatable_that_asks(l: *mut lua_State, to_ask: &ToAsk, refused: &
         lua_createtable(l, 0, 1);
         lua_pushlightuserdatatagged(l, to_ask.context, 0);
         lua_pushstring(l, to_ask.module.as_ptr());
-        // In the order of the upvalues.
-        for _ in [TO_ASK_FOR, ALLOWED_SINCE, METHODS] {
-            lua_createtable(l, 0, 0);
-        }
+        lua_createtable(l, 0, 0);
+        let to_ask_for = lua_gettop(l);
+        lua_createtable(l, 0, 0); // For `ALLOWED_SINCE`.
+        lua_createtable(l, 0, 0);
+        let methods = lua_gettop(l);
         for (name, table) in &to_ask.inside {
             push_table(l, table, None);
             push_methods(l, table);
-            lua_setfield(l, -3, name.as_ptr());
-            lua_setfield(l, -4, name.as_ptr());
+            lua_setfield(l, methods, name.as_ptr());
+            lua_setfield(l, to_ask_for, name.as_ptr());
         }
-        let count = push_refused(l, refused, MOST_UPVALUES - BEFORE_REFUSED);
-        set_index(l, find_or_ask, BEFORE_REFUSED + count);
+        push_refused(l, refused);
+        set_index(l, find_or_ask, UPVALUES);
     }
 }
 
@@ -803,8 +802,7 @@ unsafe extern "C-unwind" fn find_or_ask(l: *mut lua_State) -> c_int {
             }
             lua_pushvalue(l, 2);
             if lua_rawget(l, TO_ASK_FOR) == LUA_TNIL {
-                let refused = refused_in_upvalues(l, FIRST_REFUSED);
-                raise_if_name_refused(l, refused, bytes_at(l, 2));
+                raise_if_name_refused(l, REFUSED, bytes_at(l, 2));
                 return 0;
             }
             let context = lua_touserdata(l, CONTEXT);
@@ -823,15 +821,21 @@ unsafe extern "C-unwind" fn find_or_ask(l: *mut lua_State) -> c_int {
     })
 }
 
-/// Raises the reason if one of the layers refuses this name. Otherwise it does nothing.
+/// Raises the reason if one of the functions in this table refuses the name. Otherwise it does nothing.
 ///
 /// # Safety
-/// `l` must be running a protected call, with room for two values.
-unsafe fn raise_if_name_refused(
-    l: *mut lua_State,
-    mut layers: impl Iterator<Item = RefusedNames>,
-    name: &[u8],
-) {
+/// `l` must be running a protected call, with room for two values, and the table must come from [`push_refused`].
+unsafe fn raise_if_name_refused(l: *mut lua_State, table: c_int, name: &[u8]) {
+    let next = |place| {
+        // SAFETY: as above. Behind the last one Luau gives null, which is `None`.
+        unsafe {
+            lua_rawgeti(l, table, place);
+            let function = lua_touserdata(l, -1);
+            lua_settop(l, -2);
+            mem::transmute::<*mut c_void, Option<RefusedNames>>(function)
+        }
+    };
+    let mut layers = (1..).map_while(next);
     if let Some(reason) = abort_on_panic(|| layers.find_map(|refused| refusal(&refused(), name))) {
         let name = String::from_utf8_lossy(name);
         // SAFETY: as above.
@@ -844,47 +848,27 @@ unsafe fn raise_if_name_refused(
 /// # Safety
 /// `l` must be running a protected call.
 unsafe fn push_metatable_of_refused(l: *mut lua_State, layers: &[RefusedNames]) {
-    // SAFETY: as above. `raise_if_refused` gets the upvalues that it needs, and it is read-only for scripts.
+    // SAFETY: as above. `raise_if_refused` gets the upvalue that it needs, and it is read-only for scripts.
     unsafe {
         lua_createtable(l, 0, 1);
-        let count = push_refused(l, layers, MOST_UPVALUES);
-        set_index(l, raise_if_refused, count);
+        push_refused(l, layers);
+        set_index(l, raise_if_refused, 1);
     }
 }
 
-/// Pushes the functions as upvalues for [`refused_in_upvalues`], and returns how many they are.
+/// Pushes a table of these functions for [`raise_if_name_refused`].
 ///
 /// # Safety
-/// `l` must be running a protected call.
-unsafe fn push_refused(l: *mut lua_State, layers: &[RefusedNames], most: c_int) -> c_int {
-    let count = c_int::try_from(layers.len()).unwrap_or(c_int::MAX);
+/// `l` must be running a protected call, with room for two values.
+unsafe fn push_refused(l: *mut lua_State, layers: &[RefusedNames]) {
     // SAFETY: as above.
     unsafe {
-        if count > most {
-            raise(l, "too many modules with the same name refuse something");
-        }
-        luaL_checkstack(l, LUA_MINSTACK + count, c"names that are refused".as_ptr());
-        for &refused in layers {
+        lua_createtable(l, 0, 0);
+        for (place, &refused) in (1..).zip(layers) {
             lua_pushlightuserdatatagged(l, refused as *mut c_void, 0);
+            lua_rawseti(l, -2, place);
         }
     }
-    count
-}
-
-/// The functions from [`push_refused`].
-///
-/// # Safety
-/// The running function of `l` must have them as its last upvalues, from the index `first` on.
-unsafe fn refused_in_upvalues(
-    l: *mut lua_State,
-    first: c_int,
-) -> impl Iterator<Item = RefusedNames> {
-    // SAFETY: as above. After the last upvalue, Luau gives null, which is `None`.
-    let refused = move |place| unsafe {
-        let function = lua_touserdata(l, first - place);
-        mem::transmute::<*mut c_void, Option<RefusedNames>>(function)
-    };
-    (0..).map_while(refused)
 }
 
 /// Raises the reason if a script cannot have the name at index 2. Otherwise it is `nil`, as in any table.
@@ -893,11 +877,11 @@ unsafe fn refused_in_upvalues(
 /// Only for Luau, as a function from [`push_metatable_of_refused`]. A script can call it with any arguments.
 unsafe extern "C-unwind" fn raise_if_refused(l: *mut lua_State) -> c_int {
     abort_on_panic(|| {
-        // SAFETY: the call is running, with room for a few values. All upvalues are functions from
+        // SAFETY: the call is running, with room for a few values. The upvalue is the table from
         // `push_metatable_of_refused`.
         unsafe {
             if lua_type(l, 2) == LUA_TSTRING {
-                raise_if_name_refused(l, refused_in_upvalues(l, FIRST_UPVALUE), bytes_at(l, 2));
+                raise_if_name_refused(l, FIRST_UPVALUE, bytes_at(l, 2));
             }
         }
         0

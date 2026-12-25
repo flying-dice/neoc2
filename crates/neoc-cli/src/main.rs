@@ -6,6 +6,7 @@ mod program;
 mod project_file;
 mod question;
 mod sources;
+mod terminal;
 mod trust;
 mod whole_file;
 

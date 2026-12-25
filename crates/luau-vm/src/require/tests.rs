@@ -2,23 +2,24 @@
 
 use std::{
     cell::{Cell, RefCell},
-    ffi::{CStr, CString, c_int},
+    ffi::{CString, c_int},
     io,
     path::{Path, PathBuf},
-    ptr,
     rc::Rc,
     thread,
+    time::Duration,
 };
 
 use luau_sys::{
-    LUA_OK, LUA_TFUNCTION, LUA_TSTRING, lua_State, lua_close, lua_cpcall, lua_newstate, lua_settop,
+    LUA_OK, LUA_TFUNCTION, LUA_TSTRING, lua_State, lua_close, lua_cpcall, lua_settop,
     lua_touserdata, lua_type,
 };
 
 use super::configuration;
 use crate::{
-    Error, Everything, Files, Module, Object, ObjectType, Offer, Permissions, Refused, Vm,
-    tests::{ALLOCATIONS_LEFT, allocate},
+    Error, Everything, Files, Limits, Module, Object, ObjectType, Offer, Permissions, Refused, Vm,
+    limits::Limiter,
+    tests::{ALLOCATIONS_LEFT, memory_limit, time_limit},
     vm::load_source,
 };
 
@@ -76,6 +77,10 @@ impl Files for Memory {
             "drive" => Some(r"C:\shop\D:pears".into()),
             _ => None,
         }
+    }
+
+    fn module_to_allow(&self, file: &Path) -> Option<String> {
+        (file == "/home/shop/secret.luau").then(|| "secret".to_owned())
     }
 }
 
@@ -146,6 +151,70 @@ fn a_script_loads_a_file_that_loads_a_rust_module() {
     let source = b"assert(require('@stock/pears') == 8)";
     vm.run(c"@main.luau", source).unwrap();
     vm.run(c"@main.luau", source).unwrap();
+}
+
+#[test]
+fn a_limit_holds_in_a_module_and_names_its_line() {
+    let files = Memory::new(&[("/home/shop/endless.luau", "end_time()\nwhile true do end")]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[], Everything).unwrap();
+    vm.register(c"end_time", |state| {
+        // SAFETY: the script that calls this has a limit for its time.
+        unsafe { state.end_time() };
+        state.return_nothing()
+    })
+    .unwrap();
+    vm.limit(time_limit(Duration::from_secs(3600)));
+    let error = vm
+        .run(
+            c"@main.luau",
+            b"while true do pcall(require, './endless') end",
+        )
+        .unwrap_err();
+    assert_eq!(
+        error,
+        "endless.luau:2: the script takes longer than its limit of 3600s"
+    );
+    vm.limit(Limits::default());
+    vm.run(c"@main.luau", b"").unwrap();
+}
+
+#[test]
+fn a_memory_limit_names_the_line_in_the_module() {
+    let files = Memory::new(&[(
+        "/home/shop/shelf.luau",
+        "local all = {}\nwhile true do table.insert(all, buffer.create(1000)) end",
+    )]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[], Everything).unwrap();
+    vm.limit(memory_limit(4 << 20));
+    let error = vm.run(c"@main.luau", b"require('./shelf')").unwrap_err();
+    assert_eq!(
+        error,
+        "shelf.luau:2: the script needs more memory than its limit of 4 MiB"
+    );
+}
+
+#[test]
+fn what_a_stopped_script_put_in_a_module_is_gone() {
+    let files = Memory::new(&[("/home/shop/shelf.luau", "return {}")]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[], Everything).unwrap();
+    vm.limit(memory_limit(16 << 20));
+    for (ending, must_stop) in [
+        ("while true do put(100000) end", true),
+        ("for _ = 1, 140 do put(100000) end", false),
+    ] {
+        let source = format!(
+            "local shelf = require('./shelf')
+            local function put(size) table.insert(shelf, buffer.create(size)) end
+            {ending}"
+        );
+        let ended = vm.run(c"@main.luau", source.as_bytes());
+        assert_eq!(ended.is_err(), must_stop, "{ended:?}");
+        vm.run(c"@main.luau", b"local large = buffer.create(12e6)")
+            .unwrap();
+    }
 }
 
 /// The root has no name, so `init.luau` in it is a file like any other.
@@ -379,14 +448,18 @@ fn a_module_whose_name_is_not_utf_8_is_an_error() {
 }
 
 #[test]
-fn too_many_modules_that_refuse_names_are_an_error() {
-    static MODULES: [Module; 256] = [SHOP; 256];
-    for (modules, works) in [(&MODULES[..255], true), (&MODULES[..], false)] {
+fn any_number_of_modules_can_refuse_names() {
+    static MODULES: [Module; 300] = [SHOP; 300];
+    for allows in [&["@rust/shop/numbers"][..], &[]] {
+        let host = Host {
+            allows,
+            ..Host::default()
+        };
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Memory::new(&[]), modules, Everything)
-            .unwrap();
-        let loaded = vm.run(c"@main.luau", b"require('@rust/shop')");
-        assert_eq!(loaded.is_ok(), works);
+        vm.add_require(Memory::new(&[]), &MODULES, host).unwrap();
+        let source = b"local shop = require('@rust/shop')
+            assert(shop.weigh == nil and not pcall(function() return shop.peek end))";
+        vm.run(c"@main.luau", source).unwrap();
     }
 }
 
@@ -628,9 +701,10 @@ fn a_configuration_without_memory_is_an_error() {
             allocations,
             type_left_to_run: LUA_TSTRING,
         };
-        // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
+        let limiter = Limiter::new();
+        // SAFETY: nobody else has the new state, and it is closed before the limiter goes.
         let status = unsafe {
-            let l = lua_newstate(Some(allocate), ptr::null_mut());
+            let l = limiter.new_state();
             assert!(!l.is_null());
             let status = lua_cpcall(l, Some(prepare), (&raw mut attempt).cast());
             // An error skips the line that does this in `prepare`.
@@ -1106,73 +1180,19 @@ fn the_functions_for_a_type_are_the_methods_of_its_objects() {
     }
 }
 
-#[test]
-fn a_module_that_cannot_be_loaded_leaves_the_methods_as_they_are() {
-    struct Pear;
-    const fn pear(functions: fn() -> Vec<Offer>) -> Module {
-        Module {
-            name: c"Pear",
-            functions,
-            methods_of: Some(ObjectType::of::<Pear>()),
-            modules: Vec::new,
-            refused: Vec::new,
-        }
-    }
-    const fn pears(name: &'static CStr, modules: fn() -> Vec<Module>) -> Module {
-        Module {
-            name,
-            functions: Vec::new,
-            methods_of: None,
-            modules,
-            refused: Vec::new,
-        }
-    }
-    const GOOD: Module = pears(c"@rust/good", || {
-        vec![pear(|| vec![Offer::new(c"weigh", |_: &Pear| 1.0)])]
-    });
-    // What it refuses is only found to be too much after the modules inside.
-    const BAD: Module = Module {
-        refused: || {
-            vec![Refused {
-                reason: "it is unsafe",
-                names: "peel",
-            }]
-        },
-        ..pears(c"@rust/bad", || {
-            vec![pear(|| vec![Offer::new(c"weigh", |_: &Pear| 2.0)])]
-        })
-    };
-    static MODULES: [Module; 258] = {
-        let mut modules = [BAD; 258];
-        modules[0] = GOOD;
-        modules
-    };
-
-    let mut vm = Vm::new().unwrap();
-    vm.offer(c"found", || Object::new(Pear)).unwrap();
-    vm.add_require(Memory::new(&[]), &MODULES, Everything)
-        .unwrap();
-    let source = b"require('@rust/good')
-        local _, message = pcall(function() require('@rust/bad') end)
-        assert(string.find(message, 'too many modules'), message)
-        assert(found():weigh() == 1)";
-    vm.run(c"@main.luau", source).unwrap();
-}
-
 /// Runs the source once for each number of other values from `others_before()`, and returns how often it called
-/// `was_refused()`. After `refuse_one()`, Luau gets no memory the next time that it asks, until `refuse_no_more()`.
+/// `ran_out()`. After `refuse_one()`, Luau gets no memory the next time that it asks, until `refuse_no_more()`.
 /// `pear()` and `pip()` are values without methods.
-fn count_refused(modules: &'static [Module], host: &Host, source: &[u8]) -> u32 {
+fn count_allocation_failures(modules: &'static [Module], host: &Host, source: &[u8]) -> u32 {
     thread_local! {
         static OTHERS: Cell<u32> = const { Cell::new(0) };
-        static REFUSED: Cell<u32> = const { Cell::new(0) };
+        static FAILURES: Cell<u32> = const { Cell::new(0) };
     }
-    REFUSED.set(0);
+    FAILURES.set(0);
     // Luau asks for memory for many small values at once, so other ones must have it ask at each place.
     for others in 0..500 {
         OTHERS.set(others);
-        // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
-        let mut vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) }.unwrap();
+        let mut vm = Vm::without_native_code().unwrap();
         vm.offer(c"pear", || Object::new(Pear)).unwrap();
         vm.offer(c"pip", || Object::new(Pip)).unwrap();
         vm.offer(c"others_before", || OTHERS.get()).unwrap();
@@ -1180,13 +1200,13 @@ fn count_refused(modules: &'static [Module], host: &Host, source: &[u8]) -> u32 
             .unwrap();
         vm.offer(c"refuse_no_more", || ALLOCATIONS_LEFT.set(None))
             .unwrap();
-        vm.offer(c"was_refused", || REFUSED.set(REFUSED.get() + 1))
+        vm.offer(c"ran_out", || FAILURES.set(FAILURES.get() + 1))
             .unwrap();
         vm.add_require(Memory::new(&[]), modules, host.clone())
             .unwrap();
         vm.run(c"@main.luau", source).unwrap();
     }
-    REFUSED.get()
+    FAILURES.get()
 }
 
 struct Pear;
@@ -1232,12 +1252,12 @@ fn a_module_that_runs_out_of_memory_leaves_the_methods_as_they_are() {
         if ok then
             assert(pear():weigh() == 2 and pip():count() == 3)
         else
-            was_refused()
+            ran_out()
             assert(pear():weigh() == 1)
             assert(not pcall(function() pip():count() end))
         end";
-    let refused = count_refused(ONE_AND_OTHER, &host, source);
-    assert!(refused > 5, "{refused}");
+    let failures = count_allocation_failures(ONE_AND_OTHER, &host, source);
+    assert!(failures > 5, "{failures}");
 }
 
 #[test]
@@ -1257,14 +1277,14 @@ fn a_module_allowed_later_that_runs_out_of_memory_leaves_the_methods_as_they_are
         local ok = pcall(read)
         refuse_no_more()
         if not ok then
-            was_refused()
+            ran_out()
             assert(not pcall(count))
             read()
         end
         assert(count() == 3)";
     // Noting that the script has the module is the one thing that needs memory here.
-    let refused = count_refused(ONE_AND_OTHER, &host, source);
-    assert!(refused > 0);
+    let failures = count_allocation_failures(ONE_AND_OTHER, &host, source);
+    assert!(failures > 0);
 }
 
 #[test]
@@ -1332,45 +1352,12 @@ const DISK_AND_SHOP: &[Module] = &[
 
 /// Runs the source as `main.luau`, next to a file `secret` that needs a permission.
 fn run_with_disk(host: &Host, source: &str) -> Result<(), Error> {
-    struct WithSecret(Memory);
-
-    impl Files for WithSecret {
-        fn locate(&self, name: &Path) -> Option<PathBuf> {
-            self.0.locate(name)
-        }
-
-        fn name(&self, file: &Path) -> PathBuf {
-            self.0.name(file)
-        }
-
-        fn real_path(&self, path: &Path) -> Option<PathBuf> {
-            self.0.real_path(path)
-        }
-
-        fn is_directory(&self, path: &Path) -> bool {
-            self.0.is_directory(path)
-        }
-
-        fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
-            self.0.read(path)
-        }
-
-        fn alias(&self, name: &str, from: &Path) -> Option<PathBuf> {
-            self.0.alias(name, from)
-        }
-
-        fn module_to_allow(&self, file: &Path) -> Option<String> {
-            (file == "/home/shop/secret.luau").then(|| "secret".to_owned())
-        }
-    }
-
     let files = Memory::new(&[(
         "/home/shop/secret.luau",
         "return require('@rust/shop').numbers.double(4)",
     )]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(WithSecret(files), DISK_AND_SHOP, host.clone())
-        .unwrap();
+    vm.add_require(files, DISK_AND_SHOP, host.clone()).unwrap();
     vm.run(c"@main.luau", source.as_bytes())
 }
 

@@ -10,7 +10,7 @@ use std::{
 
 use crate::{
     files::home_folder,
-    whole_file::{change, error_at},
+    whole_file::{change, error_at, read},
 };
 
 /// By the path of each `neoc.json`.
@@ -38,7 +38,7 @@ pub fn accepted_from(store: &Path, project_file: &Path) -> Result<BTreeSet<Strin
     let Ok(key) = key(project_file) else {
         return Ok(BTreeSet::new());
     };
-    let text = match fs::read_to_string(store) {
+    let text = match read(store) {
         Ok(text) => text,
         Err(error) => {
             // An account for a service can have a home folder that is not there, or `/dev/null`.
@@ -59,15 +59,24 @@ pub fn accepted_from(store: &Path, project_file: &Path) -> Result<BTreeSet<Strin
 pub fn accept(store: &Path, project_file: &Path, names: &[&str]) -> Result<(), String> {
     let key = key(project_file)?;
     if let Some(folder) = store.parent() {
-        fs::create_dir_all(folder).map_err(|error| error_at(folder, error))?;
+        create_private_folder(folder).map_err(|error| error_at(folder, error))?;
     }
-    change(store, |text| {
+    // Whoever else could write to it could allow things here.
+    change(store, 0o600, |text| {
         let mut accepted = parse(text.unwrap_or("{}"))?;
         let names = names.iter().map(|&name| name.to_owned());
         accepted.entry(key).or_default().extend(names);
         let text = serde_json::to_string_pretty(&accepted).map_err(|error| error.to_string())?;
         Ok(text + "\n")
     })
+}
+
+/// With all around it that is missing.
+fn create_private_folder(folder: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.recursive(true).create(folder)
 }
 
 fn parse(text: &str) -> Result<Accepted, String> {
@@ -99,6 +108,20 @@ mod tests {
         let accepted = accepted_from(&store, &shop).unwrap();
         assert!(accepted.iter().eq(["@lute/fs", "pears"]));
         assert!(accepted_from(&store, &other).unwrap().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nobody_else_can_change_what_was_accepted() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::TempDir::new().unwrap();
+        let store = dir.path().join("neoc/trust.json");
+        accept(&store, &dir.path().join("neoc.json"), &["pears"]).unwrap();
+        for (path, expected) in [(&*store, 0o600), (store.parent().unwrap(), 0o700)] {
+            let mode = fs::metadata(path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, expected);
+        }
     }
 
     #[test]

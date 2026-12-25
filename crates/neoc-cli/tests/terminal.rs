@@ -12,17 +12,21 @@ use std::{
 use rustix::{
     fs::{Mode, OFlags},
     pty,
+    termios::{Winsize, tcsetwinsize},
 };
 use tempfile::TempDir;
 
+/// Enough rows for all questions, and columns for all lines.
+const SCREEN: (u16, u16) = (50, 1000);
+
 /// Runs `neoc main.luau` in the project `shop`.
 fn run(dir: &Path, answers: &[&str]) -> String {
-    run_in("shop", dir, answers)
+    run_in("shop", dir, SCREEN, answers)
 }
 
-/// Runs `neoc main.luau` in the project, and gives these answers, one for each question. Returns what the
+/// Runs `neoc main.luau` in the project, at a terminal of this many rows and columns, and gives these answers, one for each question. Returns what the
 /// terminal showed, which ends without a question.
-fn run_in(project: &str, dir: &Path, answers: &[&str]) -> String {
+fn run_in(project: &str, dir: &Path, (rows, columns): (u16, u16), answers: &[&str]) -> String {
     let ours = pty::openpt(pty::OpenptFlags::RDWR | pty::OpenptFlags::NOCTTY).unwrap();
     pty::grantpt(&ours).unwrap();
     pty::unlockpt(&ours).unwrap();
@@ -34,6 +38,13 @@ fn run_in(project: &str, dir: &Path, answers: &[&str]) -> String {
     )
     .unwrap();
     let its = File::from(its);
+    let size = Winsize {
+        ws_row: rows,
+        ws_col: columns,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    tcsetwinsize(&its, size).unwrap();
 
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
     neoc.arg("main.luau").current_dir(dir.join(project));
@@ -129,27 +140,14 @@ fn an_answer_typed_before_the_question_does_not_count() {
         while os.clock() - start < 0.3 do end
         require('@lute/process') print('loaded')";
     let dir = shop(script, None);
-    // Two lines at the first question: the second one is there long before the next question.
-    let shown = run(dir.path(), &["o\na\n", "n\n"]);
-    assert!(
-        shown.contains("permission denied for module `@lute/process`"),
-        "{shown}"
-    );
-}
-
-#[test]
-fn a_large_paste_before_the_question_does_not_count() {
-    let script = "require('@lute/system')
-        local start = os.clock()
-        while os.clock() - start < 0.3 do end
-        require('@lute/process') print('loaded')";
-    let dir = shop(script, None);
-    // More than the terminal holds, so the rest only gets in once neoc has dropped the first part.
-    let shown = run(dir.path(), &[&"o\n".repeat(10_000), "n\n"]);
-    assert!(
-        shown.contains("permission denied for module `@lute/process`"),
-        "{shown}"
-    );
+    // The second one is more than the terminal holds, so the rest only gets in once neoc has dropped the first part.
+    for typed_at_once in ["o\na\n", &"o\n".repeat(10_000)] {
+        let shown = run(dir.path(), &[typed_at_once, "n\n"]);
+        assert!(
+            shown.contains("permission denied for module `@lute/process`"),
+            "{shown}"
+        );
+    }
 }
 
 #[test]
@@ -165,7 +163,7 @@ fn the_question_shows_the_line_of_a_module_behind_a_link() {
 }
 
 #[test]
-fn a_long_list_is_asked_about_in_parts_that_fit_on_a_screen() {
+fn a_long_list_is_asked_about_in_parts_that_fit_on_the_screen() {
     // Some are there twice, but only asked about once.
     let names: String = (0..9)
         .chain(0..9)
@@ -173,7 +171,8 @@ fn a_long_list_is_asked_about_in_parts_that_fit_on_a_screen() {
         .collect();
     let list = format!(r#"{{ "allow": ["@lute/process"{names}] }}"#);
     let dir = shop("require('@lute/process')", Some(&list));
-    let shown = run(dir.path(), &["n\n", "a\n", "n\n"]);
+    // A row for the path, one for each name, one for the question, and one stays free.
+    let shown = run_in("shop", dir.path(), (11, 1000), &["n\n", "a\n", "n\n"]);
     assert!(shown.contains("pears6\r\nAllow these 8 "), "{shown}");
     assert!(
         shown.contains("asks for:\r\n  pears7\r\n  pears8\r\nAllow these 2 "),
@@ -183,20 +182,26 @@ fn a_long_list_is_asked_about_in_parts_that_fit_on_a_screen() {
 }
 
 #[test]
+fn a_terminal_without_a_size_gets_a_question_for_each_name() {
+    let dir = shop(
+        SCRIPT,
+        Some(r#"{ "allow": ["@lute/process", "@lute/system"] }"#),
+    );
+    let shown = run_in("shop", dir.path(), (0, 0), &["o\n", "o\n"]);
+    assert!(
+        shown.contains("Allow @lute/process for all that runs?"),
+        "{shown}"
+    );
+    assert!(shown.contains("loaded"), "{shown}");
+}
+
+#[test]
 fn a_list_is_not_asked_about_again_where_an_answer_covers_the_rest() {
     let list = r#"{ "allow": ["@rust/std/thread", "@rust/std/arch", "@rust/std/env", "@rust/std/fs", "@rust/std/os",
         "@rust/std/panic", "@rust/std/process", "@rust/std/sync", "@rust/std"] }"#;
     let dir = shop("print('loaded')", Some(list));
     let shown = run(dir.path(), &["o\n"]);
     assert!(shown.contains("loaded"), "{shown}");
-}
-
-#[test]
-fn a_project_file_that_is_a_device_is_an_error() {
-    let dir = shop(SCRIPT, None);
-    symlink("/dev/zero", dir.path().join("shop/neoc.json")).unwrap();
-    let shown = run(dir.path(), &[]);
-    assert!(shown.contains("this is no file"), "{shown}");
 }
 
 #[test]
@@ -228,7 +233,7 @@ fn a_link_to_the_list_of_another_project_is_not_accepted_with_it() {
     fs::create_dir(&other).unwrap();
     fs::copy(dir.path().join("shop/main.luau"), other.join("main.luau")).unwrap();
     symlink("../shop/neoc.json", other.join("neoc.json")).unwrap();
-    let shown = run_in("other", dir.path(), &["n\n", "n\n"]);
+    let shown = run_in("other", dir.path(), SCREEN, &["n\n", "n\n"]);
     assert!(shown.contains("other/neoc.json asks for:"), "{shown}");
     assert!(shown.contains("permission denied"), "{shown}");
 }

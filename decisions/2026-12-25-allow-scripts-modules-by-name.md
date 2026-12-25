@@ -32,8 +32,9 @@ anything finer.
 
 **Who says so**
 - **What a project lists is a request.** The nearest `neoc.json`, in the current folder or above it, has names in `allow`. They count once the person
-  who runs neoc has accepted them at a terminal. That answer is kept in the person's own configuration, `neoc/trust.json` in `$XDG_CONFIG_HOME`, else on
-  Windows in `%APPDATA%`, else in `~/.config`. It is for the folder of the file and for those names. So a name that is added later asks again.
+  who runs neoc has accepted them at a terminal. That answer is kept in the person's own configuration: `neoc/trust.json` in `$XDG_CONFIG_HOME`, else on
+  Windows in `%APPDATA%`, else in `~/.config`, where only a full path counts. It is for the folder of the file and for those names. So a name that is
+  added later asks again.
 - **At a terminal, neoc asks for any other module**: no, once, or always, which goes into `neoc.json` and is accepted with that.
 - **Without a terminal, or with `--no-prompt`, neoc refuses** what nobody has accepted. CI uses `--allow` or `NEOC_ALLOW`.
 - **What an installed package lists grants nothing**, because a permission is for the whole run. `neoc install` prints it (still to
@@ -49,8 +50,8 @@ anything finer.
 - This is consent, not a sandbox. `@lute/fs` cannot be allowed for reading only, and whoever can write files can change one that runs later.
 - Lute's `@std/path` needs `@lute/system` and `@lute/process`, and with that one a script will be able to start any program. So to join two paths takes
   a permission that is as good as `-A`.
-- A project that you cloned costs one question for each eight modules on its list, so that they fit on a screen, and one more after a change to it. A
-  folder that moved asks again.
+- A project that you cloned costs one question, or more if its list does not fit on the screen. So do the names that are added to it later. A folder that
+  moved asks again.
 - A script that may write files can also change what was accepted. New code under an accepted list is not noticed.
 - An answer at the terminal can be tricked out of people, as [Deno](https://github.com/advisories/GHSA-mc52-jpm2-cqh6) has seen. neoc
   resets how text looks, ignores what was typed before the question, and shows characters that a terminal obeys as codes. But a script can still print

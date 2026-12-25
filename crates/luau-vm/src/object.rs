@@ -264,8 +264,8 @@ unsafe fn push_metatable(l: *mut lua_State, of: ObjectType) {
     }
 }
 
-/// Pushes the metatable of the type, for [`set_methods`], and notes it for [`forget_methods`]. Together they do all that
-/// can run out of memory.
+/// Pushes the metatable of the type, for [`set_methods`], and notes it for [`forget_methods`]. All that can run out of
+/// memory is done here, so that `set_methods` needs none.
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for a few values.
@@ -279,9 +279,16 @@ pub(crate) unsafe fn prepare_methods(l: *mut lua_State, of: ObjectType) {
             lua_pushvalue(l, -1);
             lua_rawsetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), tags::METHODS_KEY);
         }
+        // The metatable is also a key, so that the list has it once.
         lua_pushvalue(l, -2);
-        lua_rawseti(l, -2, lua_objlen(l, -2) + 1);
-        lua_settop(l, -2);
+        if lua_rawget(l, -2) == LUA_TNIL {
+            lua_pushvalue(l, -3);
+            lua_rawseti(l, -3, lua_objlen(l, -3) + 1);
+            lua_pushvalue(l, -3);
+            lua_pushboolean(l, 1);
+            lua_rawset(l, -4);
+        }
+        lua_settop(l, -3);
     }
 }
 

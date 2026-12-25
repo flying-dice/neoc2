@@ -3,12 +3,13 @@
 //! what was typed before it is no answer.
 
 use std::{
-    fs::File,
     io::{self, BufRead, BufReader, Write},
     path::Path,
 };
 
 use luau_vm::flush_output;
+
+use crate::terminal::{TerminalMode, input_from_now_on, size, wait_until_shown};
 
 /// Ends what the script may have begun, undoes how text looks and where it goes, and starts on a clear line. All below
 /// is cleared too, because the script can have written something there and gone back up.
@@ -24,6 +25,9 @@ const RESET: &str = concat!(
     "\x1b]111\x1b\\",     // and behind it.
     "\n\x1b[J",
 );
+
+/// Asks for the answer, behind the question.
+const MARK: &str = "> ";
 
 /// How many characters are shown of the line of a script, and of a path. A long one could push the rest off the screen.
 const LONGEST_LINE: usize = 80;
@@ -59,6 +63,25 @@ pub enum Question<'a> {
 }
 
 impl Question<'_> {
+    /// How many of the names in the project's file can be in one question, so that all of it is on the screen: at least
+    /// one, and only that if the terminal does not say its size.
+    pub fn most_names(path: &Path, names: &[String], store: &Path) -> usize {
+        let Some(size) = size() else {
+            return 1;
+        };
+        let fits = |count: &usize| {
+            let names = &names[..*count];
+            Question::ProjectFile { path, names, store }.rows(size.columns) < size.rows
+        };
+        (2..=names.len()).take_while(fits).last().unwrap_or(1)
+    }
+
+    fn rows(&self, columns: usize) -> usize {
+        let text = self.text().replacen(RESET, "", 1) + MARK;
+        let rows = text.lines().map(|line| line.len().div_ceil(columns).max(1));
+        rows.sum()
+    }
+
     /// Asks on stderr and reads from stdin, which must both be a terminal. It is a no if that fails.
     pub fn ask(&self) -> Answer {
         flush_output();
@@ -66,13 +89,13 @@ impl Question<'_> {
     }
 
     fn show_and_read(&self) -> io::Result<Answer> {
-        let _obeying = ObeyingTerminal::new()?;
+        let _mode = TerminalMode::obeying()?;
         write!(io::stderr(), "{}", self.text())?;
         // What was typed until now is dropped, and only then comes the mark that asks for an answer.
         wait_until_shown()?;
-        let input = terminal_without_typed_input()?;
-        write!(io::stderr(), "> ")?;
-        Ok(read_answer(&mut BufReader::new(input), &mut io::stderr()))
+        let input = input_from_now_on()?;
+        write!(io::stderr(), "{MARK}")?;
+        read_answer(&mut BufReader::new(input), &mut io::stderr())
     }
 
     /// All but the mark behind it.
@@ -89,7 +112,8 @@ impl Question<'_> {
                 if !place.is_empty() {
                     text += &format!("  at {}", visible_path(Path::new(place)));
                     if let Some(line) = line {
-                        text += &format!("   {:.LONGEST_LINE$}", visible(line.trim()));
+                        text += "   ";
+                        text.extend(visible_characters(line.trim()).take(LONGEST_LINE));
                     }
                     text.push('\n');
                 }
@@ -100,8 +124,11 @@ impl Question<'_> {
                 for name in names {
                     text += &format!("  {}\n", visible(name));
                 }
-                let what = format!("these {} for all that runs", names.len());
-                (text, what, store)
+                let what = match names {
+                    [name] => visible(name),
+                    _ => format!("these {}", names.len()),
+                };
+                (text, what + " for all that runs", store)
             }
         };
         let file = visible_path(file);
@@ -119,147 +146,38 @@ fn visible_path(path: &Path) -> String {
     }
 }
 
-/// While this is there, the terminal obeys what [`RESET`] has. Others than that of Windows always do.
-struct ObeyingTerminal {
-    #[cfg(windows)]
-    mode_before: u32,
-}
-
-#[cfg(unix)]
-impl ObeyingTerminal {
-    fn new() -> io::Result<Self> {
-        Ok(Self {})
-    }
-}
-
-#[cfg(windows)]
-mod console {
-    use std::{io, os::windows::io::AsRawHandle};
-
-    use windows_sys::Win32::System::Console::{
-        ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode, SetConsoleMode,
-    };
-
-    use super::ObeyingTerminal;
-
-    impl ObeyingTerminal {
-        pub(super) fn new() -> io::Result<Self> {
-            let mut mode_before = 0;
-            // SAFETY: the handle is open, and the call only writes the mode.
-            if unsafe { GetConsoleMode(io::stderr().as_raw_handle(), &mut mode_before) } == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            let result = Self { mode_before };
-            let obeys = ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
-            result.set_mode(mode_before | obeys)?;
-            Ok(result)
-        }
-
-        fn set_mode(&self, mode: u32) -> io::Result<()> {
-            // SAFETY: the handle is open.
-            let is_done = unsafe { SetConsoleMode(io::stderr().as_raw_handle(), mode) };
-            if is_done == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
-        }
-    }
-
-    impl Drop for ObeyingTerminal {
-        fn drop(&mut self) {
-            let _ = self.set_mode(self.mode_before);
-        }
-    }
-}
-
-/// Returns once the terminal has all that was written. It can hold that back, such as after Ctrl+S.
-#[cfg(unix)]
-fn wait_until_shown() -> io::Result<()> {
-    Ok(rustix::termios::tcdrain(io::stderr())?)
-}
-
-/// On Windows, writing itself waits for that.
-#[cfg(windows)]
-fn wait_until_shown() -> io::Result<()> {
-    Ok(())
-}
-
-/// What people type from now on. Not through `io::stdin`, which can still hold what it read for the script.
-///
-/// Of a large paste, the terminal only holds the start, and the rest comes once there is room again. So this waits
-/// until nothing more comes. It fails if that takes too long.
-#[cfg(unix)]
-fn terminal_without_typed_input() -> io::Result<File> {
-    use std::os::fd::AsFd;
-
-    use rustix::{
-        event::{PollFd, PollFlags, Timespec, poll},
-        termios::{QueueSelector, tcflush},
-    };
-
-    const QUIET: Timespec = Timespec {
-        tv_sec: 0,
-        tv_nsec: 50_000_000,
-    };
-
-    let terminal = io::stdin().as_fd().try_clone_to_owned()?;
-    for _ in 0..1000 {
-        tcflush(&terminal, QueueSelector::IFlush)?;
-        let mut state = [PollFd::new(&terminal, PollFlags::IN)];
-        poll(&mut state, Some(&QUIET))?;
-        if !state[0].revents().contains(PollFlags::IN) {
-            // Poll does not say if there is a line without its end.
-            tcflush(&terminal, QueueSelector::IFlush)?;
-            return Ok(terminal.into());
-        }
-    }
-    Err(io::Error::other("the terminal does not stop to send"))
-}
-
-/// Here the terminal holds all of a paste.
-#[cfg(windows)]
-fn terminal_without_typed_input() -> io::Result<File> {
-    use std::os::windows::io::{AsHandle, AsRawHandle};
-
-    use windows_sys::Win32::System::Console::FlushConsoleInputBuffer;
-
-    let terminal = io::stdin().as_handle().try_clone_to_owned()?;
-    // SAFETY: the handle is open.
-    let is_done = unsafe { FlushConsoleInputBuffer(terminal.as_raw_handle()) };
-    if is_done == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(terminal.into())
-}
-
 /// A script could write what a terminal obeys or does not show, and so make the question look like another one. So
 /// only ASCII stays as it is. To a terminal that does not read UTF-8, a part of any other letter can be a command.
 fn visible(text: &str) -> String {
-    let show = |letter: char| {
-        if letter == ' ' || letter.is_ascii_graphic() {
-            letter.to_string()
-        } else {
-            letter.escape_unicode().to_string()
-        }
-    };
-    text.chars().map(show).collect()
+    visible_characters(text).collect()
+}
+
+/// One after the other, because a script can have lines of any length.
+fn visible_characters(text: &str) -> impl Iterator<Item = char> {
+    text.chars().flat_map(|letter| {
+        let is_plain = letter == ' ' || letter.is_ascii_graphic();
+        let code = (!is_plain).then(|| letter.escape_unicode());
+        is_plain
+            .then_some(letter)
+            .into_iter()
+            .chain(code.into_iter().flatten())
+    })
 }
 
 /// Asks again for what is no answer. The end of the input is a no, also right behind an answer without a line ending.
-fn read_answer(input: &mut impl BufRead, output: &mut impl Write) -> Answer {
+fn read_answer(input: &mut impl BufRead, output: &mut impl Write) -> io::Result<Answer> {
     loop {
-        let _ = output.flush();
+        output.flush()?;
         let mut answer = String::new();
-        if input.read_line(&mut answer).is_err() || !answer.ends_with('\n') {
-            return Answer::No;
+        input.read_line(&mut answer)?;
+        if !answer.ends_with('\n') {
+            return Ok(Answer::No);
         }
         match answer.trim().to_ascii_lowercase().as_str() {
-            "" | "n" | "no" => return Answer::No,
-            "o" | "once" => return Answer::Once,
-            "a" | "always" => return Answer::Always,
-            _ => {
-                let _ = write!(output, "Please answer n, o or a > ");
-            }
+            "" | "n" | "no" => return Ok(Answer::No),
+            "o" | "once" => return Ok(Answer::Once),
+            "a" | "always" => return Ok(Answer::Always),
+            _ => write!(output, "Please answer n, o or a {MARK}")?,
         }
     }
 }
@@ -269,7 +187,7 @@ mod tests {
     use super::*;
 
     fn answer_to(input: &str) -> Answer {
-        read_answer(&mut input.as_bytes(), &mut Vec::new())
+        read_answer(&mut input.as_bytes(), &mut Vec::new()).unwrap()
     }
 
     #[test]
@@ -283,20 +201,37 @@ mod tests {
     }
 
     #[test]
-    fn a_question_with_long_names_and_paths_fits_on_a_screen() {
+    fn nobody_is_asked_again_who_cannot_see_it() {
+        struct Broken;
+
+        impl Write for Broken {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::BrokenPipe.into())
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        assert!(read_answer(&mut "yes\no\n".as_bytes(), &mut Broken).is_err());
+    }
+
+    #[test]
+    fn long_names_and_paths_take_more_rows_but_not_without_end() {
         let long_path = format!("{}/pears/neoc.json", "/\u{e9}".repeat(500));
-        let names = vec!["p".repeat(100); 8];
-        let question = Question::ProjectFile {
+        let question = |names| Question::ProjectFile {
             path: Path::new(&long_path),
-            names: &names,
+            names,
             store: Path::new(&long_path),
         };
-        let text = question.text();
-        let lines = text.strip_prefix(RESET).unwrap().lines();
-        let rows: usize = lines.map(|line| line.len().div_ceil(80)).sum();
-        assert!(rows < 24, "{rows}: {text}");
+        let names = vec!["p".repeat(100); 8];
+        let text = question(&names).text();
         assert!(text.contains("/pears/neoc.json asks for:"), "{text}");
         assert!(text.contains("Allow these 8 "), "{text}");
+        // Three for the path, two for each name, and four for the rest.
+        assert_eq!(question(&names).rows(80), 23, "{text}");
+        assert!(question(&names[..1]).text().contains("Allow ppp"));
     }
 
     #[test]
