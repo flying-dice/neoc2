@@ -20,12 +20,14 @@ include:
 test:
   extends: .rust
   variables:
-    VALGRIND: valgrind --error-exitcode=1 --leak-check=full --errors-for-leak-kinds=definite,indirect
+    # `--fair-sched`: a script that is busy would otherwise keep the thread waiting that stops it.
+    # `--test-threads=1` below: Valgrind runs one thread at a time anyway, and tests with a deadline would share it.
+    VALGRIND: valgrind --fair-sched=yes --error-exitcode=1 --leak-check=full --errors-for-leak-kinds=definite,indirect
   script:
     - cargo fmt --check
     - cargo clippy --workspace --all-targets -- -D warnings
     - cargo test --workspace
-    - cargo test --package luau-vm --lib --config "target.'cfg(unix)'.runner = '$VALGRIND'"
+    - cargo test --package luau-vm --lib --config "target.'cfg(unix)'.runner = '$VALGRIND'" -- --test-threads=1
 
 cost:
   extends: .rust
