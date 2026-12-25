@@ -7,19 +7,24 @@ use crate::error::Error;
 /// Seven texts for each processor, one behind the other: model, speed, user, nice, system, idle and irq. The speed is in
 /// MHz. The others are for how many milliseconds since the start of the system it has worked for programs, for such that
 /// give way to others, for the system itself, for nobody, and for interrupts. It is one flat list of texts, because
-/// `luau-vm` gives scripts no other lists.
+/// `luau-vm` gives scripts no other lists. Only Linux says all this: [`Error::Path`] on any other system.
 pub fn processors() -> Result<Vec<String>, Error> {
-    let statistics = read("/proc/stat")?;
-    let about_all = read("/proc/cpuinfo")?;
-    let about_each = about_all.split("\n\n").chain(iter::repeat(""));
-    let processors = times(&statistics).zip(about_each);
-    let described = processors.flat_map(|([user, nice, system, idle, _, irq], about)| {
+    let (statistics, about_all) = (read("/proc/stat")?, read("/proc/cpuinfo")?);
+    Ok(described(&statistics, &about_all))
+}
+
+/// In the order of the statistics. Both files have the number of each processor, and one can be gone from the second.
+fn described(statistics: &str, about_all: &str) -> Vec<String> {
+    let of_each = times(statistics).flat_map(|(processor, [user, nice, system, idle, _, irq])| {
+        let mut parts = about_all.split("\n\n");
+        let about = parts.find(|about| field(about, "processor") == Some(processor));
+        let about = about.unwrap_or_default();
         let model = field(about, "model name").unwrap_or("unknown").to_owned();
         let speed = field(about, "cpu MHz").map_or(0.0, number);
         let numbers = [speed, user, nice, system, idle, irq].map(|number| number.to_string());
         iter::once(model).chain(numbers)
     });
-    Ok(described.collect())
+    of_each.collect()
 }
 
 fn read(file: &'static str) -> Result<String, Error> {
@@ -30,19 +35,24 @@ fn read(file: &'static str) -> Result<String, Error> {
     })
 }
 
-/// Of each processor: user, nice, system, idle, iowait and irq.
-fn times(statistics: &str) -> impl Iterator<Item = [f64; 6]> {
+/// Of each processor its number, and user, nice, system, idle, iowait and irq.
+fn times(statistics: &str) -> impl Iterator<Item = (&str, [f64; 6])> {
     /// Linux counts in hundredths of a second for programs, whatever it uses itself.
-    const MILLISECONDS: f64 = 10.0;
+    const MILLISECONDS_PER_TICK: f64 = 10.0;
 
     let lines = statistics.lines().filter_map(|line| {
-        let (name, times) = line.strip_prefix("cpu")?.split_once(' ')?;
+        let (processor, times) = line.strip_prefix("cpu")?.split_once(' ')?;
         // The line without a number is for all of them.
-        (!name.is_empty()).then_some(times)
+        (!processor.is_empty()).then_some((processor, times))
     });
-    lines.map(|line| {
-        let mut times = line.split(' ').map(|time| number(time) * MILLISECONDS);
-        [(); 6].map(|()| times.next().unwrap_or_default())
+    lines.map(|(processor, times)| {
+        let mut times = times
+            .split(' ')
+            .map(|time| number(time) * MILLISECONDS_PER_TICK);
+        (
+            processor,
+            [(); 6].map(|()| times.next().unwrap_or_default()),
+        )
     })
 }
 
@@ -64,13 +74,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_processor_has_its_times() {
-        let statistics = "cpu  9 9 9 9 9 9\ncpu0 1 2 3 4 5 6 7\ncpu1 0 0 0 1 0 0\nintr 5\n";
+    fn each_processor_has_its_own_texts() {
+        let statistics = "cpu  9 9 9 9 9 9\ncpu0 1 2 3 4 5 6 7\ncpu2 0 0 0 1 0 0\nintr 5\n";
+        let about = "processor\t: 1\nmodel name\t: Plum\n\nprocessor\t: 2\nmodel name\t: Pear\ncpu MHz\t: 2.5\n";
         let expected = [
-            [10.0, 20.0, 30.0, 40.0, 50.0, 60.0],
-            [0.0, 0.0, 0.0, 10.0, 0.0, 0.0],
+            ["unknown", "0", "10", "20", "30", "40", "60"],
+            ["Pear", "2.5", "0", "0", "0", "10", "0"],
         ];
-        assert_eq!(times(statistics).collect::<Vec<_>>(), expected);
+        assert_eq!(described(statistics, about), expected.concat());
     }
 
     #[test]

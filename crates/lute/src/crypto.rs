@@ -12,8 +12,8 @@ use sha2::{Digest, Sha256, Sha512};
 
 use crate::error::Error;
 
-const KEY_SIZE: usize = 32;
-const NONCE_SIZE: usize = 24;
+const KEY_SIZE: usize = XSalsa20Poly1305::KEY_SIZE;
+const NONCE_SIZE: usize = XSalsa20Poly1305::NONCE_SIZE;
 /// What a password hash costs. `crypto_pwhash_MEMLIMIT_SENSITIVE`, in KiB.
 const PASSWORD_MEMORY: u32 = 1 << 20;
 /// `crypto_pwhash_OPSLIMIT_SENSITIVE`.

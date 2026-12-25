@@ -6,7 +6,7 @@ use std::{
     fs::{self, File, FileType, OpenOptions},
     io::{self, Read, Write},
     path::Path,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use same_file::Handle;
@@ -114,9 +114,7 @@ pub fn file_type(path: &[u8]) -> Result<String, Error> {
     Ok(type_label(found.file_type()).to_owned())
 }
 
-/// What the system knows of the file or folder that a path leads to: what [`file_type`] says, its size in bytes,
-/// whether nobody may write to it, and when it was made, last read and last written to, in nanoseconds since 1970.
-/// Not every system says when it was made.
+/// What the system knows of the file or folder that a path leads to.
 pub fn metadata(path: &[u8]) -> Result<Metadata, Error> {
     let path = path_of(path)?;
     let found = fs::metadata(path).and_then(|found| {
@@ -134,15 +132,17 @@ pub fn metadata(path: &[u8]) -> Result<Metadata, Error> {
 }
 
 /// `(type, size, read_only, created, accessed, modified)`: the type as [`file_type`] says it, the size in bytes, and the
-/// times in nanoseconds since 1970.
+/// times in nanoseconds since 1970. `read_only` is what the file system has noted for it,
+/// and does not say whether this program may write to it. Not every system says when it was created.
 pub type Metadata = (String, f64, bool, Option<i64>, i64, i64);
 
-/// As far as an `i64` reaches, which is the year 2262.
+/// As far as an `i64` reaches, which is from the year 1677 to 2262.
 fn nanoseconds_since_1970(time: SystemTime) -> i64 {
-    let limited = |distance: Duration| i64::try_from(distance.as_nanos()).unwrap_or(i64::MAX);
     match time.duration_since(UNIX_EPOCH) {
-        Ok(since) => limited(since),
-        Err(before) => -limited(before.duration()),
+        Ok(since) => i64::try_from(since.as_nanos()).unwrap_or(i64::MAX),
+        Err(before) => 0_i64
+            .checked_sub_unsigned(before.duration().as_nanos().try_into().unwrap_or(u64::MAX))
+            .unwrap_or(i64::MIN),
     }
 }
 

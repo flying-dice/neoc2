@@ -162,7 +162,7 @@ Feature: Run my Lute project
       main.luau:7: duration is too large
       """
 
-  Scenario: A duration has the digits that it has in Lute
+  Scenario: A duration has the digits that it has in Lute, and loses no nanosecond after that
     Given a file `main.luau` containing:
       """
       local duration = require("@lute/time").duration
@@ -174,8 +174,8 @@ Feature: Run my Lute project
     Then stdout is:
       """
       1.199999999	1.200000000
-      10000000.000000000
-      210
+      10000000.000000001
+      209
       """
 
   Scenario: The programs that a script starts see the environment that it has set
@@ -209,7 +209,7 @@ Feature: Run my Lute project
   Scenario: A program that does not start is an error with a code
     Given a file `main.luau` containing:
       """
-      local ok, problem = pcall(require("@lute/process").run, { "no such program" })
+      local ok, problem = pcall(require("@lute/process").run, { "./no such program" })
       print(ok, problem.code)
       """
     When I run `neoc main.luau`
@@ -235,7 +235,7 @@ Feature: Run my Lute project
       """
       local system = require("@lute/system")
       print(system.hostName() ~= "", system.uptime() > 0)
-      print(system.freeMemory() > 0, system.freeMemory() < system.totalMemory())
+      print(system.totalMemory() > 0, system.freeMemory() >= 0 and system.freeMemory() <= system.totalMemory())
       """
     When I run `neoc main.luau`
     Then stdout is:

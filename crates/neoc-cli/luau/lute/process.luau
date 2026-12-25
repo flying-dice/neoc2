@@ -56,12 +56,10 @@ end
 
 -- What `run` and `system` have in common.
 local function read_options(options: unknown, caller: string): Options
-	if options == nil then
-		return { stdio = "default", env = {} }
-	elseif type(options) ~= "table" then
+	if options ~= nil and type(options) ~= "table" then
 		error("process options must be a table", 0)
 	end
-	local given = options :: { [string]: unknown }
+	local given = (options or {}) :: { [string]: unknown }
 	local cwd = optional_text(given.cwd, caller)
 	local stdio = optional_text(given.stdio, caller)
 	return { cwd = cwd, stdio = stdio or "default", env = read_environment(given.env, caller) }

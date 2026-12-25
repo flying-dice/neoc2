@@ -1,4 +1,4 @@
-use std::io::ErrorKind;
+use std::{io::ErrorKind, time::Duration};
 
 use tempfile::TempDir;
 
@@ -354,4 +354,19 @@ fn links_and_names_that_are_not_utf_8_work() {
     assert_eq!(listed, [&b"link"[..], b"link", b"odd\xff", b"file"]);
     remove(&odd).unwrap();
     assert!(!exists(&link).unwrap());
+}
+
+#[test]
+fn a_time_goes_as_far_as_its_number() {
+    let limit = Duration::from_nanos(i64::MIN.unsigned_abs());
+    let nanosecond = Duration::from_nanos(1);
+    for (time, expected) in [
+        (UNIX_EPOCH - limit, i64::MIN),
+        (UNIX_EPOCH - limit - nanosecond, i64::MIN),
+        (UNIX_EPOCH - nanosecond, -1),
+        (UNIX_EPOCH + (limit - nanosecond), i64::MAX),
+        (UNIX_EPOCH + limit, i64::MAX),
+    ] {
+        assert_eq!(nanoseconds_since_1970(time), expected);
+    }
 }

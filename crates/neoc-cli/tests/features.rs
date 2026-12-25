@@ -96,7 +96,11 @@ fn an_old_file(world: &mut World, file: String) {
         .write(true)
         .open(world.dir.path().join(&file));
     let time = SystemTime::UNIX_EPOCH - TEN_YEARS;
-    file.and_then(|file| file.set_modified(time)).unwrap();
+    let kept = file.and_then(|file| {
+        file.set_modified(time)?;
+        file.metadata()?.modified()
+    });
+    assert_eq!(kept.unwrap(), time, "this file system has no such time");
 }
 
 fn text_of(step: &Step) -> &str {

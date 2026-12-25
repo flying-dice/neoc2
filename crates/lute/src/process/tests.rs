@@ -14,6 +14,21 @@ fn an_unknown_output_starts_nothing() {
     assert_eq!(refused.kind(), ErrorKind::InvalidInput);
 }
 
+#[test]
+fn a_command_that_no_system_takes_is_not_copied() {
+    let long = vec![b'x'; 1 << 20];
+    let refused = run(
+        b"no such program",
+        vec![&long; 1 << 16],
+        None,
+        vec![],
+        "default",
+    );
+    assert_eq!(refused.unwrap_err().kind(), ErrorKind::ArgumentListTooLong);
+    let refused = run_in_shell(b"exit", None, None, vec![&long; 1 << 16], "default");
+    assert_eq!(refused.unwrap_err().kind(), ErrorKind::ArgumentListTooLong);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_program_says_how_it_ended() {
