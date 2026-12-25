@@ -97,7 +97,7 @@ impl Rustc<'_> {
         // As stable Rust builds the bindings, whatever `RUSTC_BOOTSTRAP` says.
         let refusals = self.run(source, UnstableFeatures::Disallow, |tcx| {
             is_checked = true;
-            check_names(tcx, expected_functions);
+            check_paths(tcx, expected_functions);
             Compilation::Continue
         })?;
         if refusals.is_empty() && !is_checked {
@@ -138,7 +138,8 @@ impl Rustc<'_> {
     }
 }
 
-fn check_names(tcx: TyCtxt<'_>, expected_functions: &[Option<DefPathHash>]) {
+/// Refuses a function of the source without a path to the one expected for it. Both are in the same order.
+fn check_paths(tcx: TyCtxt<'_>, expected_functions: &[Option<DefPathHash>]) {
     let functions = tcx.hir_crate_items(()).free_items();
     let functions = functions.map(|item| item.owner_id.def_id);
     let functions = functions.filter(|&id| tcx.def_kind(id) == DefKind::Fn);

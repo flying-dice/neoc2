@@ -137,14 +137,20 @@ The bindings are a file of Rust source with one `luau_vm::Module` for the crate,
   are `nil`, as in any table. What is inside a refused name, or in a type without a name, a script cannot even ask for.
 - If Rust lets the caller choose a type, what the script passes decides: a number, or a text.
 - A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones, and
-  which can refuse some. Of std, `neoc` refuses `process.abort`, `thread.park`, `sync.Barrier.wait`, `sync.Once.wait` and `sync.Once.wait_force`, and
-  its `process.exit` writes the output first. The types do not know of that.
+  which can refuse some. Of std, `neoc` refuses [these](features/005-use-rusts-standard-library.feature), such as `thread.park`, and its
+  `process.exit` writes the output first. The types do not know of that.
 
 ## Values that scripts hold
 
 A script can hold a value of any struct, enum or union without type, const or lifetime parameters, such as `Basket` or `Duration`. A function can
 give one, take one for itself as `Basket`, or use it as `&Basket` or `&mut Basket`. `String` is a text in scripts and no such value, so `&String`
 and `&mut String` are not available. Nor are types without a fixed size, such as `Path`.
+
+A program that offers such values needs the allocator of `luau-vm`. Luau's collector does not see the memory of Rust values, so without it, those
+that a script has thrown away can pile up until memory runs out:
+
+    #[global_allocator]
+    static ALLOCATOR: luau_vm::CountingAllocator = luau_vm::CountingAllocator;
 
 - What the type has inside are its methods: `basket:count()` is `shop.Basket.count(basket)`. The bindings of a crate bring them for its own
   types and for those that it passes on with `pub use`. If `shop` has functions
@@ -153,8 +159,8 @@ and `&mut String` are not available. Nor are types without a fixed size, such as
   - if a crate uses two versions of another one, their types get an id that the files of others do not have.
   - a type that each system defines somewhere else is only the same one in the files of two crates if both have it on the same systems.
 - Between crates, there are three mistakes that the checker does not find, and that are errors when the script runs:
-  - a method that does not exist, or a wrong use of one, on a value from a function of another crate, as in `local age = shop.age()` and then
-    `age:refuel()`. Only the file of the type's own crate says what its methods are.
+  - a method that does not exist, or a wrong use of one, on a value whose type is from another crate than the function that gave it. An example is
+    `local age = shop.age()`, a `Duration` of std, and then `age:refuel()`. Only the file of the type's own crate says what its methods are.
   - with Luau's new solver, a variable of the wrong type between two crates, as in `local opened = shop.opened()`, which gives an `Instant`, and
     then `std.thread.sleep(opened)`, which takes a `Duration`. This solver finds no difference between a type with methods and one that may have any.
   - a value of one version of a crate for a function that takes another version, if the two functions are in the files of two crates that each know
