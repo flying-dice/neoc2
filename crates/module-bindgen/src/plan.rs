@@ -61,7 +61,8 @@ pub struct Binding {
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Parameter {
-    /// `None` for a pattern, as in `(x, y): (f64, f64)`, and for `_`.
+    /// `None` where rustc has none: for a pattern, as in `(x, y): (f64, f64)`, for `_`, and for what makes a
+    /// variant or a struct, as in `Some(..)`.
     pub name: Option<String>,
     pub of: Type,
 }
