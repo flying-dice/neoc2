@@ -7,8 +7,7 @@ use toml_edit::{ArrayOfTables, DocumentMut, InlineTable, Item, Table, value};
 
 use crate::{
     Error, checksum,
-    manifest::parse_dependencies,
-    names::Dependencies,
+    names::{self, Dependencies},
     release::{Release, ReleaseLine},
 };
 
@@ -22,7 +21,7 @@ const HEADER: &str =
 /// Every package of a project, so that everyone gets the same ones.
 #[derive(Default)]
 pub struct Lock {
-    /// What `neoc.toml` named when this was written.
+    /// What the manifest named when this was written.
     pub dependencies: Dependencies,
     pub packages: Packages,
 }
@@ -35,7 +34,9 @@ pub struct Package {
     pub release: Release,
     /// Of its files, by [`Files::checksum`](crate::archive::Files::checksum).
     pub checksum: String,
-    /// As its own `neoc.toml` names them. The installed ones can be newer.
+    /// Whether its `init.luau` is in its folder `src`.
+    pub starts_in_src: bool,
+    /// As its own manifest names them. The installed ones can be newer.
     pub dependencies: Dependencies,
     /// The checksum of its native module for each system that has one.
     pub native: BTreeMap<String, String>,
@@ -111,6 +112,24 @@ impl Lock {
     }
 }
 
+/// Reads a table such as `pears = "example/pears@v1.2.0"`.
+fn parse_dependencies(item: Option<&Item>) -> Result<Dependencies, Error> {
+    let mut dependencies = Dependencies::new();
+    let Some(item) = item else {
+        return Ok(dependencies);
+    };
+    let table = item
+        .as_table_like()
+        .ok_or("`dependencies` is not a table")?;
+    for (name, release) in table.iter() {
+        let release = release
+            .as_str()
+            .ok_or_else(|| format!("`{name}` is not a text"))?;
+        names::add(&mut dependencies, name, release.parse()?)?;
+    }
+    Ok(dependencies)
+}
+
 fn dependency_entry((name, release): (&String, &Release)) -> (String, toml_edit::Value) {
     (name.clone(), release.to_string().into())
 }
@@ -142,6 +161,10 @@ impl Package {
         }
         Ok(Self {
             dependencies: parse_dependencies(table.get("dependencies"))?,
+            starts_in_src: table
+                .get("starts_in_src")
+                .and_then(Item::as_bool)
+                .unwrap_or_default(),
             release,
             checksum,
             native,
@@ -157,6 +180,9 @@ impl Package {
         let mut table = Table::new();
         table["release"] = value(self.release.to_string());
         table["checksum"] = value(&self.checksum);
+        if self.starts_in_src {
+            table["starts_in_src"] = value(true);
+        }
         if !self.dependencies.is_empty() {
             let dependencies: InlineTable =
                 self.dependencies.iter().map(dependency_entry).collect();
@@ -177,6 +203,7 @@ mod tests {
         Package {
             release: release.parse().unwrap(),
             checksum: checksum::of(release.as_bytes()),
+            starts_in_src: true,
             dependencies: named(dependencies),
             native: BTreeMap::from([(
                 "x86_64-unknown-linux-gnu".to_owned(),

@@ -15,10 +15,10 @@ pub const LUAU_FILE: &str = ".config.luau";
 /// Names, without the `@`, and the paths that they stand for.
 pub type Aliases = BTreeMap<String, String>;
 
-/// Changes a `.luaurc` so that these are its aliases whose paths start with `path_prefix`, and leaves the rest as it is, comments too.
+/// Changes a `.luaurc` so that these are its aliases that lead into `folder`, and leaves the rest as it is, comments too.
 ///
 /// `Err` if one of the names is an alias for something else there.
-pub fn replace(text: &str, path_prefix: &str, aliases: &Aliases) -> Result<String, Error> {
+pub fn replace(text: &str, folder: &str, aliases: &Aliases) -> Result<String, Error> {
     let root = parse(text)?;
     let object = root.object_value_or_create().ok_or("it is not an object")?;
     if object.get("aliases").is_none() && aliases.is_empty() {
@@ -33,7 +33,7 @@ pub fn replace(text: &str, path_prefix: &str, aliases: &Aliases) -> Result<Strin
         .collect();
     for property in table.properties() {
         let name = name_of(&property);
-        let is_ours = has_prefix(&property, path_prefix);
+        let is_ours = leads_into(&property, folder);
         match wanted_names.get(&name.to_ascii_lowercase()) {
             Some((wanted, _)) if !is_ours => {
                 return Err(format!(
@@ -68,14 +68,31 @@ fn name_of(property: &CstObjectProp) -> String {
     property.decoded_name().unwrap_or_default()
 }
 
-/// A path that leads back out of the folder with `..` is not in it.
-fn has_prefix(property: &CstObjectProp, path_prefix: &str) -> bool {
+/// `folder` is written as neoc writes it, but whoever has written the alias may have taken a detour, such as `./shop/../`.
+fn leads_into(property: &CstObjectProp, folder: &str) -> bool {
     let path = property
         .value()
         .and_then(|value| value.as_string_lit()?.decoded_value().ok());
+    let folder = without_detours(folder);
     path.is_some_and(|path| {
-        path.starts_with(path_prefix) && !path.split('/').any(|part| part == "..")
+        let path = without_detours(&path);
+        path.len() > folder.len() && path.starts_with(&folder)
     })
+}
+
+/// The parts of a path. A `..` stays only at the start, where nothing is before it.
+fn without_detours(path: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if parts.last().is_some_and(|last| *last != "..") => {
+                parts.pop();
+            }
+            part => parts.push(part),
+        }
+    }
+    parts
 }
 
 #[cfg(test)]
@@ -106,6 +123,7 @@ mod tests {
     "aliases": {
         "shop": "./p/../shop", // also mine
         "old": "./p/old",
+        "older": "./p/../p/older",
         "pears": "./p/pears1"
     }
 }

@@ -63,6 +63,15 @@ impl Files {
         checksum::of(lines.collect::<String>().as_bytes())
     }
 
+    pub fn has(&self, path: &str) -> bool {
+        self.0.contains_key(path)
+    }
+
+    pub fn has_luau(&self) -> bool {
+        let mut paths = self.0.keys();
+        paths.any(|path| path.ends_with(".luau") || path.ends_with(".lua"))
+    }
+
     /// `None` if there is no such file.
     pub fn text(&self, path: &str) -> Result<Option<&str>, Error> {
         let text = self.0.get(path).map(|content| str::from_utf8(content));

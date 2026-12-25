@@ -8,11 +8,17 @@ use std::{
 use tempfile::TempDir;
 
 use crate::{
-    Error, aliases::Aliases, lock::Package, lock::Packages, manifest, names::Dependencies,
-    release::Release, system,
+    Error,
+    aliases::Aliases,
+    lock::Package,
+    lock::Packages,
+    manifest,
+    names::{Dependencies, is_taken},
+    release::Release,
+    system,
 };
 
-/// Where packages are, next to `neoc.toml`. All of it belongs to neoc.
+/// Where packages are, next to the manifest. All of it belongs to neoc.
 pub const PACKAGES: &str = "neoc_packages";
 /// How the paths to them start, from the project and from the aliases that neoc writes for a package: see [`folder_from_project`].
 pub const FROM_PROJECT: &str = "./neoc_packages/";
@@ -23,7 +29,7 @@ const RECORD: &str = ".installed";
 /// waiting for it.
 const ACCESS_LOCK: &str = ".lock";
 
-/// A folder with a `neoc.toml`, or the one to get it.
+/// A folder with a manifest, or the one to get it.
 pub struct Project {
     folder: PathBuf,
 }
@@ -54,6 +60,12 @@ impl Project {
         self.folder.join(name)
     }
 
+    /// Of its folder. Empty if that has none in UTF-8.
+    pub fn name(&self) -> &str {
+        let name = self.folder.file_name();
+        name.and_then(|name| name.to_str()).unwrap_or_default()
+    }
+
     pub fn has_file(&self, name: &str) -> Result<bool, Error> {
         let path = self.path(name);
         has_file(&path).map_err(|error| in_file(&path, &error))
@@ -73,21 +85,23 @@ impl Project {
     /// looked at. A folder only gets its name once everything is in it.
     pub fn has(&self, package: &Package) -> bool {
         let record = folder_from_project(&package.release).join(RECORD);
-        let mut folders = record.ancestors().skip(1);
+        let folders: Vec<_> = record.ancestors().skip(1).collect();
         let is_folder = |folder: &Path| {
             let found = self.folder.join(folder).symlink_metadata();
             found.is_ok_and(|found| found.is_dir())
         };
         let record = self.folder.join(&record);
-        folders.all(is_folder)
+        // From the project on, so that nothing is asked about what a link leads to.
+        folders.into_iter().rev().all(is_folder)
             && has_content(&record, record_of(package).as_bytes()).is_ok_and(|is_it| is_it)
     }
 
-    /// The packages that are there, whether the project needs them or not. Links are left out: what they lead to is not of
-    /// neoc.
+    /// The packages that are there, whether the project needs them or not. Links in the folders are left
+    /// out: what they lead to is not of neoc. `Err` if the folder of all packages is a link itself.
     pub fn installed(&self) -> Result<Vec<PathBuf>, Error> {
         let mut folders = vec![self.path(PACKAGES)];
-        for _level in ["github.com", "OWNER", "NAME@VERSION"] {
+        // The host, the owner, and the name with the version.
+        for _level in 0..3 {
             let subfolders = folders
                 .iter()
                 .map(|folder| subfolders(folder).map_err(|error| in_file(folder, &error)));
@@ -225,19 +239,23 @@ fn record_of(package: &Package) -> String {
     record
 }
 
-/// The aliases for what a project or a package names. `to_packages` leads from there to the folder of all packages.
+/// The aliases for what a project or a package names, without names that are taken already. `to_packages` leads from
+/// there to the folder of all packages.
 pub fn aliases_for(dependencies: &Dependencies, packages: &Packages, to_packages: &str) -> Aliases {
     let alias = |(name, wanted): (&String, &Release)| {
         // The lock file has a package for everything that anyone names.
-        let release = &packages[&wanted.release_line()].release;
+        let package = &packages[&wanted.release_line()];
+        let release = &package.release;
         let path = format!(
-            "{to_packages}{}/{}",
+            "{to_packages}{}/{}{}",
             path_from_packages(release),
-            name_of_files(release)
+            name_of_files(release),
+            if package.starts_in_src { "/src" } else { "" }
         );
         (name.clone(), path)
     };
-    dependencies.iter().map(alias).collect()
+    let free = dependencies.iter().filter(|(name, _)| !is_taken(name));
+    free.map(alias).collect()
 }
 
 #[cfg(test)]

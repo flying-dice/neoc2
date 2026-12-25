@@ -5,6 +5,7 @@ use std::{
     path::Path,
 };
 
+use semver::Version;
 use tempfile::{NamedTempFile, TempPath};
 
 use crate::{
@@ -16,17 +17,17 @@ use crate::{
     lock::{self, Package},
     manifest::{self, Manifest},
     project::{FROM_PROJECT, files_in, in_file, library_in, write_record},
-    release::Release,
+    release::{Release, Repository},
     system,
 };
 
 /// The file in a release with the checksums of its native modules, as `sha256sum` prints them.
 const CHECKSUMS: &str = "SHA256SUMS";
 
-/// Gets releases, and keeps those that it had to look into until they are written.
+/// Gets releases, and keeps each until it is written.
 pub struct Downloads {
     github: GitHub,
-    /// Of what was described, until it is written. Not in memory, which many packages could fill.
+    /// Not in memory, which many packages could fill.
     archives: BTreeMap<Release, TempPath>,
 }
 
@@ -38,12 +39,14 @@ impl Downloads {
         }
     }
 
+    pub fn latest(&self, repository: &Repository) -> Result<Version, Error> {
+        self.github.latest(repository)
+    }
+
     /// Finds out about a release that nobody has locked yet.
     pub fn describe(&mut self, release: &Release) -> Result<Package, Error> {
-        let archive = self.github.archive(release)?;
-        let files = unpack(release, &archive[..])?;
-        self.archives
-            .insert(release.clone(), keep_for_later(&archive)?);
+        let files = self.files(release)?;
+        check_package(release, &files)?;
         let manifest = manifest_of(release, &files)?;
         let checksum = files.checksum();
         let native = if manifest.systems.is_empty() {
@@ -54,9 +57,31 @@ impl Downloads {
         Ok(Package {
             release: release.clone(),
             checksum,
+            starts_in_src: starts_in_src(&files),
             dependencies: manifest.dependencies,
             native,
         })
+    }
+
+    /// What the package calls itself.
+    pub fn name(&mut self, release: &Release) -> Result<Option<String>, Error> {
+        let files = self.files(release)?;
+        Ok(manifest_of(release, &files)?.name)
+    }
+
+    fn files(&mut self, release: &Release) -> Result<Files, Error> {
+        let unpack = |archive: &mut dyn Read| {
+            Files::unpack(archive).map_err(|error| format!("`{release}`: {error}"))
+        };
+        if let Some(archive) = self.archives.get(release) {
+            let mut file = File::open(archive).map_err(|error| in_file(archive, &error))?;
+            return unpack(&mut file);
+        }
+        let archive = self.github.archive(release)?;
+        let files = unpack(&mut &archive[..])?;
+        self.archives
+            .insert(release.clone(), keep_for_later(&archive)?);
+        Ok(files)
     }
 
     /// For every system, so that the lock file is good for all of them.
@@ -67,13 +92,13 @@ impl Downloads {
     ) -> Result<BTreeMap<String, String>, Error> {
         let list = self.github.asset(release, CHECKSUMS)?;
         let list = String::from_utf8_lossy(&list);
+        let checksums = checksum::parse_list(&list);
         let of_system = |system: &String| {
             let asset = system::asset(system);
-            let checksum = checksum::find(&list, &asset);
-            let checksum = checksum.ok_or_else(|| {
+            let checksum = checksums.get(&*asset).ok_or_else(|| {
                 format!("{CHECKSUMS} of `{release}` has no checksum for `{asset}`")
             })?;
-            Ok((system.clone(), checksum))
+            Ok((system.clone(), checksum.clone()))
         };
         systems.iter().map(of_system).collect()
     }
@@ -82,16 +107,12 @@ impl Downloads {
     pub fn write(&mut self, package: &Package, folder: &Path) -> Result<(), Error> {
         let release = &package.release;
         let library = self.library(package)?;
-        let files = match self.archives.remove(release) {
-            Some(archive) => {
-                let file = File::open(&archive).map_err(|error| in_file(&archive, &error))?;
-                unpack(release, file)?
-            }
-            None => unpack(release, &self.github.archive(release)?[..])?,
-        };
+        let files = self.files(release)?;
+        self.archives.remove(release);
         verify_checksum(&files.checksum(), &package.checksum, &release.to_string())?;
         let manifest = manifest_of(release, &files)?;
         if manifest.dependencies != package.dependencies
+            || starts_in_src(&files) != package.starts_in_src
             || !manifest.systems.iter().eq(package.native.keys())
         {
             return Err(format!(
@@ -136,28 +157,37 @@ impl Downloads {
     }
 }
 
-fn unpack(release: &Release, archive: impl Read) -> Result<Files, Error> {
-    Files::unpack(archive).map_err(|error| format!("`{release}`: {error}"))
+/// A repository can be of use without an `init.luau`: scripts can load its files one by one.
+fn check_package(release: &Release, files: &Files) -> Result<(), Error> {
+    if files.has_luau() {
+        return Ok(());
+    }
+    Err(format!(
+        "`{release}` is not a package: it has no file of Luau"
+    ))
 }
 
-/// `Err` also if the files are not those of a package.
-fn manifest_of(release: &Release, files: &Files) -> Result<Manifest, Error> {
-    let text = |path| {
-        let text = files.text(path);
-        text.map_err(|error| format!("{release}/{error}"))
+/// As in Lute, a package can start in its folder `src`.
+fn starts_in_src(files: &Files) -> bool {
+    let starts_in = |folder: &str| {
+        let mut names = ["init.luau", "init.lua"].iter();
+        names.any(|name| files.has(&format!("{folder}{name}")))
     };
-    if text("init.luau")?.or(text("init.lua")?).is_none() {
-        return Err(format!(
-            "`{release}` is not a package: it has no `init.luau`"
-        ));
-    }
+    !starts_in("") && starts_in("src/")
+}
+
+/// An empty one if the package has none.
+fn manifest_of(release: &Release, files: &Files) -> Result<Manifest, Error> {
+    let text = files
+        .text(manifest::FILE)
+        .map_err(|error| format!("{release}/{error}"))?;
+    let Some(text) = text else {
+        return Ok(Manifest::new(release.repository.name()));
+    };
     // Not `join`: this is no path of this system, and looks the same on all of them.
     let origin = format!("{release}/{}", manifest::FILE);
-    let manifest = Manifest::parse(
-        text(manifest::FILE)?.unwrap_or_default(),
-        Path::new(&origin),
-    )?;
-    if !manifest.systems.is_empty() && text(system::TYPES)?.is_none() {
+    let manifest = Manifest::parse(text, Path::new(&origin))?;
+    if !manifest.systems.is_empty() && !files.has(system::TYPES) {
         return Err(format!(
             "`{release}` has native modules, but no `{}` with their types",
             system::TYPES

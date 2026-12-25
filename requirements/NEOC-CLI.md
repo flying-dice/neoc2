@@ -35,7 +35,7 @@ as in `--allow=read,network`. neoc has no functions for these yet, so for now `-
 ## Publish a package
 
 A package is a public repository on GitHub with an `init.luau`. For a new version, push a tag such as `v1.2.0` and make a release of it. If the package
-uses others, commit the `neoc.toml` that `neoc install` has written. In `init.luau`, `@self/file` is a file next to it.
+uses others, commit the `loom.config.luau` that `neoc install` has written. In `init.luau`, `@self/file` is a file next to it.
 
 To try a version before others get it, release `v1.2.0-rc.1` as a pre-release and install it by that version. To keep new users from a bad
 version, mark another one as the latest. Projects that have it already keep it until they name another. Never change a release: a project that has locked it gets an error the next time it downloads it. If you

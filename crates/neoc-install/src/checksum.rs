@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use sha2::{Digest, Sha256};
 
 /// SHA-256 as 64 hexadecimal digits, as `sha256sum` prints it.
@@ -15,13 +17,16 @@ pub fn is_valid(checksum: &str) -> bool {
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// Finds the checksum of a file in what `sha256sum` prints for several. Some programs print it in upper case. `None` also for
-/// one that is no checksum.
-pub fn find(list: &str, file: &str) -> Option<String> {
-    list.lines()
-        .filter_map(|line| line.split_once(' '))
-        // Behind the space is another one, or a `*` for a file that was read as it is.
-        .find(|(_, name)| name.strip_prefix([' ', '*']) == Some(file))
-        .map(|(checksum, _)| checksum.to_ascii_lowercase())
-        .filter(|checksum| is_valid(checksum))
+/// The checksums of files by their names, from what `sha256sum` prints for several. Some programs print them in upper case.
+/// Without what is no checksum.
+pub fn parse_list(list: &str) -> BTreeMap<&str, String> {
+    let lines = list.lines().filter_map(|line| line.split_once(' '));
+    // Behind the space is another one, or a `*` for a file that was read as it is.
+    let entries = lines.filter_map(|(checksum, name)| {
+        Some((
+            name.strip_prefix([' ', '*'])?,
+            checksum.to_ascii_lowercase(),
+        ))
+    });
+    entries.filter(|(_, checksum)| is_valid(checksum)).collect()
 }

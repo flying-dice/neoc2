@@ -24,7 +24,7 @@ const IGNORE_ALL: &str = "# Written by `neoc install`, which gets all of this ag
 
 /// What `neoc install` is asked to do.
 pub enum Request {
-    /// Install what `neoc.toml` names.
+    /// Install what the manifest names.
     All,
     /// The same, but fail if `neoc.lock` does not fit it, instead of changing that.
     Locked,
@@ -40,16 +40,22 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     let github = GitHub::new()?;
     let before = UserFiles::read(&project)?;
     let mut manifest = before.manifest(&project)?;
+    let mut downloads = Downloads::new(github);
     if let Request::Package(wanted) = request {
-        add(&mut manifest, wanted, &github)?;
+        add(&mut manifest, wanted, &mut downloads)?;
     }
     let old_lock = before.lock(&project)?;
     let lock_fits = old_lock.dependencies == manifest.dependencies;
-    let is_empty = lock_fits && manifest.dependencies.is_empty() && project.installed()?.is_empty();
+    // An error here is a warning later, where old packages are removed.
+    let has_none = || {
+        project
+            .installed()
+            .is_ok_and(|installed| installed.is_empty())
+    };
+    let is_empty = lock_fits && manifest.dependencies.is_empty() && has_none();
     if is_empty && project_aliases(&project, &before, &old_lock)? == before.aliases {
         return Ok(vec!["nothing to install".to_owned()]);
     }
-    let mut downloads = Downloads::new(github);
     let lock = if lock_fits {
         old_lock
     } else if matches!(request, Request::Locked) {
@@ -69,7 +75,7 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     let mut report = prepare_packages(&missing, &lock.packages, &mut downloads, &mut prepared)?;
     prepare_files(&project, &before, &lock, &mut prepared)?;
     if matches!(request, Request::Package(_)) {
-        prepared.add_file(Path::new(manifest::FILE), &manifest.text())?;
+        prepared.add_file(Path::new(manifest::FILE), manifest.text())?;
     }
     if !lock_fits {
         prepared.add_file(Path::new(lock::FILE), &lock.text())?;
@@ -117,8 +123,11 @@ impl UserFiles {
     }
 
     fn manifest(&self, project: &Project) -> Result<Manifest, Error> {
-        let text = self.manifest.as_deref().unwrap_or_default();
-        Manifest::parse(text, &project.path(manifest::FILE))
+        let text = self.manifest.as_deref();
+        text.map_or_else(
+            || Ok(Manifest::new(project.name())),
+            |text| Manifest::parse(text, &project.path(manifest::FILE)),
+        )
     }
 
     fn lock(&self, project: &Project) -> Result<Lock, Error> {
@@ -131,29 +140,33 @@ impl UserFiles {
 }
 
 /// Names a package in the manifest.
-fn add(manifest: &mut Manifest, wanted: &str, github: &GitHub) -> Result<(), Error> {
+fn add(manifest: &mut Manifest, wanted: &str, downloads: &mut Downloads) -> Result<(), Error> {
     let (repository, version) = match wanted.split_once('@') {
         Some((repository, version)) => (repository, Some(parse_version(version)?)),
         None => (wanted, None),
     };
     let repository: Repository = repository.parse()?;
-    let name = name_for(&repository, &manifest.dependencies)?;
+    let known = known_name(&repository, &manifest.dependencies)?;
     let version = match version {
         Some(version) => version,
-        None => github.latest(&repository)?,
+        None => downloads.latest(&repository)?,
     };
-    manifest.set_dependency(
-        &name,
-        &Release {
-            repository,
-            version,
-        },
-    );
-    Ok(())
+    let release = Release {
+        repository,
+        version,
+    };
+    let name = match known {
+        Some(name) => name,
+        None => new_name(&release, &manifest.dependencies, downloads)?,
+    };
+    manifest.set_dependency(&name, &release)
 }
 
-/// The name that a repository has in the manifest, or its own if it is new there.
-fn name_for(repository: &Repository, dependencies: &Dependencies) -> Result<String, Error> {
+/// The name that a repository has in the manifest.
+fn known_name(
+    repository: &Repository,
+    dependencies: &Dependencies,
+) -> Result<Option<String>, Error> {
     let of_it = |(_, release): &(&String, &Release)| release.repository == *repository;
     let known: Vec<_> = dependencies
         .iter()
@@ -161,28 +174,38 @@ fn name_for(repository: &Repository, dependencies: &Dependencies) -> Result<Stri
         .map(|(name, _)| name.as_str())
         .collect();
     match known.as_slice() {
-        [] => {}
-        [name] => return Ok((*name).to_owned()),
+        [] => Ok(None),
+        [name] => Ok(Some((*name).to_owned())),
         several => {
             let names = several.join("` and `");
-            return Err(format!(
+            Err(format!(
                 "{} names `{repository}` as `{names}`. Change the version there",
                 manifest::FILE
-            ));
+            ))
         }
     }
-    let name = repository.name();
-    names::check(name)?;
+}
+
+/// What the package calls itself, or else its repository.
+fn new_name(
+    release: &Release,
+    dependencies: &Dependencies,
+    downloads: &mut Downloads,
+) -> Result<String, Error> {
+    let own_name = downloads.name(release)?;
+    let own_name = own_name.filter(|name| names::check(name).is_ok());
+    let name = own_name.unwrap_or_else(|| release.repository.name().to_owned());
+    names::check(&name)?;
     if let Some((_, other)) = dependencies
         .iter()
-        .find(|(other, _)| other.eq_ignore_ascii_case(name))
+        .find(|(other, _)| other.eq_ignore_ascii_case(&name))
     {
         return Err(format!(
             "`{name}` is already the name of `{other}`. Give one of them another name in {}",
             manifest::FILE
         ));
     }
-    Ok(name.to_owned())
+    Ok(name)
 }
 
 /// Chooses the packages again. Versions that were locked keep their checksums, so nobody can change one unnoticed.

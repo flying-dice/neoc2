@@ -64,6 +64,7 @@ mod tests {
                 let package = Package {
                     release: release.clone(),
                     checksum: String::new(),
+                    starts_in_src: false,
                     dependencies: named(&mut dependencies.split_whitespace()),
                     native: BTreeMap::new(),
                 };
