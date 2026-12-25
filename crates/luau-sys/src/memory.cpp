@@ -24,7 +24,7 @@ static void* allocateWithinLimit(void* vm, void* block, size_t oldSize, size_t n
     return realloc(block, newSize);
 }
 
-extern "C" void luau_limit_memory(lua_State* L, size_t limit)
+extern "C" void limit_vm_memory(lua_State* L, size_t limit)
 {
     // This is for the host, and Luau's library puts nothing there.
     lua_callbacks(L)->userdata = reinterpret_cast<void*>(limit);

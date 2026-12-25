@@ -19,7 +19,7 @@ const MAX_MEMORY: usize = 64 << 20;
 pub(super) unsafe fn limit_and_prepare(l: *mut lua_State) -> c_int {
     // SAFETY: as above.
     abort_on_panic(|| unsafe {
-        luau_limit_memory(l, MAX_MEMORY);
+        limit_vm_memory(l, MAX_MEMORY);
         prepare(l);
     });
     TIMEOUT

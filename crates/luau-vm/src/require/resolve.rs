@@ -17,6 +17,9 @@ const RESOLVE: &CStr = c"luau-vm.resolve";
 /// start with a `@` or a `=`.
 const CACHE_PREFIX: &[u8] = b"resolved ";
 
+/// The error where `add_require` was not called.
+pub(super) const NO_REQUIRE: &str = "there is no `require` here";
+
 /// # Safety
 /// As for [`push_require`](super::push_require).
 pub(crate) unsafe fn add_resolve(l: *mut lua_State, navigator: *mut Navigator) {
@@ -41,7 +44,7 @@ pub(crate) unsafe extern "C-unwind" fn resolve_module(l: *mut lua_State) -> c_in
             raise(l, "the name of a script cannot have a zero byte");
         }
         if lua_getfield(l, LUA_REGISTRYINDEX, RESOLVE.as_ptr()) != LUA_TFUNCTION {
-            raise(l, "there is no `require` here");
+            raise(l, NO_REQUIRE);
         }
         lua_pushvalue(l, 1);
         lua_pushvalue(l, 2);

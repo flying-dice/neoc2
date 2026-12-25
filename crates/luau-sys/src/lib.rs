@@ -29,7 +29,8 @@ pub struct lua_Callbacks {
     pub userthread: Option<unsafe extern "C-unwind" fn(*mut lua_State, *mut lua_State)>,
 }
 
-/// How the type checker of `types.cpp` gets at files. A script could call each of these but the last.
+/// How the type checker of `types.cpp` gets at files. It calls the first three as Luau calls the functions of a script. So they
+/// check their arguments, and may raise an error. The last must not.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct lute_ModuleFiles {
@@ -151,7 +152,7 @@ unsafe extern "C-unwind" {
 
     /// From `memory.cpp`. Lets a VM that `luaL_newstate` has made take no more bytes than this from now on, and
     /// uses its `userdata` for that.
-    pub fn luau_limit_memory(l: *mut lua_State, limit: usize);
+    pub fn limit_vm_memory(l: *mut lua_State, limit: usize);
 
     /// From `types.cpp`, for a script to call with the path of a module.
     pub fn lute_type_of_module(l: *mut lua_State, files: lute_ModuleFiles) -> c_int;

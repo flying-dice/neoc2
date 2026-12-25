@@ -14,7 +14,8 @@
 namespace
 {
 
-size_t sizeOf(void* block)
+// What it takes, which can be more than was asked for.
+size_t usableSize(void* block)
 {
 #if defined(__APPLE__)
     return malloc_size(block);
@@ -38,13 +39,28 @@ NativeMemory::NativeMemory(lua_State* L)
 
 NativeMemory::~NativeMemory()
 {
-    current = outer;
+    // The allocator can use `operator new` itself, and must not come back here.
+    current = nullptr;
     while (reserved)
     {
         Reserved* next = reserved->next;
         allocate(allocator, reserved, reserved->size, 0);
         reserved = next;
     }
+    current = outer;
+}
+
+bool NativeMemory::reserve(size_t size)
+{
+    current = nullptr;
+    auto block = static_cast<Reserved*>(allocate(allocator, nullptr, 0, sizeof(Reserved) + size));
+    current = this;
+    if (!block)
+        return false;
+    *block = {reserved, sizeof(Reserved) + size};
+    reserved = block;
+    reservedSize += size;
+    return true;
 }
 
 bool NativeMemory::grow(size_t size)
@@ -53,23 +69,17 @@ bool NativeMemory::grow(size_t size)
     constexpr size_t kSmallest = size_t(1) << 20;
 
     size_t missing = used + size > reservedSize ? used + size - reservedSize : 0;
-    if (missing > 0)
-    {
-        size_t more = std::max(missing, kSmallest);
-        auto block = static_cast<Reserved*>(allocate(allocator, nullptr, 0, sizeof(Reserved) + more));
-        if (!block)
-            return false;
-        *block = {reserved, sizeof(Reserved) + more};
-        reserved = block;
-        reservedSize += more;
-    }
+    // The VM can have less left than that, and still enough.
+    if (missing > 0 && !(missing < kSmallest && reserve(kSmallest)) && !reserve(missing))
+        return false;
     used += size;
     return true;
 }
 
 void NativeMemory::shrink(size_t size)
 {
-    // It can be from before this counted.
+    // Only what was taken here is given back here: Luau's functions free nothing of their caller, and the values of a VM have no
+    // memory of C++. If one ever did, the count would be too low by that, and not wrap.
     used -= std::min(used, size);
 }
 
@@ -78,8 +88,9 @@ void NativeMemory::shrink(size_t size)
     luaD_throw(L, LUA_ERRMEM);
 }
 
-// These take the place of those of C++. Nothing changes where no `NativeMemory` lives. The first and the last would do, because
-// the others in C++ call them. But those that Valgrind puts there do not.
+// These take the place of those of C++. Nothing changes where no `NativeMemory` lives. The throwing `new` and the `delete`
+// without a size would do, because the others of the C++ library call them. But Valgrind has its own for that library, also with the option in `.gitlab-ci.yml`, and
+// would see memory from one that is given back to the other.
 
 void* operator new(size_t size)
 {
@@ -87,7 +98,7 @@ void* operator new(size_t size)
     if (!block)
         throw std::bad_alloc();
     NativeMemory* memory = NativeMemory::current;
-    if (memory && !memory->grow(sizeOf(block)))
+    if (memory && !memory->grow(usableSize(block)))
     {
         free(block);
         throw std::bad_alloc();
@@ -115,6 +126,6 @@ void operator delete(void* block, size_t) noexcept
 void operator delete(void* block) noexcept
 {
     if (NativeMemory* memory = NativeMemory::current; memory && block)
-        memory->shrink(sizeOf(block));
+        memory->shrink(usableSize(block));
     free(block);
 }

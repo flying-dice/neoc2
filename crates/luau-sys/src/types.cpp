@@ -13,6 +13,7 @@
 #include "Luau/FileResolver.h"
 #include "Luau/Frontend.h"
 #include "Luau/LuauConfig.h"
+#include "Luau/Parser.h"
 #include "Luau/Type.h"
 
 #include "lua.h"
@@ -21,6 +22,7 @@
 #include "lute/type.h"
 
 #include "native_memory.h"
+#include "syntax_depth.h"
 
 // As in `lib.rs`, which says what each of them does.
 struct lute_ModuleFiles
@@ -137,6 +139,10 @@ struct ModuleFinder : Luau::FileResolver
         std::optional<std::string> source = files.readFile(name);
         if (!source)
             return std::nullopt;
+        // The frontend goes through the tree as soon as it has one, so this needs one of its own.
+        Luau::Allocator allocator;
+        Luau::AstNameTable names(allocator);
+        checkDepth(files.L, Luau::Parser::parse(source->data(), source->size(), names, allocator).root);
         return Luau::SourceCode{std::move(*source), Luau::SourceCode::Module};
     }
 

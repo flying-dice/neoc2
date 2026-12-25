@@ -14,6 +14,7 @@
 // - A `|` behind several `?` is behind the last of them, where it is in the source.
 // - What is behind an expression belongs to its last token. Lute leaves it out, because only a whole source has an end.
 //   A comment there that has no end is an error.
+// - Only a `\n` ends a line, as in Luau's lexer. Lute also counts a `\r` alone.
 // - A script that replaces a global after `load` also replaces it for what was loaded. See `lute_load` in `compile.cpp`.
 //
 // Everything else is as in Lute, so that the two can be compared, and so that a script gets the same tree from both. That
@@ -308,7 +309,7 @@ struct AstSerialize final : TokenSerialize
         }
     }
 
-    // `serializeNode` gets the place of a node, and leaves its table on the stack.
+    // `serializeNode` gets the index of a node, and leaves its table on the stack.
     template<typename F>
     void serializeSeparated(size_t size, Luau::AstArray<Luau::Position> separators, const char* separatorText, F serializeNode)
     {

@@ -29,6 +29,8 @@ private:
         size_t size;
     };
 
+    bool reserve(size_t size);
+
     lua_Alloc allocate;
     void* allocator;
     NativeMemory* outer;
@@ -52,6 +54,7 @@ int withNativeMemory(lua_State* L, F run)
     }
     catch (const std::bad_alloc&)
     {
+        // Raised below, where this exception is gone, because the error is an exception too.
     }
     raiseOutOfMemory(L);
 }

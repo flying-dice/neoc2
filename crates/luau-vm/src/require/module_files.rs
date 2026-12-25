@@ -10,8 +10,8 @@ use luau_sys::*;
 
 use super::{
     Navigator, configuration,
-    navigator::{TooManyFolders, path_of},
-    resolve::resolve_module,
+    navigator::{PathTooLong, path_of},
+    resolve::{NO_REQUIRE, resolve_module},
     with_navigator,
 };
 use crate::state::raise;
@@ -69,7 +69,10 @@ unsafe extern "C-unwind" fn read_configurations(l: *mut lua_State) -> c_int {
         // There are none around what cannot be a path.
         let files = match around {
             Some(Ok(files)) => files,
-            Some(Err(TooManyFolders)) => raise(l, "the path of the module has too many folders"),
+            Some(Err(PathTooLong)) => raise(
+                l,
+                "the path of the module is too long to look for configurations",
+            ),
             None => Vec::new(),
         };
         lua_createtable(l, 0, 0);
@@ -124,7 +127,7 @@ unsafe fn kept_navigator(l: *mut lua_State) -> *mut c_void {
         // This takes away only the pointer. The VM owns the navigator.
         lua_settop(l, -2);
         if navigator.is_null() {
-            raise(l, "there is no `require` here");
+            raise(l, NO_REQUIRE);
         }
         navigator
     }

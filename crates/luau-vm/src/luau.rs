@@ -2,8 +2,8 @@
 //! the type of what a module returns.
 //!
 //! The functions are those that Lute 1.0.0 has in `@lute/luau`, with the same arguments and results. Some
-//! sources are errors only here, and so is the path of a module with too many folders. The top of `syntax.cpp` in the
-//! crate `luau-sys` has all differences for sources.
+//! sources are errors only here, and so is a module with too long a path. The top of `syntax.cpp` in the crate
+//! `luau-sys` has the differences for sources.
 
 use std::ffi::c_int;
 
@@ -265,7 +265,7 @@ mod tests {
             local path = string.rep('/folder', 100) .. '/main.luau'
             assert(luau.type_of_module(path).head[1].tag == 'number')
             local ok, message = pcall(luau.type_of_module, string.rep('/folder', 5000) .. '/main.luau')
-            assert(not ok and string.find(message, 'too many folders'), message)";
+            assert(not ok and string.find(message, 'too long'), message)";
         vm.run(c"@/shop/main.luau", source).unwrap();
     }
 
@@ -395,6 +395,40 @@ mod tests {
             end");
     }
 
+    /// Also in a module that the one asked for only requires.
+    #[test]
+    fn a_module_that_is_deeper_than_the_stack_is_an_error() {
+        static FILES: LazyLock<Vec<(&str, Option<&str>)>> = LazyLock::new(|| {
+            static SOURCES: LazyLock<[String; 2]> = LazyLock::new(|| {
+                [(200, 13), (400, 500)].map(|(count, links)| {
+                    let ends = format!("{})", "+a".repeat(links)).repeat(count);
+                    format!("--!strict\nlocal a = 1 return {}1{ends}", "(".repeat(count))
+                })
+            });
+            let [deep, too_deep] = &*SOURCES;
+            vec![
+                ("/shop/deep.luau", Some(deep)),
+                ("/shop/too_deep.luau", Some(too_deep)),
+                (
+                    "/shop/main.luau",
+                    Some("--!strict\nreturn require('./too_deep')"),
+                ),
+            ]
+        });
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(Listed(&FILES), &[LUAU], Permissions::everything())
+            .unwrap();
+        let source = b"local luau = require('@test/luau')
+            -- The checker has a limit of its own, and then gives no type.
+            local ok, message = pcall(luau.type_of_module, '/shop/deep.luau')
+            assert(ok or string.find(message, 'ErrorType'), message)
+            for _, path in { '/shop/too_deep.luau', '/shop/main.luau' } do
+                local ok, message = pcall(luau.type_of_module, path)
+                assert(not ok and string.find(message, 'nested too deeply'), tostring(message))
+            end";
+        vm.run(c"@/shop/main.luau", source).unwrap();
+    }
+
     /// Luau's parser, compiler and type checker have memory of their own, and can make much of a short source.
     #[test]
     fn what_a_source_takes_counts_for_the_memory_of_the_vm() {
@@ -443,13 +477,16 @@ mod tests {
             end",
         )
         .unwrap();
+        // Less than what is reserved at once is enough for a small one.
+        LIMIT.set(USED.get() + 500_000);
+        let small = b"local luau = require('@test/luau') luau.compile('return 1')";
+        vm.run(c"@/shop/main.luau", small).unwrap();
         drop(vm);
         assert_eq!(USED.get(), 0);
     }
 
-    const LIMIT: usize = 8 << 20;
-
     thread_local! {
+        static LIMIT: Cell<usize> = const { Cell::new(8 << 20) };
         static USED: Cell<usize> = const { Cell::new(0) };
     }
 
@@ -460,7 +497,7 @@ mod tests {
         new_size: usize,
     ) -> *mut c_void {
         let used = USED.get() - old_size + new_size;
-        if new_size > old_size && used > LIMIT {
+        if new_size > old_size && used > LIMIT.get() {
             return ptr::null_mut();
         }
         USED.set(used);

@@ -238,7 +238,10 @@ struct TokenSerialize : Luau::AstVisitor
         std::string_view trivia = source.substr(startOffset, endOffset - startOffset);
         for (size_t i = trivia.find_first_not_of(kBetweenTokens); i != std::string_view::npos; i = trivia.find_first_not_of(kBetweenTokens, i + 1))
             if (offsetsAllowedInTrivia.count(startOffset + i) == 0)
+            {
+                advancePosition(trivia.substr(0, i));
                 refuse(currentPosition);
+            }
 
         // Tokenize whitespace into smaller parts. Whitespace is separated by `\n` characters
         while (!trivia.empty())
@@ -309,7 +312,7 @@ struct TokenSerialize : Luau::AstVisitor
     }
 
     // How many of the trivia belong to the previous token, as its trailing trivia. The rest is leading trivia for the next token
-    // The trailing trivia consists of all trivia up to and including the first '\n' character seen
+    // The trailing trivia consists of all trivia up to and including the first whitespace with a '\n'. One in a comment does not count
     static size_t countTrailing(const std::vector<Trivia>& trivia)
     {
         for (size_t i = 0; i < trivia.size(); i++)

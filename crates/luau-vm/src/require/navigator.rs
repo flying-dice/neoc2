@@ -46,7 +46,7 @@ const MAX_ALIASES: usize = 100;
 const MAX_FOLDERS_LENGTH: usize = 16 << 20;
 
 /// The names of the folders around a module are longer than [`MAX_FOLDERS_LENGTH`] together.
-pub(super) struct TooManyFolders;
+pub(super) struct PathTooLong;
 
 /// Where a path belongs. The two are never mixed up, even if a file has a path like a Rust module.
 #[derive(Clone, Copy)]
@@ -338,9 +338,9 @@ impl Navigator {
     }
 
     /// The whole path of the file of the module, with a `/` between its parts, or the name of a Rust module. `None` for a
-    /// path with a zero byte, as in [`Self::name_with_sign`].
+    /// path with a zero byte, as in [`Self::sign_and_name`].
     pub(super) fn resolved_path(&self) -> Option<Vec<u8>> {
-        let (_, mut path) = self.name_with_sign(|file| file.path.clone())?;
+        let (_, mut path) = self.sign_and_name(|file| file.path.clone())?;
         if cfg!(windows) {
             for byte in &mut path {
                 if *byte == b'\\' {
@@ -351,14 +351,15 @@ impl Navigator {
         Some(path)
     }
 
+    /// The name of the module behind the sign for its kind, see [`Self::sign_and_name`].
     fn tagged_name(&self, name_of: impl FnOnce(&File) -> PathBuf) -> Option<Vec<u8>> {
-        let (sign, name) = self.name_with_sign(name_of)?;
+        let (sign, name) = self.sign_and_name(name_of)?;
         Some([&[sign][..], &name].concat())
     }
 
     /// The name of the module, and the sign for its kind: `@` for a file, and `=` for a Rust module. `None` for a path with
     /// a zero byte, where Luau's library would cut it. No disk has one, but another host could.
-    fn name_with_sign(&self, name_of: impl FnOnce(&File) -> PathBuf) -> Option<(u8, Vec<u8>)> {
+    fn sign_and_name(&self, name_of: impl FnOnce(&File) -> PathBuf) -> Option<(u8, Vec<u8>)> {
         let (sign, name) = match &self.found {
             Found::File(file) => (b'@', name_of(file).into_os_string().into_encoded_bytes()),
             Found::Rust(module) => (b'=', module.name.to_bytes().to_owned()),
@@ -409,14 +410,14 @@ impl Navigator {
     pub(super) fn configurations_around(
         &self,
         name: &Path,
-    ) -> Result<Vec<(PathBuf, bool)>, TooManyFolders> {
+    ) -> Result<Vec<(PathBuf, bool)>, PathTooLong> {
         let module = without_detours(name);
         let mut length = 0;
         let mut found = Vec::new();
         for folder in module.ancestors().skip(1) {
             length += folder.as_os_str().len();
             if length > MAX_FOLDERS_LENGTH {
-                return Err(TooManyFolders);
+                return Err(PathTooLong);
             }
             let find_file = |name: &str| self.file_named(&folder.join(name));
             let (status, file) = configuration_of(find_file);

@@ -1,4 +1,4 @@
-// How deep a tree may be, for `syntax.cpp`, and for Luau's compiler in `compile.cpp`.
+// How deep a tree may be, for `syntax.cpp`, for Luau's compiler in `compile.cpp`, and for its type checker in `types.cpp`.
 #pragma once
 
 #include "Luau/Ast.h"
@@ -13,7 +13,8 @@ namespace
 // itself for each level, so one that is too deep would overflow the stack.
 struct DepthLimiter : Luau::AstVisitor
 {
-    // Three times as deep as Luau lets one kind of syntax be.
+    // Three times as deep as Luau lets one kind of syntax be: its `LuauRecursionLimit` is 1000.
+    // A thread that runs scripts has the stack for it, see `Vm::STACK_SIZE` in the crate `luau-vm`.
     static constexpr int kLimit = 3000;
 
     int depth = 0;
