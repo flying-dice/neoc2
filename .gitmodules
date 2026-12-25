@@ -1,3 +1,6 @@
 [submodule "vendor/luau"]
 	path = vendor/luau
 	url = https://github.com/luau-lang/luau.git
+[submodule "vendor/lute"]
+	path = vendor/lute
+	url = https://github.com/luau-lang/lute.git

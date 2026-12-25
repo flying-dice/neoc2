@@ -163,10 +163,7 @@ impl<'call> State<'call> {
     /// Raises an error in the script, at the line of the call.
     pub fn raise(&self, message: &str) -> ! {
         // SAFETY: the call is running, and has room for these two values.
-        unsafe {
-            push_with_place(self.0, message);
-            lua_error(self.0)
-        }
+        unsafe { raise(self.0, message) }
     }
 
     /// Raises an error that says which argument is wrong, in the words of Luau's own.
@@ -221,6 +218,18 @@ impl<'call> State<'call> {
     }
 }
 
+/// Raises an error at the line of the script that made the running call.
+///
+/// # Safety
+/// `l` must be running a call, with room for two values.
+pub(crate) unsafe fn raise(l: *mut lua_State, message: &str) -> ! {
+    // SAFETY: as above.
+    unsafe {
+        push_with_place(l, message);
+        lua_error(l)
+    }
+}
+
 /// Pushes a message after the line of the script that made the running call.
 ///
 /// # Safety
@@ -237,10 +246,16 @@ unsafe fn push_with_place(l: *mut lua_State, message: &str) {
 /// # Safety
 /// There must be a string at this index of `l`.
 pub(crate) unsafe fn text_at(l: *mut lua_State, index: c_int) -> String {
+    // SAFETY: as above, and the bytes are copied while the string is still there.
+    String::from_utf8_lossy(unsafe { bytes_at(l, index) }).into_owned()
+}
+
+/// # Safety
+/// There must be a string at this index of `l`, which must stay there while the bytes are in use.
+pub(crate) unsafe fn bytes_at<'a>(l: *mut lua_State, index: c_int) -> &'a [u8] {
     let mut size = 0;
     // SAFETY: it is a string, so this neither changes it nor returns null.
-    let bytes = unsafe { slice::from_raw_parts(lua_tolstring(l, index, &mut size).cast(), size) };
-    String::from_utf8_lossy(bytes).into_owned()
+    unsafe { slice::from_raw_parts(lua_tolstring(l, index, &mut size).cast(), size) }
 }
 
 /// Luau reads whatever is in memory for an index outside these. Costs nothing for a constant.
@@ -328,6 +343,15 @@ pub(crate) fn abort_on_panic<R>(rust: impl FnOnce() -> R) -> R {
     result
 }
 
+/// Writes out what C still holds of what scripts have printed.
+///
+/// Needed before `std::process::exit`, which on Windows can end the process without that. It depends on which C
+/// library the program is linked with.
+pub fn flush_output() {
+    // SAFETY: needs nothing.
+    unsafe { flush_stdout() };
+}
+
 /// Ends the process, and gives what scripts have printed 5 seconds to get out.
 #[cold]
 fn flush_and_abort() -> ! {
@@ -335,8 +359,7 @@ fn flush_and_abort() -> ! {
     // On its own thread, because this never ends while another thread is stuck in `stdout`, or
     // nobody reads what is written to it.
     let _ = thread::Builder::new().spawn(move || {
-        // SAFETY: needs nothing.
-        unsafe { flush_stdout() };
+        flush_output();
         sender.send(())
     });
     let _ = flushed.recv_timeout(Duration::from_secs(5));
