@@ -211,12 +211,26 @@ fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
 pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
     let (source, target) = (path_of(source)?, path_of(target)?);
     // Opening the target would empty the source. If one of them is not there, copying says so.
-    if same_file::is_same_file(source, target).unwrap_or(false) {
+    if are_one_file(source, target).unwrap_or(false) {
         return Ok(());
     }
     fs::copy(source, target)
         .map(|_| ())
         .map_err(failed("Error copying file", source))
+}
+
+/// Without opening them, which would wait for whoever writes to a pipe.
+#[cfg(unix)]
+fn are_one_file(one: &Path, other: &Path) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+
+    let (one, other) = (fs::metadata(one)?, fs::metadata(other)?);
+    Ok((one.dev(), one.ino()) == (other.dev(), other.ino()))
+}
+
+#[cfg(windows)]
+fn are_one_file(one: &Path, other: &Path) -> io::Result<bool> {
+    same_file::is_same_file(one, other)
 }
 
 fn failed(action: &'static str, path: &Path) -> impl FnOnce(io::Error) -> Error {

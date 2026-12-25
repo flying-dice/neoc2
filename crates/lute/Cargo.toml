@@ -10,10 +10,12 @@ blake2 = "0.11"
 crypto_secretbox = "0.1.1"
 getrandom = "0.4"
 md-5 = "0.11"
-same-file = "1"
 sha1 = "0.11"
 sha2 = "0.11"
 sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
+
+[target.'cfg(windows)'.dependencies]
+same-file = "1"
 
 [dev-dependencies]
 module-bindgen = { path = "../module-bindgen" }
