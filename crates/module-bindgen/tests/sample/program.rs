@@ -34,7 +34,7 @@ impl luau_vm::Files for NoFiles {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut vm = luau_vm::Vm::new()?;
-    vm.add_require(NoFiles, &[bindings::MODULE])?;
+    vm.add_require(NoFiles, &[bindings::MODULE], luau_vm::Permissions::everything())?;
     vm.run(c"@main.luau", &fs::read("main.luau")?)?;
     Ok(())
 }
