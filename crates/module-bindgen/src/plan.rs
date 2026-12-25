@@ -259,10 +259,14 @@ impl Plan {
     /// One plan from those of the same crate for several systems. Where they do not agree, there is an item for
     /// each answer. The documentation is that of the first plan with the item.
     ///
-    /// Fails without a plan, for those of different crates, and for two that are about one [`System`], since the bindings could not tell them
+    /// Fails without a plan, for one that is for several systems already, for those of different crates, and for two that are about one [`System`], since the bindings could not tell them
     /// apart: such as for Linux with another C library.
     pub fn merge(plans: impl IntoIterator<Item = Self>) -> Result<Self, String> {
         let mut plans: Vec<_> = plans.into_iter().collect();
+        // It no longer says which of its types were public on which system, so types could stay apart that are one.
+        if plans.iter().any(|plan| plan.systems.len() > 1) {
+            return Err("a plan for several systems cannot be merged again".to_owned());
+        }
         unify_held_types(&mut plans);
         let first = plans.first().ok_or("there is no plan to merge")?;
         let mut merged = Self {
