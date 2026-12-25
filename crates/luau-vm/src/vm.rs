@@ -188,7 +188,7 @@ impl Vm {
         unsafe {
             self.set_global_function(
                 name,
-                async_c_function(move |state: &State<'_>| function.start(state)),
+                async_c_function(move |state: &State<'_>| function.prepare(state)),
             )
         }
     }
@@ -382,7 +382,7 @@ impl Offer {
     where
         F: AsyncFunction<Arguments, R> + 'static,
     {
-        let native = async_c_function(move |state: &State<'_>| function.start(state));
+        let native = async_c_function(move |state: &State<'_>| function.prepare(state));
         // SAFETY: `async_c_function` makes one that is sound to call from any script.
         unsafe { Self::from_native_function(name, native, F::NEEDS_INTEGER_TYPES) }
     }
@@ -391,7 +391,7 @@ impl Offer {
     ///
     /// # Safety
     /// It must be sound to call it from any script.
-    pub(crate) unsafe fn native(name: &'static CStr, function: NativeFunction) -> Self {
+    pub(crate) unsafe fn without_integers(name: &'static CStr, function: NativeFunction) -> Self {
         // SAFETY: as above.
         unsafe { Self::from_native_function(name, function, false) }
     }

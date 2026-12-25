@@ -405,6 +405,19 @@ fn a_module_that_waits_does_not_go_on() {
 fn tasks_inside_each_other_end_in_an_error_and_not_in_a_crash() {
     let source = "local function again() task.spawn(again) end again()";
     assert!(failure(source).0.contains("stack overflow"));
+    // Also if showing an error makes the next one.
+    let source = "
+        local again
+        again = setmetatable({}, { __tostring = function() task.spawn(error, again) return 'again' end })
+        task.spawn(error, again)";
+    assert_eq!(failure(source).1, A_TASK_FAILED);
+    let source = "
+        local again
+        again = setmetatable({}, { __tostring = function() again() end, __call = function() error(again) end })
+        task.spawn(function() again() end)
+        task.spawn(error, setmetatable({}, { __tostring = function() task.wait() end }))
+        note('goes on')";
+    assert!(failure(source).0.ends_with(" goes on"));
 }
 
 /// While another waits for ever, too.
