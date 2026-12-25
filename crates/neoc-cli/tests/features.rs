@@ -132,8 +132,7 @@ fn a_native_module(world: &mut World, folder: String) {
 fn an_unusable_library(world: &mut World, library: String, what: String) {
     match what.as_str() {
         "for another system" => {
-            let other = ["so", "dll"].map(|suffix| format!(".{suffix}"));
-            let other = other.iter().find(|suffix| *suffix != DLL_SUFFIX).unwrap();
+            let other = if DLL_SUFFIX == ".so" { ".dll" } else { ".so" };
             world.write(&format!("{library}{other}"), "");
         }
         "damaged" => world.write(&format!("{library}{DLL_SUFFIX}"), "pears"),
@@ -150,11 +149,14 @@ fn a_low_level_function(_: &mut World) {}
 
 /// The example has these too. Both sets have a `broken`, so each run picks one set.
 #[given(
-    regex = "^the Rust function `fn (?:copies|load|broken|opposite|reversed|words|largest|smallest|half|last_position)\\(.*$"
+    regex = "^the Rust function `fn (?:copies|load|broken|opposite|reversed|words|largest|smallest|half|last_position|basket|put|count|first|pour|same|sell)\\(.*$"
 )]
 fn an_ordinary_function(world: &mut World) {
     world.functions = "ordinary";
 }
+
+#[given("the Rust type `Basket`, which holds the names of fruits")]
+fn a_type(_: &mut World) {}
 
 #[given(
     "`load(\"pears\")` fails with the code \"not_found\" and the message \"there are no pears\""

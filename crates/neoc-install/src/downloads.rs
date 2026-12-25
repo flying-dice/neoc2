@@ -1,5 +1,4 @@
 use std::{
-    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{self, Read, Write},
@@ -12,15 +11,13 @@ use tempfile::{NamedTempFile, TempPath};
 
 use crate::{
     Error,
-    aliases::{Aliases, ConfigurationFile},
     archive::Files,
     checksum,
     github::GitHub,
-    layout::{FROM_PROJECT, files_in, library_in, write_record},
+    layout::{files_in, library_in, write_record},
     lock::{self, Package},
-    luau_data,
     manifest::{self, Manifest},
-    names,
+    package_names::{Configuration, configurations_without_aliases_of_author, warnings_for_names},
     project::in_file,
     release::{Release, Repository},
     system,
@@ -28,9 +25,6 @@ use crate::{
 
 /// The file in a release with the checksums of its native modules, as `sha256sum` prints them.
 const CHECKSUMS: &str = "SHA256SUMS";
-
-/// For the names in one package. Nobody reads more, and a package can have a million.
-const MOST_WARNINGS: usize = 20;
 
 /// Gets releases, and keeps each until it is written.
 pub struct Downloads {
@@ -246,98 +240,6 @@ fn keep_for_later(archive: &[u8]) -> Result<TempPath, Error> {
         Ok(file.into_temp_path())
     };
     keep().map_err(|error: io::Error| format!("a temporary file: {error}"))
-}
-
-/// A file with aliases, as a package gets installed with it.
-struct Configuration<'a> {
-    path: &'a str,
-    file: ConfigurationFile,
-    text: Cow<'a, str>,
-}
-
-/// The author of a package installs what it uses in the same way. Those aliases lead to folders that are not here, and
-/// would hide the ones that neoc writes for the package, so they are left out. A broken file stays, and
-/// Luau says so when it needs it. One that computes its aliases stays too, and Luau takes those before the ones of neoc.
-fn configurations_without_aliases_of_author(files: &Files) -> Vec<Configuration<'_>> {
-    let mut configurations = Vec::new();
-    for file in ConfigurationFile::ALL {
-        for (path, text) in files.named(file.name()) {
-            // The author's packages are at the top of the repository, or next to this file.
-            let to_top = "../".repeat(path.matches('/').count());
-            let at_top = format!("{to_top}{FROM_PROJECT}");
-            let without = |text: &str, packages| file.replace(text, packages, &Aliases::new());
-            let changed = without(text, &at_top).and_then(|text| without(&text, FROM_PROJECT));
-            configurations.push(Configuration {
-                path,
-                file,
-                text: changed.map_or(text.into(), Cow::Owned),
-            });
-        }
-    }
-    configurations
-}
-
-/// A line for each name that a file of the package loads and that nothing explains. It is no error: whoever installs a package
-/// cannot repair it, and may never need that file, such as a test.
-fn warnings_for_names(
-    package: &Package,
-    files: &Files,
-    configurations: &[Configuration<'_>],
-) -> Vec<String> {
-    let lower_case = |name: &String| name.to_ascii_lowercase();
-    let declared: BTreeSet<_> = package.dependencies.keys().map(lower_case).collect();
-    let aliases: Vec<_> = configurations
-        .iter()
-        .map(|configuration| {
-            let folder = Path::new(configuration.path).parent();
-            let names = configuration.file.names(&configuration.text);
-            let names = names.map(|names| names.iter().map(lower_case).collect::<BTreeSet<_>>());
-            (folder, names)
-        })
-        .collect();
-    let mut unknown = BTreeSet::new();
-    let mut warnings = Vec::new();
-    for (path, text) in files.scripts() {
-        let folders = folders_with_aliases_for(path);
-        let aliases = aliases.iter();
-        let aliases = aliases.filter(|(folder, _)| folders.contains(folder));
-        let Ok(aliases) = aliases
-            .map(|(_, names)| names.as_ref())
-            .collect::<Result<Vec<_>, _>>()
-        else {
-            // Whatever a file computes, Luau finds.
-            continue;
-        };
-        for name in luau_data::required_names(text) {
-            let key = lower_case(&name);
-            let is_known = names::is_taken(&name)
-                || declared.contains(&key)
-                || aliases.iter().any(|names| names.contains(&key));
-            if !is_known && unknown.insert(key) && unknown.len() <= MOST_WARNINGS {
-                warnings.push(format!(
-                    "warning: {path} of `{}` loads `@{name}`, but the package does not say what that is, so it will not be found",
-                    package.release
-                ));
-            }
-        }
-    }
-    if unknown.len() > MOST_WARNINGS {
-        warnings.push(format!(
-            "warning: `{}` loads {} more names that it does not explain",
-            package.release,
-            unknown.len() - MOST_WARNINGS
-        ));
-    }
-    warnings
-}
-
-/// The folders in a package where Luau looks for the aliases of this file.
-fn folders_with_aliases_for(script: &str) -> Vec<Option<&Path>> {
-    let script = Path::new(script);
-    let is_init = script.file_stem().is_some_and(|stem| stem == "init");
-    // An `init.luau` is the module of its folder, so Luau starts around that.
-    let folders = script.ancestors().skip(if is_init { 2 } else { 1 });
-    folders.map(Some).collect()
 }
 
 fn verify_checksum(found: &str, expected: &str, name: &str) -> Result<(), Error> {

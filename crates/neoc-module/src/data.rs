@@ -187,8 +187,8 @@ pub struct KeptData {
 }
 
 impl KeptData {
-    /// For the payload of a [`kind::DATA`].
-    pub fn one(&mut self, data: interface::Data) -> *const interface::Data {
+    /// For the payload of a [`kind::DATA`]. The pointer is valid until this is dropped.
+    pub fn pointer_to(&mut self, data: interface::Data) -> *const interface::Data {
         self.lists.push(vec![data]);
         self.lists[self.lists.len() - 1].as_ptr()
     }

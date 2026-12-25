@@ -73,7 +73,7 @@ pub struct Permissions {
     pub allowed: Vec<Permission>,
     /// What a script needs to call a function of a module, all of them together. The function comes as the names by
     /// which a script finds it, such as `["@rust/std", "fs", "read_to_string"]`. Return `None` for one that you do not
-    /// know: then it needs [`Permission::All`]. Return `&[]` for one that reaches nothing outside of the script, or that
+    /// know: then it needs [`Permission::All`]. Return `Some(&[])` for one that reaches nothing outside of the script, or that
     /// tells what you let every script know, such as the current folder.
     ///
     /// Nothing checks what you say here. Think of everything that the function calls: one that only looks whether

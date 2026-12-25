@@ -330,6 +330,7 @@ fn plain_data_gets_through() {
             ["a name that is not UTF-8"] = { ["\xff"] = 1 },
             ["more than 100 tables in each other"] = nested(101),
             ["more than 4096 values"] = wide,
+            ["more than 1048576 bytes of text"] = table.create(1025, string.rep("x", 1024)),
         } do
             local expected = "invalid argument #1 to 'same' (plain data expected, without " .. problem .. ")"
             assert(message(native.same, data):find(expected, 1, true), message(native.same, data))

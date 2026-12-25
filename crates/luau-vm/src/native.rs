@@ -18,7 +18,8 @@ use crate::{
     typed::{Argument, Value},
 };
 
-/// All kinds of values: what each is in Rust, and how a payload has it. Everything about kinds is made from this one list.
+/// All kinds of values: what each is in Rust, and how a payload has it. Everything about kinds is made from this one list,
+/// but for `DATA`, which the macro handles itself, and for `ERROR` and `PANIC`, which only `give_or_raise` handles.
 macro_rules! kinds {
     (
         arguments { $($KIND:ident, $Type:ty, $to_payload:expr, $from_payload:expr;)* }
@@ -44,7 +45,11 @@ macro_rules! kinds {
         fn read(state: &State<'_>, argument: c_int, kind: u32, kept: &mut KeptData) -> Payload {
             match kind {
                 kind::DATA => data::read(state, argument, kept),
-                $(kind::$KIND => $to_payload(<$Type as Argument>::read(state, argument)),)*
+                $(kind::$KIND => {
+                    // What this points to is Luau's, and not in `held`.
+                    let mut held = <$Type as Argument>::hold(state, argument);
+                    $to_payload(<$Type as Argument>::lend(&mut held))
+                },)*
                 _ => unreachable!("`check` refuses what is not in the list"),
             }
         }

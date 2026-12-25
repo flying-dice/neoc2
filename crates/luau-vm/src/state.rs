@@ -1,4 +1,5 @@
 use std::{
+    cell::RefCell,
     ffi::{CStr, c_int, c_void},
     marker::PhantomData,
     mem, process,
@@ -11,7 +12,11 @@ use std::{
 
 use luau_sys::*;
 
-use crate::integer::{Integer, Kind};
+use crate::{
+    integer::{Integer, Kind},
+    memory,
+    object::{self, Content},
+};
 
 /// One call from a script to a Rust function.
 ///
@@ -128,6 +133,20 @@ impl<'call> State<'call> {
         Some(Integer::from_stored(kind, stored.addr() as u64))
     }
 
+    /// Nothing if it is something else, an object of another type too.
+    #[inline]
+    pub(crate) fn object<T: 'static>(&self, argument: c_int) -> Option<&'call RefCell<Content<T>>> {
+        check_index(argument);
+        // SAFETY: as in `number`. Nothing here removes an argument, so it is there until the call ends.
+        unsafe { object::content(self.0, argument) }
+    }
+
+    #[inline]
+    pub(crate) fn collect_if_due(&self) {
+        // SAFETY: the call is running, and Luau has room for a few values in each.
+        unsafe { memory::collect_if_due(self.0) };
+    }
+
     /// The type of an argument as `typeof` gives it, or "no value" if it is missing.
     pub(crate) fn type_name(&self, argument: c_int) -> String {
         check_index(argument);
@@ -205,13 +224,22 @@ impl<'call> State<'call> {
         Returned(1, PhantomData)
     }
 
+    pub(crate) fn return_object<T: 'static>(self, value: T) -> Returned<'call> {
+        // SAFETY: the call is running, and has room for a few values. A `Vm` prepares its state for objects.
+        unsafe { object::push(self.0, value) };
+        Returned(1, PhantomData)
+    }
+
     #[inline]
     pub(crate) fn return_nothing(self) -> Returned<'call> {
         Returned(0, PhantomData)
     }
 
-    /// What `push` leaves on top of the stack of the running call, which must be one value.
-    pub(crate) fn return_pushed(self, push: impl FnOnce(*mut lua_State)) -> Returned<'call> {
+    /// Returns what `push` leaves on top of the stack of the running call.
+    ///
+    /// # Safety
+    /// That must be exactly one value.
+    pub(crate) unsafe fn return_pushed(self, push: impl FnOnce(*mut lua_State)) -> Returned<'call> {
         push(self.0);
         Returned(1, PhantomData)
     }
@@ -219,6 +247,17 @@ impl<'call> State<'call> {
     /// For [`plain data`](crate::native::data), which needs more of Luau than this type has. The call is running.
     pub(crate) fn stack(&self) -> *mut lua_State {
         self.0
+    }
+
+    /// Lets `call` borrow from what is held for the time of the call.
+    #[inline]
+    pub(crate) fn call_with<Held>(
+        self,
+        mut held: Held,
+        call: impl for<'short> FnOnce(&'short mut Held, State<'short>) -> Returned<'short>,
+    ) -> Returned<'call> {
+        let count = call(&mut held, State(self.0, PhantomData)).0;
+        Returned(count, PhantomData)
     }
 
     /// Raises an error in the script, at the line of the call.
@@ -391,13 +430,8 @@ pub(crate) unsafe fn set_function(
     name: &CStr,
     function: lua_CFunction,
 ) {
-    // SAFETY: as above. The name may be temporary: `lua_pushcclosurek` makes a string of Luau's own
-    // from it, with `luaS_new`. `the_name_of_a_function_may_be_temporary` drops one.
-    unsafe {
-        lua_pushstring(l, name.as_ptr());
-        lua_pushcclosurek(l, Some(function), name.as_ptr(), 1, None);
-        lua_setfield(l, table, name.as_ptr());
-    }
+    // SAFETY: as above.
+    unsafe { set_function_with_upvalues(l, table, name, function, None) }
 }
 
 /// Like [`set_function`], for a function that finds the pointer with [`State::data`]. Scripts cannot reach that.
@@ -412,10 +446,29 @@ pub(crate) unsafe fn set_function_with_data(
     function: lua_CFunction,
 ) {
     // SAFETY: as above.
+    unsafe { set_function_with_upvalues(l, table, name, function, Some(data)) }
+}
+
+/// The name is the first upvalue, where [`State::function_name`] finds it, and the data the second.
+///
+/// # Safety
+/// As for [`set_function`], or [`set_function_with_data`] if there is data.
+unsafe fn set_function_with_upvalues(
+    l: *mut lua_State,
+    table: c_int,
+    name: &CStr,
+    function: lua_CFunction,
+    data: Option<*const c_void>,
+) {
+    // SAFETY: as above. The name may be temporary: `lua_pushcclosurek` makes a string of Luau's own
+    // from it, with `luaS_new`. `the_name_of_a_function_may_be_temporary` drops one.
     unsafe {
         lua_pushstring(l, name.as_ptr());
-        lua_pushlightuserdatatagged(l, data.cast_mut(), 0);
-        lua_pushcclosurek(l, Some(function), name.as_ptr(), 2, None);
+        if let Some(data) = data {
+            lua_pushlightuserdatatagged(l, data.cast_mut(), 0);
+        }
+        let upvalues = 1 + c_int::from(data.is_some());
+        lua_pushcclosurek(l, Some(function), name.as_ptr(), upvalues, None);
         lua_setfield(l, table, name.as_ptr());
     }
 }

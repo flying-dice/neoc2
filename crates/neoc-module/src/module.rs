@@ -81,6 +81,7 @@ fn text(text: &'static str) -> Text {
 #[macro_export]
 macro_rules! export {
     ($module:expr) => {
+        // The name is `interface::ENTRY`.
         #[unsafe(no_mangle)]
         pub extern "C" fn neoc_module_v1() -> *const $crate::interface::Module {
             static MODULE: ::std::sync::OnceLock<&$crate::interface::Module> =

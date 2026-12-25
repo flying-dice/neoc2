@@ -62,7 +62,7 @@ pub fn collect<'a>(
 
 fn cannot_be(name: &str) -> Error {
     format!(
-        "`{name}` cannot be the name of a package: use letters from a to z, digits, `-`, `_` and `.`, and not only dots"
+        "`{name}` cannot be the name of a package: use letters from a to z in upper or lower case, digits, `-`, `_` and `.`, and not only dots"
     )
 }
 

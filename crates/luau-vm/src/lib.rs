@@ -14,19 +14,24 @@ compile_error!(
 
 mod coded;
 mod integer;
+mod memory;
 mod native;
+mod object;
 mod permissions;
 mod require;
 mod state;
+mod tags;
 #[cfg(test)]
 mod tests;
 mod typed;
 mod vm;
 
 pub use coded::Coded;
+pub use memory::CountingAllocator;
 pub use native::NativeModule;
 /// [`Coded`] gives a code to an error of another crate.
 pub use neoc_module::ErrorCode;
+pub use object::{Object, ObjectType};
 pub use permissions::{Permission, Permissions};
 pub use require::{Files, Module, Refused};
 pub use state::{Returned, State, flush_output};

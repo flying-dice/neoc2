@@ -47,7 +47,7 @@ At the owner's request, [a panel of experts](../.debates/2026-12-25-native-modul
 - A call takes about 150 instructions more than one of `neoc`'s own functions, and loading a library about 80,000, once.
 - `neoc` is about 25 KB larger, and a script without a native module starts with 0.1% more instructions.
 - Only plain data goes from one to the other yet. Objects with methods, as the old neoc's modules have, come next, as a new kind.
-- A function that waits blocks the whole script today. Later it says so in its `flags`, and `neoc` calls it on another thread, so the module stays as it is. A
+- A function that waits blocks the whole script today. Later it says so in its `flags`, and `neoc` calls it on another thread. Its code stays as it is, but the module must be built again to say so. A
   stream is an object with a method that blocks until the next part is there. Whoever waits for thousands of things at once needs a new symbol, and so do callbacks.
 - `neoc` says for plain data only that it is some. What is missing or wrong in it, the module must say.
 - An error of `neoc-module` has only a code and a message yet. A module that is written against the interface itself can add more.

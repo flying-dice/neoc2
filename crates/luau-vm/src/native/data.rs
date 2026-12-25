@@ -5,7 +5,7 @@ use std::ffi::{CStr, c_int};
 use luau_sys::*;
 use neoc_module::{
     KeptData,
-    interface::{self, DEEPEST_DATA, NamedData, Payload, kind},
+    interface::{self, DEEPEST_DATA, NamedData, Payload, Text, kind},
 };
 
 use crate::state::{self, State, bytes_at, push_text, raise};
@@ -13,6 +13,10 @@ use crate::state::{self, State, bytes_at, push_text, raise};
 /// A few tables that are in each other often can stand for more values than any memory has. Fewer in the tests, which Valgrind
 /// makes slow.
 const MOST_VALUES: usize = if cfg!(test) { 1 << 12 } else { 1 << 22 };
+
+/// In bytes, of all texts and names in one value. Each is copied as often as it is there, so one long text in a large table could stand
+/// for more than any memory has.
+const MOST_TEXT: usize = if cfg!(test) { 1 << 20 } else { 1 << 28 };
 
 /// Each table that is being read or made has up to this many values on the stack.
 const STACK_FOR_TABLE: c_int = 3;
@@ -22,7 +26,12 @@ const STACK_FOR_TABLE: c_int = 3;
 /// The data is a copy, also of the texts. Luau would not keep those that are in a table with weak values.
 pub fn read(state: &State<'_>, argument: c_int, kept: &mut KeptData) -> Payload {
     let l = state.stack();
-    let mut reader = Reader { l, kept, values: 0 };
+    let mut reader = Reader {
+        l,
+        kept,
+        values: 0,
+        text: 0,
+    };
     // SAFETY: the call is running, and the argument stays where it is, or there is none.
     let data = unsafe {
         reserve_stack(l);
@@ -30,7 +39,7 @@ pub fn read(state: &State<'_>, argument: c_int, kept: &mut KeptData) -> Payload 
     };
     match data {
         Ok(data) => Payload {
-            data: kept.one(data),
+            data: kept.pointer_to(data),
         },
         Err(problem) => state.refuse(argument, &format!("plain data expected, without {problem}")),
     }
@@ -39,11 +48,13 @@ pub fn read(state: &State<'_>, argument: c_int, kept: &mut KeptData) -> Payload 
 /// # Safety
 /// What the data points to must stay there during the call.
 pub unsafe fn give<'call>(state: State<'call>, data: &interface::Data) -> state::Returned<'call> {
-    // SAFETY: the call is running, and as above.
-    state.return_pushed(|l| unsafe {
-        reserve_stack(l);
-        push(l, data, 0);
-    })
+    // SAFETY: the call is running, and as above. `push` leaves one value.
+    unsafe {
+        state.return_pushed(|l| {
+            reserve_stack(l);
+            push(l, data, 0);
+        })
+    }
 }
 
 /// Sets these fields in the table on top of the stack.
@@ -71,9 +82,19 @@ struct Reader<'a> {
     kept: &'a mut KeptData,
     /// How many there are up to now.
     values: usize,
+    /// How many bytes the texts have up to now.
+    text: usize,
 }
 
 impl Reader<'_> {
+    fn copy(&mut self, text: &[u8]) -> Result<Text, String> {
+        self.text += text.len();
+        if self.text > MOST_TEXT {
+            return Err(format!("more than {MOST_TEXT} bytes of text"));
+        }
+        Ok(self.kept.text(text))
+    }
+
     /// Returns what the script must leave out if it is no data.
     ///
     /// # Safety
@@ -101,7 +122,7 @@ impl Reader<'_> {
                     let bytes = bytes_at(l, index);
                     let is_text = str::from_utf8(bytes).is_ok();
                     let kind = if is_text { kind::TEXT } else { kind::BYTES };
-                    let text = self.kept.text(bytes);
+                    let text = self.copy(bytes)?;
                     (kind, Payload { text })
                 }
                 LUA_TTABLE if depth == DEEPEST_DATA => {
@@ -140,7 +161,7 @@ impl Reader<'_> {
                         if str::from_utf8(name).is_err() {
                             return Err("a name that is not UTF-8".to_owned());
                         }
-                        let name = self.kept.text(name);
+                        let name = self.copy(name)?;
                         let value = self.read(value, depth)?;
                         named.push(NamedData { name, value });
                     }
