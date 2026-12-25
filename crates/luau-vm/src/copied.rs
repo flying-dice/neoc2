@@ -83,14 +83,13 @@ enum Value {
 
 /// What Luau has once, however often it is used.
 enum Shared {
-    Text(Box<[u8]>),
+    Text(Vec<u8>),
     Table(Vec<(Value, Value)>),
 }
 
 impl Shared {
     fn copy_text(text: &[u8], room: &mut Room) -> Result<Self, Full> {
-        room.grow(text.len())?;
-        Ok(Self::Text(text.into()))
+        room.copy_bytes(text).map(Self::Text)
     }
 }
 

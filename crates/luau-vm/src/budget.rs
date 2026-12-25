@@ -1,7 +1,7 @@
 //! How much memory the copies between a script and its workers can have together. They are outside of Luau, so no limit of a VM counts them.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, TryReserveError},
     fmt,
     hash::Hash,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -19,19 +19,25 @@ struct Account {
     limit_bytes: usize,
 }
 
-/// There is no room until others give theirs back. Nobody waits for that: who would have to give it back can be the one who asks.
+/// Why there is no room. Nobody waits for it: who would have to give some back can be the one who asks.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Full {
-    limit_bytes: usize,
+pub(crate) enum Full {
+    /// Until others give theirs back.
+    Budget { limit_bytes: usize },
+    /// The system has no memory, although the budget has room.
+    Memory,
 }
 
 impl fmt::Display for Full {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(
-            f,
-            "the values on their way between a script and its workers can have {} together: wait for some calls first",
-            size_text(self.limit_bytes)
-        )
+        match self {
+            Self::Budget { limit_bytes } => write!(
+                f,
+                "the values on their way between a script and its workers can have {} together: wait for some calls first",
+                size_text(*limit_bytes)
+            ),
+            Self::Memory => f.write_str("the system has no memory for the values on their way between a script and its workers"),
+        }
     }
 }
 
@@ -77,7 +83,7 @@ impl Room {
             .used_bytes
             .checked_add(bytes)
             .filter(|used| *used <= limit_bytes)
-            .ok_or(Full { limit_bytes })?;
+            .ok_or(Full::Budget { limit_bytes })?;
         drop(account);
         self.bytes += bytes;
         Ok(())
@@ -89,17 +95,17 @@ impl Room {
         self.budget.lock().used_bytes -= bytes;
     }
 
-    /// For what moves to a larger place when `allocate` is called. Until it has moved, both count.
+    /// For what moves to a larger place when `allocate` is called, unless there is no memory. Until it has moved, both count.
     fn move_to_larger(
         &mut self,
         old_bytes: usize,
         new_bytes: usize,
-        allocate: impl FnOnce(),
+        allocate: impl FnOnce() -> Result<(), TryReserveError>,
     ) -> Result<(), Full> {
         self.grow(new_bytes)?;
-        allocate();
-        self.shrink(old_bytes);
-        Ok(())
+        let result = allocate();
+        self.shrink(if result.is_ok() { old_bytes } else { new_bytes });
+        result.map_err(|_| Full::Memory)
     }
 
     /// As `Vec::push`, but it makes room first.
@@ -108,10 +114,19 @@ impl Room {
             let old = all.capacity();
             let more = old.max(4);
             let bytes = |count: usize| count.saturating_mul(size_of::<T>());
-            self.move_to_larger(bytes(old), bytes(old + more), || all.reserve_exact(more))?;
+            self.move_to_larger(bytes(old), bytes(old + more), || {
+                all.try_reserve_exact(more)
+            })?;
         }
         all.push(item);
         Ok(())
+    }
+
+    pub fn copy_bytes(&mut self, bytes: &[u8]) -> Result<Vec<u8>, Full> {
+        let mut copy = Vec::new();
+        self.move_to_larger(0, bytes.len(), || copy.try_reserve_exact(bytes.len()))?;
+        copy.extend_from_slice(bytes);
+        Ok(copy)
     }
 
     /// Makes room for one more entry in a map.
@@ -120,7 +135,7 @@ impl Room {
             let old = map.capacity();
             let more = old.max(entries_in(16));
             let bytes = estimated_map_bytes::<K, V>;
-            self.move_to_larger(bytes(old), bytes(old + more), || map.reserve(more))?;
+            self.move_to_larger(bytes(old), bytes(old + more), || map.try_reserve(more))?;
         }
         Ok(())
     }
@@ -180,6 +195,16 @@ mod tests {
         assert_eq!(fitted.count(), 8);
         assert_eq!(all.capacity(), 8);
         assert_eq!(room.bytes, 64);
+    }
+
+    #[test]
+    fn memory_that_the_system_does_not_have_leaves_the_room_as_it_was() {
+        let budget = Budget::new(usize::MAX);
+        let mut room = budget.room();
+        room.grow(1).unwrap();
+        let more = usize::MAX / 2;
+        let result = room.move_to_larger(1, more, || Vec::<u16>::new().try_reserve_exact(more));
+        assert_eq!((result, room.bytes), (Err(Full::Memory), 1));
     }
 
     #[test]

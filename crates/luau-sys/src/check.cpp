@@ -114,7 +114,6 @@ CHECK(lua_rawget, int (*)(lua_State*, int));
 CHECK(lua_rawgetfield, int (*)(lua_State*, int, const char*));
 CHECK(lua_rawgeti, int (*)(lua_State*, int, int));
 CHECK(lua_rawiter, int (*)(lua_State*, int, int));
-CHECK(lua_rawset, void (*)(lua_State*, int));
 CHECK(lua_rawgetptagged, int (*)(lua_State*, int, void*, int));
 CHECK(lua_rawset, void (*)(lua_State*, int));
 CHECK(lua_rawseti, void (*)(lua_State*, int, int));

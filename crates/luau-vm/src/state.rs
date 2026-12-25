@@ -662,7 +662,8 @@ pub fn flush_output() {
 }
 
 /// Writes out what scripts have printed, and holds up all that other threads print or write to stdout and stderr until this is dropped. So
-/// a question at the terminal stays as it is while the workers of a script go on.
+/// a question at the terminal stays as it is while the workers of a script go on. What does not go through `stdout` and `stderr` of Rust or C is not held
+/// up, such as a program that a script has started, or a write to the terminal as a file.
 pub struct HeldOutput {
     _rust: (StdoutLock<'static>, StderrLock<'static>),
 }
@@ -671,7 +672,7 @@ impl HeldOutput {
     pub fn new() -> Self {
         let rust = (io::stdout().lock(), io::stderr().lock());
         // SAFETY: needs nothing. `drop` runs on the same thread, because the locks of Rust stay on theirs.
-        unsafe { lock_stdout() };
+        unsafe { lock_output() };
         flush_output();
         Self { _rust: rust }
     }
@@ -686,7 +687,7 @@ impl Default for HeldOutput {
 impl Drop for HeldOutput {
     fn drop(&mut self) {
         // SAFETY: `new` has locked it, on this thread.
-        unsafe { unlock_stdout() };
+        unsafe { unlock_output() };
     }
 }
 

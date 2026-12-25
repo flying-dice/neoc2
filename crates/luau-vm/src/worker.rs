@@ -7,7 +7,7 @@
 use std::{
     ffi::{CStr, c_int, c_void},
     io, mem, ptr,
-    sync::{Arc, OnceLock, mpsc},
+    sync::{Arc, mpsc},
     thread::{self, JoinHandle},
     time::Duration,
 };
@@ -21,7 +21,7 @@ use crate::{
     limits::collect,
     schedule::Finish,
     state::{NativeFunction, Returned, State, abort_on_panic, raise_failure_with_place},
-    tasks::{cannot_wait, check_can_wait, finish_with_arguments, wait_for_call, with_tasks},
+    tasks::{Tasks, cannot_wait, check_can_wait, finish_with_arguments, wait_for_call, with_tasks},
     typed::drop_quietly,
     vm::{Error, Offer, Vm},
 };
@@ -75,13 +75,9 @@ pub fn worker_functions() -> Vec<Offer> {
     }]
 }
 
-/// The error that ended one worker, for its callers. Empty while it runs, and if it ended without one.
-type WorkerFailure = Arc<OnceLock<Arc<Failure>>>;
-
 /// What the functions of a worker have in the VM of its caller, and each call. The worker can end when all of them are gone.
 struct WorkerHandle {
     queue: Arc<Queue<Request>>,
-    failure: WorkerFailure,
 }
 
 impl Drop for WorkerHandle {
@@ -121,6 +117,10 @@ impl Workers {
         self.scope.clone()
     }
 }
+
+/// The upvalues of a function of a worker, in the order in which [`create`] pushes them. The first is its name.
+const HANDLE_UPVALUE: c_int = FIRST_UPVALUE - 1;
+const PLACE_UPVALUE: c_int = FIRST_UPVALUE - 2;
 
 unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, which gives each call room for a few values. Each index is of something pushed here.
@@ -180,17 +180,14 @@ unsafe fn start_worker(l: *mut lua_State) -> Result<(Arc<WorkerHandle>, Copied),
         let Started { handle, names } = spawn_worker(new_vm, start, slot).map_err(|error| {
             Failure::of_text(&format!("cannot start a thread: {error}"), budget)
         })?;
-        // Neither Luau nor the event loop can interrupt this wait.
-        let must_end = || {
-            with_tasks(l, |tasks| {
-                tasks.was_interrupted |= tasks.is_stopped();
-                tasks.limiter.is_too_late() || tasks.was_interrupted
-            })
-        };
+        let must_end = || with_tasks(l, Tasks::must_end);
         let names = wait_until_ready(&names, must_end).inspect_err(|_| {
             // Its module can have started tasks before it was refused.
             let stopped = scope.stop(id);
-            scope.wait_for(&stopped, LONGEST_END);
+            // Otherwise the end of the script waits for all of its workers together.
+            if !must_end() {
+                scope.wait_for(&stopped, LONGEST_END);
+            }
         })?;
         Ok((handle, names))
     }
@@ -209,7 +206,7 @@ unsafe fn admit(l: *mut lua_State, scope: &Arc<Scope>) -> Result<Slot, Failure> 
         });
         let admitted = scope.admit(parent).or_else(|refused| {
             // Where there can be none, no other makes room.
-            if refused == Refused::TooMany && scope.most_workers() > 0 {
+            if refused == Refused::TooMany && scope.max_workers() > 0 {
                 // Luau may not have found yet that nothing can call some of them.
                 collect(l);
                 scope.wait_for_room(LONGEST_WAIT);
@@ -220,7 +217,7 @@ unsafe fn admit(l: *mut lua_State, scope: &Arc<Scope>) -> Result<Slot, Failure> 
         admitted.map_err(|refused| match refused {
             Refused::Stopped => Failure::Fixed(STOPPED),
             Refused::TooMany => {
-                let most = scope.most_workers();
+                let most = scope.max_workers();
                 let problem = format!("a script and its workers can have {most} workers at once");
                 Failure::of_text(&problem, &scope.copy_budget)
             }
@@ -262,7 +259,6 @@ fn spawn_worker(new_vm: NewVm, start: Start, slot: Slot) -> io::Result<Started> 
     /// For a thread that only waits.
     const SMALL_STACK: usize = 128 << 10;
 
-    let failure = WorkerFailure::default();
     let queue = Arc::new(Queue::new());
     let (ready, names) = mpsc::channel();
     let member = slot.0.clone();
@@ -278,9 +274,9 @@ fn spawn_worker(new_vm: NewVm, start: Start, slot: Slot) -> io::Result<Started> 
             drop(slot);
         })?;
     let serving = {
-        let (queue, own_failure) = (queue.clone(), failure.clone());
+        let queue = queue.clone();
         let outcome = start.outcome.clone();
-        move || Serving::new(queue, ready, own_failure, outcome, member)
+        move || Serving::new(queue, ready, outcome, member)
     };
     let worker_thread = thread::Builder::new()
         .stack_size(Vm::STACK_SIZE)
@@ -290,7 +286,7 @@ fn spawn_worker(new_vm: NewVm, start: Start, slot: Slot) -> io::Result<Started> 
     // It waits for this, or until `thread_sender` is gone without one.
     let _ = thread_sender.send(worker_thread);
     Ok(Started {
-        handle: Arc::new(WorkerHandle { queue, failure }),
+        handle: Arc::new(WorkerHandle { queue }),
         names,
     })
 }
@@ -350,10 +346,10 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
         check_can_wait(l);
         let arguments =
             read(l, 1, "arguments").unwrap_or_else(|failure| raise_failure_with_place(l, &failure));
-        let handle = (*lua_touserdata(l, FIRST_UPVALUE - 1).cast::<Arc<WorkerHandle>>()).clone();
+        let handle = (*lua_touserdata(l, HANDLE_UPVALUE).cast::<Arc<WorkerHandle>>()).clone();
         let (reply, answer) = oneshot::channel();
         let request = Request {
-            function: luaL_checknumber(l, FIRST_UPVALUE - 2) as usize,
+            function: luaL_checknumber(l, PLACE_UPVALUE) as usize,
             arguments,
             reply,
         };
@@ -370,8 +366,12 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
                     Err(_) => {
                         const FORGOTTEN: Failure =
                             Failure::Fixed("nothing in the worker goes on with this call");
+                        // The error of any worker ends the script, so there is only the first one to tell of.
+                        let outcome = with_tasks(state.0, |tasks| tasks.outcome.clone());
                         state.raise_failure(
-                            handle.failure.get().map_or(&FORGOTTEN, |failure| failure),
+                            outcome
+                                .worker_failure()
+                                .map_or(&FORGOTTEN, |failure| failure),
                         )
                     }
                 });

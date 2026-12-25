@@ -3,8 +3,10 @@
 use std::{
     collections::HashMap,
     path::Path,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex},
 };
+
+use crate::locks::lock;
 
 /// How many bytes are kept in all, with the names. Of what comes later, a question only shows the place.
 const MOST_KEPT: usize = 10_000_000;
@@ -31,13 +33,8 @@ impl Sources {
         })))
     }
 
-    /// Nothing panics halfway through a change.
-    fn lock(&self) -> MutexGuard<'_, Kept> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     pub fn add(&self, name: &Path, source: &[u8]) {
-        let kept = &mut *self.lock();
+        let kept = &mut *lock(&self.0);
         let name = name.to_string_lossy();
         if let Some(other) = kept.by_name.get_mut(&*name) {
             if other.as_deref() != Some(source) {
@@ -64,7 +61,7 @@ impl Sources {
             return None;
         }
         let index = line.parse::<usize>().ok()?.checked_sub(1)?;
-        let kept = self.lock();
+        let kept = lock(&self.0);
         let source = kept.by_name.get(name)?.as_ref()?;
         let line = source.split(|&byte| byte == b'\n').nth(index)?;
         Some(String::from_utf8_lossy(line).into_owned())

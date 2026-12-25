@@ -8,21 +8,21 @@ use std::{
 use tokio::sync::Notify;
 
 /// One worker takes from it, and any number of callers add to it.
-pub(super) struct Queue<Request> {
-    waiting: Mutex<Waiting<Request>>,
+pub(super) struct Queue<T> {
+    waiting: Mutex<Waiting<T>>,
     /// Told of each change that the worker may wait for.
     changed: Notify,
 }
 
-struct Waiting<Request> {
+struct Waiting<T> {
     /// The first is the next.
-    requests: BTreeMap<u64, Request>,
+    requests: BTreeMap<u64, T>,
     last_id: u64,
     /// Whether the callers or the worker have gone, so that nothing is added any more.
     is_closed: bool,
 }
 
-impl<Request> Queue<Request> {
+impl<T> Queue<T> {
     pub fn new() -> Self {
         Self {
             waiting: Mutex::new(Waiting {
@@ -35,12 +35,12 @@ impl<Request> Queue<Request> {
     }
 
     /// Nothing panics halfway through a change.
-    fn lock(&self) -> MutexGuard<'_, Waiting<Request>> {
+    fn lock(&self) -> MutexGuard<'_, Waiting<T>> {
         self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Drops the request if the queue is closed.
-    pub fn add(self: &Arc<Self>, request: Request) -> Place<Request> {
+    pub fn add(self: &Arc<Self>, request: T) -> Place<T> {
         let mut waiting = self.lock();
         waiting.last_id += 1;
         let id = waiting.last_id;
@@ -56,7 +56,7 @@ impl<Request> Queue<Request> {
     }
 
     /// The next request, or nothing when none is left and nobody can add one.
-    pub async fn next(&self) -> Option<Request> {
+    pub async fn next(&self) -> Option<T> {
         loop {
             {
                 let mut waiting = self.lock();
@@ -90,12 +90,12 @@ impl<Request> Queue<Request> {
 
 /// Takes the request out when it is dropped, unless the worker has it already.
 #[must_use = "the request goes with it"]
-pub(super) struct Place<Request> {
-    queue: Arc<Queue<Request>>,
+pub(super) struct Place<T> {
+    queue: Arc<Queue<T>>,
     id: u64,
 }
 
-impl<Request> Drop for Place<Request> {
+impl<T> Drop for Place<T> {
     fn drop(&mut self) {
         let mut waiting = self.queue.lock();
         let request = waiting.requests.remove(&self.id);

@@ -6,7 +6,7 @@ use std::{
     cell::LazyCell,
     collections::BTreeSet,
     env,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, atomic::Ordering},
 };
 
 use luau_vm::{Module, Permissions};
@@ -14,7 +14,8 @@ use luau_vm::{Module, Permissions};
 use crate::{
     arguments::{Arguments, names_in},
     files::modules_of_lute,
-    question::Question,
+    locks::{lock, lock_unless},
+    question::{Answer, IS_EXITING, Question},
     sources::Sources,
     terminal,
 };
@@ -48,8 +49,8 @@ struct Shared {
     /// Set if somebody can answer at a terminal.
     sources_to_show: Option<Sources>,
     names: Mutex<Names>,
-    /// Held during a question, so that the terminal has one at a time.
-    question: Mutex<()>,
+    /// Whoever asks at the terminal holds this, so that there is one question at a time.
+    turn: Mutex<()>,
 }
 
 struct Names {
@@ -81,7 +82,7 @@ impl Grants {
                 allowed: arguments.allowed.iter().cloned().chain(variable).collect(),
                 refused: BTreeSet::new(),
             }),
-            question: Mutex::default(),
+            turn: Mutex::default(),
         })))
     }
 
@@ -93,11 +94,6 @@ impl Grants {
     pub fn sources_to_show(&self) -> Option<Sources> {
         self.0.sources_to_show.clone()
     }
-}
-
-/// Nothing panics halfway through a change.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn refusal_for(module: &str) -> String {
@@ -171,15 +167,21 @@ impl Permissions for Grants {
             || is_covered(module, &self.names().allowed)
     }
 
-    fn ask(&self, module: &str, place: &str) -> Result<(), String> {
+    fn ask(&self, module: &str, place: &str, must_end: &dyn Fn() -> bool) -> Result<(), String> {
+        let must_end = || must_end() || IS_EXITING.load(Ordering::Relaxed);
         let module = &*name_to_allow(module);
-        let _question = lock(&self.0.question);
-        // A worker, or the script, may have got the answer just now.
-        if is_covered(module, &self.names().allowed) {
-            return Ok(());
-        }
-        if self.names().refused.contains(module) {
+        let Some(_turn) = lock_unless(&self.0.turn, must_end) else {
             return Err(refusal_for(module));
+        };
+        {
+            // A worker, or the script, may have got the answer just now.
+            let names = self.names();
+            if is_covered(module, &names.allowed) {
+                return Ok(());
+            }
+            if names.refused.contains(module) {
+                return Err(refusal_for(module));
+            }
         }
         if let Some(sources) = &self.0.sources_to_show {
             let line = sources.line_at(place);
@@ -188,11 +190,16 @@ impl Permissions for Grants {
                 place,
                 line: line.as_deref(),
             };
-            if question.ask() {
-                self.names().allowed.insert(module.to_owned());
-                return Ok(());
+            match question.ask(&must_end) {
+                Answer::Allow => {
+                    self.names().allowed.insert(module.to_owned());
+                    return Ok(());
+                }
+                Answer::Deny => {
+                    self.names().refused.insert(module.to_owned());
+                }
+                Answer::Never => {}
             }
-            self.names().refused.insert(module.to_owned());
         }
         Err(refusal_for(module))
     }

@@ -214,11 +214,11 @@ unsafe extern "C-unwind" {
 unsafe extern "C" {
     /// From `stdout.cpp`: writes out what C still holds of what Luau printed.
     pub fn flush_stdout();
-    /// From there too: holds up what other threads print, until this thread calls `unlock_stdout` as often.
-    pub fn lock_stdout();
+    /// From there too: holds up what other threads write to `stdout` and `stderr` of C, until this thread calls `unlock_output` as often.
+    pub fn lock_output();
     /// # Safety
-    /// This thread must have called `lock_stdout`.
-    pub fn unlock_stdout();
+    /// This thread must have called `lock_output` more often than this.
+    pub fn unlock_output();
     /// From there too: writes texts as a line with tabs in between, in one piece, behind what Luau printed.
     ///
     /// # Safety

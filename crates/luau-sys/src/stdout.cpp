@@ -21,13 +21,15 @@ extern "C" void write_line(const char* const* texts, const size_t* sizes, size_t
     funlockfile(stdout);
 }
 
-extern "C" void lock_stdout()
+extern "C" void lock_output()
 {
     flockfile(stdout);
+    flockfile(stderr);
 }
 
-extern "C" void unlock_stdout()
+extern "C" void unlock_output()
 {
+    funlockfile(stderr);
     funlockfile(stdout);
 }
 

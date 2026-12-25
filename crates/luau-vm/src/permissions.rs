@@ -17,12 +17,13 @@ pub trait Permissions {
 
     /// Called when a script uses a module that was not allowed, and again if it was refused and the script tries once
     /// more. `place` is where, such as `main.luau:3`, or empty if that is not known. The error is what the script gets
-    /// to see, behind the place. The VM keeps what was allowed
+    /// to see, behind the place. If this waits for somebody, call `must_end` now and then: once it says yes, the script gets no answer any more, and
+    /// waits for this before it can end. The VM keeps what was allowed
     /// once until the next [`Vm::run`](crate::Vm::run), and then asks again.
     ///
     /// The host remembers its own answers, and forgets them itself if they are not for the next run. If several files need the permission for one module, or a module can be
     /// loaded in two ways, this is called for each, unless [`Self::is_allowed`] says yes by then.
-    fn ask(&self, module: &str, place: &str) -> Result<(), String>;
+    fn ask(&self, module: &str, place: &str, must_end: &dyn Fn() -> bool) -> Result<(), String>;
 }
 
 /// For scripts that you trust as your own program: they get every module.
@@ -33,7 +34,7 @@ impl Permissions for Everything {
         true
     }
 
-    fn ask(&self, _: &str, _: &str) -> Result<(), String> {
+    fn ask(&self, _: &str, _: &str, _: &dyn Fn() -> bool) -> Result<(), String> {
         Ok(())
     }
 }

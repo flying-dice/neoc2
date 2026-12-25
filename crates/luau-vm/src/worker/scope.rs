@@ -49,7 +49,7 @@ pub(crate) struct Scope {
 pub(crate) type WorkerId = u64;
 
 struct Registry {
-    most_workers: usize,
+    max_workers: usize,
     workers: BTreeMap<WorkerId, Registered>,
     last_id: WorkerId,
 }
@@ -98,7 +98,7 @@ impl Scope {
         Arc::new(Self {
             copy_budget: Budget::new(limits.copied_bytes),
             registry: Mutex::new(Registry {
-                most_workers: limits.workers,
+                max_workers: limits.workers,
                 workers: BTreeMap::new(),
                 last_id: 0,
             }),
@@ -109,7 +109,7 @@ impl Scope {
     /// For what is new from now on. All that is there still counts.
     pub fn set_limits(&self, limits: WorkerLimits) {
         self.copy_budget.set_limit(limits.copied_bytes);
-        self.lock().most_workers = limits.workers;
+        self.lock().max_workers = limits.workers;
     }
 
     /// Nothing panics halfway through a change.
@@ -127,7 +127,7 @@ impl Scope {
         if is_stopped {
             return Err(Refused::Stopped);
         }
-        if registry.workers.len() >= registry.most_workers {
+        if registry.workers.len() >= registry.max_workers {
             return Err(Refused::TooMany);
         }
         registry.last_id += 1;
@@ -168,8 +168,8 @@ impl Scope {
         registry.stop(&registry.below(id));
     }
 
-    pub(super) fn most_workers(&self) -> usize {
-        self.lock().most_workers
+    pub(super) fn max_workers(&self) -> usize {
+        self.lock().max_workers
     }
 
     /// How many have not ended.
@@ -191,7 +191,7 @@ impl Scope {
     /// Waits until there is room for another worker, or until this time is over.
     pub(super) fn wait_for_room(&self, time: Duration) {
         self.wait_while(time, |registry| {
-            registry.workers.len() >= registry.most_workers
+            registry.workers.len() >= registry.max_workers
         });
     }
 

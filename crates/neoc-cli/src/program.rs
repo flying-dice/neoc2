@@ -1,11 +1,11 @@
 //! What belongs to the program that runs a script. It is here and not in the crate `lute`, because only `neoc`
 //! knows which arguments are for the script, and because `exit` needs `luau_vm` to write the output out first.
 
-use std::{ffi::CStr, io, process};
+use std::{ffi::CStr, io, process, sync::atomic::Ordering};
 
 use luau_vm::{Coded, Module, Offer, Refused, flush_output};
 
-use crate::arguments::Arguments;
+use crate::{arguments::Arguments, question::IS_EXITING};
 
 pub const MODULE: Module = Module {
     name: c"@neoc/program",
@@ -74,6 +74,8 @@ fn refuse(names: &'static str, reason: &'static str) -> Vec<Refused> {
 }
 
 fn exit(status: i32) {
+    // A question of a worker would hold up the output, and so this.
+    IS_EXITING.store(true, Ordering::Relaxed);
     flush_output();
     process::exit(status)
 }

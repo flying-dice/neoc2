@@ -127,6 +127,12 @@ impl Tasks {
         )
     }
 
+    /// For what neither Luau nor the event loop can interrupt: whether to stop waiting, because the script gets an error next.
+    pub fn must_end(&mut self) -> bool {
+        self.was_interrupted |= self.is_stopped();
+        self.limiter.is_too_late() || self.was_interrupted
+    }
+
     /// The error of a worker, if this script has been interrupted for it. Whatever went wrong in the script since then came of that.
     fn reason_of_interrupt(&self) -> Option<Arc<Failure>> {
         let failure = self.outcome.worker_failure();
@@ -250,6 +256,7 @@ pub(crate) unsafe fn run(main: *mut lua_State, script: Coroutine) -> Result<(), 
             Ok(())
         });
         let result = end_workers(main, result);
+        let result = conclude(main, result);
         release_all(main);
         result
     }
@@ -268,7 +275,7 @@ unsafe fn end_workers(main: *mut lua_State, result: Result<(), Error>) -> Result
             let scope = tasks.workers.as_mut().map(Workers::finish_run);
             (tasks.serving.clone(), scope, tasks.outcome.clone())
         });
-        let result = if let Some(serving) = &serving {
+        if let Some(serving) = serving {
             // The rest is for the script to wait for and to tell.
             serving.stop_below();
             result
@@ -279,14 +286,25 @@ unsafe fn end_workers(main: *mut lua_State, result: Result<(), Error>) -> Result
             }
             outcome.detach();
             result.and_then(|()| outcome.result())
-        };
+        }
+    }
+}
+
+/// Puts the error of a limit first, and tells the callers of a worker of its error. Returns the result.
+///
+/// # Safety
+/// As for [`run`].
+unsafe fn conclude(main: *mut lua_State, result: Result<(), Error>) -> Result<(), Error> {
+    // SAFETY: as above.
+    unsafe {
         let result = with_tasks(main, |tasks| {
-            // The wait can have taken a while.
+            // The wait for the workers can have taken a while.
             if tasks.limiter.is_too_late() {
                 tasks.limiter.end_script();
             }
             tasks.limiter.explain(result)
         });
+        let serving = with_tasks(main, |tasks| tasks.serving.clone());
         if let (Err(error), Some(serving)) = (&result, serving) {
             // Before the calls without an answer go, whose callers look for the reason then.
             serving.fail(error);
@@ -627,7 +645,10 @@ unsafe fn record_failure(l: *mut lua_State, is_script: bool) {
             }
         } else {
             let report = with_tasks(l, |tasks| {
-                tasks.outcome.task_failed();
+                match &tasks.serving {
+                    Some(serving) => serving.task_failed(),
+                    None => tasks.outcome.task_failed(),
+                }
                 tasks.report.clone()
             });
             push_text_and_schedule_finalizer(l);

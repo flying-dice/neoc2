@@ -402,7 +402,8 @@ impl Vm {
         self.tasks().report = Rc::new(report);
     }
 
-    /// Runs a script with globals and modules of its own, until neither it nor anything that it started has something left to do.
+    /// Runs a script with globals and modules of its own, until neither it nor anything that it started has something left to do. Only the thread of a
+    /// worker can outlast that, if a function of Rust blocks it: see [`wait_for_workers`](Self::wait_for_workers).
     ///
     /// An error that nothing in the script catches ends it. It still runs what it left for its end, until that waits. Its tasks
     /// just stop where they wait, and what they left for their end does not run.

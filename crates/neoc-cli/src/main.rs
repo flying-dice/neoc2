@@ -1,6 +1,7 @@
 mod arguments;
 mod files;
 mod install;
+mod locks;
 mod lute;
 mod permissions;
 mod program;
@@ -75,7 +76,7 @@ fn warn(problem: impl Display) {
 type Outcome<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 
 /// On the first thread if it has enough, because another one takes a tenth of the time that `neoc` needs to start.
-fn run_with_enough_stack(file: &Path, arguments: &'static Arguments) -> Outcome {
+fn run_with_enough_stack(file: &Path, arguments: &Arguments) -> Outcome {
     if has_enough_stack() {
         return run(file, arguments);
     }
@@ -102,7 +103,7 @@ fn has_enough_stack() -> bool {
     true
 }
 
-fn run(file: &Path, arguments: &'static Arguments) -> Outcome {
+fn run(file: &Path, arguments: &Arguments) -> Outcome {
     let permissions = Grants::new(arguments, MODULES)?;
     let source = fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let files = FilesAndLibrary::new(permissions.sources_to_show());
@@ -115,17 +116,17 @@ fn run(file: &Path, arguments: &'static Arguments) -> Outcome {
     files.note_source(&name, &source);
     let name = [sign, name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;
-    new_vm(files, arguments, permissions)?.run(&name, &source)?;
+    new_vm(files, arguments.wants_native_code, permissions)?.run(&name, &source)?;
     Ok(())
 }
 
 /// For the script and for each of its workers, which can do the same. An answer about permissions counts for all of them.
 fn new_vm(
     files: FilesAndLibrary,
-    arguments: &'static Arguments,
+    wants_native_code: bool,
     permissions: Grants,
 ) -> Result<Vm, luau_vm::Error> {
-    let mut vm = if arguments.wants_native_code {
+    let mut vm = if wants_native_code {
         Vm::new()?
     } else {
         Vm::without_native_code()?
@@ -133,7 +134,7 @@ fn new_vm(
     vm.add_require(files, MODULES, permissions.clone())?;
     vm.add_workers(WorkerLimits::default(), move || {
         let files = FilesAndLibrary::new(permissions.sources_to_show());
-        new_vm(files, arguments, permissions.clone())
+        new_vm(files, wants_native_code, permissions.clone())
     });
     Ok(vm)
 }

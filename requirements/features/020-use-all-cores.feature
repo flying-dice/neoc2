@@ -9,6 +9,7 @@ Feature: Use all cores
   As in Lute, a call returns its arguments and then the results.
 
   Each worker has its own values, and none of them are those of the script. Arguments and results are copied: `nil`, booleans, numbers, `u64`, `i64`, texts, and tables of these.
+  In a copy, tables that are one stay one, also inside themselves, but it has no metatables, and can be changed even if the original was frozen.
 
   A script and all of its workers, those that its workers start included, have limits together: how many workers there can be at once, and how much
   memory the copies can have that are on their way. `neoc` allows 256 workers and 1 GiB. A program that hosts the VM sets its own, apart from the limits

@@ -2,7 +2,13 @@
 //! written anything to the same terminal before. So the question looks the same however the script left the terminal, and
 //! what was typed before it is no answer.
 
-use std::io::{self, BufRead, BufReader, Write};
+use std::{
+    fs::File,
+    io::{self, BufRead, BufReader, Write},
+    sync::{atomic::AtomicBool, mpsc},
+    thread,
+    time::Duration,
+};
 
 use luau_vm::HeldOutput;
 
@@ -35,15 +41,30 @@ const RESET: &str = concat!(
 /// Asks for the answer, behind the question.
 const MARK: &str = "> ";
 
+/// How often what waits here looks whether the script must end.
+pub const LOOK_AGAIN: Duration = Duration::from_millis(50);
+
 /// How many characters are shown of the line of a script, and of a path. A long one could push the rest off the screen.
 const LONGEST_LINE: usize = 80;
 const LONGEST_PATH: usize = 160;
+
+/// What came of a question.
+pub enum Answer {
+    Allow,
+    Deny,
+    /// The script had to end first.
+    Never,
+}
+
+/// Ends all questions, because the process is about to end.
+pub static IS_EXITING: AtomicBool = AtomicBool::new(false);
 
 enum Reply {
     Allow,
     Deny,
     /// With the note for the next try.
     AskAgain(&'static str),
+    Never,
 }
 
 /// Whether a script may load a module, for the rest of this run and however often it does.
@@ -56,27 +77,28 @@ pub struct Question<'a> {
 }
 
 impl Question<'_> {
-    /// Asks at the terminal of stdin and stderr. It is a no if that fails.
-    pub fn ask(&self) -> bool {
+    /// Asks at the terminal of stdin and stderr. It is a no if that fails. Gives up soon after `must_end` says yes.
+    pub fn ask(&self, must_end: &dyn Fn() -> bool) -> Answer {
         // The script may have other threads, which could write over the question, or something that looks like another one.
         let _output = HeldOutput::new();
         let mut note = "";
         loop {
-            match self.show_and_read(note) {
-                Ok(Reply::Allow) => return true,
-                Ok(Reply::Deny) => return false,
+            match self.show_and_read(note, must_end) {
+                Ok(Reply::Allow) => return Answer::Allow,
+                Ok(Reply::Deny) => return Answer::Deny,
+                Ok(Reply::Never) => return Answer::Never,
                 // The whole question comes again, because each try moves it up on the screen.
                 Ok(Reply::AskAgain(why)) => note = why,
                 Err(error) => {
                     warn(format_args!("neoc could not ask: {error}"));
-                    return false;
+                    return Answer::Deny;
                 }
             }
         }
     }
 
     /// The note is a line in front of the question.
-    fn show_and_read(&self, note: &str) -> io::Result<Reply> {
+    fn show_and_read(&self, note: &str, must_end: &dyn Fn() -> bool) -> io::Result<Reply> {
         // Before anything is changed, shown or dropped.
         self.ensure_fits()?;
         let mut output = output()?;
@@ -91,7 +113,12 @@ impl Question<'_> {
         self.ensure_fits()?;
         let input = terminal.start_input()?;
         write!(output, "{MARK}")?;
-        Ok(match read_answer(BufReader::new(input))? {
+        let Some(reply) = wait_for_answer(input, must_end) else {
+            // What comes next starts on a line of its own.
+            writeln!(output)?;
+            return Ok(Reply::Never);
+        };
+        Ok(match reply? {
             // Somebody can also change the size while neoc waits.
             Reply::Allow if !self.fits()? => {
                 Reply::AskAgain("The window has changed, so this asks again.\n")
@@ -162,6 +189,29 @@ fn visible_characters(text: &str) -> impl Iterator<Item = char> {
             .into_iter()
             .chain(code.into_iter().flatten())
     })
+}
+
+/// Nothing if the script must end before there is an answer.
+fn wait_for_answer(input: File, must_end: &dyn Fn() -> bool) -> Option<io::Result<Reply>> {
+    let (sender, answer) = mpsc::channel();
+    // On its own thread, because nothing on Windows ends a read that has begun. If nobody answers, it stays until the process ends, which is soon.
+    let reader = thread::Builder::new().spawn(move || {
+        // It fails if nobody waits for this any more.
+        let _ = sender.send(read_answer(BufReader::new(input)));
+    });
+    if let Err(error) = reader {
+        return Some(Err(error));
+    }
+    loop {
+        match answer.recv_timeout(LOOK_AGAIN) {
+            Ok(reply) => return Some(reply),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Some(Err(io::Error::other("the answer was lost")));
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) if must_end() => return None,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+    }
 }
 
 /// The end of the input is a no, also right behind an answer without a line ending.

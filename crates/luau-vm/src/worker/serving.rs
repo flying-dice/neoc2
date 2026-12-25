@@ -12,7 +12,7 @@ use luau_sys::*;
 use tokio::{sync::oneshot, time::timeout};
 
 use super::{
-    NewVm, Outcome, WorkerFailure, copy_budget,
+    NewVm, Outcome, copy_budget,
     message::{Reply, Request, Start},
     queue::Queue,
     read,
@@ -38,8 +38,8 @@ pub(crate) struct Serving {
     queue: Arc<Queue<Request>>,
     /// For the names of the functions, once.
     ready: Cell<Option<mpsc::Sender<Reply>>>,
-    /// The error that ends this worker.
-    own_failure: WorkerFailure,
+    /// Whether a task has failed that the script does not know of yet, because the worker has not started.
+    has_failed_task: Cell<bool>,
     outcome: Arc<Outcome>,
     worker: Member,
     /// Has a clone in each call without an answer.
@@ -68,14 +68,13 @@ impl Serving {
     pub(super) fn new(
         queue: Arc<Queue<Request>>,
         ready: mpsc::Sender<Reply>,
-        own_failure: WorkerFailure,
         outcome: Arc<Outcome>,
         worker: Member,
     ) -> Self {
         Self {
             queue,
             ready: Cell::new(Some(ready)),
-            own_failure,
+            has_failed_task: Cell::new(false),
             outcome,
             worker,
             open_calls: Rc::default(),
@@ -89,32 +88,41 @@ impl Serving {
             let result = result();
             if result.is_err() {
                 self.worker.stop.stop();
+            } else if self.has_failed_task.get() {
+                self.outcome.task_failed();
             }
             // It fails if the script was stopped while it waited for this.
             let _ = ready.send(result);
         }
     }
 
-    /// Tells why the worker ends. The first reason counts. For one that has not started, that is an error of `create`. Otherwise its callers get it,
-    /// and the script has failed too, also if it ends as soon as a caller has heard of it. A worker that [is stopped](Self::is_stopped) has not failed.
+    /// Tells why the worker ends. For one that has not started, that is an error of `create`. Otherwise the script
+    /// has failed, also if it ends as soon as a caller has heard of it. A worker that [is stopped](Self::is_stopped) has not failed.
     pub fn fail(&self, error: &Error) {
         let copy = || Failure::of_text(error, self.copy_budget());
         self.report_start(|| Err(copy()));
         if self.is_stopped() {
-            let _ = self.own_failure.set(Failure::Fixed(STOPPED).into());
             return;
         }
-        let failure = self.own_failure.get_or_init(|| {
-            let failure = match copy() {
-                // It is too late to wait for calls, as that would say.
-                Failure::Full(_) => {
-                    Failure::Fixed("a worker has failed, and there is no room to say why")
-                }
-                failure => failure,
-            };
-            failure.into()
-        });
-        self.outcome.worker_failed(failure.clone());
+        let failure = match copy() {
+            // It is too late to wait for calls, as that would say.
+            Failure::Full(_) => {
+                Failure::Fixed("a worker has failed, and there is no room to say why")
+            }
+            failure => failure,
+        };
+        self.outcome.worker_failed(failure.into());
+    }
+
+    /// For an error that a task of the worker did not catch. If the worker cannot start, only the error of `create` counts.
+    pub fn task_failed(&self) {
+        let ready = self.ready.take();
+        if ready.is_some() {
+            self.has_failed_task.set(true);
+        } else {
+            self.outcome.task_failed();
+        }
+        self.ready.set(ready);
     }
 
     /// That of the script, for the calls.
@@ -350,16 +358,19 @@ unsafe extern "C-unwind" fn fail_call(l: *mut lua_State) -> c_int {
         let failure = match Copied::read(l, 2, &budget) {
             Ok(value) if lua_type(l, 2) != LUA_TTABLE => Failure::Value(value),
             value => {
-                let mut table = value.ok().map(Box::new);
+                let table = value.ok().map(Box::new);
                 push_text_and_schedule_finalizer(l);
-                let text = Copied::read(l, 3, &budget).or_else(|_| {
+                match (Copied::read(l, 3, &budget), table) {
+                    (Ok(text), table) => Failure::Shown { table, text },
                     // There may be room for the text alone.
-                    table = None;
-                    Copied::read(l, 3, &budget)
-                });
-                match text {
-                    Ok(text) => Failure::Shown { table, text },
-                    Err(failure) => failure,
+                    (Err(Failure::Full(_)), Some(table)) => {
+                        drop(table);
+                        Copied::read(l, 3, &budget).map_or_else(
+                            |failure| failure,
+                            |text| Failure::Shown { table: None, text },
+                        )
+                    }
+                    (Err(failure), _) => failure,
                 }
             }
         };

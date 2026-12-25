@@ -9,7 +9,7 @@ use std::{
     path::Path,
     process::Command,
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use rustix::{
@@ -159,38 +159,66 @@ fn an_answer_counts_for_all_workers() {
 fn a_worker_cannot_write_over_a_question() {
     let dir = shop(
         "local task, vm = require('@lute/task'), require('@lute/vm')
-        task.spawn(vm.create('./noisy').make_noise)
-        task.wait(0.1)
+        local noisy = vm.create('./noisy')
+        local function wait_for_more()
+            local before = noisy.count()
+            while noisy.count() < before + 5 do task.wait() end
+        end
+        wait_for_more()
         require('@lute/process')
-        task.wait(0.1)
-        error('This ends the worker too.')",
+        wait_for_more()",
     );
-    // Only for so long, because a question that this gets in the way of would never be there.
-    let worker = "return { make_noise = function()
-        local start = os.clock()
-        while os.clock() - start < 3 do print('noise') end
-    end }";
+    let worker = "local task, count = require('@lute/task'), 0
+        task.defer(function() while true do print('noise') count += 1 task.wait() end end)
+        return { count = function() return count end }";
     fs::write(dir.path().join("shop/noisy.luau"), worker).unwrap();
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
     neoc.arg("main.luau");
     let mut is_answered = false;
     let shown = talk(neoc, dir.path(), SCREEN, |shown, controller| {
-        let mark = b"allow [o]nce > ";
-        // Without what holds the worker up, much can come behind it.
-        let end = &shown[shown.len().saturating_sub(4096)..];
-        if !is_answered && end.windows(mark.len()).any(|part| part == mark) {
+        // Without what holds the worker up, its lines can come before the end of the question.
+        let mark = b"allow [o]nce";
+        if !is_answered && shown.windows(mark.len()).any(|part| part == mark) {
+            is_answered = true;
             thread::sleep(Duration::from_millis(300));
             controller.write_all(b"o\n").unwrap();
-            is_answered = true;
         }
     });
     let (before, question) = shown.split_once("A script wants").unwrap();
     let (question, after) = question.split_once("allow [o]nce > o\r\n").unwrap();
     assert!(
         before.contains("noise") && after.contains("noise"),
-        "{question}"
+        "{shown}"
     );
     assert!(!question.contains("noise"), "{question}");
+}
+
+#[test]
+fn a_question_without_an_answer_does_not_hold_up_the_end() {
+    for (end, last) in [
+        ("error('gave up')", "main.luau:7: gave up\r\n"),
+        ("require('@lute/process').exit(0)", "[o]nce > \r\n"),
+    ] {
+        // Two workers, because the second waits for its turn to ask.
+        let dir = shop(&format!(
+            "local task, vm = require('@lute/task'), require('@lute/vm')
+            for _, name in {{ '@lute/fs', '@lute/system' }} do
+                task.spawn(vm.create('./loads').load, name)
+            end
+            task.wait(0.5)
+            local _
+            {end}"
+        ));
+        let worker = "return { load = function(name) require(name) end }";
+        fs::write(dir.path().join("shop/loads.luau"), worker).unwrap();
+        let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
+        neoc.args(["--allow", "@lute/process", "main.luau"]);
+        let start = Instant::now();
+        let shown = talk(neoc, dir.path(), SCREEN, |_, _| {});
+        assert_eq!(shown.matches("A script wants").count(), 1, "{shown}");
+        assert!(shown.ends_with(last), "{shown}");
+        assert!(start.elapsed() < Duration::from_secs(4), "{shown}");
+    }
 }
 
 #[test]
