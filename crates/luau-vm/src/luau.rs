@@ -278,6 +278,17 @@ mod tests {
         }
     }
 
+    /// Each part is looked at once, and not again for each join that it is in.
+    #[test]
+    fn a_long_chain_before_a_large_table_compiles() {
+        run(
+            "local source = `return {string.rep('a..', 900)}\\{{string.rep('x,', 200000)}\\}`
+            local start = os.clock()
+            luau.compile(source)
+            assert(os.clock() - start < 5)",
+        );
+    }
+
     /// Otherwise a limit on the memory would stop ordinary scripts.
     #[test]
     fn joining_what_is_not_constant_counts_for_nothing() {

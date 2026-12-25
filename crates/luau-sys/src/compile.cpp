@@ -88,6 +88,9 @@ constexpr size_t kLongestJoinedConstant = 4096;
 // The text, where each `%` can become two, and its copy in the bytecode, which grows to twice its size.
 constexpr size_t kBytesPerJoinedByte = 6;
 
+// Of a map, with the place in its table.
+constexpr size_t kBytesPerLength = 64;
+
 // Tells how long a text can be that Luau knows when it compiles.
 class ConstantTexts
 {
@@ -95,90 +98,90 @@ public:
     void declare(const Luau::AstStatLocal* node)
     {
         for (size_t i = 0; i < std::min(node->vars.size, node->values.size); i++)
-            locals[node->vars.data[i]] = longest(node->values.data[i]);
+            locals[node->vars.data[i]] = longestLength(node->values.data[i]);
     }
 
     // Never less than it is, and 0 for what is no constant text. For a table, that is the longest text in it.
-    size_t longest(Luau::AstExpr* node)
+    size_t longestLength(Luau::AstExpr* node)
     {
         if (auto text = node->as<Luau::AstExprConstantString>())
             return text->value.size;
         if (auto local = node->as<Luau::AstExprLocal>())
-            return find(locals, local->local);
+            return lengthOfLocal(local->local);
         if (auto known = lengths.find(node); known != lengths.end())
             return known->second;
-        size_t length = longestOfParts(node);
-        // Remembered, because it is asked for each part of a long chain.
-        if (length > 0)
-            lengths[node] = length;
-        return length;
+        // Remembered, because it is asked again for all that this is a part of.
+        return lengths[node] = longestLengthOfParts(node);
     }
 
-    size_t joined(const Luau::AstExprInterpString* node)
+    size_t joinedLength(const Luau::AstExprInterpString* node)
     {
         size_t length = 0;
         for (Luau::AstExpr* part : node->expressions)
-            length += longest(part);
+            length += longestLength(part);
         for (const Luau::AstArray<char>& text : node->strings)
             length += text.size;
         return length;
     }
 
-    size_t joined(const Luau::AstExprBinary* node)
+    size_t joinedLength(const Luau::AstExprBinary* node)
     {
-        return longest(node->left) + longest(node->right);
+        return longestLength(node->left) + longestLength(node->right);
+    }
+
+    // How many lengths this remembers.
+    size_t count() const
+    {
+        return locals.size() + lengths.size();
     }
 
 private:
     std::unordered_map<const Luau::AstLocal*, size_t> locals;
     std::unordered_map<const Luau::AstExpr*, size_t> lengths;
 
-    static size_t find(const std::unordered_map<const Luau::AstLocal*, size_t>& lengths, const Luau::AstLocal* local)
+    size_t lengthOfLocal(const Luau::AstLocal* local) const
     {
-        auto found = lengths.find(local);
-        return found == lengths.end() ? 0 : found->second;
+        auto found = locals.find(local);
+        return found == locals.end() ? 0 : found->second;
     }
 
-    size_t longestOfParts(Luau::AstExpr* node)
+    size_t longestLengthOfParts(Luau::AstExpr* node)
     {
         if (auto group = node->as<Luau::AstExprGroup>())
-            return longest(group->expr);
+            return longestLength(group->expr);
         if (auto assertion = node->as<Luau::AstExprTypeAssertion>())
-            return longest(assertion->expr);
+            return longestLength(assertion->expr);
         if (auto instance = node->as<Luau::AstExprInstantiate>())
-            return longest(instance->expr);
+            return longestLength(instance->expr);
         if (auto field = node->as<Luau::AstExprIndexName>())
-            return longest(field->expr);
+            return longestLength(field->expr);
         if (auto item = node->as<Luau::AstExprIndexExpr>())
-            return longest(item->expr);
+            return longestLength(item->expr);
         if (auto choice = node->as<Luau::AstExprIfElse>())
-            return std::max(longest(choice->trueExpr), longest(choice->falseExpr));
+            return std::max(longestLength(choice->trueExpr), longestLength(choice->falseExpr));
         if (auto text = node->as<Luau::AstExprInterpString>())
-            return std::min(joined(text), kLongestJoinedConstant);
+            return std::min(joinedLength(text), kLongestJoinedConstant);
         if (auto table = node->as<Luau::AstExprTable>())
         {
             size_t length = 0;
             for (const Luau::AstExprTable::Item& item : table->items)
-                length = std::max(length, longest(item.value));
+                length = std::max(length, longestLength(item.value));
             return length;
         }
         if (auto binary = node->as<Luau::AstExprBinary>())
         {
             if (binary->op == Luau::AstExprBinary::Concat)
-                return std::min(joined(binary), kLongestJoinedConstant);
+                return std::min(joinedLength(binary), kLongestJoinedConstant);
             if (binary->op == Luau::AstExprBinary::And || binary->op == Luau::AstExprBinary::Or)
-                return std::max(longest(binary->left), longest(binary->right));
+                return std::max(longestLength(binary->left), longestLength(binary->right));
         }
         return 0;
     }
 };
 
-// Takes out what asks for level 2, and counts the bytes that joined texts can have.
-struct PrepareCompile : Luau::AstVisitor
+// The attribute asks for level 2.
+struct RemoveNativeAttributes : Luau::AstVisitor
 {
-    size_t joinedBytes = 0;
-    ConstantTexts texts;
-
     bool visit(Luau::AstExprFunction* node) override
     {
         Luau::AstArray<Luau::AstAttr*>& attributes = node->attributes;
@@ -193,6 +196,12 @@ struct PrepareCompile : Luau::AstVisitor
         attributes.size = size_t(end - attributes.data);
         return true;
     }
+};
+
+struct CountJoinedBytes : Luau::AstVisitor
+{
+    size_t joinedBytes = 0;
+    ConstantTexts texts;
 
     bool visit(Luau::AstStatLocal* node) override
     {
@@ -204,19 +213,19 @@ struct PrepareCompile : Luau::AstVisitor
     {
         // Anything longer is joined when the program runs.
         if (node->op == Luau::AstExprBinary::Concat)
-            joinedBytes += std::min(texts.joined(node), kLongestJoinedConstant);
+            joinedBytes += std::min(texts.joinedLength(node), kLongestJoinedConstant);
         return true;
     }
 
     bool visit(Luau::AstExprInterpString* node) override
     {
         // Of any length, because it becomes one text with places for what is not constant.
-        joinedBytes += texts.joined(node);
+        joinedBytes += texts.joinedLength(node);
         return true;
     }
 };
 
-// Keeps what the compiler can make of a source in proportion to it. Leaves a value on the stack, as `setMemoryAside` does.
+// Keeps what the compiler can make of a source in proportion to it. Leaves values on the stack, as `setMemoryAside` does.
 static void limitOutput(lua_State* L, Luau::ParseResult& result)
 {
     for (Luau::HotComment& comment : result.hotcomments)
@@ -227,9 +236,13 @@ static void limitOutput(lua_State* L, Luau::ParseResult& result)
             comment.content = std::string(kOptimize) + std::to_string(kMostOptimization);
     }
 
-    PrepareCompile prepare;
-    result.root->visit(&prepare);
-    setMemoryAside(L, prepare.joinedBytes, kBytesPerJoinedByte);
+    RemoveNativeAttributes removeNativeAttributes;
+    result.root->visit(&removeNativeAttributes);
+
+    CountJoinedBytes count;
+    result.root->visit(&count);
+    setMemoryAside(L, count.joinedBytes, kBytesPerJoinedByte);
+    setMemoryAside(L, count.texts.count(), kBytesPerLength);
 }
 
 // As `Luau::compile`, with a look at the tree before the compiler gets it.

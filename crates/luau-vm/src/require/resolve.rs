@@ -56,6 +56,7 @@ unsafe extern "C-unwind" fn configure_to_resolve(configuration: *mut luarequire_
     unsafe {
         configure(configuration);
         (*configuration).reset = Some(reset);
+        // `load` does not use it, but Luau's library needs one.
         (*configuration).get_loadname = Some(get_cache_key);
         (*configuration).get_cache_key = Some(get_cache_key);
         (*configuration).load = Some(load);

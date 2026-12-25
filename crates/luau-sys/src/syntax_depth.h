@@ -11,7 +11,7 @@ namespace
 
 // Luau's parser limits how deep groups and operators can each be, but not both together. What goes through a tree calls
 // itself for each level, so one that is too deep would overflow the stack.
-struct Depth : Luau::AstVisitor
+struct DepthLimiter : Luau::AstVisitor
 {
     // Three times as deep as Luau lets one kind of syntax be.
     static constexpr int kLimit = 3000;
@@ -54,10 +54,10 @@ struct Depth : Luau::AstVisitor
 
 static void checkDepth(lua_State* L, Luau::AstNode* root)
 {
-    Depth depth;
-    root->visit(&depth);
-    if (depth.tooDeep)
-        luaL_error(L, "the syntax at line %d is nested too deeply", int(depth.tooDeep->location.begin.line + 1));
+    DepthLimiter limiter;
+    root->visit(&limiter);
+    if (limiter.tooDeep)
+        luaL_error(L, "the syntax at line %d is nested too deeply", int(limiter.tooDeep->location.begin.line + 1));
 }
 
 } // namespace
