@@ -49,6 +49,9 @@ packages that it uses only where it is installed. To try it, load it as a packag
 
 Other files can use names from the `.luaurc` next to them, if they lead to folders inside the package.
 
+Name every package that you load in your `loom.config.luau`. A project may have one that you forgot, but your package does not find it there, and
+`neoc install` warns whoever installs yours.
+
 GitHub leaves some files out of a release, and neoc does not notice: those of submodules, and what `.gitattributes` excludes. Of files in
 Git LFS it has only the pointers, unless you turn on "Include Git LFS objects in archives" for the repository. With `export-subst`
 in `.gitattributes`, files can change after the release, which every project that has locked it then refuses.

@@ -123,6 +123,20 @@ mod tests {
     }
 
     #[test]
+    fn what_an_older_version_asked_for_still_counts() {
+        let releases = [
+            "a/pears@v1.0.0: a/figs@v1.2.0",
+            "a/pears@v1.1.0: a/figs@v1.0.0",
+            "a/figs@v1.0.0:",
+            "a/figs@v1.2.0:",
+        ];
+        assert_eq!(
+            select_from(&releases, &["a/pears@v1.0.0", "a/pears@v1.1.0"]),
+            ["a/figs@v1.2.0", "a/pears@v1.1.0"]
+        );
+    }
+
+    #[test]
     fn packages_can_need_each_other() {
         let releases = [
             "a/pears@v1.0.0: a/plums@v1.0.0",

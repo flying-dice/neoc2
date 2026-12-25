@@ -12,7 +12,8 @@ Proposed
 other, which commands there are, and how a package is published. The old neoc had one set of names for a whole project and no list of what was
 installed, and [both hurt](../.journal/2026-12-23-the-old-package-manager.md). [The consultants](../.journal/2026-12-25-consult-packages.md) were asked.
 Where nothing speaks against it, this follows [what the old neoc does today](../.journal/2026-12-25-compare-packages-with-the-old-neoc.md), as the
-owner wants for every open design.
+owner wants for every open design. At the owner's request, [a panel of experts](../.debates/2026-12-25-packages.md) then argued both sides and decided what is here. The owner has not looked at the
+outcome yet.
 
 ## Decision
 
@@ -39,15 +40,18 @@ owner wants for every open design.
 - A package gets the name in its manifest, or that of its repository. If neoc has an alias with that name itself, as for `@lute`, a package that names it so
   gets no alias.
 - A fix in a package reaches a project only when somebody names the new version.
-- Two versions of a native module can be in one process. Its author must not count on being there once.
+- Two versions of a native module can be in one process. Its author must not count on being there once, and `neoc install` warns when it installs a second one.
 - Whoever names a version gets its tag, also if the author has made no release of it. GitHub tells the two apart only in its API, which allows few questions
   without a token.
 - A tag can be moved and a repository deleted. The lock file notices the first if that changes the files, and nothing helps against the second but a copy. GitHub's
   [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) rule out the first. Authors should turn them on.
-- Luau looks for a name that a package does not explain in the project, and neoc does not notice. Such a package works only where the project has that name too.
+- neoc does not look outside of a package for a name that this does not explain, and `neoc install` warns about one that it sees in a `require`. Luau's checker and
+  editors do look there, so they can accept what neoc refuses. Tests and examples in a package can cause warnings that matter to nobody.
 - When packages change, neoc asks again about an older version that somebody names but nobody gets. If that one is gone from GitHub, it fails.
 - If `neoc install` itself is killed, a folder `.neoc-install-…` stays behind, and a project can be changed in part. Running it again repairs that. The files of the
   user are there at every moment, and a package is there completely or not at all.
+- neoc notices if somebody changes `loom.config.luau`, `neoc.lock` or the file with the aliases while it prepares. Only a save in the moment between keeping the old file and
+  putting the new one in its place is lost: no call that every system has does both.
 - All of the project must be on one disk, also `neoc_packages`. neoc moves files into place, and fails otherwise.
 - Two runs in one project at once change it one after the other, by a lock on `neoc_packages/.lock`, a file that stays. The second one stops if the first has changed
   `loom.config.luau`, `neoc.lock` or the file with the aliases, or has installed what the second was about to, and must be run again. A network drive without locks does not keep them apart.

@@ -22,8 +22,11 @@ impl FromStr for Repository {
 
     /// Also as `git clone` takes it, with `.git` at the end. GitHub has no names that end so.
     fn from_str(text: &str) -> Result<Self, Error> {
-        let parts = text.strip_suffix(".git").unwrap_or(text).split_once('/');
-        let parts = parts.filter(|(owner, name)| names::is_valid(owner) && names::is_valid(name));
+        let path = text.to_ascii_lowercase();
+        let parts = path.strip_suffix(".git").unwrap_or(&path).split_once('/');
+        let parts = parts.filter(|(owner, name)| {
+            names::is_valid(owner) && names::is_valid(name) && !name.ends_with(".git")
+        });
         let Some((owner, name)) = parts else {
             return Err(format!(
                 "`{text}` is not a repository on GitHub, such as `example/pears`"
@@ -41,8 +44,8 @@ impl FromStr for Repository {
             ));
         }
         Ok(Self {
-            owner: owner.to_ascii_lowercase(),
-            name: name.to_ascii_lowercase(),
+            owner: owner.to_owned(),
+            name: name.to_owned(),
         })
     }
 }
@@ -136,6 +139,8 @@ mod tests {
         assert_eq!(release.to_string(), "example/pears@v1.2.0");
         let copied: Repository = "example/pears.git".parse().unwrap();
         assert_eq!(copied, release.repository);
+        let copied: Repository = "Example/Pears.GIT".parse().unwrap();
+        assert_eq!(copied, release.repository);
     }
 
     #[test]
@@ -151,6 +156,7 @@ mod tests {
             "example/aux",
             "con/pears",
             "example/.luaurc",
+            "example/pears.git.GIT",
         ] {
             assert!(name.parse::<Repository>().is_err(), "{name}");
         }

@@ -410,7 +410,8 @@ fn alias_in_package_is_missing(world: &mut World, package: String, alias: String
 
 #[then(regex = "^`@(.+)` has the native module for my system next to it, and no other$")]
 fn has_native_module(world: &mut World, alias: String) {
-    let files = files_in(&world.follow("", &alias));
+    let folder = world.follow("", &alias);
+    let files = files_in(&folder);
     let native: Vec<_> = files
         .iter()
         .filter(|(path, _)| {
@@ -423,8 +424,7 @@ fn has_native_module(world: &mut World, alias: String) {
     let [(path, content)] = native.as_slice() else {
         panic!("{native:?}");
     };
-    let name = path.file_name().unwrap().to_str().unwrap();
-    assert_eq!(name, format!("native{DLL_SUFFIX}"));
+    assert_eq!(**path, folder.join(format!("native{DLL_SUFFIX}")));
     assert_eq!(**content, native_modules()[0].as_bytes());
 }
 
@@ -432,7 +432,7 @@ fn has_native_module(world: &mut World, alias: String) {
 fn packages(world: &World) -> Vec<String> {
     let folder = world.project.path().join(folder_of(""));
     let mut packages = Vec::new();
-    if !folder.exists() {
+    if !folder.try_exists().unwrap() {
         return packages;
     }
     for owner in fs::read_dir(&folder).unwrap() {

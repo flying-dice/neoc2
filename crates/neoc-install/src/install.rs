@@ -16,7 +16,7 @@ use crate::{
     project::{
         FROM_PACKAGE, FROM_PROJECT, PACKAGES, Project, aliases_for, folder_from_project, in_file,
     },
-    release::{Release, Repository, parse_version},
+    release::{Release, ReleaseLine, Repository, parse_version},
     select::select,
 };
 
@@ -75,6 +75,9 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     let temporary = project.temporary_folder()?;
     let mut prepared = Prepared::new(&temporary.path().join("new"))?;
     let mut report = prepare_packages(&missing, &lock.packages, &mut downloads, &mut prepared)?;
+    if !lock_fits {
+        report.extend(warnings_for_native_code(&lock));
+    }
     prepare_files(&project, &before, &lock, &mut prepared)?;
     if matches!(request, Request::Package(_)) {
         prepared.add_file(Path::new(manifest::FILE), manifest.text())?;
@@ -92,6 +95,8 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     let mut changes = Changes::new(&project, temporary, before.contents())?;
     prepared.move_into(&mut changes)?;
     report.extend(remove_unneeded(&project, &lock.packages, &mut changes));
+    // Fails if somebody has made the other file with aliases since: Luau does not take both.
+    Settings::read(&project)?;
     changes.keep();
     if report.is_empty() {
         report.push("everything is installed".to_owned());
@@ -100,7 +105,9 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
 }
 
 fn missing_packages<'a>(project: &Project, packages: &'a Packages) -> BTreeSet<&'a Release> {
-    let missing = packages.values().filter(|package| !project.has(package));
+    let missing = packages
+        .values()
+        .filter(|package| !project.has_matching_record(package));
     missing.map(|package| &package.release).collect()
 }
 
@@ -207,10 +214,9 @@ fn known_name(
     repository: &Repository,
     dependencies: &Dependencies,
 ) -> Result<Option<String>, Error> {
-    let is_from_repository = |(_, release): &(&String, &Release)| release.repository == *repository;
     let known: Vec<_> = dependencies
         .iter()
-        .filter(is_from_repository)
+        .filter(|(_, release)| release.repository == *repository)
         .map(|(name, _)| name.as_str())
         .collect();
     match known.as_slice() {
@@ -234,9 +240,14 @@ fn new_name(
     downloads: &mut Downloads,
 ) -> Result<String, Error> {
     let own_name = downloads.name(release, lock.locked(release))?;
-    let own_name = own_name.filter(|name| names::check_free(name).is_ok());
-    let name = own_name.unwrap_or_else(|| release.repository.name().to_owned());
-    names::check_free(&name)?;
+    let name = match own_name.filter(|name| names::check_free(name).is_ok()) {
+        Some(name) => name,
+        None => {
+            let name = release.repository.name();
+            names::check_free(name)?;
+            name.to_owned()
+        }
+    };
     if let Some((_, other)) = dependencies
         .iter()
         .find(|(other, _)| other.eq_ignore_ascii_case(&name))
@@ -263,7 +274,49 @@ fn choose_again(old: &Lock, manifest: &Manifest, downloads: &mut Downloads) -> R
     })
 }
 
-/// Prepares the packages that are missing, and new aliases for the others. Returns a line for each that was missing.
+/// A line for each package with native code that is there in several versions. Two of a library in one process can get in each
+/// other's way, unlike two of a file of Luau.
+fn warnings_for_native_code(lock: &Lock) -> Vec<String> {
+    let mut versions: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for (line, package) in &lock.packages {
+        if !package.native.is_empty() {
+            let repository = &package.release.repository;
+            versions
+                .entry(repository)
+                .or_default()
+                .push((line, package));
+        }
+    }
+    let several = versions.values().filter(|versions| versions.len() > 1);
+    let warning = |versions: &Vec<(&ReleaseLine, &Package)>| {
+        let versions = versions.iter().map(|(line, package)| {
+            let users = users_of(line, lock).join(" and ");
+            format!("`{}` for {users}", package.release)
+        });
+        let versions: Vec<_> = versions.collect();
+        format!(
+            "warning: one script can load several versions of the same native code: {}",
+            versions.join(", ")
+        )
+    };
+    several.map(warning).collect()
+}
+
+/// Who names a version from this line.
+fn users_of(line: &ReleaseLine, lock: &Lock) -> Vec<String> {
+    let names_it = |dependencies: &Dependencies| {
+        let mut releases = dependencies.values();
+        releases.any(|release| release.release_line() == *line)
+    };
+    let project = names_it(&lock.dependencies).then(|| "this project".to_owned());
+    let packages = lock.packages.values();
+    let packages = packages.filter(|package| names_it(&package.dependencies));
+    let packages = packages.map(|package| format!("`{}`", package.release));
+    project.into_iter().chain(packages).collect()
+}
+
+/// Prepares the packages that are missing, and new aliases for the others. Returns a line for each that was missing, and
+/// warnings.
 fn prepare_packages(
     missing: &BTreeSet<&Release>,
     packages: &Packages,
@@ -281,8 +334,9 @@ fn prepare_packages(
         }
         let folder = prepared.add_folder(&place)?;
         write_file(&folder.join(aliases::File::Json.name()), &aliases)?;
-        downloads.write(package, &folder)?;
+        let warnings = downloads.write(package, &folder)?;
         report.push(installed_line(package));
+        report.extend(warnings);
     }
     Ok(report)
 }
@@ -364,10 +418,10 @@ fn updated_settings(
     lock: &Lock,
 ) -> Result<Option<String>, Error> {
     let text = settings.text.as_deref();
-    if text.is_none() && lock.dependencies.is_empty() {
+    let wanted = aliases_for(&lock.dependencies, &lock.packages, FROM_PROJECT);
+    if text.is_none() && wanted.is_empty() {
         return Ok(None);
     }
-    let wanted = aliases_for(&lock.dependencies, &lock.packages, FROM_PROJECT);
     settings
         .file
         .replace(text.unwrap_or_default(), FROM_PROJECT, &wanted)

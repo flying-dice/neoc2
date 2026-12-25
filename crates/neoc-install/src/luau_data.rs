@@ -6,8 +6,10 @@ use std::{collections::BTreeMap, ops::Range};
 use crate::Error;
 
 pub use edit::{apply, insert, key, remove, replace};
+pub use requires::required_names;
 
 mod edit;
+mod requires;
 
 /// Enough for any file that a person writes. A file without a limit could use up the stack.
 const DEEPEST: usize = 32;
@@ -57,8 +59,6 @@ struct Entry {
     place: Range<usize>,
     /// Where the `,` or `;` behind it is.
     separator: Option<usize>,
-    /// Between its name and the separator, or what comes next.
-    comments: Vec<Range<usize>>,
 }
 
 impl Table {
@@ -100,11 +100,7 @@ impl Value {
 /// The table that a file returns.
 pub fn parse(file: &str) -> Result<Table, Error> {
     check_size(file)?;
-    let mut reader = Reader {
-        file,
-        at: 0,
-        comments: Vec::new(),
-    };
+    let mut reader = Reader::new(file, 0);
     reader.file().map_err(|Mistake { at, what }| {
         let line = file[..at].matches('\n').count() + 1;
         format!("line {line}: {what}")
@@ -172,6 +168,14 @@ struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
+    fn new(file: &'a str, at: usize) -> Self {
+        Self {
+            file,
+            at,
+            comments: Vec::new(),
+        }
+    }
+
     fn rest(&self) -> &'a str {
         &self.file[self.at..]
     }
@@ -403,18 +407,7 @@ impl<'a> Reader<'a> {
                 return Err(self.not_data());
             }
             let start = self.at;
-            let comments_before = self.comments.len();
-            let name = self.name()?;
-            let value = self.value(depth)?;
-            let place = start..self.at;
-            self.skip_space()?;
-            let separator = self.at;
-            let has_separator = self.take(",") || self.take(";");
-            let entry = Entry {
-                place,
-                separator: has_separator.then_some(separator),
-                comments: self.comments[comments_before..].to_vec(),
-            };
+            let (name, value, entry) = self.entry(depth)?;
             table.last_entry = Some(entry.clone());
             match name {
                 Some(name) => {
@@ -424,6 +417,22 @@ impl<'a> Reader<'a> {
                 None => table.items.push(value),
             }
         }
+    }
+
+    /// Reads one with the separator behind it, and its name if it has one.
+    fn entry(&mut self, depth: usize) -> Result<(Option<String>, Value, Entry), Mistake> {
+        let start = self.at;
+        let name = self.name()?;
+        let value = self.value(depth)?;
+        let place = start..self.at;
+        self.skip_space()?;
+        let separator = self.at;
+        let has_separator = self.take(",") || self.take(";");
+        let entry = Entry {
+            place,
+            separator: has_separator.then_some(separator),
+        };
+        Ok((name, value, entry))
     }
 
     /// Reads `name =` or `["name"] =`. `None` if the next entry has no name.
@@ -440,9 +449,12 @@ impl<'a> Reader<'a> {
             name.filter(|_| self.take("]"))
         } else {
             let word = self.word();
+            let known_comments = self.comments.len();
             self.at += word.len();
             self.skip_space()?;
             if !self.rest().starts_with('=') {
+                // The comments will be read again.
+                self.comments.truncate(known_comments);
                 self.at = start;
                 return Ok(None);
             }

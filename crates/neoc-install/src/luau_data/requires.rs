@@ -1,0 +1,143 @@
+//! Finds what a file of Luau loads, without running it.
+
+use std::collections::BTreeSet;
+
+use super::{Mistake, Reader};
+
+/// The names of all aliases that the file gives to `require` as a constant text, as in `require("@pears/seeds")`. What it
+/// computes stays unknown, and so does everything behind a mistake.
+pub fn required_names(file: &str) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    let mut search = Search {
+        reader: Reader::new(file, 0),
+        braces: Vec::new(),
+    };
+    while let Ok(Some(found)) = search.next() {
+        let name = found
+            .strip_prefix('@')
+            .and_then(|name| name.split('/').next());
+        names.extend(name.map(str::to_owned));
+    }
+    names
+}
+
+/// What a `{` belongs to.
+enum Brace {
+    Code,
+    /// Between two backticks, where it begins code.
+    Text,
+}
+
+struct Search<'a> {
+    reader: Reader<'a>,
+    /// Those that are open.
+    braces: Vec<Brace>,
+}
+
+impl Search<'_> {
+    /// The text of the next `require`. `None` at the end of the file.
+    fn next(&mut self) -> Result<Option<String>, Mistake> {
+        // `shop.require` and `shop:require` are other functions.
+        let mut is_member = false;
+        loop {
+            self.reader.skip_space()?;
+            let word = self.reader.word();
+            if !word.is_empty() {
+                self.reader.at += word.len();
+                if word == "require"
+                    && !is_member
+                    && let Some(text) = self.argument()?
+                {
+                    return Ok(Some(text));
+                }
+                is_member = false;
+                continue;
+            }
+            let Some(next) = self.reader.rest().chars().next() else {
+                return Ok(None);
+            };
+            is_member = matches!(next, '.' | ':');
+            match next {
+                '"' | '\'' => drop(self.reader.text()?),
+                '[' if self.reader.long_text()?.is_some() => {}
+                _ => {
+                    self.reader.at += next.len_utf8();
+                    match next {
+                        '`' => self.skip_text_with_code(),
+                        '{' => self.braces.push(Brace::Code),
+                        '}' if matches!(self.braces.pop(), Some(Brace::Text)) => {
+                            self.skip_text_with_code();
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    /// Reads `("...")`, or a text without parentheses. `None` for anything else, of which nothing with a text in it is
+    /// skipped.
+    fn argument(&mut self) -> Result<Option<String>, Mistake> {
+        self.reader.skip_space()?;
+        let has_parenthesis = self.reader.take("(");
+        self.reader.skip_space()?;
+        let text = if self.reader.rest().starts_with(['"', '\'']) {
+            Some(self.reader.text()?)
+        } else {
+            self.reader.long_text()?.map(str::to_owned)
+        };
+        self.reader.skip_space()?;
+        Ok(text.filter(|_| !has_parenthesis || self.reader.take(")")))
+    }
+
+    /// Skips what is in backticks, up to their end or the next `{`.
+    fn skip_text_with_code(&mut self) {
+        while let Some(byte) = self.reader.take_byte() {
+            match byte {
+                b'`' => return,
+                b'{' => return self.braces.push(Brace::Text),
+                // Whole letters follow, but only the first byte matters here.
+                b'\\' => drop(self.reader.take_byte()),
+                _ => {}
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_constant_texts_only() {
+        let names = |file| Vec::from_iter(required_names(file));
+        for file in [
+            "local pears = require(\"@pears\")",
+            "local pears = require '@pears/seeds'",
+            "require --[[ this ]] ( [[@pears]] )",
+            "print(`{ { require(\"@pears\") } } \\``)",
+            "local s = `ä\\{` .. `}` require(\"@pears\")",
+        ] {
+            assert_eq!(names(file), ["pears"], "{file}");
+        }
+        for file in [
+            "require(\"./pears\")",
+            "-- require(\"@pears\")",
+            "print('require(\"@pears\")')",
+            "print(`require(\"@pears\")`)",
+            "print([[require(\"@pears\")]])",
+            "shop.require(\"@pears\")",
+            "shop:require(\"@pears\")",
+            "my_require(\"@pears\")",
+            "require(\"@pears\" .. name)",
+            "require(name)",
+            "local broken = \"",
+        ] {
+            assert!(names(file).is_empty(), "{file}");
+        }
+        assert_eq!(
+            names("return { require(\"@figs\"), pcall(require, x), require(\"@pears\") }"),
+            ["figs", "pears"]
+        );
+    }
+}

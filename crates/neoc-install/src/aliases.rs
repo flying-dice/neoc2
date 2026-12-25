@@ -32,10 +32,33 @@ impl File {
     ///
     /// `Err` if one of the names is an alias for something else there, or if a `.config.luau` is more than plain data.
     pub fn replace(self, text: &str, folder: &str, aliases: &Aliases) -> Result<String, Error> {
-        match self {
+        let changed = match self {
             Self::Json => replace_in_json(text, folder, aliases),
             Self::Luau => replace_in_luau(text, folder, aliases),
-        }
+        }?;
+        // Or else the next run would refuse it.
+        luau_data::check_size(&changed)?;
+        Ok(changed)
+    }
+
+    /// The names that such a file has aliases for.
+    pub fn names(self, text: &str) -> Result<Vec<String>, Error> {
+        Ok(match self {
+            Self::Json => {
+                let object = parse(text)?.object_value();
+                let table = object.and_then(|object| object.object_value("aliases"));
+                let properties = table.map(|table| table.properties()).unwrap_or_default();
+                properties.iter().map(name_of).collect()
+            }
+            Self::Luau => {
+                let file = luau_data::parse(text)?;
+                let luau = table_in(&file, "luau")?;
+                let table = luau.map(|luau| table_in(luau, "aliases")).transpose()?;
+                let fields = table.flatten().map(|table| table.fields.as_slice());
+                let fields = fields.unwrap_or_default().iter();
+                fields.map(|field| field.name.clone()).collect()
+            }
+        })
     }
 }
 
@@ -220,6 +243,20 @@ fn without_detours(path: &str) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Or else the next run would refuse what this one has written.
+    #[test]
+    fn a_file_does_not_become_too_large() {
+        let aliases = aliases(&[("pears", "./neoc_packages/pears")]);
+        for (file, start) in [(File::Json, "{} //"), (File::Luau, "return {} --")] {
+            let text = |length| format!("{start}{}", "x".repeat(length));
+            let fits = text((1 << 20) - 200);
+            assert!(file.replace(&fits, "./neoc_packages/", &aliases).is_ok());
+            let nearly_too_large = text((1 << 20) - start.len());
+            let error = file.replace(&nearly_too_large, "./neoc_packages/", &aliases);
+            assert!(error.unwrap_err().contains("larger than"));
+        }
+    }
 
     fn aliases(pairs: &[(&str, &str)]) -> Aliases {
         pairs

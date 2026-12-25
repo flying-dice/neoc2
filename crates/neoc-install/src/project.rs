@@ -25,11 +25,14 @@ pub const FROM_PROJECT: &str = "./neoc_packages/";
 pub const FROM_PACKAGE: &str = "../../../";
 /// How many folders are around a package in [`PACKAGES`], with its own: the host, the owner, and the name with the version.
 const DEPTH: usize = 3;
-/// In the folder for a package, has what `neoc.lock` said about it when it was installed: see [`Project::has`].
+/// In the folder for a package, has what `neoc.lock` said about it when it was installed: see [`Project::has_matching_record`].
 const RECORD: &str = ".installed";
 /// In [`PACKAGES`]. Whoever has locked it can change the project. It is never removed, because another program could be
 /// waiting for it.
 const ACCESS_LOCK: &str = ".lock";
+
+/// In bytes, for files of the user and `neoc.lock`.
+const LARGEST_FILE: u64 = 1 << 24;
 
 /// A folder with a manifest, or the one to get it.
 pub struct Project {
@@ -68,19 +71,28 @@ impl Project {
         name.and_then(|name| name.to_str()).unwrap_or_default()
     }
 
-    /// `None` if there is no such file.
+    /// `None` if there is no such file. `Err` for one that is far larger than any that neoc needs, because all of it is in
+    /// memory.
     pub fn read(&self, name: &str) -> Result<Option<String>, Error> {
         let path = self.path(name);
         let read = || {
-            let is_there = has_file(&path)?;
-            is_there.then(|| fs::read_to_string(&path)).transpose()
+            if !has_file(&path)? {
+                return Ok(None);
+            }
+            if fs::metadata(&path)?.len() > LARGEST_FILE {
+                return Err(io::Error::other(format!(
+                    "it has more than {} MB",
+                    LARGEST_FILE >> 20
+                )));
+            }
+            fs::read_to_string(&path).map(Some)
         };
         read().map_err(|error| in_file(&path, &error))
     }
 
     /// Whether the record of what was installed there is about exactly this package, for this system. The files are not
     /// looked at. A folder only gets its name once everything is in it.
-    pub fn has(&self, package: &Package) -> bool {
+    pub fn has_matching_record(&self, package: &Package) -> bool {
         let record = folder_from_project(&package.release).join(RECORD);
         let folders: Vec<_> = record.ancestors().skip(1).collect();
         let is_folder = |folder: &Path| {

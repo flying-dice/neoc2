@@ -8,6 +8,11 @@ use luau_vm::Files;
 /// The paths and sources of Lute's library, in the order of the paths.
 const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"));
 
+/// Where `neoc install` puts packages, and how many folders are around each there, with its own: the host, the owner, and the
+/// name with the version. That program is one of its own, and says the same in its `project.rs`.
+const PACKAGES: &str = "neoc_packages";
+const DEPTH_OF_PACKAGES: usize = 3;
+
 /// The files on the disk, and Lute's library, whose paths start with `@`.
 pub struct FilesAndLibrary {
     /// Empty if the system does not say, such as when it was deleted.
@@ -183,6 +188,17 @@ impl Files for FilesAndLibrary {
         // As in Lute, a script needs its own copy of the batteries.
         let is_offered = name != "batteries" || has_library_prefix(from);
         (is_offered && self.is_directory(&folder)).then_some(folder)
+    }
+
+    /// The folder of an installed package. Or else a package that does not say what it needs would work in some projects,
+    /// and get whatever they call by that name.
+    fn outermost_configured(&self, file: &Path) -> Option<PathBuf> {
+        let mut folders = file.ancestors().skip(1);
+        let is_package = |folder: &&Path| {
+            let packages = folder.ancestors().nth(DEPTH_OF_PACKAGES);
+            packages.and_then(Path::file_name) == Some(PACKAGES.as_ref())
+        };
+        folders.find(is_package).map(Path::to_owned)
     }
 }
 

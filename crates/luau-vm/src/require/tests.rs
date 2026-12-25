@@ -74,6 +74,12 @@ impl Files for Memory {
             _ => None,
         }
     }
+
+    fn outermost_configured(&self, file: &Path) -> Option<PathBuf> {
+        let packages = Path::new("/home/shop/packages");
+        let is_package = |folder: &&Path| folder.parent() == Some(packages);
+        file.ancestors().find(is_package).map(Path::to_owned)
+    }
 }
 
 fn nothing_allowed() -> Permissions {
@@ -715,6 +721,35 @@ fn a_folder_with_both_kinds_of_configuration_is_an_error() {
     vm.add_require(files, &[], nothing_allowed()).unwrap();
     let error = vm.run(c"@main.luau", b"require('@fruit')").unwrap_err();
     assert!(error.contains("ambiguous configuration file"), "{error}");
+}
+
+#[test]
+fn a_configuration_further_out_than_the_host_allows_is_not_found() {
+    let files = Memory::new(&[
+        (
+            "/home/shop/.luaurc",
+            r#"{ "aliases": { "figs": "./figs" } }"#,
+        ),
+        ("/home/shop/figs.luau", "return 3"),
+        (
+            "/home/shop/packages/pears/.luaurc",
+            r#"{ "aliases": { "plums": "../plums/plums" } }"#,
+        ),
+        (
+            "/home/shop/packages/pears/src/init.luau",
+            "assert(require('@plums') == 5)
+            assert(require('@top/home/shop/figs') == 3)
+            assert(require('../../figs') == 3)
+            return require('@figs')",
+        ),
+        ("/home/shop/packages/plums/plums.luau", "return 5"),
+    ]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[], nothing_allowed()).unwrap();
+    let source = b"assert(require('@figs') == 3)
+        require('./packages/pears/src')";
+    let error = vm.run(c"@main.luau", source).unwrap_err();
+    assert!(error.contains("@figs is not a valid alias"), "{error}");
 }
 
 #[test]

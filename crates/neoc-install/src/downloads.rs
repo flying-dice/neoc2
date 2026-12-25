@@ -15,7 +15,9 @@ use crate::{
     checksum,
     github::GitHub,
     lock::{self, Package},
+    luau_data,
     manifest::{self, Manifest},
+    names,
     project::{FROM_PROJECT, files_in, in_file, library_in, write_record},
     release::{Release, Repository},
     system,
@@ -113,8 +115,8 @@ impl Downloads {
         systems.iter().map(of_system).collect()
     }
 
-    /// Writes a package into this folder, with the native module for this system.
-    pub fn write(&mut self, package: &Package, folder: &Path) -> Result<(), Error> {
+    /// Writes a package into this folder, with the native module for this system. Returns warnings.
+    pub fn write(&mut self, package: &Package, folder: &Path) -> Result<Vec<String>, Error> {
         let release = &package.release;
         let library = self.library(package)?;
         let contents = self.take(release)?;
@@ -139,7 +141,7 @@ impl Downloads {
             fs::write(library_in(folder, release), library).map_err(in_folder)?;
         }
         write_record(folder, package).map_err(in_folder)?;
-        Ok(())
+        Ok(warnings_for_names(package, &files))
     }
 
     fn library(&self, package: &Package) -> Result<Option<Vec<u8>>, Error> {
@@ -243,15 +245,44 @@ fn keep_for_later(archive: &[u8]) -> Result<TempPath, Error> {
 fn hide_aliases_of_author(files: &Files, folder: &Path) -> io::Result<()> {
     for file in [aliases::File::Json, aliases::File::Luau] {
         for (path, text) in files.named(file.name()) {
-            // The author's packages are at the top of the repository.
+            // The author's packages are at the top of the repository, or next to this file.
             let to_top = "../".repeat(path.matches('/').count());
-            let packages = format!("{to_top}{FROM_PROJECT}");
-            if let Ok(text) = file.replace(text, &packages, &Aliases::new()) {
+            let at_top = format!("{to_top}{FROM_PROJECT}");
+            let without = |text: &str, packages| file.replace(text, packages, &Aliases::new());
+            if let Ok(text) = without(text, &at_top).and_then(|text| without(&text, FROM_PROJECT)) {
                 fs::write(folder.join(path), text)?;
             }
         }
     }
     Ok(())
+}
+
+/// A line for each name that a file of the package loads and that nothing explains. It is no error: whoever installs a package
+/// cannot repair it, and may never need that file, such as a test.
+fn warnings_for_names(package: &Package, files: &Files) -> Vec<String> {
+    let mut known: BTreeSet<_> = package.dependencies.keys().cloned().collect();
+    for file in [aliases::File::Json, aliases::File::Luau] {
+        for (_, text) in files.named(file.name()) {
+            match file.names(text) {
+                Ok(names) => known.extend(names),
+                // Whatever it computes, Luau finds.
+                Err(_) => return Vec::new(),
+            }
+        }
+    }
+    let mut known: BTreeSet<_> = known.iter().map(|name| name.to_ascii_lowercase()).collect();
+    let mut warnings = Vec::new();
+    for (path, text) in files.scripts() {
+        for name in luau_data::required_names(text) {
+            if !names::is_taken(&name) && known.insert(name.to_ascii_lowercase()) {
+                warnings.push(format!(
+                    "warning: {path} of `{}` loads `@{name}`, but the package does not say what that is, so it will not be found",
+                    package.release
+                ));
+            }
+        }
+    }
+    warnings
 }
 
 fn verify_checksum(found: &str, expected: &str, name: &str) -> Result<(), Error> {

@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use super::{Entry, Field, Table, Value, is_name};
+use super::{Entry, Field, Reader, Table, Value, is_name};
 
 /// Another text for one place in a file.
 pub struct Edit {
@@ -57,7 +57,10 @@ pub fn remove(file: &str, field: &Field) -> Edit {
 /// The comments of an entry that are before `end`, so that what is behind that can follow them.
 fn comments_before(file: &str, entry: &Entry, end: usize) -> String {
     let mut kept = String::new();
-    let comments = entry.comments.iter();
+    // Read again, because few entries of a file need theirs. It cannot fail where it has not before.
+    let mut reader = Reader::new(file, entry.place.start);
+    let _ = reader.entry(0);
+    let comments = reader.comments.iter();
     for comment in comments.filter(|comment| comment.end <= end) {
         let ends_its_line = file[comment.end..].starts_with('\n');
         kept += &file[comment.clone()];
@@ -66,10 +69,9 @@ fn comments_before(file: &str, entry: &Entry, end: usize) -> String {
     // What is behind may begin with a new line or a space of its own.
     let after = &file[end..];
     let rest = after.trim_start_matches([' ', '\t']);
-    if after.starts_with(' ') && kept.ends_with(' ')
-        || rest.starts_with('\n')
-        || rest.starts_with("\r\n")
-    {
+    let has_two_spaces = after.starts_with(' ') && kept.ends_with(' ');
+    let ends_line_itself = rest.starts_with('\n') || rest.starts_with("\r\n");
+    if has_two_spaces || ends_line_itself {
         kept.pop();
     }
     kept

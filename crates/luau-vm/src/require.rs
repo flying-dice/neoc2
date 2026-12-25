@@ -66,6 +66,12 @@ pub trait Files {
     /// folder that an `init.luau` is the module of, if that has a name. For an alias in a configuration it is
     /// the folder of that.
     fn alias(&self, name: &str, from: &Path) -> Option<PathBuf>;
+
+    /// The folder around this script or module that its aliases must be configured in, such as the one of an installed
+    /// package. Configurations further out are not for it. `None` if all of them are.
+    fn outermost_configured(&self, _file: &Path) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// Rust functions that scripts load together, as in `require("@rust/std")`.

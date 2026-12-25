@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use tempfile::TempDir;
+use tempfile::{TempDir, TempPath};
 
 use crate::{
     Error,
@@ -20,7 +20,8 @@ pub struct Changes {
     /// Has what is replaced, until the end.
     temporary: Option<TempDir>,
     old: PathBuf,
-    /// What was in the files of the user when the changes were prepared. Nothing if there was no such file.
+    /// What was in the files of the user when the changes were prepared, or `None` for a file that was not there. A path that
+    /// is no key here is of neoc, and nothing is expected of it.
     expected: BTreeMap<PathBuf, Option<Vec<u8>>>,
     undo: Vec<Undo>,
 }
@@ -31,7 +32,7 @@ enum Undo {
         /// What neoc has written there. Somebody can have replaced it since.
         content: Vec<u8>,
     },
-    /// Of a package, so all in it is of neoc.
+    /// Of a package. Everything in it is of neoc, also what somebody has put there since.
     RemoveFolder(PathBuf),
     /// Stays if something is in it, such as what somebody else has put there.
     RemoveEmptyFolder(PathBuf),
@@ -88,16 +89,21 @@ impl Changes {
         self.make_parents(place)?;
         let is_file = |path: &Path| path.symlink_metadata().is_ok_and(|found| found.is_file());
         let content = is_file(new).then(|| fs::read(new)).transpose()?;
-        if let Some(content) = &content
+        let expected = self.expected.get(place);
+        if let Some(None) = expected {
+            move_to_free_place(new, place)?;
+        } else if let Some(content) = &content
             && is_file(place)
         {
             return self.replace_file(new, content, place);
+        } else if expected.is_some() {
+            return Err(changed_in_the_meantime());
+        } else {
+            if place.symlink_metadata().is_ok() {
+                self.take_away(place)?;
+            }
+            fs::rename(new, place)?;
         }
-        self.check_expected(place, None)?;
-        if place.symlink_metadata().is_ok() {
-            self.take_away(place)?;
-        }
-        fs::rename(new, place)?;
         let path = place.to_owned();
         self.undo.push(match content {
             Some(content) => Undo::RemoveFile { path, content },
@@ -121,14 +127,9 @@ impl Changes {
             content: content.to_owned(),
         });
         // Checked now, because nobody finds the old one in its place any more. An error here puts it back.
-        self.check_expected(place, Some(fs::read(kept)?))
-    }
-
-    /// `Err` if somebody has changed a file of the user since the changes were prepared.
-    fn check_expected(&self, place: &Path, found: Option<Vec<u8>>) -> io::Result<()> {
         match self.expected.get(place) {
-            Some(expected) if *expected != found => {
-                Err(io::Error::other("somebody has changed it in the meantime"))
+            Some(Some(expected)) if !has_content(&kept, expected)? => {
+                Err(changed_in_the_meantime())
             }
             _ => Ok(()),
         }
@@ -172,6 +173,19 @@ impl Changes {
     pub fn keep(mut self) {
         self.undo.clear();
     }
+}
+
+/// `Err` if something is there, however late it came.
+fn move_to_free_place(new: &Path, place: &Path) -> io::Result<()> {
+    let moved = TempPath::try_from_path(new)?.persist_noclobber(place);
+    moved.map_err(|failed| match failed.error.kind() {
+        ErrorKind::AlreadyExists => changed_in_the_meantime(),
+        _ => failed.error,
+    })
+}
+
+fn changed_in_the_meantime() -> io::Error {
+    io::Error::other("somebody has changed it in the meantime")
 }
 
 /// Keeps a file as another name for it, so that it comes back with its other names. Not every disk can do that. A copy is as

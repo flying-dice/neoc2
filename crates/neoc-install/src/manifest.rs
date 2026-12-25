@@ -74,7 +74,7 @@ impl Manifest {
             luau_data::key(name),
             release.repository
         );
-        self.text = if let Some(dependencies) = package.get("dependencies") {
+        let text = if let Some(dependencies) = package.get("dependencies") {
             let table = table_of(dependencies, "dependencies")?;
             let known = table.get(name).and_then(Value::table);
             match known.and_then(|dependency| dependency.get("rev")) {
@@ -87,6 +87,9 @@ impl Manifest {
             let dependencies = format!("dependencies = {{ {entry} }}");
             luau_data::insert(&self.text, package, &[dependencies])
         };
+        // Or else the next run would refuse it.
+        luau_data::check_size(&text)?;
+        self.text = text;
         self.dependencies.insert(name.to_owned(), release.clone());
         Ok(())
     }
