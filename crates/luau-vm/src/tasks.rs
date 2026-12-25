@@ -233,7 +233,13 @@ pub(crate) unsafe fn run(main: *mut lua_State, script: Coroutine) -> Result<(), 
             }
             Ok(())
         });
-        // Before Luau can collect the calls that have no answer yet, whose callers look for this.
+        // The callers of a worker look for this, once Luau has collected the calls that have no answer yet.
+        let result = with_tasks(main, |tasks| {
+            if tasks.limiter.is_too_late() {
+                tasks.limiter.end_script();
+            }
+            tasks.limiter.explain(result)
+        });
         if let Err(error) = &result
             && let Some(serving) = with_tasks(main, |tasks| tasks.serving.clone())
         {

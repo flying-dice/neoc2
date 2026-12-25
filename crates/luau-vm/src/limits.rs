@@ -124,20 +124,27 @@ impl Limiter {
             unsafe { interrupt_of(main) }.store(TIME_IS_UP, Ordering::Relaxed);
         }
 
-        let result = run();
+        let result = self.explain(run());
 
         // First, so that it cannot stop the next script.
         drop(alarm);
         self.deadline.set(None);
-        let stopped = self.stopped.take();
+        let was_stopped = self.stopped.take().is_some();
         // SAFETY: the VM is open.
         unsafe { interrupt_of(main) }.store(ptr::null_mut(), Ordering::Relaxed);
-        let Some(Stopped { place, reason }) = stopped else {
-            return result;
-        };
-        // SAFETY: the script has ended.
-        unsafe { self.collect(main) };
-        Err(format!("{place}{reason}"))
+        if was_stopped {
+            // SAFETY: the script has ended.
+            unsafe { self.collect(main) };
+        }
+        result
+    }
+
+    /// If a limit has stopped the script, that is what to tell of it, and not what came of the stop.
+    pub fn explain(&self, result: Result<(), Error>) -> Result<(), Error> {
+        match &*self.stopped.borrow() {
+            Some(Stopped { place, reason }) => Err(format!("{place}{reason}")),
+            None => result,
+        }
     }
 
     /// Limits the memory from here on, and names the line of `script` if it needs more.
