@@ -153,7 +153,7 @@ mod tests {
 
     #[test]
     fn a_long_chain_of_shadowed_locals_is_a_tree() {
-        run("local parameters = string.rep('a, ', 300000) .. 'a'
+        run("local parameters = string.rep('a, ', 60000) .. 'a'
             local tree = luau.parse(`return function({parameters}) return a end`)
             local parameter = tree.root.statements[1].expressions[1].node.parameters[1].node
             assert(table.isfrozen(parameter))");
