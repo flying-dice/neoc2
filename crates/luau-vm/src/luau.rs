@@ -268,8 +268,10 @@ mod tests {
 
     /// What is taken for the compiler in advance must not be missing for its result.
     #[test]
-    fn compiling_needs_no_more_than_what_it_uses() {
-        let compiles_with = |left: u32| {
+    fn increasing_the_memory_limit_preserves_successful_compilation() {
+        const STEP: usize = 4096;
+
+        let compiles_with = |left: usize| {
             LIMIT.set(usize::MAX);
             let mut vm = vm_within_limit();
             vm.offer(c"leave", |left: u32| LIMIT.set(USED.get() + left as usize))
@@ -283,11 +285,12 @@ mod tests {
             vm.run(c"@/shop/main.luau", source.as_bytes()).is_ok()
         };
         let enough = (0..300)
-            .map(|step| step * 4096)
+            .map(|steps| steps * STEP)
             .find(|&left| compiles_with(left));
         let enough = enough.unwrap();
         assert!(enough > 40_000);
-        for more in (0..50).map(|step| step * 4096) {
+        // Over several of the parts that native memory is reserved in, so that each part gets close to the limit once.
+        for more in (0..50).map(|steps| steps * STEP) {
             assert!(compiles_with(enough + more), "{enough} and {more}");
         }
     }

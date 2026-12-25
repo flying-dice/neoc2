@@ -34,15 +34,11 @@ thread_local NativeMemory* NativeMemory::current = nullptr;
 NativeMemory::NativeMemory(lua_State* L)
     : L(L)
     , outer(current)
-    , replaced(L->global->frealloc)
-    , allocate(replaced)
-    , data(L->global->ud)
+    , previousAllocator(L->global->frealloc)
+    , previousData(L->global->ud)
 {
-    for (NativeMemory* other = outer; other && allocate == allocateForVm; other = other->outer)
-        if (other->L->global == L->global)
-            allocate = other->allocate;
-    // Not its data, by which others know the VM.
     L->global->frealloc = allocateForVm;
+    L->global->ud = this;
     current = this;
 }
 
@@ -50,15 +46,14 @@ NativeMemory::~NativeMemory()
 {
     used = 0;
     giveBackUnused();
-    L->global->frealloc = replaced;
+    L->global->frealloc = previousAllocator;
+    L->global->ud = previousData;
     current = outer;
 }
 
 void* NativeMemory::allocateForVm(void* data, void* block, size_t oldSize, size_t newSize)
 {
-    NativeMemory* memory = current;
-    while (memory->data != data)
-        memory = memory->outer;
+    auto memory = static_cast<NativeMemory*>(data);
     // So that what is reserved and not used yet is not missing in the VM.
     if (newSize > oldSize)
         memory->giveBackUnused();
@@ -69,17 +64,18 @@ void* NativeMemory::askVm(void* block, size_t oldSize, size_t newSize)
 {
     NativeMemory* counting = current;
     current = nullptr;
-    void* result = allocate(data, block, oldSize, newSize);
+    void* result = previousAllocator(previousData, block, oldSize, newSize);
     current = counting;
     return result;
 }
 
 bool NativeMemory::reserve(size_t size)
 {
-    auto block = static_cast<Reserved*>(askVm(nullptr, 0, sizeof(Reserved) + size));
+    Reserved wanted{reserved, size};
+    auto block = static_cast<Reserved*>(askVm(nullptr, 0, wanted.sizeOfBlock()));
     if (!block)
         return false;
-    *block = {reserved, size};
+    *block = wanted;
     reserved = block;
     reservedSize += size;
     return true;
@@ -91,18 +87,18 @@ void NativeMemory::giveBackUnused()
     {
         Reserved* next = reserved->next;
         reservedSize -= reserved->size;
-        askVm(reserved, sizeof(Reserved) + reserved->size, 0);
+        askVm(reserved, reserved->sizeOfBlock(), 0);
         reserved = next;
     }
     size_t unused = reservedSize - used;
     if (unused == 0)
         return;
-    size_t size = reserved->size - unused;
+    Reserved wanted{reserved->next, reserved->size - unused};
     // Luau counts on it that memory can always be made smaller, but it can move.
-    if (void* smaller = askVm(reserved, sizeof(Reserved) + reserved->size, sizeof(Reserved) + size))
+    if (void* smaller = askVm(reserved, reserved->sizeOfBlock(), wanted.sizeOfBlock()))
     {
         reserved = static_cast<Reserved*>(smaller);
-        reserved->size = size;
+        *reserved = wanted;
         reservedSize = used;
     }
 }
@@ -126,8 +122,8 @@ bool NativeMemory::grow(size_t size)
 
 void NativeMemory::shrink(size_t size)
 {
-    // Luau's tools free nothing of their caller, and what the VM frees does not get here. If something else ever did, the count
-    // would be too low by that, and not wrap.
+    // This counts by how much C++ has grown on this thread, and not whose memory it is. Luau's tools free nothing of their caller.
+    // But a collection of the VM can end something of the host that does, and then there is as much room for more.
     used -= std::min(used, size);
 }
 
