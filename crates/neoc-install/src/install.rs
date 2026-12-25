@@ -59,8 +59,14 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     }
     let lock = if lock_fits {
         old_lock
+    } else if matches!(request, Request::Locked) {
+        return Err(format!(
+            "{} does not fit {}. Run `neoc install` and commit both",
+            lock::FILE,
+            manifest::FILE
+        ));
     } else {
-        choose_again(request, &old_lock, &manifest, &mut downloads)?
+        choose_again(&old_lock, &manifest, &mut downloads)?
     };
     let missing = missing_packages(&project, &lock.packages);
 
@@ -117,24 +123,18 @@ impl Settings {
     fn read(project: &Project) -> Result<Self, Error> {
         let text = project.read(aliases::File::Json.name())?;
         let luau_text = project.read(aliases::File::Luau.name())?;
-        if text.is_some() && luau_text.is_some() {
-            return Err(format!(
-                "{}: there is a {} too, and Luau does not take both",
-                project.path(aliases::File::Luau.name()).display(),
-                aliases::File::Json.name()
-            ));
-        }
-        Ok(if luau_text.is_some() {
-            Self {
-                file: aliases::File::Luau,
-                text: luau_text,
+        let (file, text) = match (text, luau_text) {
+            (Some(_), Some(_)) => {
+                return Err(format!(
+                    "{}: there is a {} too, and Luau does not take both",
+                    project.path(aliases::File::Luau.name()).display(),
+                    aliases::File::Json.name()
+                ));
             }
-        } else {
-            Self {
-                file: aliases::File::Json,
-                text,
-            }
-        })
+            (None, Some(text)) => (aliases::File::Luau, Some(text)),
+            (text, None) => (aliases::File::Json, text),
+        };
+        Ok(Self { file, text })
     }
 }
 
@@ -239,21 +239,8 @@ fn new_name(
     Ok(name)
 }
 
-/// Chooses the packages again, unless that is not allowed. Versions that were locked keep their checksums, so nobody can
-/// change one unnoticed.
-fn choose_again(
-    request: &Request,
-    old: &Lock,
-    manifest: &Manifest,
-    downloads: &mut Downloads,
-) -> Result<Lock, Error> {
-    if matches!(request, Request::Locked) {
-        return Err(format!(
-            "{} does not fit {}. Run `neoc install` and commit both",
-            lock::FILE,
-            manifest::FILE
-        ));
-    }
+/// Versions that were locked keep their checksums, so nobody can change one unnoticed.
+fn choose_again(old: &Lock, manifest: &Manifest, downloads: &mut Downloads) -> Result<Lock, Error> {
     let packages = select(&manifest.dependencies, |release| {
         old.locked(release).map_or_else(
             || downloads.describe(release),

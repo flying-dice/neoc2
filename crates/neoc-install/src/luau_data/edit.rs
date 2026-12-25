@@ -55,7 +55,7 @@ pub fn remove(file: &str, field: &Field) -> Edit {
     }
 }
 
-/// Puts entries such as `pears = 1` at the end of a table, laid out as the others there.
+/// Returns the file with entries such as `pears = 1` at the end of a table, laid out as the others there.
 pub fn insert(file: &str, table: &Table, entries: &[String]) -> String {
     if entries.is_empty() {
         return file.to_owned();

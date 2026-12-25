@@ -2,6 +2,7 @@ use std::{collections::BTreeSet, path::Path};
 
 use crate::{
     Error,
+    github::GITHUB,
     luau_data::{self, Table, Value},
     names::{self, Dependencies},
     release::{Release, Repository},
@@ -9,7 +10,6 @@ use crate::{
 
 /// The manifest of Lute's package manager, Loom, and of the old neoc.
 pub const FILE: &str = "loom.config.luau";
-const GITHUB: &str = "https://github.com/";
 
 /// The `loom.config.luau` of a project or a package. Changing it keeps its comments and its order.
 pub struct Manifest {
@@ -70,7 +70,7 @@ impl Manifest {
         let package = package_in(&file)?;
         let quoted_tag = format!("\"{}\"", release.tag());
         let entry = format!(
-            "{} = {{ rev = {quoted_tag}, source = \"{GITHUB}{}\", sourceKind = \"github\" }}",
+            "{} = {{ rev = {quoted_tag}, source = \"{GITHUB}/{}\", sourceKind = \"github\" }}",
             luau_data::key(name),
             release.repository
         );
@@ -137,13 +137,14 @@ fn parse_release(dependency: &Table) -> Result<Release, Error> {
 
 /// As people copy it from a browser or for `git clone`: with or without `.git` or a `/` at the end.
 fn parse_source(source: &str) -> Result<Repository, Error> {
-    let start = source.get(..GITHUB.len());
-    let is_github = start.is_some_and(|start| start.eq_ignore_ascii_case(GITHUB));
-    let repository = is_github.then(|| source[GITHUB.len()..].trim_end_matches('/'));
+    let (server, path) = source.split_at_checked(GITHUB.len()).unwrap_or_default();
+    let path = path.strip_prefix('/');
+    let path = path.filter(|_| server.eq_ignore_ascii_case(GITHUB));
+    let repository = path.map(|path| path.trim_end_matches('/'));
     let repository = repository.map(|path| path.strip_suffix(".git").unwrap_or(path).parse());
     // Without the address: people also copy one with a password in it.
     repository.and_then(Result::ok).ok_or_else(|| {
-        format!("its `source` is not the address of a repository, such as `{GITHUB}example/pears`")
+        format!("its `source` is not the address of a repository, such as `{GITHUB}/example/pears`")
     })
 }
 
