@@ -219,7 +219,7 @@ impl Limiter {
     }
 
     /// The running script needs more than the limit. Luau now raises an error that a script can
-    /// catch. The one from [`interrupt`] it cannot.
+    /// catch. The one from [`interrupt`] comes again until the script has ended.
     ///
     /// # Safety
     /// `memory_limited_coroutine` must be alive.
@@ -376,8 +376,11 @@ const INTERRUPT: *mut () = interrupt as *mut ();
 const TIME_IS_UP: *mut () = time_is_up as *mut ();
 
 /// Once this is set, Luau calls it at each turn of a loop, call and return, and before and after
-/// each step of a collection. Only then, `phase` is not negative. It is set while a collection is due, and from when a script is to stop
+/// each step of a collection. It is set while a collection is due, and from when a script is to stop
 /// until it has ended. So a script that catches the error gets it again at once.
+///
+/// `phase` is negative at a turn, call or return, and otherwise as in
+/// [`at_collection_step`](Limiter::at_collection_step).
 ///
 /// At a turn, call or return an error is possible, but native code relies on it that nothing in the VM
 /// changes. So a collection waits for a step of Luau's own, however long a script goes on without
@@ -447,7 +450,8 @@ unsafe fn replace_interrupt(l: *mut lua_State, from: *mut (), to: *mut ()) {
     let _ = field.compare_exchange(from, to, Ordering::Relaxed, Ordering::Relaxed);
 }
 
-/// Luau's `interrupt`, which another thread may set at any time.
+/// Luau's `interrupt`. Another thread may set it at any time, while Luau runs. Luau reads it atomically:
+/// see `atomic_interrupt.h` in `luau-sys`.
 ///
 /// # Safety
 /// `l` must be alive, and its VM open for as long as the result is used.
