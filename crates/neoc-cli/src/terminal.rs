@@ -38,10 +38,9 @@ fn drop_until_quiet(
     Err(io::Error::other("the terminal does not stop sending"))
 }
 
-/// For a terminal that does not show what people type, does not give it line by line, or does not start each line on the
-/// left. A program that sets it like that reads the keys itself, and nobody expects a question of neoc then.
-fn unusual() -> io::Error {
-    io::Error::other("the terminal is set for another program")
+/// Another program can have set the terminal for itself. neoc does not change that, and does not ask then.
+fn unusable_settings() -> io::Error {
+    io::Error::other("the terminal has unusual settings")
 }
 
 /// Of what people see without going back.
@@ -76,7 +75,7 @@ mod system {
         },
     };
 
-    use super::{QUIET, Size, drop_until_quiet, unusual};
+    use super::{QUIET, Size, drop_until_quiet, unusable_settings};
 
     /// The terminal behind stdin. Until [`Self::start_input`], it does not show what people type. That would come between the
     /// question and its answer, and a script can make the terminal itself type by asking it something.
@@ -93,15 +92,8 @@ mod system {
             // for the shell until neoc is in front.
             wait_until_shown()?;
             let before = tcgetattr(&input)?;
-            let (keys, lines, output) =
-                (before.input_modes, before.local_modes, before.output_modes);
-            let is_usual = lines.contains(LocalModes::ICANON | LocalModes::ECHO)
-                && keys.contains(InputModes::ICRNL)
-                && !keys.intersects(InputModes::IGNCR | InputModes::INLCR)
-                && output.contains(OutputModes::OPOST | OutputModes::ONLCR)
-                && !output.intersects(OutputModes::OCRNL | OutputModes::ONLRET);
-            if !is_usual {
-                return Err(unusual());
+            if !is_usual(&before) {
+                return Err(unusable_settings());
             }
             let mut silent = before.clone();
             // Without lines, so that `poll` sees each letter. Without signals, because Ctrl+C would leave the terminal
@@ -132,6 +124,20 @@ mod system {
             tcsetattr(&self.input, OptionalActions::Flush, &self.before)?;
             self.input.try_clone()
         }
+    }
+
+    /// Whether people see a question as neoc writes it, and can answer it.
+    fn is_usual(settings: &Termios) -> bool {
+        // It gives whole lines, and shows what people type.
+        let gives_lines = LocalModes::ICANON | LocalModes::ECHO;
+        // Enter ends a line.
+        let changes_enter = InputModes::IGNCR | InputModes::INLCR;
+        // Each new line starts on the left, and nothing else is changed, as `OLCUC` does with letters.
+        let shows_lines = OutputModes::OPOST | OutputModes::ONLCR;
+        settings.local_modes.contains(gives_lines)
+            && settings.input_modes.contains(InputModes::ICRNL)
+            && !settings.input_modes.intersects(changes_enter)
+            && settings.output_modes == shows_lines
     }
 
     impl Drop for Terminal {
@@ -194,11 +200,12 @@ mod system {
 
     use windows_sys::Win32::System::Console::{
         CONSOLE_SCREEN_BUFFER_INFO, ENABLE_ECHO_INPUT, ENABLE_LINE_INPUT, ENABLE_PROCESSED_INPUT,
-        ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, FlushConsoleInputBuffer,
-        GetConsoleMode, GetConsoleScreenBufferInfo, GetNumberOfConsoleInputEvents, SetConsoleMode,
+        ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, ENABLE_WRAP_AT_EOL_OUTPUT,
+        FlushConsoleInputBuffer, GetConsoleMode, GetConsoleScreenBufferInfo,
+        GetNumberOfConsoleInputEvents, SetConsoleMode,
     };
 
-    use super::{QUIET, Size, drop_until_quiet, unusual};
+    use super::{QUIET, Size, drop_until_quiet, unusable_settings};
 
     /// The console. While this is there, it obeys escape sequences, which it does not always do. It only shows what
     /// people type once somebody reads it.
@@ -221,14 +228,17 @@ mod system {
             check(unsafe { GetConsoleMode(input.as_raw_handle(), &mut input_mode) })?;
             let usual = ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT;
             if input_mode & usual != usual {
-                return Err(unusual());
+                return Err(unusable_settings());
             }
             let result = Self {
                 input,
                 output,
                 mode_before,
             };
-            let mode = mode_before | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+            // Without the one before, because that can have a new line that does not start on the left.
+            let mode = ENABLE_PROCESSED_OUTPUT
+                | ENABLE_WRAP_AT_EOL_OUTPUT
+                | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
             result.set_mode(mode)?;
             Ok(result)
         }

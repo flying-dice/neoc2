@@ -223,17 +223,25 @@ fn nobody_is_asked_at_another_terminal() {
 }
 
 #[test]
-fn nobody_is_asked_at_a_terminal_that_is_set_for_another_program() {
+fn nobody_is_asked_at_a_terminal_with_unusual_settings() {
     let dir = shop("require('@lute/fs')");
     for setting in [
-        "-icanon", "-echo", "-icrnl", "igncr", "inlcr", "-opost", "-onlcr", "ocrnl",
+        "-icanon",
+        "-echo",
+        "-icrnl",
+        "igncr",
+        "inlcr",
+        "-opost",
+        "-onlcr",
+        "ocrnl",
+        "ocrnl onlret",
     ] {
         let mut shell = Command::new("sh");
         let command = format!("stty {setting} && \"$0\" main.luau");
         shell.args(["-c", &command, env!("CARGO_BIN_EXE_neoc")]);
         let shown = talk(shell, dir.path(), SCREEN, |_, _| {});
         assert!(
-            shown.contains("set for another program"),
+            shown.contains("the terminal has unusual settings"),
             "{setting}: {shown}"
         );
         assert!(shown.contains("permission denied"), "{setting}: {shown}");
@@ -259,4 +267,20 @@ fn what_was_typed_for_another_program_stays() {
     });
     assert!(shown.contains("permission denied"), "{shown}");
     assert!(shown.contains("then y"), "{shown}");
+}
+
+/// Not all systems have this setting.
+#[cfg(target_os = "linux")]
+#[test]
+fn nobody_is_asked_in_capital_letters() {
+    let dir = shop("require('@lute/fs')");
+    let mut shell = Command::new("sh");
+    shell.args([
+        "-c",
+        "stty olcuc && \"$0\" main.luau",
+        env!("CARGO_BIN_EXE_neoc"),
+    ]);
+    let shown = talk(shell, dir.path(), SCREEN, |_, _| {});
+    assert!(shown.contains("UNUSUAL SETTINGS"), "{shown}");
+    assert!(!shown.contains("[N]O"), "{shown}");
 }
