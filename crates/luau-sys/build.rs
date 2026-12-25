@@ -1,7 +1,10 @@
 use std::{fs, path::Path};
 
-/// The parts of Luau that run scripts: the VM, the compiler with what it needs, and the generator of native code.
-const PARTS: [&str; 6] = ["Common", "Ast", "Bytecode", "Compiler", "VM", "CodeGen"];
+/// The parts of Luau that run scripts: the VM, the compiler, the generator of native code, `require`, and what
+/// these need.
+const PARTS: [&str; 8] = [
+    "Common", "Ast", "Bytecode", "Compiler", "VM", "CodeGen", "Config", "Require",
+];
 
 fn main() {
     let luau = Path::new("../../vendor/luau");

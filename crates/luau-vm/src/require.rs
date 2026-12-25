@@ -1,0 +1,450 @@
+//! `require`, on Luau's own library for it. That one knows the rules for paths and aliases. This
+//! says which file belongs to which module, and runs it. What a path means is up to the host's
+//! [`Files`], so nothing here takes one apart as a text.
+
+use std::{
+    borrow::Cow,
+    ffi::{CStr, c_char, c_int, c_void},
+    io,
+    path::{Path, PathBuf},
+    ptr,
+};
+
+mod configuration;
+mod navigator;
+#[cfg(test)]
+mod tests;
+
+use luau_sys::*;
+
+pub(crate) use navigator::Navigator;
+use navigator::{ModuleSource, path_of};
+
+use crate::{
+    integer::add_types,
+    state::{abort_on_panic, bytes_at, raise, set_function},
+    vm::{Offer, load_source},
+};
+
+/// Where [`Vm::add_require`](crate::Vm::add_require) finds the files that scripts `require`.
+///
+/// The paths that lead from one module to another come from [`Self::locate`] or [`Self::alias`], or are made
+/// from one of those by adding names and taking them away. Such a path is empty where nothing is left to
+/// take away. Only [`Self::read`] gets another kind, the one from [`Self::real_path`].
+///
+/// A path that these two return must have no `..`, and on Windows no name like `D:pears` in the middle. Nothing is
+/// found by one that has.
+///
+/// A panic in any of these functions ends the process. `read` can return an error instead.
+pub trait Files {
+    /// The path of a script from its name, or of an alias in a configuration, which is absolute or starts
+    /// with `~` for the home folder. Without one, that script cannot load files.
+    fn locate(&self, name: &Path) -> Option<PathBuf>;
+
+    /// The name of a file, which errors show. [`Self::locate`] must find the file by it.
+    fn name(&self, file: &Path) -> PathBuf;
+
+    /// The one path that tells this file from others, whichever path leads to it. `None` for a folder, and if
+    /// nothing is there. Scripts get one module for each such path, so a host that has two of them for a file,
+    /// such as for hard links, gives them two modules. If two paths have the same one, the module finds other
+    /// files from the path that came first.
+    fn real_path(&self, file: &Path) -> Option<PathBuf>;
+
+    fn is_directory(&self, path: &Path) -> bool;
+
+    fn read(&self, file: &Path) -> io::Result<Vec<u8>>;
+
+    /// The path behind an alias, which is in lower case and without its `@`: a folder, or a module without its
+    /// suffix, such as `/shop/pears` for `/shop/pears.luau`. It comes before what a configuration says, `.luaurc`
+    /// or `.config.luau`, unless nothing is there.
+    ///
+    /// `from` is where the alias is used. For a script or module that is its path without the suffix, or the
+    /// folder that an `init.luau` is the module of, if that has a name. For an alias in a configuration it is
+    /// the folder of that.
+    fn alias(&self, name: &str, from: &Path) -> Option<PathBuf>;
+}
+
+/// Rust functions that scripts load together, as in `require("@rust/std")`.
+///
+/// ```
+/// # use std::path::{Path, PathBuf};
+/// # struct NoFiles;
+/// # impl luau_vm::Files for NoFiles {
+/// #     fn locate(&self, name: &Path) -> Option<PathBuf> { Some(name.into()) }
+/// #     fn name(&self, file: &Path) -> PathBuf { file.into() }
+/// #     fn real_path(&self, _: &Path) -> Option<PathBuf> { None }
+/// #     fn is_directory(&self, _: &Path) -> bool { false }
+/// #     fn read(&self, _: &Path) -> std::io::Result<Vec<u8>> { unreachable!() }
+/// #     fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> { None }
+/// # }
+/// use luau_vm::{Module, Offer};
+///
+/// const NUMBERS: Module = Module {
+///     name: c"@rust/numbers",
+///     functions: || vec![Offer::new(c"double", |number: f64| number * 2.0)],
+///     modules: &[],
+/// };
+///
+/// let mut vm = luau_vm::Vm::new()?;
+/// # let files = NoFiles;
+/// vm.add_require(files, &[NUMBERS])?;
+/// vm.run(c"@example", br#"assert(require("@rust/numbers").double(4) == 8)"#)?;
+/// # Ok::<(), luau_vm::Error>(())
+/// ```
+pub struct Module {
+    /// What a script gives to `require`, such as `@rust/std`: an `@` and at least two parts, of which
+    /// the first is in lower case, as Luau's library asks for it. For a module inside another one,
+    /// its name there.
+    pub name: &'static CStr,
+    /// Called when a script asks for the module, or for the one that it is in, so that others do not pay
+    /// for it. Each [`Vm::run`](crate::Vm::run) loads its modules again, and so calls it again. A
+    /// panic in it ends the process.
+    pub functions: fn() -> Vec<Offer>,
+    /// The modules inside this one.
+    pub modules: &'static [Module],
+}
+
+/// Pushes a `require` that looks for files with the navigator.
+///
+/// # Safety
+/// `l` must be running a protected call, and the navigator must live as long as the VM.
+pub(crate) unsafe fn push_require(l: *mut lua_State, navigator: *mut Navigator) {
+    // SAFETY: as above. `configure` fills in what the functions below need.
+    unsafe { luarequire_pushrequire(l, configure, navigator.cast()) };
+}
+
+/// # Safety
+/// Only for Luau, which passes a configuration to fill in.
+unsafe extern "C-unwind" fn configure(configuration: *mut luarequire_Configuration) {
+    // SAFETY: as above.
+    unsafe {
+        ptr::write(
+            configuration,
+            luarequire_Configuration {
+                is_require_allowed: Some(is_require_allowed),
+                reset: Some(reset),
+                jump_to_alias: Some(jump_to_alias),
+                to_alias_override: Some(to_alias_override),
+                to_alias_fallback: None,
+                to_parent: Some(to_parent),
+                to_child: Some(to_child),
+                is_module_present: Some(is_module_present),
+                get_chunkname: Some(get_chunkname),
+                // The library wants a name to load by. `load` does not use it, so any that is always there will do.
+                get_loadname: Some(get_cache_key),
+                get_cache_key: Some(get_cache_key),
+                get_config_status: Some(get_config_status),
+                get_alias: None,
+                get_config: Some(get_config),
+                get_luau_config_timeout: Some(get_luau_config_timeout),
+                load: Some(load),
+            },
+        );
+    }
+}
+
+// Luau's library calls everything from here on, with the navigator as the context and with texts
+// that end with a zero. Only `load` runs something that can call `require` again, so only `load` can be
+// running twice. A configuration runs in a VM of its own, which has no `require`.
+
+/// # Safety
+/// `context` must come from `push_require`, and nothing else may be using the navigator.
+unsafe fn with_navigator<R>(context: *mut c_void, ask: impl FnOnce(&mut Navigator) -> R) -> R {
+    // SAFETY: as above.
+    abort_on_panic(|| ask(unsafe { &mut *context.cast::<Navigator>() }))
+}
+
+/// Only files have a place from where to look. Their names start with `@`. This is the first that the library
+/// calls for a `require`, so it also refuses a path that the library would read wrongly.
+unsafe extern "C-unwind" fn is_require_allowed(
+    l: *mut lua_State,
+    _: *mut c_void,
+    script: *const c_char,
+) -> bool {
+    // SAFETY: called by Luau's library, in a protected call.
+    unsafe {
+        refuse_zero_byte(l);
+        script_name(script).is_some()
+    }
+}
+
+/// The library reads the path of a module up to a zero byte, which could name another module.
+///
+/// # Safety
+/// `l` must be running the `require` of Luau's library, in a protected call.
+unsafe fn refuse_zero_byte(l: *mut lua_State) {
+    // SAFETY: the library has the path at index 1 now, but does not promise that. If another version has it
+    // elsewhere, what is there may be no text, and `bytes_at` needs one.
+    unsafe {
+        if lua_type(l, 1) == LUA_TSTRING && bytes_at(l, 1).contains(&0) {
+            raise(l, "the path of a module cannot have a zero byte");
+        }
+    }
+}
+
+/// What is behind the `@` of the script of a file. `None` for any other script, and if no path has these bytes.
+///
+/// # Safety
+/// `script` must end with a zero, and must stay as it is while the result is in use.
+unsafe fn script_name<'a>(script: *const c_char) -> Option<Cow<'a, Path>> {
+    // SAFETY: as above. What is behind the first byte ends with the same zero.
+    unsafe {
+        if script.cast::<u8>().read() != b'@' {
+            return None;
+        }
+        path_of(CStr::from_ptr(script.add(1)))
+    }
+}
+
+unsafe extern "C-unwind" fn reset(
+    _: *mut lua_State,
+    context: *mut c_void,
+    script: *const c_char,
+) -> NavigateResult {
+    // SAFETY: called by Luau's library.
+    unsafe {
+        let Some(name) = script_name(script) else {
+            return NAVIGATE_NOT_FOUND;
+        };
+        with_navigator(context, |navigator| navigator.start_at_script(&name))
+    }
+}
+
+unsafe extern "C-unwind" fn jump_to_alias(
+    _: *mut lua_State,
+    context: *mut c_void,
+    path: *const c_char,
+) -> NavigateResult {
+    // SAFETY: called by Luau's library.
+    unsafe {
+        let Some(path) = path_of(CStr::from_ptr(path)) else {
+            return NAVIGATE_NOT_FOUND;
+        };
+        with_navigator(context, |navigator| navigator.go_to_configured(&path))
+    }
+}
+
+/// Luau's library asks this first for every alias, also for one that another alias names.
+unsafe extern "C-unwind" fn to_alias_override(
+    l: *mut lua_State,
+    context: *mut c_void,
+    name: *const c_char,
+) -> NavigateResult {
+    // SAFETY: called by Luau's library.
+    unsafe {
+        let Ok(name) = CStr::from_ptr(name).to_str() else {
+            return NAVIGATE_NOT_FOUND;
+        };
+        if !with_navigator(context, Navigator::try_count_alias) {
+            raise(l, "too many aliases that name another alias");
+        }
+        with_navigator(context, |navigator| navigator.go_to_alias(name))
+    }
+}
+
+unsafe extern "C-unwind" fn to_parent(_: *mut lua_State, context: *mut c_void) -> NavigateResult {
+    // SAFETY: called by Luau's library.
+    unsafe { with_navigator(context, Navigator::go_to_parent) }
+}
+
+unsafe extern "C-unwind" fn to_child(
+    _: *mut lua_State,
+    context: *mut c_void,
+    name: *const c_char,
+) -> NavigateResult {
+    // SAFETY: called by Luau's library.
+    unsafe {
+        let Some(name) = path_of(CStr::from_ptr(name)) else {
+            return NAVIGATE_NOT_FOUND;
+        };
+        with_navigator(context, |navigator| navigator.go_to_child(&name))
+    }
+}
+
+unsafe extern "C-unwind" fn is_module_present(_: *mut lua_State, context: *mut c_void) -> bool {
+    // SAFETY: called by Luau's library.
+    unsafe { with_navigator(context, |navigator| navigator.is_module_present()) }
+}
+
+unsafe extern "C-unwind" fn get_chunkname(
+    _: *mut lua_State,
+    context: *mut c_void,
+    buffer: *mut c_char,
+    buffer_size: usize,
+    size: *mut usize,
+) -> WriteResult {
+    // SAFETY: called by Luau's library.
+    unsafe { write_name(context, Navigator::chunk_name, buffer, buffer_size, size) }
+}
+
+unsafe extern "C-unwind" fn get_cache_key(
+    _: *mut lua_State,
+    context: *mut c_void,
+    buffer: *mut c_char,
+    buffer_size: usize,
+    size: *mut usize,
+) -> WriteResult {
+    // SAFETY: called by Luau's library.
+    unsafe { write_name(context, Navigator::cache_key, buffer, buffer_size, size) }
+}
+
+/// # Safety
+/// As for [`with_navigator`] and [`write`].
+unsafe fn write_name(
+    context: *mut c_void,
+    name_of: fn(&Navigator) -> Option<Vec<u8>>,
+    buffer: *mut c_char,
+    buffer_size: usize,
+    size: *mut usize,
+) -> WriteResult {
+    // SAFETY: as above.
+    unsafe {
+        let name = with_navigator(context, |navigator| name_of(navigator));
+        write(name.as_deref(), buffer, buffer_size, size)
+    }
+}
+
+/// `l` is not the VM of the script here, but the one of the configuration. Nothing else is called between
+/// making that VM and running it, so this also prepares it.
+unsafe extern "C-unwind" fn get_luau_config_timeout(l: *mut lua_State, _: *mut c_void) -> c_int {
+    // SAFETY: called by Luau's library, right before it runs the configuration.
+    abort_on_panic(|| unsafe { configuration::prepare(l) });
+    configuration::TIMEOUT
+}
+
+unsafe extern "C-unwind" fn get_config_status(
+    _: *mut lua_State,
+    context: *mut c_void,
+) -> ConfigStatus {
+    // SAFETY: called by Luau's library.
+    unsafe { with_navigator(context, Navigator::read_configuration) }
+}
+
+unsafe extern "C-unwind" fn get_config(
+    _: *mut lua_State,
+    context: *mut c_void,
+    buffer: *mut c_char,
+    buffer_size: usize,
+    size: *mut usize,
+) -> WriteResult {
+    // SAFETY: called by Luau's library.
+    unsafe {
+        with_navigator(context, |navigator| {
+            let result = write(navigator.configuration(), buffer, buffer_size, size);
+            if result == WRITE_SUCCESS {
+                navigator.drop_configuration();
+            }
+            result
+        })
+    }
+}
+
+/// Luau's library asks again with a larger buffer if this one is too small.
+///
+/// # Safety
+/// `buffer` must have room for `buffer_size` bytes, and `size` for one number.
+unsafe fn write(
+    bytes: Option<&[u8]>,
+    buffer: *mut c_char,
+    buffer_size: usize,
+    size: *mut usize,
+) -> WriteResult {
+    let Some(bytes) = bytes else {
+        return WRITE_FAILURE;
+    };
+    // SAFETY: as above, and the bytes are only copied if they fit.
+    unsafe {
+        size.write(bytes.len());
+        if bytes.len() > buffer_size {
+            return WRITE_BUFFER_TOO_SMALL;
+        }
+        buffer.copy_from_nonoverlapping(bytes.as_ptr().cast(), bytes.len());
+    }
+    WRITE_SUCCESS
+}
+
+/// Leaves the module on top of `l`: its Rust functions, or what its file returns.
+unsafe extern "C-unwind" fn load(
+    l: *mut lua_State,
+    context: *mut c_void,
+    _required: *const c_char,
+    chunk_name: *const c_char,
+    _load_name: *const c_char,
+) -> c_int {
+    // SAFETY: called by Luau's library, in a call with room for the few values pushed here. The
+    // navigator is free again before the file runs, and may use `require` itself.
+    unsafe {
+        // The library found this module just before, and has gone nowhere since.
+        match with_navigator(context, |navigator| navigator.source()) {
+            Ok(ModuleSource::Rust(module)) => push_module(l, module),
+            Ok(ModuleSource::File(source)) => {
+                abort_on_panic(|| run_file(l, CStr::from_ptr(chunk_name), source));
+            }
+            Err(message) => raise(l, &message),
+        }
+    }
+    1
+}
+
+/// Runs the source in a state with globals of its own, and leaves its result on top of `l`. Raises an error if
+/// the source does not load, fails, yields, or does not return exactly one value.
+///
+/// # Safety
+/// `l` must be running a call, with room for a few values.
+unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: Vec<u8>) {
+    // SAFETY: as above. The stack of `l` keeps `state` alive. A failed run leaves its error on top
+    // of `state`, whatever kind of value that is.
+    unsafe {
+        // Made from the main state, so that it does not get the globals of `l`.
+        let main = lua_mainthread(l);
+        let state = lua_newthread(main);
+        lua_xmove(main, l, 1);
+        luaL_sandboxthread(state);
+
+        let is_loaded = load_source(state, chunk_name, &source);
+        // The file can load others, which would keep the sources of all of them in memory.
+        drop(source);
+        if is_loaded {
+            // The line in front of the error is the one of the `require`, so this names the module.
+            let refuse = |problem: &str| -> ! {
+                let name = chunk_name.to_string_lossy();
+                let name = name.strip_prefix('@').unwrap_or(&name);
+                raise(l, &format!("{name}: {problem}"))
+            };
+            match lua_resume(state, l, 0) {
+                LUA_OK if lua_gettop(state) == 1 => {
+                    lua_xmove(state, l, 1);
+                    lua_remove(l, -2);
+                    return;
+                }
+                LUA_OK => refuse("module must return a single value"),
+                LUA_YIELD => refuse("module can not yield"),
+                _ => {}
+            }
+        }
+        lua_xmove(state, l, 1);
+        lua_error(l)
+    }
+}
+
+/// # Safety
+/// `l` must be running a protected call.
+unsafe fn push_module(l: *mut lua_State, module: &Module) {
+    let functions = abort_on_panic(module.functions);
+    // SAFETY: as above. Luau copies the names. Each level leaves its table on the stack.
+    unsafe {
+        luaL_checkstack(l, LUA_MINSTACK, c"modules inside modules".as_ptr());
+        if functions.iter().any(|offer| offer.needs_integer_types) {
+            add_types(l);
+        }
+        lua_createtable(l, 0, functions.len().try_into().unwrap_or(0));
+        for offer in functions {
+            set_function(l, -2, offer.name, offer.function);
+        }
+        for inner in module.modules {
+            push_module(l, inner);
+            lua_setfield(l, -2, inner.name.as_ptr());
+        }
+        lua_setreadonly(l, -1, 1);
+    }
+}

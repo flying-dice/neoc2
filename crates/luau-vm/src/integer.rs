@@ -151,6 +151,7 @@ pub(crate) unsafe fn add_types(l: *mut lua_State) {
         for kind in Kind::ALL.into_iter().filter(|kind| !has_name(*kind)) {
             lua_setlightuserdataname(l, kind as c_int, kind.name().as_ptr());
         }
+        lua_settop(l, -2); // the light userdata
     }
 }
 
