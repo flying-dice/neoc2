@@ -74,10 +74,13 @@ fn who_sends_more_than_goes_out_hears_when_all_is_sent() {
             socket::send(there, &part, false).unwrap(),
             part.len() as f64
         );
-        assert_eq!(socket::send(there, &part, false).unwrap(), -1.0);
-        assert_eq!(socket::send(there, &part, false).unwrap(), -1.0);
-        assert_eq!(socket::send(there, &part, false).unwrap(), 0.0);
-        for _ in 0..3 {
+        let mut sent = 1;
+        // How many it takes until no more can wait depends on how much has gone out already.
+        while socket::send(there, &part, false).unwrap() != 0.0 {
+            sent += 1;
+            assert!(sent < 100);
+        }
+        for _ in 0..sent {
             let (kind, _, _, bytes, _) = client::next_event(here).await.unwrap();
             assert_eq!((&*kind, bytes.len()), ("bytes", part.len()));
         }
