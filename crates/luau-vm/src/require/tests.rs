@@ -301,6 +301,33 @@ fn a_host_can_change_a_module() {
 }
 
 #[test]
+fn the_reason_of_the_last_module_counts_whatever_is_allowed() {
+    const LATER: Module = Module {
+        name: c"@rust/shop",
+        functions: Vec::new,
+        modules: Vec::new,
+        refused: || {
+            vec![Refused {
+                reason: "the host says so",
+                names: "poke",
+            }]
+        },
+    };
+    for allows in [&["@rust/shop/numbers"][..], &[]] {
+        let host = Host {
+            allows,
+            ..Host::default()
+        };
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(Memory::new(&[]), &[SHOP, LATER], host)
+            .unwrap();
+        let error = vm.run(c"@main.luau", b"print(require('@rust/shop').poke)");
+        let expected = "main.luau:1: poke is not available: the host says so";
+        assert_eq!(error.unwrap_err(), expected);
+    }
+}
+
+#[test]
 fn a_later_function_or_module_takes_the_place_of_the_other() {
     const FUNCTION: Module = Module {
         name: c"@rust/shop",

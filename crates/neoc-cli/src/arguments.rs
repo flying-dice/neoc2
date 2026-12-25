@@ -64,11 +64,11 @@ impl Arguments {
     }
 
     fn allow(&mut self, names: &str) -> Result<(), String> {
-        let count = self.allowed.len();
-        self.allowed.extend(names_in(names));
-        if self.allowed.len() == count {
+        let names: Vec<_> = names_in(names).collect();
+        if names.is_empty() {
             return Err("--allow: no module is named".into());
         }
+        self.allowed.extend(names);
         Ok(())
     }
 }

@@ -11,8 +11,10 @@ use std::{
 use luau_vm::flush_output;
 
 /// Ends what the script may have begun, such as a title for the window, and undoes how text looks and where it goes:
-/// hidden, in another set of characters, or only in a part of the screen. Then it starts a new line.
-const RESET: &str = "\x1b\\\x1b[!p\x1b[0m\x1b(B\x0f\n";
+/// hidden, in other colors or characters, or only in a part of the screen. Then it starts a new line, and clears it and
+/// all below, where the script can have written something and gone back up.
+const RESET: &str =
+    "\x1b\\\x1b[!p\x1b[0m\x1b(B\x0f\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\n\x1b[J";
 
 /// How many characters of the line of a script are shown. A long one could push the rest away.
 const LONGEST_LINE: usize = 80;

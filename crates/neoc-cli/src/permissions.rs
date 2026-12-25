@@ -25,11 +25,12 @@ pub struct Grants {
     can_ask: bool,
     file: ProjectFile,
     allowed: RefCell<Vec<String>>,
+    /// Those that got a no at the terminal, so that a script cannot repeat the question until it gets a yes.
     refused: RefCell<Vec<String>>,
 }
 
 impl Grants {
-    /// Fails for the name of a module that does not exist. That of a native module can be any, so it starts without `@`.
+    /// Fails for the name of a module that does not exist.
     pub fn new(arguments: &Arguments, modules: &[Module]) -> Result<Self, String> {
         let file = ProjectFile::find()?;
         let variable = env::var_os(VARIABLE).unwrap_or_default();
@@ -69,6 +70,7 @@ fn check_name(name: &str, modules: &[Module]) -> Result<(), String> {
     if name.is_empty() {
         return Err("the name of a module is missing".into());
     }
+    // A native module, which can have any other name.
     if !name.starts_with('@') {
         return Ok(());
     }

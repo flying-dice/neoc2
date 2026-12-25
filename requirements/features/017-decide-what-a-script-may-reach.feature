@@ -130,6 +130,8 @@ Feature: Decide what a script may reach
 
   Rule: Permissions can stay with the project, or be for all that runs inside
 
+    A `neoc.json` that comes with somebody else's project allows what it says, so read it before you run neoc there.
+
     Scenario: A project keeps them in `neoc.json`, also for the folders in it
       Given a file `neoc.json` containing:
         """
@@ -163,10 +165,10 @@ Feature: Decide what a script may reach
       And stderr contains "neoc.json"
       And stderr contains "must be a list"
 
-  Rule: Only the person who runs neoc gives permissions
+  Rule: A script cannot give itself permissions
 
-    At a terminal, neoc asks about each module once: no, once, or always, which it writes into `neoc.json`. Elsewhere nobody could answer, so a script
-    does not wait.
+    At a terminal, neoc asks at most once per run for each module. `no` refuses it and `once` allows it for this run, and `always` also writes it into
+    `neoc.json`. Elsewhere nobody could answer, so a script does not wait.
 
     Scenario: Flags behind the script are for the script, and allow nothing
       When I run `neoc main.luau -A`

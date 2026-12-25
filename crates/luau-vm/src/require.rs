@@ -416,11 +416,11 @@ unsafe extern "C-unwind" fn load(
     // navigator is free again before the file runs, and may use `require` itself.
     unsafe {
         // The library found this module just before, and has gone nowhere since.
-        let ask = |navigator: &mut Navigator| {
-            let needed = navigator.module_to_allow();
-            needed.map(|module| (module, navigator.permissions()))
+        let needed_permission = |navigator: &mut Navigator| {
+            let module = navigator.module_to_allow();
+            module.map(|module| (module, navigator.permissions()))
         };
-        if let Some((module, permissions)) = with_navigator(context, ask) {
+        if let Some((module, permissions)) = with_navigator(context, needed_permission) {
             allow_or_raise(l, &*permissions, &module);
         }
         match with_navigator(context, |navigator| navigator.source()) {
@@ -489,6 +489,7 @@ fn refusal(refused: &[Refused], name: &[u8]) -> Option<&'static str> {
 struct Table {
     functions: Vec<Offer>,
     inside: Vec<(&'static CStr, Table)>,
+    /// The last module comes first, because its reason counts.
     refused: Vec<RefusedNames>,
 }
 
@@ -522,7 +523,7 @@ impl Table {
             }
         }
         if !refused.is_empty() {
-            self.refused.push(module.refused);
+            self.refused.insert(0, module.refused);
         }
         Ok(())
     }
@@ -587,11 +588,8 @@ unsafe fn push_module(l: *mut lua_State, context: *mut c_void, layers: &[&'stati
             let is_allowed = |inside| permissions.is_allowed(&name_to_allow(name, inside));
             table.inside.retain(|(inside, _)| is_allowed(inside));
         });
-        if table.inside.len() == count {
-            push_table(l, table, None);
-        } else {
-            push_table(l, table, Some((context, name)));
-        }
+        let to_ask = (table.inside.len() < count).then_some((context, name));
+        push_table(l, table, to_ask);
     }
 }
 
@@ -652,7 +650,8 @@ unsafe fn push_metatable_that_asks(l: *mut lua_State, context: *mut c_void, modu
     }
 }
 
-/// Gives the module inside this one with the name at index 2, if it is allowed now. Otherwise as [`raise_if_refused`].
+/// Gives the module inside this one with the name at index 2. Asks the host if it is not allowed yet, and raises the
+/// error if it stays so. For any other name it does the same as [`raise_if_refused`].
 ///
 /// # Safety
 /// Only for Luau, as the function from [`push_metatable_that_asks`]. A script can call it with any arguments.
@@ -715,7 +714,7 @@ unsafe fn push_metatable_of_refused(l: *mut lua_State, layers: &[RefusedNames]) 
         }
         luaL_checkstack(l, LUA_MINSTACK + count, c"names that are refused".as_ptr());
         lua_createtable(l, 0, 1);
-        for &refused in layers.iter().rev() {
+        for &refused in layers {
             lua_pushlightuserdatatagged(l, refused as *mut c_void, 0);
         }
         lua_pushcclosurek(l, Some(raise_if_refused), c"__index".as_ptr(), count, None);
