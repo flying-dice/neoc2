@@ -17,6 +17,7 @@ Where Luau can, neoc compiles a script to native code before it runs. `neoc --no
 but a busy one takes longer.
 
 A script needs your permission for each module of `@lute`, as in `neoc --allow @lute/process main.luau`. At a terminal, neoc asks for it.
+What a project lists in its `neoc.json` counts once you accept it.
 [What a permission means](requirements/features/017-decide-what-a-script-may-reach.feature), and what it cannot promise.
 
 `cargo test` runs the unit tests, then the spec against release builds, and prints the times the spec limits.

@@ -6,7 +6,7 @@ use std::{
     env,
     ffi::OsStr,
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Output},
     sync::atomic::{AtomicUsize, Ordering},
     time::{Duration, Instant},
@@ -52,6 +52,11 @@ impl World {
         fs::write(path, text).unwrap();
     }
 
+    /// The folder for what belongs to the person who runs neoc.
+    fn configuration(&self) -> PathBuf {
+        self.dir.path().join("configuration")
+    }
+
     fn run(&mut self, program: &str, arguments: &[&str]) {
         let folder = self.dir.path().to_path_buf();
         self.run_in(&folder, program, arguments);
@@ -62,6 +67,7 @@ impl World {
         self.command = Command::new(program.with_extension(env::consts::EXE_EXTENSION));
         self.command.args(arguments).current_dir(folder);
         self.command.env_remove("NEOC_ALLOW");
+        self.command.env("XDG_CONFIG_HOME", self.configuration());
         self.command.envs(self.variables.drain(..));
         self.output = Some(self.command.output().unwrap());
     }
@@ -93,6 +99,13 @@ fn normalized_output(text: &str) -> String {
 #[given(regex = "^a file `(.+)` containing:$")]
 fn a_file(world: &mut World, file: String, step: &Step) {
     world.write(&file, text_of(step));
+}
+
+#[given(regex = "^I accepted `(.+)` from `(.+)`$")]
+fn i_accepted(world: &mut World, module: String, file: String) {
+    let file = world.dir.path().join(file).canonicalize().unwrap();
+    let accepted = format!("{{ {file:?}: [{module:?}] }}");
+    world.write("configuration/neoc/trust.json", &accepted);
 }
 
 #[given(regex = "^the environment variable `(.+)` is \"(.*)\"$")]

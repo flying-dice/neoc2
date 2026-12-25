@@ -1,0 +1,132 @@
+//! The questions of neoc, answered at a terminal. The features run it without one.
+#![cfg(unix)]
+
+use std::{
+    fs::{self, File},
+    io::{Read, Write},
+    path::Path,
+    process::Command,
+};
+
+use rustix::{
+    fs::{Mode, OFlags},
+    pty,
+};
+use tempfile::TempDir;
+
+/// Runs `neoc main.luau` in the folder `shop`, and gives these answers, one for each question. Returns what the
+/// terminal showed, which ends without a question.
+fn run(dir: &Path, answers: &[&str]) -> String {
+    let ours = pty::openpt(pty::OpenptFlags::RDWR | pty::OpenptFlags::NOCTTY).unwrap();
+    pty::grantpt(&ours).unwrap();
+    pty::unlockpt(&ours).unwrap();
+    let path = pty::ptsname(&ours, Vec::new()).unwrap();
+    let its = rustix::fs::open(
+        path,
+        OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .unwrap();
+    let its = File::from(its);
+
+    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
+    neoc.arg("main.luau").current_dir(dir.join("shop"));
+    neoc.env_remove("NEOC_ALLOW")
+        .env("XDG_CONFIG_HOME", dir.join("configuration"));
+    neoc.stdin(its.try_clone().unwrap())
+        .stdout(its.try_clone().unwrap())
+        .stderr(its);
+    let mut child = neoc.spawn().unwrap();
+    // The command holds the terminal open, and the end of the output would never come.
+    drop(neoc);
+
+    let mut ours = File::from(ours);
+    let mut answers = answers.iter();
+    let mut shown = Vec::new();
+    let mut part = [0; 1024];
+    // Linux reports the end as an error.
+    while let Ok(size @ 1..) = ours.read(&mut part) {
+        shown.extend(&part[..size]);
+        if shown.ends_with("\u{203a} ".as_bytes()) {
+            let answer = answers.next().map_or("\n", |answer| answer);
+            ours.write_all(answer.as_bytes()).unwrap();
+        }
+    }
+    child.wait().unwrap();
+    assert_eq!(answers.next(), None, "a question is missing");
+    String::from_utf8(shown).unwrap()
+}
+
+/// A folder with the project `shop`.
+fn shop(script: &str, project_file: Option<&str>) -> TempDir {
+    let dir = TempDir::new().unwrap();
+    fs::create_dir(dir.path().join("shop")).unwrap();
+    fs::write(dir.path().join("shop/main.luau"), script).unwrap();
+    // So that none around the folder for temporary files counts.
+    fs::write(dir.path().join("neoc.json"), "{}").unwrap();
+    if let Some(text) = project_file {
+        fs::write(dir.path().join("shop/neoc.json"), text).unwrap();
+    }
+    dir
+}
+
+const SCRIPT: &str = "require('@lute/process') require('@lute/system') print('loaded')";
+
+#[test]
+fn a_module_is_asked_for_until_the_answer_is_always() {
+    let dir = shop(SCRIPT, Some("{}"));
+    let shown = run(dir.path(), &["o\n", "a\n"]);
+    assert!(
+        shown.contains("at main.luau:1   require('@lute/process')"),
+        "{shown}"
+    );
+    assert!(shown.contains("loaded"), "{shown}");
+    let shown = run(dir.path(), &["n\n"]);
+    assert!(
+        shown.contains("permission denied for module `@lute/process`"),
+        "{shown}"
+    );
+    let shown = run(dir.path(), &["a\n"]);
+    assert!(shown.contains("loaded"), "{shown}");
+    let shown = run(dir.path(), &[]);
+    assert!(
+        shown.ends_with("loaded\r\n") && !shown.contains('?'),
+        "{shown}"
+    );
+}
+
+#[test]
+fn what_a_project_lists_is_asked_for_once_and_then_for_what_is_added() {
+    let list = |names: &str| format!(r#"{{ "allow": [{names}] }}"#);
+    let dir = shop(SCRIPT, Some(&list(r#""@lute/process""#)));
+    let shown = run(dir.path(), &["a\n", "n\n"]);
+    assert!(
+        shown.contains("shop/neoc.json asks for:\r\n  @lute/process\r\n"),
+        "{shown}"
+    );
+
+    let both = list(r#""@lute/process", "@lute/system""#);
+    fs::write(dir.path().join("shop/neoc.json"), both).unwrap();
+    let shown = run(dir.path(), &["o\n"]);
+    assert!(shown.contains("asks for:\r\n  @lute/system\r\n"), "{shown}");
+    assert!(shown.contains("loaded"), "{shown}");
+    let shown = run(dir.path(), &["a\n"]);
+    assert!(shown.contains("loaded"), "{shown}");
+    let shown = run(dir.path(), &[]);
+    assert!(shown.ends_with("loaded\r\n"), "{shown}");
+}
+
+#[test]
+fn an_answer_typed_before_the_question_does_not_count() {
+    let script = "require('@lute/system')
+        local start = os.clock()
+        while os.clock() - start < 0.3 do end
+        require('@lute/process') print('loaded')";
+    let dir = shop(script, None);
+    // Two lines at the first question: the second one is there long before the next question.
+    let shown = run(dir.path(), &["o\na\n", "n\n"]);
+    assert!(
+        shown.contains("permission denied for module `@lute/process`"),
+        "{shown}"
+    );
+}

@@ -5,6 +5,8 @@ mod permissions;
 mod program;
 mod project_file;
 mod question;
+mod trust;
+mod whole_file;
 
 use std::{
     error::Error,

@@ -1,4 +1,4 @@
-//! The question at the terminal whether a script may load a module. The script could have written anything to the same
+//! The questions at the terminal: whether a script may load a module, or what a project lists. The script could have written anything to the same
 //! terminal before. So the question looks the same however the script left the terminal, and what was typed before it is
 //! no answer.
 
@@ -36,46 +36,70 @@ pub enum Answer {
     Always,
 }
 
-pub struct Question<'a> {
-    pub module: &'a str,
-    /// Where the script asks for it, such as `main.luau:3`. Can be empty.
-    pub place: &'a str,
-    /// What the script has there, if that is known.
-    pub line: Option<&'a str>,
-    /// Where the answer "always" is kept.
-    pub file: &'a Path,
+pub enum Question<'a> {
+    /// Whether a script may load this one.
+    Module {
+        name: &'a str,
+        /// Where the script asks for it, such as `main.luau:3`. Can be empty.
+        place: &'a str,
+        /// What the script has there, if that is known.
+        line: Option<&'a str>,
+        /// Where the answer "always" is kept.
+        file: &'a Path,
+    },
+    /// Whether what a project's file lists counts.
+    ProjectFile {
+        path: &'a Path,
+        names: &'a [String],
+        file: &'a Path,
+    },
 }
 
 impl Question<'_> {
     /// Asks on stderr and reads from stdin, which must both be a terminal. It is a no if that fails.
     pub fn ask(&self) -> Answer {
         flush_output();
-        let asked = write!(io::stderr(), "{}", self.text());
-        let input = asked.and_then(|()| terminal_without_typed_input());
-        input.map_or(Answer::No, |input| {
-            read_answer(&mut BufReader::new(input), &mut io::stderr())
-        })
+        let Ok(input) = terminal_without_typed_input() else {
+            return Answer::No;
+        };
+        if write!(io::stderr(), "{}", self.text()).is_err() {
+            return Answer::No;
+        }
+        read_answer(&mut BufReader::new(input), &mut io::stderr())
     }
 
     fn text(&self) -> String {
-        let Self {
-            module,
-            place,
-            line,
-            file,
-        } = self;
-        let mut text = format!("{RESET}\u{26a0} neoc wants to load {module}\n");
-        if !place.is_empty() {
-            text += &format!("  at {}", visible(place));
-            if let Some(line) = line {
-                let line: String = line.trim().chars().take(LONGEST_LINE).collect();
-                text += &format!("   {}", visible(&line));
+        let visible_path = |path: &Path| visible(&path.to_string_lossy());
+        let (text, what, file) = match *self {
+            Self::Module {
+                name,
+                place,
+                line,
+                file,
+            } => {
+                let name = visible(name);
+                let mut text = format!("\u{26a0} neoc wants to load {name}\n");
+                if !place.is_empty() {
+                    text += &format!("  at {}", visible(place));
+                    if let Some(line) = line {
+                        let line: String = line.trim().chars().take(LONGEST_LINE).collect();
+                        text += &format!("   {}", visible(&line));
+                    }
+                    text.push('\n');
+                }
+                (text, name, file)
             }
-            text.push('\n');
-        }
-        let file = visible(&file.to_string_lossy());
+            Self::ProjectFile { path, names, file } => {
+                let mut text = format!("\u{26a0} {} asks for:\n", visible_path(path));
+                for name in names {
+                    text += &format!("  {}\n", visible(name));
+                }
+                (text, "them for all that runs".to_owned(), file)
+            }
+        };
+        let file = visible_path(file);
         let answers = format!("[n]o / allow [o]nce / allow [a]lways (writes {file})");
-        text + &format!("Allow {module}? {answers} \u{203a} ")
+        format!("{RESET}{text}Allow {what}? {answers} \u{203a} ")
     }
 }
 
@@ -177,20 +201,27 @@ mod tests {
     }
 
     #[test]
-    fn a_script_cannot_change_how_the_question_looks() {
-        let question = Question {
-            module: "@lute/fs",
-            place: "a\u{1b}[2J\rb\u{61c}é.luau:3",
-            line: Some("local fs = require('@lute/fs')\r--\u{1b}[2J"),
-            file: Path::new("neoc.json"),
-        };
-        let text = question.text();
-        let text = text.strip_prefix(RESET).unwrap();
-        assert!(!text.contains(['\u{1b}', '\r', '\u{61c}']), "{text}");
-        assert!(
-            text.contains("a\\u{1b}[2J\\u{d}b\\u{61c}é.luau:3"),
-            "{text}"
-        );
+    fn nobody_can_change_how_a_question_looks() {
+        let odd = "a\u{1b}[2J\rb\u{61c}é";
+        let questions = [
+            Question::Module {
+                name: odd,
+                place: odd,
+                line: Some(odd),
+                file: Path::new(odd),
+            },
+            Question::ProjectFile {
+                path: Path::new(odd),
+                names: &[odd.to_owned()],
+                file: Path::new(odd),
+            },
+        ];
+        for question in questions {
+            let text = question.text();
+            let text = text.strip_prefix(RESET).unwrap();
+            assert!(!text.contains(['\u{1b}', '\r', '\u{61c}']), "{text}");
+            assert!(text.contains("a\\u{1b}[2J\\u{d}b\\u{61c}é"), "{text}");
+        }
     }
 
     #[test]

@@ -33,7 +33,6 @@ Feature: Decide what a script may reach
       And stdout is "open"
       And stderr contains "main.luau:2: permission denied for module `@lute/process`"
       And stderr contains "--allow @lute/process"
-      And stderr contains "neoc.json"
 
     Scenario Outline: What I allow works
       When I run `neoc <flags> main.luau`
@@ -130,19 +129,42 @@ Feature: Decide what a script may reach
 
   Rule: Permissions can stay with the project, or be for all that runs inside
 
-    A `neoc.json` that comes with somebody else's project allows what it says, so read it before you run neoc there.
+    A project lists in `neoc.json` what its scripts load. That is a request, because somebody else can have written it. At a terminal, neoc shows
+    the list and asks: `no`, `once` for this run, or `always`. It keeps that last answer in your own configuration, `~/.config/neoc/trust.json`, and asks
+    again only for what is added to the list. Without a terminal, such as in CI, use `NEOC_ALLOW` or `--allow`.
 
-    Scenario: A project keeps them in `neoc.json`, also for the folders in it
+    Scenario: What a project lists does not count until I accept it
+      Given a file `neoc.json` containing:
+        """
+        { "allow": ["@lute/process"] }
+        """
+      When I run `neoc main.luau`
+      Then it exits with status 1
+      And stderr contains "main.luau:2: permission denied for module `@lute/process`"
+      And stderr contains "neoc.json asks for it"
+
+    Scenario: What I accepted counts, also in the folders of the project
       Given a file `neoc.json` containing:
         """
         { "name": "shop", "allow": ["@lute/process"] }
         """
+      And I accepted `@lute/process` from `neoc.json`
       And a file `scripts/main.luau` containing:
         """
         print(#require("@lute/process").args)
         """
       When I run `neoc main.luau` in the folder `scripts`
       Then stdout is "1"
+
+    Scenario: What is added to the list later does not count
+      Given a file `neoc.json` containing:
+        """
+        { "allow": ["@lute/process", "@lute/system"] }
+        """
+      And I accepted `@lute/system` from `neoc.json`
+      When I run `neoc main.luau`
+      Then it exits with status 1
+      And stderr contains "neoc.json asks for it"
 
     Scenario: The environment allows modules in addition to the flags
       Given a file `main.luau` containing:
@@ -168,7 +190,7 @@ Feature: Decide what a script may reach
   Rule: A script cannot give itself permissions
 
     At a terminal, neoc asks at most once per run for each module. `no` refuses it and `once` allows it for this run, and `always` also writes it into
-    `neoc.json`. Elsewhere nobody could answer, so a script does not wait.
+    `neoc.json`, as accepted. Elsewhere nobody could answer, so a script does not wait.
 
     Scenario: Flags behind the script are for the script, and allow nothing
       When I run `neoc main.luau -A`

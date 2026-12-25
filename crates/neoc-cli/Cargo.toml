@@ -25,6 +25,9 @@ cucumber = "0.23"
 futures = "0.3"
 tempfile = "3"
 
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { version = "1", default-features = false, features = ["fs", "pty"] }
+
 [[test]]
 name = "features"
 harness = false

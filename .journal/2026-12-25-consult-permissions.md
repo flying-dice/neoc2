@@ -21,3 +21,4 @@ question in the terminal. In our draft one permission `files` was for reading an
 **Not known:** how many people use Deno with everything allowed. Nobody had a number.
 **Decided:** first abilities, as above. Then the owner chose the way of the first neoc over this advice:
 [modules by name](../decisions/2026-12-25-allow-scripts-modules-by-name.md), a question at the terminal, and `neoc.json` in the project.
+A [debate](../.debates/2026-12-25-what-a-script-may-reach.md) later agreed, except for that file: it now counts only once a person has accepted it.
