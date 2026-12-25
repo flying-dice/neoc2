@@ -1034,8 +1034,15 @@ fn large_objects_that_no_script_can_reach_do_not_pile_up() {
     for (what, source) in sources {
         MOST.set(0);
         new_vm().run(c"=test", source.as_bytes()).unwrap();
-        assert!(MOST.get() < 200, "{} at once with {what}", MOST.get());
+        assert!(MOST.get() < 140, "{} at once with {what}", MOST.get());
     }
+
+    // A new VM collects for the first time once the program holds 64 MB, and not 64 MB later.
+    MOST.set(0);
+    new_vm()
+        .run(c"=test", b"for n = 1, 100 do make(1) end")
+        .unwrap();
+    assert!(MOST.get() < 80, "{} at once in a new VM", MOST.get());
 
     // Another VM of the thread collects only its own, and does not keep this one from doing so.
     let (mut one, mut other) = (new_vm(), new_vm());

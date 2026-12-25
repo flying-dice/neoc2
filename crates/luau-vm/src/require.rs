@@ -112,8 +112,8 @@ pub struct Module {
     /// for it. Each [`Vm::run`](crate::Vm::run) loads its modules again, and so calls it again. A
     /// panic in it ends the process.
     pub functions: fn() -> Vec<Offer>,
-    /// The type that these functions are for, if it is one. A script can then write `value:double()` for
-    /// `numbers.double(value)`, also for a value that it got elsewhere. If several modules are for one type, this
+    /// The type that these functions are for, if it is one. A script can then write `basket:count()` for
+    /// `shop.Basket.count(basket)`, also for a value that it got elsewhere. If several modules are for one type, this
     /// goes for the one that was loaded last.
     pub methods_of: Option<ObjectType>,
     /// Makes the modules inside this one, when `functions` makes its functions. At most 100 can be inside each

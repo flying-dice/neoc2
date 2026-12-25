@@ -3,7 +3,7 @@
 //! Everything that is printed comes from here, so that it cannot disagree.
 
 use std::{
-    collections::{BTreeMap, btree_map::Entry},
+    collections::{BTreeMap, btree_map},
     iter,
 };
 
@@ -142,10 +142,12 @@ impl Plan {
                 let occurrence = occurrences.entry(key.clone()).or_insert(0);
                 *occurrence += 1;
                 match items.entry((key, *occurrence)) {
-                    Entry::Vacant(place) => {
+                    btree_map::Entry::Vacant(place) => {
                         place.insert(item);
                     }
-                    Entry::Occupied(mut before) => before.get_mut().systems.extend(item.systems),
+                    btree_map::Entry::Occupied(mut before) => {
+                        before.get_mut().systems.extend(item.systems)
+                    }
                 }
             }
         }

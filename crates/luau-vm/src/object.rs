@@ -336,6 +336,7 @@ pub(crate) unsafe fn content<'a, T: 'static>(
     Some(unsafe { &*value.cast::<RefCell<Content<T>>>() })
 }
 
+/// Also has Luau collect first, if that is due.
 fn content_or_refuse<'call, T: 'static>(
     state: &State<'call>,
     argument: c_int,
