@@ -1,13 +1,13 @@
 use std::collections::BTreeSet;
 
-use crate::{aliases, archive::Files, lock::Package, names};
+use crate::{aliases, archive::Files, lock::Package, names, project::FROM_PROJECT};
 
 /// The names that a package loads others by, but that neither it nor its `neoc.toml` explains. Luau looks for them in the
 /// project then, so the package works for its author and perhaps for nobody else.
 pub fn find(files: &Files, package: &Package) -> BTreeSet<String> {
     let own: Vec<_> = files
         .texts(aliases::FILE)
-        .flat_map(|(_, text)| aliases::names(text))
+        .flat_map(|(_, text)| aliases::names_of_others(text, FROM_PROJECT))
         .collect();
     let is_explained = |name: &str| {
         let mut known = package.dependencies.keys().chain(&own);

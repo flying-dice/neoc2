@@ -12,7 +12,7 @@ pub fn is_taken(name: &str) -> bool {
     TAKEN.iter().any(|taken| taken.eq_ignore_ascii_case(name))
 }
 
-/// Whether Luau can find something by this name.
+/// Whether Luau can find something by this name, and every system can have a folder with it.
 pub fn is_valid(name: &str) -> bool {
     let is_allowed = |byte: u8| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte);
     name.bytes().all(is_allowed) && !name.trim_matches('.').is_empty()

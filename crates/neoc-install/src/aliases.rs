@@ -29,8 +29,7 @@ pub fn replace(text: &str, prefix: &str, aliases: &Aliases) -> Result<String, Er
         .ok_or("its `aliases` are not an object")?;
     for property in table.properties() {
         let name = name_of(&property);
-        let path = path_of(&property);
-        let is_ours = path.is_some_and(|path| path.starts_with(prefix));
+        let is_ours = has_prefix(&property, prefix);
         let wanted = aliases
             .keys()
             .find(|wanted| wanted.eq_ignore_ascii_case(&name));
@@ -59,13 +58,14 @@ pub fn replace(text: &str, prefix: &str, aliases: &Aliases) -> Result<String, Er
     Ok(text)
 }
 
-/// The names of all aliases in a `.luaurc`. None if it cannot be read.
-pub fn names(text: &str) -> Vec<String> {
+/// The names of the aliases in a `.luaurc` that do not start with `prefix`. None if it cannot be read.
+pub fn names_of_others(text: &str, prefix: &str) -> Vec<String> {
     let aliases = parse(text)
         .ok()
         .and_then(|root| root.object_value()?.object_value("aliases"));
     let properties = aliases.iter().flat_map(CstObject::properties);
-    properties.map(|property| name_of(&property)).collect()
+    let others = properties.filter(|property| !has_prefix(property, prefix));
+    others.map(|property| name_of(&property)).collect()
 }
 
 fn parse(text: &str) -> Result<CstRootNode, Error> {
@@ -76,8 +76,11 @@ fn name_of(property: &CstObjectProp) -> String {
     property.decoded_name().unwrap_or_default()
 }
 
-fn path_of(property: &CstObjectProp) -> Option<String> {
-    property.value()?.as_string_lit()?.decoded_value().ok()
+fn has_prefix(property: &CstObjectProp, prefix: &str) -> bool {
+    let path = property
+        .value()
+        .and_then(|value| value.as_string_lit()?.decoded_value().ok());
+    path.is_some_and(|path| path.starts_with(prefix))
 }
 
 #[cfg(test)]
@@ -129,7 +132,7 @@ mod tests {
 }
 "#;
         assert_eq!(after, expected);
-        assert_eq!(names(&after), ["shop", "pears", "figs"]);
+        assert_eq!(names_of_others(&after, "./p/"), ["shop"]);
     }
 
     #[test]

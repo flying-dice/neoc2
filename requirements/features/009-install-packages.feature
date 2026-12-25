@@ -115,6 +115,13 @@ Feature: Install packages
       And stderr contains "Somebody changed the release after it was published"
       And my project has no packages
 
+    Scenario: A package that somebody else has locked again is installed again
+      Given `example/pears` has replaced `v1.2.0` by the files:
+        | init.luau | return { count = 9 } |
+      And somebody else has locked my project again
+      When I run `neoc install`
+      Then `@pears` is a file with "return { count = 9 }"
+
     Scenario: What is installed needs no network
       Given GitHub cannot be reached
       When I run `neoc install`
@@ -129,6 +136,7 @@ Feature: Install packages
       When I run `neoc install --locked`
       Then it exits with status 1
       And stderr contains "neoc.lock does not fit neoc.toml"
+      And my project is as it was
 
   Rule: Packages can use packages
 
@@ -193,7 +201,8 @@ Feature: Install packages
 
     Scenario: A name that a package forgot to explain is pointed out
       Given `example/pears` has released `v1.0.0` with the files:
-        | init.luau | return require("@plums") + require("@std/json") |
+        | init.luau | return require("@plums") + require("@std/json") + require("@src/a")                                   |
+        | .luaurc   | { "aliases": { "plums": "./neoc_packages/github.com/example/plums@v1.0.0/plums", "src": "./src" } } |
       When I run `neoc install example/pears`
       Then it prints a line containing "warning: it loads `@plums`, which its neoc.toml does not name"
 
@@ -279,10 +288,12 @@ Feature: Install packages
         | example/pears        | ../x.luau | return 1                                    | not every system can have                    |
         | pears                | init.luau | return 1                                    | `pears` is not a repository on GitHub        |
 
-    Scenario: A file cannot be written
-      Given `example/pears` has released `v1.0.0` with the files:
+    Scenario: A folder cannot be made
+      Given `other/figs` has released `v1.0.0` with the files:
         | init.luau | return 1 |
-      And a folder `neoc.lock` in the way
+      And `example/pears` has released `v1.0.0` with the files:
+        | neoc.toml | dependencies.figs = "other/figs@v1.0.0" |
+      And a file `neoc_packages/github.com/other` in the way
       When I run `neoc install example/pears`
       Then it exits with status 1
       And my project is as it was

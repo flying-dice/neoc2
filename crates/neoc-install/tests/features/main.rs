@@ -5,7 +5,7 @@ mod github;
 use std::{
     collections::BTreeMap,
     env::consts::{DLL_SUFFIX, EXE_SUFFIX},
-    fs,
+    fs, mem,
     path::{Path, PathBuf},
     process::{Command, Output},
 };
@@ -149,12 +149,20 @@ fn a_file(world: &mut World, file: String, step: &Step) {
     fs::write(world.project.path().join(file), text(step)).unwrap();
 }
 
-/// No other program can put a file there.
-#[given(regex = "^a folder `(.+)` in the way$")]
-fn a_folder_in_the_way(world: &mut World, folder: String) {
-    let folder = world.project.path().join(folder);
-    let _ = fs::remove_file(&folder);
-    fs::create_dir(folder).unwrap();
+/// So that no folder can have this name.
+#[given(regex = "^a file `(.+)` in the way$")]
+fn a_file_in_the_way(world: &mut World, file: String) {
+    fs::write(world.project.path().join(file), "").unwrap();
+}
+
+#[given("somebody else has locked my project again")]
+fn somebody_else_has_locked(world: &mut World) {
+    let mine = mem::replace(&mut world.project, TempDir::new().unwrap());
+    let theirs = world.project.path().to_owned();
+    fs::copy(mine.path().join("neoc.toml"), theirs.join("neoc.toml")).unwrap();
+    i_ran(world, "install".to_owned());
+    fs::copy(theirs.join("neoc.lock"), mine.path().join("neoc.lock")).unwrap();
+    world.project = mine;
 }
 
 #[given("GitHub cannot be reached")]

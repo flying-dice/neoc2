@@ -1,4 +1,4 @@
-use std::{env, sync::Once, time::Duration};
+use std::{env, time::Duration};
 
 use rustls::crypto::aws_lc_rs;
 use semver::Version;
@@ -26,11 +26,8 @@ pub struct GitHub {
 
 impl GitHub {
     pub fn new() -> Self {
-        static CHOOSE_CRYPTOGRAPHY: Once = Once::new();
-        CHOOSE_CRYPTOGRAPHY.call_once(|| {
-            // Fails if the program has chosen another one already, which serves as well.
-            let _ = aws_lc_rs::default_provider().install_default();
-        });
+        // Fails if one is chosen already, which serves as well.
+        let _ = aws_lc_rs::default_provider().install_default();
         let tls = TlsConfig::builder()
             .root_certs(RootCerts::PlatformVerifier)
             .build();
@@ -60,6 +57,11 @@ impl GitHub {
             .path()
             .rsplit_once("/releases/tag/")
             .ok_or_else(|| format!("`{repository}` has no release"))?;
+        if !tag.starts_with('v') {
+            return Err(format!(
+                "the latest release of `{repository}` is `{tag}`, but a version must be a tag such as `v1.2.0`"
+            ));
+        }
         parse_version(tag).map_err(|error| format!("the latest release of `{repository}`: {error}"))
     }
 
@@ -70,7 +72,12 @@ impl GitHub {
             release.repository,
             release.tag()
         ))?
-        .ok_or_else(|| format!("GitHub has no public `{release}`"))
+        .ok_or_else(|| {
+            format!(
+                "GitHub has no public `{release}`, with a tag `{}`",
+                release.tag()
+            )
+        })
     }
 
     /// A file that was added to the release.

@@ -10,13 +10,13 @@ use crate::{
     lock::{self, Lock, Package, Packages},
     manifest::{self, Manifest},
     names::{self, Dependencies},
-    project::{Changes, FROM_PROJECT, PACKAGES, Project, aliases_for, folder_of, in_file},
+    project::{
+        Changes, FROM_PACKAGE, FROM_PROJECT, PACKAGES, Project, aliases_for, folder_of, in_file,
+    },
     release::{Release, Repository, parse_version},
     select::select,
 };
 
-/// The path to the folder of all packages, from the aliases that neoc writes for a package.
-const FROM_PACKAGE: &str = "../../..";
 const IGNORE_ALL: &str = "# Written by `neoc install`, which gets all of this again.\n*\n";
 
 /// What `neoc install` is asked to do.
@@ -34,28 +34,49 @@ pub enum Request {
 pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     let project = Project::find()?;
     let github = GitHub::new();
+    let read_files = || [manifest::FILE, lock::FILE, aliases::FILE].map(|file| project.read(file));
+    let before = read_files();
     let mut manifest = read_manifest(&project)?;
     if let Request::Package(wanted) = request {
         add(&mut manifest, wanted, &github)?;
     }
-    let old_lock = read_lock(&project)?;
-    let had_dependencies = !old_lock.dependencies.is_empty();
-    let mut downloads = Downloads::new(github);
-    let lock = if old_lock.dependencies == manifest.dependencies {
-        old_lock
-    } else if matches!(request, Request::Locked) {
-        return Err(format!(
-            "{} does not fit {}. Run `neoc install` and commit both",
-            lock::FILE,
-            manifest::FILE
-        ));
-    } else {
-        update(&old_lock, &manifest, &mut downloads)?
-    };
-    if lock.dependencies.is_empty() && !had_dependencies {
+    let mut lock = read_lock(&project)?;
+    let is_locked = lock.dependencies == manifest.dependencies;
+    if is_locked && lock.dependencies.is_empty() {
         return Ok(vec!["nothing to install".to_owned()]);
     }
-    write(&project, &manifest, &lock, &mut downloads)
+    let mut downloads = Downloads::new(github);
+    if !is_locked {
+        if matches!(request, Request::Locked) {
+            return Err(format!(
+                "{} does not fit {}. Run `neoc install` and commit both",
+                lock::FILE,
+                manifest::FILE
+            ));
+        }
+        lock = update(&lock, &manifest, &mut downloads)?;
+    }
+
+    let project_aliases = project_aliases(&project, &lock)?;
+    let temporary = project.temporary_folder()?;
+    let mut prepared = Prepared::new(&temporary.path().join("new"))?;
+    let mut report = prepare_packages(&project, &lock.packages, &mut downloads, &mut prepared)?;
+    prepared.add_file(&Path::new(PACKAGES).join(".gitignore"), IGNORE_ALL)?;
+    prepared.add_file(Path::new(aliases::FILE), &project_aliases)?;
+    if !is_locked {
+        prepared.add_file(Path::new(manifest::FILE), &manifest.text())?;
+        prepared.add_file(Path::new(lock::FILE), &lock.text())?;
+    }
+    if read_files() != before {
+        return Err("the project was changed in the meantime. Run `neoc install` again".to_owned());
+    }
+    prepared.move_into(Changes::new(&project, temporary)?)?;
+
+    report.extend(remove_unneeded(&project, &lock.packages));
+    if report.is_empty() {
+        report.push("everything is installed".to_owned());
+    }
+    Ok(report)
 }
 
 fn read_manifest(project: &Project) -> Result<Manifest, Error> {
@@ -139,20 +160,17 @@ fn update(old: &Lock, manifest: &Manifest, downloads: &mut Downloads) -> Result<
     })
 }
 
-/// Prepares everything in a temporary folder, then moves it into the project.
-fn write(
+/// Prepares the packages that are missing. Returns a line for each, and one for what is wrong with it.
+fn prepare_packages(
     project: &Project,
-    manifest: &Manifest,
-    lock: &Lock,
+    packages: &Packages,
     downloads: &mut Downloads,
+    prepared: &mut Prepared,
 ) -> Result<Vec<String>, Error> {
-    let project_aliases = project_aliases(project, lock)?;
-    let temporary = project.temporary_folder()?;
-    let mut prepared = Prepared::new(&temporary.path().join("new"))?;
     let mut report = Vec::new();
-    for package in lock.packages.values() {
+    for package in packages.values() {
         let place = folder_of(&package.release);
-        let aliases = package_aliases(package, &lock.packages)?;
+        let aliases = package_aliases(package, packages)?;
         if project.has(package) {
             // Its dependencies can have other versions now.
             prepared.add_file(&place.join(aliases::FILE), &aliases)?;
@@ -161,20 +179,10 @@ fn write(
         let folder = prepared.add_folder(&place)?;
         write_file(&folder.join(aliases::FILE), &aliases)?;
         let undeclared = downloads.write(package, &folder)?;
-        report.push(describe(package));
+        report.push(installed_line(package));
         report.extend(undeclared.map(|names| {
             format!("  warning: it loads {names}, which its neoc.toml does not name")
         }));
-    }
-    prepared.add_file(&Path::new(PACKAGES).join(".gitignore"), IGNORE_ALL)?;
-    prepared.add_file(Path::new(aliases::FILE), &project_aliases)?;
-    prepared.add_file(Path::new(manifest::FILE), &manifest.text())?;
-    prepared.add_file(Path::new(lock::FILE), &lock.text())?;
-    prepared.move_into(project, &temporary.path().join("old"))?;
-
-    report.extend(remove_unneeded(project, &lock.packages));
-    if report.is_empty() {
-        report.push("everything is installed".to_owned());
     }
     Ok(report)
 }
@@ -208,14 +216,9 @@ impl Prepared {
         path
     }
 
-    /// `old` is for what they replace.
-    fn move_into(self, project: &Project, old: &Path) -> Result<(), Error> {
-        create_folder(old)?;
-        let mut changes = Changes::new(project, old);
+    fn move_into(self, mut changes: Changes) -> Result<(), Error> {
         for (new, place) in &self.moves {
-            if !project.has_same(new, place) {
-                changes.put(new, place)?;
-            }
+            changes.put(new, place)?;
         }
         changes.keep();
         Ok(())
@@ -231,7 +234,7 @@ fn write_file(file: &Path, text: &str) -> Result<(), Error> {
     fs::write(file, text).map_err(|error| in_file(file, &error))
 }
 
-fn describe(package: &Package) -> String {
+fn installed_line(package: &Package) -> String {
     let kind = if package.native.is_empty() {
         ""
     } else {

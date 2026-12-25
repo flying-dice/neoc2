@@ -2,7 +2,7 @@ use std::{fmt, str::FromStr};
 
 use semver::Version;
 
-use crate::Error;
+use crate::{Error, names};
 
 /// A repository on GitHub, in lower case, because GitHub does not tell upper from lower.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -21,13 +21,8 @@ impl FromStr for Repository {
     type Err = Error;
 
     fn from_str(text: &str) -> Result<Self, Error> {
-        // Both become names of folders.
-        let is_name = |name: &str| {
-            let is_allowed = |byte: u8| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte);
-            name.bytes().all(is_allowed) && !name.trim_matches('.').is_empty()
-        };
         match text.split_once('/') {
-            Some((owner, name)) if is_name(owner) && is_name(name) => Ok(Self {
+            Some((owner, name)) if names::is_valid(owner) && names::is_valid(name) => Ok(Self {
                 owner: owner.to_ascii_lowercase(),
                 name: name.to_ascii_lowercase(),
             }),

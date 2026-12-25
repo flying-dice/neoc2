@@ -8,7 +8,7 @@ use crate::{
     github::GitHub,
     lock::Package,
     manifest::{self, Manifest},
-    project::{FROM_PROJECT, files_in, in_file, library_in},
+    project::{FROM_PROJECT, files_in, in_file, library_in, write_record},
     release::Release,
     system, undeclared,
 };
@@ -34,6 +34,9 @@ impl Downloads {
     pub fn describe(&mut self, release: &Release) -> Result<Package, Error> {
         let files = self.files(release)?;
         let origin = Path::new(&release.to_string()).join(manifest::FILE);
+        if files.has(manifest::FILE) && files.text(manifest::FILE).is_none() {
+            return Err(format!("{}: it is not a text in UTF-8", origin.display()));
+        }
         let manifest = Manifest::parse(files.text(manifest::FILE).unwrap_or_default(), &origin)?;
         let checksum = files.checksum();
         let has_types = files.text(system::TYPES).is_some();
@@ -104,6 +107,7 @@ impl Downloads {
         if let Some(library) = library {
             fs::write(library_in(folder, release), library).map_err(in_folder)?;
         }
+        write_record(folder, package).map_err(in_folder)?;
         Ok((!undeclared.is_empty()).then(|| undeclared.join(", ")))
     }
 

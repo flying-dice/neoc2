@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use toml_edit::{DocumentMut, Item, Table, value};
+use toml_edit::{DocumentMut, Item, Table, Value};
 
 use crate::{
     Error,
@@ -39,7 +39,12 @@ impl Manifest {
             .document
             .entry("dependencies")
             .or_insert(Item::Table(Table::new()));
-        table[name] = value(release.to_string());
+        let mut text = Value::from(release.to_string());
+        if let Some(old) = table.get(name).and_then(Item::as_value) {
+            // The comment behind it.
+            *text.decor_mut() = old.decor().clone();
+        }
+        table[name] = Item::Value(text);
         self.dependencies.insert(name.to_owned(), release.clone());
     }
 
@@ -106,9 +111,10 @@ mod tests {
         let mut manifest =
             parse("# Mine\n[dependencies]\nplums = \"a/plums@v1.0.0\" # old\n").unwrap();
         manifest.set_dependency("pears", &"a/pears@v2.0.0".parse().unwrap());
+        manifest.set_dependency("plums", &"a/plums@v1.1.0".parse().unwrap());
         assert_eq!(
             manifest.text(),
-            "# Mine\n[dependencies]\nplums = \"a/plums@v1.0.0\" # old\npears = \"a/pears@v2.0.0\"\n"
+            "# Mine\n[dependencies]\nplums = \"a/plums@v1.1.0\" # old\npears = \"a/pears@v2.0.0\"\n"
         );
     }
 

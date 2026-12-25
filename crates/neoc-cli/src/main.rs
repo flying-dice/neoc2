@@ -15,7 +15,7 @@ fn main() -> ExitCode {
     }
     let native = arguments.next_if(|first| first == "--no-native").is_none();
     let Some(file) = arguments.next() else {
-        eprintln!("usage: neoc [--no-native] FILE\n       neoc install [PACKAGE]");
+        eprintln!("usage: neoc [--no-native] FILE\n       neoc install [--locked | PACKAGE]");
         return ExitCode::FAILURE;
     };
     if let Err(error) = run(Path::new(&file), native) {

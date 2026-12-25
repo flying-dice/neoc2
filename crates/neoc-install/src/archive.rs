@@ -14,16 +14,11 @@ use crate::{Error, checksum};
 const LARGEST: u64 = 1 << 29;
 
 /// The files of a package by their paths, which have `/` on every system.
-pub struct Files(BTreeMap<String, File>);
-
-struct File {
-    content: Vec<u8>,
-    is_program: bool,
-}
+pub struct Files(BTreeMap<String, Vec<u8>>);
 
 impl Files {
     /// Unpacks what GitHub makes of a tag: all files, in one folder that is left out here. Links are left out too, because
-    /// not every system has them.
+    /// not every system has them, and no file is marked as a program.
     pub fn unpack(archive: &[u8]) -> Result<Self, Error> {
         let mut unpacked = GzDecoder::new(archive).take(LARGEST);
         let files = Self::read(&mut unpacked);
@@ -42,16 +37,9 @@ impl Files {
                 continue;
             }
             let path = path_in_package(&entry.path().map_err(broken)?)?;
-            let is_program = entry.header().mode().map_err(broken)? & 0o100 != 0;
             let mut content = Vec::new();
             entry.read_to_end(&mut content).map_err(broken)?;
-            files.insert(
-                path,
-                File {
-                    content,
-                    is_program,
-                },
-            );
+            files.insert(path, content);
         }
         check_names(files.keys())?;
         Ok(Self(files))
@@ -63,16 +51,16 @@ impl Files {
         let lines = self
             .0
             .iter()
-            .map(|(path, file)| format!("{}  {path}\n", checksum::of(&file.content)));
+            .map(|(path, content)| format!("{}  {path}\n", checksum::of(content)));
         checksum::of(lines.collect::<String>().as_bytes())
     }
 
+    /// `None` if there is no such file, or if it is not a text.
     pub fn text(&self, path: &str) -> Option<&str> {
-        str::from_utf8(&self.0.get(path)?.content).ok()
+        str::from_utf8(self.0.get(path)?).ok()
     }
 
-    #[cfg(test)]
-    fn has(&self, path: &str) -> bool {
+    pub fn has(&self, path: &str) -> bool {
         self.0.contains_key(path)
     }
 
@@ -84,32 +72,15 @@ impl Files {
 
     pub fn write(&self, folder: &Path) -> io::Result<()> {
         fs::create_dir_all(folder)?;
-        for (path, file) in &self.0 {
+        for (path, content) in &self.0 {
             let path = folder.join(path);
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent)?;
             }
-            fs::write(&path, &file.content)?;
-            if file.is_program {
-                make_program(&path)?;
-            }
+            fs::write(&path, content)?;
         }
         Ok(())
     }
-}
-
-#[cfg(unix)]
-fn make_program(file: &Path) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-
-    let mode = fs::metadata(file)?.permissions().mode();
-    // Whoever may read it may run it.
-    fs::set_permissions(file, fs::Permissions::from_mode(mode | (mode & 0o444) >> 2))
-}
-
-#[cfg(not(unix))]
-fn make_program(_: &Path) -> io::Result<()> {
-    Ok(())
 }
 
 /// Leaves out the first folder. Refuses a path that leads elsewhere, or that only some systems can have.
