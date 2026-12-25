@@ -25,7 +25,7 @@ pub enum Error {
         path: PathBuf,
         error: io::Error,
     },
-    /// The same between two paths, with the word that is between them in a sentence.
+    /// The same for something that leads to `path` and is made at `other`.
     Paths {
         action: &'static str,
         path: PathBuf,

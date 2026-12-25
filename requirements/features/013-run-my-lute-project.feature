@@ -155,7 +155,7 @@ Feature: Run my Lute project
       closed
       """
 
-  Scenario: A script can only write texts
+  Scenario: A script that writes `nil` behind a text writes nothing
     Given a file `main.luau` containing:
       """
       require("@lute/io").write("pears", nil)
@@ -194,7 +194,9 @@ Feature: Run my Lute project
       print(tostring(duration.create(4, 2) / 3))
       print(tostring(duration.seconds(3) / 2.5), tostring(duration.milliseconds(800) * 1.5))
       print(duration.create(18143999, 999999999):toDays())
-      print(tostring(duration.nanoseconds(2 ^ 33 * 1e9 + 999999488)))
+      print(tostring(duration.nanoseconds(2 ^ 33 * 1e9 + 999999488))) -- `//` gives a second too many
+      print(tostring(duration.milliseconds(2 ^ 62 + 25600)))
+      print(tostring(duration.seconds(2 ^ 47 + 2 ^ 45) * (0.5 + 2 ^ -53)))
       """
     When I run `neoc main.luau`
     Then stdout is:
@@ -205,6 +207,8 @@ Feature: Run my Lute project
       1.200000000	1.200000000
       209
       8589934592.999999488
+      4611686018427413.504000000
+      87960930222080.019531250
       """
 
   Scenario: The programs that a script starts see the environment that it has set
@@ -222,9 +226,12 @@ Feature: Run my Lute project
     And a file `child.luau` containing:
       """
       local env = require("@lute/process").env
-      local found = {}
-      for name, value in env do found[string.upper(name)] = value end -- Windows may keep `pears`
-      print(env.PEARS, found.PEARS, env.PLUMS)
+      local found
+      for name, value in env do
+        -- Windows may keep `pears`, which is another variable elsewhere.
+        if string.upper(name) == "PEARS" and value == env.PEARS then found = value end
+      end
+      print(env.PEARS, found, env.PLUMS)
       """
     When I run `neoc --allow=environment,programs main.luau`
     Then stdout is:

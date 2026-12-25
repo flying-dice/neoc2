@@ -4,6 +4,8 @@
 //! because another thread can read it meanwhile. The changes belong to a thread, because `neoc` gives each VM a thread of
 //! its own, which ends with it. So no script gets those of another VM.
 
+#[cfg(windows)]
+use std::cmp::Ordering;
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -16,18 +18,49 @@ use crate::{error::Error, os_text};
 
 /// What a script has changed.
 struct Changes {
-    /// By the [`key`] of the name.
-    variables: BTreeMap<OsString, Change>,
+    /// The value of each, or `None` if it was removed.
+    variables: BTreeMap<Name, Option<OsString>>,
     /// Of all of them together.
     size: usize,
 }
 
-struct Change {
-    /// As the script wrote it.
-    name: OsString,
-    /// `None` if it was removed.
-    value: Option<OsString>,
+/// The name of a variable, as the script wrote it. Two that the system takes for the same are equal.
+#[cfg_attr(not(windows), derive(PartialEq, Eq, PartialOrd, Ord))]
+struct Name(OsString);
+
+/// Windows does not tell `Path` from `PATH`. Which letters are the same differs between its versions, and only
+/// [`Command`] tells it without unsafe code: it keeps variables in the order of their names, and each only once.
+#[cfg(windows)]
+impl Ord for Name {
+    fn cmp(&self, other: &Self) -> Ordering {
+        let mut both = Command::new("");
+        both.env(&self.0, "").env(&other.0, "");
+        let mut names = both.get_envs().map(|(name, _)| name);
+        let first = names.next();
+        match names.next() {
+            None => Ordering::Equal,
+            Some(_) if first == Some(&self.0) => Ordering::Less,
+            Some(_) => Ordering::Greater,
+        }
+    }
 }
+
+#[cfg(windows)]
+impl PartialOrd for Name {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[cfg(windows)]
+impl PartialEq for Name {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+#[cfg(windows)]
+impl Eq for Name {}
 
 /// For all changes together. No system gives a program as much in its variables.
 const MAX_SIZE_OF_CHANGES: usize = 64 << 20;
@@ -37,14 +70,7 @@ const OVERHEAD_OF_CHANGE: usize = 256;
 
 /// How much memory a change takes, so that many short ones count too.
 fn size_of_change(name: &OsStr, value: Option<&OsStr>) -> usize {
-    // The key is as long as the name.
-    2 * name.len() + value.map_or(0, OsStr::len) + OVERHEAD_OF_CHANGE
-}
-
-impl Change {
-    fn size(&self) -> usize {
-        size_of_change(&self.name, self.value.as_deref())
-    }
+    name.len() + value.map_or(0, OsStr::len) + OVERHEAD_OF_CHANGE
 }
 
 thread_local! {
@@ -70,19 +96,23 @@ pub fn set(name: &[u8], value: Option<&[u8]>) -> Result<(), Error> {
     let name = checked_name(name)?.to_owned();
     let value = value.map(|value| checked_value(&name, value)).transpose()?;
     CHANGES.with_borrow_mut(|changes| {
-        let key = key(&name);
-        let before = changes.variables.get(&key).map_or(0, Change::size);
-        if value == env::var_os(&name).as_deref() {
-            changes.variables.remove(&key);
+        let is_unchanged = value == env::var_os(&name).as_deref();
+        let size = size_of_change(&name, value);
+        let name = Name(name);
+        let before = changes.variables.get_key_value(&name);
+        let before = before.map_or(0, |(name, value)| size_of_change(&name.0, value.as_deref()));
+        if is_unchanged {
+            changes.variables.remove(&name);
             changes.size -= before;
             return Ok(());
         }
-        let size = changes.size - before + size_of_change(&name, value);
+        let size = changes.size - before + size;
         if size > MAX_SIZE_OF_CHANGES {
             return Err(Error::TooManyVariables);
         }
-        let value = value.map(OsStr::to_owned);
-        changes.variables.insert(key, Change { name, value });
+        // Otherwise it would keep the name as it was written before.
+        changes.variables.remove(&name);
+        changes.variables.insert(name, value.map(OsStr::to_owned));
         changes.size = size;
         Ok(())
     })
@@ -94,12 +124,10 @@ pub fn all() -> Result<Vec<Vec<u8>>, Error> {
     CHANGES.with_borrow(|changes| {
         let unchanged = env::vars_os().filter(|(name, _)| {
             let is_hidden = name.as_encoded_bytes().starts_with(b"=");
-            !is_hidden && !changes.variables.contains_key(&key(name))
+            !is_hidden && !changes.variables.contains_key(&Name(name.clone()))
         });
-        let changed = changes
-            .variables
-            .values()
-            .filter_map(|change| Some((change.name.clone(), change.value.clone()?)));
+        let changed = changes.variables.iter();
+        let changed = changed.filter_map(|(name, value)| Some((name.0.clone(), value.clone()?)));
         unchanged
             .chain(changed)
             .flat_map(|(name, value)| [name, value].map(os_text::into_bytes))
@@ -108,19 +136,19 @@ pub fn all() -> Result<Vec<Vec<u8>>, Error> {
 }
 
 pub(crate) fn value(name: &OsStr) -> Option<OsString> {
-    CHANGES.with_borrow(|changes| match changes.variables.get(&key(name)) {
-        Some(change) => change.value.clone(),
-        None => env::var_os(name),
+    CHANGES.with_borrow(|changes| {
+        let changed = changes.variables.get(&Name(name.to_owned())).cloned();
+        changed.unwrap_or_else(|| env::var_os(name))
     })
 }
 
 /// Gives the program what scripts see, and on top of it these variables: each name, and behind it the value.
 pub(crate) fn give_to(command: &mut Command, extra_variables: &[&[u8]]) -> Result<(), Error> {
     CHANGES.with_borrow(|changes| {
-        for Change { name, value } in changes.variables.values() {
+        for (name, value) in &changes.variables {
             match value {
-                Some(value) => command.env(name, value),
-                None => command.env_remove(name),
+                Some(value) => command.env(&name.0, value),
+                None => command.env_remove(&name.0),
             };
         }
     });
@@ -154,27 +182,6 @@ fn shown(name: &[u8]) -> String {
     String::from_utf8_lossy(name).into_owned()
 }
 
-/// The same for all names of one variable: Windows does not tell `Path` from `PATH`.
-fn key(name: &OsStr) -> OsString {
-    match name.to_str() {
-        Some(name) if cfg!(windows) => name.chars().map(upper_case).collect::<String>().into(),
-        _ => name.to_owned(),
-    }
-}
-
-/// As Windows does it, which leaves a letter as it is if it would become several, such as `ß`, or if it takes two units of
-/// UTF-16.
-fn upper_case(letter: char) -> char {
-    if letter.len_utf16() > 1 {
-        return letter;
-    }
-    let mut letters = letter.to_uppercase();
-    match (letters.next(), letters.next()) {
-        (Some(upper), None) => upper,
-        _ => letter,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::io::ErrorKind;
@@ -185,13 +192,13 @@ mod tests {
     fn a_change_is_seen_and_a_wrong_name_or_value_refused() {
         set(b"LUTE_PEARS", Some(b"3")).unwrap();
         assert_eq!(get(b"LUTE_PEARS").unwrap().unwrap(), b"3");
-        assert!(
-            all()
-                .unwrap()
-                .as_chunks()
-                .0
-                .contains(&[b"LUTE_PEARS".to_vec(), b"3".to_vec()])
-        );
+        // Windows may have it by another name, such as `lute_pears`.
+        let listed = all().unwrap();
+        let is_listed = |[name, value]: &[Vec<u8>; 2]| {
+            let name = Name(os_text::from_bytes(name).unwrap().to_owned());
+            name == Name("LUTE_PEARS".into()) && value == b"3"
+        };
+        assert!(listed.as_chunks().0.iter().any(is_listed));
         set(b"LUTE_PEARS", None).unwrap();
         assert_eq!(get(b"LUTE_PEARS").unwrap(), None);
         // Whoever runs the tests may have it.
@@ -239,7 +246,9 @@ mod tests {
     }
 
     #[test]
-    fn only_one_letter_becomes_one_letter() {
-        assert_eq!(['a', 'ä', 'ß', '1'].map(upper_case), ['A', 'Ä', 'ß', '1']);
+    fn names_have_an_order() {
+        let is_less = |one: &str, other: &str| Name(one.into()) < Name(other.into());
+        assert!(is_less("PEARS", "PLUMS") && !is_less("PLUMS", "PEARS"));
+        assert_eq!(Name("pears".into()) == Name("PEARS".into()), cfg!(windows));
     }
 }

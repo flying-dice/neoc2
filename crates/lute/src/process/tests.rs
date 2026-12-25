@@ -14,35 +14,57 @@ fn an_unknown_output_starts_nothing() {
     assert_eq!(refused.kind(), ErrorKind::InvalidInput);
 }
 
-/// It would never end by itself.
 #[cfg(unix)]
-#[test]
-fn a_program_that_writes_too_much_is_an_error_at_once() {
-    let mut endless = Command::new("yes");
-    let mut program = endless
+fn read_within(command: &str, size: usize) -> std::io::Result<[Vec<u8>; 2]> {
+    let mut program = Command::new("sh")
+        .args(["-c", command])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let refused = output_within(&mut program, 1000).unwrap_err();
-    assert_eq!(refused.kind(), ErrorKind::FileTooLarge);
-    program.kill().unwrap();
+    let (stdout, stderr) = (program.stdout.take(), program.stderr.take());
+    let output = read_both(stdout.unwrap(), stderr.unwrap(), size);
+    // If it has ended already, that is just as good.
+    let _ = program.kill();
     program.wait().unwrap();
+    output
+}
+
+/// It would never end by itself.
+#[cfg(unix)]
+#[test]
+fn a_program_that_writes_too_much_is_an_error_at_once() {
+    let refused = read_within("exec yes", 1000).unwrap_err();
+    assert_eq!(refused.kind(), ErrorKind::FileTooLarge);
+}
+
+/// What it leaves behind has nobody to write to any more, which ends it.
+#[cfg(unix)]
+#[test]
+fn both_outputs_are_closed_after_an_error() {
+    let folder = tempfile::TempDir::new().unwrap();
+    let ended = folder.path().join("ended");
+    let command = format!(
+        "(trap '' PIPE; while echo more >&2 2>/dev/null; do sleep 0.01; done; : > '{}') & exec yes",
+        ended.display()
+    );
+    read_within(&command, 1 << 20).unwrap_err();
+    let mut waits = 0;
+    while !ended.exists() {
+        waits += 1;
+        assert!(waits < 1000);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
 }
 
 #[cfg(unix)]
 #[test]
 fn both_outputs_can_be_as_long_as_allowed() {
-    let mut both = Command::new("sh");
-    both.args(["-c", "echo out; echo err >&2"]);
-    let mut program = both
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let written = output_within(&mut program, 4).unwrap();
+    let written = read_within("echo out; echo err >&2", 4).unwrap();
     assert_eq!(written, [b"out\n", b"err\n"]);
-    program.wait().unwrap();
+    let long = "head -c 1000000 /dev/zero";
+    let [stdout, stderr] = read_within(&format!("{long} >&2; {long}"), 1_000_000).unwrap();
+    assert_eq!([stdout.len(), stderr.len()], [1_000_000; 2]);
 }
 
 #[test]

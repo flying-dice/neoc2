@@ -10,64 +10,98 @@ pub fn now() -> f64 {
 
 const NANOSECONDS_PER_SECOND: u128 = 1_000_000_000;
 
-/// A duration times `factor`, as whole seconds and the nanoseconds on top of them. A part of a nanosecond is left out if
-/// the factor is a whole number, and rounded if not, because 0.7 is stored as a little less than that. Below 0 if the
-/// factor is and the duration is not 0, and infinite or no number if the result is.
+/// A duration times `factor`, as whole seconds and the nanoseconds on top of them. A part of a nanosecond is rounded,
+/// because 0.7 is stored as a little less than that. Below 0 if the result is, and infinite or no number if that is.
 pub fn multiply(seconds: f64, nanoseconds: f64, factor: f64) -> (f64, f64) {
     let exact = || {
         let nanoseconds = in_nanoseconds(seconds, nanoseconds)?;
-        let (numerator, denominator) = fraction(factor)?;
-        rounded(nanoseconds.checked_mul(numerator)?, denominator)
+        let (numerator, halvings) = fraction(factor)?;
+        halved(nanoseconds, numerator, halvings)
     };
-    exact().unwrap_or_else(|| {
-        let is_rounded = factor.fract() != 0.0;
-        carry(seconds * factor, nanoseconds * factor, is_rounded)
-    })
+    let inexact = || seconds * factor + nanoseconds * factor / NANOSECONDS_PER_SECOND as f64;
+    exact().map_or_else(|| (inexact().floor(), 0.0), split)
 }
 
-/// As [`multiply`], for a duration that is divided.
+/// As [`multiply`], for a duration that is divided. A part of a nanosecond is left out if the divisor is a whole number.
 pub fn divide(seconds: f64, nanoseconds: f64, divisor: f64) -> (f64, f64) {
     let exact = || {
         let nanoseconds = in_nanoseconds(seconds, nanoseconds)?;
-        let (numerator, denominator) = fraction(divisor)?;
-        if denominator == 1 {
-            return nanoseconds.checked_div(numerator).map(split);
-        }
-        rounded(nanoseconds.checked_mul(denominator)?, numerator)
+        let (numerator, halvings) = fraction(divisor)?;
+        divided(nanoseconds, numerator, halvings)
     };
-    exact().unwrap_or_else(|| {
-        let is_rounded = divisor.fract() != 0.0;
-        carry(seconds / divisor, nanoseconds / divisor, is_rounded)
-    })
+    let inexact = || seconds / divisor + nanoseconds / divisor / NANOSECONDS_PER_SECOND as f64;
+    exact().map_or_else(|| (inexact().floor(), 0.0), split)
 }
 
 fn in_nanoseconds(seconds: f64, nanoseconds: f64) -> Option<u128> {
     Some(whole(seconds)? * NANOSECONDS_PER_SECOND + whole(nanoseconds)?)
 }
 
-/// Nothing from 2^53 on, where a number no longer stands for one whole number only.
+/// Nothing if it is below 0, or so large that a `u128` has no room for as many seconds in nanoseconds.
 fn whole(number: f64) -> Option<u128> {
-    let is_whole = (0.0..9_007_199_254_740_992.0).contains(&number) && number.fract() == 0.0;
-    is_whole.then_some(number as u128)
+    let (numerator, halvings) = fraction(number)?;
+    (halvings == 0).then_some(numerator)
 }
 
-/// The two whole numbers that this one is exactly, as a numerator and a denominator. Nothing if it is below 0 or needs
-/// large ones.
-fn fraction(number: f64) -> Option<(u128, u128)> {
-    /// Until then, the denominator fits into a `u128`.
-    const MAX_HALVINGS: i32 = 126;
+/// The whole number, below 2^97, that this one is exactly if it is halved so often. Not halved at all if this is a whole
+/// number, and else below 2^53. Nothing if it is below 0 or larger than that.
+fn fraction(number: f64) -> Option<(u128, u32)> {
+    const TOO_LARGE: f64 = (1_u128 << 97) as f64;
+    // A number is stored as a whole one with these bits, and how often to double it, plus 1075.
+    const BITS: u32 = f64::MANTISSA_DIGITS - 1;
+    const NOT_DOUBLED: u32 = 1075;
 
-    // A number is stored as a whole one, and how often to halve it.
-    let doubled = |times| number * 2_f64.powi(times);
-    let halvings = (0..=MAX_HALVINGS).find(|&times| doubled(times).fract() == 0.0)?;
-    Some((whole(doubled(halvings))?, 1 << halvings))
+    if !(0.0..TOO_LARGE).contains(&number) {
+        return None;
+    }
+    if number.fract() == 0.0 {
+        return Some((number as u128, 0));
+    }
+    let stored = number.to_bits();
+    let (doublings, bits) = ((stored >> BITS) as u32, stored & ((1 << BITS) - 1));
+    let (doublings, whole) = match doublings {
+        0 => (1, bits),
+        _ => (doublings, bits | 1 << BITS),
+    };
+    // It is no whole number, so there are fewer of those than halvings.
+    let zeros = whole.trailing_zeros();
+    Some((u128::from(whole >> zeros), NOT_DOUBLED - doublings - zeros))
 }
 
-fn rounded(numerator: u128, denominator: u128) -> Option<(f64, f64)> {
-    let nanoseconds = numerator
-        .checked_add(denominator / 2)?
-        .checked_div(denominator)?;
-    Some(split(nanoseconds))
+/// The product, halved so often and rounded. Nothing if that needs more than 128 bits.
+fn halved(nanoseconds: u128, numerator: u128, halvings: u32) -> Option<u128> {
+    if halvings == 0 {
+        return nanoseconds.checked_mul(numerator);
+    }
+    // The product can need more than 128 bits, so this keeps its last 64 apart. The numerator is below 2^53.
+    const LAST: u128 = u64::MAX as u128;
+    let last = (nanoseconds & LAST) * numerator;
+    let first = (nanoseconds >> 64) * numerator + (last >> 64);
+    let last = last & LAST;
+    let half = |halvings: u32| 1_u128.checked_shl(halvings - 1).unwrap_or(0);
+    if halvings > 64 {
+        let halvings = halvings - 64;
+        return Some((first + half(halvings)).checked_shr(halvings).unwrap_or(0));
+    }
+    let first = first.checked_mul(1 << (64 - halvings))?;
+    first.checked_add((last + half(halvings)) >> halvings)
+}
+
+/// The quotient, doubled as often as the divisor is halved. Rounded if that is at all, and else without its fraction.
+/// Nothing if the divisor is 0 or the result needs more than 128 bits.
+fn divided(nanoseconds: u128, divisor: u128, halvings: u32) -> Option<u128> {
+    let mut quotient = nanoseconds.checked_div(divisor)?;
+    let mut rest = nanoseconds % divisor;
+    for _ in 0..halvings {
+        rest *= 2;
+        let is_more = rest >= divisor;
+        quotient = quotient.checked_mul(2)? + u128::from(is_more);
+        if is_more {
+            rest -= divisor;
+        }
+    }
+    let is_rounded_up = halvings > 0 && rest * 2 >= divisor;
+    quotient.checked_add(is_rounded_up.into())
 }
 
 fn split(nanoseconds: u128) -> (f64, f64) {
@@ -76,25 +110,6 @@ fn split(nanoseconds: u128) -> (f64, f64) {
         nanoseconds % NANOSECONDS_PER_SECOND,
     );
     (seconds as f64, rest as f64)
-}
-
-/// The part of a second in the seconds becomes nanoseconds, and a billion of those a second.
-fn carry(seconds: f64, nanoseconds: f64, is_rounded: bool) -> (f64, f64) {
-    // Below 0 it only matters whether it is infinite. What is just below would become 0.
-    if seconds < 0.0 || nanoseconds < 0.0 {
-        return (seconds.min(nanoseconds).min(-1.0), 0.0);
-    }
-    let per_second = NANOSECONDS_PER_SECOND as f64;
-    let nanoseconds = seconds.fract() * per_second + nanoseconds;
-    let nanoseconds = if is_rounded {
-        nanoseconds.round()
-    } else {
-        nanoseconds.floor()
-    };
-    (
-        seconds.floor() + (nanoseconds / per_second).floor(),
-        nanoseconds % per_second,
-    )
 }
 
 #[cfg(test)]
@@ -108,6 +123,11 @@ mod tests {
                 multiply(0.0, 999_999_999.0, 1_000_000_001.0),
                 (999_999_999.0, 999_999_999.0),
             ),
+            (multiply(0.0, 3.0, 1e16 + 2.0), (30_000_000.0, 6.0)),
+            (
+                divide(2_f64.powi(62) + 25600.0, 0.0, 1000.0),
+                (4_611_686_018_427_413.0, 504_000_000.0),
+            ),
             (divide(4.0, 2.0, 3.0), (1.0, 333_333_334.0)),
             (multiply(1.0, 500_000_000.0, 0.0), (0.0, 0.0)),
             (multiply(1.0, 500_000_000.0, 0.5), (0.0, 750_000_000.0)),
@@ -115,10 +135,20 @@ mod tests {
             (multiply(1.0, 0.0, 0.7), (0.0, 700_000_000.0)),
             (divide(3.0, 0.0, 2.5), (1.0, 200_000_000.0)),
             (divide(1.0, 0.0, 0.1), (10.0, 0.0)),
-            // Too large to be exact.
-            (multiply(9e15, 0.0, 0.1), (9e14, 0.0)),
+            // Beyond 128 bits on the way. 0.1 is stored as a little more than that.
+            (multiply(9e15, 0.0, 0.1), (9e14, 49_960_036.0)),
+            (
+                multiply(2_f64.powi(47) + 2_f64.powi(45), 0.0, 0.5 + 2_f64.powi(-53)),
+                (87_960_930_222_080.0, 19_531_250.0),
+            ),
+            (
+                divide(9e15, 1.0, 0.7),
+                (12_857_142_857_142_857.0, 958_531_203.0),
+            ),
             (divide(1.0, 0.0, 1e300), (0.0, 0.0)),
             (multiply(1.0, 0.0, 1e-300), (0.0, 0.0)),
+            (multiply(9e15, 0.0, f64::from_bits(1)), (0.0, 0.0)),
+            (multiply(9e15, 0.0, 0.75), (6.75e15, 0.0)),
             (multiply(1e15, 0.0, 6e-25), (0.0, 1.0)),
         ];
         for (result, expected) in results {
