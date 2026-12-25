@@ -3,14 +3,11 @@
 mod handles;
 
 use std::{
-    fs::{self, File, FileType, OpenOptions},
+    fs::{self, FileType, OpenOptions},
     io::{self, Read, Write},
-    path::{Path, PathBuf},
+    path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
-
-use same_file::Handle;
-use tempfile::NamedTempFile;
 
 use crate::{error::Error, os_text};
 
@@ -137,18 +134,15 @@ pub fn metadata(path: &[u8]) -> Result<Metadata, Error> {
 }
 
 /// `(type, size, read_only, created, accessed, modified)`: the type as [`file_type`] says it, the size in bytes, and the
-/// times in nanoseconds since 1970, or for one before 1677 or after 2262 the closest that an `i64` can be. `read_only` is what the file system has noted for it,
-/// and does not say whether this program may write to it. Not every system says when it was created.
+/// times in nanoseconds since 1970, or for one before that or after 2262 the closest that there is. `read_only` is what
+/// the file system has noted for it, and does not say whether this program may write to it. Not every system says when it
+/// was created.
 pub type Metadata = (String, f64, bool, Option<i64>, i64, i64);
 
-/// As far as an `i64` reaches.
+/// As far as an `i64` reaches, but not below 0, because no duration in Lute is.
 fn nanoseconds_since_1970(time: SystemTime) -> i64 {
-    match time.duration_since(UNIX_EPOCH) {
-        Ok(since) => i64::try_from(since.as_nanos()).unwrap_or(i64::MAX),
-        Err(before) => 0_i64
-            .checked_sub_unsigned(before.duration().as_nanos().try_into().unwrap_or(u64::MAX))
-            .unwrap_or(i64::MIN),
-    }
+    let since = time.duration_since(UNIX_EPOCH).unwrap_or_default();
+    i64::try_from(since.as_nanos()).unwrap_or(i64::MAX)
 }
 
 /// Makes a folder in one that is there.
@@ -228,127 +222,39 @@ fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
     }
 }
 
-/// Copies the file: a new one takes the place of the target in one step, when all is in it. So whoever has the old one
-/// open, or another name for it, keeps that one. The new file belongs to whoever runs this, and has the permissions of
-/// the source, except the set-user-ID, set-group-ID and sticky bits, and what the umask takes away. If its folder gives
-/// it another group than the source has, the group and all others may only do what both of them could. Lute differs,
-/// which writes into a target that is there.
+/// Copies the content of a file and its permissions, as [`std::fs::copy`] does, and as Lute does: into the target if that
+/// is there. The source must be a regular file. The target can be another thing that takes bytes, such as a pipe.
 ///
-/// A target that may not be written is an error. A link stays, and the file that it leads to is replaced or made. What is
-/// no regular file, such as a pipe, is written to. A file copied onto itself stays as it is, whatever names it has.
-///
-/// # Limits
-/// - This is not safe from other programs that may change the folder of the target and do so at the same time. Links, the
-///   target and the new file are found by their paths, as Rust's library has no other way. So a link can lead elsewhere
-///   in between, or a file that has just come to be there is replaced.
-/// - Access control lists, which are all that Windows has, are not taken over, because Rust's library does not know them.
-///   The new file has the one that its folder gives it. So copy a private file into a folder that is private as well.
-/// - Windows can refuse to replace a file that is open, which is an error.
+/// Unlike there, a file that is copied onto itself stays whole, whatever names it has.
 pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
     let (source, target) = (path_of(source)?, path_of(target)?);
     copy_file(source, target).map_err(failed_between("Error copying file", source, "to", target))
 }
 
 fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
-    let mut source = open_copy_source(source)?;
-    let about_source = source.metadata()?;
-    if !about_source.is_file() {
+    // Before anything is opened, because opening a pipe waits for whoever writes to it.
+    if !fs::metadata(source)?.is_file() {
         let problem = "the source is not a regular file";
         return Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
     }
-    if leads_to(target, &Handle::from_file(source.try_clone()?)?) {
-        return Ok(());
-    }
-    let path = match OpenOptions::new().write(true).open(target) {
-        Ok(mut old) if !old.metadata()?.is_file() => {
-            return io::copy(&mut source, &mut old).map(|_| ());
-        }
-        Ok(_) => target.canonicalize()?,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => end_of_links(target)?,
-        Err(error) => return Err(error),
-    };
-    // A name alone has an empty path for its folder.
-    let folder = path.parent().filter(|folder| *folder != Path::new(""));
-    let mut new = new_file_like(&about_source, folder.unwrap_or(Path::new(".")))?;
-    io::copy(&mut source, &mut new)?;
-    let new = new.persist(path)?;
-    if cfg!(not(unix)) {
-        // Whether it is read only is all that there is to take over. On Windows, moving the file would undo that.
-        new.set_permissions(about_source.permissions())?;
+    if !is_same_file(source, target) {
+        fs::copy(source, target)?;
     }
     Ok(())
 }
 
-/// Where a file is made that is not there yet. Unlike `canonicalize`, this does not need it to be there.
-fn end_of_links(path: &Path) -> io::Result<PathBuf> {
-    // As many as Linux follows.
-    const MAX_LINKS: usize = 40;
-
-    let mut path = path.to_owned();
-    for _ in 0..=MAX_LINKS {
-        let Ok(next) = fs::read_link(&path) else {
-            return Ok(path);
-        };
-        path.pop();
-        path.push(next);
-    }
-    Err(io::Error::other("too many links lead to each other"))
-}
-
-/// Has its permissions from the start, because whoever opens a file can read it for as long as they like.
-#[cfg(unix)]
-fn new_file_like(about_source: &fs::Metadata, folder: &Path) -> io::Result<NamedTempFile> {
-    use std::os::unix::fs::MetadataExt;
-
-    let mode = about_source.mode() & 0o777;
-    let file = new_file(mode, folder)?;
-    // Only a file that is there shows which group the folder gives it. If it is another one, that file goes away while
-    // it is still empty.
-    if file.as_file().metadata()?.gid() == about_source.gid() {
-        return Ok(file);
-    }
-    new_file(mode_in_another_group(mode), folder)
-}
-
-#[cfg(unix)]
-fn new_file(mode: u32, folder: &Path) -> io::Result<NamedTempFile> {
-    let permissions = std::os::unix::fs::PermissionsExt::from_mode(mode);
-    tempfile::Builder::new()
-        .permissions(permissions)
-        .tempfile_in(folder)
-}
-
-/// Who was in the group can now be one of the others, and the other way round. So both may only do what both could.
-#[cfg(unix)]
-fn mode_in_another_group(mode: u32) -> u32 {
-    let of_both = (mode >> 3) & mode & 0o7;
-    mode & 0o700 | of_both << 3 | of_both
-}
-
-#[cfg(not(unix))]
-fn new_file_like(_: &fs::Metadata, folder: &Path) -> io::Result<NamedTempFile> {
-    NamedTempFile::new_in(folder)
-}
-
-/// On Unix this does not wait at a pipe until someone writes to it, so that its type can be looked at.
-fn open_copy_source(path: &Path) -> io::Result<File> {
-    let mut options = OpenOptions::new();
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
-    options.read(true).open(path)
-}
-
 /// Without opening what is there, which could wait.
 #[cfg(unix)]
-fn leads_to(path: &Path, file: &Handle) -> bool {
+fn is_same_file(path: &Path, other: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
 
-    fs::metadata(path).is_ok_and(|found| (found.dev(), found.ino()) == (file.dev(), file.ino()))
+    let place = |path| fs::metadata(path).map(|found| (found.dev(), found.ino()));
+    matches!((place(path), place(other)), (Ok(one), Ok(two)) if one == two)
 }
 
 #[cfg(not(unix))]
-fn leads_to(path: &Path, file: &Handle) -> bool {
-    Handle::from_path(path).is_ok_and(|found| found == *file)
+fn is_same_file(path: &Path, other: &Path) -> bool {
+    same_file::is_same_file(path, other).unwrap_or_default()
 }
 
 fn failed(action: &'static str, path: &Path) -> impl FnOnce(io::Error) -> Error {

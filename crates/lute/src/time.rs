@@ -10,25 +10,27 @@ pub fn now() -> f64 {
 
 const NANOSECONDS_PER_SECOND: u128 = 1_000_000_000;
 
-/// A duration times `factor`, as whole seconds and the nanoseconds on top of them. If the factor is a whole number, not
-/// a nanosecond is lost. Otherwise the nanoseconds can be a second or more. Below 0 if the factor is, and infinite or no
-/// number if the result is.
+/// A duration times `factor`, as whole seconds and the nanoseconds on top of them. A part of a nanosecond is left out if
+/// the factor is a whole number, and rounded if not, because 0.7 is stored as a little less than that. Below 0 if the
+/// factor is, and infinite or no number if the result is.
 pub fn multiply(seconds: f64, nanoseconds: f64, factor: f64) -> (f64, f64) {
     let exact = || {
         let nanoseconds = in_nanoseconds(seconds, nanoseconds)?;
-        nanoseconds.checked_mul(whole(factor)?).map(split)
+        let (above, below) = fraction(factor)?;
+        rounded(nanoseconds.checked_mul(above)?, below)
     };
-    exact().unwrap_or_else(|| {
-        let seconds = seconds * factor;
-        carry(seconds, nanoseconds * factor)
-    })
+    exact().unwrap_or_else(|| carry(seconds * factor, nanoseconds * factor))
 }
 
-/// As [`multiply`], for a duration that is divided. A part of a nanosecond is left out.
+/// As [`multiply`], for a duration that is divided.
 pub fn divide(seconds: f64, nanoseconds: f64, divisor: f64) -> (f64, f64) {
     let exact = || {
         let nanoseconds = in_nanoseconds(seconds, nanoseconds)?;
-        nanoseconds.checked_div(whole(divisor)?).map(split)
+        let (above, below) = fraction(divisor)?;
+        if below == 1 {
+            return nanoseconds.checked_div(above).map(split);
+        }
+        rounded(nanoseconds.checked_mul(below)?, above)
     };
     exact().unwrap_or_else(|| carry(seconds / divisor, nanoseconds / divisor))
 }
@@ -43,6 +45,19 @@ fn whole(number: f64) -> Option<u128> {
     is_whole.then_some(number as u128)
 }
 
+/// The two whole numbers that this one is exactly, one above the other. Nothing if it is below 0 or needs large ones.
+fn fraction(number: f64) -> Option<(u128, u128)> {
+    // A number is stored as a whole one, and how often to halve it.
+    let doubled = |times| number * 2_f64.powi(times);
+    let halvings = (0..127).find(|&times| doubled(times).fract() == 0.0)?;
+    Some((whole(doubled(halvings))?, 1 << halvings))
+}
+
+fn rounded(above: u128, below: u128) -> Option<(f64, f64)> {
+    let nanoseconds = above.checked_add(below / 2)?.checked_div(below)?;
+    Some(split(nanoseconds))
+}
+
 fn split(nanoseconds: u128) -> (f64, f64) {
     let (seconds, rest) = (
         nanoseconds / NANOSECONDS_PER_SECOND,
@@ -51,11 +66,14 @@ fn split(nanoseconds: u128) -> (f64, f64) {
     (seconds as f64, rest as f64)
 }
 
-/// The part of a second in the seconds becomes nanoseconds.
+/// The part of a second in the seconds becomes nanoseconds, and a billion of those a second.
 fn carry(seconds: f64, nanoseconds: f64) -> (f64, f64) {
-    let part = (seconds - seconds.floor()) * NANOSECONDS_PER_SECOND as f64;
-    let nanoseconds = (part + nanoseconds).floor();
-    (seconds.floor(), nanoseconds)
+    let per_second = NANOSECONDS_PER_SECOND as f64;
+    let nanoseconds = (seconds.rem_euclid(1.0) * per_second + nanoseconds).floor();
+    (
+        seconds.floor() + (nanoseconds / per_second).floor(),
+        nanoseconds.rem_euclid(per_second),
+    )
 }
 
 #[cfg(test)]
@@ -63,7 +81,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_whole_factor_or_divisor_loses_nothing() {
+    fn no_factor_or_divisor_loses_a_nanosecond() {
         let results = [
             (
                 multiply(0.0, 999_999_999.0, 1_000_000_001.0),
@@ -72,6 +90,14 @@ mod tests {
             (divide(4.0, 2.0, 3.0), (1.0, 333_333_334.0)),
             (multiply(1.0, 500_000_000.0, 0.0), (0.0, 0.0)),
             (multiply(1.0, 500_000_000.0, 0.5), (0.0, 750_000_000.0)),
+            (multiply(0.0, 800_000_000.0, 1.5), (1.0, 200_000_000.0)),
+            (multiply(1.0, 0.0, 0.7), (0.0, 700_000_000.0)),
+            (divide(3.0, 0.0, 2.5), (1.0, 200_000_000.0)),
+            (divide(1.0, 0.0, 0.1), (10.0, 0.0)),
+            // Too large to be exact.
+            (multiply(9e15, 0.0, 0.1), (9e14, 0.0)),
+            (divide(1.0, 0.0, 1e300), (0.0, 0.0)),
+            (multiply(1.0, 0.0, 1e-300), (0.0, 0.0)),
         ];
         for (result, expected) in results {
             assert_eq!(result, expected);
