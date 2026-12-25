@@ -1,6 +1,32 @@
 //! What a question needs of the terminal, which is a different system on Windows.
 
-pub use system::{TerminalMode, input_from_now_on, size, wait_until_shown};
+use std::{
+    io,
+    time::{Duration, Instant},
+};
+
+pub use system::{Terminal, size, wait_until_shown};
+
+/// Without input for this long, a paste is over.
+const QUIET: Duration = Duration::from_millis(50);
+
+/// Drops what was typed. The terminal only holds the start of a large paste, and the rest comes once there is room
+/// again. So this goes on until nothing more comes, and fails if that takes too long. `comes_more` waits for [`QUIET`].
+fn drop_until_quiet(
+    drop_all: impl Fn() -> io::Result<()>,
+    comes_more: impl Fn() -> io::Result<bool>,
+) -> io::Result<()> {
+    const LONGEST: Duration = Duration::from_secs(10);
+
+    let start = Instant::now();
+    while start.elapsed() < LONGEST {
+        drop_all()?;
+        if !comes_more()? {
+            return Ok(());
+        }
+    }
+    Err(io::Error::other("the terminal does not stop sending"))
+}
 
 /// Of what people see without going back.
 pub struct Size {
@@ -17,26 +43,64 @@ impl Size {
 
 #[cfg(unix)]
 mod system {
-    use std::{
-        fs::File,
-        io,
-        os::fd::AsFd,
-        time::{Duration, Instant},
-    };
+    use std::{fs::File, io, os::fd::AsFd};
 
     use rustix::{
-        event::{PollFd, PollFlags, Timespec, poll},
-        termios::{QueueSelector, tcdrain, tcflush, tcgetwinsize},
+        event::{PollFd, PollFlags, poll},
+        termios::{
+            LocalModes, OptionalActions, QueueSelector, SpecialCodeIndex, Termios, tcdrain,
+            tcflush, tcgetattr, tcgetwinsize, tcsetattr,
+        },
     };
 
-    use super::Size;
+    use super::{QUIET, Size, drop_until_quiet};
 
-    /// Nothing to do here: we take it that each terminal obeys escape sequences.
-    pub struct TerminalMode;
+    /// The terminal behind stdin. While this is there, it does not show what people type. That would come between the
+    /// question and its answer, and a script can make the terminal itself type by asking it something.
+    pub struct Terminal {
+        /// Not `io::stdin`, which can still hold what it read for the script.
+        input: File,
+        before: Termios,
+    }
 
-    impl TerminalMode {
-        pub fn obeying() -> io::Result<Self> {
-            Ok(Self)
+    impl Terminal {
+        pub fn silenced() -> io::Result<Self> {
+            let input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
+            let before = tcgetattr(&input)?;
+            let mut silent = before.clone();
+            // Without lines, so that `poll` sees each letter. Without signals, because Ctrl+C would leave the terminal
+            // like this. It works again a moment later.
+            silent.local_modes -= LocalModes::ICANON | LocalModes::ECHO | LocalModes::ISIG;
+            silent.special_codes[SpecialCodeIndex::VMIN] = 1;
+            silent.special_codes[SpecialCodeIndex::VTIME] = 0;
+            tcsetattr(&input, OptionalActions::Now, &silent)?;
+            Ok(Self { input, before })
+        }
+
+        pub fn drop_input(&self) -> io::Result<()> {
+            let drop_all = || Ok(tcflush(&self.input, QueueSelector::IFlush)?);
+            drop_until_quiet(drop_all, || {
+                let mut state = [PollFd::new(&self.input, PollFlags::IN)];
+                poll(&mut state, Some(&QUIET.try_into().unwrap()))?;
+                let found = state[0].revents();
+                // Such as on macOS, which cannot wait for `/dev/tty`.
+                if !(found - PollFlags::IN).is_empty() {
+                    return Err(io::Error::other("the terminal does not say what is typed"));
+                }
+                Ok(!found.is_empty())
+            })
+        }
+
+        /// Shows again what people type, and gives it.
+        pub fn into_input(self) -> io::Result<File> {
+            tcsetattr(&self.input, OptionalActions::Flush, &self.before)?;
+            self.input.try_clone()
+        }
+    }
+
+    impl Drop for Terminal {
+        fn drop(&mut self) {
+            let _ = tcsetattr(&self.input, OptionalActions::Now, &self.before);
         }
     }
 
@@ -49,32 +113,6 @@ mod system {
     pub fn wait_until_shown() -> io::Result<()> {
         Ok(tcdrain(io::stderr())?)
     }
-
-    /// What people type from now on. Not through `io::stdin`, which can still hold what it read for the script.
-    ///
-    /// Of a large paste, the terminal only holds the start, and the rest comes once there is room again. So this waits
-    /// until nothing more comes. It fails if that takes too long.
-    pub fn input_from_now_on() -> io::Result<File> {
-        const QUIET: Timespec = Timespec {
-            tv_sec: 0,
-            tv_nsec: 50_000_000,
-        };
-        const LONGEST: Duration = Duration::from_secs(10);
-
-        let start = Instant::now();
-        let terminal = io::stdin().as_fd().try_clone_to_owned()?;
-        while start.elapsed() < LONGEST {
-            tcflush(&terminal, QueueSelector::IFlush)?;
-            let mut state = [PollFd::new(&terminal, PollFlags::IN)];
-            poll(&mut state, Some(&QUIET))?;
-            if !state[0].revents().contains(PollFlags::IN) {
-                // `poll` does not say if there is a line without its end.
-                tcflush(&terminal, QueueSelector::IFlush)?;
-                return Ok(terminal.into());
-            }
-        }
-        Err(io::Error::other("the terminal does not stop sending"))
-    }
 }
 
 #[cfg(windows)]
@@ -83,34 +121,57 @@ mod system {
         fs::File,
         io,
         os::windows::io::{AsHandle, AsRawHandle},
+        thread,
     };
 
     use windows_sys::Win32::System::Console::{
         CONSOLE_SCREEN_BUFFER_INFO, ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING,
-        FlushConsoleInputBuffer, GetConsoleMode, GetConsoleScreenBufferInfo, SetConsoleMode,
+        FlushConsoleInputBuffer, GetConsoleMode, GetConsoleScreenBufferInfo,
+        GetNumberOfConsoleInputEvents, SetConsoleMode,
     };
 
-    use super::Size;
+    use super::{QUIET, Size, drop_until_quiet};
 
-    /// While this is there, the console obeys escape sequences, which it does not always do.
-    pub struct TerminalMode {
-        before: u32,
+    /// The console. While this is there, it obeys escape sequences, which it does not always do. It only shows what
+    /// people type once somebody reads it.
+    pub struct Terminal {
+        /// Not `io::stdin`, which can still hold what it read for the script.
+        input: File,
+        mode_before: u32,
     }
 
-    impl TerminalMode {
-        pub fn obeying() -> io::Result<Self> {
-            let mut before = 0;
+    impl Terminal {
+        pub fn silenced() -> io::Result<Self> {
+            let input = File::from(io::stdin().as_handle().try_clone_to_owned()?);
+            let mut mode_before = 0;
             // SAFETY: the handle is open, and the call only writes the mode.
-            check(unsafe { GetConsoleMode(io::stderr().as_raw_handle(), &mut before) })?;
-            let result = Self { before };
-            set_mode(before | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING)?;
+            check(unsafe { GetConsoleMode(io::stderr().as_raw_handle(), &mut mode_before) })?;
+            let result = Self { input, mode_before };
+            set_mode(mode_before | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING)?;
             Ok(result)
+        }
+
+        pub fn drop_input(&self) -> io::Result<()> {
+            let handle = self.input.as_raw_handle();
+            // SAFETY: the handle is open.
+            let drop_all = || check(unsafe { FlushConsoleInputBuffer(handle) });
+            drop_until_quiet(drop_all, || {
+                thread::sleep(QUIET);
+                let mut count = 0;
+                // SAFETY: the handle is open, and the call only writes the number.
+                check(unsafe { GetNumberOfConsoleInputEvents(handle, &mut count) })?;
+                Ok(count > 0)
+            })
+        }
+
+        pub fn into_input(self) -> io::Result<File> {
+            self.input.try_clone()
         }
     }
 
-    impl Drop for TerminalMode {
+    impl Drop for Terminal {
         fn drop(&mut self) {
-            let _ = set_mode(self.before);
+            let _ = set_mode(self.mode_before);
         }
     }
 
@@ -142,14 +203,5 @@ mod system {
     /// Writing itself waits for that.
     pub fn wait_until_shown() -> io::Result<()> {
         Ok(())
-    }
-
-    /// What people type from now on. Not through `io::stdin`, which can still hold what it read for the script. The
-    /// console holds all of a paste, so the rest of one cannot come later.
-    pub fn input_from_now_on() -> io::Result<File> {
-        let terminal = io::stdin().as_handle().try_clone_to_owned()?;
-        // SAFETY: the handle is open.
-        check(unsafe { FlushConsoleInputBuffer(terminal.as_raw_handle()) })?;
-        Ok(terminal.into())
     }
 }

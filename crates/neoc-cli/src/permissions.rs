@@ -98,7 +98,8 @@ impl Grants {
             let allowed = self.allowed.get_mut();
             allowed.extend(pending.extract_if(.., is_accepted));
         }
-        while self.can_ask() && !pending.is_empty() {
+        // After a no, the rest is not asked about either, but only when a script loads one.
+        while self.can_ask() && self.not_accepted.is_empty() && !pending.is_empty() {
             let path = self.file.shown_path();
             let count = Question::most_names(path, &pending, &store);
             let names: Vec<_> = pending.drain(..count).collect();
@@ -129,8 +130,9 @@ impl Grants {
     /// Adds the module to the project's file, and accepts it there.
     fn always_allow(&self, module: &str) -> Result<(), String> {
         let store = trust::store()?;
-        self.file.add(module)?;
-        trust::accept(&store, self.file.full_path()?, &[module])
+        // In this order, because a name that is accepted but not in the file does not count.
+        trust::accept(&store, self.file.full_path()?, &[module])?;
+        self.file.add(module)
     }
 
     fn refusal_for(&self, module: &str) -> String {

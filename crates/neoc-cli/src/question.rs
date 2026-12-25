@@ -9,7 +9,7 @@ use std::{
 
 use luau_vm::flush_output;
 
-use crate::terminal::{TerminalMode, input_from_now_on, size, wait_until_shown};
+use crate::terminal::{Terminal, size, wait_until_shown};
 
 /// Ends what the script may have begun, undoes how text looks and where it goes, and starts on a clear line. All below
 /// is cleared too, because the script can have written something there and gone back up.
@@ -23,6 +23,10 @@ const RESET: &str = concat!(
     "\x1b]104\x1b\\",     // and elsewhere,
     "\x1b]110\x1b\\",     // of text,
     "\x1b]111\x1b\\",     // and behind it.
+    // Each of these again, for terminals such as that of tmux, which do not know the short way above.
+    "\x1b[?6l\x1b[?69l\x1b[r", // The whole screen,
+    "\x1b[4l\x1b[?7h",         // where text replaces what is there, and goes on in the next line.
+    "\x1b[999;1H",             // Below all that is there.
     "\n\x1b[J",
 );
 
@@ -85,15 +89,20 @@ impl Question<'_> {
     /// Asks on stderr and reads from stdin, which must both be a terminal. It is a no if that fails.
     pub fn ask(&self) -> Answer {
         flush_output();
-        self.show_and_read().unwrap_or(Answer::No)
+        self.show_and_read().unwrap_or_else(|error| {
+            let _ = writeln!(io::stderr(), "warning: neoc could not ask: {error}");
+            Answer::No
+        })
     }
 
     fn show_and_read(&self) -> io::Result<Answer> {
-        let _mode = TerminalMode::obeying()?;
+        let terminal = Terminal::silenced()?;
+        // What was typed until the question is there is dropped, and only then comes the mark that asks for an answer.
+        terminal.drop_input()?;
         write!(io::stderr(), "{}", self.text())?;
-        // What was typed until now is dropped, and only then comes the mark that asks for an answer.
         wait_until_shown()?;
-        let input = input_from_now_on()?;
+        terminal.drop_input()?;
+        let input = terminal.into_input()?;
         write!(io::stderr(), "{MARK}")?;
         read_answer(&mut BufReader::new(input), &mut io::stderr())
     }
@@ -113,7 +122,11 @@ impl Question<'_> {
                     text += &format!("  at {}", visible_path(Path::new(place)));
                     if let Some(line) = line {
                         text += "   ";
-                        text.extend(visible_characters(line.trim()).take(LONGEST_LINE));
+                        let mut line = visible_characters(line.trim());
+                        text.extend(line.by_ref().take(LONGEST_LINE));
+                        if line.next().is_some() {
+                            text += "...";
+                        }
                     }
                     text.push('\n');
                 }

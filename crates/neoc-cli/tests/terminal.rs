@@ -7,6 +7,8 @@ use std::{
     os::unix::fs::symlink,
     path::Path,
     process::Command,
+    thread,
+    time::Duration,
 };
 
 use rustix::{
@@ -24,9 +26,27 @@ fn run(dir: &Path, answers: &[&str]) -> String {
     run_in("shop", dir, SCREEN, answers)
 }
 
-/// Runs `neoc main.luau` in the project, at a terminal of this many rows and columns, and gives these answers, one for each question. Returns what the
-/// terminal showed, which ends without a question.
-fn run_in(project: &str, dir: &Path, (rows, columns): (u16, u16), answers: &[&str]) -> String {
+/// The same in any project and on a screen of any size, in rows and columns.
+fn run_in(project: &str, dir: &Path, size: (u16, u16), answers: &[&str]) -> String {
+    let mut answers = answers.iter();
+    let shown = talk(project, dir, size, |shown, terminal| {
+        if shown.ends_with(b"> ") {
+            let answer = answers.next().map_or("\n", |answer| answer);
+            terminal.write_all(answer.as_bytes()).unwrap();
+        }
+    });
+    assert_eq!(answers.next(), None, "a question is missing");
+    shown
+}
+
+/// Runs `neoc main.luau` in the project, and calls `react` with all that the terminal has shown each time that there is
+/// more. What that writes to the terminal is typed. Returns what the terminal showed in the end.
+fn talk(
+    project: &str,
+    dir: &Path,
+    (rows, columns): (u16, u16),
+    mut react: impl FnMut(&[u8], &mut File),
+) -> String {
     let ours = pty::openpt(pty::OpenptFlags::RDWR | pty::OpenptFlags::NOCTTY).unwrap();
     pty::grantpt(&ours).unwrap();
     pty::unlockpt(&ours).unwrap();
@@ -58,19 +78,14 @@ fn run_in(project: &str, dir: &Path, (rows, columns): (u16, u16), answers: &[&st
     drop(neoc);
 
     let mut ours = File::from(ours);
-    let mut answers = answers.iter();
     let mut shown = Vec::new();
     let mut part = [0; 1024];
     // Linux reports the end as an error.
     while let Ok(size @ 1..) = ours.read(&mut part) {
         shown.extend(&part[..size]);
-        if shown.ends_with(b"> ") {
-            let answer = answers.next().map_or("\n", |answer| answer);
-            ours.write_all(answer.as_bytes()).unwrap();
-        }
+        react(&shown, &mut ours);
     }
     child.wait().unwrap();
-    assert_eq!(answers.next(), None, "a question is missing");
     String::from_utf8(shown).unwrap()
 }
 
@@ -150,6 +165,29 @@ fn an_answer_typed_before_the_question_does_not_count() {
     }
 }
 
+/// A script can ask the terminal something, and the terminal then types the answer. That must not come between the
+/// question and the mark behind it, or it could push the question off the screen.
+#[test]
+fn what_the_terminal_types_is_not_shown_behind_the_question() {
+    let script = "print('?????') require('@lute/process')";
+    let dir = shop(script, None);
+    let shown = talk("shop", dir.path(), SCREEN, |shown, terminal| {
+        if shown.ends_with(b"?????\r\n") {
+            // One long line that comes slowly, with the answer at its end.
+            for _ in 0..30 {
+                terminal.write_all(b"xxxxx").unwrap();
+                thread::sleep(Duration::from_millis(10));
+            }
+            terminal.write_all(b"\na\n").unwrap();
+        } else if shown.ends_with(b"> ") {
+            terminal.write_all(b"n\n").unwrap();
+        }
+    });
+    let (_, question) = shown.split_once("A script wants").unwrap();
+    assert!(!question.contains('x'), "{shown}");
+    assert!(shown.contains("permission denied"), "{shown}");
+}
+
 #[test]
 fn the_question_shows_the_line_of_a_module_behind_a_link() {
     let dir = shop("require('./pears')", None);
@@ -170,15 +208,17 @@ fn a_long_list_is_asked_about_in_parts_that_fit_on_the_screen() {
         .map(|number| format!(r#", "pears{number}""#))
         .collect();
     let list = format!(r#"{{ "allow": ["@lute/process"{names}] }}"#);
-    let dir = shop("require('@lute/process')", Some(&list));
+    let dir = shop("require('@lute/process') print('loaded')", Some(&list));
     // A row for the path, one for each name, one for the question, and one stays free.
-    let shown = run_in("shop", dir.path(), (11, 1000), &["n\n", "a\n", "n\n"]);
+    let shown = run_in("shop", dir.path(), (11, 1000), &["a\n", "n\n"]);
     assert!(shown.contains("pears6\r\nAllow these 8 "), "{shown}");
     assert!(
         shown.contains("asks for:\r\n  pears7\r\n  pears8\r\nAllow these 2 "),
         "{shown}"
     );
-    assert!(shown.contains("permission denied"), "{shown}");
+    assert!(shown.contains("loaded"), "{shown}");
+    let shown = run_in("shop", dir.path(), (4, 1000), &["n\n"]);
+    assert!(shown.contains("loaded"), "{shown}");
 }
 
 #[test]
