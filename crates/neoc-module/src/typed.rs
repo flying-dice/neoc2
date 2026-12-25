@@ -192,7 +192,7 @@ fn owned<T>(kind: u32, owner: T, payload: impl FnOnce(&T) -> Payload) -> Returne
     unsafe extern "C" fn free<T>(owner: *mut c_void) {
         // SAFETY: `neoc` calls this once, with the pointer made below, and no longer uses the payload.
         let owner = unsafe { Box::from_raw(owner.cast::<T>()) };
-        // Only texts are in it, which do not panic.
+        // Only texts, plain data and lists of both are in it. Dropping those does not panic.
         drop(owner);
     }
 

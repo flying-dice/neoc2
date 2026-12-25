@@ -80,7 +80,8 @@ pub struct Permissions {
     /// a file is there reads the disk.
     pub needed_for: fn(function: &[&str]) -> Option<&'static [Permission]>,
     /// What an error tells the reader to do, from the names of the missing permissions, such as `read,write`.
-    /// Called for each function that scripts do not get, when one loads its module.
+    /// Called for each function that scripts do not get, when one loads its module, and with `all` when one may not load a
+    /// native library.
     pub how_to_allow: fn(missing: &str) -> String,
 }
 

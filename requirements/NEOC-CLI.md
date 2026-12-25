@@ -58,7 +58,8 @@ in `.gitattributes`, files can change after the release, which every project tha
 
 ## Write a native module
 
-A library that depends on the crate `neoc-module`, with `crate-type = ["cdylib"]`, is a native module:
+A library that depends on the crate `neoc-module`, with `crate-type = ["cdylib"]`, is a native module. The crate is published nowhere yet, so
+this needs a copy of this repository, and `neoc-module = { path = "../neoc2/crates/neoc-module" }`:
 
 ```rust
 use neoc_module::Module;
@@ -71,7 +72,8 @@ neoc_module::export!(|| Module::new().function("copies", copies));
 ```
 
 A function that takes a table, or an argument that can be left out, takes a `neoc_module::Data`, and one that returns a table returns that. An
-`Option` is `nil` in the script if it is `None`.
+`Option` is `nil` in the script if it is `None`. One that can fail returns a `Result` with an error that implements `neoc_module::ErrorCode`:
+the script gets an error with a `code` and a `message`.
 
 Next to it goes `native.luau`, which says what its functions take and return. Nothing checks yet that this is true:
 

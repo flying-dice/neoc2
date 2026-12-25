@@ -213,8 +213,14 @@ fn call(state: State<'_>) -> state::Returned<'_> {
     // SAFETY: as above.
     let parameters = unsafe { function.parameters.items() };
     let mut kept = KeptData::default();
-    for ((payload, kind), index) in arguments.iter_mut().zip(parameters).zip(1..) {
-        *payload = read(&state, index, *kind, &mut kept);
+    // Plain data comes last. Making a text of a number can let Luau collect garbage, and a table with weak values does not keep
+    // what is in it. Reading plain data makes nothing in Luau.
+    for is_data in [false, true] {
+        for ((payload, kind), index) in arguments.iter_mut().zip(parameters).zip(1..) {
+            if (*kind == kind::DATA) == is_data {
+                *payload = read(&state, index, *kind, &mut kept);
+            }
+        }
     }
     let mut result = FreedLater(Returned {
         kind: kind::NOTHING,
@@ -240,16 +246,9 @@ unsafe fn give_or_raise<'call>(
     unsafe {
         match returned.kind {
             kind::ERROR => {
-                let named = payload.map.items();
-                let text = |name: &str| {
-                    let mut named = named.iter();
-                    let found = named.find(|named| named.name.items() == name.as_bytes());
-                    let found = found.filter(|named| named.value.kind == kind::TEXT);
-                    found.map_or("", |named: &NamedData| utf8(&named.value.payload.text))
-                };
-                state.raise_with_fields(text("code"), text("message"), |l| {
-                    data::add_fields(l, named);
-                })
+                let fields = payload.map.items();
+                let (code, message) = (text_field(fields, "code"), text_field(fields, "message"));
+                state.raise_with_fields(code, message, |l| data::add_fields(l, fields))
             }
             kind::PANIC => state.raise(&format!(
                 "{}: {}",
@@ -262,6 +261,20 @@ unsafe fn give_or_raise<'call>(
                 state.raise(&format!("'{name}' did not return what its module says"))
             }
         }
+    }
+}
+
+/// Empty if there is no such text.
+///
+/// # Safety
+/// The fields must come from a module, and be there for `'a`.
+unsafe fn text_field<'a>(fields: &[NamedData], name: &str) -> &'a str {
+    // SAFETY: as above.
+    unsafe {
+        let mut fields = fields.iter();
+        let field = fields.find(|field| field.name.items() == name.as_bytes());
+        let field = field.filter(|field| field.value.kind == kind::TEXT);
+        field.map_or("", |field| utf8(&field.value.payload.text))
     }
 }
 

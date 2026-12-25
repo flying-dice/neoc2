@@ -1,6 +1,7 @@
 //! What `neoc` and a native module know of each other. They are built apart, by different versions of Rust, so this must
 //! stay as it is: any change needs a new name for [`ENTRY`], next to the old one. Only new [kinds](kind) can be added, with
-//! a [`Payload`] that is no larger than now.
+//! a [`Payload`] that is no larger than now, and new bits in [`Function::flags`]. `neoc` refuses a module with one that it does
+//! not know.
 //!
 //! - It is only data. A module calls nothing of `neoc` or Luau, and no error unwinds from one to the other.
 //! - `neoc` checks the arguments before a call, by the kinds that the function says it takes.

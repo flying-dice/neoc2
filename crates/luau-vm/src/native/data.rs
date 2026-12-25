@@ -18,6 +18,9 @@ const MOST_VALUES: usize = if cfg!(test) { 1 << 12 } else { 1 << 22 };
 const STACK_FOR_TABLE: c_int = 3;
 
 /// Raises an error in the script if there is something in the argument that is no data. Metatables do not count.
+///
+/// The data points to texts in Luau. The caller must let Luau make nothing before the data is no longer used, because a table with
+/// weak values does not keep them.
 pub fn read(state: &State<'_>, argument: c_int, kept: &mut KeptData) -> Payload {
     let l = state.stack();
     let mut reader = Reader { l, kept, values: 0 };
@@ -122,7 +125,7 @@ impl Reader<'_> {
         let mut items = Vec::new();
         let mut named = Vec::new();
         // SAFETY: as above. Each round takes the last key and leaves the next one with its value, or neither at the end. Nothing
-        // changes the table meanwhile. A text in it stays, because the table does.
+        // changes the table meanwhile. A text in it stays, because Luau collects no garbage before the call ends.
         unsafe {
             lua_pushnil(l);
             while lua_next(l, table) != 0 {

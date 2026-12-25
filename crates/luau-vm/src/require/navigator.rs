@@ -344,17 +344,13 @@ impl Navigator {
                 ))
             }
             Found::File(File { path, real_path }) => {
-                let name = format!("the native module of '{}'", self.files.name(path).display());
-                let load = |library: PathBuf| {
-                    // Opening a library already runs its code.
-                    match self.permissions.denial_of_native_code() {
-                        Some(denial) => Err(denial),
-                        None => self.files.load_native(&library),
-                    }
-                };
-                let library = self.files.native_library(real_path);
-                let native = library.and_then(|library| library.map(load).transpose());
-                let native = native.map_err(|error| format!("could not load {name}: {error}"))?;
+                let native = self.native_module(real_path).map_err(|error| {
+                    let name = self.files.name(path);
+                    format!(
+                        "could not load the native module of '{}': {error}",
+                        name.display()
+                    )
+                })?;
                 if let Some(module) = native {
                     return Ok(ModuleSource::Native(module));
                 }
@@ -363,6 +359,18 @@ impl Navigator {
             }
             Found::Nothing | Found::Folder | Found::Several => Err("no module".to_owned()),
         }
+    }
+
+    /// `None` if this file is no native module.
+    fn native_module(&self, file: &Path) -> Result<Option<NativeModule>, String> {
+        let Some(library) = self.files.native_library(file)? else {
+            return Ok(None);
+        };
+        // Before the library is opened, because that already runs its code.
+        if let Some(denial) = self.permissions.denial_of_native_code() {
+            return Err(denial);
+        }
+        self.files.load_native(&library).map(Some)
     }
 
     /// Looks for the file with the aliases of this folder, and reads it if there is exactly one. The library
