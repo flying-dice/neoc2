@@ -1,4 +1,6 @@
 use std::{
+    collections::{BTreeMap, BTreeSet},
+    ffi::OsString,
     fs,
     path::{Path, PathBuf},
 };
@@ -88,9 +90,9 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     Ok(report)
 }
 
-fn missing_packages<'a>(project: &Project, packages: &'a Packages) -> Vec<&'a Package> {
-    let packages = packages.values();
-    packages.filter(|package| !project.has(package)).collect()
+fn missing_packages<'a>(project: &Project, packages: &'a Packages) -> BTreeSet<&'a Release> {
+    let missing = packages.values().filter(|package| !project.has(package));
+    missing.map(|package| &package.release).collect()
 }
 
 /// What everything is prepared from. It is read again and compared before the project changes, because these files are
@@ -109,7 +111,7 @@ impl UserFiles {
             manifest: project.read(manifest::FILE)?,
             lock: project.read(lock::FILE)?,
             aliases: project.read(aliases::FILE)?,
-            has_luau_settings: project.path(aliases::LUAU_FILE).exists(),
+            has_luau_settings: project.has_file(aliases::LUAU_FILE)?,
         })
     }
 
@@ -196,9 +198,9 @@ fn update(old: &Lock, manifest: &Manifest, downloads: &mut Downloads) -> Result<
     })
 }
 
-/// Prepares the packages that are missing. Returns a line for each.
+/// Prepares the packages that are missing, and new aliases for the others. Returns a line for each that was missing.
 fn prepare_packages(
-    missing: &[&Package],
+    missing: &BTreeSet<&Release>,
     packages: &Packages,
     downloads: &mut Downloads,
     prepared: &mut Prepared,
@@ -207,7 +209,7 @@ fn prepare_packages(
     for package in packages.values() {
         let place = folder_from_project(&package.release);
         let aliases = package_aliases(package, packages)?;
-        if !missing.contains(&package) {
+        if !missing.contains(&package.release) {
             // Its dependencies can have other versions now.
             prepared.add_file(&place.join(aliases::FILE), &aliases)?;
             continue;
@@ -322,14 +324,18 @@ fn package_aliases(package: &Package, packages: &Packages) -> Result<String, Err
 
 /// What is left over does no harm, so an error here is not one of the installation.
 fn remove_unneeded(project: &Project, packages: &Packages, changes: &mut Changes) -> Vec<String> {
-    // To some systems, `v1.0.0-RC.1` and `v1.0.0-rc.1` are one folder. They give one path for both here.
-    let real_path = |path: PathBuf| fs::canonicalize(&path).unwrap_or(path);
-    let needed: Vec<_> = packages
+    let needed: BTreeMap<_, _> = packages
         .values()
-        .map(|package| project.path("").join(folder_from_project(&package.release)))
-        .map(real_path)
+        .map(|package| {
+            let folder = project.path("").join(folder_from_project(&package.release));
+            (lower_case_name(&folder), folder)
+        })
         .collect();
-    let is_needed = |folder: &PathBuf| needed.contains(&real_path(folder.clone()));
+    // To some systems, `v1.0.0-RC.1` and `v1.0.0-rc.1` are one folder.
+    let is_needed = |folder: &PathBuf| {
+        let needed = needed.get(&lower_case_name(folder));
+        needed.is_some_and(|needed| same_file::is_same_file(needed, folder).unwrap_or(true))
+    };
     let unneeded = project
         .installed()
         .into_iter()
@@ -340,4 +346,10 @@ fn remove_unneeded(project: &Project, packages: &Packages, changes: &mut Changes
             Err(error) => format!("warning: cannot remove {}", in_file(&folder, &error)),
         })
         .collect()
+}
+
+/// The owner and the name of the folder for a package.
+fn lower_case_name(folder: &Path) -> Vec<OsString> {
+    let parts = folder.iter().rev().take(2);
+    parts.map(|part| part.to_ascii_lowercase()).collect()
 }

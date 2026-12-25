@@ -27,19 +27,22 @@ pub fn replace(text: &str, path_prefix: &str, aliases: &Aliases) -> Result<Strin
     let table = object
         .object_value_or_create("aliases")
         .ok_or("its `aliases` are not an object")?;
+    let wanted_names: BTreeMap<_, _> = aliases
+        .iter()
+        .map(|(name, path)| (name.to_ascii_lowercase(), (name, path)))
+        .collect();
     for property in table.properties() {
         let name = name_of(&property);
         let is_ours = has_prefix(&property, path_prefix);
-        let mut wanted = aliases.iter();
-        match wanted.find(|(wanted, _)| wanted.eq_ignore_ascii_case(&name)) {
+        match wanted_names.get(&name.to_ascii_lowercase()) {
             Some((wanted, _)) if !is_ours => {
                 return Err(format!(
                     "it already has an alias `{name}` for something else. Give the package another name than `{wanted}` in {}",
                     manifest::FILE
                 ));
             }
-            Some((wanted, path)) if name == *wanted => {
-                property.set_value(CstInputValue::String(path.clone()));
+            Some((wanted, path)) if name == **wanted => {
+                property.set_value(CstInputValue::String((*path).clone()));
             }
             _ if is_ours => property.remove(),
             _ => {}

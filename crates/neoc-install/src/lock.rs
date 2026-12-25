@@ -147,8 +147,8 @@ impl Package {
         })
     }
 
-    /// As it is in the file.
-    pub fn text(&self) -> String {
+    /// The same entries as in the file, as a document of its own by which packages are compared.
+    pub fn record(&self) -> String {
         DocumentMut::from(self.table()).to_string()
     }
 

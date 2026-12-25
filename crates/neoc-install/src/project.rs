@@ -54,6 +54,11 @@ impl Project {
         self.folder.join(name)
     }
 
+    pub fn has_file(&self, name: &str) -> Result<bool, Error> {
+        let path = self.path(name);
+        has_file(&path).map_err(|error| in_file(&path, &error))
+    }
+
     /// `None` if there is no such file.
     pub fn read(&self, name: &str) -> Result<Option<String>, Error> {
         let path = self.path(name);
@@ -74,8 +79,7 @@ impl Project {
         };
         let record = self.folder.join(&record);
         folders.all(is_folder)
-            && has_file(&record).is_ok_and(|is_there| is_there)
-            && fs::read_to_string(record).is_ok_and(|found| found == record_of(package))
+            && has_content(&record, record_of(package).as_bytes()).is_ok_and(|is_it| is_it)
     }
 
     /// The packages that are there, whether the project needs them or not. Links are left out: what they lead to is not of
@@ -99,6 +103,7 @@ impl Project {
         make_folder(&folder).map_err(|error| in_file(&folder, &error))?;
         let path = folder.join(LOCK);
         let wait = || {
+            // Who can put a link here after this can change the project anyway.
             has_file(&path)?;
             let mut options = OpenOptions::new();
             let file = options
@@ -136,6 +141,13 @@ pub fn has_file(path: &Path) -> io::Result<bool> {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error),
     }
+}
+
+/// Whether there is a file with exactly this content. Does not read one of another size.
+pub fn has_content(path: &Path, content: &[u8]) -> io::Result<bool> {
+    Ok(has_file(path)?
+        && fs::metadata(path)?.len() == content.len() as u64
+        && fs::read(path)? == content)
 }
 
 /// Makes a folder for packages, unless it is there. Returns whether it did. A link is an error, because neoc changes and
@@ -187,7 +199,11 @@ pub fn write_record(folder: &Path, package: &Package) -> io::Result<()> {
 /// All that `neoc.lock` says about the package, which was compared with the package itself. So a package is installed again
 /// whenever something about it is not the same any more.
 fn record_of(package: &Package) -> String {
-    format!("# For {}\n{}", system::THIS, package.text())
+    let mut record = package.record();
+    if !package.native.is_empty() {
+        record += &format!("# On {}\n", system::THIS);
+    }
+    record
 }
 
 /// The aliases for what a project or a package names. `to_packages` leads from there to the folder of all packages.

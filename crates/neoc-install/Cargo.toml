@@ -8,6 +8,7 @@ publish.workspace = true
 flate2 = "1"
 jsonc-parser = { version = "0.34", features = ["cst"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+same-file = "1"
 semver = "1"
 sha2 = "0.11"
 tar = { version = "0.4", default-features = false }

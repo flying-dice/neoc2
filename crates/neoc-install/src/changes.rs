@@ -10,7 +10,7 @@ use tempfile::TempDir;
 
 use crate::{
     Error,
-    project::{PACKAGES, Project, has_file, in_file, make_folder},
+    project::{PACKAGES, Project, has_content, has_file, in_file, make_folder},
 };
 
 /// Changes to a project that are taken back unless all of them succeed.
@@ -51,6 +51,7 @@ impl Changes {
         let place = self.project.join(place);
         let mut put = || {
             if !is_ours {
+                // An error if there is anything but a file.
                 has_file(&place)?;
             }
             self.try_put(new, &place)
@@ -63,10 +64,10 @@ impl Changes {
         // The files of the user are here at every moment, also if this program is killed.
         let is_file = |path: &Path| path.symlink_metadata().is_ok_and(|found| found.is_file());
         if is_file(place) && is_file(new) {
-            if fs::read(place)? == fs::read(new)? {
+            if has_content(place, &fs::read(new)?)? {
                 return Ok(());
             }
-            let kept = self.old.join(self.undo.len().to_string());
+            let kept = self.next_backup();
             fs::copy(place, &kept)?;
             fs::set_permissions(new, fs::metadata(place)?.permissions())?;
             fs::rename(new, place)?;
@@ -91,13 +92,17 @@ impl Changes {
 
     /// Takes all of it away in one step: a part of it could be taken for a package.
     fn take_away(&mut self, path: &Path) -> io::Result<()> {
-        let kept = self.old.join(self.undo.len().to_string());
+        let kept = self.next_backup();
         fs::rename(path, &kept)?;
         self.undo.push(Undo::MoveBack {
             from: kept,
             to: path.to_owned(),
         });
         Ok(())
+    }
+
+    fn next_backup(&self) -> PathBuf {
+        self.old.join(self.undo.len().to_string())
     }
 
     fn make_parents(&mut self, place: &Path) -> io::Result<()> {

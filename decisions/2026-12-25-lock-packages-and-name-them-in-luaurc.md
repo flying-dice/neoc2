@@ -19,7 +19,7 @@ installed, and [both hurt](../.journal/2026-12-23-the-old-package-manager.md). [
 - **No version ranges.** `v1.2.0` means this version or a newer compatible one, and neoc takes the newest that anyone in the project names, as Go
   does. Compatible means the same up to and with the first number that is not 0. Versions that are not compatible are there side by side.
 - **One command, `neoc install`.** Without a package it installs what `neoc.toml` names, with `--locked` without ever changing `neoc.lock`. With one, it adds that
-  package or changes its version. Whoever deletes a line in `neoc.toml` and runs it again removes a package.
+  package or changes its version. Whoever deletes a line in `neoc.toml` and runs it again removes that package, unless another one still needs it.
 - **Every package has its own names.** neoc writes them as aliases into a `.luaurc` around the package, and those of the project into the project's. So Luau,
   its checker, editors and Lute find packages without knowing about neoc.
 - **Packages are in the project**, in `neoc_packages`, which is not in version control.
@@ -33,7 +33,7 @@ installed, and [both hurt](../.journal/2026-12-23-the-old-package-manager.md). [
 
 - A fix in a package reaches a project only when somebody names the new version.
 - Two versions of a native module can be in one process. Its author must not count on being there once.
-- A tag can be moved and a repository deleted. The lock file notices the first, and nothing helps against the second but a copy. GitHub's
+- A tag can be moved and a repository deleted. The lock file notices the first if that changes the files, and nothing helps against the second but a copy. GitHub's
   [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) rule out the first. Authors should turn them on.
 - Luau looks for a name that a package does not explain in the project, and neoc does not notice. Such a package works only where the project has that name too.
 - When packages change, neoc asks again about an older version that somebody names but nobody gets. If that one is gone from GitHub, it fails.
@@ -41,7 +41,7 @@ installed, and [both hurt](../.journal/2026-12-23-the-old-package-manager.md). [
   user are there at every moment, and a package is there completely or not at all.
 - All of the project must be on one disk, also `neoc_packages`. neoc moves files into place, and fails otherwise.
 - Two runs in one project at once change it one after the other, by a lock on `neoc_packages/.lock`, a file that stays. The second one stops if the first has changed
-  `neoc.toml`, `neoc.lock` or `.luaurc`, and must be run again. A network drive without locks does not keep them apart.
+  `neoc.toml`, `neoc.lock` or `.luaurc`, or has installed what the second was about to, and must be run again. A network drive without locks does not keep them apart.
 - `.luaurc`, `neoc.toml`, `neoc.lock`, `neoc_packages` and the folders in that cannot be links, so that no project changes files elsewhere.
 - neoc checks a package when it gets it, and not again on later runs, as Cargo does with a crate that it has unpacked. Whoever has changed or deleted files in
   `neoc_packages` deletes the folder and runs `neoc install`.

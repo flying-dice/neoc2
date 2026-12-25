@@ -1006,6 +1006,7 @@ dependencies = [
  "futures",
  "jsonc-parser",
  "rustls",
+ "same-file",
  "semver",
  "sha2",
  "tar",

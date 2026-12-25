@@ -23,7 +23,7 @@ impl Files {
     /// Unpacks what GitHub makes of a tag: all files, in one folder that is left out here. Links are left out too, because
     /// not every system has them, and no file is marked as a program.
     pub fn unpack(archive: impl Read) -> Result<Self, Error> {
-        let mut unpacked = GzDecoder::new(archive).take(LARGEST_UNPACKED);
+        let mut unpacked = GzDecoder::new(archive).take(LARGEST_UNPACKED + 1);
         let files = Self::read(&mut unpacked).and_then(|files| {
             // The checksum of the archive is behind the last file.
             io::copy(&mut unpacked, &mut io::sink()).map_err(broken)?;
