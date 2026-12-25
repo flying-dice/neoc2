@@ -64,6 +64,7 @@ const MODULES: &[Module] = &[Module {
     functions: task_functions,
     modules: Vec::new,
     refused: Vec::new,
+    methods_of: None,
 }];
 
 /// Files that wait. One of them tries to go on after that.

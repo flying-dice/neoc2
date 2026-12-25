@@ -15,10 +15,13 @@ compile_error!(
 mod coded;
 mod copied;
 mod integer;
+mod memory;
+mod object;
 mod permissions;
 mod require;
 mod schedule;
 mod state;
+mod tags;
 mod tasks;
 #[cfg(test)]
 mod tests;
@@ -27,6 +30,8 @@ mod vm;
 mod worker;
 
 pub use coded::Coded;
+pub use memory::CountingAllocator;
+pub use object::{Object, ObjectType};
 pub use permissions::{Permission, Permissions};
 pub use require::{Files, Module, Refused};
 pub use state::{Returned, State, flush_output};

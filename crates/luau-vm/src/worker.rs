@@ -33,6 +33,7 @@ use crate::{
     copied::Copied,
     schedule::Finish,
     state::{NativeFunction, abort_on_panic, bytes_at, raise, set_function, text_at},
+    tags,
     tasks::{
         Tasks, cannot_wait, check_can_wait, finish_wait_for_call, finish_with_arguments, spawn,
         text_of_error, wait_for_call, with_tasks,
@@ -504,9 +505,6 @@ struct OpenCall {
     _open: Rc<()>,
 }
 
-/// Tells it apart from everything else that a script can have.
-const PENDING_CALL_TAG: c_int = 1;
-
 unsafe extern "C-unwind" fn drop_pending_call(_: *mut lua_State, call: *mut c_void) {
     // SAFETY: Luau calls this once, for what `push_request` has written.
     abort_on_panic(|| unsafe { call.cast::<PendingCall>().drop_in_place() });
@@ -525,7 +523,7 @@ unsafe fn push_request(
     const { assert!(align_of::<PendingCall>() <= 8, "Luau aligns to 8 bytes") };
     // SAFETY: as above, and Luau gives it as much memory as this needs.
     unsafe {
-        let memory = lua_newuserdatatagged(l, size_of::<PendingCall>(), PENDING_CALL_TAG);
+        let memory = lua_newuserdatatagged(l, size_of::<PendingCall>(), tags::PENDING_CALL);
         memory.cast::<PendingCall>().write(Cell::new(Some(OpenCall {
             reply: request.reply,
             _open: open,
@@ -542,7 +540,7 @@ unsafe fn push_request(
 unsafe fn reply(l: *mut lua_State, reply: Reply) {
     // SAFETY: as above. Only `push_request` makes something with this tag.
     unsafe {
-        let call = lua_touserdatatagged(l, 1, PENDING_CALL_TAG).cast::<PendingCall>();
+        let call = lua_touserdatatagged(l, 1, tags::PENDING_CALL).cast::<PendingCall>();
         if let Some(call) = call.as_ref().and_then(Cell::take) {
             // It fails if the caller was cancelled.
             let _ = call.reply.send(reply);
@@ -584,7 +582,7 @@ fn serve(
     let result = watched.and_then(|()| unsafe {
         stop.set(vm.callbacks());
         let result = vm.run_with(&origin.script, include_bytes!("worker.luau"), |l| {
-            lua_setuserdatadtor(l, PENDING_CALL_TAG, Some(drop_pending_call));
+            lua_setuserdatadtor(l, tags::PENDING_CALL, Some(drop_pending_call));
             lua_pushlstring(l, origin.path.as_ptr().cast(), origin.path.len());
             lua_setfield(l, LUA_GLOBALSINDEX, c"path".as_ptr());
             for (name, call, resume) in FUNCTIONS {

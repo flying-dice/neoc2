@@ -31,12 +31,14 @@ const MODULES: &[Module] = &[
         functions: task_functions,
         modules: Vec::new,
         refused: Vec::new,
+        methods_of: None,
     },
     Module {
         name: c"@neoc/vm",
         functions: worker_functions,
         modules: Vec::new,
         refused: Vec::new,
+        methods_of: None,
     },
 ];
 
