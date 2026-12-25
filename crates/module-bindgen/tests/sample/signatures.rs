@@ -40,7 +40,7 @@ pub mod offered {
     }
 
     pub fn several_texts() -> Vec<String> {
-        Vec::new()
+        vec!["pears".to_owned(), "apples".to_owned()]
     }
 
     pub fn text_for_ever() -> &'static str {

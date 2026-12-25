@@ -129,6 +129,27 @@ fn a_file_copied_onto_itself_stays_whole() {
     assert_eq!(contents(&path), b"content");
 }
 
+/// Looking whether both are one file must not open the target, which waits for whoever writes to it.
+#[cfg(unix)]
+#[test]
+fn a_file_is_copied_to_a_pipe_that_someone_reads() {
+    let folder = TempDir::new().unwrap();
+    let (source, pipe) = (folder.path().join("file"), folder.path().join("pipe"));
+    std::fs::write(&source, "content").unwrap();
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let reader = std::thread::spawn({
+        let pipe = pipe.clone();
+        move || std::fs::read(pipe).unwrap()
+    });
+    copy(
+        source.as_os_str().as_encoded_bytes(),
+        pipe.as_os_str().as_encoded_bytes(),
+    )
+    .unwrap();
+    assert_eq!(reader.join().unwrap(), b"content");
+}
+
 #[test]
 fn a_folder_lists_names_and_types_in_order() {
     let folder = TempDir::new().unwrap();
@@ -141,7 +162,7 @@ fn a_folder_lists_names_and_types_in_order() {
 
 /// On Windows, whoever runs it must be allowed to make links.
 #[test]
-fn a_link_to_a_folder_goes_as_a_file_does() {
+fn removing_a_link_to_a_folder_keeps_the_folder() {
     let folder = TempDir::new().unwrap();
     let (target, link) = (within(&folder, "target"), within(&folder, "link"));
     create_directory(&target).unwrap();
