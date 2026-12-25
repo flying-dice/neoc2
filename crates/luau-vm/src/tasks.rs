@@ -404,7 +404,7 @@ unsafe extern "C-unwind" fn delay(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau. `luaL_checknumber` raises an error if the first argument is missing.
     unsafe {
         let duration = duration(luaL_checknumber(l, 1));
-        check_can_start(l, 2);
+        check_function_or_thread(l, 2);
         lua_remove(l, 1);
         let (coroutine, anchor) = prepare_to_schedule(l);
         let time = Instant::now() + duration;
@@ -491,7 +491,7 @@ fn duration(seconds: f64) -> Duration {
 unsafe fn coroutine_to_schedule(l: *mut lua_State) -> Coroutine {
     // SAFETY: as above.
     unsafe {
-        check_can_start(l, 1);
+        check_function_or_thread(l, 1);
         if lua_type(l, 1) == LUA_TFUNCTION {
             luaL_checkstack(l, 2, c"arguments".as_ptr());
             let coroutine = lua_newthread(l);
@@ -503,9 +503,11 @@ unsafe fn coroutine_to_schedule(l: *mut lua_State) -> Coroutine {
     }
 }
 
+/// Raises an error about this argument if it is anything else.
+///
 /// # Safety
 /// `l` must be running a call.
-unsafe fn check_can_start(l: *mut lua_State, argument: c_int) {
+unsafe fn check_function_or_thread(l: *mut lua_State, argument: c_int) {
     // SAFETY: as above.
     unsafe {
         if ![LUA_TFUNCTION, LUA_TTHREAD].contains(&lua_type(l, argument)) {
