@@ -93,7 +93,7 @@ A line of the report says one of these:
   rule](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md) for every crate, so to implement `luau-vm`'s `ErrorCode` changes nothing.
   As a result, an `Option` is what is inside or `nil`, and a pair is two results. An `Option` of a pair is two results too, both `nil` for `None`.
   A script finds out from the first one whether there is any. So an `Option` of an `Option`, of `()`, or of a pair that starts with one of them is
-  not available: a script could not tell `None` from what is inside.
+  not available: a script could not tell `None` from what is inside. Nor is a pair with an `Option` of a pair before its last result.
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
   - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.
@@ -147,9 +147,9 @@ and `&mut String` are not available. Nor are types without a fixed size, such as
 
 - What the type has inside are its methods: `basket:count()` is `shop.Basket.count(basket)`. The bindings of a crate bring them for its own
   types and for those that it passes on with `pub use`. So a `Duration` from a function of `shop` has them after `require("@rust/std")`.
-- To the checker too, a type is the same one in the files of all crates, whatever name each of them has for it. Only if a crate uses two versions of
-  another one, their types get an id that the files of others do not have. And a type that each system defines somewhere else is only the same one in
-  the files of two crates if both have it on the same systems.
+- To the checker too, a type is the same one in the files of all crates, whatever name each of them has for it, with two exceptions:
+  - if a crate uses two versions of another one, their types get an id that the files of others do not have.
+  - a type that each system defines somewhere else is only the same one in the files of two crates if both have it on the same systems.
 - Between crates, there are three mistakes that the checker does not find, and that are errors when the script runs:
   - a method that does not exist, or a wrong use of one, on a value from a function of another crate, as in `local age = shop.age()` and then
     `age:refuel()`. Only the file of the type's own crate says what its methods are.

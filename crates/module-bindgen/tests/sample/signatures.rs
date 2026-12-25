@@ -841,6 +841,15 @@ pub mod not_yet {
         (0, 0, 0)
     }
 
+    /// For `None`, a script would get the number in the second place.
+    pub fn maybe_two_and_one() -> (Option<(u32, bool)>, u32) {
+        (None, 5)
+    }
+
+    pub fn one_maybe_two_and_one() -> ((u32, Option<(u32, bool)>), u32) {
+        ((1, None), 5)
+    }
+
     /// In a script, two of the values would be `nil`.
     pub fn maybe_maybe() -> Option<Option<u32>> {
         None
