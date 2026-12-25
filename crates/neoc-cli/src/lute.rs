@@ -6,7 +6,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
     name: c"@rust/lute",
     functions: || ::std::vec![
     ],
-    object: ::std::option::Option::None,
+    methods_of: ::std::option::Option::None,
     modules: || ::std::vec![
         ::luau_vm::Module {
             name: c"process",
@@ -15,7 +15,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"executable_path", || ::std::result::Result::map_err(::lute::process::executable_path(), |error| ::luau_vm::Coded::new(&error, "error"))),
                 ::luau_vm::Offer::new(c"home_directory", || ::std::result::Result::map_err(::lute::process::home_directory(), |error| ::luau_vm::Coded::new(&error, "error"))),
             ],
-            object: ::std::option::Option::None,
+            methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
             ],
             refused: || ::std::vec![
@@ -29,7 +29,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"temporary_directory", || ::std::result::Result::map_err(::lute::system::temporary_directory(), |error| ::luau_vm::Coded::new(&error, "error"))),
                 ::luau_vm::Offer::new(c"thread_count", ::lute::system::thread_count),
             ],
-            object: ::std::option::Option::None,
+            methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
             ],
             refused: || ::std::vec![

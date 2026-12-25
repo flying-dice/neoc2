@@ -73,6 +73,7 @@ pub enum Fit {
     OtherKinds,
     /// The kinds are right, and there are more arguments than the function takes.
     WithMore,
+    /// The kinds and the count are right. A value can still be one that the type does not have, such as 1.5 for a `u8`.
     Exact,
 }
 
@@ -164,7 +165,8 @@ fn fit_of_count(state: &State<'_>, taken: c_int) -> Fit {
 /// Two functions with one name, for a Rust function whose caller chooses a type. A script gets the one whose
 /// arguments are of the kinds that it passed: numbers, integers, texts, or `true` and `false`. If both are, it gets
 /// the one that takes them all, and otherwise the first. If neither is, the first one gets them, as if it were
-/// alone. For more than two, one of them is an `Either` too.
+/// alone. Only the kinds count: a number that does not fit into the type of the one it gets is an error, also if the
+/// other one could take it. For more than two, one of them is an `Either` too.
 ///
 /// ```
 /// use luau_vm::{Either, Vm};
@@ -176,6 +178,8 @@ fn fit_of_count(state: &State<'_>, taken: c_int) -> Fit {
 /// ```
 pub struct Either<A, B>(pub A, pub B);
 
+/// There is never an `Either` of arguments or of results. The two types only keep this apart from the functions that
+/// take arguments themselves, and let the compiler infer those of `A` and `B`.
 impl<'call, A, B, ArgumentsOfA, ArgumentsOfB, ResultOfA, ResultOfB>
     Function<'call, Either<ArgumentsOfA, ArgumentsOfB>, Either<ResultOfA, ResultOfB>>
     for Either<A, B>

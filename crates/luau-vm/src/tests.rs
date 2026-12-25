@@ -938,6 +938,47 @@ fn a_collector_that_runs_during_a_call_leaves_the_arguments_alone() {
     .unwrap();
 }
 
+/// As a program should.
+#[global_allocator]
+static ALLOCATOR: crate::CountingAllocator = crate::CountingAllocator;
+
+#[test]
+fn large_objects_that_no_script_can_reach_do_not_pile_up() {
+    thread_local! {
+        static ALIVE: Cell<usize> = const { Cell::new(0) };
+        static MOST: Cell<usize> = const { Cell::new(0) };
+    }
+    struct Large(Vec<u8>);
+    impl Drop for Large {
+        fn drop(&mut self) {
+            ALIVE.set(ALIVE.get() - 1);
+        }
+    }
+
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"make", || {
+        ALIVE.set(ALIVE.get() + 1);
+        MOST.set(MOST.get().max(ALIVE.get()));
+        Object(Large(Vec::new()))
+    })
+    .unwrap();
+    // It grows only here, as a map does.
+    vm.offer(c"grow", |large: &mut Large| {
+        large.0 = Vec::with_capacity(1 << 20)
+    })
+    .unwrap();
+    vm.offer(c"size", |large: &Large| large.0.capacity())
+        .unwrap();
+    vm.run(
+        c"=test",
+        b"local kept = make() grow(kept)
+        for n = 1, 2000 do grow(make()) end
+        assert(size(kept) == 1048576)",
+    )
+    .unwrap();
+    assert!(MOST.get() < 100, "{} at once", MOST.get());
+}
+
 #[test]
 fn a_panic_while_an_object_is_dropped_is_no_crash() {
     struct Bomb;

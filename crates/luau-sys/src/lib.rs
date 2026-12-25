@@ -18,8 +18,8 @@ pub type lua_Alloc = unsafe extern "C-unwind" fn(
     new_size: usize,
 ) -> *mut c_void;
 pub type lua_CFunction = unsafe extern "C-unwind" fn(*mut lua_State) -> c_int;
-pub type lua_Destructor = unsafe extern "C-unwind" fn(*mut lua_State, *mut c_void);
 pub type lua_Continuation = unsafe extern "C-unwind" fn(*mut lua_State, c_int) -> c_int;
+pub type lua_Destructor = unsafe extern "C-unwind" fn(*mut lua_State, *mut c_void);
 
 /// Only the first fields. Luau makes it, and has more behind them.
 #[repr(C)]
@@ -30,6 +30,7 @@ pub struct lua_Callbacks {
     pub userthread: Option<unsafe extern "C-unwind" fn(*mut lua_State, *mut lua_State)>,
 }
 
+pub const LUA_GCCOLLECT: c_int = 2;
 pub const LUA_GLOBALSINDEX: c_int = -10002;
 /// `lua_upvalueindex(1)`.
 pub const FIRST_UPVALUE: c_int = LUA_GLOBALSINDEX - 1;
@@ -53,6 +54,7 @@ unsafe extern "C-unwind" {
     pub fn lua_cpcall(l: *mut lua_State, f: Option<lua_CFunction>, data: *mut c_void) -> c_int;
     pub fn lua_createtable(l: *mut lua_State, items: c_int, fields: c_int);
     pub fn lua_error(l: *mut lua_State) -> !;
+    pub fn lua_gc(l: *mut lua_State, what: c_int, data: c_int) -> c_int;
     pub fn lua_getlightuserdataname(l: *mut lua_State, tag: c_int) -> *const c_char;
     pub fn lua_getthreaddata(l: *mut lua_State) -> *mut c_void;
     pub fn lua_gettop(l: *mut lua_State) -> c_int;

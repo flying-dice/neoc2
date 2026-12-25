@@ -3,10 +3,8 @@
 use crate::{
     plan::{Binding, Plan},
     systems::{Systems, condition},
-    tree::Entry,
+    tree::{Entry, INDENTATION},
 };
-
-const INDENTATION: &str = "    ";
 
 impl Plan {
     /// A file for a package that uses the crate and `luau-vm`.
@@ -40,7 +38,7 @@ fn write_module(text: &mut String, indentation: &str, name: &str, entry: &Entry<
         }
     }
     *text += &format!(
-        "{deeper}],\n{deeper}object: ::std::option::Option::None,\n{deeper}modules: || ::std::vec![\n"
+        "{deeper}],\n{deeper}methods_of: ::std::option::Option::None,\n{deeper}modules: || ::std::vec![\n"
     );
     for (name, table) in entry.offered().filter(|(_, entry)| entry.is_table()) {
         *text += &line_start(&table.table_on);

@@ -25,15 +25,6 @@ use serde_json::Value;
 use files::check_file;
 
 const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-/// Those of `rust-toolchain.toml`. A test compares the two.
-const SYSTEMS: [&str; 6] = [
-    "aarch64-apple-darwin",
-    "aarch64-pc-windows-msvc",
-    "aarch64-unknown-linux-gnu",
-    "x86_64-apple-darwin",
-    "x86_64-pc-windows-msvc",
-    "x86_64-unknown-linux-gnu",
-];
 /// The crates that the bindings use.
 const CRATES: [&str; 2] = ["luau-vm", "lute"];
 
@@ -51,7 +42,7 @@ static LIBRARIES: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
         concat!(env!("CARGO_TARGET_TMPDIR"), "/systems"),
     ]);
     build.args(CRATES.map(|name| format!("--package={name}")));
-    for system in SYSTEMS {
+    for system in systems() {
         build.args(["--target", system]);
         // This takes the place of the build script of `luau-sys`, which needs a C++ compiler for the system.
         // Without Luau, the crates only cannot be linked to a program.
@@ -72,14 +63,13 @@ static LIBRARIES: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
     files.map(|file| file.as_str().unwrap().into()).collect()
 });
 
-#[test]
-fn the_toolchain_has_the_same_systems() {
+/// Those that the toolchain has a std for.
+fn systems() -> impl Iterator<Item = &'static str> {
     let toolchain = include_str!("../../../rust-toolchain.toml");
     let (_, targets) = toolchain.split_once("targets = [").unwrap();
     let (targets, _) = targets.split_once(']').unwrap();
     // Every second part is between quotation marks.
-    let targets: Vec<_> = targets.split('"').skip(1).step_by(2).collect();
-    assert_eq!(targets, SYSTEMS);
+    targets.split('"').skip(1).step_by(2)
 }
 
 #[test]
@@ -91,8 +81,11 @@ fn lute_is_up_to_date() {
 
 fn plan_for_all_systems(crate_name: &str) -> Plan {
     let plans = thread::scope(|scope| {
-        let plans = SYSTEMS.map(|system| scope.spawn(move || plan(crate_name, system)));
-        plans.map(|plan| plan.join().unwrap())
+        let plans = systems().map(|system| scope.spawn(move || plan(crate_name, system)));
+        // All must start before the first one ends.
+        let plans: Vec<_> = plans.collect();
+        let plans = plans.into_iter().map(|plan| plan.join().unwrap());
+        plans.collect::<Vec<_>>()
     });
     Plan::merge(plans).unwrap()
 }

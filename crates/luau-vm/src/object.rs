@@ -16,6 +16,7 @@ use std::{
 use luau_sys::*;
 
 use crate::{
+    memory::collect_if_due,
     state::{Returned, State},
     typed::{Argument, Value, drop_panic},
 };
@@ -41,9 +42,12 @@ const TYPE_KEY: c_int = 3;
 /// # Ok::<(), luau_vm::Error>(())
 /// ```
 ///
-/// Luau's collector drops a value some time after no script can reach it. It does not know how much memory the value
-/// has, so a script that makes many large ones can use up all there is, and then the process ends. Offer a function
-/// that takes such a value for itself, and so drops it at once.
+/// Luau's collector drops a value some time after no script can reach it. It only knows how much memory the values
+/// have in a program with the [`CountingAllocator`](crate::CountingAllocator). In others, a script that makes many
+/// large ones can use up all there is, and then the process ends.
+///
+/// A function that takes a value for itself drops it at once, and so frees what it owns, such as the buffer of a
+/// `Vec`. The place of the `T` itself stays until the collector comes, so box what is large there.
 ///
 /// It must own all that it has, because a script can keep it for as long as the VM is there:
 ///
@@ -156,6 +160,8 @@ pub(crate) unsafe fn push<T: 'static>(l: *mut lua_State, value: T) {
         id: TypeId::of::<T>(),
         value: ManuallyDrop::new(Box::new(RefCell::new(Content::Here(value)))),
     };
+    // SAFETY: as above. The value is not Luau's yet, so the collector cannot drop it.
+    unsafe { collect_if_due(l) };
     // SAFETY: as above. Luau aligns the memory for any type of C. If there is none, this raises, and drops the
     // value. Nothing can raise between getting the memory and filling it.
     unsafe {
@@ -253,7 +259,8 @@ fn read<'call, T: 'static>(state: &State<'call>, argument: c_int) -> Ref<'call, 
     .unwrap_or_else(|content| refuse_taken(state, argument, &content))
 }
 
-/// As [`read`], but nobody else can use the value at all.
+/// As [`read`], but nobody else can use the value at all. It is `Here`. The caller asks for it again, because that is 3
+/// instructions a call less than `RefMut::filter_map`.
 #[inline]
 fn change<'call, T: 'static>(state: &State<'call>, argument: c_int) -> RefMut<'call, Content<T>> {
     let Ok(content) = content_or_refuse::<T>(state, argument).try_borrow_mut() else {
@@ -276,9 +283,8 @@ fn refuse_used<T>(state: &State<'_>, argument: c_int) -> ! {
 fn refuse_taken<T>(state: &State<'_>, argument: c_int, content: &Content<T>) -> ! {
     let name = name::<T>();
     let name = name.to_string_lossy();
-    let taker = match content {
-        Content::Here(_) => "nobody",
-        Content::TakenBy(function) => function,
+    let Content::TakenBy(taker) = content else {
+        unreachable!("only for a value that is gone")
     };
     state.refuse(argument, &format!("the {name} is gone, '{taker}' took it"))
 }

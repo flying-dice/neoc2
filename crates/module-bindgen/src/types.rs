@@ -3,12 +3,11 @@
 use crate::{
     plan::{Binding, CodeSource, LuauType, Parameter, Plan, is_luau_name},
     systems::{Systems, restriction},
-    tree::Entry,
+    tree::{Entry, INDENTATION},
 };
 
 /// The start of every file: the types that `luau-vm` adds to Luau's own.
 const START: &str = include_str!("types.luau");
-const INDENTATION: &str = "    ";
 
 impl Plan {
     /// A file for the checker only: a script that runs gets the module itself under the same name.
@@ -49,8 +48,7 @@ impl Entry<'_> {
             *text += &format!("[\"{name}\"]");
         }
         *text += ": ";
-        let signatures = signatures.iter();
-        let mut signatures: Vec<_> = signatures.map(|(binding, _)| signature(binding)).collect();
+        let mut signatures = signatures_for_all_systems(&signatures);
         // Luau takes no other type beside one without parentheses.
         if signatures.len() > 1 || self.is_table() {
             for signature in &mut signatures {
@@ -132,11 +130,63 @@ impl Entry<'_> {
 
 /// For Luau, whatever the errors are and how the parameters are called.
 fn has_same_types(one: &Binding, other: &Binding) -> bool {
-    let types = |binding: &'_ Binding| -> Vec<LuauType> {
-        let all = binding.parameters.iter().map(|parameter| &parameter.of);
-        all.chain([&binding.result]).map(|of| of.luau).collect()
+    types_of(one).eq(types_of(other))
+}
+
+fn types_of(binding: &Binding) -> impl Iterator<Item = &LuauType> {
+    let all = binding.parameters.iter().map(|parameter| &parameter.of);
+    all.chain([&binding.result]).map(|of| &of.luau)
+}
+
+/// Luau checks a script for all systems at once. So if they only differ in what a call gives, it gives one of
+/// several types, and if some take 64-bit integers where others take numbers, it takes what all of them do.
+fn signatures_for_all_systems(signatures: &[(&Binding, Systems)]) -> Vec<String> {
+    let kind = |parameter: &Parameter| match parameter.of.luau {
+        LuauType::U64 | LuauType::I64 => LuauType::Number,
+        other => other,
     };
-    types(one) == types(other)
+    let kinds = |binding: &Binding| binding.parameters.iter().map(kind).collect::<Vec<_>>();
+    let mut calls: Vec<(Vec<LuauType>, Vec<&Binding>)> = Vec::new();
+    for (binding, _) in signatures {
+        let kinds = kinds(binding);
+        match calls.iter_mut().find(|(others, _)| *others == kinds) {
+            Some((_, bindings)) => bindings.push(binding),
+            None => calls.push((kinds, vec![binding])),
+        }
+    }
+    let calls = calls.iter();
+    calls
+        .map(|(kinds, bindings)| merged_signature(kinds, bindings))
+        .collect()
+}
+
+/// `kinds` are those of the parameters, of which each binding has as many.
+fn merged_signature(kinds: &[LuauType], bindings: &[&Binding]) -> String {
+    let mut merged = bindings[0].clone();
+    for (place, parameter) in merged.parameters.iter_mut().enumerate() {
+        let of = parameter.of.luau;
+        if bindings
+            .iter()
+            .any(|one| one.parameters[place].of.luau != of)
+        {
+            parameter.of.luau = kinds[place];
+        }
+    }
+    let mut results = Vec::new();
+    for binding in bindings {
+        let result = match binding.result.luau {
+            // The only word for nothing beside another type.
+            LuauType::Nothing => "nil",
+            other => name_of(other),
+        };
+        if !results.contains(&result) {
+            results.push(result);
+        }
+    }
+    match &results[..] {
+        [_] => signature(&merged),
+        _ => format!("{} -> ({})", parameters(&merged), results.join(" | ")),
+    }
 }
 
 /// Luau ends a comment at a carriage return or a zero too, and what follows would be source.
@@ -162,9 +212,16 @@ fn about_error(error: &CodeSource) -> String {
 }
 
 fn signature(binding: &Binding) -> String {
+    format!(
+        "{} -> {}",
+        parameters(binding),
+        name_of(binding.result.luau)
+    )
+}
+
+fn parameters(binding: &Binding) -> String {
     let parameters = binding.parameters.iter().map(parameter);
-    let parameters = parameters.collect::<Vec<_>>().join(", ");
-    format!("({parameters}) -> {}", name_of(binding.result.luau))
+    format!("({})", parameters.collect::<Vec<_>>().join(", "))
 }
 
 fn parameter(parameter: &Parameter) -> String {

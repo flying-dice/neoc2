@@ -80,12 +80,12 @@ impl Files for Memory {
 const SHOP: Module = Module {
     name: c"@rust/shop",
     functions: Vec::new,
-    object: None,
+    methods_of: None,
     modules: || {
         vec![Module {
             name: c"numbers",
             functions: || vec![Offer::new(c"double", |number: f64| number * 2.0)],
-            object: None,
+            methods_of: None,
             modules: Vec::new,
             refused: Vec::new,
         }]
@@ -239,12 +239,12 @@ fn a_host_can_change_a_module() {
     const CHANGES: Module = Module {
         name: c"@rust/shop",
         functions: || vec![Offer::new(c"peek", || "nothing".to_owned())],
-        object: None,
+        methods_of: None,
         modules: || {
             vec![Module {
                 name: c"numbers",
                 functions: || vec![Offer::new(c"half", |number: f64| number / 2.0)],
-                object: None,
+                methods_of: None,
                 modules: Vec::new,
                 refused: || {
                     vec![Refused {
@@ -280,7 +280,7 @@ fn a_later_function_or_module_takes_the_place_of_the_other() {
     const FUNCTION: Module = Module {
         name: c"@rust/shop",
         functions: || vec![Offer::new(c"numbers", || 4.0)],
-        object: None,
+        methods_of: None,
         modules: Vec::new,
         refused: Vec::new,
     };
@@ -408,7 +408,7 @@ fn a_file_is_never_taken_for_a_rust_module() {
     const MODULES: &[Module] = &[Module {
         name: c"@rust/shop",
         functions: Vec::new,
-        object: None,
+        methods_of: None,
         modules: Vec::new,
         refused: Vec::new,
     }];
@@ -924,7 +924,7 @@ fn a_module_brings_the_types_of_its_integers() {
     const MODULES: &[Module] = &[Module {
         name: c"@rust/numbers",
         functions: || vec![Offer::new(c"largest", || u64::MAX)],
-        object: None,
+        methods_of: None,
         modules: Vec::new,
         refused: Vec::new,
     }];
@@ -944,7 +944,7 @@ fn the_functions_for_a_type_are_the_methods_of_its_objects() {
     const PEARS: Module = Module {
         name: c"@rust/pears",
         functions: || vec![Offer::new(c"same", |pear: Object<Pear>| pear)],
-        object: None,
+        methods_of: None,
         modules: || {
             vec![Module {
                 name: c"Pear",
@@ -955,7 +955,7 @@ fn the_functions_for_a_type_are_the_methods_of_its_objects() {
                         Offer::new(c"grow", |pear: &mut Pear, by: f64| pear.weight += by),
                     ]
                 },
-                object: Some(ObjectType::of::<Pear>()),
+                methods_of: Some(ObjectType::of::<Pear>()),
                 modules: Vec::new,
                 refused: || {
                     vec![Refused {
@@ -989,4 +989,32 @@ fn the_functions_for_a_type_are_the_methods_of_its_objects() {
     for _ in 0..2 {
         vm.run(c"@main.luau", source).unwrap();
     }
+}
+
+#[test]
+fn a_module_that_has_itself_inside_is_an_error() {
+    fn endless() -> Vec<Module> {
+        vec![Module {
+            name: c"again",
+            functions: Vec::new,
+            methods_of: None,
+            modules: endless,
+            refused: Vec::new,
+        }]
+    }
+    const MODULES: &[Module] = &[Module {
+        name: c"@rust/mirror",
+        functions: Vec::new,
+        methods_of: None,
+        modules: endless,
+        refused: Vec::new,
+    }];
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory::new(&[]), MODULES).unwrap();
+    let error = vm.run(c"@main.luau", b"require('@rust/mirror')");
+    let error = error.unwrap_err();
+    assert!(
+        error.contains("too many modules inside each other"),
+        "{error}"
+    );
 }
