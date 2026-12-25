@@ -27,7 +27,7 @@ fn write_module(text: &mut String, indentation: &str, name: &str, place: &Place<
     let deeper = format!("{indentation}{INDENTATION}");
     let deepest = format!("{deeper}{INDENTATION}");
     // What is inside is only compiled where this module is.
-    let start = |systems: &Systems| match condition(systems, &place.table_on) {
+    let line_start = |systems: &Systems| match condition(systems, &place.table_on) {
         Some(condition) => format!("{deepest}#[cfg({condition})] "),
         None => deepest.clone(),
     };
@@ -35,19 +35,19 @@ fn write_module(text: &mut String, indentation: &str, name: &str, place: &Place<
     *text += &format!("{deeper}functions: || ::std::vec![\n");
     for (name, function) in place.offered() {
         for (systems, bindings) in &function.functions {
-            let (start, binding) = (start(systems), in_one(bindings));
+            let (start, binding) = (line_start(systems), in_one(bindings));
             *text += &format!("{start}::luau_vm::Offer::new(c{name:?}, {binding}),\n");
         }
     }
     *text += &format!("{deeper}],\n{deeper}modules: || ::std::vec![\n");
     for (name, table) in place.offered().filter(|(_, place)| place.is_table()) {
-        *text += &start(&table.table_on);
+        *text += &line_start(&table.table_on);
         write_module(text, &deepest, name, table);
         *text += ",\n";
     }
     *text += &format!("{deeper}],\n{deeper}refused: || ::std::vec![\n");
     for ((reason, systems), names) in place.refused() {
-        let (start, names) = (start(&systems), names.join(" "));
+        let (start, names) = (line_start(&systems), names.join(" "));
         *text +=
             &format!("{start}::luau_vm::Refused {{ reason: {reason:?}, names: {names:?} }},\n");
     }

@@ -72,7 +72,13 @@ fn a_name_can_be_a_function_on_one_system_and_a_module_on_another() {
         assert!(bindings.contains(line), "{bindings}");
     }
     let types = plan.luau_types();
-    assert!(types.contains("pears: (() -> ()) & {"), "{types}");
+    for line in [
+        "--- `() -> ()` is only there on linux.",
+        "--- It is only a table on windows.",
+        "pears: (() -> ()) & {",
+    ] {
+        assert!(types.contains(line), "{types}");
+    }
 }
 
 #[test]

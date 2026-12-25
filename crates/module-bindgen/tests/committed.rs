@@ -25,7 +25,7 @@ use serde_json::Value;
 use files::check_file;
 
 const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-/// As in `rust-toolchain.toml`.
+/// Those of `rust-toolchain.toml`. A test compares the two.
 const SYSTEMS: [&str; 6] = [
     "aarch64-apple-darwin",
     "aarch64-pc-windows-msvc",
@@ -70,6 +70,16 @@ static LIBRARIES: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
     });
     files.map(|file| file.as_str().unwrap().into()).collect()
 });
+
+#[test]
+fn the_toolchain_has_the_same_systems() {
+    let toolchain = include_str!("../../../rust-toolchain.toml");
+    let (_, targets) = toolchain.split_once("targets = [").unwrap();
+    let (targets, _) = targets.split_once(']').unwrap();
+    // Every second part is between quotation marks.
+    let targets: Vec<_> = targets.split('"').skip(1).step_by(2).collect();
+    assert_eq!(targets, SYSTEMS);
+}
 
 #[test]
 fn lute_is_up_to_date() {
