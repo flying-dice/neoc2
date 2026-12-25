@@ -82,6 +82,19 @@ Feature: Run my Lute project
       false
       """
 
+  Scenario: A script copies a file, also onto itself and over another one
+    Given a file `main.luau` containing:
+      """
+      local fs = require("@std/fs")
+      fs.writeStringToFile("prices", "pears 3")
+      fs.writeStringToFile("old prices", "pears 2, plums 4")
+      fs.copy("prices", "prices")
+      fs.copy("prices", "old prices")
+      print(fs.readFileToString("prices"), fs.readFileToString("old prices"))
+      """
+    When I run `neoc --allow=read,write main.luau`
+    Then stdout is "pears 3	pears 3"
+
   Scenario: A script can tell why a file does not open
     Given a file `main.luau` containing:
       """
@@ -106,6 +119,7 @@ Feature: Run my Lute project
       | exists("prices")   | read       |
       | open("prices","w") | write      |
       | remove("prices")   | write      |
+      | copy("prices","p") | read,write |
 
   Scenario: Lute's library is there without installing anything
     Given a file `main.luau` containing:
