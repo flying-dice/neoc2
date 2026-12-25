@@ -2,12 +2,14 @@
 
 use std::ffi::{CString, c_int, c_void};
 
+pub(crate) mod data;
 #[cfg(test)]
 mod tests;
 
 use luau_sys::*;
-use neoc_module::interface::{
-    Function, List, MAX_PARAMETERS, Module, Payload, Returned, Text, kind,
+use neoc_module::{
+    KeptData,
+    interface::{Function, List, MAX_PARAMETERS, Module, NamedData, Payload, Returned, Text, kind},
 };
 
 use crate::{
@@ -23,7 +25,7 @@ macro_rules! kinds {
         results { $($KIND_OF_RESULT:ident, $Result:ty, $from_result:expr;)* }
     ) => {
         fn is_argument(kind: u32) -> bool {
-            matches!(kind, $(kind::$KIND)|*)
+            matches!(kind, kind::DATA $(| kind::$KIND)*)
         }
 
         fn is_result(kind: u32) -> bool {
@@ -39,8 +41,9 @@ macro_rules! kinds {
         }
 
         /// Raises an error in the script if it passed something else.
-        fn read(state: &State<'_>, argument: c_int, kind: u32) -> Payload {
+        fn read(state: &State<'_>, argument: c_int, kind: u32, kept: &mut KeptData) -> Payload {
             match kind {
+                kind::DATA => data::read(state, argument, kept),
                 $(kind::$KIND => $to_payload(<$Type as Argument>::read(state, argument)),)*
                 _ => unreachable!("`check` refuses what is not in the list"),
             }
@@ -56,6 +59,7 @@ macro_rules! kinds {
             // SAFETY: as above.
             unsafe {
                 match kind {
+                    kind::DATA => data::give(state, &*payload.data),
                     $(kind::$KIND => <$Type as Value>::give($from_payload(payload), state),)*
                     $(kind::$KIND_OF_RESULT => <$Result as Value>::give($from_result(payload), state),)*
                     _ => unreachable!("`check` refuses what is not in the list"),
@@ -131,8 +135,9 @@ unsafe fn check(module: &Module) -> Result<(), String> {
                     "'{name}' takes more than {MAX_PARAMETERS} arguments"
                 ));
             }
-            let is_known =
-                parameters.iter().all(|kind| is_argument(*kind)) && is_result(function.result);
+            let is_known = parameters.iter().all(|kind| is_argument(*kind))
+                && is_result(function.result)
+                && function.flags == 0;
             if !is_known {
                 return Err(format!("'{name}' needs a newer version of neoc"));
             }
@@ -207,8 +212,9 @@ fn call(state: State<'_>) -> state::Returned<'_> {
     let mut arguments = [Payload { unsigned: 0 }; MAX_PARAMETERS];
     // SAFETY: as above.
     let parameters = unsafe { function.parameters.items() };
+    let mut kept = KeptData::default();
     for ((payload, kind), index) in arguments.iter_mut().zip(parameters).zip(1..) {
-        *payload = read(&state, index, *kind);
+        *payload = read(&state, index, *kind, &mut kept);
     }
     let mut result = FreedLater(Returned {
         kind: kind::NOTHING,
@@ -234,9 +240,16 @@ unsafe fn give_or_raise<'call>(
     unsafe {
         match returned.kind {
             kind::ERROR => {
-                let texts = payload.texts.items();
-                let text = |index| texts.get(index).map_or("", |text: &Text| utf8(text));
-                state.raise_with_code(text(0), text(1))
+                let named = payload.map.items();
+                let text = |name: &str| {
+                    let mut named = named.iter();
+                    let found = named.find(|named| named.name.items() == name.as_bytes());
+                    let found = found.filter(|named| named.value.kind == kind::TEXT);
+                    found.map_or("", |named: &NamedData| utf8(&named.value.payload.text))
+                };
+                state.raise_with_fields(text("code"), text("message"), |l| {
+                    data::add_fields(l, named);
+                })
             }
             kind::PANIC => state.raise(&format!(
                 "{}: {}",

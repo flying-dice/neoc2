@@ -9,7 +9,10 @@ use std::{
     ptr::{self, NonNull},
 };
 
-use crate::interface::{List, Payload, Returned, Text, kind};
+use crate::{
+    data::{Data, KeptData, text_as_data},
+    interface::{List, NamedData, Payload, Returned, Text, kind},
+};
 
 /// An error with a code, so that scripts need not match its text to know what failed.
 ///
@@ -21,9 +24,10 @@ pub trait ErrorCode: Display {
 /// A function that takes these `Arguments`, a tuple, and returns an `R`, in a call as long as `'call`.
 #[diagnostic::on_unimplemented(
     message = "scripts cannot call `{Self}` as it is",
-    note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, and whole numbers of up to 64 bits",
+    note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, `neoc_module::Data`, and whole numbers of up to \
+            64 bits",
     note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its arguments, whole numbers of \
-            up to 64 bits, a `Vec` of `String` or `Vec<u8>`, or a `Result` of one of these and an error with a \
+            up to 64 bits, a `Vec` of `String` or `Vec<u8>`, `neoc_module::Data`, an `Option` of what that can be made from, or a `Result` of one of these and an error with a \
             `neoc_module::ErrorCode`",
     note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
 )]
@@ -219,6 +223,52 @@ fn give_texts(kind: u32, values: Vec<impl AsRef<[u8]> + 'static>) -> Returned {
     })
 }
 
+fn give_error(code: String, message: String) -> Returned {
+    let mut kept = KeptData::default();
+    let named = [("code", &code), ("message", &message)].map(|(name, text)| NamedData {
+        name: List::new(name.as_bytes()),
+        value: text_as_data(text),
+    });
+    let payload = kept.map(named.into()).payload;
+    owned(kind::ERROR, (code, message, kept), |_| payload)
+}
+
+impl Sealed for Data {}
+
+impl Argument for Data {
+    type During<'call> = Self;
+    const KIND: u32 = kind::DATA;
+
+    unsafe fn read<'call>(payload: &Payload) -> Self::During<'call> {
+        // SAFETY: as above.
+        unsafe { Self::from_interface(&*payload.data) }
+    }
+}
+
+impl Value for Data {
+    type During<'call> = Self;
+    const KIND: u32 = kind::DATA;
+
+    fn give(value: Self) -> Returned {
+        let mut kept = KeptData::default();
+        let data = value.to_interface(&mut kept);
+        let data = kept.one(data);
+        // Moving a text, a list or a map does not move what it has.
+        owned(<Self as Value>::KIND, (value, kept), |_| Payload { data })
+    }
+}
+
+impl<T: Into<Data>> Sealed for Option<T> {}
+
+impl<T: Into<Data>> Value for Option<T> {
+    type During<'call> = Self;
+    const KIND: u32 = kind::DATA;
+
+    fn give(value: Self) -> Returned {
+        <Data as Value>::give(value.into())
+    }
+}
+
 impl Argument for &str {
     type During<'call> = &'call str;
     const KIND: u32 = kind::TEXT;
@@ -371,9 +421,6 @@ impl<T: Value, E: ErrorCode> Outcome for Result<T, E> {
             Ok(value) => return T::give(value),
             Err(error) => error,
         };
-        give_texts(
-            kind::ERROR,
-            vec![error.code().to_owned(), error.to_string()],
-        )
+        give_error(error.code().to_owned(), error.to_string())
     }
 }

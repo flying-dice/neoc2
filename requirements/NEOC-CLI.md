@@ -33,7 +33,8 @@ as in `--allow=read,network`. Native modules need `all`.
 
 ## Publish a package
 
-A package is a public repository on GitHub with an `init.luau`, at the top or in `src`. Without one, scripts load its files one by one. For a new version,
+A package is a public repository on GitHub with files of Luau. `require` starts with its `init.luau` or `init.lua`, at the top or else in `src`. Without one, scripts
+load its files one by one. For a new version,
 push a tag such as `v1.2.0` and make a release of it. In `init.luau`, `@self/file` is a file next to it.
 
 If the package uses others, commit the `loom.config.luau` that `neoc install` has written. The `name` in it is the one that `require` gets in new
@@ -47,6 +48,9 @@ In `init.luau`, load your own files with `@self` only: Luau does not look at the
 packages that it uses only where it is installed. To try it, load it as a package from another project. One in `src` finds them in the repository too.
 
 Other files can use names from the `.luaurc` next to them, if they lead to folders inside the package.
+
+Name every package that you load in your `loom.config.luau`. A project may have one that you forgot, but your package does not find it there, and
+`neoc install` warns whoever installs yours.
 
 GitHub leaves some files out of a release, and neoc does not notice: those of submodules, and what `.gitattributes` excludes. Of files in
 Git LFS it has only the pointers, unless you turn on "Include Git LFS objects in archives" for the repository. With `export-subst`
@@ -65,6 +69,9 @@ fn copies(text: &str, count: u8) -> String {
 
 neoc_module::export!(|| Module::new().function("copies", copies));
 ```
+
+A function that takes a table, or an argument that can be left out, takes a `neoc_module::Data`, and one that returns a table returns that. An
+`Option` is `nil` in the script if it is `None`.
 
 Next to it goes `native.luau`, which says what its functions take and return. Nothing checks yet that this is true:
 

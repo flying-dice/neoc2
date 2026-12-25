@@ -17,8 +17,9 @@ impl Module {
 
     /// Adds an ordinary Rust function.
     ///
-    /// It takes up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, and whole numbers of up to 64 bits. It returns nothing, one of
-    /// these, `String`, `Vec<u8>`, a `Vec` of `String` or `Vec<u8>`, or a `Result` of one of these with an error that implements
+    /// It takes up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, whole numbers of up to 64 bits, and [`Data`](crate::Data) for
+    /// tables and what can be left out. It returns nothing, one of these, `String`, `Vec<u8>`, a `Vec` of `String` or `Vec<u8>`, an
+    /// `Option` of what `Data` can be made from, or a `Result` of one of these with an error that implements
     /// [`ErrorCode`](crate::ErrorCode). A script that passes something else gets an error, as it does for an `Err`, and for a
     /// panic.
     ///
@@ -45,6 +46,7 @@ impl Module {
             name: text(name),
             parameters: List::new(<F as Function<'static, Arguments, R>>::PARAMETERS),
             result: <F as Function<'static, Arguments, R>>::RESULT,
+            flags: 0,
             call: <F as Function<'static, Arguments, R>>::call,
         });
         self

@@ -10,7 +10,10 @@ use std::{
     },
 };
 
-use neoc_module::interface::{self, Function, List, Module, Payload, Returned, kind};
+use neoc_module::{
+    Data,
+    interface::{self, Function, List, Module, NamedData, Payload, Returned, kind},
+};
 
 use super::NativeModule;
 use crate::{Files, Permission, Permissions, Vm};
@@ -81,6 +84,7 @@ fn module_with(
         name: List::new(name),
         parameters: List::new(parameters),
         result,
+        flags: 0,
         call,
     }]);
     keep(Module {
@@ -96,6 +100,15 @@ fn keep<T: Sync + 'static>(value: T) -> &'static T {
     let value: &T = Box::leak(Box::new(value));
     KEPT.lock().unwrap().push(value);
     value
+}
+
+/// As [`keep`], for values that only one thread uses.
+fn keep_all<T: 'static>(values: Vec<T>) -> &'static [T] {
+    // Valgrind takes a number for the pointer that it is.
+    static KEPT: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+    let values = values.leak();
+    KEPT.lock().unwrap().push(values.as_ptr().addr());
+    values
 }
 
 unsafe extern "C" fn no_call(_: *const Payload, _: *mut Returned) {
@@ -178,13 +191,31 @@ fn what_a_result_needed_is_given_back_once() {
 
     /// Takes the kind of what it returns.
     unsafe extern "C" fn give(arguments: *const Payload, result: *mut Returned) {
-        static TEXTS: [interface::Text; 2] = [List::new(b"sold_out"), List::new(b"no pears")];
+        let text = |text: &'static str| interface::Data {
+            kind: kind::TEXT,
+            payload: Payload {
+                text: List::new(text.as_bytes()),
+            },
+        };
+        let named = |name: &'static str, value| NamedData {
+            name: List::new(name.as_bytes()),
+            value,
+        };
+        let count = interface::Data {
+            kind: kind::F64,
+            payload: Payload { number: 2.0 },
+        };
+        let error = keep_all(vec![
+            named("message", text("no pears")),
+            named("count", count),
+            named("code", text("sold_out")),
+        ]);
         // SAFETY: called with one `u32` and room for a result.
         unsafe {
             let kind = (*arguments).unsigned as u32;
             let payload = match kind {
                 kind::ERROR => Payload {
-                    texts: List::new(&TEXTS),
+                    map: List::new(error),
                 },
                 _ => Payload {
                     text: List::new(b"pears"),
@@ -204,7 +235,8 @@ fn what_a_result_needed_is_given_back_once() {
         (kind::TEXT, "assert(native.f(5) == 'pears')"),
         (
             kind::ERROR,
-            "assert(select(2, pcall(native.f, 1)).message == 'no pears')",
+            "local _, error = pcall(native.f, 1)
+            assert(error.message == 'no pears' and error.code == 'sold_out' and error.count == 2)",
         ),
         (
             kind::PANIC,
@@ -220,6 +252,109 @@ fn what_a_result_needed_is_given_back_once() {
         run(module, script).unwrap();
         assert_eq!(FREED.load(Ordering::Relaxed), 1, "kind {kind}");
     }
+}
+
+#[test]
+fn plain_data_gets_through() {
+    static MODULE: OnceLock<&Module> = OnceLock::new();
+    let module = MODULE.get_or_init(|| {
+        neoc_module::Module::new()
+            .function("same", |data: Data| data)
+            .function("kind", |data: Data| {
+                let kind = format!("{data:?}");
+                kind.split('(').next().unwrap_or_default().to_owned()
+            })
+            .function("positive", |number: f64| (number > 0.0).then_some(number))
+            .function("holes", || {
+                Data::List(vec![1.0.into(), Data::Nothing, 3.0.into()])
+            })
+            .function("deep", |depth: u32| {
+                (0..depth).fold(Data::Nothing, |data, _| Data::List(vec![data]))
+            })
+            .into_library()
+    });
+    run(
+        module,
+        r#"
+        local function equal(a, b)
+            if type(a) ~= "table" or type(b) ~= "table" then
+                return a == b
+            end
+            for key, value in a do
+                if not equal(value, b[key]) then return false end
+            end
+            for key in b do
+                if a[key] == nil then return false end
+            end
+            return true
+        end
+        local backwards = {}
+        for place = 9, 1, -1 do backwards[place] = place end
+        for _, data in {
+            5, true, false, "pears é", "\xff", {}, { 1, "two", { 3 } }, backwards,
+            { name = "pears", options = { fresh = false, sizes = { 1.5 }, none = {} } },
+        } do
+            assert(equal(native.same(data), data))
+        end
+        assert(native.same() == nil and native.same(nil) == nil)
+        assert(#native.same(backwards) == 9)
+        assert(native.kind() == "Nothing" and native.kind({}) == "List" and native.kind({ a = 1 }) == "Map")
+        assert(native.kind("é") == "Text" and native.kind("\xff") == "Bytes")
+        assert(native.positive(2) == 2 and native.positive(-1) == nil)
+        local holes = native.holes()
+        assert(holes[1] == 1 and holes[2] == nil and holes[3] == 3)
+
+        local function nested(depth)
+            local data = nil
+            for _ = 1, depth do data = { data } end
+            return data
+        end
+        local function message(...)
+            return select(2, pcall(...))
+        end
+        assert(native.same(nested(100)) and native.deep(100))
+        assert(message(native.deep, 101):find("the native module made more than 100 tables in each other", 1, true))
+        local wide = {}
+        for _ = 1, 99 do wide = { wide, wide } end
+        local itself = {}
+        itself[1] = itself
+        for problem, data in {
+            ["a value of the type function"] = print,
+            ["a table that has both items and names"] = { 1, a = 2 },
+            ["a list that has gaps, or does not start at 1"] = { [2] = 1 },
+            ["a key that is neither a number nor a text"] = { [true] = 1 },
+            ["a name that is not UTF-8"] = { ["\xff"] = 1 },
+            ["more than 100 tables in each other"] = nested(101),
+            ["more than 4096 values"] = wide,
+        } do
+            local expected = "invalid argument #1 to 'same' (plain data expected, without " .. problem .. ")"
+            assert(message(native.same, data):find(expected, 1, true), message(native.same, data))
+        end
+        assert(message(native.same, itself):find("in each other", 1, true))
+        "#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_flag_that_this_program_does_not_know_is_refused() {
+    let functions = keep([Function {
+        name: List::new(b"f"),
+        parameters: List::new(&[]),
+        result: kind::NOTHING,
+        flags: 1,
+        call: no_call,
+    }]);
+    let module = keep(Module {
+        name: List::new(b""),
+        functions: List::new(functions),
+        modules: List::new(&[]),
+    });
+    let error = run(module, "").unwrap_err();
+    assert!(
+        error.contains("'f' needs a newer version of neoc"),
+        "{error}"
+    );
 }
 
 #[test]

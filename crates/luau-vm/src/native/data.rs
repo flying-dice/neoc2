@@ -1,0 +1,232 @@
+//! Plain data on its way between a script and a native module: [`interface::Data`].
+
+use std::ffi::{CStr, c_int};
+
+use luau_sys::*;
+use neoc_module::{
+    KeptData,
+    interface::{self, DEEPEST_DATA, List, NamedData, Payload, kind},
+};
+
+use crate::state::{self, State, bytes_at, push_text, raise};
+
+/// A few tables that are in each other often can stand for more values than any memory has. Fewer in the tests, which Valgrind
+/// makes slow.
+const MOST_VALUES: usize = if cfg!(test) { 1 << 12 } else { 1 << 22 };
+
+/// Each table that is being read or made has up to this many values on the stack.
+const STACK_FOR_TABLE: c_int = 3;
+
+/// Raises an error in the script if there is something in the argument that is no data. Metatables do not count.
+pub fn read(state: &State<'_>, argument: c_int, kept: &mut KeptData) -> Payload {
+    let l = state.stack();
+    let mut reader = Reader { l, kept, values: 0 };
+    // SAFETY: the call is running, and the argument stays where it is, or there is none.
+    let data = unsafe {
+        reserve_stack(l);
+        reader.read(argument, 0)
+    };
+    match data {
+        Ok(data) => Payload {
+            data: kept.one(data),
+        },
+        Err(problem) => state.refuse(argument, &format!("plain data expected, without {problem}")),
+    }
+}
+
+/// # Safety
+/// What the data points to must stay there during the call.
+pub unsafe fn give<'call>(state: State<'call>, data: &interface::Data) -> state::Returned<'call> {
+    // SAFETY: the call is running, and as above.
+    state.return_pushed(|l| unsafe {
+        reserve_stack(l);
+        push(l, data, 0);
+    })
+}
+
+/// Sets these fields in the table on top of the stack.
+///
+/// # Safety
+/// `l` must be running a call. What the data points to must stay there during that.
+pub unsafe fn add_fields(l: *mut lua_State, fields: &[NamedData]) {
+    // SAFETY: as above.
+    unsafe {
+        reserve_stack(l);
+        set_fields(l, fields, 0);
+    }
+}
+
+/// # Safety
+/// `l` must be running a call.
+unsafe fn reserve_stack(l: *mut lua_State) {
+    const TABLES: c_int = DEEPEST_DATA as c_int + 1;
+    // SAFETY: as above.
+    unsafe { luaL_checkstack(l, TABLES * STACK_FOR_TABLE, c"plain data".as_ptr()) }
+}
+
+struct Reader<'a> {
+    l: *mut lua_State,
+    kept: &'a mut KeptData,
+    /// How many there are up to now.
+    values: usize,
+}
+
+impl Reader<'_> {
+    /// Returns what the script must leave out if it is no data. The texts are those of Luau.
+    ///
+    /// # Safety
+    /// `l` must be running a call, with room for the tables that can still come. `index` must count from the start of the
+    /// stack, and what is there must stay until the data is no longer used.
+    unsafe fn read(&mut self, index: c_int, depth: usize) -> Result<interface::Data, String> {
+        self.values += 1;
+        if self.values > MOST_VALUES {
+            return Err(format!("more than {MOST_VALUES} values"));
+        }
+        let l = self.l;
+        // SAFETY: as above.
+        unsafe {
+            let (kind, payload) = match lua_type(l, index) {
+                LUA_TNONE | LUA_TNIL => (kind::NOTHING, Payload { unsigned: 0 }),
+                LUA_TBOOLEAN => {
+                    let unsigned = u64::from(lua_toboolean(l, index) != 0);
+                    (kind::BOOL, Payload { unsigned })
+                }
+                LUA_TNUMBER => {
+                    let number = number_at(l, index);
+                    (kind::F64, Payload { number })
+                }
+                LUA_TSTRING => {
+                    let bytes = bytes_at(l, index);
+                    let is_text = str::from_utf8(bytes).is_ok();
+                    let kind = if is_text { kind::TEXT } else { kind::BYTES };
+                    let text = List::new(bytes);
+                    (kind, Payload { text })
+                }
+                LUA_TTABLE if depth == DEEPEST_DATA => {
+                    return Err(format!("more than {DEEPEST_DATA} tables in each other"));
+                }
+                LUA_TTABLE => return self.read_table(index, depth + 1),
+                _ => {
+                    let name = CStr::from_ptr(luaL_typename(l, index)).to_string_lossy();
+                    return Err(format!("a value of the type {name}"));
+                }
+            };
+            Ok(interface::Data { kind, payload })
+        }
+    }
+
+    /// # Safety
+    /// As for [`Self::read`], and there must be a table.
+    unsafe fn read_table(&mut self, table: c_int, depth: usize) -> Result<interface::Data, String> {
+        let l = self.l;
+        let mut items = Vec::new();
+        let mut named = Vec::new();
+        // SAFETY: as above. Each round takes the last key and leaves the next one with its value, or neither at the end. Nothing
+        // changes the table meanwhile. A text in it stays, because the table does.
+        unsafe {
+            lua_pushnil(l);
+            while lua_next(l, table) != 0 {
+                let value = lua_gettop(l);
+                let key = value - 1;
+                match lua_type(l, key) {
+                    LUA_TNUMBER => {
+                        let place = number_at(l, key);
+                        items.push((place, self.read(value, depth)?));
+                    }
+                    LUA_TSTRING => {
+                        let name = bytes_at(l, key);
+                        if str::from_utf8(name).is_err() {
+                            return Err("a name that is not UTF-8".to_owned());
+                        }
+                        let name = List::new(name);
+                        let value = self.read(value, depth)?;
+                        named.push(NamedData { name, value });
+                    }
+                    _ => return Err("a key that is neither a number nor a text".to_owned()),
+                }
+                lua_settop(l, key);
+            }
+        }
+        if named.is_empty() {
+            return Ok(self.kept.list(in_order(items)?));
+        }
+        if !items.is_empty() {
+            return Err("a table that has both items and names".to_owned());
+        }
+        Ok(self.kept.map(named))
+    }
+}
+
+/// Luau passes the items of a table in any order.
+fn in_order(mut items: Vec<(f64, interface::Data)>) -> Result<Vec<interface::Data>, String> {
+    items.sort_by(|(place, _), (other, _)| place.total_cmp(other));
+    let mut places = items.iter().map(|(place, _)| *place).zip(1..);
+    if places.any(|(place, expected)| place != f64::from(expected)) {
+        return Err("a list that has gaps, or does not start at 1".to_owned());
+    }
+    Ok(items.into_iter().map(|(_, item)| item).collect())
+}
+
+/// # Safety
+/// There must be a number at this index of `l`.
+unsafe fn number_at(l: *mut lua_State, index: c_int) -> f64 {
+    // SAFETY: as above.
+    unsafe { lua_tonumberx(l, index, std::ptr::null_mut()) }
+}
+
+/// Leaves the value on top of the stack. Raises an error if the module has made something that this program does not know.
+///
+/// # Safety
+/// `l` must be running a call, with room for the tables that can still come. What the data points to must stay there during
+/// this.
+unsafe fn push(l: *mut lua_State, data: &interface::Data, depth: usize) {
+    let payload = &data.payload;
+    // SAFETY: as above. The kind says which field it is.
+    unsafe {
+        match data.kind {
+            kind::NOTHING => lua_pushnil(l),
+            kind::BOOL => lua_pushboolean(l, (payload.unsigned != 0).into()),
+            kind::F64 => lua_pushnumber(l, payload.number),
+            kind::TEXT | kind::BYTES => push_text(l, payload.text.items()),
+            kind::LIST | kind::MAP if depth == DEEPEST_DATA => raise(
+                l,
+                &format!("the native module made more than {DEEPEST_DATA} tables in each other"),
+            ),
+            kind::LIST => {
+                let items = payload.list.items();
+                lua_createtable(l, count(l, items), 0);
+                for (place, item) in (1..).zip(items) {
+                    push(l, item, depth + 1);
+                    lua_rawseti(l, -2, place);
+                }
+            }
+            kind::MAP => {
+                let named = payload.map.items();
+                lua_createtable(l, 0, count(l, named));
+                set_fields(l, named, depth + 1);
+            }
+            _ => raise(l, "the native module needs a newer version of neoc"),
+        }
+    }
+}
+
+/// # Safety
+/// As for [`push`], with a table on top of the stack.
+unsafe fn set_fields(l: *mut lua_State, fields: &[NamedData], depth: usize) {
+    for field in fields {
+        // SAFETY: as above.
+        unsafe {
+            push_text(l, field.name.items());
+            push(l, &field.value, depth);
+            lua_rawset(l, -3);
+        }
+    }
+}
+
+/// # Safety
+/// `l` must be running a call, with room for two values.
+unsafe fn count<T>(l: *mut lua_State, values: &[T]) -> c_int {
+    let count = values.len().try_into();
+    // SAFETY: as above.
+    count.unwrap_or_else(|_| unsafe { raise(l, "the native module made too large a table") })
+}

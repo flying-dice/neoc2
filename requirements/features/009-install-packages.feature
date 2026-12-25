@@ -4,7 +4,8 @@ Feature: Install packages
   I want to install a package into my project with one command, as I would with Node.js
   So that I can use code made by others, without Rust, a compiler or settings to edit
 
-  A package is a public repository on GitHub, and a version of it a tag such as `v1.2.0`. What a project uses is in its
+  A package is a public repository on GitHub, and a version of it a tag such as `v1.2.0`. If I name no version, I get the
+  release that the author has marked as the latest. If I name one, its tag is enough, also without a release. What a project uses is in its
   `loom.config.luau`, the file that Lute and the old neoc have for this, and exactly what it gets in `neoc.lock`. Both
   belong in version control. The packages are in `neoc_packages`, which does not.
 
@@ -205,6 +206,24 @@ Feature: Install packages
       Then it prints a line containing "5"
       And it prints a line containing "false"
 
+    Scenario: A package does not find what only I name
+      Or else it would work in some projects only, and get whatever they call by that name.
+
+      Given `example/plums` has released `v1.0.0` with the files:
+        | init.luau | return 5 |
+      And `example/pears` has released `v1.2.0` with the files:
+        | init.luau     | return pcall(require, "@plums") and "found" or "not found" |
+        | src/test.luau | return require("@plums/seeds")                             |
+      And a file `main.luau` containing:
+        """
+        print(require("@plums"), require("@pears"))
+        """
+      And I ran `neoc install example/plums`
+      When I run `neoc install example/pears`
+      Then it prints a line containing "warning: src/test.luau of `example/pears@v1.2.0` loads `@plums`"
+      When I run `neoc main.luau`
+      Then it prints a line containing "not found"
+
     Scenario: Compatible versions become one, the newest that anyone names
       Given `example/plums` has released `v1.0.0`, `v1.1.0` and `v1.2.0`
       And `example/pears` has released `v1.0.0`, which uses `example/plums@v1.1.0`
@@ -242,11 +261,19 @@ Feature: Install packages
         | init.luau | return 5 |
       And `example/pears` has released `v1.0.0`, which uses `example/plums@v1.0.0`, with the files:
         | .luaurc   | { "aliases": { "plums": "./neoc_packages/github.com/example/plums@v1.0.0/plums", "src": "./src" } } |
-        | src/.luaurc | { "aliases": { "plums": "./neoc_packages/plums" } } |
+        | src/.luaurc | { "aliases": { "plums": "../neoc_packages/plums" } } |
+        | shop/.luaurc | { "aliases": { "plums": "./neoc_packages/plums" } } |
+        | shop/init.luau | return require("@plums") |
+      And a file `main.luau` containing:
+        """
+        print(require("@pears/shop"))
+        """
       When I run `neoc install example/pears`
       Then the `.luaurc` of `example/pears@v1.0.0` does not contain "plums"
       And `neoc_packages/github.com/example/pears@v1.0.0/pears/src/.luaurc` does not contain "plums"
       And the `.luaurc` of `example/pears@v1.0.0` contains ""src": "./src""
+      When I run `neoc main.luau`
+      Then stdout is "5"
 
     Scenario: A package that came with another one was changed later, and I add it myself
       Given `example/plums` has released `v1.0.0` with the files:
@@ -270,6 +297,14 @@ Feature: Install packages
         | example/pears@v1.0.0  |
         | luau-lang/lute@v1.0.0 |
       And in `example/pears@v1.0.0` there is no `@lute`
+
+    Scenario: A project that names only Lute gets no aliases
+      Given `luau-lang/lute` has released `v1.0.0` with only the file `batteries/base64.luau`
+      And my project uses `luau-lang/lute@v1.0.0` as `lute`
+      When I run `neoc install`
+      Then my project has the packages:
+        | luau-lang/lute@v1.0.0 |
+      And there is no `.luaurc`
 
   Rule: Native modules are installed for my system
 
@@ -301,7 +336,8 @@ Feature: Install packages
 
     @next
     Scenario: A mistake is found before the script runs
-      Given I ran `neoc install example/pears`
+      Given the release `v1.2.0` of `example/pears` has native modules for all its systems
+      And I ran `neoc install example/pears`
       And a file `main.luau` containing:
         """
         --!strict
@@ -323,6 +359,21 @@ Feature: Install packages
         | start            |
         | [package.native] |
         | z80-sharp-mz700  |
+
+    Scenario: Two versions of a native module are a warning
+      Unlike two of a file of Luau, they can get in each other's way.
+
+      Given the release `v1.2.0` of `example/pears` has native modules for all its systems
+      And `example/pears` has released `v2.0.0` with the files:
+        | native.luau      | return nil                                                                          |
+        | loom.config.luau | return { package = { name = "pears" }, native = { systems = { "<my system>", "z80-sharp-mz700" } } } |
+      And the release `v2.0.0` of `example/pears` has native modules for all its systems
+      And `example/figs` has released `v1.0.0`, which uses `example/pears@v1.2.0`
+      And I ran `neoc install example/figs`
+      When I run `neoc install example/pears`
+      Then it prints a line containing "of the same native code: `example/pears@v1.2.0` for `example/figs@v1.0.0`, `example/pears@v2.0.0` for this project"
+      When I run `neoc install`
+      Then stdout is "everything is installed"
 
     Scenario: No module for my system
       Given `example/pears` has released `v1.2.1` with the files:
