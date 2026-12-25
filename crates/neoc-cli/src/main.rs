@@ -86,16 +86,14 @@ fn has_enough_stack() -> bool {
 fn run(file: &Path, arguments: &Arguments) -> Outcome {
     let permissions = Grants::new(arguments, MODULES)?;
     let source = fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let sources = permissions.sources_to_show();
-    let files = FilesAndLibrary::new(sources.clone());
+    let files = FilesAndLibrary::new(permissions.sources_to_show());
     // Behind a `=`, a script can run but not load files, because nobody knows where to look for them.
     let (sign, name) = match files.path_of_script(file) {
         Some(path) => (b"@", files.name(&path)),
         None => (b"=", file.to_owned()),
     };
-    if let (Some(sources), Ok(real_path)) = (sources, fs::canonicalize(file)) {
-        sources.add(real_path, &source);
-    }
+    // `luau_vm` only notes the sources of the modules that this one loads.
+    files.note_source(&name, &source);
     let name = [sign, name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;
     let mut vm = if arguments.wants_native_code {

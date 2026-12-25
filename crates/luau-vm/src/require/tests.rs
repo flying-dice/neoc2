@@ -96,8 +96,8 @@ impl Permissions for Host {
     fn ask(&self, module: &str, place: &str) -> Result<(), String> {
         let question = format!("{module} at {place}");
         self.questions.borrow_mut().push(question);
-        let is_allowed = self.would_allow.contains(&module);
-        is_allowed.then_some(()).ok_or(format!("no {module}"))
+        let would_allow = self.would_allow.contains(&module);
+        would_allow.then_some(()).ok_or(format!("no {module}"))
     }
 }
 
@@ -1159,43 +1159,70 @@ fn a_module_that_cannot_be_loaded_leaves_the_methods_as_they_are() {
     vm.run(c"@main.luau", source).unwrap();
 }
 
-#[test]
-fn a_module_that_runs_out_of_memory_leaves_the_methods_as_they_are() {
-    struct Pear;
-    struct Pip;
+/// Runs the source once for each number of other values from `others_before()`, and returns how often it called
+/// `was_refused()`. After `refuse_one()`, Luau gets no memory the next time that it asks, until `refuse_no_more()`.
+/// `pear()` and `pip()` are values without methods.
+fn count_refused(modules: &'static [Module], host: &Host, source: &[u8]) -> u32 {
     thread_local! {
         static OTHERS: Cell<u32> = const { Cell::new(0) };
-        static REFUSED: Cell<bool> = const { Cell::new(false) };
+        static REFUSED: Cell<u32> = const { Cell::new(0) };
     }
-    const fn module(
-        name: &'static CStr,
-        functions: fn() -> Vec<Offer>,
-        methods_of: ObjectType,
-        modules: fn() -> Vec<Module>,
-    ) -> Module {
-        Module {
-            name,
-            functions,
-            methods_of: Some(methods_of),
-            modules,
-            refused: Vec::new,
-        }
+    REFUSED.set(0);
+    // Luau asks for memory for many small values at once, so other ones must have it ask at each place.
+    for others in 0..500 {
+        OTHERS.set(others);
+        // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
+        let mut vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) }.unwrap();
+        vm.offer(c"pear", || Object::new(Pear)).unwrap();
+        vm.offer(c"pip", || Object::new(Pip)).unwrap();
+        vm.offer(c"others_before", || OTHERS.get()).unwrap();
+        vm.offer(c"refuse_one", || ALLOCATIONS_LEFT.set(Some(0)))
+            .unwrap();
+        vm.offer(c"refuse_no_more", || ALLOCATIONS_LEFT.set(None))
+            .unwrap();
+        vm.offer(c"was_refused", || REFUSED.set(REFUSED.get() + 1))
+            .unwrap();
+        vm.add_require(Memory::new(&[]), modules, host.clone())
+            .unwrap();
+        vm.run(c"@main.luau", source).unwrap();
     }
-    const ONE: Module = module(
-        c"@rust/one",
-        || vec![Offer::new(c"weigh", |_: &Pear| 1.0)],
-        ObjectType::of::<Pear>(),
-        Vec::new,
-    );
-    const OTHER: Module = module(
-        c"@rust/other",
-        || vec![Offer::new(c"weigh", |_: &Pear| 2.0)],
-        ObjectType::of::<Pear>(),
-        || {
-            let functions = || vec![Offer::new(c"count", |_: &Pip| 3.0)];
-            vec![module(c"Pip", functions, ObjectType::of::<Pip>(), Vec::new)]
+    REFUSED.get()
+}
+
+struct Pear;
+struct Pip;
+
+const ONE_AND_OTHER: &[Module] = &[
+    Module {
+        name: c"@rust/one",
+        functions: || vec![Offer::new(c"weigh", |_: &Pear| 1.0)],
+        methods_of: Some(ObjectType::of::<Pear>()),
+        modules: Vec::new,
+        refused: Vec::new,
+    },
+    Module {
+        name: c"@rust/other",
+        functions: || vec![Offer::new(c"weigh", |_: &Pear| 2.0)],
+        methods_of: Some(ObjectType::of::<Pear>()),
+        modules: || {
+            vec![Module {
+                name: c"Pip",
+                functions: || vec![Offer::new(c"count", |_: &Pip| 3.0)],
+                methods_of: Some(ObjectType::of::<Pip>()),
+                modules: Vec::new,
+                refused: Vec::new,
+            }]
         },
-    );
+        refused: Vec::new,
+    },
+];
+
+#[test]
+fn a_module_that_runs_out_of_memory_leaves_the_methods_as_they_are() {
+    let host = Host {
+        allows: &["@rust/one", "@rust/other", "@rust/other/Pip"],
+        ..Host::default()
+    };
     let source = b"require('@rust/one')
         local others = {}
         for n = 1, others_before() do others[n] = { { n }, function() return n end, { [others] = n } } end
@@ -1209,27 +1236,35 @@ fn a_module_that_runs_out_of_memory_leaves_the_methods_as_they_are() {
             assert(pear():weigh() == 1)
             assert(not pcall(function() pip():count() end))
         end";
-
-    let mut refused = 0;
-    // Luau asks for memory for many small values at once, so other ones must have it ask at each place.
-    for others in 0..500 {
-        OTHERS.set(others);
-        // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
-        let mut vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) }.unwrap();
-        vm.offer(c"pear", || Object::new(Pear)).unwrap();
-        vm.offer(c"pip", || Object::new(Pip)).unwrap();
-        vm.offer(c"others_before", || OTHERS.get()).unwrap();
-        vm.offer(c"refuse_one", || ALLOCATIONS_LEFT.set(Some(0)))
-            .unwrap();
-        vm.offer(c"refuse_no_more", || ALLOCATIONS_LEFT.set(None))
-            .unwrap();
-        vm.offer(c"was_refused", || REFUSED.set(true)).unwrap();
-        vm.add_require(Memory::new(&[]), &[ONE, OTHER], Everything)
-            .unwrap();
-        vm.run(c"@main.luau", source).unwrap();
-        refused += u32::from(REFUSED.replace(false));
-    }
+    let refused = count_refused(ONE_AND_OTHER, &host, source);
     assert!(refused > 5, "{refused}");
+}
+
+#[test]
+fn a_module_allowed_later_that_runs_out_of_memory_leaves_the_methods_as_they_are() {
+    let host = Host {
+        allows: &["@rust/other"],
+        would_allow: &["@rust/other/Pip"],
+        ..Host::default()
+    };
+    let source = b"local other = require('@rust/other')
+        local value = pip()
+        local others = {}
+        for n = 1, others_before() do others[n] = { { n }, function() return n end, { [others] = n } } end
+        local function read() return other.Pip end
+        local function count() return value:count() end
+        refuse_one()
+        local ok = pcall(read)
+        refuse_no_more()
+        if not ok then
+            was_refused()
+            assert(not pcall(count))
+            read()
+        end
+        assert(count() == 3)";
+    // Noting that the script has the module is the one thing that needs memory here.
+    let refused = count_refused(ONE_AND_OTHER, &host, source);
+    assert!(refused > 0);
 }
 
 #[test]
@@ -1261,7 +1296,7 @@ fn a_module_that_has_itself_inside_is_an_error() {
     );
 }
 
-const DISK: &[Module] = &[
+const DISK_AND_SHOP: &[Module] = &[
     Module {
         name: c"@rust/disk",
         functions: Vec::new,
@@ -1334,7 +1369,7 @@ fn run_with_disk(host: &Host, source: &str) -> Result<(), Error> {
         "return require('@rust/shop').numbers.double(4)",
     )]);
     let mut vm = Vm::new().unwrap();
-    vm.add_require(WithSecret(files), DISK, host.clone())
+    vm.add_require(WithSecret(files), DISK_AND_SHOP, host.clone())
         .unwrap();
     vm.run(c"@main.luau", source.as_bytes())
 }

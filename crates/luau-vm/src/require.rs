@@ -59,6 +59,10 @@ pub trait Files {
 
     fn read(&self, file: &Path) -> io::Result<Vec<u8>>;
 
+    /// Called for each module that is loaded from a file, with its [`Self::name`] and the source from [`Self::read`]. For
+    /// a host that shows where a script is. The default does nothing.
+    fn note_source(&self, _name: &Path, _source: &[u8]) {}
+
     /// The path behind an alias, which is in lower case and without its `@`: a folder, or a module without its
     /// suffix, such as `/shop/pears` for `/shop/pears.luau`. It comes before what a configuration says, `.luaurc`
     /// or `.config.luau`, unless nothing is there.
@@ -131,8 +135,8 @@ pub struct Module {
 }
 
 impl Module {
-    /// The names for [`Permissions`]: its own, and that of each module inside it. A script's use of a module inside is
-    /// always asked about by the full name of that one. So if its own name is to allow those too, the host must say yes
+    /// The names for [`Permissions`]: its own, and that of each module directly inside it, which brings all that is
+    /// inside that one. A script's use of a module inside is always asked about by its full name. So if its own name is to allow those too, the host must say yes
     /// to each of their names in [`Permissions::is_allowed`].
     pub fn names_to_allow(&self) -> Vec<String> {
         let inside = (self.modules)().into_iter();
@@ -611,7 +615,8 @@ unsafe fn push_module(
             inside: others,
         });
         push_table(l, &table, to_ask.as_ref());
-        set_methods_of(l, &table);
+        push_methods(l, &table);
+        publish_methods(l);
     }
 }
 
@@ -624,7 +629,7 @@ struct ToAsk {
 }
 
 /// Pushes the table for a script. If there is something `to_ask` for, reading that asks the host. The types get no
-/// methods from it: [`set_methods_of`] does that once the script has the module.
+/// methods from it: [`publish_methods`] does that once the script has the module.
 ///
 /// # Safety
 /// `l` must be running a protected call. The context in `to_ask` must come from `push_require`, and so stay valid as
@@ -670,54 +675,60 @@ unsafe fn set_modules(l: *mut lua_State, modules: &[(&'static CStr, Table)]) {
     }
 }
 
-/// Gives the types their methods, from the table on top of the stack. It comes after all that can fail in a module, so
-/// one that fails leaves the types as they were.
+/// Pushes a list for [`publish_methods`]: the metatable of each type in the module, and the table with its functions.
+/// This does all that can fail, so a module that fails leaves the types as they were.
 ///
 /// # Safety
 /// `l` must be running a protected call, with the result of `push_table` for the same table on top.
-unsafe fn set_methods_of(l: *mut lua_State, table: &Table) {
+unsafe fn push_methods(l: *mut lua_State, table: &Table) {
     // SAFETY: as above.
     unsafe {
-        luaL_checkstack(l, room_for(table), c"modules inside modules".as_ptr());
-        prepare_methods_of(l, table);
-        publish_methods_of(l, table);
+        luaL_checkstack(l, LUA_MINSTACK, c"methods of types".as_ptr());
+        lua_createtable(l, 0, 0);
+        let list = lua_gettop(l);
+        lua_pushvalue(l, -2);
+        add_methods(l, list, table);
+        lua_settop(l, list);
     }
 }
 
-/// Room for a value of each level, and for a few more.
-fn room_for(table: &Table) -> c_int {
-    let inside = table.inside.iter().map(|(_, inside)| room_for(inside));
-    inside.max().map_or(LUA_MINSTACK, |room| room + 1)
-}
-
-/// # Safety
-/// `l` must be running a protected call, with room for a few values.
-unsafe fn prepare_methods_of(l: *mut lua_State, table: &Table) {
-    if let Some(of) = table.methods_of {
-        // SAFETY: as above.
-        unsafe { prepare_methods(l, of) };
-    }
-    for (_, inside) in &table.inside {
-        // SAFETY: as above.
-        unsafe { prepare_methods_of(l, inside) };
-    }
-}
-
-/// Raises no error.
+/// Adds the types in this table, which is also on top of the stack, to the list at that index.
 ///
 /// # Safety
-/// As for `set_methods_of`, after `prepare_methods_of` for the same table, and with [`room_for`] it.
-unsafe fn publish_methods_of(l: *mut lua_State, table: &Table) {
-    // SAFETY: as above. Luau has the names already, as keys, so it needs no memory for them.
+/// As for `push_methods`.
+unsafe fn add_methods(l: *mut lua_State, list: c_int, table: &Table) {
+    // SAFETY: as above.
     unsafe {
+        luaL_checkstack(l, LUA_MINSTACK, c"modules inside modules".as_ptr());
         if let Some(of) = table.methods_of {
-            set_methods(l, of);
+            let next = lua_objlen(l, list) + 1;
+            prepare_methods(l, of);
+            lua_rawseti(l, list, next);
+            lua_pushvalue(l, -1);
+            lua_rawseti(l, list, next + 1);
         }
         for (name, inside) in &table.inside {
             lua_rawgetfield(l, -1, name.as_ptr());
-            publish_methods_of(l, inside);
+            add_methods(l, list, inside);
             lua_settop(l, -2);
         }
+    }
+}
+
+/// Takes a list from [`push_methods`] off the stack, and gives the types their methods. Raises no error.
+///
+/// # Safety
+/// `l` must be running a protected call, with room for a few values, and the list on top.
+unsafe fn publish_methods(l: *mut lua_State) {
+    // SAFETY: as above.
+    unsafe {
+        for place in (1..=lua_objlen(l, -1)).step_by(2) {
+            lua_rawgeti(l, -1, place);
+            lua_rawgeti(l, -2, place + 1);
+            set_methods(l);
+            lua_settop(l, -2);
+        }
+        lua_settop(l, -2);
     }
 }
 
@@ -728,8 +739,11 @@ const MODULE_NAME: c_int = FIRST_UPVALUE - 1;
 const TO_ASK_FOR: c_int = FIRST_UPVALUE - 2;
 /// The same for those that were allowed since.
 const ALLOWED_SINCE: c_int = FIRST_UPVALUE - 3;
-/// How many come before the names that are refused.
-const BEFORE_REFUSED: c_int = 4;
+/// For each module that needs a question, the list from `push_methods`.
+const METHODS: c_int = FIRST_UPVALUE - 4;
+/// The first of the names that are refused, which come last.
+const FIRST_REFUSED: c_int = METHODS - 1;
+const BEFORE_REFUSED: c_int = FIRST_UPVALUE - FIRST_REFUSED;
 
 /// For a module that has some inside it which are not allowed yet.
 ///
@@ -742,9 +756,16 @@ unsafe fn push_metatable_that_asks(l: *mut lua_State, to_ask: &ToAsk, refused: &
         lua_createtable(l, 0, 1);
         lua_pushlightuserdatatagged(l, to_ask.context, 0);
         lua_pushstring(l, to_ask.module.as_ptr());
-        lua_createtable(l, 0, 0);
-        set_modules(l, &to_ask.inside);
-        lua_createtable(l, 0, 0);
+        // In the order of the upvalues.
+        for _ in [TO_ASK_FOR, ALLOWED_SINCE, METHODS] {
+            lua_createtable(l, 0, 0);
+        }
+        for (name, table) in &to_ask.inside {
+            push_table(l, table, None);
+            push_methods(l, table);
+            lua_setfield(l, -3, name.as_ptr());
+            lua_setfield(l, -4, name.as_ptr());
+        }
         let count = push_refused(l, refused, MOST_UPVALUES - BEFORE_REFUSED);
         set_index(l, find_or_ask, BEFORE_REFUSED + count);
     }
@@ -782,34 +803,31 @@ unsafe extern "C-unwind" fn find_or_ask(l: *mut lua_State) -> c_int {
             }
             lua_pushvalue(l, 2);
             if lua_rawget(l, TO_ASK_FOR) == LUA_TNIL {
-                let refused = refused_in_upvalues(l, FIRST_UPVALUE - BEFORE_REFUSED);
-                raise_refusal(l, refused, bytes_at(l, 2));
+                let refused = refused_in_upvalues(l, FIRST_REFUSED);
+                raise_if_name_refused(l, refused, bytes_at(l, 2));
                 return 0;
             }
             let context = lua_touserdata(l, CONTEXT);
             let text = |index| CStr::from_ptr(lua_tolstring(l, index, ptr::null_mut()));
-            let (module, name) = (text(MODULE_NAME), text(2));
-            let (permissions, layers) = with_navigator(context, |navigator| {
-                (navigator.permissions(), navigator.modules_named(module))
-            });
-            allow_or_raise(l, &*permissions, &name_to_allow(module, name));
-            let inside = table_of(l, &layers).inside;
-            if let Some((_, table)) = inside.iter().find(|(inside_name, _)| *inside_name == name) {
-                set_methods_of(l, table);
-            }
+            let permissions = with_navigator(context, |navigator| navigator.permissions());
+            allow_or_raise(l, &*permissions, &name_to_allow(text(MODULE_NAME), text(2)));
             lua_pushvalue(l, 2);
             lua_pushvalue(l, -2);
             lua_rawset(l, ALLOWED_SINCE);
+            // Last, because the script does not have the module if anything above fails.
+            lua_pushvalue(l, 2);
+            lua_rawget(l, METHODS);
+            publish_methods(l);
             1
         }
     })
 }
 
-/// Raises the reason if one of the layers refuses this name.
+/// Raises the reason if one of the layers refuses this name. Otherwise it does nothing.
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for two values.
-unsafe fn raise_refusal(
+unsafe fn raise_if_name_refused(
     l: *mut lua_State,
     mut layers: impl Iterator<Item = RefusedNames>,
     name: &[u8],
@@ -879,7 +897,7 @@ unsafe extern "C-unwind" fn raise_if_refused(l: *mut lua_State) -> c_int {
         // `push_metatable_of_refused`.
         unsafe {
             if lua_type(l, 2) == LUA_TSTRING {
-                raise_refusal(l, refused_in_upvalues(l, FIRST_UPVALUE), bytes_at(l, 2));
+                raise_if_name_refused(l, refused_in_upvalues(l, FIRST_UPVALUE), bytes_at(l, 2));
             }
         }
         0

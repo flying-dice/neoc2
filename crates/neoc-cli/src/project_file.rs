@@ -2,7 +2,8 @@
 //!
 //!     { "allow": ["@lute/fs", "pears"] }
 //!
-//! What else is in it stays as it is written, and in its order.
+//! A change keeps what else is in it: the values as they are written, and the order. Only the lines around them are laid
+//! out again.
 
 use std::{
     collections::HashSet,
@@ -49,7 +50,7 @@ impl ProjectFile {
                 }
             };
             if is_here {
-                let text = fs::read_to_string(&path).map_err(|error| error_at(&path, error))?;
+                let text = read(&path).map_err(|error| error_at(&path, error))?;
                 let allowed = Members::parse(&text).and_then(|members| members.allow());
                 let allowed = allowed.map_err(|problem| error_at(&path, problem))?;
                 return Ok(Self::new(path, allowed));
@@ -88,6 +89,15 @@ impl ProjectFile {
             with_allowed(text.unwrap_or("{}"), module)
         })
     }
+}
+
+/// A link can lead to a device that never ends, or to a pipe that waits for ever. No script runs yet, so the file stays
+/// the one that was looked at.
+fn read(path: &Path) -> io::Result<String> {
+    if !fs::metadata(path)?.is_file() {
+        return Err(io::Error::other("this is no file with text"));
+    }
+    fs::read_to_string(path)
 }
 
 /// The names and values of the object that the file is, in order.

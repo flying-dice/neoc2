@@ -36,7 +36,7 @@ fn a_function_without_a_permission_is_on_the_list() {
     assert!(output.status.success(), "{stderr}");
 
     let list = Path::new(env!("CARGO_MANIFEST_DIR")).join(LIST);
-    if env::var_os("ACCEPT").is_some() {
+    if env::var_os("ACCEPT").is_some_and(|value| value == "1") {
         fs::write(&list, &found).unwrap();
     }
     let list = fs::read_to_string(&list).unwrap();

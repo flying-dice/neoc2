@@ -70,7 +70,8 @@ every function, so it is for scripts that you trust:
 
     vm.add_require(files, &[bindings::MODULE], luau_vm::Everything)?;
 
-For scripts that are not to get every module, the package says instead [which ones they get](../decisions/2026-12-25-allow-scripts-modules-by-name.md).
+For scripts that are not to get every module, the package passes its own type instead of `Everything`. That implements the trait
+`luau_vm::Permissions`, which says which modules they get. [Why it is by module](../decisions/2026-12-25-allow-scripts-modules-by-name.md).
 
 All three take the name that the package has for the crate. `std`, `core` and `alloc` are always there. If the package calls another crate `core`,
 only that one gets a report under this name, and so with `alloc`. The package must have the Rust version of our `rust-toolchain.toml`. It must not

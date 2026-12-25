@@ -1,6 +1,6 @@
-//! The questions at the terminal: whether a script may load a module, or what a project lists. The script could have written anything to the same
-//! terminal before. So the question looks the same however the script left the terminal, and what was typed before it is
-//! no answer.
+//! The questions at the terminal: whether a script may load a module, or what a project lists. The script could have
+//! written anything to the same terminal before. So the question looks the same however the script left the terminal, and
+//! what was typed before it is no answer.
 
 use std::{
     fs::File,
@@ -25,13 +25,16 @@ const RESET: &str = concat!(
     "\n\x1b[J",
 );
 
-/// How many characters of the line of a script are shown. A long one could push the rest away.
+/// How many characters are shown of the line of a script, and of a path. A long one could push the rest off the screen.
 const LONGEST_LINE: usize = 80;
+const LONGEST_PATH: usize = 160;
 
 #[derive(Debug, PartialEq)]
 pub enum Answer {
     No,
+    /// For the rest of this run, however often a script loads the module.
     Once,
+    /// The same, and it is written to a file for later runs.
     Always,
 }
 
@@ -59,18 +62,21 @@ impl Question<'_> {
     /// Asks on stderr and reads from stdin, which must both be a terminal. It is a no if that fails.
     pub fn ask(&self) -> Answer {
         flush_output();
-        let (Ok(input), Ok(_obeying)) = (terminal_without_typed_input(), ObeyingTerminal::new())
-        else {
-            return Answer::No;
-        };
-        if write!(io::stderr(), "{}", self.text()).is_err() {
-            return Answer::No;
-        }
-        read_answer(&mut BufReader::new(input), &mut io::stderr())
+        self.show_and_read().unwrap_or(Answer::No)
     }
 
+    fn show_and_read(&self) -> io::Result<Answer> {
+        let _obeying = ObeyingTerminal::new()?;
+        write!(io::stderr(), "{}", self.text())?;
+        // What was typed until now is dropped, and only then comes the mark that asks for an answer.
+        wait_until_shown()?;
+        let input = terminal_without_typed_input()?;
+        write!(io::stderr(), "> ")?;
+        Ok(read_answer(&mut BufReader::new(input), &mut io::stderr()))
+    }
+
+    /// All but the mark behind it.
     fn text(&self) -> String {
-        let visible_path = |path: &Path| visible(&path.to_string_lossy());
         let (text, what, file) = match *self {
             Self::Module {
                 name,
@@ -81,10 +87,9 @@ impl Question<'_> {
                 let name = visible(name);
                 let mut text = format!("A script wants to load {name}\n");
                 if !place.is_empty() {
-                    text += &format!("  at {}", visible(place));
+                    text += &format!("  at {}", visible_path(Path::new(place)));
                     if let Some(line) = line {
-                        let line: String = line.trim().chars().take(LONGEST_LINE).collect();
-                        text += &format!("   {}", visible(&line));
+                        text += &format!("   {:.LONGEST_LINE$}", visible(line.trim()));
                     }
                     text.push('\n');
                 }
@@ -95,12 +100,22 @@ impl Question<'_> {
                 for name in names {
                     text += &format!("  {}\n", visible(name));
                 }
-                (text, "them for all that runs".to_owned(), store)
+                let what = format!("these {} for all that runs", names.len());
+                (text, what, store)
             }
         };
         let file = visible_path(file);
         let answers = format!("[n]o / allow [o]nce / allow [a]lways (writes {file})");
-        format!("{RESET}{text}Allow {what}? {answers} > ")
+        format!("{RESET}{text}Allow {what}? {answers} ")
+    }
+}
+
+/// Without the start of a long path. The end says more.
+fn visible_path(path: &Path) -> String {
+    let path = visible(&path.to_string_lossy());
+    match path.len().checked_sub(LONGEST_PATH) {
+        Some(left_out @ 1..) => format!("...{}", &path[left_out..]),
+        _ => path,
     }
 }
 
@@ -155,6 +170,18 @@ mod console {
             let _ = self.set_mode(self.mode_before);
         }
     }
+}
+
+/// Returns once the terminal has all that was written. It can hold that back, such as after Ctrl+S.
+#[cfg(unix)]
+fn wait_until_shown() -> io::Result<()> {
+    Ok(rustix::termios::tcdrain(io::stderr())?)
+}
+
+/// On Windows, writing itself waits for that.
+#[cfg(windows)]
+fn wait_until_shown() -> io::Result<()> {
+    Ok(())
 }
 
 /// What people type from now on. Not through `io::stdin`, which can still hold what it read for the script.
@@ -232,6 +259,23 @@ mod tests {
         assert_eq!(answer_to("o\n"), Answer::Once);
         assert_eq!(answer_to("yes\nOnce\n"), Answer::Once);
         assert_eq!(answer_to("always\n"), Answer::Always);
+    }
+
+    #[test]
+    fn a_question_with_long_names_and_paths_fits_on_a_screen() {
+        let long_path = format!("{}/pears/neoc.json", "/\u{e9}".repeat(500));
+        let names = vec!["p".repeat(100); 8];
+        let question = Question::ProjectFile {
+            path: Path::new(&long_path),
+            names: &names,
+            store: Path::new(&long_path),
+        };
+        let text = question.text();
+        let lines = text.strip_prefix(RESET).unwrap().lines();
+        let rows: usize = lines.map(|line| line.len().div_ceil(80)).sum();
+        assert!(rows < 24, "{rows}: {text}");
+        assert!(text.contains("/pears/neoc.json asks for:"), "{text}");
+        assert!(text.contains("Allow these 8 "), "{text}");
     }
 
     #[test]

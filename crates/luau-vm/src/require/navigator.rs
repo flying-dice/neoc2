@@ -339,14 +339,17 @@ impl Navigator {
                 layers: self.modules_named(found.name),
             }),
             Found::File(File { path, real_path }) => {
-                let source = self.files.read(real_path).map(ModuleSource::File);
-                source.map_err(|error| format!("could not read '{}': {error}", path.display()))
+                let source = self.files.read(real_path);
+                let source = source
+                    .map_err(|error| format!("could not read '{}': {error}", path.display()))?;
+                self.files.note_source(&self.files.name(path), &source);
+                Ok(ModuleSource::File(source))
             }
             Found::Nothing | Found::Folder | Found::Several => Err("no module".to_owned()),
         }
     }
 
-    pub(super) fn modules_named(&self, name: &CStr) -> Vec<&'static Module> {
+    fn modules_named(&self, name: &CStr) -> Vec<&'static Module> {
         let modules = self.modules.iter();
         modules.filter(|module| module.name == name).collect()
     }

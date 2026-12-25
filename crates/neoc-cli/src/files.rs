@@ -14,7 +14,7 @@ const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"
 pub struct FilesAndLibrary {
     /// Empty if the system does not say, such as when it was deleted.
     current_directory: PathBuf,
-    /// Keeps what is read from the disk, so that a question can show the line of a script. `None` if neoc cannot ask.
+    /// Keeps the sources of scripts, so that a question can show the line of one. `None` if neoc cannot ask.
     sources: Option<Sources>,
 }
 
@@ -179,11 +179,13 @@ impl Files for FilesAndLibrary {
             let (_, source) = library_file(file).ok_or(io::ErrorKind::NotFound)?;
             Ok(source.into())
         } else {
-            let source = self.with_relative_fallback(file, fs::read)?;
-            if let Some(sources) = &self.sources {
-                sources.add(file.to_owned(), &source);
-            }
-            Ok(source)
+            self.with_relative_fallback(file, fs::read)
+        }
+    }
+
+    fn note_source(&self, name: &Path, source: &[u8]) {
+        if let Some(sources) = &self.sources {
+            sources.add(name, source);
         }
     }
 
@@ -212,7 +214,7 @@ fn module_of_lute(file: &str) -> Option<String> {
 }
 
 /// `None` also for an empty or relative `HOME`, which would lead into the current directory.
-fn home_folder() -> Option<PathBuf> {
+pub fn home_folder() -> Option<PathBuf> {
     env::home_dir().filter(|home| home.is_absolute())
 }
 

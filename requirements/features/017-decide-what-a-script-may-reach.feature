@@ -141,8 +141,11 @@ Feature: Decide what a script may reach
   Rule: Permissions can stay with the project, or be for all that runs inside
 
     A project lists in `neoc.json` what its scripts load. That is a request, because somebody else can have written it. At a terminal, neoc shows
-    the list and asks: `no`, `once` for this run, or `always`. It keeps that last answer in your own configuration, `~/.config/neoc/trust.json`, and asks
-    again only for what is added to the list. Without a terminal, such as in CI, use `NEOC_ALLOW` or `--allow`.
+    the list, at most eight modules at a time, and asks: `no`, `once` for this run, or `always`. It keeps that last answer in your own configuration, and
+    asks again only for what is added to the list. Without a terminal, such as in CI, use `NEOC_ALLOW` or `--allow`.
+
+    Your answers are in `neoc/trust.json`, in the folder `$XDG_CONFIG_HOME` if that is set, else on Windows in `%APPDATA%`, else in `~/.config`. To
+    take one back, delete it there.
 
     Scenario: What a project lists does not count until I accept it
       Given a file `neoc.json` containing:
@@ -200,15 +203,15 @@ Feature: Decide what a script may reach
 
   Rule: A script cannot give itself permissions
 
-    At a terminal, neoc asks at most once per run for each module that a script loads, also if you said no to a list with it. `no` refuses it and `once` allows it for this run, and `always` also writes it into
-    `neoc.json`, as accepted. Elsewhere nobody could answer, so a script does not wait.
+    At a terminal, neoc asks the same for each other module that a script loads, but only once per run, also if you said no to a list with it. Here
+    `always` also writes the module into `neoc.json`. Elsewhere nobody could answer, so a script does not wait.
 
     Scenario: Flags behind the script are for the script, and allow nothing
       When I run `neoc main.luau -A`
       Then it exits with status 1
       And stderr contains "--allow @lute/process"
 
-    Scenario: A module that does not exist is a mistake, not ignored
+    Scenario: A name with an `@` that no module of neoc has is a mistake, not ignored
       When I run `neoc --allow @lute/proces main.luau`
       Then it exits with status 1
       And stdout is empty

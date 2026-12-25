@@ -62,7 +62,7 @@ impl Draft {
         let path = PathBuf::from(path);
         let mut tries = 0;
         loop {
-            match File::create_new(&path) {
+            match create_new(&path, of) {
                 Ok(file) => {
                     return Ok(Self {
                         path,
@@ -100,6 +100,23 @@ impl Draft {
     }
 }
 
+/// Whoever may not read the old file must not get to open the new one either, not even before it has any text.
+#[cfg(unix)]
+fn create_new(path: &Path, old: &Path) -> io::Result<File> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+    let mode = fs::metadata(old).map_or(0o666, |found| found.permissions().mode());
+    let mut options = File::options();
+    options.write(true).create_new(true).mode(mode & 0o666);
+    options.open(path)
+}
+
+/// On Windows, a file gets its permissions from the folder.
+#[cfg(not(unix))]
+fn create_new(path: &Path, _old: &Path) -> io::Result<File> {
+    File::create_new(path)
+}
+
 impl Drop for Draft {
     fn drop(&mut self) {
         if !self.is_moved {
@@ -133,6 +150,21 @@ mod tests {
         assert!(change(&path, |_| Err("no".into())).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "abc");
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_private_file_is_private_from_the_start() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("letters.json");
+        fs::write(&path, "abc").unwrap();
+        fs::set_permissions(&path, Permissions::from_mode(0o600)).unwrap();
+        let mode = |file: &File| file.metadata().unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&Draft::new(&path).unwrap().file), 0o600);
+        change(&path, |_| Ok(String::new())).unwrap();
+        assert_eq!(mode(&File::open(&path).unwrap()), 0o600);
     }
 
     #[cfg(unix)]

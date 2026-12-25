@@ -8,23 +8,24 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::whole_file::{change, error_at};
+use crate::{
+    files::home_folder,
+    whole_file::{change, error_at},
+};
 
 /// By the path of each `neoc.json`.
 type Accepted = BTreeMap<String, BTreeSet<String>>;
 
-/// Where the answers are kept: in the folder for configuration that the XDG convention names, or on Windows in
-/// `%APPDATA%`.
+/// Where the answers are kept: in `$XDG_CONFIG_HOME` if that is set, else on Windows in `%APPDATA%`, else in `~/.config`.
 pub fn store() -> Result<PathBuf, String> {
     let folder = |variable| {
         let folder = env::var_os(variable).map(PathBuf::from);
         // One from the current folder could be in the project.
         folder.filter(|folder| folder.is_absolute())
     };
-    let home = || env::home_dir().filter(|home| home.is_absolute());
     let configuration = folder("XDG_CONFIG_HOME")
         .or_else(|| folder("APPDATA").filter(|_| cfg!(windows)))
-        .or_else(|| Some(home()?.join(".config")));
+        .or_else(|| Some(home_folder()?.join(".config")));
     let configuration = configuration.ok_or("there is no home folder to remember an answer in")?;
     Ok(configuration.join("neoc").join("trust.json"))
 }

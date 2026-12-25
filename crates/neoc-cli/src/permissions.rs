@@ -38,8 +38,9 @@ const ONLY_CALCULATE: [&str; 8] = [
     "string",
 ];
 
-/// So that all of them are on the screen together with the question.
-const MOST_IN_ONE_QUESTION: usize = 10;
+/// With the longest names, and paths as a question shortens them, all of it is on a screen of 80 by 24. No terminal
+/// starts smaller. On a smaller one the question still says how many they are.
+const MOST_IN_ONE_QUESTION: usize = 8;
 
 pub struct Grants {
     everything: bool,
@@ -70,7 +71,7 @@ impl Grants {
         let can_ask = arguments.can_ask && io::stdin().is_terminal() && io::stderr().is_terminal();
         let mut grants = Self {
             everything: arguments.allows_everything,
-            sources_to_show: can_ask.then(Sources::new),
+            sources_to_show: can_ask.then(Sources::default),
             allowed: [&arguments.allowed[..], &variable].concat().into(),
             not_accepted: Vec::new(),
             refused: RefCell::default(),
@@ -83,36 +84,40 @@ impl Grants {
     /// Whoever wrote the project does not decide what its scripts get. So what its file lists only counts once the
     /// person who runs it has accepted it.
     fn add_project_file(&mut self) -> Result<(), String> {
-        let listed = self.file.allowed().iter();
-        let mut others: Vec<_> = listed
-            .filter(|name| !self.is_allowed(name))
-            .cloned()
-            .collect();
-        if others.is_empty() {
+        // A set, so that a name that is there twice is asked about once.
+        let listed: BTreeSet<_> = self.file.allowed().iter().cloned().collect();
+        let mut pending: Vec<_> = listed.into_iter().collect();
+        pending.retain(|name| !self.is_allowed(name));
+        if pending.is_empty() {
             return Ok(());
         }
         // Without a place for answers, none was ever given.
-        if let Ok(store) = trust::store() {
-            let accepted = match self.file.full_path() {
-                Ok(path) => trust::accepted_from(&store, path)?,
-                Err(_) => BTreeSet::new(),
-            };
+        let Ok(store) = trust::store() else {
+            self.not_accepted = pending;
+            return Ok(());
+        };
+        if let Ok(path) = self.file.full_path() {
+            let accepted = trust::accepted_from(&store, path)?;
             let is_accepted =
-                |name: &String| accepted.iter().any(|accepted| covers(accepted, name));
+                |name: &mut String| accepted.iter().any(|accepted| covers(accepted, name));
             let allowed = self.allowed.get_mut();
-            allowed.extend(others.extract_if(.., |name| is_accepted(name)));
-            for names in others.chunks(MOST_IN_ONE_QUESTION) {
-                let list = if self.ask_about_project_file(names, &store) {
-                    self.allowed.get_mut()
-                } else {
-                    &mut self.not_accepted
-                };
-                list.extend_from_slice(names);
-            }
-        } else {
-            self.not_accepted = others;
+            allowed.extend(pending.extract_if(.., is_accepted));
         }
-        Ok(())
+        loop {
+            // An answer can cover what comes later, as `@rust/std` does for `@rust/std/fs`.
+            pending.retain(|name| !self.is_allowed(name));
+            if pending.is_empty() {
+                return Ok(());
+            }
+            let count = pending.len().min(MOST_IN_ONE_QUESTION);
+            let names: Vec<_> = pending.drain(..count).collect();
+            let list = if self.ask_about_project_file(&names, &store) {
+                self.allowed.get_mut()
+            } else {
+                &mut self.not_accepted
+            };
+            list.extend(names);
+        }
     }
 
     /// Whether these names from the project's file count.
@@ -202,14 +207,14 @@ fn check_names(
 ) -> Result<(), String> {
     names.iter().try_for_each(|name| {
         if name.starts_with('@') {
-            check_name(name, known)
+            check_name_with_prefix(name, known)
         } else {
             check_native_name(name)
         }
     })
 }
 
-fn check_name(name: &str, known: &[String]) -> Result<(), String> {
+fn check_name_with_prefix(name: &str, known: &[String]) -> Result<(), String> {
     if known.iter().any(|known| known == name) {
         return Ok(());
     }

@@ -151,15 +151,37 @@ fn the_question_shows_the_line_of_a_module_behind_a_link() {
 
 #[test]
 fn a_long_list_is_asked_about_in_parts_that_fit_on_a_screen() {
-    let names: String = (0..11)
+    // Some are there twice, but only asked about once.
+    let names: String = (0..9)
+        .chain(0..9)
         .map(|number| format!(r#", "pears{number}""#))
         .collect();
     let list = format!(r#"{{ "allow": ["@lute/process"{names}] }}"#);
     let dir = shop("require('@lute/process')", Some(&list));
     let shown = run(dir.path(), &["n\n", "a\n", "n\n"]);
-    assert!(shown.contains("pears8\r\nAllow them"), "{shown}");
-    assert!(shown.contains("asks for:\r\n  pears9\r\n"), "{shown}");
+    assert!(shown.contains("pears6\r\nAllow these 8 "), "{shown}");
+    assert!(
+        shown.contains("asks for:\r\n  pears7\r\n  pears8\r\nAllow these 2 "),
+        "{shown}"
+    );
     assert!(shown.contains("permission denied"), "{shown}");
+}
+
+#[test]
+fn a_list_is_not_asked_about_again_where_an_answer_covers_the_rest() {
+    let list = r#"{ "allow": ["@rust/std/thread", "@rust/std/arch", "@rust/std/env", "@rust/std/fs", "@rust/std/os",
+        "@rust/std/panic", "@rust/std/process", "@rust/std/sync", "@rust/std"] }"#;
+    let dir = shop("print('loaded')", Some(list));
+    let shown = run(dir.path(), &["o\n"]);
+    assert!(shown.contains("loaded"), "{shown}");
+}
+
+#[test]
+fn a_project_file_that_is_a_device_is_an_error() {
+    let dir = shop(SCRIPT, None);
+    symlink("/dev/zero", dir.path().join("shop/neoc.json")).unwrap();
+    let shown = run(dir.path(), &[]);
+    assert!(shown.contains("this is no file"), "{shown}");
 }
 
 #[test]
