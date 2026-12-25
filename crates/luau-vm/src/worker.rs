@@ -58,7 +58,7 @@ pub(crate) type NewVm = Arc<dyn Fn() -> Result<Vm, Error> + Send + Sync>;
 pub fn worker_functions() -> Vec<Offer> {
     // SAFETY: any script may call it.
     vec![unsafe {
-        Offer::native(
+        Offer::without_integers(
             c"create",
             NativeFunction {
                 call: create,
