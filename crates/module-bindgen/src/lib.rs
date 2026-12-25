@@ -151,7 +151,9 @@ fn check_crates(tcx: TyCtxt<'_>) -> Result<(), String> {
 
 fn find_items(tcx: TyCtxt<'_>, crate_name: &str) -> Result<Unbuilt, String> {
     check_crates(tcx)?;
-    let calls = Calls::new(tcx, find_crate(tcx, LUAU_VM)?)?;
+    let public_items = names::public_items(tcx, find_crate(tcx, crate_name)?, crate_name);
+    let types = names::paths_of_types(tcx, &public_items);
+    let calls = Calls::new(tcx, find_crate(tcx, LUAU_VM)?, types)?;
     let target = &tcx.sess.target;
     let mut unbuilt = Unbuilt {
         system: System {
@@ -161,7 +163,7 @@ fn find_items(tcx: TyCtxt<'_>, crate_name: &str) -> Result<Unbuilt, String> {
         items: Vec::new(),
         calls: Vec::new(),
     };
-    for named in names::public_items(tcx, find_crate(tcx, crate_name)?, crate_name) {
+    for named in public_items {
         let (kind, documentation) = match named.target {
             Target::Defined(id) => (tcx.def_descr(id), documentation(tcx, id)),
             Target::Primitive(_) => ("primitive type", String::new()),

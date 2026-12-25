@@ -116,7 +116,7 @@ These have no line:
 - what is `#[doc(hidden)]`, also where a `pub use` gives it another name. It has a line if the attribute is on an `extern crate` or on a whole
   `extern` block, because a compiled crate does not say so. A `pub use` of such a crate counts as shown
 - a name that two `*` bring for different items of one namespace: types and modules, values such as functions, or macros. Rust does not take it
-- what an `impl` of a trait gives to a type: it comes with objects
+- what an `impl` of a trait gives to a type
 - what is inside any other alias, such as `type Old = New`, or a crate's own `type Result<T> = std::result::Result<T, Error>`
 
 The bindings are a file of Rust source with one `luau_vm::Module` for the crate, and one inside it for each table.
@@ -126,6 +126,20 @@ The bindings are a file of Rust source with one `luau_vm::Module` for the crate,
 - If Rust lets the caller choose a type, what the script passes decides: a number, or a text.
 - A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones,
   and which can refuse some, such as one that ends the program. The types do not know of that.
+
+## Values that scripts hold
+
+A script can hold a value of any type without parameters, also none for lifetimes, such as `Basket` or `Duration`. A function can give one, take one
+for itself as `Basket`, or use it as `&Basket` or `&mut Basket`.
+
+- What the type has inside are its methods: `basket:count()` is `shop.Basket.count(basket)`. Only the crate that a type is from brings them, so a
+  `Duration` from `shop` has them after `require("@rust/std")`. The Luau types of `shop` do not know that: `std.time.Duration.as_secs(age)` does.
+- A function that takes a value leaves the script nothing of it: to use it again is an error that names this function. If the type is `Copy`, the
+  function gets a copy, as in Rust.
+- The Luau types have one for each type of such a value, for a script to name, as in `basket: shop.Basket`. It has the names of the path, as in
+  `time_Duration` for `std::time::Duration`. In the file of another crate it is `std_time_Duration`.
+
+What borrows from a value, as `basket.first()` does with a `&Fruit`, is not available yet.
 
 ## Lute
 
@@ -173,7 +187,7 @@ their types](../decisions/2026-12-23-install-modules-as-packages.md).
 [Rust's standard library](features/005-use-rusts-standard-library.feature), in this order:
 
 1. The generated files of std, in a crate of their own, and `require("@rust/std")` in `neoc`
-2. Objects without type parameters, such as `Duration`
+2. What borrows from an object, and loops over it
 3. `BTreeMap`
 
 ## Later

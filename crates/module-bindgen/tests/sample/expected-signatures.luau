@@ -41,6 +41,81 @@ export type i64 = typeof(setmetatable({} :: {
     __tostring: (i64) -> string,
 }))
 
+type errors_KindAsNumberFunctions = {
+    kind: (self: errors_KindAsNumber) -> number,
+}
+export type errors_KindAsNumber = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::KindAsNumber" }, {} :: { __index: errors_KindAsNumberFunctions }))
+
+type errors_KindAsTextFunctions = {
+    kind: (self: errors_KindAsText) -> string,
+}
+export type errors_KindAsText = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::KindAsText" }, {} :: { __index: errors_KindAsTextFunctions }))
+
+type errors_KindOfMoreFunctions = {
+    kind: (self: errors_KindOfMore, number) -> string,
+}
+export type errors_KindOfMore = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::KindOfMore" }, {} :: { __index: errors_KindOfMoreFunctions }))
+
+type errors_KindThatChangesFunctions = {
+    kind: (self: errors_KindThatChanges) -> string,
+}
+export type errors_KindThatChanges = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::KindThatChanges" }, {} :: { __index: errors_KindThatChangesFunctions }))
+
+type errors_KindWithWordsFunctions = {
+    kind: (self: errors_KindWithWords) -> errors_Words,
+}
+export type errors_KindWithWords = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::KindWithWords" }, {} :: { __index: errors_KindWithWordsFunctions }))
+
+type errors_KindWithoutDebugFunctions = {
+    kind: (self: errors_KindWithoutDebug) -> errors_Unprintable,
+}
+export type errors_KindWithoutDebug = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::KindWithoutDebug" }, {} :: { __index: errors_KindWithoutDebugFunctions }))
+
+export type errors_Unprintable = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::Unprintable" }, {}))
+
+export type errors_Words = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::Words" }, {}))
+
+type held_BasketFunctions = {
+    change: (self: held_Basket, number) -> (),
+    new: (first: string) -> held_Basket,
+    pour: (self: held_Basket, held_Basket, held_Basket) -> (),
+    --- If it fails, the `code` of the error is `http_parse_error`.
+    sell: (self: held_Basket) -> held_Coin,
+}
+export type held_Basket = typeof(setmetatable({} :: { ["@type"]: "signatures::held::Basket" }, {} :: { __index: held_BasketFunctions }))
+
+type held_ChoiceFunctions = {
+    Holds: (number) -> held_Choice,
+}
+export type held_Choice = typeof(setmetatable({} :: { ["@type"]: "signatures::held::Choice" }, {} :: { __index: held_ChoiceFunctions }))
+
+type held_CoinFunctions = {
+    worth: (self: held_Coin) -> number,
+}
+export type held_Coin = typeof(setmetatable({} :: { ["@type"]: "signatures::held::Coin" }, {} :: { __index: held_CoinFunctions }))
+
+export type held_OfOneThread = typeof(setmetatable({} :: { ["@type"]: "signatures::held::OfOneThread" }, {}))
+
+export type held_WithoutFunctions_ = typeof(setmetatable({} :: { ["@type"]: "signatures::held::WithoutFunctions" }, {}))
+
+export type held_end_Of = typeof(setmetatable({} :: { ["@type"]: "signatures::held::end::Of" }, {}))
+
+export type held_end_Of_ = typeof(setmetatable({} :: { ["@type"]: "signatures::held::end_Of" }, {}))
+
+export type held_number_ = typeof(setmetatable({} :: { ["@type"]: "signatures::held::number" }, {}))
+
+export type held_private_Unnamed = typeof(setmetatable({} :: { ["@type"]: "signatures::held::private::Unnamed" }, {}))
+
+export type held_secret_Unseen = typeof(setmetatable({} :: { ["@type"]: "signatures::held::secret::Unseen" }, {}))
+
+type offered_WithFunctionFunctions = {
+    count: () -> number,
+    method: (self: offered_WithFunction) -> (),
+}
+export type offered_WithFunction = typeof(setmetatable({} :: { ["@type"]: "signatures::offered::WithFunction" }, {} :: { __index: offered_WithFunctionFunctions }))
+
+export type std_time_Duration = typeof(setmetatable({} :: { ["@type"]: "std::time::Duration" }, {}))
+
 --- What a script gets for a signature.
 return (nil :: any) :: {
     --- Rust lets the caller choose a type. A script has numbers and texts.
@@ -70,6 +145,12 @@ return (nil :: any) :: {
     },
     --- What a script gets when a function fails.
     errors: {
+        KindAsNumber: errors_KindAsNumberFunctions,
+        KindAsText: errors_KindAsTextFunctions,
+        KindOfMore: errors_KindOfMoreFunctions,
+        KindThatChanges: errors_KindThatChangesFunctions,
+        KindWithWords: errors_KindWithWordsFunctions,
+        KindWithoutDebug: errors_KindWithoutDebugFunctions,
         --- If it fails, the `code` of the error is `http_parse_error`.
         borrowed: () -> (),
         --- If it fails, the `code` of the error is `http_parse_error`.
@@ -127,6 +208,26 @@ return (nil :: any) :: {
         --- If it fails, the `code` of the error is `error`.
         some_error: () -> (),
     },
+    --- Scripts can hold the values of a type without parameters.
+    held: {
+        --- The table and the type have it.
+        Basket: held_BasketFunctions,
+        --- The constructor of a variant is a function.
+        Choice: held_ChoiceFunctions,
+        Coin: held_CoinFunctions,
+        --- Two types with one name in Luau.
+        ["end"]: {
+            give: () -> held_end_Of,
+        },
+        give: () -> held_end_Of_,
+        of_another_crate: (of: std_time_Duration) -> std_time_Duration,
+        of_one_thread: () -> held_OfOneThread,
+        one: () -> held_WithoutFunctions_,
+        --- Nobody can name its type.
+        unnamed: () -> held_private_Unnamed,
+        unseen: () -> held_secret_Unseen,
+        zero: () -> held_number_,
+    },
     --- What a script passes lives for the call.
     kept: {
         --- A number has no lifetime.
@@ -148,9 +249,7 @@ return (nil :: any) :: {
             count: () -> number,
         },
         --- Offered for its function.
-        WithFunction: {
-            count: () -> number,
-        },
+        WithFunction: offered_WithFunctionFunctions,
         borrows: (text: string, string) -> string,
         bytes: (text: string) -> string,
         ends: () -> (),

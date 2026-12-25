@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    plan::{Answer, Binding, Offer, Plan},
+    plan::{Answer, Binding, Offer, Plan, names_in},
     systems::{Systems, restriction},
 };
 
@@ -16,6 +16,8 @@ pub struct Entry<'a> {
     /// Systems can have different bindings.
     pub functions: Vec<(&'a Systems, &'a [Binding])>,
     pub members: BTreeMap<&'a str, Entry<'a>>,
+    /// If scripts hold values of this type, its path.
+    pub object: Option<&'a str>,
     /// Where it is a table with a function somewhere inside.
     pub table_on: Systems,
     /// Where it is any of the two.
@@ -53,11 +55,34 @@ impl Plan {
         // Without anything for scripts, the table of the crate is empty, but there.
         root.table_on = self.systems.clone();
         root.offered_on = self.systems.clone();
+        for path in self.object_types() {
+            if let Some(entry) = root.find_mut(&self.crate_name, path) {
+                entry.object = Some(path);
+            }
+        }
         root
     }
 }
 
 impl<'a> Entry<'a> {
+    /// The entry of a path. `self` must be the table of the crate.
+    pub fn find(&self, crate_name: &str, path: &str) -> Option<&Self> {
+        let mut names = names_in(path);
+        if names.next() != Some(crate_name) {
+            return None;
+        }
+        names.try_fold(self, |entry, name| entry.members.get(name))
+    }
+
+    /// `self` must be the table of the crate.
+    fn find_mut(&mut self, crate_name: &str, path: &str) -> Option<&mut Self> {
+        let mut names = names_in(path);
+        if names.next() != Some(crate_name) {
+            return None;
+        }
+        names.try_fold(self, |entry, name| entry.members.get_mut(name))
+    }
+
     fn find_where_offered(&mut self) {
         for entry in self.members.values_mut() {
             entry.find_where_offered();

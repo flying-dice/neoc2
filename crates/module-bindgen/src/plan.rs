@@ -2,7 +2,10 @@
 //!
 //! Everything that is printed comes from here, so that it cannot disagree.
 
-use std::{collections::BTreeMap, iter};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    iter,
+};
 
 pub use crate::systems::{System, Systems};
 
@@ -70,14 +73,13 @@ pub struct Parameter {
 /// A type that `luau-vm` takes or gives.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Type {
-    /// For people, with names as short as rustc can make them. That of a parameter is also in the source of a
-    /// closure, so it must stay valid Rust.
+    /// For people, with names as short as rustc can make them.
     pub rust: String,
     pub luau: LuauType,
 }
 
 /// What a value of Rust is in a script.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LuauType {
     Nothing,
     Number,
@@ -87,6 +89,8 @@ pub enum LuauType {
     Texts,
     U64,
     I64,
+    /// A value of this type, which the script holds. As Rust source finds it, such as `std::time::Duration`.
+    Object(String),
 }
 
 /// Where the code of a function's error comes from. Every code is a name as in `not_found`.
@@ -145,6 +149,31 @@ impl Plan {
     }
 }
 
+impl Plan {
+    /// The types of the values that scripts hold, as in [`LuauType::Object`].
+    pub(crate) fn object_types(&self) -> BTreeSet<&str> {
+        let bindings = self.items.iter().filter_map(|item| match &item.answer {
+            Answer::Offered(Offer::Function(bindings)) => Some(bindings),
+            _ => None,
+        });
+        let parameters = bindings.flatten().flat_map(|binding| {
+            let parameters = binding.parameters.iter().map(|parameter| &parameter.of);
+            parameters.chain([&binding.result])
+        });
+        let objects = parameters.filter_map(|of| match &of.luau {
+            LuauType::Object(path) => Some(&**path),
+            _ => None,
+        });
+        objects.collect()
+    }
+}
+
+/// The names in a path, as scripts have them: without the `r#` of keywords.
+pub(crate) fn names_in(path: &str) -> impl Iterator<Item = &str> {
+    path.split("::")
+        .map(|name| name.strip_prefix("r#").unwrap_or(name))
+}
+
 impl Item {
     /// With the names that scripts have, so without the `r#` of keywords, but with the `::` of Rust.
     pub fn path_in_report(&self) -> String {
@@ -162,9 +191,7 @@ impl Item {
     }
 
     pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
-        self.path
-            .split("::")
-            .map(|name| name.strip_prefix("r#").unwrap_or(name))
+        names_in(&self.path)
     }
 }
 

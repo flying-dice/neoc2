@@ -1,7 +1,9 @@
 //! Prints the offered functions of a plan as Luau types, for Luau's checker and editors.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use crate::{
-    plan::{Binding, CodeSource, LuauType, Parameter, Plan, is_luau_name},
+    plan::{Binding, CodeSource, LuauType, Parameter, Plan, is_luau_name, names_in},
     systems::{Systems, restriction},
     tree::Entry,
 };
@@ -9,35 +11,123 @@ use crate::{
 /// The start of every file: the types that `luau-vm` adds to Luau's own.
 const START: &str = include_str!("types.luau");
 const INDENTATION: &str = "    ";
+/// Behind the name of a type for the table with its functions.
+const FUNCTIONS: &str = "Functions";
 
 impl Plan {
     /// A file for the checker only: a script that runs gets the module itself under the same name.
     pub fn luau_types(&self) -> String {
         let root = self.root();
         let mut text = START.to_owned();
+        let names = TypeNames::new(self);
+        for (path, name) in &names.0 {
+            // What makes this type another one than all that have the same functions.
+            let brand = format!("{{}} :: {{ [\"@type\"]: \"{path}\" }}");
+            let functions = root.find(&self.crate_name, path);
+            let metatable = if let Some(functions) = functions.filter(|entry| entry.is_table()) {
+                text += &format!("type {name}{FUNCTIONS} = ");
+                functions.write_table(&mut text, "", &names);
+                text.push('\n');
+                format!("{{}} :: {{ __index: {name}{FUNCTIONS} }}")
+            } else {
+                "{}".to_owned()
+            };
+            // Luau has a type with a metatable only as that of a value. Its checker prints the short name of it.
+            text += &format!("export type {name} = typeof(setmetatable({brand}, {metatable}))\n\n");
+        }
         write_documentation(&mut text, "", root.documentation);
         text += "return (nil :: any) :: ";
-        root.write_table(&mut text, "");
+        root.write_table(&mut text, "", &names);
         text + "\n"
     }
 }
 
+/// How the file calls the types of the values that scripts hold, by their paths.
+struct TypeNames<'a>(BTreeMap<&'a str, String>);
+
+impl<'a> TypeNames<'a> {
+    /// As in `time_Duration` for `std::time::Duration`, or `std_time_Duration` in the file of another crate.
+    fn new(plan: &'a Plan) -> Self {
+        let mut names = BTreeMap::new();
+        let mut taken = BTreeSet::new();
+        for path in plan.object_types() {
+            let mut in_path: Vec<_> = names_in(path).collect();
+            if in_path[0] == plan.crate_name {
+                in_path.remove(0);
+            }
+            let is_in_luau = |character: char| character.is_ascii_alphanumeric();
+            let mut name = in_path.join("_").replace(|one| !is_in_luau(one), "_");
+            // Luau's own types and keywords have no capital letter, and neither have `u64` and `i64`.
+            let is_own = !name.contains(|one: char| one.is_ascii_uppercase());
+            if is_own || name.ends_with(FUNCTIONS) {
+                name.push('_');
+            }
+            while !taken.insert(name.clone()) {
+                name.push('_');
+            }
+            names.insert(path, name);
+        }
+        Self(names)
+    }
+
+    fn of<'b>(&'b self, luau: &LuauType) -> &'b str {
+        match luau {
+            LuauType::Nothing => "()",
+            LuauType::Number => "number",
+            LuauType::Boolean => "boolean",
+            LuauType::Text => "string",
+            LuauType::Texts => "{string}",
+            LuauType::U64 => "u64",
+            LuauType::I64 => "i64",
+            // It has the types of all bindings.
+            LuauType::Object(path) => &self.0[&**path],
+        }
+    }
+
+    fn signature(&self, binding: &Binding) -> String {
+        let parameters = binding.parameters.iter();
+        let parameters = parameters.map(|parameter| self.parameter(parameter));
+        let parameters = parameters.collect::<Vec<_>>().join(", ");
+        format!("({parameters}) -> {}", self.of(&binding.result.luau))
+    }
+
+    fn parameter(&self, parameter: &Parameter) -> String {
+        let of = self.of(&parameter.of.luau);
+        let of = match parameter.of.luau {
+            // `luau-vm` takes whole numbers here too.
+            LuauType::U64 | LuauType::I64 => format!("number | {of}"),
+            _ => of.to_owned(),
+        };
+        match &parameter.name {
+            Some(name) if is_luau_name(name) => format!("{name}: {of}"),
+            _ => of,
+        }
+    }
+}
+
 impl Entry<'_> {
-    fn write_table(&self, text: &mut String, indentation: &str) {
+    fn write_table(&self, text: &mut String, indentation: &str, names: &TypeNames<'_>) {
         *text += "{\n";
         let deeper = format!("{indentation}{INDENTATION}");
         for (name, entry) in self.offered() {
-            entry.write(text, &deeper, name, &self.table_on);
+            entry.write(text, &deeper, name, &self.table_on, names);
         }
         *text += &format!("{indentation}}}");
     }
 
-    fn write(&self, text: &mut String, indentation: &str, name: &str, all: &Systems) {
+    fn write(
+        &self,
+        text: &mut String,
+        indentation: &str,
+        name: &str,
+        all: &Systems,
+        names: &TypeNames<'_>,
+    ) {
         let signatures = self.signatures();
         let paragraphs = [
             self.documentation.trim_end().to_owned(),
-            self.about_errors(&signatures, all),
-            self.about_systems(&signatures, all),
+            self.about_errors(&signatures, all, names),
+            self.about_systems(&signatures, all, names),
         ];
         let paragraphs = paragraphs.into_iter().filter(|text| !text.is_empty());
         let documentation = paragraphs.collect::<Vec<_>>().join("\n\n");
@@ -50,7 +140,9 @@ impl Entry<'_> {
         }
         *text += ": ";
         let signatures = signatures.iter();
-        let mut signatures: Vec<_> = signatures.map(|(binding, _)| signature(binding)).collect();
+        let mut signatures: Vec<_> = signatures
+            .map(|(binding, _)| names.signature(binding))
+            .collect();
         // Luau takes no other type beside one without parentheses.
         if signatures.len() > 1 || self.is_table() {
             for signature in &mut signatures {
@@ -62,13 +154,21 @@ impl Entry<'_> {
             if !signatures.is_empty() {
                 *text += " & ";
             }
-            self.write_table(text, indentation);
+            match self.object {
+                Some(path) => *text += &format!("{}{FUNCTIONS}", names.0[path]),
+                None => self.write_table(text, indentation, names),
+            }
         }
         *text += ",\n";
     }
 
     /// Luau's types are the same on all systems, so words say what only some of them have.
-    fn about_systems(&self, signatures: &[(&Binding, Systems)], all: &Systems) -> String {
+    fn about_systems(
+        &self,
+        signatures: &[(&Binding, Systems)],
+        all: &Systems,
+        names: &TypeNames<'_>,
+    ) -> String {
         let whole =
             restriction(&self.offered_on, all).map(|on| format!("Scripts only get it {on}."));
         let differs = |systems: &Systems| !systems.is_empty() && *systems != self.offered_on;
@@ -77,7 +177,10 @@ impl Entry<'_> {
             .filter(|(_, systems)| differs(systems))
             .filter_map(|(binding, systems)| {
                 let on = restriction(systems, all)?;
-                Some(format!("`{}` is only there {on}.", signature(binding)))
+                Some(format!(
+                    "`{}` is only there {on}.",
+                    names.signature(binding)
+                ))
             });
         let table = Some(&self.table_on).filter(|systems| differs(systems));
         let table = table.and_then(|systems| restriction(systems, all));
@@ -88,7 +191,12 @@ impl Entry<'_> {
 
     /// Luau's types have no word for errors. Each choice of types can have an error of its own, or none, and so can
     /// each system.
-    fn about_errors(&self, signatures: &[(&Binding, Systems)], all: &Systems) -> String {
+    fn about_errors(
+        &self,
+        signatures: &[(&Binding, Systems)],
+        all: &Systems,
+        names: &TypeNames<'_>,
+    ) -> String {
         let bindings =
             self.distinct(|one, other| has_same_types(one, other) && one.error == other.error);
         let [(first, _), others @ ..] = &bindings[..] else {
@@ -105,7 +213,10 @@ impl Entry<'_> {
                 .any(|(other, on)| has_same_types(binding, other) && on == systems);
             let on = restriction(systems, all).filter(|_| !fails_wherever_it_is);
             let on = on.map_or(String::new(), |on| format!(" {on}"));
-            Some(format!("If `{}` fails{on}, {about}", signature(binding)))
+            Some(format!(
+                "If `{}` fails{on}, {about}",
+                names.signature(binding)
+            ))
         });
         failing.collect::<Vec<_>>().join("\n")
     }
@@ -132,11 +243,12 @@ impl Entry<'_> {
 
 /// For Luau, whatever the errors are and how the parameters are called.
 fn has_same_types(one: &Binding, other: &Binding) -> bool {
-    let types = |binding: &'_ Binding| -> Vec<LuauType> {
-        let all = binding.parameters.iter().map(|parameter| &parameter.of);
-        all.chain([&binding.result]).map(|of| of.luau).collect()
-    };
-    types(one) == types(other)
+    types_of(one).eq(types_of(other))
+}
+
+fn types_of(binding: &Binding) -> impl Iterator<Item = &LuauType> {
+    let all = binding.parameters.iter().map(|parameter| &parameter.of);
+    all.chain([&binding.result]).map(|of| &of.luau)
 }
 
 /// Luau ends a comment at a carriage return or a zero too, and what follows would be source.
@@ -158,41 +270,5 @@ fn about_error(error: &CodeSource) -> String {
         CodeSource::Kind { otherwise } => {
             format!("the `code` of the error is the name of its kind, or else `{otherwise}`.")
         }
-    }
-}
-
-fn signature(binding: &Binding) -> String {
-    let parameters = binding.parameters.iter().map(parameter);
-    let parameters = parameters.collect::<Vec<_>>().join(", ");
-    format!("({parameters}) -> {}", name_of(binding.result.luau))
-}
-
-fn parameter(parameter: &Parameter) -> String {
-    let of = name_of(parameter.of.luau);
-    let of = match parameter.of.luau {
-        // `luau-vm` takes whole numbers here too.
-        LuauType::U64 | LuauType::I64 => format!("number | {of}"),
-        // `luau-vm` only gives the last two, and takes no argument of such a type.
-        LuauType::Number
-        | LuauType::Boolean
-        | LuauType::Text
-        | LuauType::Nothing
-        | LuauType::Texts => of.to_owned(),
-    };
-    match &parameter.name {
-        Some(name) if is_luau_name(name) => format!("{name}: {of}"),
-        _ => of,
-    }
-}
-
-fn name_of(luau: LuauType) -> &'static str {
-    match luau {
-        LuauType::Nothing => "()",
-        LuauType::Number => "number",
-        LuauType::Boolean => "boolean",
-        LuauType::Text => "string",
-        LuauType::Texts => "{string}",
-        LuauType::U64 => "u64",
-        LuauType::I64 => "i64",
     }
 }

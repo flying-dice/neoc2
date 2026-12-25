@@ -111,6 +111,42 @@ Feature: See what scripts get of a crate
       Then the report has the line "- function `mirrors::count`: offered as `() -> u32`"
       And the report has the line "- function `mirrors::look`: not available: rustc gives up on its bounds"
 
+  Rule: Scripts can hold the values of a type without parameters
+
+    Scenario: A function can give one, change it, look at it, and take it
+      Given a Rust crate `shop` containing:
+        """
+        pub struct Basket(Vec<String>);
+        impl Basket {
+            pub fn new() -> Basket { Basket(Vec::new()) }
+            pub fn put(&mut self, fruit: &str) { self.0.push(fruit.to_owned()) }
+            pub fn count(&self) -> usize { self.0.len() }
+            pub fn sell(self) -> u32 { 5 }
+            pub fn first(&self) -> &Basket { self }
+        }
+        pub fn sleep(_: &std::time::Duration) {}
+        pub struct Label<T>(T);
+        pub fn label() -> Label<u32> { Label(3) }
+        pub struct View<'a>(&'a str);
+        pub fn view(_: &View) {}
+        """
+      When I ask for the report of `shop`
+      Then the report lists only:
+        """
+        - crate `shop`: a table
+        - struct `shop::Basket`: a table
+        - method `shop::Basket::count`: offered as `(&Basket) -> usize`
+        - method `shop::Basket::first`: not available: it gives `&Basket`
+        - associated function `shop::Basket::new`: offered as `() -> Basket`
+        - method `shop::Basket::put`: offered as `(&mut Basket, &str) -> ()`
+        - method `shop::Basket::sell`: offered as `(Basket) -> u32`
+        - struct `shop::Label`: a table
+        - struct `shop::View`: a table
+        - function `shop::label`: not available: it gives `Label<u32>`
+        - function `shop::sleep`: offered as `(&Duration) -> ()`
+        - function `shop::view`: not available: it takes `&View<'_>`
+        """
+
   Rule: Scripts use the names of the crate
 
     Scenario: A hidden function is not offered under the name of a public one

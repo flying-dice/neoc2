@@ -560,14 +560,15 @@ fn it_finds_nothing(world: &mut World) {
     assert_eq!(output.stderr, b"", "{world:?}");
 }
 
-/// Each mistake begins with `./main.luau(3,1): `.
+/// Each mistake begins with `./main.luau(3,1): `, and can have more lines.
 #[then(regex = "^it reports line ([0-9]+), and no other$")]
 fn it_reports_only_the_line(world: &mut World, line: usize) {
     assert_eq!(world.output().status.code(), Some(1), "{world:?}");
     let reported = str::from_utf8(&world.output().stderr).unwrap();
-    assert!(!reported.is_empty());
-    let is_there = |mistake: &str| mistake.contains(&format!("main.luau({line},"));
-    assert!(reported.lines().all(is_there), "{reported}");
+    let is_there = |mistake: &str| mistake.starts_with(&format!("./main.luau({line},"));
+    let mut mistakes = reported.lines().filter(|line| line.starts_with("./"));
+    assert!(reported.lines().next().is_some_and(is_there), "{reported}");
+    assert!(mistakes.all(is_there), "{reported}");
 }
 
 #[then("it prints:")]

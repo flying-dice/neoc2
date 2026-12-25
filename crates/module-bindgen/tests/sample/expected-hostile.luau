@@ -41,6 +41,25 @@ export type i64 = typeof(setmetatable({} :: {
     __tostring: (i64) -> string,
 }))
 
+type hidden_by_a_variant_AnswerFunctions = {
+    Ready: (number) -> hidden_by_a_variant_Answer,
+}
+export type hidden_by_a_variant_Answer = typeof(setmetatable({} :: { ["@type"]: "hostile::hidden_by_a_variant::Answer" }, {} :: { __index: hidden_by_a_variant_AnswerFunctions }))
+
+export type reasons_String = typeof(setmetatable({} :: { ["@type"]: "hostile::reasons::String" }, {}))
+
+type results_SaysAnotherThingFunctions = {
+    kind: (self: results_SaysAnotherThing) -> string,
+    to_string: (self: results_SaysAnotherThing) -> number,
+}
+export type results_SaysAnotherThing = typeof(setmetatable({} :: { ["@type"]: "hostile::results::SaysAnotherThing" }, {} :: { __index: results_SaysAnotherThingFunctions }))
+
+type same_path_ShapeFunctions = {
+    Circle: (number) -> same_path_Shape,
+    Square: () -> number,
+}
+export type same_path_Shape = typeof(setmetatable({} :: { ["@type"]: "hostile::same_path::Shape" }, {} :: { __index: same_path_ShapeFunctions }))
+
 --- What broke earlier versions of the bindgen, or could: one item for each case.
 return (nil :: any) :: {
     --- What is inside a type that only an alias leads to.
@@ -107,6 +126,10 @@ return (nil :: any) :: {
         },
         out_of_a_hidden_module: () -> (),
     },
+    --- Rust takes the variant for `Answer::Ready`, also where the function would fit.
+    hidden_by_a_variant: {
+        Answer: hidden_by_a_variant_AnswerFunctions,
+    },
     --- Types that the crate has no name for.
     nameless: {
         --- An alias is a name for `dyn Trait`, but only for exactly this type.
@@ -119,8 +142,14 @@ return (nil :: any) :: {
             },
         },
     },
+    --- Reasons that could be mistaken for something else.
+    reasons: {
+        own_string: (reasons_String) -> (),
+    },
     --- Values that `luau-vm` does not take from the function itself, but from a closure around the call.
     results: {
+        --- The message is what the trait gives, and not this method.
+        SaysAnotherThing: results_SaysAnotherThingFunctions,
         --- If it fails, the `code` of the error is `borrows`.
         error_that_borrows: (text: string) -> (),
         --- If it fails, the `code` of the error is the name of its kind, or else `says_another_thing`.
@@ -141,9 +170,7 @@ return (nil :: any) :: {
             size: () -> number,
         },
         --- Rust takes the variant, if it has a constructor.
-        Shape: {
-            Square: () -> number,
-        },
+        Shape: same_path_ShapeFunctions,
         price: () -> number,
     },
 }

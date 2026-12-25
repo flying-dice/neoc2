@@ -1,6 +1,6 @@
 //! The public names of a crate, as rustc has resolved them.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use rustc_data_structures::fx::FxIndexMap;
 use rustc_hir::{
@@ -106,6 +106,30 @@ pub fn public_items(tcx: TyCtxt<'_>, krate: CrateNum, name: &str) -> Vec<Named> 
     names.enter_variants();
     names.enter_types_without_a_name();
     names.best()
+}
+
+/// Where Rust source finds each struct, enum and union: by its own path, or else by that of an alias.
+pub fn paths_of_types(tcx: TyCtxt<'_>, items: &[Named]) -> HashMap<DefId, String> {
+    let mut paths = HashMap::new();
+    for named in items.iter().filter(|named| named.problem.is_none()) {
+        let Target::Defined(id) = named.target else {
+            continue;
+        };
+        match tcx.def_kind(id) {
+            DefKind::Struct | DefKind::Enum | DefKind::Union => {
+                paths.insert(id, named.path.clone());
+            }
+            DefKind::TyAlias => {
+                let of = tcx.type_of(id).instantiate_identity().skip_norm_wip();
+                if let Some(definition) = of.ty_adt_def() {
+                    let path = || named.path.clone();
+                    paths.entry(definition.did()).or_insert_with(path);
+                }
+            }
+            _ => {}
+        }
+    }
+    paths
 }
 
 struct Names<'tcx> {

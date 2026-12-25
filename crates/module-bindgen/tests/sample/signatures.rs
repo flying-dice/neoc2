@@ -123,6 +123,115 @@ pub mod offered {
     }
 }
 
+/// Scripts can hold the values of a type without parameters.
+pub mod held {
+    use std::time::Duration;
+
+    /// The table and the type have it.
+    pub struct Basket(#[expect(dead_code)] String);
+
+    impl Basket {
+        pub fn new(first: &str) -> Self {
+            Self(first.to_owned())
+        }
+
+        pub fn change(&mut self, _: f64) {}
+
+        pub fn sell(self) -> Result<Coin, super::errors::HTTPParseError> {
+            Ok(Coin)
+        }
+
+        pub fn pour(&mut self, _: &Self, _: Self) {}
+
+        /// Scripts cannot hold what lives in another value.
+        pub fn borrowed(&self) -> &Self {
+            self
+        }
+
+        pub fn boxed(self: Box<Self>) {}
+    }
+
+    #[derive(Clone, Copy)]
+    pub struct Coin;
+
+    impl Coin {
+        pub fn worth(self) -> u32 {
+            0
+        }
+    }
+
+    /// The constructor of a variant is a function.
+    pub enum Choice {
+        Unit,
+        Holds(u32),
+        Names { field: u32 },
+    }
+
+    pub enum WithoutFunctions {
+        One,
+    }
+
+    pub fn one() -> WithoutFunctions {
+        WithoutFunctions::One
+    }
+
+    pub fn of_another_crate(of: Duration) -> Duration {
+        of
+    }
+
+    /// Two types with one name in Luau.
+    pub mod end {
+        pub struct Of;
+        pub fn give() -> Of {
+            Of
+        }
+    }
+    pub struct end_Of;
+    pub fn give() -> end_Of {
+        end_Of
+    }
+
+    /// The name is that of a type of Luau.
+    pub struct number;
+    pub fn zero() -> number {
+        number
+    }
+
+    pub fn chosen(_: impl Into<Coin>) {}
+
+    pub struct Borrows<'a>(pub &'a str);
+    pub fn borrows(text: &str) -> Borrows<'_> {
+        Borrows(text)
+    }
+
+    pub struct Of<T>(pub T);
+    pub fn of_a_number() -> Of<u32> {
+        Of(0)
+    }
+
+    /// No thread but the one of the script has it.
+    pub struct OfOneThread(pub std::rc::Rc<()>);
+    pub fn of_one_thread() -> OfOneThread {
+        OfOneThread(std::rc::Rc::new(()))
+    }
+
+    #[doc(hidden)]
+    pub mod secret {
+        pub struct Unseen;
+    }
+    pub fn unseen() -> secret::Unseen {
+        secret::Unseen
+    }
+
+    mod private {
+        pub struct Unnamed;
+    }
+    /// Nobody can name its type.
+    pub fn unnamed() -> private::Unnamed {
+        private::Unnamed
+    }
+}
+
 /// What a script gets when a function fails.
 pub mod errors {
     /// The error depends on the type that the caller chooses.
@@ -720,14 +829,6 @@ pub mod not_yet {
     impl Object {
         /// Nobody can compute it, and nobody has to.
         pub const FOR_16_BITS: () = assert!(size_of::<usize>() == 2);
-
-        pub fn consumed(self) {}
-    }
-
-    pub enum Choice {
-        Unit,
-        Holds(u32),
-        Names { field: u32 },
     }
 
     pub union Overlap {

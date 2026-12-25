@@ -41,6 +41,14 @@ export type i64 = typeof(setmetatable({} :: {
     __tostring: (i64) -> string,
 }))
 
+export type hidden_by_constructors_Shape = typeof(setmetatable({} :: { ["@type"]: "paths::hidden_by_constructors::Shape" }, {}))
+
+type stability_CursorFunctions = {
+    count: () -> number,
+    method: (self: stability_Cursor) -> (),
+}
+export type stability_Cursor = typeof(setmetatable({} :: { ["@type"]: "paths::stability::Cursor" }, {} :: { __index: stability_CursorFunctions }))
+
 --- Which items a script finds, and under which paths.
 return (nil :: any) :: {
     --- Rust knows a function from a module or a type, but a Luau table does not. So the functions need another
@@ -63,6 +71,7 @@ return (nil :: any) :: {
     --- function is there too.
     hidden_by_constructors: {
         Cube: () -> (),
+        Square: (number) -> hidden_by_constructors_Shape,
         functions: {
             Circle: () -> (),
             Square: () -> (),
@@ -126,9 +135,7 @@ return (nil :: any) :: {
     --- rustc looks at what a path names: at the module, the type and the function. It does not look at the
     --- `use` or the `impl` that they come from.
     stability: {
-        Cursor: {
-            count: () -> number,
-        },
+        Cursor: stability_CursorFunctions,
         area: () -> (),
         arrives: () -> (),
         renamed: (text: string) -> string,

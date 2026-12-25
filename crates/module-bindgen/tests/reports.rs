@@ -17,7 +17,7 @@ use std::{
 
 use module_bindgen::{
     cargo,
-    plan::{Answer, Binding, Offer},
+    plan::{Answer, Binding, LuauType, Offer},
 };
 use tempfile::TempDir;
 
@@ -112,48 +112,92 @@ fn signature_in_luau(binding: &Binding) -> String {
     let report = binding.to_string();
     let signature = report.split(", or ").next().unwrap();
     let (parameters, result) = signature[1..].split_once(") -> ").unwrap();
-    let in_luau = |of: &str, is_parameter| match (of, is_parameter) {
-        ("()", false) => "()",
-        ("bool", _) => "boolean",
-        ("&str" | "&[u8]" | "String" | "Vec<u8>", _) => "string",
-        ("Vec<String>" | "Vec<Vec<u8>>", false) => "{string}",
-        ("u64", true) => "number | u64",
-        ("i64", true) => "number | i64",
-        ("u64", false) => "u64",
-        ("i64", false) => "i64",
-        ("f64" | "u8" | "u16" | "u32" | "i8" | "i16" | "i32" | "usize" | "isize", _) => "number",
-        _ => panic!("std has no such type for scripts yet: {of}"),
+    let in_luau = |rust: &str, luau: &LuauType, is_parameter| match (rust, is_parameter) {
+        // The report has the short name.
+        _ if let LuauType::Object(path) = luau => {
+            assert!(
+                path.ends_with(
+                    rust.trim_start_matches(['&', ' '])
+                        .trim_start_matches("mut ")
+                )
+            );
+            path.trim_start_matches("std::").replace("::", "_")
+        }
+        ("()", false) => "()".to_owned(),
+        ("bool", _) => "boolean".to_owned(),
+        ("&str" | "&[u8]" | "String" | "Vec<u8>", _) => "string".to_owned(),
+        ("Vec<String>" | "Vec<Vec<u8>>", false) => "{string}".to_owned(),
+        ("u64", true) => "number | u64".to_owned(),
+        ("i64", true) => "number | i64".to_owned(),
+        ("u64", false) => "u64".to_owned(),
+        ("i64", false) => "i64".to_owned(),
+        ("f64" | "u8" | "u16" | "u32" | "i8" | "i16" | "i32" | "usize" | "isize", _) => {
+            "number".to_owned()
+        }
+        _ => panic!("std has no such type for scripts yet: {rust}"),
     };
     let parameters = parameters.split(", ").filter(|of| !of.is_empty());
-    let parameters: Vec<_> = parameters.map(|of| in_luau(of, true)).collect();
-    format!("({}) -> {}", parameters.join(", "), in_luau(result, false))
+    let parameters = parameters.zip(&binding.parameters);
+    let parameters: Vec<_> = parameters
+        .map(|(rust, parameter)| in_luau(rust, &parameter.of.luau, true))
+        .collect();
+    let result = in_luau(result, &binding.result.luau, false);
+    format!("({}) -> {result}", parameters.join(", "))
 }
 
 /// The functions of a file of types, in its order, each with its path and its signatures.
 fn functions_in(types: &str, crate_name: &str) -> Vec<(String, Vec<String>)> {
+    // The functions of a type that scripts hold are in a table before the others.
+    let mut tables = BTreeMap::new();
+    let mut lines = types.lines();
+    while let Some(line) = lines.next() {
+        let line = line.trim_end_matches(" = {");
+        if let Some(name) = line.strip_prefix("type ") {
+            let inside: Vec<_> = lines.by_ref().take_while(|line| *line != "}").collect();
+            tables.insert(name, inside);
+        } else if line.starts_with("return ") {
+            break;
+        }
+    }
     let mut functions = Vec::new();
     let mut path = vec![crate_name.to_owned()];
-    let lines = types.lines().map(str::trim);
-    for line in lines
-        .skip_while(|line| !line.starts_with("return "))
-        .skip(1)
-    {
-        if line.starts_with("---") {
-            continue;
-        }
-        let Some((name, of)) = line.split_once(": ") else {
+    for line in lines {
+        let line = line.trim();
+        let of = line
+            .split_once(": ")
+            .map(|(_, of)| of.trim_end_matches(','));
+        if let Some(inside) = of.and_then(|of| tables.get(of)) {
+            enter(line.split_once(": ").unwrap().0, &mut path);
+            for line in inside {
+                add_line(line.trim(), &mut path, &mut functions);
+            }
             path.pop();
-            continue;
-        };
-        path.push(name.trim_matches(['[', ']', '"']).to_owned());
-        if of != "{" {
-            let signatures = of.trim_end_matches(',').split(" & ");
-            let signatures = signatures.map(without_names).collect();
-            functions.push((path.join("::"), signatures));
-            path.pop();
+        } else {
+            add_line(line, &mut path, &mut functions);
         }
     }
     functions
+}
+
+fn add_line(line: &str, path: &mut Vec<String>, functions: &mut Vec<(String, Vec<String>)>) {
+    if line.starts_with("---") {
+        return;
+    }
+    let Some((name, of)) = line.split_once(": ") else {
+        path.pop();
+        return;
+    };
+    enter(name, path);
+    if of != "{" {
+        let signatures = of.trim_end_matches(',').split(" & ");
+        let signatures = signatures.map(without_names).collect();
+        functions.push((path.join("::"), signatures));
+        path.pop();
+    }
+}
+
+fn enter(name: &str, path: &mut Vec<String>) {
+    path.push(name.trim_matches(['[', ']', '"']).to_owned());
 }
 
 fn without_names(signature: &str) -> String {
@@ -188,9 +232,16 @@ fn check_with_both_checkers(crate_name: &str, types: &str) {
 fn signatures_in(crate_name: &str) -> BTreeMap<(&'static str, String), Vec<Vec<String>>> {
     let mut signatures: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for item in module_bindgen::plan(crate_name, &LUAU_VM).unwrap().items {
+        // As `core::io::empty` is, though `std::io::empty` is stable.
+        if matches!(&item.answer, Answer::NotAvailable(why) if why.contains("not in stable Rust")) {
+            continue;
+        }
         let functions = signatures.entry((item.kind, item.path)).or_default();
         if let Answer::Offered(Offer::Function(bindings)) = item.answer {
-            functions.push(bindings.iter().map(Binding::to_string).collect());
+            let signatures = bindings.iter().map(Binding::to_string);
+            // Where a type's short name is not enough, it is under the name of the crate.
+            let signatures = signatures.map(|one| one.replace(&format!("{crate_name}::"), "std::"));
+            functions.push(signatures.collect());
         }
     }
     signatures

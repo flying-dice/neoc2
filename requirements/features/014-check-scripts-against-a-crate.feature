@@ -152,6 +152,64 @@ Feature: Check scripts against a crate
         | shop.weigh()   |
         | shop.initial() |
 
+  Rule: A value that scripts hold has a type of its own, with its methods
+
+    Background:
+      Given a Rust crate `shop` containing:
+        """
+        pub struct Basket(Vec<String>);
+        impl Basket {
+            /// An empty one.
+            pub fn new() -> Self { Self(Vec::new()) }
+            pub fn put(&mut self, fruit: &str) { self.0.push(fruit.to_owned()) }
+            pub fn count(&self) -> usize { self.0.len() }
+            pub fn pour(&mut self, other: Self) { self.0.extend(other.0) }
+        }
+        pub struct Till(());
+        impl Till { pub fn new() -> Self { Self(()) } }
+        pub fn age(_: &Basket) -> std::time::Duration { std::time::Duration::ZERO }
+        pub fn wait(_: std::time::Duration) {}
+        """
+      And the Luau types of `shop` are in my project
+
+    Scenario: A correct script is accepted, and can name the type
+      Given a file `main.luau` containing:
+        """
+        --!strict
+        local shop = require("@rust/shop")
+        local function fill(basket: shop.Basket)
+          basket:put("pear")
+        end
+        local mine = shop.Basket.new()
+        fill(mine)
+        mine:pour(shop.Basket.new())
+        local count: number = mine:count() + shop.Basket.count(mine)
+        shop.wait(shop.age(mine))
+        print(count, mine)
+        """
+      When I check `main.luau` with Luau's type checker
+      Then it finds nothing
+
+    Scenario Outline: A mistake is reported with its line
+      Given a file `main.luau` containing:
+        """
+        --!strict
+        local shop = require("@rust/shop")
+        local mine = shop.Basket.new()
+        <mistake>
+        """
+      When I check `main.luau` with Luau's type checker
+      Then it reports line 4, and no other
+
+      Examples:
+        | mistake                    |
+        | mine:push("pear")          |
+        | mine:put(5)                |
+        | mine:count():upper()       |
+        | mine:pour(shop.Till.new()) |
+        | mine:pour({})              |
+        | shop.wait(mine)            |
+
   Rule: Rust's standard library goes the same way
 
     Background:

@@ -9,6 +9,20 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
     object: ::std::option::Option::None,
     modules: || ::std::vec![
         ::luau_vm::Module {
+            name: c"Error",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"CurrentDirectory", |a0: ::luau_vm::Object<::std::io::Error>| ::luau_vm::Object(::lute::Error::CurrentDirectory(a0.0))),
+                ::luau_vm::Offer::new(c"ExecutablePath", |a0: ::luau_vm::Object<::std::io::Error>| ::luau_vm::Object(::lute::Error::ExecutablePath(a0.0))),
+                ::luau_vm::Offer::new(c"NotUtf8", |a0: ::luau_vm::Object<::std::path::PathBuf>| ::luau_vm::Object(::lute::Error::NotUtf8(a0.0))),
+            ],
+            object: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::lute::Error>()),
+            modules: || ::std::vec![
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "NoHomeDirectory" },
+            ],
+        },
+        ::luau_vm::Module {
             name: c"process",
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"current_directory", || ::std::result::Result::map_err(::lute::process::current_directory(), |error| ::luau_vm::Coded::new(&error, "error"))),
@@ -37,6 +51,5 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         },
     ],
     refused: || ::std::vec![
-        ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Error" },
     ],
 };

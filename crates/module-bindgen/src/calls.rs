@@ -1,6 +1,6 @@
 //! The calls that a script can make, as rustc's trait solver sees them with the traits of `luau-vm`.
 
-use std::iter;
+use std::{collections::HashMap, iter};
 
 use heck::ToSnakeCase;
 use rustc_attr_ir::lang_items::LangItem;
@@ -25,7 +25,7 @@ use crate::{
     names::Through,
     plan::{LuauType, Parameter, Type},
     rustc::{short, solve},
-    source::{Alternatives, Fitting, Returns},
+    source::{Alternatives, Fitting, Passed, Returns},
 };
 
 /// The traits that decide about a call: Rust's own `Error`, and three of `luau-vm`.
@@ -35,6 +35,8 @@ pub struct Calls<'tcx> {
     value: DefId,
     function: DefId,
     error: DefId,
+    /// The types of the crate, by the path that Rust source finds them under.
+    types: HashMap<DefId, String>,
 }
 
 /// How far rustc and `luau-vm` agreed to a call before one of them refused it, in this order.
@@ -64,7 +66,11 @@ enum Choice<'tcx> {
 }
 
 impl<'tcx> Calls<'tcx> {
-    pub fn new(tcx: TyCtxt<'tcx>, luau_vm: CrateNum) -> Result<Self, String> {
+    pub fn new(
+        tcx: TyCtxt<'tcx>,
+        luau_vm: CrateNum,
+        types: HashMap<DefId, String>,
+    ) -> Result<Self, String> {
         let find = |name: &str| {
             let mut traits = tcx.traits(luau_vm).iter().copied();
             let found = traits.find(|&id| tcx.item_name(id).as_str() == name);
@@ -77,6 +83,7 @@ impl<'tcx> Calls<'tcx> {
             value: find("Value")?,
             function: find("Function")?,
             error: error.ok_or("this Rust has no trait `Error`")?,
+            types,
         })
     }
 
@@ -182,8 +189,9 @@ fn refused<'tcx, T>(reason: String) -> Result<T, Stop<'tcx>> {
     Err(Stop::Refused(Stage::Whole, reason))
 }
 
-fn result_in_source(value: Ty<'_>) -> Returns {
+fn result_in_source(value: Ty<'_>, luau: &LuauType) -> Returns {
     match value.kind() {
+        _ if matches!(luau, LuauType::Object(_)) => Returns::Object,
         ty::Never => Returns::Never,
         ty::Ref(..) => Returns::Text,
         // The short name can be one that only the crate has for it.
@@ -279,11 +287,12 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         if value.is_ty_var() || error.is_some_and(|error| error.has_non_region_infer()) {
             self.check_inferred(arguments)?;
         }
+        let result = self.result(value, written_value)?;
         let fitting = Fitting {
             path: self.path,
             parameters,
-            result: self.result(value, written_value)?,
-            result_in_source: result_in_source(value),
+            result_in_source: result_in_source(value, &result.luau),
+            result,
             code: error
                 .map(|error| self.code(error, written_error))
                 .transpose()?,
@@ -417,7 +426,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         &self,
         signature: FnSig<'tcx>,
         written: FnSig<'tcx>,
-    ) -> Result<Vec<Parameter>, Stop<'tcx>> {
+    ) -> Result<Vec<(Parameter, Passed)>, Stop<'tcx>> {
         let inputs = signature.inputs().iter().zip(written.inputs());
         // `zip` stops at the shorter one, so that each input needs a name or `None`.
         let names = self.parameter_names().iter().copied();
@@ -426,21 +435,55 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .map(|((&input, &written), name)| {
                 // rustc checks later whether the function is content with a text that lives so long.
                 let passed = ty::fold_regions(self.tcx, input, |_, _| self.during);
-                if self.implements(self.calls.argument, input)
+                let passed_as = self.passed(input);
+                if let Some(passed_as) = passed_as
                     && let Some(of) = self.type_in_both_languages(input, written)
                     && self.ocx.sub(&self.cause, self.env, passed, input).is_ok()
                 {
-                    return Ok(Parameter {
-                        name: name
-                            .filter(|name| name.name != kw::Underscore)
-                            .map(|name| name.as_str().to_owned()),
-                        of,
-                    });
+                    let name = name.filter(|name| name.name != kw::Underscore);
+                    let name = name.map(|name| name.as_str().to_owned());
+                    return Ok((Parameter { name, of }, passed_as));
                 }
                 let reason = format!("it takes `{}`", self.short(input, written));
                 Err(Stop::Refused(Stage::Arguments, reason))
             })
             .collect()
+    }
+
+    /// `None` if `luau-vm` does not have this type for a function.
+    fn passed(&self, input: Ty<'tcx>) -> Option<Passed> {
+        if let Some(path) = self.object_type(input) {
+            let path = format!("::{path}");
+            let is_copied = self.infcx.type_is_copy_modulo_regions(self.env, input);
+            return Some(if is_copied {
+                Passed::Copied(path)
+            } else {
+                Passed::Taken(path)
+            });
+        }
+        if !self.implements(self.calls.argument, input) {
+            return None;
+        }
+        Some(Passed::AsItIs(match *input.kind() {
+            ty::Ref(_, to, mutability) if let Some(path) = self.object_type(to) => {
+                format!("{}::{path}", mutability.ref_prefix_str())
+            }
+            _ => self.tcx.erase_and_anonymize_regions(input).to_string(),
+        }))
+    }
+
+    /// The path of a type whose values scripts can hold: for now one of a crate without parameters of its own, also
+    /// for lifetimes, since a script can hold it for ever.
+    fn object_type(&self, of: Ty<'tcx>) -> Option<String> {
+        let ty::Adt(definition, _) = *of.kind() else {
+            return None;
+        };
+        let id = definition.did();
+        if self.is_owned_text(of) || self.tcx.generics_of(id).count() > 0 {
+            return None;
+        }
+        let path = self.calls.types.get(&id).cloned();
+        Some(path.unwrap_or_else(|| with_no_trimmed_paths!(self.tcx.def_path_str(id))))
     }
 
     /// rustc only keeps those of functions, and not of variants.
@@ -468,7 +511,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 luau: LuauType::Nothing,
             });
         }
-        if self.implements(self.calls.value, value)
+        if (self.object_type(value).is_some() || self.implements(self.calls.value, value))
             && let Some(of) = self.type_in_both_languages(value, written)
         {
             return Ok(of);
@@ -532,7 +575,10 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     /// Luau type for.
     fn type_in_both_languages(&self, inferred: Ty<'tcx>, written: Ty<'tcx>) -> Option<Type> {
         Some(Type {
-            rust: self.inferred_or_written(inferred, written).to_string(),
+            rust: match self.luau_type(inferred)? {
+                LuauType::Object(_) => self.short(inferred, written),
+                _ => self.inferred_or_written(inferred, written).to_string(),
+            },
             luau: self.luau_type(inferred)?,
         })
     }
@@ -552,7 +598,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 self.is_owned_text(of.type_at(0)).then_some(LuauType::Texts)
             }
             ty::Tuple(of) if of.is_empty() => Some(LuauType::Nothing),
-            _ => None,
+            ty::Ref(_, to, _) => self.object_type(to).map(LuauType::Object),
+            _ => self.object_type(of).map(LuauType::Object),
         }
     }
 
