@@ -24,7 +24,9 @@ static_assert(sizeof(size_t) == sizeof(void*)); // Rust's usize
     static_assert(std::is_same_v<decltype(type::field), __VA_ARGS__>, #field " has changed")
 
 CHECK_FIELD(lua_Callbacks, 0, userdata, void*);
-CHECK_FIELD(lua_Callbacks, 1, interrupt, void (*)(lua_State*, int));
+static_assert(sizeof(AtomicInterrupt) == sizeof(void*) && std::atomic<AtomicInterrupt::Function>::is_always_lock_free);
+static_assert(std::is_trivially_default_constructible_v<AtomicInterrupt>);
+CHECK_FIELD(lua_Callbacks, 1, interrupt, AtomicInterrupt);
 CHECK_FIELD(lua_Callbacks, 2, panic, void (*)(lua_State*, int));
 CHECK_FIELD(lua_Callbacks, 3, userthread, void (*)(lua_State*, lua_State*));
 

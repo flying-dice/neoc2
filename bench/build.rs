@@ -1,7 +1,6 @@
 /// Compiles the twin with the flags of `crates/luau-sys/build.rs`. Luau itself comes from there.
 fn main() {
     println!("cargo::rerun-if-changed=twin.cpp");
-    println!("cargo::rerun-if-changed=../vendor/luau/VM/include");
     let mut build = cc::Build::new();
     build
         .cpp(true)
@@ -18,7 +17,7 @@ fn main() {
         build.flag("/EHs");
     }
     build
-        .include("../vendor/luau/VM/include")
+        .include(std::env::var_os("DEP_LUAU_INCLUDE").unwrap())
         .include("../vendor/luau/Compiler/include")
         .include("../vendor/luau/CodeGen/include")
         .file("twin.cpp")

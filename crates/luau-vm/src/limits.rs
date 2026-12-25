@@ -196,7 +196,7 @@ impl Limiter {
     }
 
     /// The running script needs more than the limit. Luau now raises an error that a script can
-    /// catch. The one from [`interrupt`] it cannot.
+    /// catch. The one from [`interrupt`] comes again until the script has ended.
     ///
     /// # Safety
     /// `memory_limited_script` must be alive.
@@ -422,10 +422,8 @@ unsafe fn replace_interrupt(l: *mut lua_State, from: *mut (), to: *mut ()) {
     let _ = field.compare_exchange(from, to, Ordering::Relaxed, Ordering::Relaxed);
 }
 
-/// Luau's `interrupt`. Another thread may set it at any time, while Luau runs: "interrupt is safe to set
-/// from an arbitrary thread but all other callbacks can only be changed when the VM is not running any
-/// code", as `lua.h` says of `lua_Callbacks`. Luau is made for this and copies the pointer before it looks
-/// at it, but as an ordinary read, so for C++ alone this would be a data race. We take Luau's word for it.
+/// Luau's `interrupt`. Another thread may set it at any time, while Luau runs. Luau reads it atomically:
+/// see `atomic_interrupt.h` in `luau-sys`.
 ///
 /// # Safety
 /// `l` must be alive, and its VM open for as long as the result is used.
