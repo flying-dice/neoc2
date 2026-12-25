@@ -3,7 +3,7 @@
 
 use std::{
     borrow::Cow,
-    cell::RefCell,
+    cell::{LazyCell, RefCell},
     env,
     io::{self, IsTerminal, Write},
 };
@@ -14,7 +14,7 @@ use crate::{
     arguments::{Arguments, names_in},
     files::modules_of_lute,
     project_file::{self, ProjectFile},
-    question::{Answer, Question},
+    question::{Answer, Question, Sources},
 };
 
 /// The same names as for `--allow`. A program that a script starts gets it too, unlike the flag.
@@ -22,7 +22,8 @@ const VARIABLE: &str = "NEOC_ALLOW";
 
 pub struct Grants {
     everything: bool,
-    can_ask: bool,
+    /// Set if somebody can answer at a terminal.
+    sources_to_show: Option<Sources>,
     file: ProjectFile,
     allowed: RefCell<Vec<String>>,
     /// Those that got a no at the terminal, so that a script cannot repeat the question until it gets a yes.
@@ -30,7 +31,8 @@ pub struct Grants {
 }
 
 impl Grants {
-    /// Fails for the name of a module that does not exist.
+    /// Fails for a name with an `@` that no module has. Any other is taken for the name of a native module, and not
+    /// checked.
     pub fn new(arguments: &Arguments, modules: &[Module]) -> Result<Self, String> {
         let file = ProjectFile::find()?;
         let variable = env::var_os(VARIABLE).unwrap_or_default();
@@ -40,20 +42,26 @@ impl Grants {
             (VARIABLE, &variable),
             (project_file::NAME, file.allowed()),
         ];
+        let known = LazyCell::new(|| names_with_prefix(modules));
         for (place, names) in places {
             for name in names {
-                check_name(name, modules).map_err(|problem| format!("{place}: {problem}"))?;
+                check_name(name, &known).map_err(|problem| format!("{place}: {problem}"))?;
             }
         }
         let allowed = places.map(|(_, names)| names).concat();
         let can_ask = arguments.can_ask && io::stdin().is_terminal() && io::stderr().is_terminal();
         Ok(Self {
             everything: arguments.allows_everything,
-            can_ask,
+            sources_to_show: can_ask.then(Sources::default),
             allowed: allowed.into(),
             refused: RefCell::default(),
             file,
         })
+    }
+
+    /// Where to add what is loaded, if a question can show it.
+    pub fn sources_to_show(&self) -> Option<Sources> {
+        self.sources_to_show.clone()
     }
 
     fn remember(&self, module: &str) {
@@ -66,7 +74,21 @@ impl Grants {
     }
 }
 
-fn check_name(name: &str, modules: &[Module]) -> Result<(), String> {
+/// All the names with an `@` that people can allow, in order.
+fn names_with_prefix(modules: &[Module]) -> Vec<String> {
+    let mut names = modules_of_lute();
+    let of_rust = modules.iter().flat_map(Module::names_to_allow);
+    names.extend(of_rust.filter(|name| behind_lute(name).is_none()));
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// `known` is only read for a name with an `@`.
+fn check_name(
+    name: &str,
+    known: &LazyCell<Vec<String>, impl FnOnce() -> Vec<String>>,
+) -> Result<(), String> {
     if name.is_empty() {
         return Err("the name of a module is missing".into());
     }
@@ -74,14 +96,9 @@ fn check_name(name: &str, modules: &[Module]) -> Result<(), String> {
     if !name.starts_with('@') {
         return Ok(());
     }
-    let mut known = modules_of_lute();
-    let of_rust = modules.iter().flat_map(Module::names_to_allow);
-    known.extend(of_rust.filter(|name| behind_lute(name).is_none()));
     if known.iter().any(|known| known == name) {
         return Ok(());
     }
-    known.sort();
-    known.dedup();
     let known = known.join(", ");
     Err(format!(
         "there is no module `{name}` to allow, only: {known}"
@@ -121,10 +138,12 @@ impl Permissions for Grants {
     fn ask(&self, module: &str, place: &str) -> Result<(), String> {
         let module = &*name_to_allow(module);
         let was_refused = self.refused.borrow().iter().any(|name| name == module);
-        if self.can_ask && !was_refused {
+        if let Some(sources) = self.sources_to_show.as_ref().filter(|_| !was_refused) {
+            let line = sources.line_at(place);
             let question = Question {
                 module,
                 place,
+                line: line.as_deref(),
                 file: self.file.path(),
             };
             let answer = question.ask();

@@ -502,6 +502,10 @@ impl Table {
         if depth > DEEPEST_MODULE {
             return Err("too many modules inside each other");
         }
+        // Two other names could look the same to the host that is asked about them.
+        if module.name.to_str().is_err() {
+            return Err("the name of a module is not UTF-8");
+        }
         let refused = (module.refused)();
         let is_not_refused = |name: &CStr| refusal(&refused, name.to_bytes()).is_none();
         let (functions, modules) = ((module.functions)(), (module.modules)());
@@ -583,21 +587,34 @@ unsafe fn push_module(l: *mut lua_State, context: *mut c_void, layers: &[&'stati
         if !table.functions.is_empty() {
             allow_or_raise(l, &*permissions, &name.to_string_lossy());
         }
-        let count = table.inside.len();
-        abort_on_panic(|| {
-            let is_allowed = |inside| permissions.is_allowed(&name_to_allow(name, inside));
-            table.inside.retain(|(inside, _)| is_allowed(inside));
+        let is_allowed = |inside| permissions.is_allowed(&name_to_allow(name, inside));
+        let inside = mem::take(&mut table.inside).into_iter();
+        let (allowed, others) =
+            abort_on_panic(|| inside.partition::<Vec<_>, _>(|(inside, _)| is_allowed(inside)));
+        table.inside = allowed;
+        let to_ask = (!others.is_empty()).then_some(ToAsk {
+            context,
+            module: name,
+            inside: others,
         });
-        let to_ask = (table.inside.len() < count).then_some((context, name));
         push_table(l, table, to_ask);
     }
 }
 
-/// The metatable is the one of [`push_metatable_that_asks`] if it is `to_ask`, with the module that this is.
+/// What is inside a module and not allowed yet.
+struct ToAsk {
+    /// The one from `push_require`.
+    context: *mut c_void,
+    module: &'static CStr,
+    inside: Vec<(&'static CStr, Table)>,
+}
+
+/// Pushes the table for a script. If there is something `to_ask` for, reading that asks the host.
 ///
 /// # Safety
-/// `l` must be running a protected call.
-unsafe fn push_table(l: *mut lua_State, table: Table, to_ask: Option<(*mut c_void, &CStr)>) {
+/// `l` must be running a protected call. The context in `to_ask` must come from `push_require`, and so stay valid as
+/// long as the VM.
+unsafe fn push_table(l: *mut lua_State, table: Table, to_ask: Option<ToAsk>) {
     // SAFETY: as above. Luau copies the names. Each level leaves its table on the stack.
     unsafe {
         luaL_checkstack(l, LUA_MINSTACK, c"modules inside modules".as_ptr());
@@ -612,12 +629,9 @@ unsafe fn push_table(l: *mut lua_State, table: Table, to_ask: Option<(*mut c_voi
         for offer in table.functions {
             set_function(l, -2, offer.name, offer.function);
         }
-        for (name, inside) in table.inside {
-            push_table(l, inside, None);
-            lua_setfield(l, -2, name.as_ptr());
-        }
-        if let Some((context, module)) = to_ask {
-            push_metatable_that_asks(l, context, module);
+        set_modules(l, table.inside);
+        if let Some(to_ask) = to_ask {
+            push_metatable_that_asks(l, to_ask, &table.refused);
             lua_setmetatable(l, -2);
         } else if !table.refused.is_empty() {
             push_metatable_of_refused(l, &table.refused);
@@ -627,24 +641,45 @@ unsafe fn push_table(l: *mut lua_State, table: Table, to_ask: Option<(*mut c_voi
     }
 }
 
+/// Adds the modules to the table on top of the stack.
+///
+/// # Safety
+/// `l` must be running a protected call, with room for a value.
+unsafe fn set_modules(l: *mut lua_State, modules: Vec<(&'static CStr, Table)>) {
+    for (name, table) in modules {
+        // SAFETY: as above.
+        unsafe {
+            push_table(l, table, None);
+            lua_setfield(l, -2, name.as_ptr());
+        }
+    }
+}
+
 /// The upvalues of `find_or_ask`, in the order in which `push_metatable_that_asks` pushes them.
 const CONTEXT: c_int = FIRST_UPVALUE;
 const MODULE_NAME: c_int = FIRST_UPVALUE - 1;
-/// A table of what was allowed since the module was loaded, which no script can reach.
-const ALLOWED_SINCE: c_int = FIRST_UPVALUE - 2;
+/// A table of the modules that need a question, which no script can reach.
+const TO_ASK_FOR: c_int = FIRST_UPVALUE - 2;
+/// The same for those that were allowed since.
+const ALLOWED_SINCE: c_int = FIRST_UPVALUE - 3;
+const FIRST_REFUSED: c_int = FIRST_UPVALUE - 4;
 
 /// For a module that has some inside it which are not allowed yet.
 ///
 /// # Safety
-/// `l` must be running a protected call, and `context` must come from `push_require`.
-unsafe fn push_metatable_that_asks(l: *mut lua_State, context: *mut c_void, module: &CStr) {
+/// `l` must be running a protected call, and the context must come from `push_require`.
+unsafe fn push_metatable_that_asks(l: *mut lua_State, to_ask: ToAsk, refused: &[RefusedNames]) {
     // SAFETY: as above. `find_or_ask` gets the upvalues that it needs, and the metatable is read-only for scripts.
     unsafe {
+        luaL_checkstack(l, LUA_MINSTACK, c"modules to ask for".as_ptr());
         lua_createtable(l, 0, 1);
-        lua_pushlightuserdatatagged(l, context, 0);
-        lua_pushstring(l, module.as_ptr());
+        lua_pushlightuserdatatagged(l, to_ask.context, 0);
+        lua_pushstring(l, to_ask.module.as_ptr());
         lua_createtable(l, 0, 0);
-        lua_pushcclosurek(l, Some(find_or_ask), c"__index".as_ptr(), 3, None);
+        set_modules(l, to_ask.inside);
+        lua_createtable(l, 0, 0);
+        let count = 4 + push_refused(l, refused, MOST_UPVALUES - 4);
+        lua_pushcclosurek(l, Some(find_or_ask), c"__index".as_ptr(), count, None);
         lua_setfield(l, -2, c"__index".as_ptr());
         lua_setreadonly(l, -1, 1);
     }
@@ -666,20 +701,15 @@ unsafe extern "C-unwind" fn find_or_ask(l: *mut lua_State) -> c_int {
         if lua_rawget(l, ALLOWED_SINCE) != LUA_TNIL {
             return 1;
         }
-        let context = lua_touserdata(l, CONTEXT);
-        let module = CStr::from_ptr(lua_tolstring(l, MODULE_NAME, ptr::null_mut()));
-        let (layers, permissions) = with_navigator(context, |navigator| {
-            (navigator.modules_named(module), navigator.permissions())
-        });
-        let outer = table_of(l, &layers);
-        let requested = bytes_at(l, 2);
-        let mut inside = outer.inside.into_iter();
-        let Some((name, table)) = inside.find(|(name, _)| name.to_bytes() == requested) else {
-            raise_refusal(l, &outer.refused, requested);
+        lua_pushvalue(l, 2);
+        if lua_rawget(l, TO_ASK_FOR) == LUA_TNIL {
+            raise_refusal(l, refused_in_upvalues(l, FIRST_REFUSED), bytes_at(l, 2));
             return 0;
-        };
-        allow_or_raise(l, &*permissions, &name_to_allow(module, name));
-        push_table(l, table, None);
+        }
+        let context = lua_touserdata(l, CONTEXT);
+        let permissions = with_navigator(context, |navigator| navigator.permissions());
+        let text = |index| CStr::from_ptr(lua_tolstring(l, index, ptr::null_mut()));
+        allow_or_raise(l, &*permissions, &name_to_allow(text(MODULE_NAME), text(2)));
         lua_pushvalue(l, 2);
         lua_pushvalue(l, -2);
         lua_rawset(l, ALLOWED_SINCE);
@@ -691,10 +721,12 @@ unsafe extern "C-unwind" fn find_or_ask(l: *mut lua_State) -> c_int {
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for two values.
-unsafe fn raise_refusal(l: *mut lua_State, layers: &[RefusedNames], name: &[u8]) {
-    if let Some(reason) =
-        abort_on_panic(|| layers.iter().find_map(|refused| refusal(&refused(), name)))
-    {
+unsafe fn raise_refusal(
+    l: *mut lua_State,
+    mut layers: impl Iterator<Item = RefusedNames>,
+    name: &[u8],
+) {
+    if let Some(reason) = abort_on_panic(|| layers.find_map(|refused| refusal(&refused(), name))) {
         let name = String::from_utf8_lossy(name);
         // SAFETY: as above.
         unsafe { raise(l, &format!("{name} is not available: {reason}")) }
@@ -708,19 +740,47 @@ unsafe fn raise_refusal(l: *mut lua_State, layers: &[RefusedNames], name: &[u8])
 unsafe fn push_metatable_of_refused(l: *mut lua_State, layers: &[RefusedNames]) {
     // SAFETY: as above. `raise_if_refused` gets the upvalues that it needs, and it is read-only for scripts.
     unsafe {
-        let count = c_int::try_from(layers.len()).unwrap_or(c_int::MAX);
-        if count > MOST_UPVALUES {
-            raise(l, "too many modules with the same name refuse something");
-        }
-        luaL_checkstack(l, LUA_MINSTACK + count, c"names that are refused".as_ptr());
         lua_createtable(l, 0, 1);
-        for &refused in layers {
-            lua_pushlightuserdatatagged(l, refused as *mut c_void, 0);
-        }
+        let count = push_refused(l, layers, MOST_UPVALUES);
         lua_pushcclosurek(l, Some(raise_if_refused), c"__index".as_ptr(), count, None);
         lua_setfield(l, -2, c"__index".as_ptr());
         lua_setreadonly(l, -1, 1);
     }
+}
+
+/// Pushes the functions as upvalues for [`refused_in_upvalues`], and returns how many they are.
+///
+/// # Safety
+/// `l` must be running a protected call.
+unsafe fn push_refused(l: *mut lua_State, layers: &[RefusedNames], most: c_int) -> c_int {
+    let count = c_int::try_from(layers.len()).unwrap_or(c_int::MAX);
+    // SAFETY: as above.
+    unsafe {
+        if count > most {
+            raise(l, "too many modules with the same name refuse something");
+        }
+        luaL_checkstack(l, LUA_MINSTACK + count, c"names that are refused".as_ptr());
+        for &refused in layers {
+            lua_pushlightuserdatatagged(l, refused as *mut c_void, 0);
+        }
+    }
+    count
+}
+
+/// The functions from [`push_refused`].
+///
+/// # Safety
+/// The running function of `l` must have them as its last upvalues, from the index `first` on.
+unsafe fn refused_in_upvalues(
+    l: *mut lua_State,
+    first: c_int,
+) -> impl Iterator<Item = RefusedNames> {
+    // SAFETY: as above. After the last upvalue, Luau gives null, which is `None`.
+    let refused = move |place| unsafe {
+        let function = lua_touserdata(l, first - place);
+        mem::transmute::<*mut c_void, Option<RefusedNames>>(function)
+    };
+    (0..).map_while(refused)
 }
 
 /// Raises the reason if a script cannot have the name at index 2. Otherwise it is `nil`, as in any table.
@@ -730,16 +790,10 @@ unsafe fn push_metatable_of_refused(l: *mut lua_State, layers: &[RefusedNames]) 
 unsafe extern "C-unwind" fn raise_if_refused(l: *mut lua_State) -> c_int {
     abort_on_panic(|| {
         // SAFETY: the call is running, with room for a few values. All upvalues are functions from
-        // `push_metatable_of_refused`, and after the last one, Luau gives null, which is `None`.
+        // `push_metatable_of_refused`.
         unsafe {
             if lua_type(l, 2) == LUA_TSTRING {
-                let name = bytes_at(l, 2);
-                let upvalues = (0..).map(|place| lua_touserdata(l, FIRST_UPVALUE - place));
-                let layers = upvalues.map_while(|refused| {
-                    mem::transmute::<*mut c_void, Option<RefusedNames>>(refused)
-                });
-                let layers: Vec<_> = layers.collect();
-                raise_refusal(l, &layers, name);
+                raise_refusal(l, refused_in_upvalues(l, FIRST_UPVALUE), bytes_at(l, 2));
             }
         }
         0

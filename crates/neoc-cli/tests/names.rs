@@ -14,6 +14,7 @@ fn run(folder: &Path, script: &Path) -> (String, String) {
 fn run_with(folder: &Path, script: &Path, variables: &[(&str, &Path)]) -> (String, String) {
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
     neoc.arg("-A").arg(script).current_dir(folder);
+    neoc.env_remove("NEOC_ALLOW");
     neoc.envs(variables.iter().copied());
     let output = neoc.output().unwrap();
     let text = |bytes| String::from_utf8(bytes).unwrap();
@@ -281,6 +282,7 @@ fn a_script_in_a_folder_with_a_very_long_path_loads_its_files() {
         cd shop
         "$0" main.luau"#;
     let mut shell = Command::new("bash");
+    shell.env_remove("NEOC_ALLOW");
     shell.args(["-c", script, env!("CARGO_BIN_EXE_neoc")]);
     let output = shell.current_dir(&dir).output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);

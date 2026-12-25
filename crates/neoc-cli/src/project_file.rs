@@ -5,10 +5,15 @@
 //! What else is in it stays as it is written, and in its order.
 
 use std::{
+    collections::HashSet,
     env,
+    error::Error,
     fmt::Display,
-    fs, io,
+    fs::{self, File},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
+    thread,
+    time::Duration,
 };
 
 use serde::Deserialize;
@@ -29,8 +34,20 @@ impl ProjectFile {
         // A path from the current folder also works where the full one is too long for the system.
         let mut path = PathBuf::from(NAME);
         for _ in current_folder.ancestors() {
-            // Also not one that the system does not let us look at.
-            if path.is_file() {
+            let is_here = match fs::symlink_metadata(&path) {
+                Ok(found) => found.is_file() || found.is_symlink(),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+                Err(error) => {
+                    // One that nobody can see could allow less than those further up.
+                    let _ = writeln!(
+                        io::stderr(),
+                        "warning: {}. No {NAME} is used.",
+                        at(&path, error)
+                    );
+                    break;
+                }
+            };
+            if is_here {
                 let text = fs::read_to_string(&path).map_err(|error| at(&path, error))?;
                 let allowed = Members::parse(&text).and_then(|members| members.allow());
                 let allowed = allowed.map_err(|problem| at(&path, problem))?;
@@ -52,15 +69,66 @@ impl ProjectFile {
         &self.allowed
     }
 
-    /// Reads the file again first, so that what somebody else has changed since stays.
+    /// Reads the file again first, so that what somebody else has changed since stays. The new text is complete before
+    /// it takes the place of the old one.
     pub fn allow_always(&self, module: &str) -> Result<(), String> {
-        let text = match fs::read_to_string(&self.path) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok("{}".to_owned()),
-            other => other,
+        let draft = Draft::new(&self.path)?;
+        let change = || -> Result<(), Box<dyn Error>> {
+            let is_link = fs::symlink_metadata(&self.path).is_ok_and(|found| found.is_symlink());
+            if is_link {
+                return Err("neoc does not write to where a link leads".into());
+            }
+            let mut text = "{}".to_owned();
+            // Also open for writing, because a file that is only for reading must stay as it is.
+            match File::options().read(true).write(true).open(&self.path) {
+                Ok(mut file) => {
+                    text.clear();
+                    file.read_to_string(&mut text)?;
+                    draft.file.set_permissions(file.metadata()?.permissions())?;
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+            (&draft.file).write_all(with_allowed(&text, module)?.as_bytes())?;
+            draft.file.sync_all()?;
+            Ok(fs::rename(&draft.path, &self.path)?)
         };
-        let text = text.map_err(|error| at(&self.path, error))?;
-        let text = with_allowed(&text, module).map_err(|problem| at(&self.path, problem))?;
-        fs::write(&self.path, text).map_err(|error| at(&self.path, error))
+        change().map_err(|problem| at(&self.path, problem))
+    }
+}
+
+/// The next text of the file, next to it. While it is there, no other `neoc` changes the file.
+struct Draft {
+    path: PathBuf,
+    file: File,
+}
+
+impl Draft {
+    /// Waits up to a second for another `neoc`.
+    fn new(of: &Path) -> Result<Self, String> {
+        let path = of.with_extension("json.new");
+        let mut tries = 0;
+        loop {
+            match File::create_new(&path) {
+                Ok(file) => return Ok(Self { path, file }),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    tries += 1;
+                    if tries > 100 {
+                        let problem = "another neoc is writing it. If none is, delete this file";
+                        return Err(at(&path, problem));
+                    }
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => return Err(at(&path, error)),
+            }
+        }
+    }
+}
+
+impl Drop for Draft {
+    /// Nothing is left to remove once it has taken the place of the file.
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
     }
 }
 
@@ -107,9 +175,10 @@ impl<'de> Deserialize<'de> for Members<'de> {
                 self,
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
-                let mut members: Vec<(String, &RawValue)> = Vec::new();
-                while let Some((name, value)) = map.next_entry()? {
-                    if members.iter().any(|(other, _)| *other == name) {
+                let mut names = HashSet::new();
+                let mut members = Vec::new();
+                while let Some((name, value)) = map.next_entry::<String, _>()? {
+                    if !names.insert(name.clone()) {
                         let problem = format!("`{name}` is there twice");
                         return Err(serde::de::Error::custom(problem));
                     }
@@ -172,6 +241,40 @@ mod tests {
 "#;
         assert_eq!(with_allowed(text, "@lute/process").unwrap(), expected);
         assert_eq!(with_allowed(expected, "pears").unwrap(), expected);
+    }
+
+    #[test]
+    fn the_file_is_replaced_as_a_whole_by_one_at_a_time() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join(NAME);
+        let modules = ["a", "b", "c", "d", "e", "f"];
+        thread::scope(|scope| {
+            for module in modules {
+                let file = ProjectFile {
+                    path: path.clone(),
+                    allowed: Vec::new(),
+                };
+                scope.spawn(move || file.allow_always(module).unwrap());
+            }
+        });
+        let text = fs::read_to_string(&path).unwrap();
+        let allowed = Members::parse(&text).unwrap().allow().unwrap();
+        assert_eq!(allowed, modules);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_not_followed() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join(NAME);
+        std::os::unix::fs::symlink(dir.path().join("elsewhere"), &path).unwrap();
+        let file = ProjectFile {
+            path,
+            allowed: Vec::new(),
+        };
+        assert!(file.allow_always("pears").unwrap_err().contains("link"));
+        assert!(!dir.path().join("elsewhere").exists());
     }
 
     #[test]

@@ -3,18 +3,28 @@
 //! no answer.
 
 use std::{
-    fs::{self, File},
+    cell::RefCell,
+    collections::HashMap,
+    fs::File,
     io::{self, BufRead, BufReader, Write},
-    path::Path,
+    path::{Path, PathBuf},
+    rc::Rc,
 };
 
 use luau_vm::flush_output;
 
-/// Ends what the script may have begun, such as a title for the window, and undoes how text looks and where it goes:
-/// hidden, in other colors or characters, or only in a part of the screen. Then it starts a new line, and clears it and
-/// all below, where the script can have written something and gone back up.
-const RESET: &str =
-    "\x1b\\\x1b[!p\x1b[0m\x1b(B\x0f\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\n\x1b[J";
+/// Ends what the script may have begun, undoes how text looks and where it goes, and starts on a clear line. All below
+/// is cleared too, because the script can have written something there and gone back up.
+const RESET: &str = concat!(
+    "\x1b\\",         // The end of a longer sequence, such as a title for the window.
+    "\x1b[!p",        // The whole screen again, and a visible cursor.
+    "\x1b[0m",        // No color, and nothing hidden.
+    "\x1b(B\x0f",     // The usual characters.
+    "\x1b]104\x1b\\", // The usual colors of the palette,
+    "\x1b]110\x1b\\", // of text,
+    "\x1b]111\x1b\\", // and behind it.
+    "\n\x1b[J",
+);
 
 /// How many characters of the line of a script are shown. A long one could push the rest away.
 const LONGEST_LINE: usize = 80;
@@ -30,6 +40,8 @@ pub struct Question<'a> {
     pub module: &'a str,
     /// Where the script asks for it, such as `main.luau:3`. Can be empty.
     pub place: &'a str,
+    /// What the script has there, if that is known.
+    pub line: Option<&'a str>,
     /// Where the answer "always" is kept.
     pub file: &'a Path,
 }
@@ -49,12 +61,13 @@ impl Question<'_> {
         let Self {
             module,
             place,
+            line,
             file,
         } = self;
         let mut text = format!("{RESET}\u{26a0} neoc wants to load {module}\n");
         if !place.is_empty() {
             text += &format!("  at {}", visible(place));
-            if let Some(line) = line_at(place) {
+            if let Some(line) = line {
                 let line: String = line.trim().chars().take(LONGEST_LINE).collect();
                 text += &format!("   {}", visible(&line));
             }
@@ -93,16 +106,24 @@ fn terminal_without_typed_input() -> io::Result<File> {
     Ok(terminal.into())
 }
 
-/// The line of the script, if the place is one in a file on the disk.
-fn line_at(place: &str) -> Option<String> {
-    let (file, line) = place.rsplit_once(':')?;
-    // A file of the library. A project can have a folder with such a name, but `FilesAndLibrary` names it `./@std`.
-    if file.starts_with('@') {
-        return None;
+/// What was loaded from the disk, by the names that errors show. The files can have changed since.
+#[derive(Clone, Default)]
+pub struct Sources(Rc<RefCell<HashMap<PathBuf, Vec<u8>>>>);
+
+impl Sources {
+    pub fn add(&self, name: PathBuf, source: &[u8]) {
+        self.0.borrow_mut().insert(name, source.to_owned());
     }
-    let source = fs::read_to_string(file).ok()?;
-    let index = line.parse::<usize>().ok()?.checked_sub(1)?;
-    source.lines().nth(index).map(str::to_owned)
+
+    /// The line at a place such as `main.luau:3`. `None` for a file of the library.
+    pub fn line_at(&self, place: &str) -> Option<String> {
+        let (name, line) = place.rsplit_once(':')?;
+        let index = line.parse::<usize>().ok()?.checked_sub(1)?;
+        let sources = self.0.borrow();
+        let source = sources.get(Path::new(name))?;
+        let line = source.split(|&byte| byte == b'\n').nth(index)?;
+        Some(String::from_utf8_lossy(line).into_owned())
+    }
 }
 
 /// A script could write what a terminal obeys or does not show, and so make the question look like another one. So
@@ -118,12 +139,12 @@ fn visible(text: &str) -> String {
     text.chars().map(show).collect()
 }
 
-/// Asks again for what is no answer. The end of the input is a no.
+/// Asks again for what is no answer. The end of the input is a no, also right behind an answer without a line ending.
 fn read_answer(input: &mut impl BufRead, output: &mut impl Write) -> Answer {
     loop {
         let _ = output.flush();
         let mut answer = String::new();
-        if !input.read_line(&mut answer).is_ok_and(|size| size > 0) {
+        if input.read_line(&mut answer).is_err() || !answer.ends_with('\n') {
             return Answer::No;
         }
         match answer.trim().to_ascii_lowercase().as_str() {
@@ -147,7 +168,7 @@ mod tests {
 
     #[test]
     fn only_a_clear_answer_allows() {
-        for no in ["", "\n", "n\n", "NO\n", "yes\n", "y\n\n"] {
+        for no in ["", "\n", "n\n", "NO\n", "yes\n", "y\n\n", "a", "yes\no"] {
             assert_eq!(answer_to(no), Answer::No, "{no:?}");
         }
         assert_eq!(answer_to("o\n"), Answer::Once);
@@ -160,6 +181,7 @@ mod tests {
         let question = Question {
             module: "@lute/fs",
             place: "a\u{1b}[2J\rb\u{61c}é.luau:3",
+            line: Some("local fs = require('@lute/fs')\r--\u{1b}[2J"),
             file: Path::new("neoc.json"),
         };
         let text = question.text();
@@ -169,5 +191,22 @@ mod tests {
             text.contains("a\\u{1b}[2J\\u{d}b\\u{61c}é.luau:3"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn the_line_comes_from_what_was_loaded() {
+        let sources = Sources::default();
+        sources.add("shop/main.luau".into(), b"print(1)\nprint(2)");
+        let line_at = |place| sources.line_at(place);
+        assert_eq!(line_at("shop/main.luau:2").as_deref(), Some("print(2)"));
+        for nothing in [
+            "",
+            "2",
+            "shop/main.luau:0",
+            "shop/main.luau:3",
+            "other.luau:1",
+        ] {
+            assert_eq!(line_at(nothing), None, "{nothing:?}");
+        }
     }
 }

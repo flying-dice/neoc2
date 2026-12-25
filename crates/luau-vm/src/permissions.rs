@@ -18,6 +18,9 @@ pub trait Permissions {
     /// Called when a script uses a module that was not allowed, and again if it was refused and the script tries once
     /// more. `place` is where, such as `main.luau:3`, or empty if that is not known. The error is what the script gets
     /// to see, behind the place. What was allowed once stays with the scripts until the next [`Vm::run`](crate::Vm::run).
+    ///
+    /// The host remembers its own answers. If several files need the permission for one module, or a module can be
+    /// loaded in two ways, this is called for each, unless [`Self::is_allowed`] says yes by then.
     fn ask(&self, module: &str, place: &str) -> Result<(), String>;
 }
 

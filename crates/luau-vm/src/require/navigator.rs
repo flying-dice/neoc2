@@ -340,7 +340,7 @@ impl Navigator {
         }
     }
 
-    pub(super) fn modules_named(&self, name: &CStr) -> Vec<&'static Module> {
+    fn modules_named(&self, name: &CStr) -> Vec<&'static Module> {
         let modules = self.modules.iter();
         modules.filter(|module| module.name == name).collect()
     }

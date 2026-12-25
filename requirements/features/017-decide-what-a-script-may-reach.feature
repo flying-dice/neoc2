@@ -10,7 +10,7 @@ Feature: Decide what a script may reach
   | `@lute/fs`      | read, change and delete every file that you can                                                 |
   | `@lute/process` | see the arguments and some folders, and end the program. Not built yet: start any other program |
   | `@lute/system`  | see which system and processor it runs on                                                       |
-  | `@rust/std`     | all that is in Rust's standard library                                                          |
+  | `@rust/std`     | not built yet: use the functions of Rust's standard library that neoc offers to scripts         |
 
   Lute's `@std` needs none itself, but for what it loads of `@lute`.
 

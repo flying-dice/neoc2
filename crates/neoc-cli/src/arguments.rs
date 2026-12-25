@@ -64,8 +64,8 @@ impl Arguments {
     }
 
     fn allow(&mut self, names: &str) -> Result<(), String> {
-        let names: Vec<_> = names_in(names).collect();
-        if names.is_empty() {
+        let mut names = names_in(names).peekable();
+        if names.peek().is_none() {
             return Err("--allow: no module is named".into());
         }
         self.allowed.extend(names);

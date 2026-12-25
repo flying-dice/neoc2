@@ -347,6 +347,29 @@ fn a_later_function_or_module_takes_the_place_of_the_other() {
     }
 }
 
+/// Otherwise the host could not tell it from another one with such a name.
+#[test]
+fn a_module_whose_name_is_not_utf_8_is_an_error() {
+    const ODD: Module = Module {
+        name: c"@rust/odd",
+        functions: Vec::new,
+        modules: || {
+            vec![Module {
+                name: c"\xff",
+                functions: Vec::new,
+                modules: Vec::new,
+                refused: Vec::new,
+            }]
+        },
+        refused: Vec::new,
+    };
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory::new(&[]), &[ODD], Everything)
+        .unwrap();
+    let error = vm.run(c"@main.luau", b"require('@rust/odd')").unwrap_err();
+    assert!(error.contains("not UTF-8"), "{error}");
+}
+
 #[test]
 fn too_many_modules_that_refuse_names_are_an_error() {
     static MODULES: [Module; 256] = [SHOP; 256];

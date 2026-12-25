@@ -5,6 +5,8 @@ use std::{
 
 use luau_vm::Files;
 
+use crate::question::Sources;
+
 /// The paths and sources of Lute's library, in the order of the paths.
 const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"));
 
@@ -12,12 +14,15 @@ const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"
 pub struct FilesAndLibrary {
     /// Empty if the system does not say, such as when it was deleted.
     current_directory: PathBuf,
+    /// Gets what is read from the disk.
+    sources: Option<Sources>,
 }
 
 impl FilesAndLibrary {
-    pub fn new() -> Self {
+    pub fn new(sources: Option<Sources>) -> Self {
         Self {
             current_directory: env::current_dir().unwrap_or_default(),
+            sources,
         }
     }
 
@@ -174,7 +179,11 @@ impl Files for FilesAndLibrary {
             let (_, source) = library_file(file).ok_or(io::ErrorKind::NotFound)?;
             Ok(source.into())
         } else {
-            self.with_relative_fallback(file, fs::read)
+            let source = self.with_relative_fallback(file, fs::read)?;
+            if let Some(sources) = &self.sources {
+                sources.add(self.name(file), &source);
+            }
+            Ok(source)
         }
     }
 

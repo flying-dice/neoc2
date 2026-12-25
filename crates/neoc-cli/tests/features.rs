@@ -34,8 +34,11 @@ struct World {
 
 impl World {
     fn new() -> Self {
+        let dir = TempDir::new().unwrap();
+        // So that none around the folder for temporary files counts.
+        fs::write(dir.path().join("neoc.json"), "{}").unwrap();
         Self {
-            dir: TempDir::new().unwrap(),
+            dir,
             functions: "low-level",
             variables: Vec::new(),
             command: Command::new(""),
@@ -183,8 +186,9 @@ fn run_neoc_with_an_odd_argument(world: &mut World) {
     #[cfg(windows)]
     let odd: std::ffi::OsString = std::os::windows::ffi::OsStringExt::from_wide(&[0xd800]);
     let folder = world.dir.path().to_path_buf();
-    let flags = ["--allow", "@lute/process", "main.luau"].map(OsStr::new);
-    let arguments = [&flags[..], &[&odd, "pears".as_ref()]].concat();
+    let [allow, module, script, pears] =
+        ["--allow", "@lute/process", "main.luau", "pears"].map(OsStr::new);
+    let arguments = [allow, module, script, &odd, pears];
     world.run_in(&folder, "neoc", &arguments);
 }
 
@@ -209,6 +213,7 @@ fn run_neoc_in_a_deleted_folder(world: &mut World, kind: String) {
         .args(["-c", command])
         .args([neoc.unwrap(), script]);
     world.command.current_dir(world.dir.path());
+    world.command.env_remove("NEOC_ALLOW");
     world.output = Some(world.command.output().unwrap());
 }
 
