@@ -1,5 +1,6 @@
 use std::{
     ffi::{CStr, c_char, c_int},
+    marker::PhantomData,
     ptr, thread,
 };
 
@@ -7,17 +8,29 @@ use luau_sys::*;
 
 use crate::{
     integer::add_types,
+    require::{Files, Module, Navigator, push_require},
     state::{Returned, State, abort_on_panic, c_function, set_function, text_at},
     typed::Function,
 };
 
 /// One Luau VM, for one thread.
-pub struct Vm(*mut lua_State);
+pub struct Vm {
+    main: *mut lua_State,
+    /// From a `Box`, or null. `require` uses it for as long as the VM is open. Not a `Box` here, because
+    /// moving the VM would move that too, and Rust then takes the pointer that Luau has as no longer valid.
+    navigator: *mut Navigator,
+}
 
 /// Why something could not be done in the VM.
 pub type Error = String;
 
 impl Vm {
+    /// How many bytes of stack a thread needs for [`Self::run`]. With less, a script can end the process.
+    ///
+    /// Source as deeply nested as Luau allows takes 1.7 MB on Windows and 1.2 MB on Linux. Modules that
+    /// load each other take up to 0.4 MB more.
+    pub const STACK_SIZE: usize = 3 << 20;
+
     /// A VM with Luau's own libraries, which scripts cannot change.
     ///
     /// It compiles each script to native code before it runs. What Luau cannot compile, such as
@@ -45,7 +58,10 @@ impl Vm {
         if l.is_null() {
             return Err("not enough memory".into());
         }
-        let vm = Self(l);
+        let vm = Self {
+            main: l,
+            navigator: ptr::null_mut(),
+        };
         // SAFETY: the VM is open and idle, and `l` is running a protected call.
         unsafe {
             protect(l, |l| {
@@ -59,7 +75,7 @@ impl Vm {
     pub(crate) fn with_native_code(self) -> Result<Self, Error> {
         // SAFETY: the VM is open, and owning it means it is idle. `l` is running a protected call.
         unsafe {
-            protect(self.0, |l| {
+            protect(self.main, |l| {
                 if Self::supports_native_code() {
                     luau_codegen_create(l);
                 }
@@ -116,7 +132,7 @@ impl Vm {
         if <F as Function<'static, Arguments, R>>::NEEDS_INTEGER_TYPES {
             // SAFETY: the VM is open, and `&mut self` means it is idle. `l` is running a protected
             // call, on a stack with nothing else on it.
-            unsafe { protect(self.0, |l| add_types(l))? };
+            unsafe { protect(self.main, |l| add_types(l))? };
         }
         self.register(name, move |state| function.call(state))
     }
@@ -138,34 +154,68 @@ impl Vm {
         F: for<'call> Fn(State<'call>) -> Returned<'call> + 'static,
     {
         // SAFETY: `c_function` makes one that is sound to call from any script.
-        unsafe { self.add_global(name, c_function(function)) }
+        unsafe { self.set_global_function(name, c_function(function)) }
     }
 
-    /// Sets a global function that keeps its name as its first upvalue.
-    ///
-    /// Apart from `register`, so that the program has it once and not for every function.
+    /// Sets a global function. Not part of `register`, so that the program has this code once and not
+    /// for every function.
     ///
     /// # Safety
     /// `function` must be sound to call from any script.
-    unsafe fn add_global(&mut self, name: &CStr, function: lua_CFunction) -> Result<(), Error> {
+    unsafe fn set_global_function(
+        &mut self,
+        name: &CStr,
+        function: lua_CFunction,
+    ) -> Result<(), Error> {
+        // SAFETY: as above. `l` is running a protected call, and has room for two values.
+        unsafe { self.change_globals(|l| set_function(l, LUA_GLOBALSINDEX, name, function)) }
+    }
+
+    /// # Safety
+    /// `change` must be sound for a state that runs a protected call.
+    unsafe fn change_globals(&mut self, change: impl Fn(*mut lua_State)) -> Result<(), Error> {
         // SAFETY: the VM is open, and `&mut self` means it is idle. `l` is running a protected call.
         unsafe {
-            let result = protect(self.0, |l| {
+            let result = protect(self.main, |l| {
                 lua_setreadonly(l, LUA_GLOBALSINDEX, 0);
-                set_function(l, LUA_GLOBALSINDEX, name, function);
+                change(l);
             });
             // Setting the flag never raises, while clearing it can.
-            lua_setreadonly(self.0, LUA_GLOBALSINDEX, 1);
+            lua_setreadonly(self.main, LUA_GLOBALSINDEX, 1);
             result
         }
     }
 
-    /// Runs a script with globals of its own.
+    /// Gives every script that runs from now on `require`, which loads other Luau files by Luau's
+    /// own rules, and these modules of Rust functions. Only a script whose name starts with `@` can
+    /// use it: what follows is its path.
+    ///
+    /// Each VM can try this once. If that fails, such as for too little memory, it stays without
+    /// `require`. A second call returns an error, and changes nothing.
+    pub fn add_require(
+        &mut self,
+        files: impl Files + 'static,
+        modules: &'static [Module],
+    ) -> Result<(), Error> {
+        if !self.navigator.is_null() {
+            return Err("`add_require` was called before, and works once for each VM".into());
+        }
+        self.navigator = Box::into_raw(Box::new(Navigator::new(Box::new(files), modules)));
+        let navigator = self.navigator;
+        // SAFETY: `l` is running a protected call. The navigator is dropped after the VM is closed.
+        unsafe {
+            self.change_globals(|l| {
+                push_require(l, navigator);
+                lua_setfield(l, LUA_GLOBALSINDEX, c"require".as_ptr());
+            })
+        }
+    }
+
+    /// Runs a script with globals and modules of its own.
     ///
     /// Luau shows a `name` that starts with `=` or `@` as it is, without that sign.
     ///
-    /// Give the thread 2 MB of stack, as Rust gives a new one. Source as deeply nested as Luau
-    /// allows takes 1.7 MB on Windows and 1.2 MB on Linux, and an overflow ends the process.
+    /// Give the thread [`Self::STACK_SIZE`] of stack.
     ///
     /// Returns an error if the thread is panicking.
     pub fn run(&mut self, name: &CStr, source: &[u8]) -> Result<(), Error> {
@@ -176,7 +226,11 @@ impl Vm {
         // SAFETY: the VM is open, and `&mut self` means it is idle. The stack of `main` keeps
         // `script` alive, which is new, and runs `run_or_raise` in a protected call.
         unsafe {
-            protect(self.0, |main| {
+            protect(self.main, |main| {
+                // Modules are kept for the VM, and this script must not find what others did to them.
+                if !self.navigator.is_null() {
+                    luarequire_clearcache(main);
+                }
                 // A script can replace the globals of the state it runs on, so none runs on `main`.
                 let script = lua_newthread(main);
                 result = protect(script, |script| run_or_raise(script, name, source));
@@ -188,8 +242,39 @@ impl Vm {
 
 impl Drop for Vm {
     fn drop(&mut self) {
-        // SAFETY: the VM is open, and nobody can use it after this.
-        unsafe { lua_close(self.0) };
+        // SAFETY: the VM is open, and nobody can use it after this. Then nobody can use the
+        // navigator either, which came from a `Box`.
+        unsafe {
+            lua_close(self.main);
+            if !self.navigator.is_null() {
+                drop(Box::from_raw(self.navigator));
+            }
+        }
+    }
+}
+
+/// A Rust function with the name that scripts know it by, for a [`Module`].
+pub struct Offer {
+    pub(crate) name: &'static CStr,
+    /// From [`c_function`], so any script may call it.
+    pub(crate) function: lua_CFunction,
+    pub(crate) needs_integer_types: bool,
+    /// A function can only capture values without a size, but even such a value can be for this thread only.
+    this_thread: PhantomData<*const ()>,
+}
+
+impl Offer {
+    /// Takes the functions that [`Vm::offer`] takes.
+    pub fn new<F, Arguments, R>(name: &'static CStr, function: F) -> Self
+    where
+        F: for<'call> Function<'call, Arguments, R> + 'static,
+    {
+        Self {
+            name,
+            function: c_function(move |state: State<'_>| function.call(state)),
+            needs_integer_types: <F as Function<'static, Arguments, R>>::NEEDS_INTEGER_TYPES,
+            this_thread: PhantomData,
+        }
     }
 }
 
@@ -228,17 +313,30 @@ unsafe fn run_or_raise(l: *mut lua_State, name: &CStr, source: &[u8]) {
     // SAFETY: `l` is running a protected call, and has room for the few values pushed here.
     unsafe {
         luaL_sandboxthread(l);
-        let bytecode = Bytecode::compile(source);
-        // Leaves the script on top, or what is wrong with it.
-        let loaded = luau_load(l, name.as_ptr(), bytecode.data, bytecode.size, 0) == LUA_OK;
-        if loaded {
-            // Does nothing in a VM without native code.
-            luau_codegen_compile(l, -1);
-        }
-        if !loaded || lua_pcall(l, 0, 0, 0) != LUA_OK {
+        if !load_source(l, name, source) || lua_pcall(l, 0, 0, 0) != LUA_OK {
             luaL_tolstring(l, -1, ptr::null_mut());
             lua_error(l);
         }
+    }
+}
+
+/// Leaves the script on top as a function, or returns `false` and leaves what is wrong with it.
+///
+/// # Safety
+/// `l` must have room for one value, and must be in a protected call.
+pub(crate) unsafe fn load_source(l: *mut lua_State, name: &CStr, source: &[u8]) -> bool {
+    // SAFETY: as above.
+    unsafe {
+        let Some(bytecode) = Bytecode::compile(source) else {
+            lua_pushstring(l, c"not enough memory".as_ptr());
+            return false;
+        };
+        let is_loaded = luau_load(l, name.as_ptr(), bytecode.data, bytecode.size, 0) == LUA_OK;
+        if is_loaded {
+            // Does nothing in a VM without native code.
+            luau_codegen_compile(l, -1);
+        }
+        is_loaded
     }
 }
 
@@ -248,11 +346,11 @@ struct Bytecode {
 }
 
 impl Bytecode {
-    /// A mistake in the source is found by `luau_load`, in the bytecode.
+    /// A mistake in the source is found by `luau_load`, in the bytecode. `None` if there is not enough memory.
     ///
     /// # Safety
     /// Must be in a protected call: the compiler throws when it is out of memory.
-    unsafe fn compile(source: &[u8]) -> Self {
+    unsafe fn compile(source: &[u8]) -> Option<Self> {
         let mut size = 0;
         // SAFETY: the pointers are valid, and null means the default options.
         let data = unsafe {
@@ -263,8 +361,11 @@ impl Bytecode {
                 &mut size,
             )
         };
-        assert!(!data.is_null(), "not enough memory");
-        Self { data, size }
+        if data.is_null() {
+            None
+        } else {
+            Some(Self { data, size })
+        }
     }
 }
 

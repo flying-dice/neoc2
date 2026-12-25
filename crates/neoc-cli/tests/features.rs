@@ -3,7 +3,9 @@
 //! The programs are always release builds, because the spec has time limits.
 
 use std::{
-    env, fs,
+    env,
+    ffi::OsStr,
+    fs,
     path::Path,
     process::{Command, Output},
     sync::atomic::{AtomicUsize, Ordering},
@@ -39,13 +41,20 @@ impl World {
     }
 
     fn write(&self, file: &str, text: &str) {
-        fs::write(self.dir.path().join(file), text).unwrap();
+        let path = self.dir.path().join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
     }
 
     fn run(&mut self, program: &str, arguments: &[&str]) {
+        let folder = self.dir.path().to_path_buf();
+        self.run_in(&folder, program, arguments);
+    }
+
+    fn run_in(&mut self, folder: &Path, program: &str, arguments: &[impl AsRef<OsStr>]) {
         let program = Path::new(TARGET).join("release").join(program);
         self.command = Command::new(program.with_extension(env::consts::EXE_EXTENSION));
-        self.command.args(arguments).current_dir(self.dir.path());
+        self.command.args(arguments).current_dir(folder);
         self.output = Some(self.command.output().unwrap());
     }
 
@@ -59,9 +68,7 @@ impl World {
 
     /// What it printed, without the last line ending.
     fn stdout(&self) -> String {
-        let text = String::from_utf8(self.output().stdout.clone()).unwrap();
-        let text = text.replace("\r\n", "\n");
-        text.strip_suffix('\n').unwrap_or(&text).to_owned()
+        normalized_output(&String::from_utf8(self.output().stdout.clone()).unwrap())
     }
 
     fn stderr(&self) -> String {
@@ -69,12 +76,22 @@ impl World {
     }
 }
 
+/// With the line endings of Unix, also on Windows, and without the last one.
+fn normalized_output(text: &str) -> String {
+    let text = text.replace("\r\n", "\n");
+    text.strip_suffix('\n').unwrap_or(&text).to_owned()
+}
+
 #[given(regex = "^a file `(.+)` containing:$")]
 fn a_file(world: &mut World, file: String, step: &Step) {
+    world.write(&file, text_of(step));
+}
+
+fn text_of(step: &Step) -> &str {
     let text = step.docstring().expect("the step has no text");
     // The parser keeps the line ending after the opening quotes.
     let text = text.strip_prefix("\r\n").or(text.strip_prefix('\n'));
-    world.write(&file, text.unwrap());
+    text.unwrap()
 }
 
 #[given(regex = "^a file `(.+)` with ([0-9]+) functions inside each other$")]
@@ -127,10 +144,78 @@ fn a_script_that_ended(world: &mut World, script: String, error: String) {
     stderr_contains(world, error);
 }
 
-#[when(regex = "^I run `neoc (--no-native |)(.+)`$")]
-fn run_neoc(world: &mut World, flag: String, file: String) {
-    let flag = flag.split_whitespace();
-    world.run("neoc", &flag.chain([&*file]).collect::<Vec<_>>());
+#[when(regex = "^I run `neoc ([^`]+)`$")]
+fn run_neoc(world: &mut World, arguments: String) {
+    run_neoc_in(world, arguments, String::new());
+}
+
+#[when(regex = "^I run `neoc ([^`]+)` in the folder `([^`]+)`$")]
+fn run_neoc_in(world: &mut World, arguments: String, folder: String) {
+    let folder = world.dir.path().join(folder);
+    // What is in quotes is one argument, so every second part stays whole.
+    let mut all = Vec::new();
+    for (place, part) in arguments.split('"').enumerate() {
+        if place % 2 == 0 {
+            all.extend(part.split_whitespace());
+        } else {
+            all.push(part);
+        }
+    }
+    world.run_in(&folder, "neoc", &all);
+}
+
+#[when("I run `neoc main.luau` with an argument that is not UTF-8, and then `pears`")]
+fn run_neoc_with_an_odd_argument(world: &mut World) {
+    #[cfg(unix)]
+    let odd: std::ffi::OsString = std::os::unix::ffi::OsStringExt::from_vec(vec![b'a', 0xff]);
+    #[cfg(windows)]
+    let odd: std::ffi::OsString = std::os::windows::ffi::OsStringExt::from_wide(&[0xd800]);
+    let folder = world.dir.path().to_path_buf();
+    let arguments = ["main.luau".as_ref(), odd.as_os_str(), "pears".as_ref()];
+    world.run_in(&folder, "neoc", &arguments);
+}
+
+/// Only Unix lets a folder go while a program is in it. Elsewhere this only runs the script by its full
+/// path.
+#[when(
+    regex = "^I run `neoc` with the (full|relative) path of `main.luau` in a folder that was deleted$"
+)]
+fn run_neoc_in_a_deleted_folder(world: &mut World, kind: String) {
+    let full = world.dir.path().join("main.luau");
+    if cfg!(not(unix)) {
+        world.run("neoc", &[full.to_str().unwrap()]);
+        return;
+    }
+    let relative = Path::new("../main.luau").to_owned();
+    let script = if kind == "relative" { relative } else { full };
+    let neoc = Path::new(TARGET).join("release/neoc").canonicalize();
+    let command = r#"mkdir gone && cd gone && rmdir ../gone && "$0" "$1""#;
+    world.command = Command::new("sh");
+    world
+        .command
+        .args(["-c", command])
+        .args([neoc.unwrap(), script]);
+    world.command.current_dir(world.dir.path());
+    world.output = Some(world.command.output().unwrap());
+}
+
+/// The file registers its tests with `@std/test`, and `lute-test.luau` runs them.
+#[when(regex = "^I run Lute's test file `(.+)`$")]
+fn run_lutes_tests(world: &mut World, file: String) {
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2);
+    let lute = repository.unwrap().join("vendor/lute");
+    let mut tests = lute.join("tests").to_str().unwrap().to_owned();
+    if cfg!(windows) {
+        tests = tests.replace('\\', "/");
+    }
+    // Rust shows a text as Luau reads it. In a `.luaurc`, no path can have a `\` that stays one.
+    let configuration = format!("return {{ luau = {{ aliases = {{ tests = {tests:?} }} }} }}");
+    world.write(".config.luau", &configuration);
+    let module = file.strip_suffix(".luau").unwrap();
+    let runner = include_str!("lute-test.luau").replace("FILE", module);
+    world.write("lute-test.luau", &runner);
+    let runner = world.dir.path().join("lute-test.luau");
+    world.run_in(&lute, "neoc", &[runner.to_str().unwrap()]);
 }
 
 #[when("I run the script")]
@@ -174,6 +259,11 @@ fn the_program_aborts(world: &mut World) {
 #[then(regex = "^(?:stdout is|it prints) \"(.*)\"$")]
 fn stdout_is(world: &mut World, text: String) {
     assert_eq!(world.stdout(), text, "{world:?}");
+}
+
+#[then("stdout is:")]
+fn stdout_is_text(world: &mut World, step: &Step) {
+    stdout_is(world, normalized_output(text_of(step)));
 }
 
 #[then("stdout is empty")]

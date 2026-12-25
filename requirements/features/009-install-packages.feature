@@ -26,7 +26,6 @@ Feature: Install packages
         """
       And `@pears` is a file with "return { count = 4 }"
 
-    @next
     Scenario: It works at once
       Given a file `main.luau` containing:
         """
@@ -146,9 +145,15 @@ Feature: Install packages
       And `example/pears` has released `v1.2.0` with the files:
         | init.luau | return require("@plums")                                |
         | neoc.toml | dependencies.plums = "example/plums@v1.0.0" |
+      And a file `main.luau` containing:
+        """
+        print(require("@pears"))
+        print(pcall(require, "@plums"))
+        """
       When I run `neoc install example/pears`
-      Then in `example/pears@v1.2.0`, `@plums` is a file with "return 5"
-      And `.luaurc` does not contain "plums"
+      And I run `neoc main.luau`
+      Then it prints a line containing "5"
+      And it prints a line containing "false"
 
     Scenario: Compatible versions become one, the newest that anyone names
       Given `example/plums` has released `v1.0.0`, `v1.1.0` and `v1.2.0`

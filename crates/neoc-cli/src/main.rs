@@ -1,24 +1,34 @@
-use std::{env, error::Error, ffi::CString, fs, path::Path, process::ExitCode};
-
-use luau_vm::Vm;
-
+mod arguments;
+mod files;
 mod install;
+mod lute;
+mod program;
+
+use std::{env, error::Error, ffi::CString, fs, path::Path, process::ExitCode, thread};
+
+use luau_vm::{Files, Module, Vm};
+
+use crate::{arguments::Arguments, files::FilesAndLibrary};
+
+const MODULES: &[Module] = &[lute::MODULE, program::MODULE];
 
 fn main() -> ExitCode {
-    let mut arguments = env::args_os().skip(1).peekable();
     // A script with this name runs as `./install`.
-    if arguments.next_if(|first| first == "install").is_some() {
+    let mut arguments = env::args_os().skip(1);
+    if arguments.next().is_some_and(|first| first == "install") {
         return install::run(arguments).unwrap_or_else(|error| {
             eprintln!("{error}");
             ExitCode::FAILURE
         });
     }
-    let native = arguments.next_if(|first| first == "--no-native").is_none();
-    let Some(file) = arguments.next() else {
-        eprintln!("usage: neoc [--no-native] FILE\n       neoc install [--locked | PACKAGE]");
+    let arguments = Arguments::get();
+    let Some(file) = arguments.of_script.first().map(Path::new) else {
+        eprintln!(
+            "usage: neoc [--no-native] FILE [ARGUMENT...]\n       neoc install [--locked | PACKAGE]"
+        );
         return ExitCode::FAILURE;
     };
-    if let Err(error) = run(Path::new(&file), native) {
+    if let Err(error) = run_with_enough_stack(file, arguments.wants_native_code) {
         eprintln!("{error}");
         return ExitCode::FAILURE;
     }
@@ -26,14 +36,52 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn run(file: &Path, native: bool) -> Result<(), Box<dyn Error>> {
+type Outcome = Result<(), Box<dyn Error + Send + Sync>>;
+
+/// On the first thread if it has enough, because another one takes a tenth of the time that `neoc` needs to start.
+fn run_with_enough_stack(file: &Path, wants_native_code: bool) -> Outcome {
+    if has_enough_stack() {
+        return run(file, wants_native_code);
+    }
+    thread::scope(|scope| {
+        let thread = thread::Builder::new().stack_size(Vm::STACK_SIZE);
+        thread
+            .spawn_scoped(scope, || run(file, wants_native_code))?
+            .join()
+            .unwrap()
+    })
+}
+
+/// Whoever starts a program on Unix can limit the stack of its first thread.
+#[cfg(unix)]
+fn has_enough_stack() -> bool {
+    let limit = rustix::process::getrlimit(rustix::process::Resource::Stack).current;
+    // The arguments and variables of the program are on it too.
+    limit.is_none_or(|bytes| bytes >= 2 * Vm::STACK_SIZE as u64)
+}
+
+/// `build.rs` says how much it is.
+#[cfg(windows)]
+fn has_enough_stack() -> bool {
+    true
+}
+
+fn run(file: &Path, wants_native_code: bool) -> Outcome {
     let source = fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let name = CString::new(format!("@{}", file.display()))?;
-    let mut vm = if native {
+    let files = FilesAndLibrary::new();
+    // Behind a `=`, a script can run but not load files, because nobody knows where to look for them.
+    let (sign, name) = match files.path_of_script(file) {
+        Some(path) => (b"@", files.name(&path)),
+        None => (b"=", file.to_owned()),
+    };
+    let name = [sign, name.as_os_str().as_encoded_bytes()].concat();
+    let name = CString::new(name)?;
+    let mut vm = if wants_native_code {
         Vm::new()?
     } else {
         Vm::without_native_code()?
     };
+    vm.add_require(files, MODULES)?;
     vm.run(&name, &source)?;
     Ok(())
 }

@@ -1,0 +1,179 @@
+Feature: Run my Lute project
+  As a Lute user
+  I want to run my project's scripts with neoc, without changing them
+  So that I can switch runtimes and keep my code
+
+  The measure is Lute's own tests, at version 1.0.0. They run unchanged. A test file moves up from `@next` once it passes, and never back.
+
+  What is not built yet is never a function that does nothing. A module of `@lute` that is not built cannot be loaded, which is an error. If only a part
+  of one is not built, that is `nil`, so a script can check for it there. A module of Lute's own `@std` cannot be loaded either if it
+  loads one of `@lute` that is not built. Otherwise it has all its functions, and they raise an error when they need what is missing.
+
+  Scenario Outline: Lute's own tests pass
+    When I run Lute's test file `<file>`
+    Then it exits with status 0
+    And it prints a line containing "Failed: 0"
+
+    Examples: Lute's libraries, with what they need of `@lute/process` and `@lute/system`
+      | file                                  |
+      | batteries/base64.test.luau            |
+      | batteries/cli.test.luau               |
+      | batteries/collections/deque.test.luau |
+      | batteries/difftext.test.luau          |
+      | batteries/toml.test.luau              |
+      | std/path/path.posix.test.luau         |
+      | std/path/path.win32.test.luau         |
+      | std/stringext.test.luau               |
+      | std/tableext.test.luau                |
+
+    @next
+    Examples: `@lute/fs`
+      | file                     |
+      | batteries/glob.test.luau |
+      | std/json.test.luau       |
+
+    @next
+    Examples: the rest of `@lute/process` and `@lute/system`, and `@lute/io`
+      | file                  |
+      | std/io.test.luau      |
+      | std/process.test.luau |
+      | std/test.test.luau    |
+
+    @next
+    Examples: `@lute/time` and `@lute/crypto`
+      | file                  |
+      | lute/crypto.test.luau |
+      | std/time.test.luau    |
+
+    @next
+    Examples: `@lute/luau`. Three cases of the first need Luau's type checker
+      | file                         |
+      | std/luau.test.luau           |
+      | std/syntax/parser.test.luau  |
+      | std/syntax/printer.test.luau |
+      | std/syntax/query.test.luau   |
+      | std/syntax/utils.test.luau   |
+
+    @next
+    Examples: `@lute/task`, `@lute/net`, `@lute/vm` and watching files, which wait for async and threads
+      | file                |
+      | lute/net.test.luau  |
+      | lute/task.test.luau |
+      | lute/vm.test.luau   |
+      | std/fs.test.luau    |
+      | std/net.test.luau   |
+
+  Scenario: Lute's library is there without installing anything
+    Given a file `main.luau` containing:
+      """
+      local json = require("@std/json")
+      print(json.serialize({ pears = 3 }))
+      """
+    When I run `neoc main.luau`
+    Then stdout is "{ "pears": 3}"
+
+  Scenario: A script gets its arguments and the folder it was started in
+    Given a file `the shop/main.luau` containing:
+      """
+      local process = require("@lute/process")
+      print(table.concat(process.args, " "))
+      print(string.sub(process.cwd(), -#"the shop") == "the shop")
+      """
+    When I run `neoc main.luau pears 3` in the folder `the shop`
+    Then stdout is:
+      """
+      main.luau pears 3
+      true
+      """
+
+  Scenario: What is for `neoc` is no argument of the script
+    Given a file `main.luau` containing:
+      """
+      print(table.concat(require("@lute/process").args, " "))
+      """
+    When I run `neoc --no-native main.luau --no-native`
+    Then stdout is "main.luau --no-native"
+
+  @next
+  Scenario: A script gets its arguments as `...` too
+    Given a file `the shop/main.luau` containing:
+      """
+      print(...)
+      """
+    When I run `neoc main.luau pears 3` in the folder `the shop`
+    Then it prints a line containing "pears"
+
+  Scenario: A script ends the program with a status of its own
+    Given a file `main.luau` containing:
+      """
+      print("closed")
+      require("@lute/process").exit(3)
+      print("open")
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 3
+    And stdout is "closed"
+
+  Scenario: A status of `false` does not end the program
+    Given a file `main.luau` containing:
+      """
+      print(pcall(require("@lute/process").exit, false) == false)
+      """
+    When I run `neoc main.luau`
+    Then stdout is "true"
+
+  Scenario: One odd argument does not keep a script from the others
+    Given a file `main.luau` containing:
+      """
+      local args = require("@lute/process").args
+      print(#args .. " " .. args[3])
+      """
+    When I run `neoc main.luau` with an argument that is not UTF-8, and then `pears`
+    Then stdout is "3 pears"
+
+  # Only Unix lets a folder go while a program is in it. Elsewhere this only runs the script by its full path.
+  Scenario Outline: A script runs in a folder that is gone
+    Given a file `main.luau` containing:
+      """
+      print("open")
+      """
+    When I run `neoc` with the <kind> path of `main.luau` in a folder that was deleted
+    Then stdout is "open"
+
+    Examples:
+      | kind     |
+      | full     |
+      | relative |
+
+  Scenario: A project can have its own `@batteries`, because Lute's are only for its library
+    Given a file `main.luau` containing:
+      """
+      print(require("@batteries/toml"))
+      """
+    And a file `.luaurc` containing:
+      """
+      { "aliases": { "batteries": "./mine" } }
+      """
+    And a file `mine/toml.luau` containing:
+      """
+      return "my own"
+      """
+    When I run `neoc main.luau`
+    Then stdout is "my own"
+
+  Scenario: What is not built yet is not there
+    Given a file `main.luau` containing:
+      """
+      print(require("@lute/process").run)
+      print(pcall(require, "@lute/fs") == false)
+      print(type(require("@std/process").run))
+      print(pcall(require("@std/process").run, { "ls" }) == false)
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      nil
+      true
+      function
+      true
+      """

@@ -630,10 +630,10 @@ fn no_script_can_break_the_integers_of_another() {
 
 thread_local! {
     /// How many more times Luau gets memory. After that it is refused once.
-    static ALLOCATIONS_LEFT: Cell<Option<u32>> = const { Cell::new(None) };
+    pub(crate) static ALLOCATIONS_LEFT: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
-unsafe extern "C-unwind" fn allocate(
+pub(crate) unsafe extern "C-unwind" fn allocate(
     _: *mut c_void,
     memory: *mut c_void,
     old_size: usize,

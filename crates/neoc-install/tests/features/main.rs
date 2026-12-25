@@ -177,7 +177,7 @@ fn i_ran(world: &mut World, arguments: String) {
     assert!(world.output().status.success(), "{world:?}");
 }
 
-#[when(regex = "^I run `neoc (install.*)`$")]
+#[when(regex = "^I run `neoc (.+)`$")]
 fn i_run(world: &mut World, arguments: String) {
     world.run(&arguments);
 }
