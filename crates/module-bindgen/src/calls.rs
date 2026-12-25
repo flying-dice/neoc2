@@ -162,7 +162,7 @@ impl<'tcx> Calls<'tcx> {
         if self.aborts(id) {
             return Some("it aborts the program".to_owned());
         }
-        if self.has_fallible_alternative(id) {
+        if self.has_try_reserve_alternative(id) {
             return Some(
                 "it aborts the program if there is too little memory, and `try_reserve` fails instead"
                     .to_owned(),
@@ -200,7 +200,7 @@ impl<'tcx> Calls<'tcx> {
 
     /// Whether it gets memory for as many as a script says and cannot fail, of a type of Rust itself that also has a `try_reserve`.
     /// Then a script loses nothing without it. What the functions of other crates do, their names do not say.
-    fn has_fallible_alternative(&self, id: DefId) -> bool {
+    fn has_try_reserve_alternative(&self, id: DefId) -> bool {
         let tcx = self.tcx;
         let name = tcx.item_name(id);
         let reserves_memory =

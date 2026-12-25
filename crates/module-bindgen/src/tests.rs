@@ -153,6 +153,17 @@ fn plans_of_two_crates_cannot_be_merged() {
     );
 }
 
+#[test]
+fn a_merged_plan_cannot_be_merged_again() {
+    let on = |os| plan(os, &[], &["shop::price"]);
+    let merged = Plan::merge([on("linux"), on("windows")]).unwrap();
+    let error = Plan::merge([merged, on("macos")]).err();
+    assert_eq!(
+        error.as_deref(),
+        Some("a plan for several systems cannot be merged again")
+    );
+}
+
 /// A plan with functions that each give a value of a type. The three texts are the path of the function, that of the type, and
 /// where `dep` defines the type.
 fn plan_with_types(os: &str, functions: &[(&str, &str, &str)]) -> Plan {
@@ -381,6 +392,10 @@ fn a_type_only_has_the_methods_of_its_path_where_the_path_leads_to_it() {
     let (_, functions) = types.split_once("type TokenFunctions = {").unwrap();
     let (functions, _) = functions.split_once('}').unwrap();
     assert!(functions.contains("parse:"), "{types}");
+    assert!(
+        functions.contains("--- Scripts only get it on windows."),
+        "{types}"
+    );
     assert!(!functions.contains("copy:"), "{types}");
 }
 
