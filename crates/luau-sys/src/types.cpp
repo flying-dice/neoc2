@@ -136,7 +136,12 @@ struct ConfigurationFiles : Luau::ConfigResolver
 // For a script to call with the path of a module. Leaves the types that it returns, or nil if there is no such module.
 extern "C" int lute_type_of_module(lua_State* L, lua_CFunction read, lua_CFunction resolve)
 {
-    std::string path = luaL_checkstring(L, 1);
+    size_t size = 0;
+    const char* text = luaL_checklstring(L, 1, &size);
+    std::string path(text, size);
+    // What reads the files takes such a byte for the end of a path.
+    if (path.find('\0') != std::string::npos)
+        luaL_argerror(L, 1, "a path cannot have a zero byte");
 
     Files files{L, read, resolve};
     ModuleFiles moduleFiles(files);

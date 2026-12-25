@@ -205,9 +205,10 @@ impl Vm {
         // SAFETY: `l` is running a protected call. The navigator is dropped after the VM is closed.
         unsafe {
             self.change_globals(|l| {
-                push_require(l, navigator);
-                lua_setfield(l, LUA_GLOBALSINDEX, c"require".as_ptr());
                 add_resolve(l, navigator);
+                push_require(l, navigator);
+                // Last, because scripts would see it after an error.
+                lua_setfield(l, LUA_GLOBALSINDEX, c"require".as_ptr());
             })
         }
     }
@@ -257,7 +258,7 @@ impl Drop for Vm {
 /// A Rust function with the name that scripts know it by, for a [`Module`].
 pub struct Offer {
     pub(crate) name: &'static CStr,
-    /// From [`c_function`], so any script may call it.
+    /// Any script may call it. It comes from [`c_function`], or whoever called [`Self::from_c`] has checked that.
     pub(crate) function: lua_CFunction,
     pub(crate) needs_integer_types: bool,
     /// A function can only capture values without a size, but even such a value can be for this thread only.

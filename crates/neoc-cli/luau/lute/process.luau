@@ -38,8 +38,23 @@ local function optional_text(value: unknown, caller: string): string?
 	return if value == nil then nil else text(value, caller)
 end
 
-type Options = { system: string?, cwd: string?, stdio: string, env: { string } }
+type Options = { cwd: string?, stdio: string, env: { string } }
 
+-- As Rust takes it: each name, and behind it the value.
+local function read_environment(env: unknown, caller: string): { string }
+	local names_and_values = {}
+	if type(env) == "table" then
+		for name, value in env :: { [unknown]: unknown } do
+			table.insert(names_and_values, text(name, caller))
+			table.insert(names_and_values, text(value, caller))
+		end
+	elseif env ~= nil then
+		error("process option 'env' must be a table", 0)
+	end
+	return names_and_values
+end
+
+-- What `run` and `system` have in common.
 local function read_options(options: unknown, caller: string): Options
 	if options == nil then
 		return { stdio = "default", env = {} }
@@ -47,19 +62,9 @@ local function read_options(options: unknown, caller: string): Options
 		error("process options must be a table", 0)
 	end
 	local given = options :: { [string]: unknown }
-	local system = optional_text(given.system, caller)
 	local cwd = optional_text(given.cwd, caller)
 	local stdio = optional_text(given.stdio, caller)
-	local env = {}
-	if type(given.env) == "table" then
-		for name, value in given.env :: { [unknown]: unknown } do
-			table.insert(env, text(name, caller))
-			table.insert(env, text(value, caller))
-		end
-	elseif given.env ~= nil then
-		error("process option 'env' must be a table", 0)
-	end
-	return { system = system, cwd = cwd, stdio = stdio or "default", env = env }
+	return { cwd = cwd, stdio = stdio or "default", env = read_environment(given.env, caller) }
 end
 
 local function result(status: number?, signal: number?, stdout: string, stderr: string): ProcessResult
@@ -103,20 +108,21 @@ return table.freeze({
 		if type(command) ~= "table" then
 			error("process.run expects a table of arguments as the first parameter", 0)
 		end
-		local parts = {}
-		for place = 1, #command do
-			parts[place] = text(command[place], "run")
-		end
-		local name = table.remove(parts, 1)
-		if name == nil then
+		if #command == 0 then
 			error("process.run requires a non-empty table of arguments", 0)
-		elseif name == "" then
+		end
+		local name = text(command[1], "run")
+		local arguments = {}
+		for place = 2, #command do
+			table.insert(arguments, text(command[place], "run"))
+		end
+		if name == "" then
 			error("process.run requires a non-empty command as the first argument", 0)
 		end
 		local settings = read_options(options, "run")
 		-- The program can write to the same place, after what this script has printed so far.
 		program.flush_output()
-		return result(process.run(name, parts, settings.cwd, settings.env, settings.stdio))
+		return result(process.run(name, arguments, settings.cwd, settings.env, settings.stdio))
 	end,
 	system = function(command: string, options: ProcessSystemOptions?): ProcessResult
 		if type(command) ~= "string" then
@@ -125,7 +131,8 @@ return table.freeze({
 			error("process.system requires a non-empty string as the command", 0)
 		end
 		local settings = read_options(options, "system")
+		local shell = if options then optional_text(options.system, "system") else nil
 		program.flush_output()
-		return result(process.run_in_shell(command, settings.system, settings.cwd, settings.env, settings.stdio))
+		return result(process.run_in_shell(command, shell, settings.cwd, settings.env, settings.stdio))
 	end,
 })

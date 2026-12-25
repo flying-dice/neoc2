@@ -1,4 +1,5 @@
-//! What a script can do with Luau itself: parse, compile and load a source, and find the file behind a `require`.
+//! What a script can do with Luau itself: parse, compile and load a source, find the file behind a `require`, and find out
+//! the type of what a module returns.
 //!
 //! The functions are those that Lute 1.0.0 has in `@lute/luau`, with the same arguments and results. A tree has
 //! one shape for each kind of syntax, and what Lute 1.0.0 has no shape for is an error.
@@ -104,6 +105,7 @@ mod tests {
             end
             assert(not pcall(luau.resolve_module, './plums', from))
             assert(not pcall(luau.resolve_module, './pears', '=from no file'))
+            assert(not pcall(luau.resolve_module, './pears', from .. '\\0.luau'))
             assert(not pcall(require, './pears'))
             assert(require('@test/luau') == luau)");
     }
@@ -112,7 +114,8 @@ mod tests {
     #[test]
     fn a_module_has_a_type_only_if_it_is_there() {
         run("assert(luau.type_of_module('/shop/plums.luau') == nil)
-            assert(luau.type_of_module('/shop/pears.luau').tag == 'typepack')");
+            assert(luau.type_of_module('/shop/pears.luau').tag == 'typepack')
+            assert(not pcall(luau.type_of_module, '/shop/pears.luau\\0'))");
     }
 
     #[test]
@@ -129,7 +132,13 @@ mod tests {
             assert(not pcall(luau.load, newproxy(true), '=text'))
             assert(not pcall(luau.load, compiled))
             assert(not pcall(luau.load, compiled, '=text', 5))
-            assert(luau.load(compiled, '=text')() == 1)");
+            assert(luau.load(compiled, '=text')() == 1)
+            assert(compiled.bytecode and not compiled['bytecode\\0'])
+            assert(not pcall(luau.parse, 'return 1 \\0 return 2'))
+            for _, place in { -1, 0.5, math.huge, 0 / 0, '1' } do
+                local span = { beginLine = 1, beginColumn = place, endLine = 1, endColumn = 1 }
+                assert(not pcall(luau.create_span, span), place)
+            end");
     }
 
     /// Whatever Lute has no shape for must not get lost.
@@ -173,6 +182,17 @@ mod tests {
         run("for _, source in { '-- a\\r\\nlocal x = 1', '\\rlocal x = 1\\n-- b', '\\r\\nlocal\\rx = 1\\r\\n', 'local x = 1\\r' } do
                 assert(#luau.parse(source).root.statements == 1)
             end");
+    }
+
+    /// Lute 1.0.0 has the same.
+    #[test]
+    fn a_text_in_quotes_ends_where_lute_says() {
+        run("local function ends(source)
+                local place = luau.parse_expression(source).token.location
+                return `{place.endLine}:{place.endColumn}`
+            end
+            assert(ends(\"'ab'\") == '1:3')
+            assert(ends('[[a\\nb]]') == '1:4')");
     }
 
     #[test]

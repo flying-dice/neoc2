@@ -8,7 +8,7 @@ use std::{
 use luau_sys::*;
 
 use super::{Navigator, configure, path_of, start, with_navigator, write_name};
-use crate::state::raise;
+use crate::state::{bytes_at, raise};
 
 /// Where the VM keeps Luau's function for this. Scripts cannot get at it.
 const RESOLVE: &CStr = c"luau-vm.resolve";
@@ -38,6 +38,10 @@ pub(crate) unsafe extern "C-unwind" fn resolve_module(l: *mut lua_State) -> c_in
         // Here and not only in Luau's function, so that an error names this one.
         luaL_checklstring(l, 1, ptr::null_mut());
         luaL_checklstring(l, 2, ptr::null_mut());
+        // Luau's library reads the name up to a zero byte, which could be the one of another script.
+        if bytes_at(l, 2).contains(&0) {
+            raise(l, "the name of a script cannot have a zero byte");
+        }
         if lua_getfield(l, LUA_REGISTRYINDEX, RESOLVE.as_ptr()) != LUA_TFUNCTION {
             raise(l, "there is no `require` here");
         }

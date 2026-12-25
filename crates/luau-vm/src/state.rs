@@ -81,7 +81,7 @@ impl<'call> State<'call> {
         unsafe { lua_type(self.0, argument) <= LUA_TNIL }
     }
 
-    /// The texts in a table at the places from 1 to its length, `#` in Luau. Anything else at one of them, also `nil`,
+    /// The texts in a table at the places from 1 to its length, `rawlen` in Luau, so without a metamethod. Anything else at one of them, also `nil`,
     /// is an error. Other keys do not count.
     pub(crate) fn texts(&self, argument: c_int) -> Vec<&'call [u8]> {
         check_index(argument);

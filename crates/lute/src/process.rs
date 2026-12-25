@@ -30,23 +30,23 @@ pub type Finished = (Option<i32>, Option<i32>, Vec<u8>, Vec<u8>);
 
 /// Runs a program and waits until it has ended.
 ///
-/// It runs in `directory`, or else where this program does. `environment` has names of variables, each with its value
-/// behind it. They come on top of those that this program has.
+/// It runs in `directory`, or else where this program does. `extra_variables` has names of variables, each with its
+/// value behind it. They come on top of those that this program has.
 ///
-/// `output` is what Lute calls `stdio`: with `default` this gives what the program writes, with `\r\n` as `\n`.
+/// `stdio` is as in Lute: with `default` this gives what the program writes, with `\r\n` as `\n`.
 /// With `inherit` the program has the stdin, stdout and stderr of this one, and with `none` it has none.
 pub fn run(
     program: &[u8],
     arguments: Vec<&[u8]>,
     directory: Option<&[u8]>,
-    environment: Vec<&[u8]>,
-    output: &str,
+    extra_variables: Vec<&[u8]>,
+    stdio: &str,
 ) -> Result<Finished, Error> {
     let mut command = Command::new(os_text::from_bytes(program)?);
     for argument in arguments {
         command.arg(os_text::from_bytes(argument)?);
     }
-    finish(command, directory, &environment, output)
+    finish(command, directory, &extra_variables, stdio)
 }
 
 /// As [`run`], but has a shell run the command: `shell`, or else the one that the environment names.
@@ -54,12 +54,12 @@ pub fn run_in_shell(
     command: &[u8],
     shell: Option<&[u8]>,
     directory: Option<&[u8]>,
-    environment: Vec<&[u8]>,
-    output: &str,
+    extra_variables: Vec<&[u8]>,
+    stdio: &str,
 ) -> Result<Finished, Error> {
     let shell = shell.map(os_text::from_bytes).transpose()?;
     let command = with_shell(os_text::from_bytes(command)?, shell);
-    finish(command, directory, &environment, output)
+    finish(command, directory, &extra_variables, stdio)
 }
 
 #[cfg(not(windows))]
@@ -95,25 +95,17 @@ fn finish(
     mut command: Command,
     directory: Option<&[u8]>,
     extra_variables: &[&[u8]],
-    output: &str,
+    stdio: &str,
 ) -> Result<Finished, Error> {
     if let Some(directory) = directory {
         command.current_dir(os_text::from_bytes(directory)?);
     }
-    for change in environment::changes().values() {
-        match &change.value {
-            Some(value) => command.env(&change.name, value),
-            None => command.env_remove(&change.name),
-        };
-    }
-    for [name, value] in extra_variables.as_chunks().0 {
-        command.env(os_text::from_bytes(name)?, os_text::from_bytes(value)?);
-    }
-    let kind_of_stdio = match output {
+    environment::give_to(&mut command, extra_variables)?;
+    let kind_of_stdio = match stdio {
         "default" => return finish_with_output(command),
         "inherit" => Stdio::inherit,
         "none" => Stdio::null,
-        _ => return Err(Error::UnknownOutput(output.to_owned())),
+        _ => return Err(Error::UnknownOutput(stdio.to_owned())),
     };
     command
         .stdin(kind_of_stdio())
