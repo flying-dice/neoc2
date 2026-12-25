@@ -1,6 +1,7 @@
 mod arguments;
 mod files;
 mod lute;
+mod permissions;
 mod program;
 
 use std::{
@@ -84,6 +85,7 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome {
     };
     let permissions = Permissions {
         allowed: arguments.allowed.clone(),
+        needed_for: permissions::needed_for,
         how_to_allow: |missing| format!("To allow it, run neoc with --allow={missing}"),
     };
     vm.add_require(files, MODULES, permissions)?;

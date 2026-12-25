@@ -1,16 +1,14 @@
-//! What scripts may reach outside of the VM. The host says which permissions they have, and each [`Offer`] which
-//! ones it needs.
-//!
-//! [`Offer`]: crate::Offer
+//! What scripts may reach outside of the VM. The host says which permissions they have, and which ones each
+//! function of a module needs.
 
-use std::{ffi::c_int, str::FromStr};
+use std::{
+    ffi::{CStr, c_int},
+    str::FromStr,
+};
 
 use luau_sys::*;
 
-use crate::{
-    state::{abort_on_panic, raise, text_at},
-    vm::Offer,
-};
+use crate::state::{abort_on_panic, raise, text_at};
 
 /// What a script needs to be allowed for some functions.
 ///
@@ -70,11 +68,19 @@ impl FromStr for Permission {
     }
 }
 
-/// What the scripts of one VM may reach.
+/// What the scripts of one VM may reach. A panic in one of the functions ends the process.
 pub struct Permissions {
     pub allowed: Vec<Permission>,
+    /// What a script needs to call a function of a module, all of them together. The function comes as a script
+    /// finds it, such as `@rust/std.fs.read_to_string`. With `None`, it needs [`Permission::All`], so give that for
+    /// every function that you do not know. `&[]` is for one that reaches nothing outside of the script, or that tells
+    /// what you let every script know, such as the current folder.
+    ///
+    /// Nothing checks what you say here. Think of everything that the function calls: one that only looks whether
+    /// a file is there reads the disk.
+    pub needed_for: fn(function: &str) -> Option<&'static [Permission]>,
     /// What an error tells the reader to do, from the names of the missing permissions, such as `read,write`.
-    /// Called for each refused function when a script loads its module. A panic in it ends the process.
+    /// Called for each function that scripts do not get, when one loads its module.
     pub how_to_allow: fn(missing: &str) -> String,
 }
 
@@ -89,30 +95,31 @@ impl Permissions {
         (!names.is_empty()).then(|| names.join(","))
     }
 
-    /// Why scripts do not get this function, or `None` if they do.
-    pub(crate) fn refusal(&self, offer: &Offer) -> Option<String> {
-        let missing = self.missing(offer.needs)?;
-        let name = offer.name.to_string_lossy();
+    /// Why scripts do not get this function of a module, or `None` if they do.
+    pub(crate) fn denial(&self, module: &str, function: &CStr) -> Option<String> {
+        let name = function.to_string_lossy();
+        let needed = (self.needed_for)(&format!("{module}.{name}"));
+        let missing = self.missing(needed.unwrap_or(&[Permission::All]))?;
         let how_to_allow = (self.how_to_allow)(&missing);
         Some(format!("'{name}' needs a permission. {how_to_allow}"))
     }
 }
 
-/// Pushes a function that only raises the refusal, for a script that calls it. So a module that has it still loads.
+/// Pushes a function that only raises the denial, for a script that calls it. So a module that has it still loads.
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for two values.
-pub(crate) unsafe fn push_refused(l: *mut lua_State, refusal: &str) {
+pub(crate) unsafe fn push_denied(l: *mut lua_State, denial: &str) {
     // SAFETY: as above. Luau copies the text.
     unsafe {
-        lua_pushlstring(l, refusal.as_ptr().cast(), refusal.len());
-        lua_pushcclosurek(l, Some(refuse), c"refused".as_ptr(), 1, None);
+        lua_pushlstring(l, denial.as_ptr().cast(), denial.len());
+        lua_pushcclosurek(l, Some(deny), c"denied".as_ptr(), 1, None);
     }
 }
 
 /// # Safety
-/// Only for Luau, as the function that `push_refused` makes.
-unsafe extern "C-unwind" fn refuse(l: *mut lua_State) -> c_int {
+/// Only for Luau, as the function that `push_denied` makes.
+unsafe extern "C-unwind" fn deny(l: *mut lua_State) -> c_int {
     /// A script can call itself often before it calls this.
     const MOST_CALLERS: c_int = 10;
 

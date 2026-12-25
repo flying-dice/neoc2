@@ -11,17 +11,19 @@ pub const MODULE: Module = Module {
     name: c"@neoc/program",
     functions: || {
         vec![
-            Offer::new(c"argument", argument).needs(&[]),
-            Offer::new(c"argument_count", || Arguments::of_script().len()).needs(&[]),
-            Offer::new(c"exit", |status: i32| -> () {
-                flush_output();
-                process::exit(status)
-            })
-            .needs(&[]),
+            Offer::new(c"argument", argument),
+            Offer::new(c"argument_count", || Arguments::of_script().len()),
+            Offer::new(c"exit", exit),
         ]
     },
-    modules: &[],
+    modules: Vec::new,
+    refused: Vec::new,
 };
+
+fn exit(status: i32) {
+    flush_output();
+    process::exit(status)
+}
 
 /// The argument at this place, of which 0 is the script. What is not UTF-8 in it becomes the character `U+FFFD`.
 fn argument(place: u32) -> Result<String, Coded> {

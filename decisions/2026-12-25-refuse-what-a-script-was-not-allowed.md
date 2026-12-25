@@ -23,8 +23,9 @@ are against a question in the terminal.
   both Deno and Node.js have had holes there.
 
 **Who says what a function can reach**
-- **Whoever gives functions to scripts marks each one** with the permissions that it needs, which can be none. The bindgen does not guess. None are
-  needed by a function that reaches nothing, or that only tells what a script may always learn, as listed under Consequences.
+- **Whoever gives functions to scripts marks each one** with the permissions that it needs, which can be none. The marks are a list by the names that
+  scripts use, written by hand and apart from the generated bindings: the bindgen does not guess. None are needed by a function that reaches
+  nothing, or that only tells what a script may always learn, as listed under Consequences.
 - **A function without a mark needs `all`.** So what nobody has looked at is refused, and not let through.
 - **Native code of a package needs `all`**, because it can do whatever the program can. A permission for single packages can come with the [package
   manager](2026-12-23-install-modules-as-packages.md).
