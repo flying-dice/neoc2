@@ -879,6 +879,7 @@ dependencies = [
  "crypto_secretbox",
  "getrandom 0.4.4",
  "md-5",
+ "rustix",
  "sha1",
  "sha2",
  "sysinfo",

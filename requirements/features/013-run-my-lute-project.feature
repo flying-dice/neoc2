@@ -193,6 +193,7 @@ Feature: Run my Lute project
       print(duration.create(18143999, 999999999):toDays())
       print(tostring(duration.nanoseconds(2 ^ 33 * 1e9 + 999999488))) -- `//` gives a second too many
       print(tostring(duration.milliseconds(2 ^ 62 + 25600)))
+      print(tostring(duration.seconds(2 ^ 47 + 2 ^ 45) * (0.5 + 2 ^ -53)))
       """
     When I run `neoc main.luau`
     Then stdout is:
@@ -204,6 +205,7 @@ Feature: Run my Lute project
       209
       8589934592.999999488
       4611686018427413.504000000
+      87960930222080.019531250
       """
 
   Scenario: The programs that a script starts see the environment that it has set

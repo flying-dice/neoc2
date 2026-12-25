@@ -326,16 +326,16 @@ impl Argument for Vec<&str> {
         const SHORT: usize = 256;
 
         // A table can name the same text at each place, and to check a long one so often would take hours.
-        let mut checked: HashMap<_, Option<&'call str>> = HashMap::new();
+        let mut known_texts: HashMap<_, Option<&'call str>> = HashMap::new();
         let mut result = Vec::new();
         for (place, text) in (1..).zip(state.texts(argument)) {
             let check = || str::from_utf8(text).ok();
-            let checked = if text.len() <= SHORT {
+            let valid = if text.len() <= SHORT {
                 check()
             } else {
-                *checked.entry(text.as_ptr()).or_insert_with(check)
+                *known_texts.entry(text.as_ptr()).or_insert_with(check)
             };
-            let Some(text) = checked else {
+            let Some(text) = valid else {
                 state.refuse(argument, &format!("UTF-8 text expected at {place}"));
             };
             result.push(text);

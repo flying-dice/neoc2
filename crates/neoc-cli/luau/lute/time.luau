@@ -38,7 +38,8 @@ local function split(count: number, unit: number): (number, number)
 	if count < 2 ^ 53 then
 		return count // 1 // unit, rest
 	end
-	return (time.divide(count // 1, 0, unit)), rest
+	local quotient = time.divide(count, 0, unit)
+	return quotient, rest
 end
 
 -- For a function that a script calls: errors are at its line. The nanoseconds are whole, and can be a second or more, or
