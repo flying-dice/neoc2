@@ -13,11 +13,11 @@ pub enum Error {
     EndOfInput,
     ExecutablePath(io::Error),
     ExpensivePasswordHash,
-    Input(io::Error),
+    Stdin(io::Error),
     NoHandleLeft,
     NoHomeDirectory,
     NotUtf8(PathBuf),
-    Output(io::Error),
+    Stdout(io::Error),
     PasswordHash(argon2::password_hash::Error),
     /// What failed, at which path, and why.
     Path {
@@ -64,8 +64,8 @@ impl Error {
         match self {
             Self::CurrentDirectory(error)
             | Self::ExecutablePath(error)
-            | Self::Input(error)
-            | Self::Output(error)
+            | Self::Stdin(error)
+            | Self::Stdout(error)
             | Self::Path { error, .. }
             | Self::Paths { error, .. }
             | Self::Reading(error)
@@ -109,11 +109,11 @@ impl fmt::Display for Error {
             Self::ExpensivePasswordHash => f.write_str(
                 "the password hash needs more than 1 GiB of memory, or more work than 4 rounds with that much",
             ),
-            Self::Input(error) => write!(f, "Error reading input: {error}"),
+            Self::Stdin(error) => write!(f, "Error reading input: {error}"),
             Self::NoHandleLeft => f.write_str("This thread has opened too many files"),
             Self::NoHomeDirectory => f.write_str("failed to get home directory"),
             Self::NotUtf8(path) => write!(f, "not UTF-8: {}", path.display()),
-            Self::Output(error) => write!(f, "Error writing output: {error}"),
+            Self::Stdout(error) => write!(f, "Error writing output: {error}"),
             Self::PasswordHash(error) => write!(f, "failed to hash the password: {error}"),
             Self::Path {
                 action,

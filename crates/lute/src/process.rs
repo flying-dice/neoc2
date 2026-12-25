@@ -185,7 +185,7 @@ fn output_within(program: &mut Child, size: usize) -> Result<[Vec<u8>; 2], Error
 /// program has started can then still keep the pipe open, and the thread with it, but no more than a part of the output.
 fn send_parts(
     mut source: impl Read,
-    receiver: &SyncSender<(usize, io::Result<Vec<u8>>)>,
+    sender: &SyncSender<(usize, io::Result<Vec<u8>>)>,
     place: usize,
 ) {
     const SIZE_OF_PART: usize = 64 << 10;
@@ -199,7 +199,7 @@ fn send_parts(
             Err(error) => Err(error),
         };
         let has_failed = read.is_err();
-        if receiver.send((place, read)).is_err() || has_failed {
+        if sender.send((place, read)).is_err() || has_failed {
             return;
         }
     }

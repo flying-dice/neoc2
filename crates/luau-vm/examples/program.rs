@@ -64,11 +64,8 @@ fn joined(words: Vec<&str>, separator: Option<&str>) -> String {
     let separator = separator.unwrap_or(" ");
     // A script can name one long text many times. As with any panic, it gets an error.
     let separators = separator.len().checked_mul(words.len().saturating_sub(1));
-    let size = words
-        .iter()
-        .try_fold(separators.unwrap_or(usize::MAX), |size, word| {
-            size.checked_add(word.len())
-        });
+    let mut sizes = words.iter().map(|word| word.len());
+    let size = separators.and_then(|size| sizes.try_fold(size, usize::checked_add));
     assert!(
         size.is_some_and(|size| size <= 1 << 30),
         "the text would be too long"
