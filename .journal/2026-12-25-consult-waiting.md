@@ -4,7 +4,8 @@ Asked for event loops, order, errors and cancelling: Lute 1.0.0 by its sources, 
 
 - All but Go run tasks on one thread that nothing interrupts. Go's way needs locks in scripts, which Luau does not have.
 - Lute's own `task` prints an error that nothing catches and goes on. In the others it ends the program, Python's `asyncio` aside.
-- Deno lets others go on even if a result is there at once. Python's `await` does not, but a new task waits for its turn. Starting it at once is optional, because it changes the order.
+- Deno lets others go on even if a result is there at once. Python's `await` of what is ready does not. A new task there waits for its turn, unless the program
+  opts into starting tasks at once, which changes the order.
 - Python would hide a wait from a coroutine that the script resumes itself. In Luau `lua_break` could do that. Lute, Lune and Roblox do not, and scripts
   start work in the background with `coroutine.wrap`, so we do as they do.
 - Lute's `task.test.luau` passes unchanged.
