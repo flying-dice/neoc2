@@ -294,9 +294,7 @@ struct TokenSerialize : Luau::AstVisitor
 
             std::string_view commentText = source.substr(startOffset, endOffset - startOffset);
 
-            // TODO: advancePosition is more of a debug check - we can probably just set currentPosition directly here
-            advancePosition(commentText);
-            LUAU_ASSERT(currentPosition == comment->location.end);
+            currentPosition = comment->location.end;
 
             // The text has the `--` or `--[[` in it, as in Lute.
             auto kind = comment->type == Luau::Lexeme::Comment ? Trivia::SingleLineComment : Trivia::MultiLineComment;

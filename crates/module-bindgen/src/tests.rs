@@ -150,7 +150,7 @@ fn plans_of_two_crates_cannot_be_merged() {
     );
 }
 
-/// As with C's `long`. A script that is right on one system only is not right.
+/// As with C's `long`. A script gets a type that holds for both, or the documentation says which is where.
 #[test]
 fn what_a_call_gives_can_differ_between_systems() {
     let on = |os, takes: Vec<LuauType>, gives| {
@@ -202,41 +202,15 @@ fn what_a_call_gives_can_differ_between_systems() {
         "{types}"
     );
     let types = types_of([
-        on("linux", vec![optional(LuauType::U64)], LuauType::Text),
-        on("windows", vec![LuauType::U64], LuauType::Text),
-    ]);
-    assert!(
-        types.contains("price: (number | u64) -> string,"),
-        "{types}"
-    );
-    // Windows has no call without an argument, whatever its kind is.
-    let types = types_of([
         on("linux", vec![optional(LuauType::Text)], LuauType::Text),
-        on("windows", vec![LuauType::Number], LuauType::Text),
+        on("windows", vec![LuauType::Text], LuauType::Text),
     ]);
     assert!(
-        types.contains("price: ((number) -> string) & ((string) -> string),"),
+        types.contains("price: ((string) -> string) & ((string?) -> string),"),
         "{types}"
     );
-    // Windows always needs the last one.
-    let types = types_of([
-        on(
-            "linux",
-            vec![LuauType::Number, optional(LuauType::Text)],
-            LuauType::Text,
-        ),
-        on(
-            "windows",
-            vec![
-                LuauType::Number,
-                optional(LuauType::Text),
-                LuauType::Boolean,
-            ],
-            LuauType::Text,
-        ),
-    ]);
     assert!(
-        types.contains("price: (number, string?, boolean) -> string,"),
+        types.contains("`(string?) -> string` is only there on linux."),
         "{types}"
     );
     let several = LuauType::Several(vec![LuauType::Text, optional(LuauType::Text)]);

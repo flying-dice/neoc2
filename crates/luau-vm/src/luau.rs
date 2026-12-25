@@ -55,7 +55,7 @@ unsafe extern "C-unwind" fn type_of_module(l: *mut lua_State) -> c_int {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Files, Module, Permissions, Vm, memory::LEFT_FOR_TOOLS};
+    use crate::{Files, Module, Permissions, Vm, memory::LEFT_FOR_TOOLS, tests::memory_limit};
     use std::{
         io,
         path::{Path, PathBuf},
@@ -551,6 +551,38 @@ mod tests {
         .unwrap();
         // Not one block is counted twice or forgotten.
         assert_eq!(LEFT_FOR_TOOLS.get(), LIMIT);
+    }
+
+    #[test]
+    fn what_a_tool_takes_counts_for_the_limit_of_the_script() {
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(Shop, &[LUAU], Permissions::everything())
+            .unwrap();
+        vm.limit(memory_limit(16 << 20));
+        for tool in ["parse", "compile"] {
+            let script = |calls: usize| {
+                format!(
+                    "local luau = require('@test/luau')
+                    pcall(luau.{tool}, string.rep('f()', {calls}))
+                    print('goes on')"
+                )
+            };
+            for (calls, result) in [
+                (
+                    1_000_000,
+                    Err("the script needs more memory than its limit of 16 MiB"),
+                ),
+                (100, Ok(())),
+            ] {
+                let ran = vm.run(c"@/shop/main.luau", script(calls).as_bytes());
+                match (ran, result) {
+                    (Err(problem), Err(expected)) => {
+                        assert!(problem.ends_with(expected), "{problem}")
+                    }
+                    (ran, expected) => assert_eq!(ran.is_ok(), expected.is_ok(), "{tool}: {ran:?}"),
+                }
+            }
+        }
     }
 
     #[test]

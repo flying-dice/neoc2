@@ -6,9 +6,6 @@
 #include "lua.h"
 #include "lualib.h"
 
-namespace
-{
-
 // Luau's parser limits how deep groups and operators can each be, but not both together. What goes through a tree calls
 // itself for each level, so one that is too deep would overflow the stack.
 struct DepthLimiter : Luau::AstVisitor
@@ -54,17 +51,15 @@ struct DepthLimiter : Luau::AstVisitor
 };
 
 // The first node that is too deep, or null.
-static Luau::AstNode* findTooDeep(Luau::AstNode* root)
+inline Luau::AstNode* findTooDeep(Luau::AstNode* root)
 {
     DepthLimiter limiter;
     root->visit(&limiter);
     return limiter.tooDeep;
 }
 
-static void checkDepth(lua_State* L, Luau::AstNode* root)
+inline void checkDepth(lua_State* L, Luau::AstNode* root)
 {
     if (Luau::AstNode* tooDeep = findTooDeep(root))
         luaL_error(L, "the syntax at line %d is nested too deeply", int(tooDeep->location.begin.line + 1));
 }
-
-} // namespace

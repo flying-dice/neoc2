@@ -16,12 +16,14 @@ Without counting it, a script gets past the memory limit of its VM. Estimates fr
 
 While one of these functions runs, `operator new` counts what it gives out on that thread, as ClickHouse does for each query. The host
 of the VM gets each change of the count, and can refuse. Then the function ends with Luau's usual error, `not enough memory`, and all that it took is free
-again. `luau-vm` refuses what is more than 1 GiB for the scripts of a thread.
+again. `luau-vm` counts it for [the memory limit of the script](2026-12-25-stop-a-script-at-its-limits.md), and also refuses what is more than 1 GiB for the
+scripts of a thread. A table of addresses tells which blocks were counted, so that others can be freed there too.
 
 ## Consequences
 
 - One number limits all of these functions, without a rule for each kind of source. It is enough for an ordinary source of 16 MB.
-- What limits the memory of a VM can count this too, but has to ask for it, because it does not go through the allocator of the VM.
+- Luau collects no garbage while one of these functions runs. So for the memory limit, all that one call takes is like one large piece: it can be refused
+  while there is still garbage.
 - Scripts can compile with optimisation level 2, as in Lute.
 - Parsing and compiling are as fast as before, for one line and for 20,000.
 - `operator new` and `operator delete` are replaced for the whole program. While none of these functions runs, they do what the usual ones do. A host

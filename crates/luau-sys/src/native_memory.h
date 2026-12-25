@@ -2,8 +2,8 @@
 #pragma once
 
 #include <cstddef>
-#include <cstdint>
 #include <new>
+#include <optional>
 
 #include "lua.h"
 
@@ -13,6 +13,44 @@ struct lute_NativeMemory
     // False if there cannot be as much more.
     bool (*take)(lua_State*, size_t size);
     void (*give_back)(lua_State*, size_t size);
+};
+
+// The blocks that C++ has from `operator new`, by their addresses. Its own memory comes from `malloc`.
+class Blocks
+{
+public:
+    Blocks() = default;
+    ~Blocks();
+    Blocks(const Blocks&) = delete;
+    Blocks& operator=(const Blocks&) = delete;
+
+    // What the table takes once it has one block more.
+    size_t sizeWithOneMore() const;
+    size_t size() const;
+
+    // False if there is no memory for it.
+    bool add(void* block, size_t size);
+
+    // The size of the block that is gone now, or nothing if it is not here.
+    std::optional<size_t> remove(void* block);
+
+private:
+    struct Entry
+    {
+        // Null in one that is free.
+        void* block;
+        size_t size;
+    };
+
+    size_t placeFor(void* block) const;
+    size_t capacityWithOneMore() const;
+    bool resize(size_t newCapacity);
+
+    // A block is at the place for its address, or behind that with none free between them.
+    Entry* entries = nullptr;
+    // A power of 2, or 0. At least half of them are free.
+    size_t capacity = 0;
+    size_t count = 0;
 };
 
 // While this lives, what C++ takes on this thread counts for the host. If the host refuses, `operator new` throws
@@ -25,21 +63,23 @@ public:
     NativeMemory(const NativeMemory&) = delete;
     NativeMemory& operator=(const NativeMemory&) = delete;
 
-    bool take(size_t size);
+    // False if the block cannot count, and then it must not be used.
+    bool add(void* block, size_t size);
 
-    // Only if a living one on this thread has counted the block. All others are of somebody else.
-    static void giveBack(uint64_t id, size_t size);
+    // Before `free`. A block that none of these has counted on this thread is of somebody else.
+    static void remove(void* block);
 
     // The one that counts on this thread, or null.
     static thread_local NativeMemory* current;
 
-    // No other one ever has the same, and it is not 0.
-    const uint64_t id;
-
 private:
+    bool take(size_t size);
+    void giveBack(size_t size);
+
     lua_State* L;
     lute_NativeMemory host;
     NativeMemory* outer;
+    Blocks blocks;
     size_t taken = 0;
 };
 

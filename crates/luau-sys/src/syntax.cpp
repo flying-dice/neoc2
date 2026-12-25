@@ -38,7 +38,6 @@
 #include "syntax_tokens.h"
 
 #include <cstddef>
-#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -77,14 +76,6 @@ static void deepFreeze(lua_State* L)
     lua_pop(L, 1);
 }
 
-struct SourceResult
-{
-    std::unique_ptr<Luau::Allocator> allocator;
-    std::unique_ptr<Luau::AstNameTable> names;
-
-    Luau::ParseResult parseResult;
-};
-
 static Luau::ParseOptions parseOptions()
 {
     Luau::ParseOptions options;
@@ -92,34 +83,6 @@ static Luau::ParseOptions parseOptions()
     options.allowDeclarationSyntax = false;
     options.storeCstData = true;
     return options;
-}
-
-static SourceResult parse(std::string& source)
-{
-    auto allocator = std::make_unique<Luau::Allocator>();
-    auto names = std::make_unique<Luau::AstNameTable>(*allocator);
-
-    auto parseResult = Luau::Parser::parse(source.data(), source.size(), *names, *allocator, parseOptions());
-
-    return SourceResult{std::move(allocator), std::move(names), std::move(parseResult)};
-}
-
-struct ExprResult
-{
-    std::unique_ptr<Luau::Allocator> allocator;
-    std::unique_ptr<Luau::AstNameTable> names;
-
-    Luau::ParseNodeResult<Luau::AstExpr> parseResult;
-};
-
-static ExprResult parseExpr(std::string& source)
-{
-    auto allocator = std::make_unique<Luau::Allocator>();
-    auto names = std::make_unique<Luau::AstNameTable>(*allocator);
-
-    auto parseResult = Luau::Parser::parseExpr(source.data(), source.size(), *names, *allocator, parseOptions());
-
-    return ExprResult{std::move(allocator), std::move(names), std::move(parseResult)};
 }
 
 static int createSpan(lua_State* L)
@@ -2392,25 +2355,27 @@ int luau_parse(lua_State* L)
 {
     std::string source(checkSource(L, 1));
 
-    SourceResult result = parse(source);
+    Luau::Allocator allocator;
+    Luau::AstNameTable names(allocator);
+    Luau::ParseResult result = Luau::Parser::parse(source.data(), source.size(), names, allocator, parseOptions());
 
-    raiseErrors(L, result.parseResult.errors);
-    checkDepth(L, result.parseResult.root);
+    raiseErrors(L, result.errors);
+    checkDepth(L, result.root);
 
     lua_rawcheckstack(L, 6);
 
     // Before the result, because it has a table of its own on the stack.
-    AstSerialize serializer{L, source, std::move(result.parseResult.cstNodeMap), std::move(result.parseResult.commentLocations)};
+    AstSerialize serializer{L, source, std::move(result.cstNodeMap), std::move(result.commentLocations)};
 
     lua_createtable(L, 0, 4);
 
-    result.parseResult.root->visit(&serializer);
+    result.root->visit(&serializer);
     lua_setfield(L, -2, "root");
 
-    serializer.serializeEof(result.parseResult.root->location.end);
+    serializer.serializeEof(result.root->location.end);
     lua_setfield(L, -2, "eof");
 
-    lua_pushnumber(L, result.parseResult.lines);
+    lua_pushnumber(L, result.lines);
     lua_setfield(L, -2, "lines");
 
     lua_createtable(L, serializer.lineOffsets.size(), 0);
@@ -2431,13 +2396,15 @@ int luau_parseexpr(lua_State* L)
 {
     std::string source(checkSource(L, 1));
 
-    ExprResult result = parseExpr(source);
+    Luau::Allocator allocator;
+    Luau::AstNameTable names(allocator);
+    Luau::ParseNodeResult<Luau::AstExpr> result = Luau::Parser::parseExpr(source.data(), source.size(), names, allocator, parseOptions());
 
-    raiseErrors(L, result.parseResult.errors);
-    checkDepth(L, result.parseResult.root);
+    raiseErrors(L, result.errors);
+    checkDepth(L, result.root);
 
-    AstSerialize serializer{L, source, std::move(result.parseResult.cstNodeMap), std::move(result.parseResult.commentLocations)};
-    result.parseResult.root->visit(&serializer);
+    AstSerialize serializer{L, source, std::move(result.cstNodeMap), std::move(result.commentLocations)};
+    result.root->visit(&serializer);
     serializer.finish();
 
     deepFreeze(L);
