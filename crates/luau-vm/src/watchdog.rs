@@ -38,12 +38,14 @@ static PENDING: Mutex<Pending> = Mutex::new(Pending {
 });
 static EARLIER_ALARM: Condvar = Condvar::new();
 
-/// Sets a pointer at a time, unless it is dropped before. Once dropped, it never does.
+/// Sets a pointer when a time has come, or a moment later. If it is dropped before that has happened, it
+/// never does.
 pub(crate) struct Alarm(Key);
 
 impl Alarm {
     /// # Safety
-    /// `pointer` must be there until the `Alarm` is dropped, which must not be left out.
+    /// Until the `Alarm` is dropped, `pointer` must be there, and any access to it atomic, because another
+    /// thread sets it. The `Alarm` must be dropped, and not forgotten.
     pub unsafe fn new(at: Instant, pointer: &AtomicPtr<()>, value: *mut ()) -> io::Result<Self> {
         let mut pending = lock();
         if !pending.has_started {

@@ -19,6 +19,7 @@ mod limits;
 mod memory;
 mod object;
 mod permissions;
+mod place;
 mod require;
 mod schedule;
 mod state;
