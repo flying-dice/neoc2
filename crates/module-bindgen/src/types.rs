@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     plan::{
-        Binding, CodeSource, Definition, HeldType, LuauType, Parameter, Plan, Type, is_luau_name,
+        Binding, CodeSource, Definition, HeldType, LuauType, Parameter, Plan, is_luau_name,
         names_in,
     },
     systems::{Systems, restriction},
@@ -68,7 +68,7 @@ impl Plan {
             other => &[other],
         };
         let is_there = |definition: &Definition| crates.contains(&&*definition.crate_name);
-        of.definitions.iter().any(is_there)
+        of.definitions.keys().any(is_there)
     }
 }
 
@@ -103,7 +103,7 @@ impl<'a> SignaturePrinter<'a> {
         Self { names }
     }
 
-    fn of<'b>(&'b self, luau: &LuauType) -> &'b str {
+    fn name_of<'b>(&'b self, luau: &LuauType) -> &'b str {
         match luau {
             LuauType::Nothing => "()",
             LuauType::Number => "number",
@@ -156,7 +156,7 @@ impl<'a> SignaturePrinter<'a> {
             let result = match &binding.result.luau {
                 // The only word for nothing beside another type.
                 LuauType::Nothing => "nil",
-                other => self.of(other),
+                other => self.name_of(other),
             };
             if !results.contains(&result) {
                 results.push(result);
@@ -172,7 +172,7 @@ impl<'a> SignaturePrinter<'a> {
         format!(
             "{} -> {}",
             self.parameters(binding),
-            self.of(&binding.result.luau)
+            self.name_of(&binding.result.luau)
         )
     }
 
@@ -183,7 +183,7 @@ impl<'a> SignaturePrinter<'a> {
     }
 
     fn parameter(&self, parameter: &Parameter) -> String {
-        let of = self.of(&parameter.of.luau);
+        let of = self.name_of(&parameter.of.luau);
         let of = match parameter.of.luau {
             // `luau-vm` takes whole numbers here too.
             LuauType::U64 | LuauType::I64 => format!("number | {of}"),
@@ -331,8 +331,11 @@ impl Entry<'_> {
 
 /// For Luau, whatever the errors are and how the parameters are called.
 fn has_same_types(one: &Binding, other: &Binding) -> bool {
-    let luau = |of: &Type| of.luau.clone();
-    one.types().map(luau).eq(other.types().map(luau))
+    luau_types(one).eq(luau_types(other))
+}
+
+fn luau_types(binding: &Binding) -> impl Iterator<Item = &LuauType> {
+    binding.types().map(|of| &of.luau)
 }
 
 /// Luau ends a comment at a carriage return or a zero too, and what follows would be source.
