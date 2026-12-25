@@ -2,7 +2,7 @@
 
 use rustc_hir::def_id::DefPathHash;
 
-use crate::plan::{Binding, CodeSource, Parameter, Type};
+use crate::plan::{Binding, CodeSource, HeldType, Parameter, Type};
 
 /// The bindings for one choice of types.
 pub struct Alternatives {
@@ -34,6 +34,11 @@ pub enum Passed {
     Copied(String),
     /// The function has the value of this type for itself.
     Taken(String),
+    /// What the script chooses, as an `Item`. If the function compares it, there is no order for a NaN.
+    Chosen {
+        is_compared: bool,
+        is_borrowed: bool,
+    },
 }
 
 impl Passed {
@@ -43,6 +48,10 @@ impl Passed {
             Self::AsItIs(of) => of.clone(),
             Self::Copied(of) => format!("&{of}"),
             Self::Taken(of) => format!("::luau_vm::Object<{of}>"),
+            Self::Chosen {
+                is_compared: true, ..
+            } => "::luau_vm::Key".to_owned(),
+            Self::Chosen { .. } => "::luau_vm::Item".to_owned(),
         }
     }
 
@@ -52,6 +61,14 @@ impl Passed {
             Self::AsItIs(_) => name.to_owned(),
             Self::Copied(_) => format!("*{name}"),
             Self::Taken(_) => format!("{name}.into_inner()"),
+            Self::Chosen {
+                is_compared,
+                is_borrowed,
+            } => {
+                let start = if *is_borrowed { "&" } else { "" };
+                let end = if *is_compared { ".0" } else { "" };
+                format!("{start}{name}{end}")
+            }
         }
     }
 }
@@ -60,8 +77,11 @@ pub enum Returns {
     Never,
     /// It can be a `&'static str`, but `luau-vm` only takes a text that was an argument.
     Text,
-    /// A value that the script holds from now on.
-    Object,
+    /// A value of this type, which the script holds from now on. The binding names one that has type parameters, since
+    /// nothing else in the call has to.
+    Object(HeldType),
+    /// A `&Item`, of which the script gets a copy.
+    Borrowed,
     /// An `Option`.
     Optional(Box<Self>),
     Pair(Box<[Self; 2]>),
@@ -74,7 +94,7 @@ impl Returns {
     pub fn as_it_is(&self) -> Option<String> {
         match self {
             Self::AsItIs(of) => Some(of.clone()),
-            Self::Never | Self::Text | Self::Object => None,
+            Self::Never | Self::Text | Self::Object(_) | Self::Borrowed => None,
             Self::Optional(inside) => {
                 Some(format!("::std::option::Option<{}>", inside.as_it_is()?))
             }
@@ -87,8 +107,8 @@ impl Returns {
 
     fn has_object(&self) -> bool {
         match self {
-            Self::Object => true,
-            Self::Never | Self::Text | Self::AsItIs(_) => false,
+            Self::Object(_) => true,
+            Self::Never | Self::Text | Self::Borrowed | Self::AsItIs(_) => false,
             Self::Optional(inside) => inside.has_object(),
             Self::Pair(both) => both.iter().any(Self::has_object),
         }
@@ -117,7 +137,9 @@ impl Returns {
         match self {
             Self::Never => "|never| -> () { never }".to_owned(),
             Self::Text => "::std::borrow::ToOwned::to_owned".to_owned(),
-            Self::Object => "::luau_vm::Object::new".to_owned(),
+            Self::Object(of) if of.parameters.is_empty() => "::luau_vm::Object::new".to_owned(),
+            Self::Object(of) => format!("::luau_vm::Object::<{}>::new", of.in_source()),
+            Self::Borrowed => "::std::clone::Clone::clone".to_owned(),
             _ => format!("|result| {}", self.convert("result")),
         }
     }

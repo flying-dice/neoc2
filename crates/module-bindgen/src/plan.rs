@@ -90,8 +90,12 @@ pub enum LuauType {
     Texts,
     U64,
     I64,
-    /// A value of this type, which the script holds.
-    Held(HeldType),
+    /// A value of this type, which the script holds, and what its parameters are in the signature.
+    Held(HeldType, Vec<Self>),
+    /// What the script chooses, by the name that the function has for this type parameter.
+    Chosen(String),
+    /// A choice of the script that no parameter names, or that does not matter.
+    Any,
     /// Or `nil`. Only for results, and never for `Nothing`, another `Optional` or `Several`.
     Optional(Box<Self>),
     /// Two results or more, each of which is something, and none is `Several`.
@@ -102,7 +106,7 @@ impl LuauType {
     /// The types of the values in it that scripts hold.
     pub(crate) fn held(&self) -> Vec<&HeldType> {
         match self {
-            Self::Held(of) => vec![of],
+            Self::Held(of, _) => vec![of],
             Self::Optional(inside) => inside.held(),
             Self::Several(all) => all.iter().flat_map(Self::held).collect(),
             _ => Vec::new(),
@@ -111,9 +115,46 @@ impl LuauType {
 
     fn held_mut(&mut self) -> Vec<&mut HeldType> {
         match self {
-            Self::Held(of) => vec![of],
+            Self::Held(of, _) => vec![of],
             Self::Optional(inside) => inside.held_mut(),
             Self::Several(all) => all.iter_mut().flat_map(Self::held_mut).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The names of the type parameters in it, in the order in which it has them.
+    pub(crate) fn chosen_mut(&mut self) -> Vec<&mut String> {
+        match self {
+            Self::Chosen(name) => vec![name],
+            Self::Optional(inside) => inside.chosen_mut(),
+            Self::Held(_, all) | Self::Several(all) => {
+                all.iter_mut().flat_map(Self::chosen_mut).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Makes `any` of all that depends on a choice of the script.
+    pub(crate) fn forget_choices(&mut self) {
+        match self {
+            Self::Chosen(_) => *self = Self::Any,
+            Self::Held(_, choices) if !choices.is_empty() => *self = Self::Any,
+            Self::Optional(inside) => {
+                inside.forget_choices();
+                if **inside == Self::Any {
+                    *self = Self::Any;
+                }
+            }
+            Self::Several(all) => all.iter_mut().for_each(Self::forget_choices),
+            _ => {}
+        }
+    }
+
+    pub(crate) fn chosen(&self) -> Vec<&str> {
+        match self {
+            Self::Chosen(name) => vec![name],
+            Self::Optional(inside) => inside.chosen(),
+            Self::Held(_, all) | Self::Several(all) => all.iter().flat_map(Self::chosen).collect(),
             _ => Vec::new(),
         }
     }
@@ -128,6 +169,9 @@ pub struct HeldType {
     /// Whether the crate has no public name for it. Then what the crate has at the same path is something else, such as the
     /// type of a newer version of itself.
     pub is_hidden: bool,
+    /// The names of its type parameters, for each of which the bindings have `luau-vm`'s `Item`. Those with a default are not
+    /// here, since that is what the bindings have for them.
+    pub parameters: Vec<String>,
     /// Where the type is defined, with the systems on which a function has it from there. Each system can define it elsewhere.
     pub definitions: BTreeMap<Definition, Systems>,
 }
@@ -145,6 +189,16 @@ pub struct Definition {
 }
 
 impl HeldType {
+    /// As the bindings name it.
+    pub(crate) fn in_source(&self) -> String {
+        let path = &self.path;
+        if self.parameters.is_empty() {
+            return format!("::{path}");
+        }
+        let items = vec!["::luau_vm::Item"; self.parameters.len()];
+        format!("::{path}<{}>", items.join(", "))
+    }
+
     /// No two types in a plan have the same. A type has the same one in the plans of all crates, with these limits, which only
     /// the checker has, and not a script that runs:
     ///
@@ -317,7 +371,7 @@ impl Binding {
         of_parameters.chain([&self.result])
     }
 
-    fn types_mut(&mut self) -> impl Iterator<Item = &mut Type> {
+    pub(crate) fn types_mut(&mut self) -> impl Iterator<Item = &mut Type> {
         let of_parameters = self
             .parameters
             .iter_mut()

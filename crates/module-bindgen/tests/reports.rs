@@ -127,7 +127,7 @@ fn in_luau(rust: &str, luau: &LuauType, is_parameter: bool) -> String {
         Some(inside.to_owned())
     };
     let of = match (rust, is_parameter) {
-        _ if let LuauType::Held(HeldType { path, .. }) = luau => {
+        _ if let LuauType::Held(HeldType { path, .. }, _) = luau => {
             // The report has the short name.
             let name = rust.trim_start_matches(['&', ' ']);
             assert!(path.ends_with(name.trim_start_matches("mut ")));

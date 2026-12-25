@@ -33,6 +33,14 @@ Feature: Offer a crate to scripts
           pub fn split(self) -> (Self, Self) { let mut one = self.0; let other = one.split_off(one.len() / 2); (Self(one), Self(other)) }
           pub fn sell(self) -> Result<Coin, std::fmt::Error> { Ok(Coin(self.0.len() as u32 * 10)) }
       }
+      pub struct Stock<K, V>(std::collections::BTreeMap<K, V>);
+      impl<K: Ord, V> Stock<K, V> {
+          pub fn new() -> Self { Self(Default::default()) }
+          pub fn put(&mut self, name: K, count: V) -> Option<V> { self.0.insert(name, count) }
+          pub fn count(&self, name: &K) -> Option<&V> { self.0.get(name) }
+          pub fn first(&self) -> Option<(&K, &V)> { self.0.first_key_value() }
+      }
+      pub fn close<T>(_: T) {}
       """
     And a package that uses `shop` and `luau-vm`
     And the package has the bindings of `shop`, and offers them to scripts
@@ -112,6 +120,47 @@ Feature: Offer a crate to scripts
     Then it fails with "main.luau:4:"
     And it fails with "sell"
 
+  Scenario: A container holds whatever the script puts in, in one order
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      local stock = shop.Stock.new()
+      print(stock:put("pears", 3), stock:put("pears", true), stock:count("pears"), stock:count("apples"))
+      stock:put(5, "five")
+      print(stock:first())
+      """
+    Then it prints:
+      """
+      nil	3	true	nil
+      5	five
+      """
+
+  Scenario Outline: What a container cannot hold is an error
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      shop.Stock.new():put(<name>, <count>)
+      """
+    Then it fails with "main.luau:2:"
+    And it fails with "<error>"
+
+    Examples:
+      | name    | count | error |
+      | 0 / 0   | 3     | NaN   |
+      | "pears" | {}    | table |
+
+  Scenario: A function that only takes a value takes any
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      shop.close({})
+      local stock = shop.Stock.new()
+      shop.close(stock)
+      stock:first()
+      """
+    Then it fails with "main.luau:5:"
+    And it fails with "close"
+
   Scenario: If Rust lets the caller choose a type, the script does so with what it passes
     When the package runs a script `main.luau` containing:
       """
@@ -149,5 +198,5 @@ Feature: Offer a crate to scripts
       """
     Then it prints:
       """
-      Basket Coin is_open label sales	nil
+      Basket Coin Stock close is_open label sales	nil
       """

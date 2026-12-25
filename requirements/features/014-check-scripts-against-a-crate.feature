@@ -217,6 +217,68 @@ Feature: Check scripts against a crate
         | mine:pour({})              |
         | mine:pour(shop.age(mine))  |
 
+  Rule: The types know what is in a container
+
+    Background:
+      Given a Rust crate `shop` containing:
+        """
+        use std::{borrow::Borrow, collections::BTreeMap};
+        pub struct Stock<K, V>(BTreeMap<K, V>);
+        impl<Name: Ord, Count> Stock<Name, Count> {
+            /// An empty one.
+            pub fn new() -> Self { Self(BTreeMap::new()) }
+            /// Gives what was there before.
+            pub fn put(&mut self, name: Name, count: Count) -> Option<Count> { self.0.insert(name, count) }
+            pub fn count<Q: Ord + ?Sized>(&self, name: &Q) -> Option<&Count> where Name: Borrow<Q> { self.0.get(name) }
+            pub fn first(&self) -> Option<(&Name, &Count)> { self.0.first_key_value() }
+            pub fn pour(&mut self, other: Self) { self.0.extend(other.0) }
+        }
+        pub fn pears<K: Ord, V>(name: K, count: V) -> Stock<K, V> { Stock(BTreeMap::from([(name, count)])) }
+        pub fn close<T>(_: T) {}
+        """
+      And the Luau types of `shop` are in my project
+
+    Scenario: A correct script is accepted, and can name the type
+      Given a file `main.luau` containing:
+        """
+        --!strict
+        local shop = require("@rust/shop")
+        local function fill(stock: shop.Stock<string, number>)
+          stock:put("pears", 3)
+        end
+        local mine: shop.Stock<string, number> = shop.Stock.new()
+        fill(mine)
+        mine:pour(shop.Stock.new())
+        local before = mine:put("apples", 5)
+        local count = mine:count("pears")
+        if before and count then print(before + count) end
+        local name, first = mine:first()
+        if name and first then print(name:upper(), first + 1) end
+        shop.close({})
+        shop.close(mine)
+        """
+      When I check `main.luau` with Luau's type checker
+      Then it finds nothing
+
+    Scenario Outline: A mistake is reported with its line
+      Given a file `main.luau` containing:
+        """
+        --!strict
+        local shop = require("@rust/shop")
+        local mine = shop.pears("pears", 3)
+        <mistake>
+        """
+      When I check `main.luau` with Luau's type checker
+      Then it reports line 4, and no other
+
+      Examples:
+        | mistake                                                   |
+        | mine:put(5, 5)                                            |
+        | mine:put("pears", "three")                                |
+        | mine:count(5)                                             |
+        | mine:push("pears", 3)                                     |
+        | shop.Stock.pour(mine, shop.pears(3, 3))                   |
+
   Rule: A type of another crate is the same one in the types of both
 
     Background:

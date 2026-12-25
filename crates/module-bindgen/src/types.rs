@@ -50,18 +50,55 @@ impl Plan {
         // Elsewhere, a module can have the path, whose functions are no methods.
         let functions = functions.map(|entry| entry.only_on(held_on));
         let functions = functions.filter(Entry::is_table);
+        if !of.parameters.is_empty() {
+            self.write_held_type_with_parameters(text, of, held_on, functions.as_ref(), printer);
+            return;
+        }
         if let Some(functions) = &functions {
             *text += &format!("type {} = ", printer.table_name(of));
             functions.write_table(text, "", held_on, printer);
             text.push('\n');
         }
         let index = self.index_field(of, functions.is_some(), printer);
-        // What makes this type another one than all that have the same functions. A script cannot read it there.
-        let brand = format!("[\"@type\"]: \"{}\"", of.identity());
+        let brand = brand(of);
         // Luau has a type with a metatable only as that of a value. Its checker prints the short name of it.
         *text += &format!(
             "export type {name} = typeof(setmetatable({{}} :: {{}}, {{}} :: {{ {brand}{index} }}))\n\n"
         );
+    }
+
+    /// What such a value has inside depends on the parameters, so its methods are part of the type. The table of the crate has
+    /// the same functions for all choices.
+    fn write_held_type_with_parameters(
+        &self,
+        text: &mut String,
+        of: &HeldType,
+        held_on: &Systems,
+        functions: Option<&Entry<'_>>,
+        printer: &SignaturePrinter<'_>,
+    ) {
+        let name = &printer.names[of];
+        let parameters = &of.parameters;
+        *text += &format!(
+            "export type {name}<{}> = typeof(setmetatable({{}} :: {{}}, {{}} :: {{\n",
+            parameters.join(", ")
+        );
+        *text += &format!("{INDENTATION}{},\n", brand(of));
+        for parameter in parameters {
+            // Otherwise the types for two choices would be the same without a method that has the parameter.
+            *text += &format!("{INDENTATION}[\"@{parameter}\"]: {parameter},\n");
+        }
+        if !self.knows_all_methods_of(of) {
+            *text += &format!("{INDENTATION}__index: any,\n");
+        } else if let Some(functions) = functions {
+            let printer = printer.at(Place::Type(of));
+            let methods = functions_with(functions, |binding| as_method(of, binding));
+            *text += &format!("{INDENTATION}__index: ");
+            let entry = functions.with_functions(&methods);
+            entry.write_table(text, INDENTATION, held_on, &printer);
+            *text += ",\n";
+        }
+        *text += "}))\n\n";
     }
 
     /// What the checker takes for the methods of a value, behind another field.
@@ -94,10 +131,86 @@ impl Plan {
     }
 }
 
+/// What makes this type another one than all that have the same functions. A script cannot read it there.
+fn brand(of: &HeldType) -> String {
+    format!("[\"@type\"]: \"{}\"", of.identity())
+}
+
+/// The functions in the table by name, with what `change` makes of each binding, and without those for which it gives nothing.
+fn functions_with<'a>(
+    table: &Entry<'a>,
+    change: impl Fn(&Binding) -> Option<Binding>,
+) -> BTreeMap<&'a str, Vec<(Systems, Vec<Binding>)>> {
+    let mut functions = BTreeMap::new();
+    for (name, entry) in &table.members {
+        let all = entry.functions.iter().filter_map(|(systems, bindings)| {
+            let bindings: Vec<_> = bindings.iter().filter_map(&change).collect();
+            (!bindings.is_empty()).then(|| (systems.clone(), bindings))
+        });
+        let all: Vec<_> = all.collect();
+        if !all.is_empty() {
+            functions.insert(*name, all);
+        }
+    }
+    functions
+}
+
+/// What the parameters of the type are for a function that takes such a value first.
+fn choices_of_method<'a>(of: &HeldType, binding: &'a Binding) -> Option<&'a [LuauType]> {
+    match &binding.parameters.first()?.of.luau {
+        LuauType::Held(held, choices) if held == of => Some(choices),
+        _ => None,
+    }
+}
+
+/// For the table of the crate. The type itself has the full signature of its methods. With the type in each of them here too,
+/// Luau's checker gives up on a type with many.
+fn without_choices(of: &HeldType, binding: &Binding) -> Binding {
+    let mut binding = binding.clone();
+    if choices_of_method(of, &binding).is_some() {
+        for of in binding.types_mut() {
+            of.luau.forget_choices();
+        }
+    }
+    binding
+}
+
+/// The same with the names that the type has for its parameters, if it is a method.
+fn as_method(of: &HeldType, binding: &Binding) -> Option<Binding> {
+    let choices = choices_of_method(of, binding)?;
+    let of_function: Vec<_> = choices.iter().flat_map(LuauType::chosen).collect();
+    let distinct: BTreeSet<_> = of_function.iter().collect();
+    // As in `impl<T> Stock<T, T>`, whose methods are only there for some of the values.
+    if distinct.len() != of.parameters.len() {
+        return Some(binding.clone());
+    }
+    let mut method = binding.clone();
+    for name in method.types_mut().flat_map(|of| of.luau.chosen_mut()) {
+        if let Some(place) = of_function.iter().position(|other| other == name) {
+            name.clone_from(&of.parameters[place]);
+        } else {
+            while of.parameters.contains(name) {
+                name.push('_');
+            }
+        }
+    }
+    Some(method)
+}
+
 /// Writes types and signatures.
 struct SignaturePrinter<'a> {
     /// How the file calls the types of the values that scripts hold.
     names: BTreeMap<&'a HeldType, String>,
+    place: Place<'a>,
+}
+
+/// Where the functions are that it writes.
+#[derive(Clone, Copy)]
+enum Place<'a> {
+    /// In a table of the crate.
+    Table,
+    /// In a type with parameters, which are already there.
+    Type(&'a HeldType),
 }
 
 impl<'a> SignaturePrinter<'a> {
@@ -111,7 +224,40 @@ impl<'a> SignaturePrinter<'a> {
             }
             names.insert(of, name);
         }
-        Self { names }
+        Self {
+            names,
+            place: Place::Table,
+        }
+    }
+
+    fn at<'b>(&'b self, place: Place<'b>) -> SignaturePrinter<'b> {
+        SignaturePrinter {
+            names: self.names.clone(),
+            place,
+        }
+    }
+
+    /// The type parameters that a function brings, in front of its signature.
+    fn parameters_of_types(&self, binding: &Binding) -> String {
+        let mut names = Vec::new();
+        for name in types_in_luau(binding).flat_map(LuauType::chosen) {
+            let is_there = matches!(self.place, Place::Type(of) if of.parameters.iter().any(|there| there == name));
+            if !names.contains(&name) && !is_there {
+                names.push(name);
+            }
+        }
+        if names.is_empty() {
+            return String::new();
+        }
+        format!("<{}>", names.join(", "))
+    }
+
+    fn is_inside_with_others(&self, of: &HeldType, choices: &[LuauType]) -> bool {
+        let Place::Type(inside) = self.place else {
+            return false;
+        };
+        let own = inside.parameters.iter().cloned().map(LuauType::Chosen);
+        of == inside && !own.eq(choices.iter().cloned())
     }
 
     /// That of the table with the functions of a type.
@@ -129,7 +275,15 @@ impl<'a> SignaturePrinter<'a> {
             LuauType::U64 => "u64",
             LuauType::I64 => "i64",
             // `Plan::held_types` has those of all bindings, so it is there.
-            LuauType::Held(of) => &*self.names[of],
+            LuauType::Held(of, choices) if choices.is_empty() => &*self.names[of],
+            // Luau refuses a type in itself with other parameters than its own.
+            LuauType::Held(of, choices) if self.is_inside_with_others(of, choices) => "any",
+            LuauType::Held(of, choices) => {
+                let choices: Vec<_> = choices.iter().map(|one| self.name_of(one)).collect();
+                return format!("{}<{}>", self.names[of], choices.join(", "));
+            }
+            LuauType::Chosen(name) => name,
+            LuauType::Any => "any",
             LuauType::Optional(inside) => return format!("{}?", self.name_of(inside)),
             LuauType::Several(all) => {
                 let all: Vec<_> = all.iter().map(|one| self.name_of(one)).collect();
@@ -218,10 +372,12 @@ impl<'a> SignaturePrinter<'a> {
         )
     }
 
+    /// With those of the types.
     fn parameters(&self, binding: &Binding) -> String {
         let parameters = binding.parameters.iter();
         let parameters = parameters.map(|parameter| self.parameter(parameter));
-        format!("({})", parameters.collect::<Vec<_>>().join(", "))
+        let of_types = self.parameters_of_types(binding);
+        format!("{of_types}({})", parameters.collect::<Vec<_>>().join(", "))
     }
 
     fn parameter(&self, parameter: &Parameter) -> String {
@@ -311,8 +467,16 @@ impl Entry<'_> {
             }
             match &self.held_type {
                 // Elsewhere it can be a module, or the table of a type that no function there takes or gives.
-                Some((of, held_on)) if self.table_on.is_subset(held_on) => {
+                Some((of, held_on))
+                    if of.parameters.is_empty() && self.table_on.is_subset(held_on) =>
+                {
                     *text += &printer.table_name(of);
+                }
+                Some((of, _)) if !of.parameters.is_empty() => {
+                    let functions =
+                        functions_with(self, |binding| Some(without_choices(of, binding)));
+                    let table = self.with_functions(&functions);
+                    table.write_table(text, indentation, &self.table_on, printer);
                 }
                 _ => self.write_table(text, indentation, &self.table_on, printer),
             }

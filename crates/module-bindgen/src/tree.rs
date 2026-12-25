@@ -125,6 +125,22 @@ impl<'a> Entry<'a> {
         }
     }
 
+    /// The same table with other bindings for its functions, and only with those. What is a table in it goes too.
+    pub fn with_functions(
+        &self,
+        functions: &'a BTreeMap<&'a str, Vec<(Systems, Vec<Binding>)>>,
+    ) -> Self {
+        let mut table = self.only_on(&self.table_on);
+        table.members.retain(|name, _| functions.contains_key(name));
+        for (name, entry) in &mut table.members {
+            let bindings = functions[name].iter();
+            entry.functions = bindings
+                .map(|(systems, bindings)| (systems.clone(), &bindings[..]))
+                .collect();
+        }
+        table
+    }
+
     pub fn is_table(&self) -> bool {
         !self.table_on.is_empty()
     }

@@ -163,18 +163,22 @@ fn plan_with_types(os: &str, functions: &[(&str, &str, &str)]) -> Plan {
         };
         bindings[0].result = Type {
             rust: "_".to_owned(),
-            luau: LuauType::Held(HeldType {
-                path: (*path).to_owned(),
-                is_hidden: false,
-                definitions: BTreeMap::from([(
-                    Definition {
-                        crate_name: "dep".to_owned(),
-                        crate_id: None,
-                        path: (*definition).to_owned(),
-                    },
-                    systems.clone(),
-                )]),
-            }),
+            luau: LuauType::Held(
+                HeldType {
+                    path: (*path).to_owned(),
+                    is_hidden: false,
+                    parameters: Vec::new(),
+                    definitions: BTreeMap::from([(
+                        Definition {
+                            crate_name: "dep".to_owned(),
+                            crate_id: None,
+                            path: (*definition).to_owned(),
+                        },
+                        systems.clone(),
+                    )]),
+                },
+                Vec::new(),
+            ),
         };
     }
     plan

@@ -1,7 +1,7 @@
 //! Prints the bindings of a plan as Rust source: the module that a program passes to `luau-vm`.
 
 use crate::{
-    plan::{Binding, HeldType, Plan},
+    plan::{Binding, Plan},
     systems::{Systems, condition},
     tree::{Entry, INDENTATION},
 };
@@ -57,10 +57,10 @@ fn write_module(text: &mut String, indentation: &str, name: &str, entry: &Entry<
 /// The field with the type whose values have the functions as methods.
 fn methods_of(entry: &Entry<'_>, indentation: &str) -> String {
     let none = "methods_of: ::std::option::Option::None,\n";
-    let Some((HeldType { path, .. }, systems)) = &entry.held_type else {
+    let Some((of, systems)) = &entry.held_type else {
         return format!("{indentation}{none}");
     };
-    let object_type = format!("::luau_vm::ObjectType::of::<::{path}>()");
+    let object_type = format!("::luau_vm::ObjectType::of::<{}>()", of.in_source());
     let some = format!("methods_of: ::std::option::Option::Some({object_type}),\n");
     match condition(systems, &entry.table_on) {
         Some(condition) => {
