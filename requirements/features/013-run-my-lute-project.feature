@@ -73,7 +73,7 @@ Feature: Run my Lute project
       fs.removeDirectory("shop", { recursive = true })
       print(fs.exists("shop"))
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow=read,write main.luau`
     Then stdout is:
       """
       true
@@ -88,8 +88,29 @@ Feature: Run my Lute project
       local ok, problem = pcall(require("@lute/fs").open, "no such file")
       print(ok, problem.code, string.find(problem.message, "Error opening file no such file", 1, true) == 1)
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow=read main.luau`
     Then stdout is "false	not_found	true"
+
+  Scenario Outline: What reaches out of a script needs a permission
+    Given a file `main.luau` containing:
+      """
+      <call>
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stderr contains "--allow=<permission>"
+
+    Examples:
+      | call                                   | permission  |
+      | require("@lute/fs").open("prices")     | read        |
+      | require("@lute/fs").exists("prices")   | read        |
+      | require("@lute/fs").stat("prices")     | read        |
+      | require("@lute/fs").open("prices","w") | write       |
+      | require("@lute/fs").remove("prices")   | write       |
+      | print(require("@lute/process").env.A)  | environment |
+      | require("@lute/process").env.A = "3"   | environment |
+      | require("@lute/process").run({"ls"})   | programs    |
+      | require("@lute/process").system("ls")  | programs    |
 
   Scenario: A script can ask about a file
     Given a file `main.luau` containing:
@@ -101,7 +122,7 @@ Feature: Run my Lute project
       local year_2020 = 50 * 365 * 24 * 60 * 60 -- about, in seconds since 1970
       print(prices.modified:toSeconds() > year_2020)
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow=read,write main.luau`
     Then stdout is:
       """
       file	0	false
@@ -121,7 +142,7 @@ Feature: Run my Lute project
       """
       print("cherries")
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow=programs main.luau`
     Then stdout is:
       """
       pears
@@ -179,7 +200,7 @@ Feature: Run my Lute project
       process.env.PLUMS = "4"
       process.env.CHERRIES = nil
       print(process.env.PEARS, process.env.CHERRIES)
-      print(process.run({ process.execPath(), "child.luau" }, { env = { PLUMS = "5" } }).stdout)
+      print(process.run({ process.execPath(), "--allow=environment", "child.luau" }, { env = { PLUMS = "5" } }).stdout)
       process.env.PEARS = nil
       print(process.env.PEARS)
       """
@@ -190,7 +211,7 @@ Feature: Run my Lute project
       for name, value in env do found[name] = value end
       print(env.PEARS, found.PEARS, env.PLUMS)
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow=environment,programs main.luau`
     Then stdout is:
       """
       3	nil
@@ -205,7 +226,7 @@ Feature: Run my Lute project
       local ok, problem = pcall(require("@lute/process").run, { "./no such program" })
       print(ok, problem.code)
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow=programs main.luau`
     Then stdout is "false	not_found"
 
   Scenario Outline: A script can hash a text or a buffer
