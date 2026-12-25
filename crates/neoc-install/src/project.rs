@@ -97,10 +97,11 @@ impl Project {
         let mut folders = vec![self.path(PACKAGES)];
         // The host, the owner, and the name with the version.
         for _level in 0..3 {
-            let subfolders = folders
-                .iter()
-                .map(|folder| subfolders(folder).map_err(|error| in_file(folder, &error)));
-            folders = subfolders.collect::<Result<Vec<_>, _>>()?.concat();
+            let mut next = Vec::new();
+            for folder in &folders {
+                next.extend(subfolders(folder).map_err(|error| in_file(folder, &error))?);
+            }
+            folders = next;
         }
         Ok(folders)
     }

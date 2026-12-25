@@ -42,10 +42,12 @@ impl World {
         let github = GitHub::start();
         let project = TempDir::new().unwrap();
         let path = project.path().canonicalize().unwrap();
-        let around = path
-            .ancestors()
-            .find(|folder| folder.join(MANIFEST).exists());
-        assert_eq!(around, None, "neoc would change this project instead");
+        for path in [&path, project.path()] {
+            let around = path
+                .ancestors()
+                .find(|folder| folder.join(MANIFEST).exists());
+            assert_eq!(around, None, "neoc would change this project instead");
+        }
         Self {
             project,
             url: github.url.clone(),
@@ -177,8 +179,9 @@ fn has_released_with_dependency(
 fn my_project_uses(world: &mut World, used: String, name: String) {
     let path = world.project.path().join(MANIFEST);
     let old = fs::read_to_string(&path).unwrap_or_default();
+    let start = format!("{name} =");
     let is_entry =
-        |line: &&str| line.contains("sourceKind") && !line.contains(&format!("{name} ="));
+        |line: &&str| line.contains("sourceKind") && !line.trim_start().starts_with(&start);
     let mut entries: Vec<_> = old.lines().filter(is_entry).map(str::to_owned).collect();
     entries.push(format!("{},", dependency(&name, &used)));
     let entries = entries.join("\n");

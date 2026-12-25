@@ -48,8 +48,8 @@ owner wants for every open design.
   user are there at every moment, and a package is there completely or not at all.
 - All of the project must be on one disk, also `neoc_packages`. neoc moves files into place, and fails otherwise.
 - Two runs in one project at once change it one after the other, by a lock on `neoc_packages/.lock`, a file that stays. The second one stops if the first has changed
-  `loom.config.luau`, `neoc.lock` or `.luaurc`, or has installed what the second was about to, and must be run again. A network drive without locks does not keep them apart.
-- `.luaurc`, `loom.config.luau`, `neoc.lock`, `neoc_packages` and the folders in that cannot be links, so that no project changes files elsewhere.
+  `loom.config.luau`, `neoc.lock` or the file with the aliases, or has installed what the second was about to, and must be run again. A network drive without locks does not keep them apart.
+- `.luaurc`, `.config.luau`, `loom.config.luau`, `neoc.lock`, `neoc_packages` and the folders in that cannot be links, so that no project changes files elsewhere.
 - neoc checks a package when it gets it, and not again on later runs, as Cargo does with a crate that it has unpacked. Whoever has changed or deleted files in
   `neoc_packages` deletes the folder and runs `neoc install`.
 - Every alias of a project that leads into `neoc_packages` belongs to neoc, which removes it if no package has that name.

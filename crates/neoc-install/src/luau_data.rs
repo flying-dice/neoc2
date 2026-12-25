@@ -1,7 +1,7 @@
 //! Reads and changes files such as `loom.config.luau`: Luau that only returns a table of plain data. Nothing in them is
 //! run, because they come with packages that nobody has looked at. A change keeps comments and everything else.
 
-use std::ops::Range;
+use std::{collections::BTreeMap, ops::Range};
 
 use crate::Error;
 
@@ -26,30 +26,50 @@ pub enum Kind {
     Other,
 }
 
+#[derive(Default)]
 pub struct Table {
     /// In the order of the file.
     pub fields: Vec<Field>,
+    /// Where each name is in `fields`, because a file of a package can have very many.
+    positions: BTreeMap<String, usize>,
     /// What has no name.
     pub items: Vec<Value>,
     /// Where its `}` is.
     end: usize,
-    /// Where its last entry ends, and whether a comma is behind that.
-    last_entry: Option<(usize, bool)>,
+    last_entry: Option<Entry>,
 }
 
 pub struct Field {
     pub name: String,
     pub value: Value,
-    /// From its name to the comma behind it, if there is one.
+    entry: Entry,
+}
+
+/// A field or an item.
+#[derive(Clone)]
+struct Entry {
     place: Range<usize>,
+    /// Where the `,` or `;` behind it is.
+    separator: Option<usize>,
 }
 
 impl Table {
     pub fn get(&self, name: &str) -> Option<&Value> {
-        let mut fields = self.fields.iter();
-        fields
-            .find(|field| field.name == name)
-            .map(|field| &field.value)
+        let position = self.positions.get(name)?;
+        Some(&self.fields[*position].value)
+    }
+
+    fn add(&mut self, field: Field) -> Result<(), Error> {
+        let position = self.fields.len();
+        if self
+            .positions
+            .insert(field.name.clone(), position)
+            .is_some()
+        {
+            return Err(format!("`{}` is there twice", field.name));
+        }
+        self.fields.push(field);
+        Ok(())
     }
 }
 
@@ -72,75 +92,148 @@ impl Value {
 /// The table that a file returns.
 pub fn parse(file: &str) -> Result<Table, Error> {
     let mut reader = Reader { file, at: 0 };
-    let table = reader.file().map_err(|error| {
+    reader.file().map_err(|error| {
         let line = file[..reader.at].matches('\n').count() + 1;
         format!("line {line}: {error}")
-    })?;
-    Ok(table)
+    })
 }
 
-/// Puts an entry such as `pears = 1` at the end of a table, laid out as the others there.
-pub fn insert(file: &str, table: &Table, entry: &str) -> String {
-    let (file, end) = match table.last_entry {
-        Some((last, false)) => {
-            let with_comma = format!("{},{}", &file[..last], &file[last..]);
-            (with_comma, table.end + 1)
-        }
-        _ => (file.to_owned(), table.end),
-    };
-    let (before, after) = file.split_at(end);
+/// Another text for one place in a file.
+pub struct Edit {
+    place: Range<usize>,
+    text: String,
+}
+
+/// The places must not overlap.
+pub fn apply(file: &str, mut edits: Vec<Edit>) -> String {
+    edits.sort_by_key(|edit| edit.place.start);
+    let mut changed = String::with_capacity(file.len());
+    let mut done = 0;
+    for Edit { place, text } in edits {
+        changed.push_str(&file[done..place.start]);
+        changed.push_str(&text);
+        done = place.end;
+    }
+    changed + &file[done..]
+}
+
+pub fn replace(value: &Value, text: String) -> Edit {
+    Edit {
+        place: value.place.clone(),
+        text,
+    }
+}
+
+/// Takes a field out of its table, with its line if nothing else is on that. A comment stays.
+pub fn remove(file: &str, field: &Field) -> Edit {
+    let Entry { place, separator } = &field.entry;
+    let end = separator.map_or(place.end, |separator| separator + 1);
+    // What is between the value and the separator is only space and comments.
+    let kept = file[place.end..separator.unwrap_or(end)].trim_ascii_start();
+    let (before, after) = (&file[..place.start], &file[end..]);
+    let line_start = before.trim_end_matches([' ', '\t']);
+    let next = after.trim_start_matches(' ');
+    match after.trim_start_matches([' ', '\t']).strip_prefix('\n') {
+        Some(next_line) if kept.is_empty() && line_start.ends_with('\n') => Edit {
+            place: line_start.len()..file.len() - next_line.len(),
+            text: String::new(),
+        },
+        _ if kept.is_empty() => Edit {
+            place: place.start..file.len() - next.len(),
+            text: String::new(),
+        },
+        _ => Edit {
+            place: place.start..end,
+            text: kept.to_owned(),
+        },
+    }
+}
+
+/// Puts entries such as `pears = 1` at the end of a table, laid out as the others there.
+pub fn insert(file: &str, table: &Table, entries: &[String]) -> String {
+    if entries.is_empty() {
+        return file.to_owned();
+    }
+    let mut edits = Vec::new();
+    if let Some(Entry {
+        place,
+        separator: None,
+    }) = &table.last_entry
+    {
+        edits.push(Edit {
+            place: place.end..place.end,
+            text: ",".to_owned(),
+        });
+    }
+    let before = &file[..table.end];
     let last_line = &before[before.rfind('\n').map_or(0, |at| at + 1)..];
     let indent = &last_line[..last_line.len() - last_line.trim_start().len()];
-    if last_line == indent {
-        format!("{before}\t{entry},\n{indent}{after}")
+    let lines = || -> String {
+        let lines = entries.iter();
+        lines.map(|entry| format!("\t{entry},\n{indent}")).collect()
+    };
+    let before_space = before.trim_end().len();
+    edits.push(if last_line == indent {
+        Edit {
+            place: table.end..table.end,
+            text: lines(),
+        }
     } else if table.last_entry.is_some() {
-        format!("{} {entry} {after}", before.trim_end())
+        Edit {
+            place: before_space..table.end,
+            text: format!(" {} ", entries.join(", ")),
+        }
     } else {
         // An empty table on one line gets lines of its own.
-        format!("{}\n{indent}\t{entry},\n{indent}{after}", before.trim_end())
-    }
-}
-
-/// Takes a field out of its table, with its line if nothing else is on that.
-pub fn remove(file: &str, field: &Field) -> String {
-    let (before, after) = (&file[..field.place.start], &file[field.place.end..]);
-    let line_start = before.trim_end_matches([' ', '\t']);
-    match after.trim_start_matches([' ', '\t']).strip_prefix('\n') {
-        Some(next_line) if line_start.ends_with('\n') => format!("{line_start}{next_line}"),
-        _ => format!("{before}{}", after.trim_start_matches(' ')),
-    }
-}
-
-pub fn replace(file: &str, place: &Range<usize>, value: &str) -> String {
-    format!("{}{value}{}", &file[..place.start], &file[place.end..])
+        Edit {
+            place: before_space..table.end,
+            text: format!("\n{indent}{}", lines()),
+        }
+    });
+    apply(file, edits)
 }
 
 /// How a table names a field.
 pub fn key(name: &str) -> String {
-    let is_word = !name.is_empty()
-        && !name.starts_with(|first: char| first.is_ascii_digit())
-        && name.bytes().all(is_word_byte)
-        && !KEYWORDS.contains(&name);
-    if is_word {
+    if is_name(name) {
         name.to_owned()
     } else {
         format!("[\"{name}\"]")
     }
 }
 
+/// Whether Luau takes this for a name without quotes.
+fn is_name(word: &str) -> bool {
+    !word.is_empty()
+        && !word.starts_with(|first: char| first.is_ascii_digit())
+        && word.bytes().all(is_word_byte)
+        && !KEYWORDS.contains(&word)
+}
+
 fn is_word_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
-/// `]]` for a comment that starts with `--[[`, `]=]` for `--[=[`, and so on. `None` for one that ends with its line.
-fn end_of_long_comment(comment: &str) -> Option<String> {
-    let start = comment.strip_prefix('[')?;
-    let level = start.len() - start.trim_start_matches('=').len();
-    start[level..]
-        .starts_with('[')
-        .then(|| format!("]{}]", "=".repeat(level)))
+/// Whether Luau takes this for a number: `1_000`, `.5`, `1e-3`, `0xff` or `0b11`.
+fn is_number(word: &str) -> bool {
+    let start = word.strip_prefix('.').unwrap_or(word);
+    if !start.starts_with(|first: char| first.is_ascii_digit()) {
+        return false;
+    }
+    let digits = word.replace('_', "").to_ascii_lowercase();
+    let is_all =
+        |digits: &str, base| !digits.is_empty() && digits.chars().all(|digit| digit.is_digit(base));
+    if let Some(digits) = digits.strip_prefix("0x") {
+        is_all(digits, 16)
+    } else if let Some(digits) = digits.strip_prefix("0b") {
+        is_all(digits, 2)
+    } else {
+        // Rust takes the same decimal numbers.
+        digits.parse::<f64>().is_ok()
+    }
 }
 
+/// Reads as Luau's own `Lexer.cpp` does.
 struct Reader<'a> {
     file: &'a str,
     at: usize,
@@ -192,6 +285,12 @@ impl<'a> Reader<'a> {
         is_there
     }
 
+    fn take_byte(&mut self) -> Option<u8> {
+        let byte = self.file.as_bytes().get(self.at).copied();
+        self.at += usize::from(byte.is_some());
+        byte
+    }
+
     fn word(&self) -> &'a str {
         let rest = self.rest();
         let end = rest.bytes().position(|byte| !is_word_byte(byte));
@@ -202,16 +301,29 @@ impl<'a> Reader<'a> {
     fn skip_space(&mut self) -> Result<(), Error> {
         loop {
             self.at = self.file.len() - self.rest().trim_ascii_start().len();
-            if !self.rest().starts_with("--") {
+            if !self.take("--") {
                 return Ok(());
             }
-            let comment = &self.rest()["--".len()..];
-            let length = match end_of_long_comment(comment) {
-                Some(end) => comment.find(&end).ok_or("a comment has no end")? + end.len(),
-                None => comment.find('\n').unwrap_or(comment.len()),
-            };
-            self.at += "--".len() + length;
+            if self.long_text()?.is_none() {
+                self.at += self.rest().find('\n').unwrap_or(self.rest().len());
+            }
         }
+    }
+
+    /// Reads what is in `[[...]]`, `[=[...]=]` and so on. `None` if there is something else.
+    fn long_text(&mut self) -> Result<Option<&'a str>, Error> {
+        let Some(start) = self.rest().strip_prefix('[') else {
+            return Ok(None);
+        };
+        let after_level = start.trim_start_matches('=');
+        let level = &start[..start.len() - after_level.len()];
+        let Some(text) = after_level.strip_prefix('[') else {
+            return Ok(None);
+        };
+        let end = format!("]{level}]");
+        let length = text.find(&end).ok_or("a text or comment has no end")?;
+        self.at = self.file.len() - text.len() + length + end.len();
+        Ok(Some(&text[..length]))
     }
 
     fn value(&mut self, depth: usize) -> Result<Value, Error> {
@@ -219,7 +331,16 @@ impl<'a> Reader<'a> {
         let kind = match self.rest().bytes().next() {
             Some(b'{') if depth < DEEPEST => Kind::Table(self.table(depth + 1)?),
             Some(b'{') => return Err("there are too many tables in tables".to_owned()),
-            Some(b'"' | b'\'') => self.text()?.map_or(Kind::Other, Kind::Text),
+            Some(b'"' | b'\'') => Kind::Text(self.text()?),
+            Some(b'[') => {
+                let text = self.long_text()?.ok_or_else(|| self.not_data())?;
+                // Luau leaves out a first line that is empty.
+                let text = text
+                    .strip_prefix("\r\n")
+                    .or(text.strip_prefix('\n'))
+                    .unwrap_or(text);
+                Kind::Text(text.to_owned())
+            }
             _ => self.other()?,
         };
         Ok(Value {
@@ -229,85 +350,124 @@ impl<'a> Reader<'a> {
     }
 
     fn other(&mut self) -> Result<Kind, Error> {
+        let word = self.word();
+        if ["true", "false", "nil"].contains(&word) {
+            self.at += word.len();
+            return Ok(Kind::Other);
+        }
         let start = self.at;
         self.take("-");
-        let word = self.word();
-        let is_number = word.starts_with(|first: char| first.is_ascii_digit());
-        if !is_number && !(self.at == start && ["true", "false", "nil"].contains(&word)) {
+        let number = self.rest();
+        let mut previous = b' ';
+        let end = number.bytes().position(|byte| {
+            let is_sign = b"+-".contains(&byte) && b"eE".contains(&previous);
+            previous = byte;
+            !(is_word_byte(byte) || byte == b'.' || is_sign)
+        });
+        let number = &number[..end.unwrap_or(number.len())];
+        if !is_number(number) {
             self.at = start;
             return Err(self.not_data());
         }
-        self.at += word.len();
-        if is_number && self.take(".") {
-            self.at += self.word().len();
-        }
+        self.at += number.len();
         Ok(Kind::Other)
     }
 
-    /// `None` for a text that Luau writes in a way that nothing here needs, such as with `\u{...}`.
-    fn text(&mut self) -> Result<Option<String>, Error> {
-        let quote = self.rest().chars().next();
-        let mut text = Some(String::new());
-        let mut letters = self.rest().char_indices().skip(1);
-        while let Some((at, letter)) = letters.next() {
-            let letter = match letter {
-                _ if Some(letter) == quote => {
-                    self.at += at + letter.len_utf8();
-                    return Ok(text);
-                }
-                '\n' => break,
-                '\\' => match letters.next() {
-                    Some((_, letter @ ('\\' | '"' | '\''))) => Some(letter),
-                    Some((_, 'n')) => Some('\n'),
-                    Some((_, 't')) => Some('\t'),
-                    _ => None,
-                },
-                letter => Some(letter),
-            };
-            match (letter, &mut text) {
-                (Some(letter), Some(text)) => text.push(letter),
-                _ => text = None,
+    /// Reads what is between quotes.
+    fn text(&mut self) -> Result<String, Error> {
+        let quote = self.take_byte();
+        let mut text = Vec::new();
+        loop {
+            match self.take_byte() {
+                None | Some(b'\n' | b'\r') => return Err("a text has no end".to_owned()),
+                byte if byte == quote => break,
+                Some(b'\\') => self.escape(&mut text)?,
+                Some(byte) => text.push(byte),
             }
         }
-        Err("a text has no end".to_owned())
+        String::from_utf8(text).map_err(|_| "a text is not UTF-8".to_owned())
+    }
+
+    /// Reads what is behind a `\`.
+    fn escape(&mut self, text: &mut Vec<u8>) -> Result<(), Error> {
+        let unknown = || "a text has a `\\` with something that Luau does not know".to_owned();
+        let byte = self.take_byte().ok_or_else(unknown)?;
+        let escaped = match byte {
+            b'a' => 7,
+            b'b' => 8,
+            b'f' => 12,
+            b'n' => b'\n',
+            b'r' => b'\r',
+            b't' => b'\t',
+            b'v' => 11,
+            b'\r' => {
+                self.take("\n");
+                b'\n'
+            }
+            b'z' => {
+                self.at = self.file.len() - self.rest().trim_ascii_start().len();
+                return Ok(());
+            }
+            b'x' => {
+                let digits = self.rest().get(..2).ok_or_else(unknown)?;
+                self.at += digits.len();
+                let is_hex = digits.bytes().all(|digit| digit.is_ascii_hexdigit());
+                let byte = u8::from_str_radix(digits, 16).ok();
+                byte.filter(|_| is_hex).ok_or_else(unknown)?
+            }
+            b'0'..=b'9' => {
+                self.at -= 1;
+                let digits = self.rest().bytes().take(3);
+                let length = digits.take_while(u8::is_ascii_digit).count();
+                let digits = &self.rest()[..length];
+                self.at += length;
+                digits.parse().map_err(|_| unknown())?
+            }
+            b'u' => {
+                let digits = self.rest().strip_prefix('{').ok_or_else(unknown)?;
+                let (digits, _) = digits.split_once('}').ok_or_else(unknown)?;
+                self.at += digits.len() + "{}".len();
+                let is_hex = digits.bytes().all(|digit| digit.is_ascii_hexdigit());
+                let letter = u32::from_str_radix(digits, 16).ok();
+                let letter = letter.filter(|_| is_hex).and_then(char::from_u32);
+                let letter = letter.ok_or_else(unknown)?;
+                text.extend_from_slice(letter.encode_utf8(&mut [0; 4]).as_bytes());
+                return Ok(());
+            }
+            // As `\\`, `\"` and a line that goes on, and also `\q`.
+            itself => itself,
+        };
+        text.push(escaped);
+        Ok(())
     }
 
     fn table(&mut self, depth: usize) -> Result<Table, Error> {
         self.take("{");
-        let mut table = Table {
-            fields: Vec::new(),
-            items: Vec::new(),
-            end: 0,
-            last_entry: None,
-        };
+        let mut table = Table::default();
         loop {
             self.skip_space()?;
             table.end = self.at;
             if self.take("}") {
                 return Ok(table);
             }
-            if table.last_entry.is_some_and(|(_, has_comma)| !has_comma) {
+            let last_entry = table.last_entry.as_ref();
+            if last_entry.is_some_and(|entry| entry.separator.is_none()) {
                 return Err(self.not_data());
             }
             let start = self.at;
             let name = self.name()?;
-            if let Some(name) = &name
-                && table.get(name).is_some()
-            {
-                return Err(format!("`{name}` is there twice"));
-            }
             let value = self.value(depth)?;
-            let end = self.at;
+            let place = start..self.at;
             self.skip_space()?;
-            let has_comma = self.take(",") || self.take(";");
-            let end = if has_comma { self.at } else { end };
-            table.last_entry = Some((end, has_comma));
+            let separator = self.at;
+            let has_separator = self.take(",") || self.take(";");
+            let entry = Entry {
+                place,
+                separator: has_separator.then_some(separator),
+            };
+            table.last_entry = Some(entry.clone());
             match name {
-                Some(name) => table.fields.push(Field {
-                    name,
-                    value,
-                    place: start..end,
-                }),
+                Some(name) => table.add(Field { name, value, entry })?,
                 None => table.items.push(value),
             }
         }
@@ -316,30 +476,34 @@ impl<'a> Reader<'a> {
     /// Reads `name =` or `["name"] =`. `None` if the next entry has no name.
     fn name(&mut self) -> Result<Option<String>, Error> {
         let start = self.at;
+        let is_long_text = self.long_text()?.is_some();
+        self.at = start;
+        if is_long_text {
+            return Ok(None);
+        }
         let name = if self.take("[") {
             self.skip_space()?;
             let is_text = self.rest().starts_with(['"', '\'']);
-            let name = if is_text { self.text()? } else { None };
+            let name = is_text.then(|| self.text()).transpose()?;
             self.skip_space()?;
-            match name {
-                Some(name) if self.take("]") => name,
-                _ => {
-                    self.at = start;
-                    return Err(self.not_data());
-                }
-            }
+            name.filter(|_| self.take("]"))
         } else {
             let word = self.word();
             self.at += word.len();
-            word.to_owned()
+            self.skip_space()?;
+            if !self.rest().starts_with('=') {
+                self.at = start;
+                return Ok(None);
+            }
+            is_name(word).then(|| word.to_owned())
         };
         self.skip_space()?;
-        if !name.is_empty() && self.take("=") {
-            self.skip_space()?;
-            return Ok(Some(name));
+        if name.is_none() || !self.take("=") {
+            self.at = start;
+            return Err(self.not_data());
         }
-        self.at = start;
-        Ok(None)
+        self.skip_space()?;
+        Ok(name)
     }
 }
 
@@ -369,6 +533,27 @@ return { -- ü
     }
 
     #[test]
+    fn it_reads_every_way_to_write_a_number_or_a_text() {
+        for number in [
+            "1", "-1", "1_000", ".5", "1.", "1e-3", "1.5E+3", "0xFf", "0b1_0",
+        ] {
+            parse(&format!("return {{ {number}, a = {number} }}")).unwrap();
+        }
+        for (text, expected) in [
+            (r#""\x2e/\46\u{fc}\n""#, "./.ü\n"),
+            (r#"'\'\q\\'"#, "'q\\"),
+            ("'a\\z \n  b\\\nc'", "ab\nc"),
+            ("[[\na]b]]", "a]b"),
+            ("[=[ ]] ]=]", " ]] "),
+        ] {
+            let file = format!("return {{ {text}, a = {text} }}");
+            let table = parse(&file).unwrap();
+            assert_eq!(table.items[0].text(), Some(expected), "{text}");
+            assert_eq!(table.get("a").unwrap().text(), Some(expected), "{text}");
+        }
+    }
+
+    #[test]
     fn it_says_what_is_no_data() {
         assert!(error("local a = 1\nreturn {}").starts_with("line 1: neoc does not run"));
         assert!(error("return {\n\ta = f(),\n}").contains("line 2: neoc does not run"));
@@ -377,9 +562,27 @@ return { -- ü
         assert!(error("return { a = 1 + 1 }").contains("without `+ 1 }`"));
         assert!(error("return {} + 1").contains("without `+ 1`"));
         assert!(error("return { = 1 }").contains("without `= 1 }`"));
+        assert!(error("return { end = 1 }").contains("without `end = 1 }`"));
+        assert!(error("return { 1a = 1 }").contains("without `1a = 1 }`"));
+        for number in [
+            "1abc", "1e", "0x", "0b2", "1.2.3", "-", "--1", "inf", "._1", "_0x1",
+        ] {
+            parse(&format!("return {{ a = {number} }}")).err().unwrap();
+        }
+        for text in [
+            r"\xf",
+            r"\x+1",
+            r"\256",
+            r"\u{}",
+            r"\u{110000}",
+            r"\u{1",
+            r"\xff",
+        ] {
+            assert!(error(&format!("return {{ a = \"{text}\" }}")).contains("a text"));
+        }
         assert!(error("return 1").contains("must return a table"));
         assert!(error("return { a = \"b\n\" }").contains("a text has no end"));
-        assert!(error("return {} --[[").contains("a comment has no end"));
+        assert!(error("return {} --[[").contains("a text or comment has no end"));
         assert!(error("return {").contains("the end of the line"));
         assert!(error("").contains("the end of the line"));
         assert!(error(&format!("return {}", "{".repeat(100_000))).contains("too many tables"));
@@ -392,10 +595,19 @@ return { -- ü
             ("return { b = 2, a = 1 }", "return { b = 2, }"),
             ("return {\n\ta = 1,\n\tb = 2,\n}", "return {\n\tb = 2,\n}"),
             ("return {\n\ta = 1, -- one\n}", "return {\n\t-- one\n}"),
+            (
+                "return { a = 1 --[[one]], b = 2 }",
+                "return { --[[one]] b = 2 }",
+            ),
+            (
+                "return { a = 1 -- one\n, b = 2 }",
+                "return { -- one\n b = 2 }",
+            ),
         ] {
             let table = parse(before).unwrap();
             let field = table.fields.iter().find(|field| field.name == "a");
-            assert_eq!(remove(before, field.unwrap()), after);
+            let edit = remove(before, field.unwrap());
+            assert_eq!(apply(before, vec![edit]), after);
             parse(after).unwrap();
         }
     }
@@ -417,8 +629,14 @@ return { -- ü
             ("return {\n}", "return {\n\ta = 1,\n}"),
         ] {
             let table = parse(before).unwrap();
-            assert_eq!(insert(before, &table, "a = 1"), after);
+            assert_eq!(insert(before, &table, &["a = 1".to_owned()]), after);
             parse(after).unwrap();
         }
+        let table = parse("return {}").unwrap();
+        let entries = ["a = 1", "b = 2"].map(str::to_owned);
+        assert_eq!(
+            insert("return {}", &table, &entries),
+            "return {\n\ta = 1,\n\tb = 2,\n}"
+        );
     }
 }

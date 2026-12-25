@@ -1,7 +1,8 @@
 //! `neoc install`: puts the packages into a project that its `loom.config.luau` names.
 //!
 //! A package is a repository on GitHub, and a version of it a tag, such as `v1.2.0`. What is installed stands in
-//! `neoc.lock`, with checksums. Scripts find a package by an alias in `.luaurc`, so that Luau's `require`, its checker
+//! `neoc.lock`, with checksums. Scripts find a package by an alias in the project's
+//! `.luaurc`, or in its `.config.luau` if it has that, so that Luau's `require`, its checker
 //! and editors need to know nothing about packages.
 //!
 //! `neoc` starts this program, and does not have it built in: every script would start later, by the time that it takes to

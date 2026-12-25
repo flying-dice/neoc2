@@ -24,9 +24,10 @@ pub fn select(
         }
         let package = get(&release)?;
         open.extend(package.dependencies.values().cloned());
-        let known = newest.get(&release.release_line());
+        let line = release.release_line();
+        let known = newest.get(&line);
         if known.is_none_or(|known| known.release.version < release.version) {
-            newest.insert(release.release_line(), package);
+            newest.insert(line, package);
         }
     }
 

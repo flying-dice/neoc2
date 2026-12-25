@@ -22,10 +22,10 @@ pub struct Manifest {
 }
 
 impl Manifest {
-    /// For a project or a package without one. `folder` can become its name.
-    pub fn new(folder: &str) -> Self {
-        let name = if names::is_valid(folder) {
-            folder
+    /// For a project or a package without one. It is called `app` if no package can have the wanted name.
+    pub fn new(wanted_name: &str) -> Self {
+        let name = if names::is_valid(wanted_name) {
+            wanted_name
         } else {
             "app"
         };
@@ -49,9 +49,13 @@ impl Manifest {
         let file = luau_data::parse(text)?;
         let package = package_in(&file)?;
         let dependencies = package.get("dependencies").map(parse_dependencies);
+        let name = package.get("name").map(|name| {
+            let name = name.text();
+            name.ok_or("the `name` of its `package` is not a text")
+        });
         Ok(Self {
             text: text.to_owned(),
-            name: package.get("name").and_then(Value::text).map(str::to_owned),
+            name: name.transpose()?.map(str::to_owned),
             dependencies: dependencies.transpose()?.unwrap_or_default(),
             systems: file
                 .get("native")
@@ -64,27 +68,22 @@ impl Manifest {
     pub fn set_dependency(&mut self, name: &str, release: &Release) -> Result<(), Error> {
         let file = luau_data::parse(&self.text)?;
         let package = package_in(&file)?;
-        let Some(dependencies) = package.get("dependencies") else {
-            self.text = luau_data::insert(&self.text, package, "dependencies = {}");
-            return self.set_dependency(name, release);
-        };
-        let table = table_of(dependencies, "dependencies")?;
-        let known = table.get(name).and_then(Value::table);
-        self.text = match known.and_then(|dependency| dependency.get("rev")) {
-            Some(version) => luau_data::replace(
-                &self.text,
-                &version.place,
-                &format!("\"{}\"", release.tag()),
-            ),
-            None => {
-                let entry = format!(
-                    "{} = {{ rev = \"{}\", source = \"{GITHUB}{}\", sourceKind = \"github\" }}",
-                    luau_data::key(name),
-                    release.tag(),
-                    release.repository
-                );
-                luau_data::insert(&self.text, table, &entry)
+        let version = format!("\"{}\"", release.tag());
+        let entry = format!(
+            "{} = {{ rev = {version}, source = \"{GITHUB}{}\", sourceKind = \"github\" }}",
+            luau_data::key(name),
+            release.repository
+        );
+        self.text = if let Some(dependencies) = package.get("dependencies") {
+            let table = table_of(dependencies, "dependencies")?;
+            let known = table.get(name).and_then(Value::table);
+            match known.and_then(|dependency| dependency.get("rev")) {
+                Some(old) => luau_data::apply(&self.text, vec![luau_data::replace(old, version)]),
+                None => luau_data::insert(&self.text, table, &[entry]),
             }
+        } else {
+            let dependencies = format!("dependencies = {{ {entry} }}");
+            luau_data::insert(&self.text, package, &[dependencies])
         };
         self.dependencies.insert(name.to_owned(), release.clone());
         Ok(())
@@ -106,18 +105,15 @@ fn table_of<'a>(value: &'a Value, name: &str) -> Result<&'a Table, Error> {
 }
 
 fn parse_dependencies(value: &Value) -> Result<Dependencies, Error> {
-    let mut dependencies = Dependencies::new();
-    for luau_data::Field {
-        name,
-        value: dependency,
-        ..
-    } in &table_of(value, "dependencies")?.fields
-    {
-        let release = parse_release(table_of(dependency, name)?);
-        let release = release.map_err(|error| format!("`{name}`: {error}"))?;
-        names::add(&mut dependencies, name, release)?;
+    let table = table_of(value, "dependencies")?;
+    if !table.items.is_empty() {
+        return Err("each of its `dependencies` needs a name, as in `pears = {`".to_owned());
     }
-    Ok(dependencies)
+    names::collect(table.fields.iter().map(|field| {
+        let name = field.name.as_str();
+        let release = parse_release(table_of(&field.value, name)?);
+        Ok((name, release.map_err(|error| format!("`{name}`: {error}"))?))
+    }))
 }
 
 fn parse_release(dependency: &Table) -> Result<Release, Error> {
@@ -140,31 +136,28 @@ fn parse_release(dependency: &Table) -> Result<Release, Error> {
 /// As people copy it from a browser or for `git clone`: with or without `.git` or a `/` at the end.
 fn parse_source(source: &str) -> Result<Repository, Error> {
     let start = source.get(..GITHUB.len());
-    if !start.is_some_and(|start| start.eq_ignore_ascii_case(GITHUB)) {
-        return Err(format!(
-            "`{source}` is not the address of a repository, such as `{GITHUB}example/pears`"
-        ));
-    }
-    let repository = source[GITHUB.len()..].trim_end_matches('/');
-    repository
-        .strip_suffix(".git")
-        .unwrap_or(repository)
-        .parse()
+    let is_github = start.is_some_and(|start| start.eq_ignore_ascii_case(GITHUB));
+    let repository = is_github.then(|| source[GITHUB.len()..].trim_end_matches('/'));
+    let repository = repository.map(|path| path.strip_suffix(".git").unwrap_or(path).parse());
+    // Without the address: people also copy one with a password in it.
+    repository.and_then(Result::ok).ok_or_else(|| {
+        format!("its `source` is not the address of a repository, such as `{GITHUB}example/pears`")
+    })
 }
 
 fn parse_systems(native: &Value) -> Result<BTreeSet<String>, Error> {
     let systems = table_of(native, "native")?.get("systems");
-    let systems = systems.and_then(Value::table).and_then(|systems| {
+    let systems = systems.and_then(Value::table);
+    let systems = systems.filter(|systems| systems.fields.is_empty() && !systems.items.is_empty());
+    let systems = systems.and_then(|systems| {
         let systems = systems.items.iter();
         systems
             .map(|system| system.text().map(str::to_owned))
             .collect()
     });
-    systems
-        .filter(|systems: &BTreeSet<_>| !systems.is_empty())
-        .ok_or_else(|| {
-            "`native` needs `systems`, such as { \"x86_64-unknown-linux-gnu\" }".to_owned()
-        })
+    systems.ok_or_else(|| {
+        "`native` needs a list `systems`, such as { \"x86_64-unknown-linux-gnu\" }".to_owned()
+    })
 }
 
 #[cfg(test)]
@@ -233,7 +226,14 @@ return {
         assert!(error(&PLUMS.replace("\"github\"", "\"path\"")).contains("not \"path\""));
         assert!(error(&PLUMS.replace("github.com", "gitlab.com")).contains("not the address"));
         assert!(error(&PLUMS.replace("v1.0.0", "main")).contains("`main` is not a version"));
+        assert!(in_dependencies("{ { rev = 1 } }").contains("needs a name"));
+        assert!(
+            error("return { package = {}, native = { systems = { \"a\", b = \"c\" } } }")
+                .contains("needs a list `systems`")
+        );
+        let secret = PLUMS.replace("github.com", "user:secret@github.com");
+        assert!(!error(&secret).contains("secret"));
         assert!(error("return {}").starts_with("loom.config.luau: it has no `package`"));
-        assert!(error("return { package = {}, native = {} }").contains("needs `systems`"));
+        assert!(error("return { package = {}, native = {} }").contains("needs a list `systems`"));
     }
 }

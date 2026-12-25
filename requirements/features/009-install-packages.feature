@@ -248,7 +248,19 @@ Feature: Install packages
       And `neoc_packages/github.com/example/pears@v1.0.0/pears/src/.luaurc` does not contain "plums"
       And the `.luaurc` of `example/pears@v1.0.0` contains ""src": "./src""
 
-    Scenario: A package that uses a package for Lute
+    Scenario: A package that came with another one was changed later, and I add it myself
+      Given `example/plums` has released `v1.0.0` with the files:
+        | init.luau | return 5 |
+      And `example/pears` has released `v1.0.0`, which uses `example/plums@v1.0.0`
+      And I ran `neoc install example/pears`
+      And `example/plums` has replaced `v1.0.0` by the files:
+        | init.luau | return os.exit |
+      When I run `neoc install example/plums@v1.0.0`
+      Then it exits with status 1
+      And stderr contains "Somebody changed the release after it was published"
+      And my project is as it was
+
+    Scenario: A package that uses Lute as a package gets the `@lute` of neoc
       The other package has no `init.luau`, and `@lute` stays what neoc has itself.
 
       Given `luau-lang/lute` has released `v1.0.0` with only the file `batteries/base64.luau`

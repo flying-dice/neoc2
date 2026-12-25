@@ -38,14 +38,14 @@ A package is a public repository on GitHub with an `init.luau`, at the top or in
 push a tag such as `v1.2.0` and make a release of it. In `init.luau`, `@self/file` is a file next to it.
 
 If the package uses others, commit the `loom.config.luau` that `neoc install` has written. The `name` in it is the one that `require` gets in new
-projects. Without that file, it is the name of the repository.
+projects, unless neoc has that alias itself or Luau cannot find something by it. Then, and without that file, it is the name of the repository.
 
 To try a version before others get it, release `v1.2.0-rc.1` as a pre-release and install it by that version. To keep new users from a bad
 version, mark another one as the latest. Projects that have it already keep it until they name another. Never change a release: a project that has locked it gets an error the next time it downloads it. If you
 turn on GitHub's immutable releases, nobody can change one.
 
 In `init.luau`, load your own files with `@self` only: Luau does not look at the `.luaurc` next to it. Other files can use names from that `.luaurc`,
-if they lead to folders inside the package. For the same reason, an `init.luau` finds the packages that it uses only where it is installed. To try it, load
+if they lead to folders inside the package. For the same reason, an `init.luau` at the top finds the packages that it uses only where it is installed, while one in `src` finds them in the repository too. To try it, load
 it as a package from another project.
 
 GitHub leaves some files out of a release, and neoc does not notice: those of submodules, and what `.gitattributes` excludes. Of files in
