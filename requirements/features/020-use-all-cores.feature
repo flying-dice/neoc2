@@ -6,7 +6,7 @@ Feature: Use all cores
   A worker is a module that runs on a thread of its own, in a VM of its own. The script calls its functions like any others, and waits for them
   like for anything else, so other tasks go on. The function that starts one is that of Lute's `vm`.
 
-  A script and its workers share no memory. Arguments and results are copied: `nil`, booleans, numbers, texts, and tables of these.
+  A script and its workers share no memory. Arguments and results are copied: `nil`, booleans, numbers, `u64`, `i64`, texts, and tables of these.
 
   Scenario: A worker calculates while the script goes on
     Given a file `main.luau` containing:

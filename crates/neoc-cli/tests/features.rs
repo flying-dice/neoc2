@@ -285,7 +285,10 @@ fn stderr_contains(world: &mut World, text: String) {
 #[then(regex = "^each line of stdout is \"(.+)\"$")]
 fn each_line_is(world: &mut World, expected: String) {
     let stdout = world.stdout();
-    assert!(stdout.lines().all(|line| line == expected) && !stdout.is_empty());
+    assert!(!stdout.is_empty(), "{world:?}");
+    for line in stdout.lines() {
+        assert_eq!(line, expected);
+    }
 }
 
 #[then(regex = "^it finishes within ([0-9]+) ms$")]

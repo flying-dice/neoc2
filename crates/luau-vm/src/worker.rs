@@ -41,8 +41,8 @@ pub(crate) type NewVm = Arc<dyn Fn() -> Result<Vm, Error> + Send + Sync>;
 /// `create(path)` loads the module at `path`, as `require` would, but in a new VM on a new thread. It returns a table with a
 /// function for each one that the module returns. A call of it waits for the one in the other VM, and others go on.
 ///
-/// Arguments and results are copied: `nil`, booleans, numbers, texts, and tables of these, without their metatables, and not
-/// frozen. Everything else, such as a function, is an error.
+/// Arguments and results are copied: `nil`, booleans, numbers, `u64`, `i64`, texts, and tables of these, without their
+/// metatables, and not frozen. Everything else, such as a function, is an error.
 ///
 /// A worker ends with the script that started it, whatever it is doing. If Luau finds earlier, when it collects garbage, that
 /// nothing can call the worker any more, it ends once it has nothing left to do. An error that nothing in it catches ends the
@@ -300,7 +300,7 @@ unsafe fn start_worker(l: *mut lua_State, path: Vec<u8>) -> Result<(Caller, Name
         })
         .map_err(|error| cannot_wait(&error))?;
 
-        let serve = {
+        let serve_and_report = {
             let stop = stop.clone();
             let end = end.clone();
             move || {
@@ -326,7 +326,7 @@ unsafe fn start_worker(l: *mut lua_State, path: Vec<u8>) -> Result<(Caller, Name
         };
         let thread = thread::Builder::new()
             .stack_size(Vm::STACK_SIZE)
-            .spawn(serve)
+            .spawn(serve_and_report)
             .map_err(|error| format!("cannot start a thread: {error}"))?;
         let worker = Worker {
             thread,
@@ -491,7 +491,7 @@ unsafe extern "C-unwind" fn ready(l: *mut lua_State) -> c_int {
             names.push(bytes_at(l, -1).into());
             lua_settop(l, 1);
         }
-        // What it starts from now on starts when it is called, and no longer while others wait for it to load.
+        // Nobody waits for it to load any more. So a module that starts itself in a deferred task goes on without a limit.
         with_tasks(l, |tasks| tasks.workers.depth = 0);
         serving(l).ready(Ok(names));
     }
