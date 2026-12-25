@@ -278,7 +278,7 @@ fn less_than(state: State<'_>) -> Returned<'_> {
 
 fn to_text(state: State<'_>) -> Returned<'_> {
     let text = this(&state).value.to_string();
-    state.return_text(&text)
+    state.return_text(text.as_bytes())
 }
 
 fn to_number(state: State<'_>) -> Returned<'_> {

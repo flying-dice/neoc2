@@ -237,6 +237,37 @@ fn a_function_works_wherever_it_is_called_from() {
     vm.run(c"=test", source).unwrap();
 }
 
+#[test]
+fn bytes_and_lists_of_texts_arrive_whole() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"same", |bytes: &[u8]| bytes.to_vec()).unwrap();
+    fn after_first(bytes: &[u8]) -> &[u8] {
+        bytes.get(1..).unwrap_or_default()
+    }
+    vm.offer(c"after_first", after_first).unwrap();
+    vm.offer(c"lines", |bytes: &[u8]| -> Vec<Vec<u8>> {
+        bytes.split(|&byte| byte == b'\n').map(Vec::from).collect()
+    })
+    .unwrap();
+    vm.offer(c"numbered", |count: u32| -> Vec<String> {
+        (1..=count).map(|n| n.to_string()).collect()
+    })
+    .unwrap();
+    let source = br#"
+        for _, bytes in { "", "\0", "\xff\xfe", "pears" } do
+            assert(same(bytes) == bytes and after_first("x" .. bytes) == bytes)
+        end
+        local all = lines("a\0\n\n\xff")
+        assert(#all == 3 and all[1] == "a\0" and all[2] == "" and all[3] == "\xff")
+        assert(next(numbered(0)) == nil)
+        local many = numbered(100000)
+        assert(#many == 100000 and many[100000] == "100000")
+        many[1] = "changed"
+        assert(numbered(1)[1] == "1")
+    "#;
+    vm.run(c"=test", source).unwrap();
+}
+
 struct Refusal;
 
 impl fmt::Display for Refusal {
