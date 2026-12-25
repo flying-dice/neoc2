@@ -1,13 +1,13 @@
 //! Files and folders as neoc needs them: never through a link, which could lead out of the project.
 //!
-//! Limit: neoc looks first and acts then, by the same path. Who replaces a file or folder in the project by a link or a pipe
-//! between the two leads neoc to where that leads. This guards against links that are there, such as those in version control, and
-//! not against a program that changes the project meanwhile: that can already do all of this itself, with the same rights.
-//! Handles of folders would close the gap, but Rust has them only for some systems.
+//! Limit: whoever can write to the project while neoc runs is trusted, and the decision on packages tells users so. neoc looks first
+//! and acts then, by the same path. Who replaces a file or folder by a link or a pipe between the two leads neoc to where that leads.
+//! This guards against links that are there before, such as those in version control. Who can put one there meanwhile could as well
+//! change the scripts that the user runs. Handles of folders would close the gap, but Rust has them only for some systems.
 
 use std::{
-    fs,
-    io::{self, ErrorKind},
+    fs::{self, File},
+    io::{self, ErrorKind, Read},
     path::{Path, PathBuf},
 };
 
@@ -40,11 +40,24 @@ pub fn has_file(path: &Path) -> io::Result<bool> {
     }
 }
 
-/// Whether there is a file with exactly this content. Does not read one of another size.
+/// Whether there is a file with exactly this content. Reads no more than it takes to know.
 pub fn has_content(path: &Path, content: &[u8]) -> io::Result<bool> {
-    Ok(has_file(path)?
-        && fs::metadata(path)?.len() == content.len() as u64
-        && fs::read(path)? == content)
+    if !has_file(path)? {
+        return Ok(false);
+    }
+    let mut file = File::open(path)?;
+    if file.metadata()?.len() != content.len() as u64 {
+        return Ok(false);
+    }
+    let found = read_up_to(&mut file, content.len())?;
+    Ok(found == content)
+}
+
+/// Returns one byte more if there are more, however much that is.
+pub fn read_up_to(file: &mut File, length: usize) -> io::Result<Vec<u8>> {
+    let mut content = Vec::new();
+    file.take(length as u64 + 1).read_to_end(&mut content)?;
+    Ok(content)
 }
 
 /// Empty if there is no such folder.

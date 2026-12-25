@@ -1,7 +1,7 @@
 use std::{
     env,
     fs::{File, OpenOptions},
-    io::{self, ErrorKind, Read},
+    io::{self, ErrorKind},
     path::{Path, PathBuf},
 };
 
@@ -12,7 +12,10 @@ use tempfile::TempDir;
 
 use crate::{
     Error,
-    disk::{LARGEST_FILE, check_readable, has_content, has_file, in_file, make_folder, subfolders},
+    disk::{
+        LARGEST_FILE, check_readable, has_content, has_file, in_file, make_folder, read_up_to,
+        subfolders,
+    },
     layout::{DEPTH, PACKAGES, RECORD, folder_from_project, record_of},
     lock::Package,
     manifest,
@@ -61,16 +64,16 @@ impl Project {
 
     /// `None` if there is no such file. `Err` for one that is far larger than any that neoc needs, because all of it is in
     /// memory.
+    ///
+    /// Limit: whoever can write to the project meanwhile is trusted, as [`disk`](crate::disk) says. One of them can put a link or a
+    /// pipe there right after neoc has looked.
     pub fn read(&self, name: &str) -> Result<Option<String>, Error> {
         let path = self.path(name);
         let read = || {
             if !has_file(&path)? {
                 return Ok(None);
             }
-            let mut text = Vec::new();
-            let file = File::open(&path)?;
-            // One byte more tells a file that is too large.
-            file.take(LARGEST_FILE as u64 + 1).read_to_end(&mut text)?;
+            let text = read_up_to(&mut File::open(&path)?, LARGEST_FILE)?;
             check_readable(text.len())?;
             let text = String::from_utf8(text);
             text.map(Some).map_err(io::Error::other)
@@ -96,7 +99,8 @@ impl Project {
     /// The packages that are there, whether the project needs them or not. Links in the folders are left
     /// out: what they lead to is not of neoc. `Err` if the folder of all packages is a link itself.
     ///
-    /// Limit: one that becomes a link right after neoc has looked is followed, as [`disk`](crate::disk) says.
+    /// Limit: whoever can write to the project meanwhile is trusted, as [`disk`](crate::disk) says. What one of them replaces
+    /// by a link after this leads to whatever that leads to.
     pub fn installed(&self) -> Result<Vec<PathBuf>, Error> {
         let mut folders = vec![self.path(PACKAGES)];
         for _level in 0..DEPTH {
@@ -135,10 +139,13 @@ impl Project {
 
     /// A new folder in the project, from which files and folders can be moved to their places if the project is on one disk. It
     /// goes away with the result.
+    ///
+    /// Limit: on Windows, everybody who can read the project can read what is in it meanwhile, also a copy of a file that only the user
+    /// can read. Rust's library cannot set access lists there. The decision on packages tells users so.
     pub fn temporary_folder(&self) -> Result<TempDir, Error> {
         let mut builder = tempfile::Builder::new();
         builder.prefix(".neoc-install-");
-        // What is copied here can be private. On Windows, a folder gets the permissions of the one around it.
+        // What is copied here can be private.
         #[cfg(unix)]
         builder.permissions(PermissionsExt::from_mode(0o700));
         let folder = builder.tempdir_in(&self.folder);
