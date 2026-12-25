@@ -1,43 +1,41 @@
 //! The open files. A script has a number for each, because the bindgen gives it no objects yet.
+//!
+//! Each thread has its own, as it has its own VM. So no script gets at the files of one on another thread, and they are
+//! closed when the thread ends.
 
-use std::{
-    collections::BTreeMap,
-    fs::File,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
-};
+use std::{cell::RefCell, collections::BTreeMap, fs::File, sync::Arc};
 
 use crate::error::Error;
 
+#[derive(Default)]
 struct OpenFiles {
     files: BTreeMap<usize, Arc<File>>,
     /// No number is used twice, so a script that keeps the one of a closed file never gets another file.
     last_handle: usize,
 }
 
-static OPEN_FILES: Mutex<OpenFiles> = Mutex::new(OpenFiles {
-    files: BTreeMap::new(),
-    last_handle: 0,
-});
-
-pub fn add(file: File) -> usize {
-    let mut open_files = lock();
-    let handle = open_files.last_handle + 1;
-    open_files.last_handle = handle;
-    open_files.files.insert(handle, Arc::new(file));
-    handle
+thread_local! {
+    static OPEN_FILES: RefCell<OpenFiles> = RefCell::default();
 }
 
-/// It stays open while somebody uses it, also if another thread closes it.
+/// Keeps the file that `open` opens, which it does not do if there is no number left for it.
+pub fn add_opened(open: impl FnOnce() -> Result<File, Error>) -> Result<usize, Error> {
+    OPEN_FILES.with_borrow_mut(|open_files| {
+        let handle = open_files.last_handle.checked_add(1);
+        let handle = handle.ok_or(Error::NoHandleLeft)?;
+        open_files.files.insert(handle, Arc::new(open()?));
+        open_files.last_handle = handle;
+        Ok(handle)
+    })
+}
+
+/// It stays open while somebody uses it, also if a script closes it.
 pub fn get(handle: usize) -> Result<Arc<File>, Error> {
-    lock().files.get(&handle).cloned().ok_or(Error::Closed)
+    let file = OPEN_FILES.with_borrow(|open_files| open_files.files.get(&handle).cloned());
+    file.ok_or(Error::Closed)
 }
 
 pub fn remove(handle: usize) -> Result<(), Error> {
-    let file = lock().files.remove(&handle);
+    let file = OPEN_FILES.with_borrow_mut(|open_files| open_files.files.remove(&handle));
     file.map(drop).ok_or(Error::Closed)
-}
-
-fn lock() -> MutexGuard<'static, OpenFiles> {
-    // Nothing here panics halfway through a change.
-    OPEN_FILES.lock().unwrap_or_else(PoisonError::into_inner)
 }

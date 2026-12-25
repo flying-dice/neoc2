@@ -3,11 +3,13 @@
 mod handles;
 
 use std::{
-    ffi::OsStr,
-    fs::{self, FileType, OpenOptions},
+    ffi::{OsStr, OsString},
+    fs::{self, File, FileType, OpenOptions},
     io::{self, Read, Write},
     path::Path,
 };
+
+use same_file::Handle;
 
 use crate::error::Error;
 
@@ -25,15 +27,19 @@ pub fn open_to_write(path: &[u8], mode: &str) -> Result<usize, Error> {
     open(path, &options_for_mode(mode)?)
 }
 
-/// As [`open_to_write`], but to read the file too. With the mode `r`, it must be there, and keeps what is in it.
+/// As [`open_to_write`], but to read the file too, and each mode has a `+` behind it. With the mode `r+`, the file must
+/// be there, and keeps what is in it.
 pub fn open_to_read_and_write(path: &[u8], mode: &str) -> Result<usize, Error> {
     let mut options = match mode {
-        "r" => {
+        "r+" => {
             let mut options = OpenOptions::new();
             options.write(true);
             options
         }
-        _ => options_for_mode(mode)?,
+        "w+" => options_for_mode("w")?,
+        "x+" => options_for_mode("x")?,
+        "a+" => options_for_mode("a")?,
+        _ => return Err(Error::UnknownMode(mode.to_owned())),
     };
     open(path, options.read(true))
 }
@@ -51,10 +57,11 @@ fn options_for_mode(mode: &str) -> Result<OpenOptions, Error> {
 
 fn open(path: &[u8], options: &OpenOptions) -> Result<usize, Error> {
     let path = path_of(path)?;
-    let file = options
-        .open(path)
-        .map_err(failed("Error opening file", path))?;
-    Ok(handles::add(file))
+    handles::add_opened(|| {
+        options
+            .open(path)
+            .map_err(failed("Error opening file", path))
+    })
 }
 
 /// What is in the file from where the last call has stopped to its end.
@@ -78,27 +85,11 @@ pub fn close(handle: usize) -> Result<(), Error> {
     handles::remove(handle)
 }
 
-/// Removes a file or a link, but no folder.
+/// Removes a file or a link, but no folder. On Windows, a link to a folder counts as one, so that
+/// [`remove_directory`] removes it, and leaves what is in the folder.
 pub fn remove(path: &[u8]) -> Result<(), Error> {
     let path = path_of(path)?;
-    remove_file_or_link(path).map_err(failed("Error removing file", path))
-}
-
-#[cfg(not(windows))]
-fn remove_file_or_link(path: &Path) -> io::Result<()> {
-    fs::remove_file(path)
-}
-
-/// Windows removes a link to a folder as it removes a folder.
-#[cfg(windows)]
-fn remove_file_or_link(path: &Path) -> io::Result<()> {
-    use std::os::windows::fs::FileTypeExt;
-
-    if fs::symlink_metadata(path)?.file_type().is_symlink_dir() {
-        fs::remove_dir(path)
-    } else {
-        fs::remove_file(path)
-    }
+    fs::remove_file(path).map_err(failed("Error removing file", path))
 }
 
 /// Whether there is something. A link counts as what it leads to. It is an error if the system cannot say, such
@@ -142,28 +133,44 @@ pub fn list_directory(path: &[u8]) -> Result<Vec<Vec<u8>>, Error> {
     });
     let mut entries = entries.map_err(failed("Error listing directory", path))?;
     entries.sort_by(|(one, _), (other, _)| one.cmp(other));
-    let both = entries.into_iter().flat_map(|(name, kind)| {
-        let name = name.as_encoded_bytes().to_vec();
-        [name, type_label(kind).into()]
-    });
-    Ok(both.collect())
+    let mut names_and_types = Vec::with_capacity(2 * entries.len());
+    for (name, kind) in entries {
+        names_and_types.push(bytes_of(name)?);
+        names_and_types.push(type_label(kind).into());
+    }
+    Ok(names_and_types)
 }
 
 /// Makes `link` a second name of the file `source`.
 pub fn link(source: &[u8], link: &[u8]) -> Result<(), Error> {
     let (source, link) = (path_of(source)?, path_of(link)?);
-    fs::hard_link(source, link).map_err(failed("Error creating link to", source))
+    fs::hard_link(source, link).map_err(failed_between(
+        "Error creating link to",
+        source,
+        "at",
+        link,
+    ))
 }
 
 /// Makes a symbolic link that leads to `target`, seen from the folder of `link`.
 pub fn symlink(target: &[u8], link: &[u8]) -> Result<(), Error> {
     let (target, link) = (path_of(target)?, path_of(link)?);
-    make_symlink(target, link).map_err(failed("Error creating symlink to", target))
+    make_symlink(target, link).map_err(failed_between(
+        "Error creating symlink to",
+        target,
+        "at",
+        link,
+    ))
 }
 
 #[cfg(unix)]
 fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
     std::os::unix::fs::symlink(target, link)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn make_symlink(_: &Path, _: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 /// Windows has two kinds, so what is there decides.
@@ -177,37 +184,57 @@ fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
     }
 }
 
-/// Copies what is in the file, and who may use it. Replaces a file that is there.
+/// Copies what is in the file, and who may use it. Replaces a file that is there. A file copied onto itself stays as
+/// it is, whatever names it has.
 pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
     let (source, target) = (path_of(source)?, path_of(target)?);
-    // Opening the target would empty the source. If one of them is not there, copying says so.
-    if are_one_file(source, target).unwrap_or(false) {
+    copy_file(source, target).map_err(failed_between("Error copying file", source, "to", target))
+}
+
+/// Not with `fs::copy`, which empties the target before anyone can see that it is the source.
+fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
+    let mut source = File::open(source)?;
+    let found = source.metadata()?;
+    if !found.is_file() {
+        let problem = "the source is not a regular file";
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
+    }
+    let mut options = OpenOptions::new();
+    let mut target = options
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(target)?;
+    if Handle::from_file(source.try_clone()?)? == Handle::from_file(target.try_clone()?)? {
         return Ok(());
     }
-    fs::copy(source, target)
-        .map(|_| ())
-        .map_err(failed("Error copying file", source))
-}
-
-/// Without opening them, which would wait for whoever writes to a pipe.
-#[cfg(unix)]
-fn are_one_file(one: &Path, other: &Path) -> io::Result<bool> {
-    use std::os::unix::fs::MetadataExt;
-
-    let (one, other) = (fs::metadata(one)?, fs::metadata(other)?);
-    Ok((one.dev(), one.ino()) == (other.dev(), other.ino()))
-}
-
-#[cfg(windows)]
-fn are_one_file(one: &Path, other: &Path) -> io::Result<bool> {
-    same_file::is_same_file(one, other)
+    // A pipe or a device can be neither emptied nor given to someone else.
+    if target.metadata()?.is_file() {
+        target.set_len(0)?;
+        target.set_permissions(found.permissions())?;
+    }
+    io::copy(&mut source, &mut target).map(|_| ())
 }
 
 fn failed(action: &'static str, path: &Path) -> impl FnOnce(io::Error) -> Error {
-    let path = path.to_owned();
     move |error| Error::Path {
         action,
-        path,
+        path: path.to_owned(),
+        error,
+    }
+}
+
+fn failed_between(
+    action: &'static str,
+    path: &Path,
+    relation: &'static str,
+    other: &Path,
+) -> impl FnOnce(io::Error) -> Error {
+    move |error| Error::Paths {
+        action,
+        path: path.to_owned(),
+        relation,
+        other: other.to_owned(),
         error,
     }
 }
@@ -216,6 +243,19 @@ fn failed(action: &'static str, path: &Path) -> impl FnOnce(io::Error) -> Error 
 fn path_of(bytes: &[u8]) -> Result<&Path, Error> {
     let path: &OsStr = std::os::unix::ffi::OsStrExt::from_bytes(bytes);
     Ok(Path::new(path))
+}
+
+/// As [`path_of`] reads it. A name that it would not read is an error.
+#[cfg(unix)]
+fn bytes_of(name: OsString) -> Result<Vec<u8>, Error> {
+    Ok(std::os::unix::ffi::OsStringExt::into_vec(name))
+}
+
+#[cfg(not(unix))]
+fn bytes_of(name: OsString) -> Result<Vec<u8>, Error> {
+    let name = name.into_string();
+    name.map(String::into_bytes)
+        .map_err(|name| Error::NotUtf8(name.into()))
 }
 
 #[cfg(not(unix))]

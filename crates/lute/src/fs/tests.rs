@@ -34,6 +34,11 @@ fn kind_of_error<T>(result: Result<T, Error>) -> Option<ErrorKind> {
     result.err().map(|error| error.kind())
 }
 
+/// Closes the file if it did open.
+fn kind_of_error_to_open(opened: Result<usize, Error>) -> Option<ErrorKind> {
+    kind_of_error(opened.and_then(close))
+}
+
 type Open = fn(&[u8], &str) -> Result<usize, Error>;
 
 #[test]
@@ -43,9 +48,9 @@ fn a_mode_says_what_happens_to_the_file() {
     for (open, mode, expected) in [
         (open_to_write as Open, "w", "new"),
         (open_to_write, "a", "contentnew"),
-        (open_to_read_and_write, "r", "newtent"),
-        (open_to_read_and_write, "w", "new"),
-        (open_to_read_and_write, "a", "contentnew"),
+        (open_to_read_and_write, "r+", "newtent"),
+        (open_to_read_and_write, "w+", "new"),
+        (open_to_read_and_write, "a+", "contentnew"),
     ] {
         put(&path, b"content");
         fill(open(&path, mode), b"new");
@@ -64,24 +69,32 @@ fn a_mode_says_whether_the_file_must_be_there() {
         (open_to_write, "a", None, None),
         (open_to_write, "x", None, Some(AlreadyExists)),
         (open_to_write, "r", Some(InvalidInput), Some(InvalidInput)),
-        (open_to_read_and_write, "w", None, None),
-        (open_to_read_and_write, "a", None, None),
-        (open_to_read_and_write, "x", None, Some(AlreadyExists)),
-        (open_to_read_and_write, "r", Some(NotFound), None),
+        (open_to_read_and_write, "w+", None, None),
+        (open_to_read_and_write, "a+", None, None),
+        (open_to_read_and_write, "x+", None, Some(AlreadyExists)),
+        (open_to_read_and_write, "r+", Some(NotFound), None),
         (
             open_to_read_and_write,
-            "rb",
+            "rb+",
             Some(InvalidInput),
             Some(InvalidInput),
         ),
     ] {
         let _ = std::fs::remove_file(path_of(&path).unwrap());
-        assert_eq!(kind_of_error(open(&path, mode)), if_there_is_none, "{mode}");
+        assert_eq!(
+            kind_of_error_to_open(open(&path, mode)),
+            if_there_is_none,
+            "{mode}"
+        );
         put(&path, b"");
-        assert_eq!(kind_of_error(open(&path, mode)), if_there_is_one, "{mode}");
+        assert_eq!(
+            kind_of_error_to_open(open(&path, mode)),
+            if_there_is_one,
+            "{mode}"
+        );
     }
     remove(&path).unwrap();
-    assert_eq!(kind_of_error(open_to_read(&path)), Some(NotFound));
+    assert_eq!(kind_of_error_to_open(open_to_read(&path)), Some(NotFound));
 }
 
 #[test]
@@ -94,7 +107,7 @@ fn a_file_is_only_open_for_what_it_was_opened_for() {
     let file = open_to_read(&path).unwrap();
     assert!(write(file, b"no").is_err());
     close(file).unwrap();
-    let file = open_to_read_and_write(&path, "r").unwrap();
+    let file = open_to_read_and_write(&path, "r+").unwrap();
     write(file, b"yes").unwrap();
     read(file).unwrap();
     close(file).unwrap();
@@ -129,7 +142,62 @@ fn a_file_copied_onto_itself_stays_whole() {
     assert_eq!(contents(&path), b"content");
 }
 
-/// Looking whether both are one file must not open the target, which waits for whoever writes to it.
+#[test]
+fn a_copy_replaces_all_of_a_longer_file() {
+    let folder = TempDir::new().unwrap();
+    let (short, long) = (within(&folder, "short"), within(&folder, "long"));
+    put(&short, b"short");
+    put(&long, b"longer than that");
+    copy(&short, &long).unwrap();
+    assert_eq!(contents(&long), b"short");
+}
+
+#[test]
+fn a_folder_is_not_copied_not_even_onto_itself() {
+    let folder = TempDir::new().unwrap();
+    let path = within(&folder, "");
+    assert!(copy(&path, &path).is_err());
+    assert!(copy(&path, &within(&folder, "copy")).is_err());
+    assert!(!exists(&within(&folder, "copy")).unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copy_may_be_used_by_whoever_may_use_the_file() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let folder = TempDir::new().unwrap();
+    let (file, new) = (within(&folder, "file"), within(&folder, "new"));
+    put(&file, b"#!/bin/sh");
+    let mode = std::fs::Permissions::from_mode(0o750);
+    std::fs::set_permissions(folder.path().join("file"), mode.clone()).unwrap();
+    copy(&file, &new).unwrap();
+    let found = std::fs::metadata(folder.path().join("new")).unwrap();
+    assert_eq!(found.permissions().mode() & 0o777, mode.mode());
+}
+
+#[test]
+fn an_error_names_both_paths() {
+    let folder = TempDir::new().unwrap();
+    let (source, target) = (within(&folder, "source"), within(&folder, "target"));
+    let message = copy(&source, &target).unwrap_err().to_string();
+    let paths = ["source", "target"].map(|name| folder.path().join(name).display().to_string());
+    assert!(message.starts_with(&format!(
+        "Error copying file {} to {}: ",
+        paths[0], paths[1]
+    )));
+}
+
+#[test]
+fn a_thread_does_not_get_at_the_files_of_another() {
+    let folder = TempDir::new().unwrap();
+    let file = open_to_write(&within(&folder, "file"), "w").unwrap();
+    let there = std::thread::spawn(move || kind_of_error(write(file, b"")));
+    assert_eq!(there.join().unwrap(), Some(ErrorKind::InvalidInput));
+    close(file).unwrap();
+}
+
+/// Nothing may open the pipe to read from it too, because that waits for whoever writes to it.
 #[cfg(unix)]
 #[test]
 fn a_file_is_copied_to_a_pipe_that_someone_reads() {
@@ -167,6 +235,11 @@ fn removing_a_link_to_a_folder_keeps_the_folder() {
     let (target, link) = (within(&folder, "target"), within(&folder, "link"));
     create_directory(&target).unwrap();
     symlink(b"target", &link).unwrap();
+    let remove = if cfg!(windows) {
+        remove_directory
+    } else {
+        remove
+    };
     remove(&link).unwrap();
     assert!(!exists(&link).unwrap());
     assert!(exists(&target).unwrap());

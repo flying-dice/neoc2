@@ -9,12 +9,21 @@ pub enum Error {
     Closed,
     CurrentDirectory(io::Error),
     ExecutablePath(io::Error),
+    NoHandleLeft,
     NoHomeDirectory,
     NotUtf8(PathBuf),
     /// What failed, at which path, and why.
     Path {
         action: &'static str,
         path: PathBuf,
+        error: io::Error,
+    },
+    /// The same between two paths, with the word that is between them in a sentence.
+    Paths {
+        action: &'static str,
+        path: PathBuf,
+        relation: &'static str,
+        other: PathBuf,
         error: io::Error,
     },
     Reading(io::Error),
@@ -29,8 +38,10 @@ impl Error {
             Self::CurrentDirectory(error)
             | Self::ExecutablePath(error)
             | Self::Path { error, .. }
+            | Self::Paths { error, .. }
             | Self::Reading(error)
             | Self::Writing(error) => error.kind(),
+            Self::NoHandleLeft => io::ErrorKind::QuotaExceeded,
             Self::NoHomeDirectory => io::ErrorKind::NotFound,
             Self::NotUtf8(_) => io::ErrorKind::InvalidFilename,
             Self::Closed | Self::UnknownMode(_) => io::ErrorKind::InvalidInput,
@@ -46,6 +57,7 @@ impl fmt::Display for Error {
                 write!(f, "failed to get current working directory: {error}")
             }
             Self::ExecutablePath(error) => write!(f, "failed to get executable path: {error}"),
+            Self::NoHandleLeft => f.write_str("This thread has opened too many files"),
             Self::NoHomeDirectory => f.write_str("failed to get home directory"),
             Self::NotUtf8(path) => write!(f, "not UTF-8: {}", path.display()),
             Self::Path {
@@ -53,6 +65,18 @@ impl fmt::Display for Error {
                 path,
                 error,
             } => write!(f, "{action} {}: {error}", path.display()),
+            Self::Paths {
+                action,
+                path,
+                relation,
+                other,
+                error,
+            } => write!(
+                f,
+                "{action} {} {relation} {}: {error}",
+                path.display(),
+                other.display()
+            ),
             Self::Reading(error) => write!(f, "Error reading file: {error}"),
             Self::UnknownMode(mode) => write!(f, "Error decoding mode: {mode}"),
             Self::Writing(error) => write!(f, "Error writing file: {error}"),

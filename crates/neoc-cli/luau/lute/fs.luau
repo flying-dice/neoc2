@@ -12,7 +12,7 @@ local function open(path: string, mode: string): number
 	if mode == "r" then
 		return fs.open_to_read(path)
 	elseif string.sub(mode, -1) == "+" then
-		return fs.open_to_read_and_write(path, string.sub(mode, 1, -2))
+		return fs.open_to_read_and_write(path, mode)
 	end
 	return fs.open_to_write(path, mode)
 end
