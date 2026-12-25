@@ -1146,6 +1146,24 @@ fn the_name_of_a_type_is_without_its_path() {
 }
 
 #[test]
+fn a_character_can_be_a_parameter_of_a_type() {
+    struct Delimiter<const CHARACTER: char>;
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"greater", || Object::new(Delimiter::<'>'>))
+        .unwrap();
+    vm.offer(c"less", || Object::new(Delimiter::<'<'>)).unwrap();
+    vm.offer(c"quote", || Object::new(Delimiter::<'\''>))
+        .unwrap();
+    vm.offer(c"escape", || Object::new(Delimiter::<'\u{1b}'>))
+        .unwrap();
+    vm.run(
+        c"=test",
+        b"for _, make in { greater, less, quote, escape } do assert(typeof(make()) == 'Delimiter') end",
+    )
+    .unwrap();
+}
+
+#[test]
 fn a_type_without_a_path_keeps_all_of_its_name() {
     let mut vm = Vm::new().unwrap();
     vm.offer(c"pair", || Object::new((String::new(), 1_u32)))
