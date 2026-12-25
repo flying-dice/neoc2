@@ -47,13 +47,14 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     }
     let lock_fits = old_lock.dependencies == manifest.dependencies;
     // An error here is a warning later, where old packages are removed.
-    let has_none = || {
+    let nothing_is_installed = || {
         project
             .installed()
             .is_ok_and(|installed| installed.is_empty())
     };
-    let is_empty = lock_fits && manifest.dependencies.is_empty() && has_none();
-    if is_empty && updated_settings(&project, &before.settings, &old_lock)? == before.settings.text
+    let nothing_to_do = lock_fits && manifest.dependencies.is_empty() && nothing_is_installed();
+    if nothing_to_do
+        && updated_settings(&project, &before.settings, &old_lock)? == before.settings.text
     {
         return Ok(vec!["nothing to install".to_owned()]);
     }
@@ -88,7 +89,7 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
         return Err("the project was changed in the meantime. Run `neoc install` again".to_owned());
     }
 
-    let mut changes = Changes::new(&project, temporary)?;
+    let mut changes = Changes::new(&project, temporary, before.contents())?;
     prepared.move_into(&mut changes)?;
     report.extend(remove_unneeded(&project, &lock.packages, &mut changes));
     changes.keep();
@@ -145,6 +146,15 @@ impl UserFiles {
             lock: project.read(lock::FILE)?,
             settings: Settings::read(project)?,
         })
+    }
+
+    /// By their places in the project.
+    fn contents(&self) -> [(&'static str, Option<&str>); 3] {
+        [
+            (manifest::FILE, self.manifest.as_deref()),
+            (lock::FILE, self.lock.as_deref()),
+            (self.settings.file.name(), self.settings.text.as_deref()),
+        ]
     }
 
     fn manifest(&self, project: &Project) -> Result<Manifest, Error> {

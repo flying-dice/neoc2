@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     fs::{self, File},
     io::{self, Read, Write},
     path::{Component, Path},
@@ -136,21 +136,19 @@ fn path_in_package(path: &Path) -> Result<String, Error> {
     Ok(parts.join("/"))
 }
 
-/// On Windows and most Macs, one of two such files would replace the other, or stand where the other needs a folder.
+/// On Windows and most Macs, one of two such files would replace the other or stand where the other needs a folder, and two
+/// such folders would become one.
 fn refuse_names_that_collide<'a>(paths: impl Iterator<Item = &'a String>) -> Result<(), Error> {
-    let collision = |path: &str| {
-        format!("it has two files or folders with the name `{path}`, in upper and lower case")
-    };
-    let mut files = BTreeSet::new();
+    let mut known = BTreeMap::new();
     for path in paths {
-        if !files.insert(path.to_lowercase()) {
-            return Err(collision(path));
-        }
-    }
-    for path in &files {
-        let mut folders = path.match_indices('/').map(|(end, _)| &path[..end]);
-        if let Some(folder) = folders.find(|folder| files.contains(*folder)) {
-            return Err(collision(folder));
+        let folders = path.match_indices('/').map(|(end, _)| (&path[..end], true));
+        for (name, is_folder) in folders.chain([(path.as_str(), false)]) {
+            let other = known.insert(name.to_lowercase(), (name, is_folder));
+            if other.is_some_and(|other| !is_folder || other != (name, is_folder)) {
+                return Err(format!(
+                    "it has two files or folders with the name `{name}`, in upper and lower case"
+                ));
+            }
         }
     }
     Ok(())
@@ -235,8 +233,9 @@ mod tests {
         }
         // Without the first folder, these are one.
         assert!(unpack(&[("p/pears", "1"), ("q/pears", "2")]).is_err());
-        // There, these are two files in one folder.
-        assert!(unpack(&[("p/Pears/a", ""), ("p/pears/b", "")]).is_ok());
+        // There, these two folders are one.
+        assert!(unpack(&[("p/Pears/a", ""), ("p/pears/b", "")]).is_err());
+        assert!(unpack(&[("p/pears/a", ""), ("p/pears/b", "")]).is_ok());
     }
 
     #[test]

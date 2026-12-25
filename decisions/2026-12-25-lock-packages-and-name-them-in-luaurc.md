@@ -35,11 +35,13 @@ owner wants for every open design.
 ## Consequences
 
 - Lute has renamed the file to `pkg.luau` after 1.0.0, [says a change there](https://github.com/luau-lang/lute/pull/1415). When neoc moves to a newer Lute, this needs a new look.
-- A dependency on a branch or a commit is refused, because a version is a release. Loom and the old neoc take both.
+- A dependency on a branch or a commit is refused, because a version is a tag such as `v1.2.0`. Loom and the old neoc take both.
 - A package gets the name in its manifest, or that of its repository. If neoc has an alias with that name itself, as for `@lute`, a package that names it so
   gets no alias.
 - A fix in a package reaches a project only when somebody names the new version.
 - Two versions of a native module can be in one process. Its author must not count on being there once.
+- Whoever names a version gets its tag, also if the author has made no release of it. GitHub tells the two apart only in its API, which allows few questions
+  without a token.
 - A tag can be moved and a repository deleted. The lock file notices the first if that changes the files, and nothing helps against the second but a copy. GitHub's
   [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) rule out the first. Authors should turn them on.
 - Luau looks for a name that a package does not explain in the project, and neoc does not notice. Such a package works only where the project has that name too.
@@ -52,7 +54,8 @@ owner wants for every open design.
 - `.luaurc`, `.config.luau`, `loom.config.luau`, `neoc.lock`, `neoc_packages` and the folders in that cannot be links, so that no project changes files elsewhere.
 - neoc checks a package when it gets it, and not again on later runs, as Cargo does with a crate that it has unpacked. Whoever has changed or deleted files in
   `neoc_packages` deletes the folder and runs `neoc install`.
-- Every alias of a project that leads into `neoc_packages` belongs to neoc, which removes it if no package has that name.
+- Everything in `neoc_packages` belongs to neoc, which can replace or delete it at any time.
+- Every alias of a project that leads into `neoc_packages` by a relative path belongs to neoc, which removes it if no package has that name.
 - If the project's settings are in a `.config.luau`, the aliases go there, as in the old neoc. One that computes something is refused, because neoc does
   not run it.
 - `neoc` and `neoc-install` must be shipped together.

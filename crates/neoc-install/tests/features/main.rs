@@ -414,14 +414,17 @@ fn has_native_module(world: &mut World, alias: String) {
     let native: Vec<_> = files
         .iter()
         .filter(|(path, _)| {
-            path.extension()
-                .is_some_and(|suffix| DLL_SUFFIX[1..] == *suffix)
+            let suffix = path.extension().unwrap_or_default();
+            ["so", "dylib", "dll"]
+                .iter()
+                .any(|library| suffix == *library)
         })
         .collect();
     let [(path, content)] = native.as_slice() else {
         panic!("{native:?}");
     };
-    assert_eq!(path.file_stem().unwrap(), "native");
+    let name = path.file_name().unwrap().to_str().unwrap();
+    assert_eq!(name, format!("native{DLL_SUFFIX}"));
     assert_eq!(**content, native_modules()[0].as_bytes());
 }
 
@@ -429,8 +432,11 @@ fn has_native_module(world: &mut World, alias: String) {
 fn packages(world: &World) -> Vec<String> {
     let folder = world.project.path().join(folder_of(""));
     let mut packages = Vec::new();
-    for owner in fs::read_dir(&folder).into_iter().flatten().flatten() {
-        for package in fs::read_dir(owner.path()).unwrap() {
+    if !folder.exists() {
+        return packages;
+    }
+    for owner in fs::read_dir(&folder).unwrap() {
+        for package in fs::read_dir(owner.unwrap().path()).unwrap() {
             let path = package.unwrap().path();
             let path = path.strip_prefix(&folder).unwrap().to_str().unwrap();
             packages.push(path.replace('\\', "/"));

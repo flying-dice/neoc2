@@ -181,6 +181,7 @@ impl<'a> Wanted<'a> {
 }
 
 fn parse(text: &str) -> Result<CstRootNode, Error> {
+    luau_data::check_size(text)?;
     CstRootNode::parse(text, &ParseOptions::default()).map_err(|error| error.to_string())
 }
 

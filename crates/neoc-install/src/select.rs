@@ -31,7 +31,8 @@ pub fn select(
         }
     }
 
-    // Only what the chosen versions need: an older version may have needed more.
+    // Only what the chosen versions need: an older version may have needed more. What it asked for still counts for the versions,
+    // as in Go.
     let mut selected = Packages::new();
     let mut open: Vec<ReleaseLine> = wanted.values().map(Release::release_line).collect();
     while let Some(line) = open.pop() {

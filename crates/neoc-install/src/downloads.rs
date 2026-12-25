@@ -243,7 +243,9 @@ fn keep_for_later(archive: &[u8]) -> Result<TempPath, Error> {
 fn hide_aliases_of_author(files: &Files, folder: &Path) -> io::Result<()> {
     for file in [aliases::File::Json, aliases::File::Luau] {
         for (path, text) in files.named(file.name()) {
-            if let Ok(text) = file.replace(text, FROM_PROJECT, &Aliases::new()) {
+            let to_top = "../".repeat(path.matches('/').count());
+            let packages = format!("{to_top}{FROM_PROJECT}");
+            if let Ok(text) = file.replace(text, &packages, &Aliases::new()) {
                 fs::write(folder.join(path), text)?;
             }
         }

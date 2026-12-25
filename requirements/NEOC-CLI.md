@@ -33,7 +33,8 @@ as in `--allow=read,network`.
 
 ## Publish a package
 
-A package is a public repository on GitHub with an `init.luau`, at the top or in `src`. Without one, scripts load its files one by one. For a new version,
+A package is a public repository on GitHub with files of Luau. `require` starts with its `init.luau` or `init.lua`, at the top or else in `src`. Without one, scripts
+load its files one by one. For a new version,
 push a tag such as `v1.2.0` and make a release of it. In `init.luau`, `@self/file` is a file next to it.
 
 If the package uses others, commit the `loom.config.luau` that `neoc install` has written. The `name` in it is the one that `require` gets in new

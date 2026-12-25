@@ -11,6 +11,8 @@ mod edit;
 
 /// Enough for any file that a person writes. A file without a limit could use up the stack.
 const DEEPEST: usize = 32;
+/// In bytes. A larger file could use up the memory, because each `1,` in it becomes a value.
+const LARGEST: usize = 1 << 20;
 
 const KEYWORDS: [&str; 21] = [
     "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in", "local",
@@ -55,6 +57,8 @@ struct Entry {
     place: Range<usize>,
     /// Where the `,` or `;` behind it is.
     separator: Option<usize>,
+    /// Between its name and the separator, or what comes next.
+    comments: Vec<Range<usize>>,
 }
 
 impl Table {
@@ -95,11 +99,24 @@ impl Value {
 
 /// The table that a file returns.
 pub fn parse(file: &str) -> Result<Table, Error> {
-    let mut reader = Reader { file, at: 0 };
+    check_size(file)?;
+    let mut reader = Reader {
+        file,
+        at: 0,
+        comments: Vec::new(),
+    };
     reader.file().map_err(|Mistake { at, what }| {
         let line = file[..at].matches('\n').count() + 1;
         format!("line {line}: {what}")
     })
+}
+
+/// For all files of settings that can come with a package.
+pub fn check_size(file: &str) -> Result<(), Error> {
+    if file.len() > LARGEST {
+        return Err(format!("it is larger than {LARGEST} bytes"));
+    }
+    Ok(())
 }
 
 struct Mistake {
@@ -150,6 +167,8 @@ fn is_number(word: &str) -> bool {
 struct Reader<'a> {
     file: &'a str,
     at: usize,
+    /// Those that it has skipped.
+    comments: Vec<Range<usize>>,
 }
 
 impl<'a> Reader<'a> {
@@ -216,23 +235,28 @@ impl<'a> Reader<'a> {
     fn skip_space(&mut self) -> Result<(), Mistake> {
         loop {
             self.at = self.file.len() - self.rest().trim_ascii_start().len();
+            let start = self.at;
             if !self.take("--") {
                 return Ok(());
             }
             if self.long_text()?.is_none() {
                 self.at += self.rest().find('\n').unwrap_or(self.rest().len());
             }
+            self.comments.push(start..self.at);
         }
+    }
+
+    /// The `=` between the two `[` of such a text, and what is behind them.
+    fn long_text_start(&self) -> Option<(&'a str, &'a str)> {
+        let start = self.rest().strip_prefix('[')?;
+        let after_level = start.trim_start_matches('=');
+        let level = &start[..start.len() - after_level.len()];
+        Some((level, after_level.strip_prefix('[')?))
     }
 
     /// Reads what is in `[[...]]`, `[=[...]=]` and so on. `None` if there is something else.
     fn long_text(&mut self) -> Result<Option<&'a str>, Mistake> {
-        let Some(start) = self.rest().strip_prefix('[') else {
-            return Ok(None);
-        };
-        let after_level = start.trim_start_matches('=');
-        let level = &start[..start.len() - after_level.len()];
-        let Some(text) = after_level.strip_prefix('[') else {
+        let Some((level, text)) = self.long_text_start() else {
             return Ok(None);
         };
         let end = format!("]{level}]");
@@ -379,6 +403,7 @@ impl<'a> Reader<'a> {
                 return Err(self.not_data());
             }
             let start = self.at;
+            let comments_before = self.comments.len();
             let name = self.name()?;
             let value = self.value(depth)?;
             let place = start..self.at;
@@ -388,6 +413,7 @@ impl<'a> Reader<'a> {
             let entry = Entry {
                 place,
                 separator: has_separator.then_some(separator),
+                comments: self.comments[comments_before..].to_vec(),
             };
             table.last_entry = Some(entry.clone());
             match name {
@@ -403,9 +429,7 @@ impl<'a> Reader<'a> {
     /// Reads `name =` or `["name"] =`. `None` if the next entry has no name.
     fn name(&mut self) -> Result<Option<String>, Mistake> {
         let start = self.at;
-        let is_long_text = self.long_text()?.is_some();
-        self.at = start;
-        if is_long_text {
+        if self.long_text_start().is_some() {
             return Ok(None);
         }
         let name = if self.take("[") {
@@ -515,6 +539,7 @@ return { -- ü
         ] {
             assert!(error(file).starts_with(start), "{}", error(file));
         }
+        assert!(error(&" ".repeat(LARGEST + 1)).contains("is larger than"));
         assert!(error("return 1").contains("must return a table"));
         assert!(error("return { a = \"b\n\" }").contains("a text has no end"));
         assert!(error("return {} --[[").contains("a text or comment has no end"));

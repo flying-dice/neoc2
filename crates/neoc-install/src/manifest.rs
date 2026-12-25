@@ -141,7 +141,7 @@ fn parse_source(source: &str) -> Result<Repository, Error> {
     let path = path.strip_prefix('/');
     let path = path.filter(|_| server.eq_ignore_ascii_case(GITHUB));
     let repository = path.map(|path| path.trim_end_matches('/'));
-    let repository = repository.map(|path| path.strip_suffix(".git").unwrap_or(path).parse());
+    let repository = repository.map(str::parse);
     // Without the address: people also copy one with a password in it.
     repository.and_then(Result::ok).ok_or_else(|| {
         format!("its `source` is not the address of a repository, such as `{GITHUB}/example/pears`")

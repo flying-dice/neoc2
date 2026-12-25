@@ -20,8 +20,9 @@ impl Repository {
 impl FromStr for Repository {
     type Err = Error;
 
+    /// Also as `git clone` takes it, with `.git` at the end. GitHub has no names that end so.
     fn from_str(text: &str) -> Result<Self, Error> {
-        let parts = text.split_once('/');
+        let parts = text.strip_suffix(".git").unwrap_or(text).split_once('/');
         let parts = parts.filter(|(owner, name)| names::is_valid(owner) && names::is_valid(name));
         let Some((owner, name)) = parts else {
             return Err(format!(
@@ -133,6 +134,8 @@ mod tests {
     fn a_release_is_written_as_github_names_it() {
         let release: Release = "Example/Pears@1.2.0".parse().unwrap();
         assert_eq!(release.to_string(), "example/pears@v1.2.0");
+        let copied: Repository = "example/pears.git".parse().unwrap();
+        assert_eq!(copied, release.repository);
     }
 
     #[test]

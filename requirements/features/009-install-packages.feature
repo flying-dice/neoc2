@@ -242,7 +242,7 @@ Feature: Install packages
         | init.luau | return 5 |
       And `example/pears` has released `v1.0.0`, which uses `example/plums@v1.0.0`, with the files:
         | .luaurc   | { "aliases": { "plums": "./neoc_packages/github.com/example/plums@v1.0.0/plums", "src": "./src" } } |
-        | src/.luaurc | { "aliases": { "plums": "./neoc_packages/plums" } } |
+        | src/.luaurc | { "aliases": { "plums": "../neoc_packages/plums" } } |
       When I run `neoc install example/pears`
       Then the `.luaurc` of `example/pears@v1.0.0` does not contain "plums"
       And `neoc_packages/github.com/example/pears@v1.0.0/pears/src/.luaurc` does not contain "plums"
