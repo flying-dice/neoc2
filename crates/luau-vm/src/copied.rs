@@ -1,4 +1,4 @@
-//! Values on their way from one VM to another, which share no memory.
+//! Values on their way between a script and its worker, whose VMs share no memory.
 
 use std::{
     collections::{HashMap, hash_map::Entry},

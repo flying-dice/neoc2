@@ -66,8 +66,8 @@ pub const LUA_BREAK: c_int = 6;
 pub const LUA_MULTRET: c_int = -1;
 pub const LUA_COSUS: c_int = 1;
 pub const LUA_COFIN: c_int = 3;
-pub const LUA_GCCOLLECT: c_int = 2;
 pub const LUA_COERR: c_int = 4;
+pub const LUA_GCCOLLECT: c_int = 2;
 
 mod require;
 pub use require::*;

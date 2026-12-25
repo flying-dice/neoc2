@@ -447,8 +447,11 @@ impl Serving {
 
 /// A call of the worker, as `worker.luau` holds it. It can be answered once. The caller hears of it when Luau has collected this
 /// without an answer. Scripts cannot make one, or get at that of another call.
-struct PendingCall {
-    reply: Cell<Option<oneshot::Sender<Reply>>>,
+type PendingCall = Cell<Option<OpenCall>>;
+
+struct OpenCall {
+    reply: oneshot::Sender<Reply>,
+    /// Counts it in [`Serving::open_calls`].
     _open: Rc<()>,
 }
 
@@ -469,10 +472,10 @@ unsafe fn push_request(l: *mut lua_State, request: Request, open: Rc<()>) -> c_i
     // SAFETY: as above, and Luau gives it as much memory as this needs.
     unsafe {
         let memory = lua_newuserdatatagged(l, size_of::<PendingCall>(), PENDING_CALL_TAG);
-        memory.cast::<PendingCall>().write(PendingCall {
-            reply: Cell::new(Some(request.reply)),
+        memory.cast::<PendingCall>().write(Cell::new(Some(OpenCall {
+            reply: request.reply,
             _open: open,
-        });
+        })));
         lua_pushnumber(l, request.function as f64);
         2 + request.arguments.push(l)
     }
@@ -486,9 +489,9 @@ unsafe fn reply(l: *mut lua_State, reply: Reply) {
     // SAFETY: as above. Only `push_request` makes something with this tag.
     unsafe {
         let call = lua_touserdatatagged(l, 1, PENDING_CALL_TAG).cast::<PendingCall>();
-        if let Some(sender) = call.as_ref().and_then(|call| call.reply.take()) {
+        if let Some(call) = call.as_ref().and_then(Cell::take) {
             // It fails if the caller was cancelled.
-            let _ = sender.send(reply);
+            let _ = call.reply.send(reply);
         }
     }
 }

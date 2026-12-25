@@ -1,11 +1,20 @@
 mod arguments;
 mod files;
 mod lute;
+mod permissions;
 mod program;
 
-use std::{error::Error, ffi::CString, fs, path::Path, process::ExitCode, thread};
+use std::{
+    error::Error,
+    ffi::CString,
+    fs,
+    io::{self, Write},
+    path::Path,
+    process::ExitCode,
+    thread,
+};
 
-use luau_vm::{Files, Module, Vm, task_functions, worker_functions};
+use luau_vm::{Files, Module, Permissions, Vm, task_functions, worker_functions};
 
 use crate::{arguments::Arguments, files::FilesAndLibrary};
 
@@ -25,31 +34,35 @@ const VM: Module = Module {
     refused: Vec::new,
 };
 
+const USAGE: &str = "usage: neoc [--no-native] [--allow=PERMISSION,...] FILE [ARGUMENT...]";
+
 fn main() -> ExitCode {
-    let arguments = Arguments::get();
-    let Some(file) = arguments.of_script.first().map(Path::new) else {
-        eprintln!("usage: neoc [--no-native] FILE [ARGUMENT...]");
-        return ExitCode::FAILURE;
-    };
-    if let Err(error) = run_with_enough_stack(file, arguments.wants_native_code) {
-        eprintln!("{error}");
-        return ExitCode::FAILURE;
-    }
     // Returning, unlike `process::exit`, writes out what C still holds of the script's output.
-    ExitCode::SUCCESS
+    let Err(error) = run_command_line() else {
+        return ExitCode::SUCCESS;
+    };
+    // If nobody can read the error, the status still says it. `eprintln!` would panic.
+    let _ = writeln!(io::stderr(), "{error}");
+    ExitCode::FAILURE
+}
+
+fn run_command_line() -> Outcome {
+    let arguments = Arguments::get().map_err(|error| format!("{error}\n{USAGE}"))?;
+    let file = arguments.of_script.first().ok_or(USAGE)?;
+    run_with_enough_stack(Path::new(file), arguments)
 }
 
 type Outcome = Result<(), Box<dyn Error + Send + Sync>>;
 
 /// On the first thread if it has enough, because another one takes a tenth of the time that `neoc` needs to start.
-fn run_with_enough_stack(file: &Path, wants_native_code: bool) -> Outcome {
+fn run_with_enough_stack(file: &Path, arguments: &'static Arguments) -> Outcome {
     if has_enough_stack() {
-        return run(file, wants_native_code);
+        return run(file, arguments);
     }
     thread::scope(|scope| {
         let thread = thread::Builder::new().stack_size(Vm::STACK_SIZE);
         thread
-            .spawn_scoped(scope, || run(file, wants_native_code))?
+            .spawn_scoped(scope, || run(file, arguments))?
             .join()
             .unwrap()
     })
@@ -69,7 +82,7 @@ fn has_enough_stack() -> bool {
     true
 }
 
-fn run(file: &Path, wants_native_code: bool) -> Outcome {
+fn run(file: &Path, arguments: &'static Arguments) -> Outcome {
     let source = fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let files = FilesAndLibrary::new();
     // Behind a `=`, a script can run but not load files, because nobody knows where to look for them.
@@ -79,18 +92,23 @@ fn run(file: &Path, wants_native_code: bool) -> Outcome {
     };
     let name = [sign, name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;
-    new_vm(files, wants_native_code)?.run(&name, &source)?;
+    new_vm(files, arguments)?.run(&name, &source)?;
     Ok(())
 }
 
 /// For the script and for each of its workers, which can do the same.
-fn new_vm(files: FilesAndLibrary, wants_native_code: bool) -> Result<Vm, luau_vm::Error> {
-    let mut vm = if wants_native_code {
+fn new_vm(files: FilesAndLibrary, arguments: &'static Arguments) -> Result<Vm, luau_vm::Error> {
+    let mut vm = if arguments.wants_native_code {
         Vm::new()?
     } else {
         Vm::without_native_code()?
     };
-    vm.add_require(files, MODULES)?;
-    vm.add_workers(move || new_vm(FilesAndLibrary::new(), wants_native_code));
+    let permissions = Permissions {
+        allowed: arguments.allowed.clone(),
+        needed_for: permissions::needed_for,
+        how_to_allow: |missing| format!("To allow it, run neoc with --allow={missing}"),
+    };
+    vm.add_require(files, MODULES, permissions)?;
+    vm.add_workers(move || new_vm(FilesAndLibrary::new(), arguments));
     Ok(vm)
 }

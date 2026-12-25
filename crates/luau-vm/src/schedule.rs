@@ -86,7 +86,7 @@ pub(crate) struct Schedule {
     calls: Option<Calls>,
 }
 
-/// The async Rust functions that are running.
+/// The async Rust functions that are running, and the futures of [`Schedule::watch`].
 struct Calls {
     runtime: LocalRuntime,
     sender: UnboundedSender<Event>,

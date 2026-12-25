@@ -34,6 +34,12 @@ CHECK_FIELD(lua_Debug, 1, what, const char*);
 CHECK_FIELD(lua_Debug, 2, source, const char*);
 CHECK_FIELD(lua_Debug, 3, short_src, const char*);
 CHECK_FIELD(lua_Debug, 4, linedefined, int);
+static_assert(offsetof(lua_Debug, currentline) == offsetof(lua_Debug, linedefined) + 4);
+static_assert(offsetof(lua_Debug, protoid) == offsetof(lua_Debug, linedefined) + 8);
+static_assert(offsetof(lua_Debug, bytecodeid) == offsetof(lua_Debug, linedefined) + 12);
+static_assert(offsetof(lua_Debug, nupvals) == offsetof(lua_Debug, linedefined) + 16);
+static_assert(offsetof(lua_Debug, nparams) == offsetof(lua_Debug, linedefined) + 17);
+static_assert(offsetof(lua_Debug, isvararg) == offsetof(lua_Debug, linedefined) + 18);
 CHECK_FIELD(lua_Debug, 7, userdata, void*);
 static_assert(sizeof(lua_Debug) == 8 * sizeof(void*) + 256);
 
@@ -54,8 +60,8 @@ static_assert(LUA_BREAK == 6);
 static_assert(LUA_MULTRET == -1);
 static_assert(LUA_COSUS == 1);
 static_assert(LUA_COFIN == 3);
-static_assert(LUA_GCCOLLECT == 2);
 static_assert(LUA_COERR == 4);
+static_assert(LUA_GCCOLLECT == 2);
 
 CHECK(lua_callbacks, lua_Callbacks* (*)(lua_State*));
 CHECK(lua_callyieldable, int (*)(lua_State*, int, int));

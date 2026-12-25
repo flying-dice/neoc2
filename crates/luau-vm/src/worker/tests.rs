@@ -15,7 +15,7 @@ use std::{
 use luau_sys::lua_newstate;
 
 use crate::{
-    Error, Files, Module, Vm, task_functions,
+    Error, Files, Module, Permissions, Vm, task_functions,
     tests::{ALLOCATIONS_LEFT, allocate},
     worker_functions,
 };
@@ -124,7 +124,11 @@ fn worker_vm() -> Result<Vm, Error> {
 fn worker_vm_with(counted: Arc<()>) -> Result<Vm, Error> {
     // Without native code, which takes long to make under valgrind.
     let mut vm = Vm::without_native_code()?;
-    vm.add_require(Shop { _counted: counted }, MODULES)?;
+    vm.add_require(
+        Shop { _counted: counted },
+        MODULES,
+        Permissions::everything(),
+    )?;
     vm.add_workers(worker_vm);
     Ok(vm)
 }
@@ -393,6 +397,7 @@ fn a_vm_without_workers_says_so() {
             _counted: Arc::default(),
         },
         MODULES,
+        Permissions::everything(),
     )
     .unwrap();
     let error = vm.run(c"@main.luau", b"require('@neoc/vm').create('./echo')");
@@ -413,6 +418,7 @@ fn running_out_of_memory_leaves_the_vm_in_order() {
             _counted: Arc::default(),
         },
         MODULES,
+        Permissions::everything(),
     )
     .unwrap();
     vm.add_workers(worker_vm);
