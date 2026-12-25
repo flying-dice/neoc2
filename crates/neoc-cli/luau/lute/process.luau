@@ -38,7 +38,7 @@ local function optional_text(value: unknown, caller: string): string?
 	return if value == nil then nil else text(value, caller)
 end
 
-type NormalizedOptions = { cwd: string?, stdio: string, env: { string } }
+type NormalizedOptions = { cwd: string?, stdio: string, extra_variables: { string } }
 
 -- As Rust takes it: each name, and behind it the value.
 local function read_environment(env: unknown, caller: string): { string }
@@ -62,7 +62,7 @@ local function read_options(options: unknown, caller: string): NormalizedOptions
 	local given = (options or {}) :: { [string]: unknown }
 	local cwd = optional_text(given.cwd, caller)
 	local stdio = optional_text(given.stdio, caller)
-	return { cwd = cwd, stdio = stdio or "default", env = read_environment(given.env, caller) }
+	return { cwd = cwd, stdio = stdio or "default", extra_variables = read_environment(given.env, caller) }
 end
 
 local function result(status: number?, signal: number?, stdout: string, stderr: string): ProcessResult
@@ -120,7 +120,7 @@ return table.freeze({
 		local settings = read_options(options, "run")
 		-- The program can write to the same place, after what this script has printed so far.
 		program.flush_output()
-		return result(process.run(name, arguments, settings.cwd, settings.env, settings.stdio))
+		return result(process.run(name, arguments, settings.cwd, settings.extra_variables, settings.stdio))
 	end,
 	system = function(command: string, options: ProcessSystemOptions?): ProcessResult
 		if type(command) ~= "string" then
@@ -131,6 +131,6 @@ return table.freeze({
 		local settings = read_options(options, "system")
 		local shell = if options then optional_text(options.system, "system") else nil
 		program.flush_output()
-		return result(process.run_in_shell(command, shell, settings.cwd, settings.env, settings.stdio))
+		return result(process.run_in_shell(command, shell, settings.cwd, settings.extra_variables, settings.stdio))
 	end,
 })

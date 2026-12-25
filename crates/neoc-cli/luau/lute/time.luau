@@ -51,7 +51,7 @@ local function check(is_right: boolean, message: string)
 end
 
 -- Makes durations from a number of this unit, which is at least a second long.
-local function from_unit(seconds_per_unit: number): (count: number) -> Duration
+local function constructor_for_unit(seconds_per_unit: number): (count: number) -> Duration
 	return function(count)
 		check(count >= 0, "duration cannot be negative")
 		local seconds = count * seconds_per_unit
@@ -59,7 +59,7 @@ local function from_unit(seconds_per_unit: number): (count: number) -> Duration
 	end
 end
 
-local function from_part_of_second(parts_per_second: number): (number) -> Duration
+local function constructor_for_part_of_second(parts_per_second: number): (number) -> Duration
 	local nanoseconds_per_part = NANOSECONDS_PER_SECOND / parts_per_second
 	return function(count)
 		check(count >= 0, "duration cannot be negative")
@@ -72,14 +72,14 @@ local duration = table.freeze({
 		check(seconds >= 0 and subsecnanos >= 0, "duration components cannot be negative")
 		return from_parts(seconds // 1, subsecnanos // 1)
 	end,
-	nanoseconds = from_part_of_second(NANOSECONDS_PER_SECOND),
-	microseconds = from_part_of_second(MICROSECONDS_PER_SECOND),
-	milliseconds = from_part_of_second(MILLISECONDS_PER_SECOND),
-	seconds = from_unit(1),
-	minutes = from_unit(SECONDS_PER_MINUTE),
-	hours = from_unit(SECONDS_PER_HOUR),
-	days = from_unit(SECONDS_PER_DAY),
-	weeks = from_unit(SECONDS_PER_WEEK),
+	nanoseconds = constructor_for_part_of_second(NANOSECONDS_PER_SECOND),
+	microseconds = constructor_for_part_of_second(MICROSECONDS_PER_SECOND),
+	milliseconds = constructor_for_part_of_second(MILLISECONDS_PER_SECOND),
+	seconds = constructor_for_unit(1),
+	minutes = constructor_for_unit(SECONDS_PER_MINUTE),
+	hours = constructor_for_unit(SECONDS_PER_HOUR),
+	days = constructor_for_unit(SECONDS_PER_DAY),
+	weeks = constructor_for_unit(SECONDS_PER_WEEK),
 })
 
 local function in_seconds(span: Span): number

@@ -157,16 +157,8 @@ fn signatures_on_any_system(signatures: &[(&Binding, Systems)]) -> Vec<String> {
     let calls = calls.into_iter().map(|(kinds, bindings)| {
         let mut merged = bindings[0].clone();
         for (place, parameter) in merged.parameters.iter_mut().enumerate() {
-            let mut all = bindings.iter().map(|one| &one.parameters[place].of.luau);
-            let first = required(&bindings[0].parameters[place].of.luau);
-            let is_same = all.clone().all(|other| required(other) == first);
-            let of = if is_same { first } else { &kinds[place] }.clone();
-            let is_optional = all.all(|other| matches!(other, LuauType::Optional(_)));
-            parameter.of.luau = if is_optional {
-                LuauType::Optional(Box::new(of))
-            } else {
-                of
-            };
+            let all = bindings.iter().map(|one| &one.parameters[place].of.luau);
+            parameter.of.luau = type_on_all_systems(&all.collect::<Vec<_>>(), &kinds[place]);
         }
         let mut results = Vec::new();
         let has_several = |binding: &&Binding| matches!(binding.result.luau, LuauType::Several(_));
@@ -189,6 +181,19 @@ fn signatures_on_any_system(signatures: &[(&Binding, Systems)]) -> Vec<String> {
         }
     });
     calls.collect()
+}
+
+/// The type of a parameter that has these on several systems. It is `kind` if they are not the same. A script can only leave
+/// it out if it can on every system.
+fn type_on_all_systems(all: &[&LuauType], kind: &LuauType) -> LuauType {
+    let first = required(all[0]);
+    let is_same = all.iter().all(|one| required(one) == first);
+    let of = if is_same { first } else { kind }.clone();
+    if all.iter().all(|one| matches!(one, LuauType::Optional(_))) {
+        LuauType::Optional(Box::new(of))
+    } else {
+        of
+    }
 }
 
 /// The type without the choice to leave it out.

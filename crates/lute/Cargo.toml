@@ -14,8 +14,5 @@ sha1 = "0.11"
 sha2 = "0.11"
 sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
 
-[target.'cfg(not(unix))'.dependencies]
-same-file = "1"
-
 [dev-dependencies]
 tempfile = "3"
