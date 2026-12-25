@@ -228,9 +228,9 @@ pub mod held {
         Borrows(text)
     }
 
-    pub struct Of<T>(pub T);
-    pub fn of_a_number() -> Of<u32> {
-        Of(0)
+    pub struct WithParameter<T>(pub T);
+    pub fn with_a_number() -> WithParameter<u32> {
+        WithParameter(0)
     }
 
     /// No thread but the one of the script has it.

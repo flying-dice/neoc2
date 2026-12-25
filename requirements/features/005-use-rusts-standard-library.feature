@@ -1,11 +1,13 @@
-@next
 Feature: Use Rust's standard library
   As a script author
   I want Rust's standard library as a Luau module
   So that I get fast, proven building blocks without writing any Rust
 
-  The module is generated from Rust itself, with nothing written by hand, and keeps Rust's names.
+  The module is generated from Rust itself, and keeps Rust's names. By hand, `neoc` only changes `process.exit`, so that no output is lost, and
+  refuses the few functions that would only do harm in a script.
+  Objects, such as a `BTreeMap`, are still to come.
 
+  @next
   Scenario: Keep items in order
     Given a file `main.luau` containing:
       """
@@ -24,16 +26,34 @@ Feature: Use Rust's standard library
       pears 3
       """
 
+  Scenario: Read a file
+    Given a file `pears.txt` containing:
+      """
+      3 pears
+      """
+    And a file `main.luau` containing:
+      """
+      local std = require("@rust/std")
+      print(std.fs.read_to_string("pears.txt"))
+      """
+    When I run `neoc --allow=read main.luau`
+    Then it prints a line containing "3 pears"
+
   Scenario: A failure in Rust is an error that says why
     Given a file `main.luau` containing:
       """
       local std = require("@rust/std")
-      print(std.fs.read_to_string("missing.txt"))
+      local _, problem = pcall(std.fs.read_to_string, "missing.txt")
+      print("it says", problem.code)
+      std.fs.read_to_string("missing.txt")
       """
-    When I run `neoc main.luau`
-    Then it exits with status 1
-    And stderr contains "main.luau:2: No such file or directory"
+    When I run `neoc --allow=read main.luau`
+    Then it prints a line containing "not_found"
+    And it exits with status 1
+    And stderr contains "main.luau:4: "
+    And stderr contains "os error 2"
 
+  @next
   Scenario: A map changed by its own loop is an error, not a crash
     Given a file `main.luau` containing:
       """
@@ -49,6 +69,7 @@ Feature: Use Rust's standard library
     And stderr contains "main.luau:4:"
     And stderr contains "insert"
 
+  @next
   Scenario: A loop that was left does not hold the map
     Given a file `main.luau` containing:
       """
@@ -62,6 +83,7 @@ Feature: Use Rust's standard library
     When I run `neoc main.luau`
     Then stdout is "2"
 
+  @next
   Scenario Outline: What cannot be in a map says so
     Given a file `main.luau` containing:
       """
@@ -77,6 +99,7 @@ Feature: Use Rust's standard library
       | 0 / 0   | 3     | NaN   |
       | "pears" | {}    | table |
 
+  @next
   Scenario: A value that was given away is gone
     Given a file `main.luau` containing:
       """
@@ -100,6 +123,57 @@ Feature: Use Rust's standard library
     Then it exits with status 1
     And stderr contains "transmute is not available: it is unsafe"
 
+  Scenario: What only another system has says so
+    Given a file `main.luau` containing:
+      """
+      local std = require("@rust/std")
+      for _, name in { "unix", "windows" } do
+        local _, message = pcall(function() return std.os[name] end)
+        if type(message) == "string" then print(message) end
+      end
+      """
+    When I run `neoc main.luau`
+    Then it prints a line containing " is not available: scripts only get it on "
+
+  Scenario: A script that ends itself loses nothing that it has printed
+    Given a file `main.luau` containing:
+      """
+      print("before")
+      require("@rust/std").process.exit(3)
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 3
+    And stdout is "before"
+
+  Scenario Outline: What would only do harm in a script is not available in `neoc`
+    Given a file `main.luau` containing:
+      """
+      require("@rust/std").<module>.<name>()
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stderr contains "<name> is not available: <reason>"
+
+    Examples:
+      | module       | name  | reason                                    |
+      | process      | abort | it would lose what the script has printed |
+      | sync.Barrier | wait  | nothing could wake the script again       |
+      | thread       | park  | nothing could wake the script again       |
+
+  Scenario: What Rust gives a script can have methods
+    Given a file `main.luau` containing:
+      """
+      local std = require("@rust/std")
+      local pause = std.time.Duration.from_millis(1500)
+      print(pause:as_secs(), pause:subsec_millis())
+      """
+    When I run `neoc --allow=all main.luau`
+    Then stdout is:
+      """
+      1	500
+      """
+
+  @next
   Scenario: A mistake is found before the script runs
     Given the Luau types of `@rust/std` are installed in my project
     And a file `main.luau` containing:

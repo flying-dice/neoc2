@@ -52,8 +52,8 @@ impl Drop for Uncounted {
 
 /// A thread adds its changes when they are more than this.
 const MOST_UNCOUNTED: isize = 4 << 10;
-/// To collect for less would cost more time than the memory is worth.
-const LEAST_GARBAGE: isize = 64 << 20;
+/// After how much more memory a collection comes, at least. For less, it would cost more time than the memory is worth.
+const LEAST_GROWTH: isize = 64 << 20;
 
 #[inline]
 fn count(change: isize) {
@@ -124,7 +124,7 @@ unsafe impl GlobalAlloc for CountingAllocator {
 /// `l` must be running a call, with room for a few values.
 #[inline]
 pub(crate) unsafe fn collect_if_due(l: *mut lua_State) {
-    if HELD.load(Ordering::Relaxed) > LEAST_GARBAGE {
+    if HELD.load(Ordering::Relaxed) > LEAST_GROWTH {
         // SAFETY: as above.
         unsafe { collect_if_over_threshold(l) };
     }
@@ -157,7 +157,7 @@ unsafe fn next_threshold(l: *mut lua_State) -> isize {
     // SAFETY: as above.
     let in_luau = unsafe { lua_gc(l, LUA_GCCOUNT, 0) } as isize * 1024;
     let held = HELD.load(Ordering::Relaxed);
-    held.saturating_add(held.max(in_luau).max(LEAST_GARBAGE))
+    held.saturating_add(held.max(in_luau).max(LEAST_GROWTH))
 }
 
 /// The one of this VM. The first call makes it, with the least there can be: no collection has set another one yet.
@@ -177,7 +177,7 @@ unsafe fn threshold_of(l: *mut lua_State) -> *const Cell<isize> {
         if !is_there {
             lua_settop(l, -2);
             let memory = lua_newuserdatatagged(l, size_of::<Cell<isize>>(), 0);
-            memory.cast::<Cell<isize>>().write(Cell::new(LEAST_GARBAGE));
+            memory.cast::<Cell<isize>>().write(Cell::new(LEAST_GROWTH));
             lua_pushvalue(l, -1);
             lua_rawsetptagged(
                 l,
