@@ -53,6 +53,7 @@ pub use require::*;
 unsafe extern "C-unwind" {
     pub fn lua_callbacks(l: *mut lua_State) -> *mut lua_Callbacks;
     pub fn lua_callyieldable(l: *mut lua_State, arguments: c_int, results: c_int) -> c_int;
+    pub fn lua_call(l: *mut lua_State, arguments: c_int, results: c_int);
     pub fn lua_checkstack(l: *mut lua_State, space: c_int) -> c_int;
     pub fn lua_close(l: *mut lua_State);
     pub fn lua_concat(l: *mut lua_State, n: c_int);
@@ -92,6 +93,7 @@ unsafe extern "C-unwind" {
     pub fn lua_ref(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_remove(l: *mut lua_State, index: c_int);
     pub fn lua_replace(l: *mut lua_State, index: c_int);
+    pub fn lua_resetthread(l: *mut lua_State);
     pub fn lua_resume(l: *mut lua_State, from: *mut lua_State, arguments: c_int) -> c_int;
     pub fn lua_setfield(l: *mut lua_State, index: c_int, name: *const c_char);
     pub fn lua_setlightuserdataname(l: *mut lua_State, tag: c_int, name: *const c_char);

@@ -5,7 +5,6 @@
 //! ready there. Reading arguments, returning and raising, which can all raise, happen outside.
 
 use std::{
-    any::Any,
     ffi::c_int,
     fmt::Display,
     mem,
@@ -15,7 +14,7 @@ use std::{
 
 use crate::{
     integer::{Kind, whole},
-    schedule::{Call, Finish, catch_panic},
+    schedule::{Call, Finish, Panic, catch_panic},
     state::{Returned, State},
 };
 
@@ -143,7 +142,7 @@ macro_rules! function {
 impl<F, R> AsyncFunction<(), R> for F
 where
     F: AsyncFn() -> R + Copy + 'static,
-    R: for<'call> Outcome<During<'call> = R> + 'static,
+    R: for<'call> Outcome<During<'call> = R, Value: Value<During<'call> = R::Value>> + 'static,
 {
     const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
 
@@ -160,7 +159,7 @@ macro_rules! async_function {
             // As for the other functions.
             F: AsyncFn($($Argument),*) -> R + for<'call> AsyncFn($($Argument::During<'call>),*) -> R + Copy + 'static,
             $($Argument: Argument,)*
-            R: for<'call> Outcome<During<'call> = R> + 'static,
+            R: for<'call> Outcome<During<'call> = R, Value: Value<During<'call> = R::Value>> + 'static,
         {
             const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
 
@@ -176,13 +175,16 @@ macro_rules! async_function {
 
 fn finish_later<R>(call: impl Future<Output = R> + 'static) -> Call
 where
-    R: for<'call> Outcome<During<'call> = R> + 'static,
+    R: for<'call> Outcome<During<'call> = R, Value: Value<During<'call> = R::Value>> + 'static,
 {
     Box::pin(async move {
-        let result = catch_panic(call).await;
+        // The script may drop this without looking at it, so nothing in it may panic then.
+        let result = catch_panic(async { R::into_result(call.await) })
+            .await
+            .map_err(message_of);
         let finish: Finish = Box::new(move |state| match result {
-            Ok(outcome) => return_or_raise::<R>(state, || outcome),
-            Err(panic) => raise_panic(&state, panic),
+            Ok(result) => give_or_raise::<R::Value>(result, state),
+            Err(message) => raise_panic(&state, &message),
         });
         finish
     })
@@ -211,25 +213,41 @@ fn return_or_raise<'call, R: Outcome>(
 ) -> Returned<'call> {
     // Unwind safe: `function` owns or borrows nothing that is used again after a panic.
     match catch_unwind(AssertUnwindSafe(|| R::into_result(function()))) {
-        Ok(Ok(value)) => R::Value::give(value, state),
-        Ok(Err(failure)) => state.raise_with_code(&failure.code, &failure.message),
-        Err(panic) => raise_panic(&state, panic),
+        Ok(result) => give_or_raise::<R::Value>(result, state),
+        Err(panic) => raise_panic(&state, &message_of(panic)),
+    }
+}
+
+#[inline]
+fn give_or_raise<'call, V: Value>(
+    result: Result<V::During<'call>, Failure>,
+    state: State<'call>,
+) -> Returned<'call> {
+    match result {
+        Ok(value) => V::give(value, state),
+        Err(failure) => state.raise_with_code(&failure.code, &failure.message),
     }
 }
 
 #[cold]
-fn raise_panic(state: &State<'_>, panic: Box<dyn Any + Send>) -> ! {
+fn raise_panic(state: &State<'_>, message: &str) -> ! {
+    state.raise(&format!("{}: {message}", state.function_name()))
+}
+
+/// What a function said when it panicked.
+#[cold]
+fn message_of(panic: Panic) -> String {
     let said = panic
         .downcast_ref::<&str>()
         .copied()
         .or(panic.downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("panicked");
-    let message = format!("{}: {said}", state.function_name());
+        .unwrap_or("panicked")
+        .to_owned();
     // What a function panics with can panic again when dropped. Then that is not dropped.
     if let Err(again) = catch_unwind(AssertUnwindSafe(|| drop(panic))) {
         mem::forget(again);
     }
-    state.raise(&message)
+    said
 }
 
 /// For what is copied, so it does not matter how long something is borrowed.

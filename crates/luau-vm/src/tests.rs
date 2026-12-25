@@ -266,7 +266,7 @@ fn an_error_has_a_code_a_message_and_a_place() {
 }
 
 /// Panics when dropped, with another of its kind.
-struct PanicsWhenDropped;
+pub(crate) struct PanicsWhenDropped;
 
 impl Drop for PanicsWhenDropped {
     fn drop(&mut self) {

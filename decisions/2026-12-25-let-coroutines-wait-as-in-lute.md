@@ -16,7 +16,7 @@ Lute expect its `task`. [We compared](../.journal/2026-12-25-consult-waiting.md)
 ## Decision
 
 - **A task is a Luau coroutine**, and its functions are those of Lute's `task`. Whatever waits suspends its coroutine, as in Lute.
-- **One thread owns the VM and the schedule.** Nothing interrupts a task, so no other changes a value between two waits. There are no locks.
+- **One thread owns the VM and the schedule.** Nothing interrupts a task, so no other changes a value until it waits, or starts or resumes one itself. There are no locks.
 - **An `async` Rust function is offered as it is.** It runs on the same thread, on tokio, which starts when a script first has to wait.
 - **A call of such a function always lets others go on**, also if its result is there at once. So the order never depends on how fast something was.
 - **A script ends when nothing is left to do.** If its main coroutine still waits then, for something that can never happen, that is an error.
@@ -32,9 +32,9 @@ Lute expect its `task`. [We compared](../.journal/2026-12-25-consult-waiting.md)
 - The futures need not be safe to share between threads. A Rust function that blocks holds up the script, unless it uses
   `tokio::task::spawn_blocking`, and nothing can stop such work once it runs.
 - Cancelling a coroutine drops the future that it waits for.
-- When a script fails, coroutines that wait still run what they left for their end, but that cannot wait. If one was already doing so, and waits, the
-  rest of it does not run.
-- A coroutine that something else resumes keeps the turn it had from `defer` or `delay`, until it ends or waits itself.
+- When a script fails, its coroutines still run what they left for their end, but that cannot wait: the failed one has until its first wait, and in the others a wait is
+  an error. Nothing is left to do then, so no error can be lost while something waits.
+- `coroutine.resume` leaves a coroutine the turn it had from `defer` or `delay`, until it ends or waits itself. `task.spawn` and `task.resume` take that turn.
 - A host that is async itself runs scripts on another thread, such as with `spawn_blocking`. Otherwise a script that waits gets an error.
 - Calls that do not wait cost what they did. The program grows by about 170 KB, and a run of a script by 13,000 instructions, 0.5% of the smallest one.
 - Open: a timer that does not keep the script alive, and groups of tasks that end together. Nothing here stands in their way.

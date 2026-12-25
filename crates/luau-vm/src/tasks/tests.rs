@@ -14,7 +14,7 @@ use tokio::time::sleep;
 
 use crate::{
     Coded, Error, Files, Module, Vm, task_functions,
-    tests::{ALLOCATIONS_LEFT, allocate},
+    tests::{ALLOCATIONS_LEFT, PanicsWhenDropped, allocate},
 };
 
 thread_local! {
@@ -366,6 +366,76 @@ fn a_module_that_waits_does_not_go_on() {
 fn tasks_inside_each_other_end_in_an_error_and_not_in_a_crash() {
     let source = "local function again() task.spawn(again) end again()";
     assert!(failure(source).1.contains("stack overflow"));
+}
+
+/// While another waits for ever, too.
+#[test]
+fn a_script_ends_at_an_error_whatever_is_left_for_the_end() {
+    for finalizer in ["coroutine.yield()", "task.wait(60)", "never()"] {
+        let source = format!(
+            "task.spawn(never)
+            coroutine.finally(coroutine.running(), function() note('cleans') {finalizer} note('up') end)
+            error('no')"
+        );
+        assert_eq!(
+            failure(&source),
+            ("cleans".into(), "main.luau:3: no".into())
+        );
+    }
+}
+
+#[test]
+fn a_closed_task_cannot_be_resumed_by_what_is_left_for_the_end() {
+    let source = "
+        local first = task.delay(60, note, 'never')
+        local second = task.delay(60, note, 'never')
+        coroutine.finally(second, function() note(tostring(coroutine.resume(first))) end)
+        error('no')";
+    assert_eq!(failure(source).0, "false");
+}
+
+/// Without a wait, so nothing but the closing can take them away.
+#[test]
+fn what_is_closed_at_once_leaves_nothing() {
+    let mut vm = vm();
+    let source = "
+        for _ = 1, 1000 do
+            coroutine.close(task.defer(note))
+            coroutine.close(task.delay(60, note))
+            coroutine.close(task.spawn(never))
+        end
+        note(running())";
+    assert_eq!(run_in(&mut vm, source).0, "0");
+}
+
+/// Whether the script takes its result, or has closed the coroutine that waits for it.
+#[test]
+fn an_error_that_panics_when_dropped_ends_nothing_else() {
+    async fn fails_badly() -> Result<(), PanicsWhenDropped> {
+        Err(PanicsWhenDropped)
+    }
+    async fn panics_badly() {
+        std::panic::panic_any(PanicsWhenDropped)
+    }
+    let mut vm = vm();
+    vm.offer_async(c"fails_badly", fails_badly).unwrap();
+    vm.offer_async(c"panics_badly", panics_badly).unwrap();
+    let source = "
+        for _, bad in { fails_badly, panics_badly } do
+            note(select(2, pcall(bad)))
+            local waits
+            task.defer(function() coroutine.close(waits) end)
+            waits = task.spawn(bad)
+            task.wait()
+            task.wait()
+        end";
+    assert_eq!(
+        run_in(&mut vm, source),
+        (
+            "fails_badly: panicked panics_badly: panicked".into(),
+            Ok(())
+        )
+    );
 }
 
 #[test]

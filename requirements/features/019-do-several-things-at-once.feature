@@ -4,7 +4,7 @@ Feature: Do several things at once
   So that my script finishes sooner, and still reads like ordinary code
 
   A task is a Luau coroutine. The functions are those of Lute's `task`. Tasks of one script take turns: one goes on until it waits or ends, and
-  nothing interrupts it, so no other task changes a value between two waits.
+  nothing interrupts it, so no other task changes a value until it waits, or starts or resumes one itself.
 
   A wait suspends the coroutine that waits, as in Lute. If a script makes a coroutine of its own and resumes that itself, it gets control back
   as soon as the coroutine waits.
