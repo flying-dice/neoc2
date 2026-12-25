@@ -102,6 +102,7 @@ Feature: Check scripts against a crate
         shop.refund(sold)
         shop.refund(2)
         print(label, sold + 1, 2 * sold, -shop.owed(), sold < sold, sold:tonumber() + total, `{sold} pears`)
+        print(sold .. shop.owed(), (typeof(sold) :: string) == "u64")
         """
       When I check `main.luau` with Luau's type checker
       Then it finds nothing

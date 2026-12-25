@@ -118,7 +118,8 @@ by hand: save it as `rust/shop.luau`, and have this in `.luaurc`:
 
 - They have every function that the report offers, under the same path, and nothing else. A module or a type is only in there if it has one inside.
 - If Rust lets the caller choose a type, the function has all its signatures, as in `((value: number) -> string) & ((value: string) -> string)`.
-- `u64` and `i64` are types of their own, as in a script. A parameter takes a number too.
+- `u64` and `i64` are types of their own, as in a script. A parameter takes a number too. The checker sees a table with a metatable there, so
+  it does not report `#count`, which is an error in a script. It also knows no such name for `typeof`: write `(typeof(count) :: string) == "u64"`.
 - The names of parameters come from the crate. One that Luau does not take, such as `end`, is left out.
 - The documentation is the crate's own, in front of the function, module or type. Below that of a function that can fail is the code of its error,
   since Luau's types have no word for errors. What a `pub use` adds to the documentation is left out, and so is that of Rust's primitive types.

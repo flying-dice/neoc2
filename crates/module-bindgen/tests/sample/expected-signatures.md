@@ -2,20 +2,20 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 92 | 102 |
+| all | 93 | 105 |
 | associated constant | 0 | 2 |
 | associated function | 7 | 5 |
-| associated type | 0 | 5 |
+| associated type | 0 | 6 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 3 | 0 |
 | field | 0 | 7 |
-| function | 45 | 51 |
-| method | 0 | 14 |
+| function | 46 | 51 |
+| method | 0 | 15 |
 | module | 9 | 0 |
 | static | 0 | 3 |
 | struct | 24 | 0 |
-| trait | 0 | 7 |
+| trait | 0 | 8 |
 | type alias | 1 | 3 |
 | union | 2 | 0 |
 | variant | 0 | 4 |
@@ -65,6 +65,9 @@
 - function `signatures::chosen::twice`: offered as `(f64, f64) -> f64` or `(&str, &str) -> &str`
 - function `signatures::chosen::two`: offered as `(f64, f64) -> f64, or the error 'http_parse_error'` or `(f64, &str) -> f64, or the error 'http_parse_error'` or `(&str, f64) -> &str, or the error 'http_parse_error'` or `(&str, &str) -> &str, or the error 'http_parse_error'`
 - module `signatures::errors`: a table
+- trait `signatures::errors::Find`: not available: scripts only get functions
+- associated type `signatures::errors::Find::Error`: not available: scripts only get functions
+- method `signatures::errors::Find::find`: not available: it belongs to a trait
 - struct `signatures::errors::HTTPParseError`: a table
 - struct `signatures::errors::HTTP_Error`: a table
 - trait `signatures::errors::HasKind`: not available: scripts only get functions
@@ -116,6 +119,7 @@
 - function `signatures::errors::name_with_a_line`: offered as `() -> (), or the error 'http_error'`
 - function `signatures::errors::name_without_a_letter`: offered as `() -> (), or the error 'error'`
 - function `signatures::errors::never`: offered as `() -> u32, or the error 'error'`
+- function `signatures::errors::one_for_each_type`: offered as `(f64) -> u32, or the error 'http_parse_error'` or `(&str) -> u32, or an error by its kind, else 'kind_as_text'`
 - function `signatures::errors::only_fails`: offered as `() -> (), or the error 'http_parse_error'`
 - function `signatures::errors::some_error`: offered as `() -> (), or the error 'error'`
 - module `signatures::kept`: a table

@@ -1,5 +1,7 @@
 //! The calls that a script can make, as rustc's trait solver sees them with the traits of `luau-vm`.
 
+use std::iter;
+
 use heck::ToSnakeCase;
 use rustc_attr_ir::lang_items::LangItem;
 use rustc_hir::{
@@ -416,22 +418,23 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         signature: FnSig<'tcx>,
         written: FnSig<'tcx>,
     ) -> Result<Vec<Parameter>, Stop<'tcx>> {
-        let mut names = self.parameter_names().iter();
         let inputs = signature.inputs().iter().zip(written.inputs());
+        // A variant has no names for them.
+        let names = self.parameter_names().iter().copied();
         inputs
-            .map(|(&input, &written)| {
-                let name = names.next().copied().flatten();
+            .zip(names.chain(iter::repeat(None)))
+            .map(|((&input, &written), name)| {
                 // rustc checks later whether the function is content with a text that lives so long.
                 let passed = ty::fold_regions(self.tcx, input, |_, _| self.during);
                 if self.implements(self.calls.argument, input)
                     && self.ocx.sub(&self.cause, self.env, passed, input).is_ok()
-                    && let Some(luau) = self.luau_type(input)
                 {
+                    let luau = self.luau_type(input, written, Stage::Arguments)?;
                     return Ok(Parameter {
                         name: name
                             .filter(|name| name.name != kw::Underscore)
                             .map(|name| name.as_str().to_owned()),
-                        of: self.in_both(input, written, luau),
+                        of: self.type_in_both_languages(input, written, luau),
                     });
                 }
                 let reason = format!("it takes `{}`", self.short(input, written));
@@ -465,10 +468,9 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 luau: LuauType::Nothing,
             });
         }
-        if self.implements(self.calls.value, value)
-            && let Some(luau) = self.luau_type(value)
-        {
-            return Ok(self.in_both(value, written, luau));
+        if self.implements(self.calls.value, value) {
+            let luau = self.luau_type(value, written, Stage::Result)?;
+            return Ok(self.type_in_both_languages(value, written, luau));
         }
         let reason = format!("it gives `{}`", self.short(value, written));
         Err(Stop::Refused(Stage::Result, reason))
@@ -525,23 +527,40 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .must_apply_modulo_regions()
     }
 
-    /// What `luau-vm` makes of a type that it takes or gives. `None` for all others.
-    fn luau_type(&self, of: Ty<'tcx>) -> Option<LuauType> {
+    /// What `luau-vm` makes of a type that it takes or gives.
+    fn luau_type(
+        &self,
+        of: Ty<'tcx>,
+        written: Ty<'tcx>,
+        stage: Stage,
+    ) -> Result<LuauType, Stop<'tcx>> {
         match *of.kind() {
-            ty::Int(IntTy::I64) => Some(LuauType::I64),
-            ty::Uint(UintTy::U64) => Some(LuauType::U64),
-            ty::Int(_) | ty::Uint(_) | ty::Float(_) => Some(LuauType::Number),
-            ty::Ref(_, to, Mutability::Not) if to.is_str() => Some(LuauType::Text),
+            ty::Int(IntTy::I64) => Ok(LuauType::I64),
+            ty::Uint(UintTy::U64) => Ok(LuauType::U64),
+            ty::Int(_) | ty::Uint(_) | ty::Float(_) => Ok(LuauType::Number),
+            ty::Ref(_, to, Mutability::Not) if to.is_str() => Ok(LuauType::Text),
             ty::Adt(text, _) if self.tcx.is_lang_item(text.did(), LangItem::String) => {
-                Some(LuauType::Text)
+                Ok(LuauType::Text)
             }
-            ty::Tuple(of) if of.is_empty() => Some(LuauType::Nothing),
-            _ => None,
+            ty::Tuple(of) if of.is_empty() => Ok(LuauType::Nothing),
+            // `luau-vm` has learned a type that the bindgen has not.
+            _ => {
+                let reason = format!(
+                    "the bindgen has no Luau type for `{}`",
+                    self.short(of, written)
+                );
+                Err(Stop::Refused(stage, reason))
+            }
         }
     }
 
     /// A type as a signature has it, for Rust and for Luau.
-    fn in_both(&self, inferred: Ty<'tcx>, written: Ty<'tcx>, luau: LuauType) -> Type {
+    fn type_in_both_languages(
+        &self,
+        inferred: Ty<'tcx>,
+        written: Ty<'tcx>,
+        luau: LuauType,
+    ) -> Type {
         Type {
             rust: self.inferred_or_written(inferred, written).to_string(),
             luau,

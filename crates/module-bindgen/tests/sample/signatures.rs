@@ -112,6 +112,30 @@ pub mod offered {
 
 /// What a script gets when a function fails.
 pub mod errors {
+    /// The error depends on the type that the caller chooses.
+    pub fn one_for_each_type<T: Find>(what: T) -> Result<u32, T::Error> {
+        what.find()
+    }
+
+    pub trait Find {
+        type Error: std::error::Error;
+        fn find(self) -> Result<u32, Self::Error>;
+    }
+
+    impl Find for f64 {
+        type Error = HTTPParseError;
+        fn find(self) -> Result<u32, HTTPParseError> {
+            Err(HTTPParseError)
+        }
+    }
+
+    impl Find for &str {
+        type Error = KindAsText;
+        fn find(self) -> Result<u32, KindAsText> {
+            Err(KindAsText)
+        }
+    }
+
     pub type Outcome<T = u32, E = HTTPParseError> = Result<T, E>;
 
     pub fn name_of_the_type(_: &str) -> Result<u32, HTTPParseError> {

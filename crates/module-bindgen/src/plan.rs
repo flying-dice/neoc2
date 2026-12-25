@@ -75,6 +75,7 @@ pub enum LuauType {
 }
 
 /// Where the code of a function's error comes from. Every code is a name as in `not_found`.
+#[derive(PartialEq)]
 pub enum CodeSource {
     /// From what the error's method `kind()` returns, if that has a name. Otherwise from the name of the
     /// error's type.

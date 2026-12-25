@@ -67,16 +67,11 @@ impl Place<'_> {
 
     fn write(&self, text: &mut String, indentation: &str, name: &str) {
         write_documentation(text, indentation, self.documentation);
-        if let Some(error) = self
-            .bindings
-            .iter()
-            .find_map(|binding| binding.error.as_ref())
-        {
-            if !self.documentation.is_empty() {
-                write_documentation(text, indentation, "\n");
-            }
-            write_documentation(text, indentation, &about_error(error));
+        let errors = about_errors(self.bindings);
+        if !self.documentation.is_empty() && !errors.is_empty() {
+            write_documentation(text, indentation, "\n");
         }
+        write_documentation(text, indentation, &errors);
         *text += indentation;
         if is_luau_name(name) {
             *text += name;
@@ -107,40 +102,56 @@ fn write_documentation(text: &mut String, indentation: &str, documentation: &str
     }
 }
 
-/// Luau's types have no word for errors.
+/// Luau's types have no word for errors. Each choice of types can have an error of its own, or none.
+fn about_errors(bindings: &[Binding]) -> String {
+    let [first, others @ ..] = bindings else {
+        return String::new();
+    };
+    if others.iter().all(|other| other.error == first.error) {
+        let error = first.error.as_ref().map(about_error);
+        return error.map_or(String::new(), |about| format!("If it fails, {about}"));
+    }
+    let failing = bindings.iter().filter_map(|binding| {
+        let about = about_error(binding.error.as_ref()?);
+        Some(format!("If `{}` fails, {about}\n", signature(binding)))
+    });
+    failing.collect()
+}
+
 fn about_error(error: &CodeSource) -> String {
     match error {
-        CodeSource::Fixed(code) => format!("If it fails, the `code` of the error is `{code}`."),
-        CodeSource::Kind { otherwise } => format!(
-            "If it fails, the `code` of the error is the name of its kind, or else `{otherwise}`."
-        ),
+        CodeSource::Fixed(code) => format!("the `code` of the error is `{code}`."),
+        CodeSource::Kind { otherwise } => {
+            format!("the `code` of the error is the name of its kind, or else `{otherwise}`.")
+        }
     }
 }
 
 fn signature(binding: &Binding) -> String {
     let parameters = binding.parameters.iter().map(parameter);
     let parameters = parameters.collect::<Vec<_>>().join(", ");
-    let result = match binding.result.luau {
+    format!("({parameters}) -> {}", name_of(binding.result.luau))
+}
+
+fn parameter(parameter: &Parameter) -> String {
+    let of = name_of(parameter.of.luau);
+    let of = match parameter.of.luau {
+        // `luau-vm` takes whole numbers here too.
+        LuauType::U64 | LuauType::I64 => format!("number | {of}"),
+        LuauType::Nothing | LuauType::Number | LuauType::Text => of.to_owned(),
+    };
+    match &parameter.name {
+        Some(name) if is_luau_name(name) => format!("{name}: {of}"),
+        _ => of,
+    }
+}
+
+fn name_of(luau: LuauType) -> &'static str {
+    match luau {
         LuauType::Nothing => "()",
         LuauType::Number => "number",
         LuauType::Text => "string",
         LuauType::U64 => "u64",
         LuauType::I64 => "i64",
-    };
-    format!("({parameters}) -> {result}")
-}
-
-fn parameter(parameter: &Parameter) -> String {
-    let of = match parameter.of.luau {
-        LuauType::Nothing => "nil",
-        LuauType::Number => "number",
-        LuauType::Text => "string",
-        // `luau-vm` takes whole numbers here too.
-        LuauType::U64 => "number | u64",
-        LuauType::I64 => "number | i64",
-    };
-    match &parameter.name {
-        Some(name) if is_luau_name(name) => format!("{name}: {of}"),
-        _ => of.to_owned(),
     }
 }

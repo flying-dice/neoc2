@@ -17,7 +17,7 @@ export type u64 = typeof(setmetatable({} :: {
     __unm: (u64) -> u64,
     __lt: (u64, u64) -> boolean,
     __le: (u64, u64) -> boolean,
-    __concat: (u64 | number | string, u64 | number | string) -> string,
+    __concat: (u64 | i64 | number | string, u64 | i64 | number | string) -> string,
     __tostring: (u64) -> string,
 }))
 
@@ -37,7 +37,7 @@ export type i64 = typeof(setmetatable({} :: {
     __unm: (i64) -> i64,
     __lt: (i64, i64) -> boolean,
     __le: (i64, i64) -> boolean,
-    __concat: (i64 | number | string, i64 | number | string) -> string,
+    __concat: (u64 | i64 | number | string, u64 | i64 | number | string) -> string,
     __tostring: (i64) -> string,
 }))
 
