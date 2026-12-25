@@ -191,7 +191,7 @@ impl Vm {
     /// own rules, and these modules of Rust functions. Only a script whose name starts with `@` can
     /// use it: what follows is its path.
     ///
-    /// The permissions are for the functions in `modules`, and hold as long as the VM. Loading a Luau file needs
+    /// The permissions are for the functions in `modules`, and stay the same for the life of the VM. Loading a Luau file needs
     /// none. What the host gives with [`offer`](Self::offer) or [`register`](Self::register) is for every script.
     ///
     /// Each VM can try this once. If that fails, such as for too little memory, it stays without
