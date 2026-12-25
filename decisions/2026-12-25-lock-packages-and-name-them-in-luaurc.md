@@ -39,9 +39,12 @@ installed, and [both hurt](../.journal/2026-12-23-the-old-package-manager.md). [
 - When packages change, neoc asks again about an older version that somebody names but nobody gets. If that one is gone from GitHub, it fails.
 - If `neoc install` itself is killed, a folder `.neoc-install-…` stays behind, and a project can be changed in part. Running it again repairs that. The files of the
   user are there at every moment, and a package is there completely or not at all.
-- All of the project must be on one disk, also `neoc_packages` and what a linked `.luaurc` leads to. neoc moves files into place, and fails otherwise.
+- All of the project must be on one disk, also what a linked `.luaurc` leads to. neoc moves files into place, and fails otherwise.
 - Two runs in one project at once change it one after the other, by a lock on `neoc_packages/.lock`, a file that stays. The second one stops if the first has changed
   `neoc.toml`, `neoc.lock` or `.luaurc`, and must be run again. A network drive without locks does not keep them apart.
+- `neoc_packages` and the folders in it cannot be links, because neoc changes and removes what is in them.
+- neoc checks a package when it gets it, and not again on later runs, as Cargo does with a crate that it has unpacked. Whoever has changed or deleted files in
+  `neoc_packages` deletes the folder and runs `neoc install`.
 - Every alias of a project that leads into `neoc_packages` belongs to neoc, which removes it if no package has that name.
 - A project with a `.config.luau` must move its settings to a `.luaurc`, because Luau does not take both, and neoc does not change a program.
 - `neoc` and `neoc-install` must be shipped together.

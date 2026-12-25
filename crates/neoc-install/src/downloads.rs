@@ -1,6 +1,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
+    fs::{self, File},
+    io::{self, Read, Seek, Write},
     path::Path,
 };
 
@@ -20,34 +21,37 @@ use crate::{
 /// The file in a release with the checksums of its native modules, as `sha256sum` prints them.
 const CHECKSUMS: &str = "SHA256SUMS";
 
-/// Gets releases, and keeps the files of those that it had to look into.
+/// Gets releases, and keeps those that it had to look into until they are written.
 pub struct Downloads {
     github: GitHub,
-    files: BTreeMap<Release, Files>,
+    /// Of what was described, until it is written. Not in memory, which many packages could fill.
+    archives: BTreeMap<Release, File>,
 }
 
 impl Downloads {
     pub fn new(github: GitHub) -> Self {
         Self {
             github,
-            files: BTreeMap::new(),
+            archives: BTreeMap::new(),
         }
     }
 
     /// Finds out about a release that nobody has locked yet.
     pub fn describe(&mut self, release: &Release) -> Result<Package, Error> {
-        let files = self.files(release)?;
+        let archive = self.github.archive(release)?;
+        let files = unpack(release, &archive[..])?;
+        self.archives
+            .insert(release.clone(), keep_for_later(&archive)?);
         // Not `join`: this is no path of this system, and looks the same on all of them.
         let origin = format!("{release}/{}", manifest::FILE);
-        if files.has(manifest::FILE) && files.text(manifest::FILE).is_none() {
-            return Err(format!("{}: it is not a text in UTF-8", origin));
-        }
-        let manifest = Manifest::parse(
-            files.text(manifest::FILE).unwrap_or_default(),
-            Path::new(&origin),
-        )?;
+        let text = files.text(manifest::FILE);
+        let text = text.map_err(|error| format!("{release}/{error}"))?;
+        let manifest = Manifest::parse(text.unwrap_or_default(), Path::new(&origin))?;
         let checksum = files.checksum();
-        let has_types = files.text(system::TYPES).is_some();
+        let types = files.text(system::TYPES);
+        let has_types = types
+            .map_err(|error| format!("{release}/{error}"))?
+            .is_some();
         let native = if manifest.systems.is_empty() {
             BTreeMap::new()
         } else {
@@ -65,17 +69,6 @@ impl Downloads {
             dependencies: manifest.dependencies,
             native,
         })
-    }
-
-    fn files(&mut self, release: &Release) -> Result<&Files, Error> {
-        if !self.files.contains_key(release) {
-            let files = Files::unpack(&self.github.archive(release)?);
-            self.files.insert(
-                release.clone(),
-                files.map_err(|error| format!("`{release}`: {error}"))?,
-            );
-        }
-        Ok(&self.files[release])
     }
 
     /// For every system, so that the lock file is good for all of them.
@@ -102,14 +95,17 @@ impl Downloads {
     pub fn write(&mut self, package: &Package, folder: &Path) -> Result<BTreeSet<String>, Error> {
         let release = &package.release;
         let library = self.library(package)?;
-        let files = self.files(release)?;
+        let files = match self.archives.remove(release) {
+            Some(archive) => unpack(release, archive)?,
+            None => unpack(release, &self.github.archive(release)?[..])?,
+        };
         check(&files.checksum(), &package.checksum, &release.to_string())?;
-        let undeclared = undeclared::find(files, package);
+        let undeclared = undeclared::find(&files, package);
 
         let in_folder = |error| in_file(folder, &error);
         let place = files_in(folder, release);
         files.write(&place).map_err(in_folder)?;
-        hide_aliases_of_author(files, &place).map_err(|error| format!("`{release}`: {error}"))?;
+        hide_aliases_of_author(&files, &place).map_err(|error| format!("`{release}`: {error}"))?;
         if let Some(library) = library {
             fs::write(library_in(folder, release), library).map_err(in_folder)?;
         }
@@ -141,14 +137,27 @@ impl Downloads {
     }
 }
 
+fn unpack(release: &Release, archive: impl Read) -> Result<Files, Error> {
+    Files::unpack(archive).map_err(|error| format!("`{release}`: {error}"))
+}
+
+/// A file without a name, which goes away by itself.
+fn keep_for_later(archive: &[u8]) -> Result<File, Error> {
+    let keep = || {
+        let mut file = tempfile::tempfile()?;
+        file.write_all(archive)?;
+        file.rewind()?;
+        Ok(file)
+    };
+    keep().map_err(|error: io::Error| format!("a temporary file: {error}"))
+}
+
 /// The author of a package installs what it uses in the same way. Those aliases lead to folders that are not here, and
 /// would hide the ones that neoc writes for the package.
 fn hide_aliases_of_author(files: &Files, folder: &Path) -> Result<(), Error> {
-    if !files.has(aliases::FILE) {
+    let Some(text) = files.text(aliases::FILE)? else {
         return Ok(());
-    }
-    let text = files.text(aliases::FILE);
-    let text = text.ok_or_else(|| format!("{}: it is not a text in UTF-8", aliases::FILE))?;
+    };
     let text = aliases::replace(text, FROM_PROJECT, &Aliases::new())
         .map_err(|error| format!("{}: {error}", aliases::FILE))?;
     let file = folder.join(aliases::FILE);

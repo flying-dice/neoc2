@@ -1,7 +1,7 @@
 use std::{
     env,
     ffi::OsString,
-    fs::{self, File},
+    fs::{self, File, OpenOptions},
     io::{self, ErrorKind},
     path::{Path, PathBuf},
 };
@@ -67,13 +67,15 @@ impl Project {
         fs::read_to_string(folder.join(RECORD)).is_ok_and(|found| found == record_of(package))
     }
 
-    /// The packages that are there, whether the project needs them or not.
+    /// The packages that are there, whether the project needs them or not. Links are left out: what they lead to is not of
+    /// neoc.
     pub fn installed(&self) -> Vec<PathBuf> {
         let subfolders = |folder: PathBuf| {
             fs::read_dir(folder)
                 .into_iter()
                 .flatten()
                 .flatten()
+                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
                 .map(|entry| entry.path())
         };
         let owners = subfolders(self.path(PACKAGES)).flat_map(subfolders);
@@ -83,10 +85,15 @@ impl Project {
     /// Waits until no other `neoc install` changes this project, and keeps others from it until the result is dropped.
     pub fn wait_for_exclusive_access(&self) -> Result<File, Error> {
         let folder = self.path(PACKAGES);
-        fs::create_dir_all(&folder).map_err(|error| in_file(&folder, &error))?;
+        make_folder(&folder).map_err(|error| in_file(&folder, &error))?;
         let path = folder.join(LOCK);
         let wait = || {
-            let file = File::create(&path)?;
+            let mut options = OpenOptions::new();
+            let file = options
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(&path)?;
             match file.lock() {
                 // Some network drives have no locks. Cargo goes on without one there too.
                 Err(error) if error.kind() != ErrorKind::Unsupported => Err(error),
@@ -106,12 +113,25 @@ impl Project {
     }
 }
 
-/// Equal for paths to one file, also where `/` and `\` or upper and lower case make no difference.
-pub fn parts_of(path: &Path) -> Vec<OsString> {
+/// In lower case, on every system. Equal for paths to one file, also where that or `/` and `\` make no difference.
+pub fn case_folded_parts(path: &Path) -> Vec<OsString> {
     let parts = path.components();
     parts
         .map(|part| part.as_os_str().to_ascii_lowercase())
         .collect()
+}
+
+/// Makes a folder for packages, unless it is there. Returns whether it did. A link is an error, because neoc changes and
+/// removes what is in its folders.
+pub fn make_folder(folder: &Path) -> io::Result<bool> {
+    match fs::create_dir(folder) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() != ErrorKind::AlreadyExists => Err(error),
+        Err(_) if folder.symlink_metadata()?.is_dir() => Ok(false),
+        Err(_) => Err(io::Error::other(
+            "neoc needs a folder of its own here, not a link or a file",
+        )),
+    }
 }
 
 pub fn in_file(path: &Path, reason: &dyn std::fmt::Display) -> Error {
@@ -183,10 +203,13 @@ mod tests {
     fn a_path_written_in_another_way_has_the_same_parts() {
         let joined: PathBuf = ["a", "Pears@v1.0.0-RC.1"].iter().collect();
         assert_eq!(
-            parts_of(Path::new("a/pears@v1.0.0-rc.1")),
-            parts_of(&joined)
+            case_folded_parts(Path::new("a/pears@v1.0.0-rc.1")),
+            case_folded_parts(&joined)
         );
-        assert_ne!(parts_of(Path::new("a/pears@v1.0.0")), parts_of(&joined));
+        assert_ne!(
+            case_folded_parts(Path::new("a/pears@v1.0.0")),
+            case_folded_parts(&joined)
+        );
     }
 
     #[test]

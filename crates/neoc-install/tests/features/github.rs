@@ -4,8 +4,11 @@ use std::{
     collections::HashMap,
     io::{BufRead, BufReader, Write},
     net::{TcpListener, TcpStream},
-    sync::{Arc, Mutex},
-    thread,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::{self, JoinHandle},
 };
 
 use flate2::{Compression, write::GzEncoder};
@@ -16,6 +19,21 @@ use tar::{Builder, Header};
 pub struct GitHub {
     pub url: String,
     pages: Arc<Mutex<HashMap<String, Page>>>,
+    ends: Arc<AtomicBool>,
+    server: Option<JoinHandle<()>>,
+}
+
+impl Drop for GitHub {
+    fn drop(&mut self) {
+        self.ends.store(true, Ordering::Relaxed);
+        // It waits for a connection, so it gets one.
+        let address = self.url.trim_start_matches("http://");
+        if TcpStream::connect(address).is_ok()
+            && let Some(server) = self.server.take()
+        {
+            let _ = server.join();
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -31,13 +49,22 @@ impl GitHub {
         let url = format!("http://{}", listener.local_addr().unwrap());
         let pages = Arc::new(Mutex::new(HashMap::new()));
         let served = Arc::clone(&pages);
-        // It ends with the test.
-        thread::spawn(move || {
+        let ends = Arc::new(AtomicBool::new(false));
+        let ended = Arc::clone(&ends);
+        let server = thread::spawn(move || {
             for connection in listener.incoming() {
+                if ended.load(Ordering::Relaxed) {
+                    break;
+                }
                 answer(&connection.unwrap(), &served.lock().unwrap());
             }
         });
-        Self { url, pages }
+        Self {
+            url,
+            pages,
+            ends,
+            server: Some(server),
+        }
     }
 
     fn set(&self, path: String, page: Page) {

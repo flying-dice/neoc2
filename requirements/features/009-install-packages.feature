@@ -111,6 +111,14 @@ Feature: Install packages
       Then my project has no packages
       And there is no `.luaurc`
 
+    Scenario: The names of packages that are gone go away too
+      Given I ran `neoc install example/pears`
+      And I deleted `neoc.toml`
+      And I deleted `neoc.lock`
+      And I deleted `neoc_packages`
+      When I run `neoc install`
+      Then `.luaurc` does not contain "pears"
+
   Rule: Everyone gets the same
 
     Background:

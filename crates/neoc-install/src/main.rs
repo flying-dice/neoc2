@@ -36,8 +36,7 @@ type Error = String;
 
 fn main() -> ExitCode {
     let Some(request) = parse_arguments() else {
-        eprintln!("usage: neoc install [--locked | OWNER/REPOSITORY[@VERSION]]");
-        return ExitCode::FAILURE;
+        return fail("usage: neoc install [--locked | OWNER/REPOSITORY[@VERSION]]");
     };
     match install(&request) {
         Ok(report) => {
@@ -45,11 +44,14 @@ fn main() -> ExitCode {
             let _ = writeln!(io::stdout(), "{}", report.join("\n"));
             ExitCode::SUCCESS
         }
-        Err(error) => {
-            eprintln!("{error}");
-            ExitCode::FAILURE
-        }
+        Err(error) => fail(&error),
     }
+}
+
+/// Fails also if nobody can read why.
+fn fail(reason: &str) -> ExitCode {
+    let _ = writeln!(io::stderr(), "{reason}");
+    ExitCode::FAILURE
 }
 
 fn parse_arguments() -> Option<Request> {

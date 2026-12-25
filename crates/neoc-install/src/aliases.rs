@@ -5,7 +5,7 @@ use jsonc_parser::{
     cst::{CstInputValue, CstObject, CstObjectProp, CstRootNode},
 };
 
-use crate::Error;
+use crate::{Error, manifest};
 
 /// Where the aliases of packages are, for Luau.
 pub const FILE: &str = ".luaurc";
@@ -36,7 +36,8 @@ pub fn replace(text: &str, path_prefix: &str, aliases: &Aliases) -> Result<Strin
         match wanted {
             Some(wanted) if !is_ours => {
                 return Err(format!(
-                    "it already has an alias `{name}` for something else. Give the package another name than `{wanted}` in neoc.toml"
+                    "it already has an alias `{name}` for something else. Give the package another name than `{wanted}` in {}",
+                    manifest::FILE
                 ));
             }
             Some(wanted) if name == *wanted => {

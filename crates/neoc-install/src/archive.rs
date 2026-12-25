@@ -1,7 +1,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
-    io::{self, Read},
+    fs::{self, File},
+    io::{self, Read, Write},
     path::{Component, Path},
 };
 
@@ -13,13 +13,16 @@ use crate::{Error, checksum, names};
 /// A package that is larger once unpacked is refused, because all of it is in memory.
 const LARGEST_UNPACKED: u64 = 1 << 29;
 
+/// Longer paths in a package are refused. macOS takes 1024 bytes, with the folders around the package.
+const LONGEST_PATH: usize = 900;
+
 /// The files of a package by their paths, which have `/` on every system.
 pub struct Files(BTreeMap<String, Vec<u8>>);
 
 impl Files {
     /// Unpacks what GitHub makes of a tag: all files, in one folder that is left out here. Links are left out too, because
     /// not every system has them, and no file is marked as a program.
-    pub fn unpack(archive: &[u8]) -> Result<Self, Error> {
+    pub fn unpack(archive: impl Read) -> Result<Self, Error> {
         let mut unpacked = GzDecoder::new(archive).take(LARGEST_UNPACKED);
         let files = Self::read(&mut unpacked);
         if unpacked.limit() == 0 {
@@ -55,19 +58,18 @@ impl Files {
         checksum::of(lines.collect::<String>().as_bytes())
     }
 
-    /// `None` if there is no such file, or if it is not a text.
-    pub fn text(&self, path: &str) -> Option<&str> {
-        str::from_utf8(self.0.get(path)?).ok()
-    }
-
-    pub fn has(&self, path: &str) -> bool {
-        self.0.contains_key(path)
+    /// `None` if there is no such file.
+    pub fn text(&self, path: &str) -> Result<Option<&str>, Error> {
+        let text = self.0.get(path).map(|content| str::from_utf8(content));
+        text.transpose()
+            .map_err(|_| format!("{path}: it is not a text in UTF-8"))
     }
 
     /// The paths and texts of the files with this suffix.
     pub fn texts<'a>(&'a self, suffix: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
-        let paths = self.0.keys().filter(move |path| path.ends_with(suffix));
-        paths.filter_map(|path| Some((path.as_str(), self.text(path)?)))
+        let files = self.0.iter();
+        let files = files.filter(move |(path, _)| path.ends_with(suffix));
+        files.filter_map(|(path, content)| Some((path.as_str(), str::from_utf8(content).ok()?)))
     }
 
     /// The paths and texts of the files with this name, in any folder.
@@ -83,7 +85,9 @@ impl Files {
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent)?;
             }
-            fs::write(&path, content)?;
+            // Some systems take names for one that `check_names` tells apart, such as a letter with an accent written in two
+            // ways. This fails then, instead of replacing a file.
+            File::create_new(&path)?.write_all(content)?;
         }
         Ok(())
     }
@@ -97,6 +101,9 @@ fn path_in_package(path: &Path) -> Result<String, Error> {
             path.display()
         )
     };
+    if path.as_os_str().len() > LONGEST_PATH {
+        return Err(refused());
+    }
     let mut parts = Vec::new();
     for part in path.components().skip(1) {
         let Component::Normal(name) = part else {
@@ -115,20 +122,15 @@ fn path_in_package(path: &Path) -> Result<String, Error> {
 }
 
 /// On Windows and most Macs, one of two such files would replace the other, or stand where the other needs a folder.
-fn check_names<'a>(paths: impl Iterator<Item = &'a String> + Clone) -> Result<(), Error> {
-    let lower_case = |path: &'a String| path.to_lowercase();
+fn check_names<'a>(paths: impl Iterator<Item = &'a String>) -> Result<(), Error> {
+    let paths: Vec<_> = paths.map(|path| (path, path.to_lowercase())).collect();
     let folders: BTreeSet<_> = paths
-        .clone()
-        .map(lower_case)
-        .flat_map(|path| {
-            let ends = path.match_indices('/').map(|(end, _)| end);
-            ends.map(|end| path[..end].to_owned()).collect::<Vec<_>>()
-        })
+        .iter()
+        .flat_map(|(_, name)| name.match_indices('/').map(|(end, _)| &name[..end]))
         .collect();
     let mut files = BTreeSet::new();
-    for path in paths {
-        let name = lower_case(path);
-        if folders.contains(&name) || !files.insert(name) {
+    for (path, name) in &paths {
+        if folders.contains(name.as_str()) || !files.insert(name) {
             return Err(format!(
                 "it has two files or folders with the name `{path}`, in upper and lower case"
             ));
@@ -159,7 +161,7 @@ mod tests {
     }
 
     fn unpack(files: &[(&str, &str)]) -> Result<Files, Error> {
-        Files::unpack(&archive(files, Compression::fast()))
+        Files::unpack(&*archive(files, Compression::fast()))
     }
 
     #[test]
@@ -183,7 +185,7 @@ mod tests {
     fn the_checksum_is_about_the_files_only() {
         let one = unpack(&[("pears-1/a", "1"), ("pears-1/b", "2")]).unwrap();
         let same = archive(&[("other/b", "2"), ("other/a", "1")], Compression::best());
-        assert_eq!(one.checksum(), Files::unpack(&same).unwrap().checksum());
+        assert_eq!(one.checksum(), Files::unpack(&same[..]).unwrap().checksum());
         for other in [
             [("p/a", "2"), ("p/b", "2")],
             [("p/a", "1"), ("p/c", "2")],
@@ -204,7 +206,8 @@ mod tests {
             assert!(unpack(&[(path, "")]).is_err(), "{path}");
         }
         // Without its first part, this is an ordinary path in the package.
-        assert!(unpack(&[("/etc/x", "")]).unwrap().has("etc/x"));
+        let files = unpack(&[("/etc/x", "")]).unwrap();
+        assert_eq!(files.text("etc/x"), Ok(Some("")));
     }
 
     #[test]
@@ -218,8 +221,15 @@ mod tests {
     }
 
     #[test]
+    fn a_long_path_is_refused() {
+        let path = |length| Path::new("p").join("a/".repeat(length / 2));
+        assert!(path_in_package(&path(LONGEST_PATH - 10)).is_ok());
+        assert!(path_in_package(&path(LONGEST_PATH + 10)).is_err());
+    }
+
+    #[test]
     fn what_is_no_archive_is_an_error() {
-        assert!(Files::unpack(b"<html>").is_err());
+        assert!(Files::unpack(&b"<html>"[..]).is_err());
         let cut = archive(&[("p/a", "1")], Compression::fast());
         assert!(Files::unpack(&cut[..cut.len() / 2]).is_err());
     }

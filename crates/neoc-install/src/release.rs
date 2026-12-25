@@ -83,8 +83,9 @@ impl Release {
     }
 }
 
-/// The versions of a package that can stand in for each other, by the rule that Cargo and npm have too: those with the same
-/// first number that is not 0.
+/// The versions of a package that can stand in for each other, by the rule that Cargo and npm have too: those that are the
+/// same up to and with the first number that is not 0. So `1.2.0` and `1.9.3` can, but not `0.2.0` and `0.3.0`, nor `0.2.0`
+/// and `2.0.0`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ReleaseLine {
     repository: Repository,

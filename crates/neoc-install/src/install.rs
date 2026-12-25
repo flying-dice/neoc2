@@ -12,7 +12,8 @@ use crate::{
     manifest::{self, Manifest},
     names::{self, Dependencies},
     project::{
-        FROM_PACKAGE, FROM_PROJECT, PACKAGES, Project, aliases_for, folder_of, in_file, parts_of,
+        FROM_PACKAGE, FROM_PROJECT, PACKAGES, Project, aliases_for, case_folded_parts, folder_of,
+        in_file,
     },
     release::{Release, Repository, parse_version},
     select::select,
@@ -43,7 +44,8 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     }
     let old_lock = read_lock(&project)?;
     let lock_fits = old_lock.dependencies == manifest.dependencies;
-    if lock_fits && manifest.dependencies.is_empty() && project.installed().is_empty() {
+    let is_empty = lock_fits && manifest.dependencies.is_empty() && project.installed().is_empty();
+    if is_empty && project_aliases(&project, &old_lock)? == project.read(aliases::FILE)? {
         return Ok(vec!["nothing to install".to_owned()]);
     }
     let mut downloads = Downloads::new(github);
@@ -190,8 +192,9 @@ fn prepare_packages(
         if !undeclared.is_empty() {
             let names: Vec<_> = undeclared.iter().map(|name| format!("`@{name}`")).collect();
             report.push(format!(
-                "  warning: it loads {}, which its neoc.toml does not name",
-                names.join(", ")
+                "  warning: it loads {}, which its {} does not name",
+                names.join(", "),
+                manifest::FILE
             ));
         }
     }
@@ -264,6 +267,10 @@ fn installed_line(package: &Package) -> String {
 
 /// `None` if the project has no such file and needs none. Luau does not take an empty one.
 fn project_aliases(project: &Project, lock: &Lock) -> Result<Option<String>, Error> {
+    let text = project.read(aliases::FILE)?;
+    if text.is_none() && lock.dependencies.is_empty() {
+        return Ok(None);
+    }
     let other = project.path(aliases::LUAU_FILE);
     if other.exists() {
         return Err(format!(
@@ -271,10 +278,6 @@ fn project_aliases(project: &Project, lock: &Lock) -> Result<Option<String>, Err
             other.display(),
             aliases::FILE
         ));
-    }
-    let text = project.read(aliases::FILE)?;
-    if text.is_none() && lock.dependencies.is_empty() {
-        return Ok(None);
     }
     let wanted = aliases_for(&lock.dependencies, &lock.packages, FROM_PROJECT);
     aliases::replace(&text.unwrap_or_default(), FROM_PROJECT, &wanted)
@@ -294,10 +297,10 @@ fn package_aliases(package: &Package, packages: &Packages) -> Result<String, Err
 fn remove_unneeded(project: &Project, packages: &Packages, changes: &mut Changes) -> Vec<String> {
     let needed: Vec<_> = packages
         .values()
-        .map(|package| parts_of(&project.path("").join(folder_of(&package.release))))
+        .map(|package| case_folded_parts(&project.path("").join(folder_of(&package.release))))
         .collect();
     // To some systems, `v1.0.0-RC.1` and `v1.0.0-rc.1` are one folder.
-    let is_needed = |folder: &PathBuf| needed.contains(&parts_of(folder));
+    let is_needed = |folder: &PathBuf| needed.contains(&case_folded_parts(folder));
     let unneeded = project
         .installed()
         .into_iter()

@@ -10,7 +10,7 @@ use tempfile::TempDir;
 
 use crate::{
     Error,
-    project::{Project, in_file},
+    project::{PACKAGES, Project, in_file, make_folder},
 };
 
 /// Changes to a project that are taken back unless all of them succeed.
@@ -47,13 +47,15 @@ impl Changes {
     /// Moves a file or folder to this place in the project, which can have something there already. A file with the same
     /// content stays.
     pub fn put(&mut self, new: &Path, place: &Path) -> Result<(), Error> {
-        let place = self.project.join(place);
-        // If a file is a link, that stays, and what it leads to changes. A folder may be outside of the project.
-        let place = if new.is_file() {
-            fs::canonicalize(&place).unwrap_or(place)
-        } else {
-            place
-        };
+        let is_ours = place.starts_with(PACKAGES);
+        let mut place = self.project.join(place);
+        if !is_ours {
+            // If a file of the user is a link, that stays, and what it leads to changes.
+            place = fs::canonicalize(&place).unwrap_or(place);
+            if place.is_dir() {
+                return Err(in_file(&place, &"it is a folder, and should be a file"));
+            }
+        }
         let content = fs::read(new).ok();
         if content.is_some() && content == fs::read(&place).ok() {
             return Ok(());
@@ -65,7 +67,8 @@ impl Changes {
     fn try_put(&mut self, new: &Path, place: &Path) -> io::Result<()> {
         self.make_parents(place)?;
         // The files of the user are here at every moment, also if this program is killed.
-        if place.is_file() && new.is_file() {
+        let is_file = |path: &Path| path.symlink_metadata().is_ok_and(|found| found.is_file());
+        if is_file(place) && is_file(new) {
             let kept = self.old.join(self.undo.len().to_string());
             fs::copy(place, &kept)?;
             fs::set_permissions(new, fs::metadata(place)?.permissions())?;
@@ -101,16 +104,15 @@ impl Changes {
     }
 
     fn make_parents(&mut self, place: &Path) -> io::Result<()> {
-        let missing: Vec<_> = place
+        // What a link of the user leads to is not in the project, and has its folder already.
+        let folders: Vec<_> = place
             .ancestors()
             .skip(1)
-            .take_while(|folder| !folder.exists())
+            .take_while(|folder| folder.starts_with(&self.project) && *folder != self.project)
             .collect();
-        for folder in missing.into_iter().rev() {
-            match fs::create_dir(folder) {
-                Ok(()) => self.undo.push(Undo::RemoveEmptyFolder(folder.to_owned())),
-                Err(error) if error.kind() == ErrorKind::AlreadyExists && folder.is_dir() => {}
-                Err(error) => return Err(error),
+        for folder in folders.into_iter().rev() {
+            if make_folder(folder)? {
+                self.undo.push(Undo::RemoveEmptyFolder(folder.to_owned()));
             }
         }
         Ok(())
@@ -162,11 +164,17 @@ mod tests {
     fn a_failure_takes_everything_back() {
         let folder = TempDir::new().unwrap();
         let path = |name: &str| folder.path().join(name);
-        for name in ["project", "project/pears", "project/figs", "plums"] {
+        for name in [
+            "project",
+            "project/neoc_packages",
+            "project/neoc_packages/pears",
+            "project/figs",
+            "plums",
+        ] {
             fs::create_dir(path(name)).unwrap();
         }
         for (name, text) in [
-            ("project/pears/a", "old"),
+            ("project/neoc_packages/pears/a", "old"),
             ("project/file", "old"),
             ("plums/a", "new"),
             ("new", "new"),
@@ -177,18 +185,26 @@ mod tests {
         let project = Project::in_folder(path("project"));
         let temporary = project.temporary_folder().unwrap();
         let mut changes = Changes::new(&project, temporary).unwrap();
-        changes.put(&path("plums"), Path::new("pears")).unwrap();
+        changes
+            .put(&path("plums"), Path::new("neoc_packages/pears"))
+            .unwrap();
         changes.put(&path("newer"), Path::new("file")).unwrap();
         assert_eq!(fs::read(path("project/file")).unwrap(), b"newer");
         changes
             .put(&path("new"), Path::new("sub/folder/file"))
             .unwrap();
-        assert_eq!(fs::read(path("project/pears/a")).unwrap(), b"new");
+        assert_eq!(
+            fs::read(path("project/neoc_packages/pears/a")).unwrap(),
+            b"new"
+        );
         changes.remove(Path::new("figs")).unwrap();
         assert!(!path("project/figs").exists());
         assert!(changes.put(&path("missing"), Path::new("file")).is_err());
         drop(changes);
-        assert_eq!(fs::read(path("project/pears/a")).unwrap(), b"old");
+        assert_eq!(
+            fs::read(path("project/neoc_packages/pears/a")).unwrap(),
+            b"old"
+        );
         assert_eq!(fs::read(path("project/file")).unwrap(), b"old");
         assert!(!path("project/sub").exists());
         assert!(path("project/figs").exists());
@@ -196,21 +212,35 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn what_a_linked_folder_has_is_left_alone() {
+    fn what_a_link_leads_to_is_left_alone() {
+        use std::os::unix::fs::symlink;
+
         let folder = TempDir::new().unwrap();
         let path = |name: &str| folder.path().join(name);
-        for name in ["project", "mine", "new"] {
+        for name in ["project", "project/neoc_packages", "mine", "new"] {
             fs::create_dir(path(name)).unwrap();
         }
         fs::write(path("mine/a"), "mine").unwrap();
-        std::os::unix::fs::symlink(path("mine"), path("project/pears")).unwrap();
+        fs::write(path("file"), "").unwrap();
+        for name in ["neoc_packages/pears", "neoc_packages/.gitignore", ".luaurc"] {
+            symlink(path("mine"), path("project").join(name)).unwrap();
+        }
         let project = Project::in_folder(path("project"));
+        assert_eq!(project.installed(), [""; 0].map(PathBuf::from));
         let temporary = project.temporary_folder().unwrap();
         let mut changes = Changes::new(&project, temporary).unwrap();
-        changes.put(&path("new"), Path::new("pears")).unwrap();
+        let mut put = |new: &str, place: &str| changes.put(&path(new), Path::new(place));
+        // Neither through a link, nor in the place of a folder of the user.
+        assert!(put("file", "neoc_packages/pears/a").is_err());
+        assert!(put("file", ".luaurc").is_err());
+        // A link in a folder of neoc is replaced itself.
+        put("file", "neoc_packages/.gitignore").unwrap();
+        put("new", "neoc_packages/pears").unwrap();
         changes.keep();
         assert_eq!(fs::read(path("mine/a")).unwrap(), b"mine");
-        assert!(!path("project/pears").is_symlink());
+        assert!(!path("project/neoc_packages/pears").is_symlink());
+        assert!(!path("project/neoc_packages/.gitignore").is_symlink());
+        assert!(path("project/.luaurc").is_symlink());
     }
 
     #[test]

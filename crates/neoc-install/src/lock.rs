@@ -1,4 +1,7 @@
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 use toml_edit::{ArrayOfTables, DocumentMut, InlineTable, Item, Table, value};
 
@@ -22,7 +25,7 @@ pub struct Lock {
     pub packages: Packages,
 }
 
-/// The chosen packages, one for each line.
+/// The chosen packages, one for each [`ReleaseLine`].
 pub type Packages = BTreeMap<ReleaseLine, Package>;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -75,19 +78,24 @@ impl Lock {
         Ok(lock)
     }
 
-    /// A merge of two branches can leave a file that lacks something.
+    /// A merge of two branches can leave a file that lacks something, or that has what nobody needs any more.
     fn check_complete(&self) -> Result<(), Error> {
-        let of_packages = self
-            .packages
-            .values()
-            .flat_map(|package| package.dependencies.values());
-        for wanted in self.dependencies.values().chain(of_packages) {
-            let found = self.packages.get(&wanted.release_line());
-            if found.is_none_or(|found| found.release.version < wanted.version) {
-                return Err(format!("it lacks `{wanted}`"));
+        let mut needed = BTreeSet::new();
+        let mut open: Vec<_> = self.dependencies.values().collect();
+        while let Some(wanted) = open.pop() {
+            let line = wanted.release_line();
+            let package = self.packages.get(&line);
+            let package = package.filter(|found| found.release.version >= wanted.version);
+            let package = package.ok_or_else(|| format!("it lacks `{wanted}`"))?;
+            if needed.insert(line) {
+                open.extend(package.dependencies.values());
             }
         }
-        Ok(())
+        let mut packages = self.packages.iter();
+        match packages.find(|(line, _)| !needed.contains(line)) {
+            Some((_, package)) => Err(format!("nothing needs its `{}`", package.release)),
+            None => Ok(()),
+        }
     }
 
     pub fn text(&self) -> String {
@@ -218,6 +226,7 @@ mod tests {
                 .contains("lacks `a/pears@v1.0.0`")
         );
         let text = lock(&[], &[package("a/pears@v1.2.0", &[])]).text();
+        assert!(error(&text).contains("nothing needs its `a/pears@v1.2.0`"));
         assert!(error(&text.replace(&checksum::of(b"library"), "")).contains("checksum"));
         let lines: Vec<_> = text
             .lines()
