@@ -249,51 +249,57 @@ fn a_new_copy_gets_the_permissions_of_the_source() {
     assert_eq!(mode_of(&folder.path().join("new")), mode_of(&expected));
 }
 
-#[cfg(unix)]
+/// The old one stays for whoever has it open, or another name for it.
 #[test]
-fn a_copy_does_not_show_others_what_the_source_hides() {
-    for (source_mode, old_mode, expected) in [
-        (0o600, 0o644, 0o600),
-        (0o400, 0o666, 0o400),
-        (0o755, 0o600, 0o600),
-    ] {
-        let folder = TempDir::new().unwrap();
-        let old = folder.path().join("old");
-        put_with_mode(&folder.path().join("source"), "new", source_mode);
-        put_with_mode(&old, "mine", old_mode);
-        let mut open_before = File::open(&old).unwrap();
-        copy(&within(&folder, "source"), &within(&folder, "old")).unwrap();
-        assert_eq!(std::fs::read(&old).unwrap(), b"new");
-        assert_eq!(mode_of(&old), expected);
-        let mut seen = String::new();
-        open_before.read_to_string(&mut seen).unwrap();
-        let shows_more = old_mode != expected;
-        assert_eq!(seen, if shows_more { "mine" } else { "new" });
-    }
+fn a_copy_takes_the_place_of_a_file() {
+    let folder = TempDir::new().unwrap();
+    let old = folder.path().join("old");
+    std::fs::write(folder.path().join("source"), "new").unwrap();
+    std::fs::write(&old, "mine").unwrap();
+    std::fs::hard_link(&old, folder.path().join("other name")).unwrap();
+    let mut open_before = File::open(&old).unwrap();
+    copy(&within(&folder, "source"), &within(&folder, "old")).unwrap();
+    assert_eq!(std::fs::read(&old).unwrap(), b"new");
+    let mut seen = String::new();
+    open_before.read_to_string(&mut seen).unwrap();
+    assert_eq!(seen, "mine");
+    assert_eq!(contents(&within(&folder, "other name")), b"mine");
+    // Nothing is left over.
+    assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 3);
 }
 
 #[cfg(unix)]
 #[test]
-fn who_can_read_a_file_follows_from_owner_group_and_mode() {
-    let readers = |owner, group, mode| Readers { owner, group, mode };
-    let source = readers(1, 1, 0o640);
-    for (target, include_more) in [
-        (readers(1, 1, 0o640), false),
-        (readers(1, 1, 0o622), false),
-        (readers(1, 1, 0o644), true),
-        (readers(1, 2, 0o640), true),
-        (readers(2, 1, 0o640), true),
-        (readers(2, 1, 0o240), true),
+fn a_copy_over_a_file_has_the_permissions_of_the_source() {
+    let folder = TempDir::new().unwrap();
+    let (source, old) = (folder.path().join("source"), folder.path().join("old"));
+    put_with_mode(&source, "new", 0o600);
+    put_with_mode(&old, "mine", 0o644);
+    std::os::unix::fs::symlink("old", folder.path().join("link")).unwrap();
+    copy(&within(&folder, "source"), &within(&folder, "link")).unwrap();
+    assert_eq!(
+        std::fs::read_link(folder.path().join("link")).unwrap(),
+        Path::new("old")
+    );
+    assert_eq!(
+        (contents(&within(&folder, "old")), mode_of(&old)),
+        (b"new".to_vec(), 0o600)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copy_in_another_group_shows_nobody_more() {
+    for (mode, expected) in [
+        (0o644, 0o644),
+        (0o640, 0o600),
+        (0o604, 0o600),
+        (0o664, 0o644),
+        (0o755, 0o755),
+        (0o750, 0o700),
     ] {
-        assert_eq!(
-            target.include_more_than(&source),
-            include_more,
-            "{:o}",
-            target.mode
-        );
+        assert_eq!(mode_in_another_group(mode), expected, "{mode:o}");
     }
-    // What anyone can read stays with whoever has the target.
-    assert!(!readers(2, 2, 0o664).include_more_than(&readers(1, 1, 0o644)));
 }
 
 #[cfg(windows)]
