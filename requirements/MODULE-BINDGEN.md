@@ -144,9 +144,9 @@ and `&mut String` are not available. Nor are types without a fixed size, such as
 
 - What the type has inside are its methods: `basket:count()` is `shop.Basket.count(basket)`. The bindings of a crate bring them for its own
   types and for those that it passes on with `pub use`. So a `Duration` from a function of `shop` has them after `require("@rust/std")`.
-- To the checker too, a type is the same one in the files of all crates, whatever name each of them has for it. Only if a crate uses two versions of
-  another one, their types get an id that the files of others do not have. And a type that each system defines somewhere else is only the same one in
-  the files of two crates if both have it on the same systems.
+- To the checker too, a type is the same one in the files of all crates, whatever name each of them has for it, with two exceptions:
+  - if a crate uses two versions of another one, their types get an id that the files of others do not have.
+  - a type that each system defines somewhere else is only the same one in the files of two crates if both have it on the same systems.
 - Between crates, there are three mistakes that the checker does not find, and that are errors when the script runs:
   - a method that does not exist, or a wrong use of one, on a value from a function of another crate, as in `local age = shop.age()` and then
     `age:refuel()`. Only the file of the type's own crate says what its methods are.
