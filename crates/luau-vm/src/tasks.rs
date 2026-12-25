@@ -590,7 +590,7 @@ unsafe fn record_failure(l: *mut lua_State, is_script: bool) {
                 tasks.has_failed_task.store(true, Ordering::Relaxed);
                 tasks.report.clone()
             });
-            tell_error(l);
+            push_text_and_schedule_finalizer(l);
             let text = text_at(l, -1);
             lua_settop(l, -2);
             abort_on_panic(|| report(&text));
@@ -603,7 +603,7 @@ unsafe fn record_failure(l: *mut lua_State, is_script: bool) {
 ///
 /// # Safety
 /// As for [`push_text_of_error`].
-pub(crate) unsafe fn tell_error(l: *mut lua_State) {
+pub(crate) unsafe fn push_text_and_schedule_finalizer(l: *mut lua_State) {
     // SAFETY: as above.
     unsafe {
         if let Some(turn) = push_text_of_error(l) {

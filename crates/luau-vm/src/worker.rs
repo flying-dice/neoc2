@@ -125,17 +125,10 @@ pub(crate) struct Workers {
 /// memory with what watches them.
 #[derive(Clone)]
 struct Failures {
+    /// Known before a caller of the worker hears of it, so that a script that ends then has failed too.
     first: WorkerFailure,
     /// Ends the script with what comes in here, as soon as that waits.
     sender: UnboundedSender<Error>,
-}
-
-impl Failures {
-    fn tell(&self, error: Error) {
-        let _ = self.first.set(error.clone());
-        // It fails if the script has ended already.
-        let _ = self.sender.send(error);
-    }
 }
 
 /// How long a script waits at its end for workers that it has stopped. Luau code ends at once. But nothing can stop a function of Rust that
@@ -323,7 +316,8 @@ fn spawn_worker(
     let scope = slot.scope().clone();
     let serving = {
         let (queue, failure) = (queue.clone(), failure.clone());
-        move |slot: &Slot| Serving::new(queue, ready, failure, slot)
+        let first_failure = failures.first.clone();
+        move |slot: &Slot| Serving::new(queue, ready, [failure, first_failure], slot)
     };
     let serve_and_report = move || {
         // Dropped last, after the VM and all that it holds.
@@ -332,7 +326,8 @@ fn spawn_worker(
         if let Err(error) = result
             && !slot.stop.is_stopped()
         {
-            failures.tell(error);
+            // It fails if the script has ended already.
+            let _ = failures.sender.send(error);
         }
     };
     let thread = thread::Builder::new()
@@ -378,17 +373,21 @@ struct Origin {
 /// Of the functions of a worker, in the order of their places.
 type Names = Vec<Box<[u8]>>;
 
+/// That of the script that this VM belongs to. A worker has it also if its own VM can have no workers.
+///
 /// # Safety
 /// `l` must be running a call in a VM with workers, or in that of one.
-unsafe fn copies(l: *mut lua_State) -> Arc<Budget> {
+unsafe fn copy_budget(l: *mut lua_State) -> Arc<Budget> {
     // SAFETY: as above.
-    let copies = unsafe {
+    unsafe {
         with_tasks(l, |tasks| {
-            let workers = tasks.workers.as_ref();
-            workers.map(|workers| workers.scope.copies.clone())
+            let of_workers = tasks.workers.as_ref();
+            let of_workers = of_workers.map(|workers| &workers.scope.copy_budget);
+            let of_script = tasks.serving.as_ref().map(|serving| &serving.copy_budget);
+            let budget = of_script.or(of_workers);
+            budget.expect("this has or is a worker").clone()
         })
-    };
-    copies.unwrap_or_else(|| Budget::new(0))
+    }
 }
 
 /// Copies the arguments or results from `first` on.
@@ -401,7 +400,7 @@ unsafe fn read(l: *mut lua_State, first: c_int, what: &str) -> Result<Copied, St
         if lua_gettop(l) - first + 1 > MAX_VALUES {
             return Err(format!("a worker has room for {MAX_VALUES} {what}"));
         }
-        Copied::read(l, first, &copies(l))
+        Copied::read(l, first, &copy_budget(l))
     }
 }
 

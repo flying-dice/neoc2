@@ -12,19 +12,23 @@ use luau_sys::*;
 use tokio::{sync::oneshot, time::timeout};
 
 use super::{
-    Failure, Names, NewVm, Origin, Reply, Request, WorkerFailure, copies,
+    Failure, Names, NewVm, Origin, Reply, Request, WorkerFailure, copy_budget,
     queue::Queue,
     read,
     scope::{Slot, WorkerId},
     stop::{STOPPED, Stop},
 };
 use crate::{
+    budget::Budget,
     copied::Copied,
     limits::collect,
     schedule::Finish,
     state::{NativeFunction, abort_on_panic, bytes_at, set_function, text_at},
     tags,
-    tasks::{cannot_wait, finish_wait_for_call, spawn, tell_error, wait_for_call, with_tasks},
+    tasks::{
+        cannot_wait, finish_wait_for_call, push_text_and_schedule_finalizer, spawn, wait_for_call,
+        with_tasks,
+    },
     vm::Error,
 };
 
@@ -34,7 +38,10 @@ pub(crate) struct Serving {
     /// For the names of the functions, once.
     ready: Cell<Option<mpsc::Sender<Result<Names, String>>>>,
     has_failed_to_start: Cell<bool>,
-    failure: WorkerFailure,
+    /// That of this worker, and the first of all workers of the script.
+    failures: [WorkerFailure; 2],
+    /// For its calls.
+    pub copy_budget: Arc<Budget>,
     /// Its place among all workers of the script. The thread that runs this has it too, and gives it back.
     worker: Member,
     /// Has a clone in each call without an answer.
@@ -68,14 +75,15 @@ impl Serving {
     pub(super) fn new(
         queue: Arc<Queue<Request>>,
         ready: mpsc::Sender<Result<Names, String>>,
-        failure: WorkerFailure,
+        failures: [WorkerFailure; 2],
         slot: &Slot,
     ) -> Self {
         Self {
             queue,
             ready: Cell::new(Some(ready)),
             has_failed_to_start: Cell::new(false),
-            failure,
+            failures,
+            copy_budget: slot.scope().copy_budget.clone(),
             worker: Member {
                 id: slot.id,
                 stop: slot.stop.clone(),
@@ -97,8 +105,13 @@ impl Serving {
         if self.report_start(Err(error.clone())) {
             self.has_failed_to_start.set(true);
         }
-        if !self.has_failed_to_start.get() {
-            let _ = self.failure.set(error.clone());
+        if self.has_failed_to_start.get() {
+            return;
+        }
+        let [own, first] = &self.failures;
+        let _ = own.set(error.clone());
+        if !self.is_stopped() {
+            let _ = first.set(error.clone());
         }
     }
 
@@ -106,7 +119,7 @@ impl Serving {
         self.worker.id
     }
 
-    /// Whether the script that started this has ended.
+    /// Whether this has been told to end: its script has ended, or nobody waits for its start any more.
     pub fn is_stopped(&self) -> bool {
         self.worker.stop.is_stopped()
     }
@@ -175,7 +188,8 @@ unsafe fn reply(l: *mut lua_State, result: Reply) {
     }
 }
 
-/// Runs a worker from its start to its end, on its own thread.
+/// Runs a worker from its start to its end, on its own thread. Returns the error that ended it after its start. One of the start goes to the caller of
+/// `create` instead.
 pub(super) fn serve(
     new_vm: &NewVm,
     origin: &Origin,
@@ -325,9 +339,9 @@ unsafe extern "C-unwind" fn fail(l: *mut lua_State) -> c_int {
     unsafe {
         lua_settop(l, 2);
         // First, because a function of the script can make the text, and could change the error.
-        let budget = copies(l);
+        let budget = copy_budget(l);
         let value = Copied::read(l, 2, &budget).ok();
-        tell_error(l);
+        push_text_and_schedule_finalizer(l);
         let failure = match Copied::read(l, 3, &budget) {
             Ok(text) => Failure::Raised { value, text },
             Err(problem) => Failure::Said(problem),

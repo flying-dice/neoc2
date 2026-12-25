@@ -27,15 +27,14 @@ thread_local! {
     static NOTES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// Each VM of the test that counts them holds a clone.
     static LIVE_VM_TOKEN: Arc<()> = Arc::default();
+    /// Holds up the worker of the module `gate` until it is open. The test shares it with the threads of its workers: see `gated_vm`.
+    static GATE: RefCell<Arc<AtomicBool>> = RefCell::default();
 }
 
 const MODULES: &[Module] = &[
     Module::of_functions(c"@neoc/task", task_functions),
     Module::of_functions(c"@neoc/vm", worker_functions),
 ];
-
-/// Holds up the worker of the module `gate` until it is open.
-static GATE: AtomicBool = AtomicBool::new(false);
 
 const FILES: [(&str, &str); 12] = [
     (
@@ -167,9 +166,28 @@ fn worker_vm_with(counted: Arc<()>) -> Result<Vm, Error> {
     // Without native code, which takes long to make under valgrind.
     let mut vm = Vm::without_native_code()?;
     add_shop(&mut vm, counted)?;
-    vm.offer(c"is_gate_open", || GATE.load(Ordering::Relaxed))?;
+    vm.offer(c"is_gate_open", || {
+        GATE.with_borrow(|gate| gate.load(Ordering::Relaxed))
+    })?;
     vm.add_workers(WorkerLimits::default(), worker_vm);
     Ok(vm)
+}
+
+/// A script in it can open the gate.
+fn gated_vm(limits: WorkerLimits) -> Vm {
+    let mut vm = with_notes(worker_vm().unwrap());
+    let gate = Arc::<AtomicBool>::default();
+    GATE.set(gate.clone());
+    vm.offer(c"open_gate", || set_gate(true)).unwrap();
+    vm.add_workers(limits, move || {
+        GATE.set(gate.clone());
+        worker_vm()
+    });
+    vm
+}
+
+fn set_gate(is_open: bool) {
+    GATE.with_borrow(|gate| gate.store(is_open, Ordering::Relaxed));
 }
 
 fn with_notes(mut vm: Vm) -> Vm {
@@ -364,15 +382,13 @@ fn a_call_gets_its_own_answer() {
 
 #[test]
 fn a_call_that_is_cancelled_before_its_turn_never_runs() {
-    let mut vm = with_notes(worker_vm().unwrap());
-    vm.offer(c"open_gate", || GATE.store(true, Ordering::Relaxed))
-        .unwrap();
+    let mut vm = gated_vm(WorkerLimits::default());
     // Also if the script goes on without waiting until the worker has had time for the call.
     for goes_on in [
         "",
         "local start = os.clock() while os.clock() - start < 0.1 do end",
     ] {
-        GATE.store(false, Ordering::Relaxed);
+        set_gate(false);
         let source = format!(
             "local worker = vm.create('./gate')
             local blocks = task.spawn(worker.wait)
@@ -657,7 +673,7 @@ fn a_worker_that_blocks_is_left_behind_but_counts() {
     );
     assert!(start.elapsed() < Duration::from_secs(4));
     IS_RELEASED.store(true, Ordering::Relaxed);
-    assert!(vm.wait_for_workers(Duration::from_secs(60)));
+    assert!(vm.wait_for_workers(Duration::MAX));
     assert_eq!(vm.count_workers(), 0);
     let source = "note(tostring(vm.create('./echo').count()))";
     assert_eq!(run_in(&mut vm, source), ("1".into(), Ok(())));
@@ -681,12 +697,44 @@ fn a_script_shares_its_limits_with_all_of_its_workers() {
 }
 
 #[test]
-fn copies_have_a_budget_together() {
+fn a_worker_whose_vm_has_no_workers_answers() {
     let mut vm = with_notes(worker_vm().unwrap());
-    vm.offer(c"open_gate", || GATE.store(true, Ordering::Relaxed))
-        .unwrap();
-    vm.add_workers(FEW_WORKERS, worker_vm);
-    GATE.store(false, Ordering::Relaxed);
+    vm.add_workers(WorkerLimits::default(), || {
+        let mut vm = Vm::without_native_code()?;
+        add_shop(&mut vm, Arc::default())?;
+        Ok(vm)
+    });
+    let source = "
+        local worker = vm.create('./echo')
+        note(`{select(2, worker.larger(1))};{select(2, pcall(worker.fail, 'no'))};`)
+        note(select(2, pcall(worker.nest, 1)))";
+    let notes = run_in(&mut vm, source);
+    let expected = "2;echo.luau:6: no; echo.luau:20: this program has no workers";
+    assert_eq!(notes, (expected.into(), Ok(())));
+}
+
+/// Also if it ends as soon as it has caught the error of its call, when the worker is still closing its VM.
+#[test]
+fn a_script_has_failed_if_a_worker_has() {
+    let mut vm = with_notes(worker_vm().unwrap());
+    vm.add_workers(WorkerLimits::default(), || {
+        let mut vm = worker_vm()?;
+        vm.limit(Limits {
+            time: None,
+            memory: Some(4 << 20),
+        });
+        Ok(vm)
+    });
+    for _ in 0..5 {
+        let result = run_in(&mut vm, "pcall(vm.create('./echo').fill)").1;
+        let error = result.unwrap_err();
+        assert!(error.contains("needs more memory"), "{error}");
+    }
+}
+
+#[test]
+fn copies_have_a_budget_together() {
+    let mut vm = gated_vm(FEW_WORKERS);
     let source = "
         local function why(...) note(`{select(2, pcall(...))};`) end
         local text = string.rep('x', 600000)

@@ -36,7 +36,7 @@ impl Default for WorkerLimits {
 }
 
 pub(crate) struct Scope {
-    pub copies: Arc<Budget>,
+    pub copy_budget: Arc<Budget>,
     most_workers: usize,
     registry: Mutex<Registry>,
     /// Told when a worker leaves the registry.
@@ -86,7 +86,7 @@ impl Registry {
 impl Scope {
     pub fn new(limits: WorkerLimits) -> Arc<Self> {
         Arc::new(Self {
-            copies: Budget::new(limits.copied_bytes),
+            copy_budget: Budget::new(limits.copied_bytes),
             most_workers: limits.workers,
             registry: Mutex::default(),
             has_left: Condvar::new(),
@@ -198,10 +198,13 @@ impl Scope {
     }
 
     fn wait_while(&self, time: Duration, must_wait: impl Fn(&Registry) -> bool) -> bool {
-        let last = Instant::now() + time;
+        // Nothing if that is later than a clock can tell.
+        let last = Instant::now().checked_add(time);
         let mut registry = self.lock();
         while must_wait(&registry) {
-            let time_left = last.saturating_duration_since(Instant::now());
+            let time_left = last.map_or(Duration::MAX, |last| {
+                last.saturating_duration_since(Instant::now())
+            });
             if time_left.is_zero() {
                 return false;
             }

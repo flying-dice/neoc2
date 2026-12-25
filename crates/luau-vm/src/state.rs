@@ -340,9 +340,12 @@ impl<'call> State<'call> {
         Returned(count, PhantomData)
     }
 
-    /// Raises an error that came from another VM: the value, if there is one, and the text that it shows as.
+    /// Raises an error that came from another VM: the value, if there is one, and the text that it shows as. Each copy must be of one
+    /// value.
     pub(crate) fn raise_copy(&self, value: Option<&Copied>, text: &Copied) -> ! {
-        // SAFETY: the call is running, and has room for these values.
+        assert!(value.is_none_or(|value| value.count() == 1) && text.count() == 1);
+        // SAFETY: the call is running, and has room for these values. The second copy is a text: `text` comes from
+        // what shows an error.
         unsafe { raise_copy(self.0, value, text) }
     }
 

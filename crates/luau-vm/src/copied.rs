@@ -188,12 +188,12 @@ impl Reader {
     unsafe fn fields(&mut self, room: &mut Room) -> Result<Vec<(Value, Value)>, String> {
         let l = self.l;
         let mut fields = Vec::new();
-        let mut place = 0;
+        let mut cursor = 0;
         // SAFETY: as above.
         unsafe {
             loop {
-                place = lua_rawiter(l, -1, place);
-                if place < 0 {
+                cursor = lua_rawiter(l, -1, cursor);
+                if cursor < 0 {
                     return Ok(fields);
                 }
                 let top = lua_gettop(l);
