@@ -1,7 +1,7 @@
 //! What lets [`Module::function`](crate::Module::function) take an ordinary Rust function.
 
 use std::{
-    any::Any,
+    any::{Any, TypeId, type_name},
     ffi::c_void,
     fmt::Display,
     mem,
@@ -21,17 +21,18 @@ pub trait ErrorCode: Display {
 /// A function that takes these `Arguments`, a tuple, and returns an `R`, in a call as long as `'call`.
 #[diagnostic::on_unimplemented(
     message = "scripts cannot call `{Self}` as it is",
-    note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, and whole numbers of up to 64 bits",
+    note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, whole numbers of up to 64 bits, and of a type of \
+            your own `&T`, `&mut T` or `neoc_module::Object<T>`",
     note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its arguments, whole numbers of \
-            up to 64 bits, a `Vec` of `String` or `Vec<u8>`, or a `Result` of one of these and an error with a \
+            up to 64 bits, a `Vec` of `String` or `Vec<u8>`, an `Object`, or a `Result` of one of these and an error with a \
             `neoc_module::ErrorCode`",
     note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
 )]
 pub trait Function<'call, Arguments, R>: Sized {
     #[doc(hidden)]
-    const PARAMETERS: &'static [u32];
+    const PARAMETERS: &'static [TypeOf];
     #[doc(hidden)]
-    const RESULT: u32;
+    const RESULT: TypeOf;
 
     /// What `neoc` calls: a [`Call`](crate::interface::Call).
     ///
@@ -39,6 +40,79 @@ pub trait Function<'call, Arguments, R>: Sized {
     /// As that says, and [`forget`] must have been called with the function.
     #[doc(hidden)]
     unsafe extern "C" fn call(arguments: *const Payload, result: *mut Returned);
+}
+
+/// What stands for a type until the library is complete, and says where the [`ObjectType`](crate::interface::ObjectType) is.
+#[doc(hidden)]
+#[derive(Clone, Copy)]
+pub enum TypeOf {
+    Plain(u32),
+    /// The kind, the type, and its name for an error.
+    Object(u32, TypeId, fn() -> &'static str),
+}
+
+/// A value of a type of your own that a script holds. A function returns one to give it away, and takes one to have it for
+/// itself, after which the script's is gone. To only use what a script holds, a function takes a `&T` or `&mut T`.
+///
+/// The type needs a name for scripts: see [`Module::object`](crate::Module::object). It must own all that it has, because a
+/// script can keep it. A script moves with it to other threads, but only one uses it at a time.
+///
+/// Luau's collector drops a value some time after no script can reach it. It does not see how much memory the values have.
+pub struct Object<T>(Box<T>);
+
+impl<T> Object<T> {
+    pub fn new(value: T) -> Self {
+        Self(Box::new(value))
+    }
+
+    pub fn into_inner(self) -> T {
+        *self.0
+    }
+}
+
+/// The destructor of every `T`, for [`ObjectType`](crate::interface::ObjectType).
+///
+/// # Safety
+/// The pointer must come from an `Object<T>` that was given away, and nobody may use it after this.
+pub unsafe extern "C" fn drop_object<T>(object: *mut c_void) {
+    // SAFETY: as above.
+    let object = unsafe { Box::from_raw(object.cast::<T>()) };
+    // Nobody is there who could get the panic. What it says is on stderr.
+    if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(object))) {
+        message_of_panic(panic);
+    }
+}
+
+macro_rules! object {
+    ($($Type:ty, $During:ty, $KIND:ident, $read:expr;)*) => {$(
+        impl<T: Send + 'static> Sealed for $Type {}
+
+        impl<T: Send + 'static> Argument for $Type {
+            type During<'call> = $During;
+            const TYPE: TypeOf = TypeOf::Object(kind::$KIND, TypeId::of::<T>(), type_name::<T>);
+
+            unsafe fn read<'call>(payload: &Payload) -> Self::During<'call> {
+                // SAFETY: as above. The object comes from an `Object` with this type, and the kind says how it can be used.
+                unsafe { $read(payload.object.cast::<T>()) }
+            }
+        }
+    )*};
+}
+
+object! {
+    &T, &'call T, OBJECT_TO_READ, |object: *mut T| &*object;
+    &mut T, &'call mut T, OBJECT_TO_CHANGE, |object: *mut T| &mut *object;
+    Object<T>, Object<T>, OBJECT, |object| Object(Box::from_raw(object));
+}
+
+impl<T: Send + 'static> Value for Object<T> {
+    type During<'call> = Self;
+    const TYPE: TypeOf = <Self as Argument>::TYPE;
+
+    fn give(value: Self::During<'_>) -> Returned {
+        let object = Box::into_raw(value.0).cast();
+        plain(kind::OBJECT, Payload { object })
+    }
 }
 
 /// Keeps others from implementing the traits below. `neoc` follows the pointers in what these return.
@@ -50,7 +124,7 @@ pub trait Argument: Sealed {
     type During<'call>;
 
     #[doc(hidden)]
-    const KIND: u32;
+    const TYPE: TypeOf;
 
     /// # Safety
     /// The payload must be of this kind, and what it points to must be there for `'call`.
@@ -64,7 +138,7 @@ pub trait Value: Sealed {
     type During<'call>;
 
     #[doc(hidden)]
-    const KIND: u32;
+    const TYPE: TypeOf;
 
     #[doc(hidden)]
     fn give(value: Self::During<'_>) -> Returned;
@@ -75,7 +149,7 @@ pub trait Outcome: Sealed {
     type During<'call>;
 
     #[doc(hidden)]
-    const KIND: u32;
+    const TYPE: TypeOf;
 
     #[doc(hidden)]
     fn give(outcome: Self::During<'_>) -> Returned;
@@ -110,8 +184,8 @@ where
     F: Fn() -> R + 'static,
     R: Outcome<During<'call> = R>,
 {
-    const PARAMETERS: &'static [u32] = &[];
-    const RESULT: u32 = R::KIND;
+    const PARAMETERS: &'static [TypeOf] = &[];
+    const RESULT: TypeOf = R::TYPE;
 
     unsafe extern "C" fn call(_: *const Payload, result: *mut Returned) {
         // SAFETY: as above. `neoc` has room for the result.
@@ -128,8 +202,8 @@ macro_rules! function {
             $($Argument: Argument,)*
             R: Outcome,
         {
-            const PARAMETERS: &'static [u32] = &[$($Argument::KIND),*];
-            const RESULT: u32 = R::KIND;
+            const PARAMETERS: &'static [TypeOf] = &[$($Argument::TYPE),*];
+            const RESULT: TypeOf = R::TYPE;
 
             #[allow(non_snake_case)]
             unsafe extern "C" fn call(arguments: *const Payload, result: *mut Returned) {
@@ -221,7 +295,7 @@ fn give_texts(kind: u32, values: Vec<impl AsRef<[u8]> + 'static>) -> Returned {
 
 impl Argument for &str {
     type During<'call> = &'call str;
-    const KIND: u32 = kind::TEXT;
+    const TYPE: TypeOf = TypeOf::Plain(kind::TEXT);
 
     unsafe fn read<'call>(payload: &Payload) -> &'call str {
         // SAFETY: as above, and a text is UTF-8.
@@ -231,7 +305,7 @@ impl Argument for &str {
 
 impl Argument for &[u8] {
     type During<'call> = &'call [u8];
-    const KIND: u32 = kind::BYTES;
+    const TYPE: TypeOf = TypeOf::Plain(kind::BYTES);
 
     unsafe fn read<'call>(payload: &Payload) -> &'call [u8] {
         // SAFETY: as above.
@@ -245,12 +319,12 @@ macro_rules! borrowed_text {
 
         impl Value for &$Text {
             type During<'call> = &'call $Text;
-            const KIND: u32 = kind::$KIND;
+            const TYPE: TypeOf = TypeOf::Plain(kind::$KIND);
 
             fn give(value: Self::During<'_>) -> Returned {
                 // It comes from an argument, which is there as long as the result, or is there forever.
                 let text = List::new(value.as_ref());
-                plain(<Self as Value>::KIND, Payload { text })
+                plain(kind::$KIND, Payload { text })
             }
         }
     )*};
@@ -265,10 +339,10 @@ macro_rules! owned_text {
 
         impl Value for $Text {
             type During<'call> = Self;
-            const KIND: u32 = kind::$KIND;
+            const TYPE: TypeOf = TypeOf::Plain(kind::$KIND);
 
             fn give(value: Self::During<'_>) -> Returned {
-                give_text(<Self as Value>::KIND, value)
+                give_text(kind::$KIND, value)
             }
         }
 
@@ -276,10 +350,10 @@ macro_rules! owned_text {
 
         impl Value for Vec<$Text> {
             type During<'call> = Self;
-            const KIND: u32 = kind::$KIND_OF_LIST;
+            const TYPE: TypeOf = TypeOf::Plain(kind::$KIND_OF_LIST);
 
             fn give(values: Self::During<'_>) -> Returned {
-                give_texts(<Self as Value>::KIND, values)
+                give_texts(kind::$KIND_OF_LIST, values)
             }
         }
     )*};
@@ -291,7 +365,7 @@ impl Sealed for bool {}
 
 impl Argument for bool {
     type During<'call> = Self;
-    const KIND: u32 = kind::BOOL;
+    const TYPE: TypeOf = TypeOf::Plain(kind::BOOL);
 
     unsafe fn read<'call>(payload: &Payload) -> Self::During<'call> {
         // SAFETY: as above.
@@ -301,11 +375,11 @@ impl Argument for bool {
 
 impl Value for bool {
     type During<'call> = Self;
-    const KIND: u32 = kind::BOOL;
+    const TYPE: TypeOf = TypeOf::Plain(kind::BOOL);
 
     fn give(value: Self::During<'_>) -> Returned {
         let unsigned = value.into();
-        plain(<Self as Value>::KIND, Payload { unsigned })
+        plain(kind::BOOL, Payload { unsigned })
     }
 }
 
@@ -313,10 +387,10 @@ impl Sealed for () {}
 
 impl Value for () {
     type During<'call> = ();
-    const KIND: u32 = kind::NOTHING;
+    const TYPE: TypeOf = TypeOf::Plain(kind::NOTHING);
 
     fn give((): Self::During<'_>) -> Returned {
-        plain(<Self as Value>::KIND, Payload { unsigned: 0 })
+        plain(kind::NOTHING, Payload { unsigned: 0 })
     }
 }
 
@@ -326,7 +400,7 @@ macro_rules! number {
 
         impl Argument for $Number {
             type During<'call> = Self;
-            const KIND: u32 = kind::$KIND;
+            const TYPE: TypeOf = TypeOf::Plain(kind::$KIND);
 
             unsafe fn read<'call>(payload: &Payload) -> Self::During<'call> {
                 // SAFETY: as above. `neoc` has checked that it is in range.
@@ -336,10 +410,10 @@ macro_rules! number {
 
         impl Value for $Number {
             type During<'call> = Self;
-            const KIND: u32 = kind::$KIND;
+            const TYPE: TypeOf = TypeOf::Plain(kind::$KIND);
 
             fn give(value: Self::During<'_>) -> Returned {
-                plain(<Self as Value>::KIND, Payload { $field: value as _ })
+                plain(kind::$KIND, Payload { $field: value as _ })
             }
         }
     )*};
@@ -353,7 +427,7 @@ number!(
 
 impl<T: Value> Outcome for T {
     type During<'call> = T::During<'call>;
-    const KIND: u32 = <T as Value>::KIND;
+    const TYPE: TypeOf = <T as Value>::TYPE;
 
     fn give(value: T::During<'_>) -> Returned {
         T::give(value)
@@ -364,7 +438,7 @@ impl<T: Value, E: ErrorCode> Sealed for Result<T, E> {}
 
 impl<T: Value, E: ErrorCode> Outcome for Result<T, E> {
     type During<'call> = Result<T::During<'call>, E>;
-    const KIND: u32 = T::KIND;
+    const TYPE: TypeOf = T::TYPE;
 
     fn give(result: Result<T::During<'_>, E>) -> Returned {
         let error = match result {

@@ -10,13 +10,13 @@
 //! - All texts have their length, and no zero at the end. They are UTF-8, unless their kind says
 //!   otherwise.
 
-use std::ffi::c_void;
+use std::{ffi::c_void, ptr};
 
 /// The one symbol of a library, an [`Entry`].
 pub const ENTRY: &str = "neoc_module_v1";
 
-/// Returns the same module each time, which is there until the process ends. Null if the library has a bug.
-pub type Entry = extern "C" fn() -> *const Module;
+/// Returns the same library each time, which is there until the process ends. Null if it has a bug.
+pub type Entry = extern "C" fn() -> *const Library;
 
 /// `neoc` refuses a function with more parameters.
 pub const MAX_PARAMETERS: usize = 8;
@@ -29,6 +29,25 @@ pub struct List<T> {
 }
 
 pub type Text = List<u8>;
+
+#[repr(C)]
+pub struct Library {
+    /// Without a name.
+    pub module: Module,
+    pub types: List<ObjectType>,
+}
+
+/// Values that scripts hold without seeing into them. A script writes `value:name()` for a method.
+#[repr(C)]
+pub struct ObjectType {
+    /// What scripts and errors call it.
+    pub name: Text,
+    /// Each takes the object as its first argument.
+    pub methods: List<Function>,
+    /// Called once for an object that `neoc` has, when no script can reach it any more. It can be on another thread than
+    /// the last call.
+    pub drop: unsafe extern "C" fn(object: *mut c_void),
+}
 
 /// A table in scripts.
 #[repr(C)]
@@ -43,11 +62,19 @@ pub struct Module {
 #[repr(C)]
 pub struct Function {
     pub name: Text,
-    /// The [kinds](kind) of its arguments.
-    pub parameters: List<u32>,
-    /// The [kind] of what it returns, if it neither fails nor panics.
-    pub result: u32,
+    /// The types of its arguments.
+    pub parameters: List<Type>,
+    /// What it returns, if it neither fails nor panics.
+    pub result: Type,
     pub call: Call,
+}
+
+#[repr(C)]
+pub struct Type {
+    /// The [kind].
+    pub kind: u32,
+    /// One of the [`Library::types`] for a kind of object, null for all others.
+    pub object: *const ObjectType,
 }
 
 /// Gets as many arguments as the function has parameters, each of the kind for its place, and fills in the result.
@@ -72,6 +99,7 @@ pub union Payload {
     pub unsigned: u64,
     pub text: Text,
     pub texts: List<Text>,
+    pub object: *mut c_void,
 }
 
 /// What a value is. A number that has a meaning here keeps it.
@@ -114,7 +142,28 @@ pub mod kind {
     pub const LIST_OF_TEXT: u32 = 17;
     /// Only a result: `texts`, which need not be UTF-8
     pub const LIST_OF_BYTES: u32 = 18;
+    /// `object`, which the other side has from then on: `neoc` that of a result, the module that of an argument.
+    pub const OBJECT: u32 = 19;
+    /// Only an argument: `object`, which nobody changes during the call.
+    pub const OBJECT_TO_READ: u32 = 20;
+    /// Only an argument: `object`, which nobody else uses during the call.
+    pub const OBJECT_TO_CHANGE: u32 = 21;
 }
+
+impl Type {
+    /// For every kind but those of objects.
+    pub const fn plain(kind: u32) -> Self {
+        Self {
+            kind,
+            object: ptr::null(),
+        }
+    }
+}
+
+// SAFETY: it leads to an `ObjectType`, which is there for every thread, as promised above.
+unsafe impl Sync for Type {}
+// SAFETY: as above.
+unsafe impl Send for Type {}
 
 impl<T> List<T> {
     pub const fn new(items: &[T]) -> Self {

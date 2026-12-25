@@ -1,13 +1,18 @@
 //! Modules of libraries that were built apart from this program, as [`neoc_module::interface`] says.
 
-use std::ffi::{CString, c_int, c_void};
+use std::{
+    ffi::{CString, c_int, c_void},
+    ptr,
+};
 
+mod object;
 #[cfg(test)]
 mod tests;
 
 use luau_sys::*;
 use neoc_module::interface::{
-    Function, List, MAX_PARAMETERS, Module, Payload, Returned, Text, kind,
+    Function, Library, List, MAX_PARAMETERS, Module, ObjectType, Payload, Returned, Text, Type,
+    kind,
 };
 
 use crate::{
@@ -15,6 +20,9 @@ use crate::{
     state::{self, State, c_function, set_function_with_data},
     typed::{Argument, Value},
 };
+
+use object::Held;
+pub(crate) use object::{Stored, prepare, push as push_object, stored};
 
 /// All kinds of values: what each is in Rust, and how a payload has it. Everything about kinds is made from this one list.
 macro_rules! kinds {
@@ -41,7 +49,11 @@ macro_rules! kinds {
         /// Raises an error in the script if it passed something else.
         fn read(state: &State<'_>, argument: c_int, kind: u32) -> Payload {
             match kind {
-                $(kind::$KIND => $to_payload(<$Type as Argument>::read(state, argument)),)*
+                $(kind::$KIND => {
+                    // What this points to is Luau's, and not in `held`.
+                    let mut held = <$Type as Argument>::hold(state, argument);
+                    $to_payload(<$Type as Argument>::lend(&mut held))
+                },)*
                 _ => unreachable!("`check` refuses what is not in the list"),
             }
         }
@@ -90,21 +102,26 @@ kinds! {
 }
 
 /// The functions of a library that is loaded into this process.
-pub struct NativeModule(&'static Module);
+pub struct NativeModule(&'static Library);
 
 impl NativeModule {
-    /// Returns an error if there is no module, if a name in it is no text, if a function takes too many arguments, or if this
+    /// Returns an error if there is no library, if a name in it is no text, if a function takes too many arguments, or if this
     /// program is too old for it.
     ///
     /// # Safety
-    /// The module must come from an [`Entry`](neoc_module::interface::Entry) that keeps every promise of the
-    /// interface, in a library that is never unloaded.
-    pub unsafe fn new(module: *const Module) -> Result<Self, String> {
+    /// The library must come from an [`Entry`](neoc_module::interface::Entry) that keeps every promise of the
+    /// interface, and is never unloaded.
+    pub unsafe fn new(library: *const Library) -> Result<Self, String> {
         // SAFETY: as above.
         unsafe {
-            let module = module.as_ref().ok_or("it could not make its module")?;
-            check(module)?;
-            Ok(Self(module))
+            let library = library.as_ref().ok_or("it could not make its module")?;
+            let types = library.types.items();
+            for of in types {
+                name_of(&of.name)?;
+                check_functions(&of.methods, types)?;
+            }
+            check(&library.module, types)?;
+            Ok(Self(library))
         }
     }
 
@@ -113,36 +130,63 @@ impl NativeModule {
     /// # Safety
     /// `l` must be running a protected call.
     pub(crate) unsafe fn push(self, l: *mut lua_State) {
-        // SAFETY: as above, and `new` has checked the module.
-        unsafe { push(l, self.0) }
+        // SAFETY: as above, and `new` has checked the library.
+        unsafe {
+            for of in self.0.types.items() {
+                object::add_type(l, of);
+            }
+            push(l, &self.0.module);
+        }
     }
 }
 
 /// # Safety
 /// The module must be as [`NativeModule::new`] asks for it.
-unsafe fn check(module: &Module) -> Result<(), String> {
+unsafe fn check(module: &Module, types: &[ObjectType]) -> Result<(), String> {
     // SAFETY: as above.
     unsafe {
-        for function in module.functions.items() {
-            let name = name_of(&function.name)?;
-            let parameters = function.parameters.items();
-            if parameters.len() > MAX_PARAMETERS {
-                return Err(format!(
-                    "'{name}' takes more than {MAX_PARAMETERS} arguments"
-                ));
-            }
-            let is_known =
-                parameters.iter().all(|kind| is_argument(*kind)) && is_result(function.result);
-            if !is_known {
-                return Err(format!("'{name}' needs a newer version of neoc"));
-            }
-        }
+        check_functions(&module.functions, types)?;
         for inner in module.modules.items() {
             name_of(&inner.name)?;
-            check(inner)?;
+            check(inner, types)?;
         }
     }
     Ok(())
+}
+
+/// # Safety
+/// As for [`check`].
+unsafe fn check_functions(functions: &List<Function>, types: &[ObjectType]) -> Result<(), String> {
+    // SAFETY: as above.
+    for function in unsafe { functions.items() } {
+        // SAFETY: as above.
+        let (name, parameters) = unsafe { (name_of(&function.name)?, function.parameters.items()) };
+        if parameters.len() > MAX_PARAMETERS {
+            return Err(format!(
+                "'{name}' takes more than {MAX_PARAMETERS} arguments"
+            ));
+        }
+        let is_known = |of: &Type, is_plain: fn(u32) -> bool| {
+            is_plain(of.kind)
+                || is_object(of.kind) && types.iter().any(|known| ptr::eq(known, of.object))
+        };
+        let result = &function.result;
+        let is_borrowed = is_object(result.kind) && result.kind != kind::OBJECT;
+        if is_borrowed
+            || !is_known(result, is_result)
+            || !parameters.iter().all(|of| is_known(of, is_argument))
+        {
+            return Err(format!("'{name}' needs a newer version of neoc"));
+        }
+    }
+    Ok(())
+}
+
+fn is_object(kind: u32) -> bool {
+    matches!(
+        kind,
+        kind::OBJECT | kind::OBJECT_TO_READ | kind::OBJECT_TO_CHANGE
+    )
 }
 
 /// # Safety
@@ -161,23 +205,40 @@ unsafe fn push(l: *mut lua_State, module: &'static Module) {
     // SAFETY: as above. Luau copies the names. Each level leaves its table on the stack.
     unsafe {
         luaL_checkstack(l, LUA_MINSTACK, c"modules inside modules".as_ptr());
-        let functions = module.functions.items();
-        if functions
-            .iter()
-            .any(|function| needs_integer_types(function.result))
-        {
-            add_types(l);
-        }
-        lua_createtable(l, 0, functions.len().try_into().unwrap_or(0));
-        for function in functions {
-            let data = (&raw const *function).cast();
-            set_function_with_data(l, -2, &c_text(&function.name), data, c_function(call));
-        }
+        push_functions(l, &module.functions);
         for inner in module.modules.items() {
             push(l, inner);
             lua_setfield(l, -2, c_text(&inner.name).as_ptr());
         }
         lua_setreadonly(l, -1, 1);
+    }
+}
+
+/// Leaves a table with the functions on the stack.
+///
+/// # Safety
+/// `l` must be running a protected call, with room for a few values, and the functions must have passed [`check_functions`].
+unsafe fn push_functions(l: *mut lua_State, functions: &'static List<Function>) {
+    // SAFETY: as above. Luau copies the names.
+    unsafe {
+        let functions = functions.items();
+        if functions
+            .iter()
+            .any(|function| needs_integer_types(function.result.kind))
+        {
+            add_types(l);
+        }
+        lua_createtable(l, 0, functions.len().try_into().unwrap_or(0));
+        for function in functions {
+            let takes_object = |of: &Type| is_object(of.kind);
+            let c_function = if function.parameters.items().iter().any(takes_object) {
+                c_function(call_with_objects)
+            } else {
+                c_function(call)
+            };
+            let data = (&raw const *function).cast();
+            set_function_with_data(l, -2, &c_text(&function.name), data, c_function);
+        }
     }
 }
 
@@ -188,8 +249,59 @@ unsafe fn c_text(name: &Text) -> CString {
     unsafe { CString::from_vec_unchecked(name.items().to_vec()) }
 }
 
-/// What every native function is in Luau.
+/// What a native function is in Luau, if it takes no objects.
 fn call(state: State<'_>) -> state::Returned<'_> {
+    let (function, parameters) = function_of(&state);
+    let mut arguments = [Payload { unsigned: 0 }; MAX_PARAMETERS];
+    for ((payload, of), index) in arguments.iter_mut().zip(parameters).zip(1..) {
+        *payload = read(&state, index, of.kind);
+    }
+    // SAFETY: the arguments are of the kinds that the function asks for. Luau keeps the texts until this call ends.
+    unsafe { call_with(state, function, &arguments) }
+}
+
+fn call_with_objects(state: State<'_>) -> state::Returned<'_> {
+    let (function, parameters) = function_of(&state);
+    let mut arguments = [Payload { unsigned: 0 }; MAX_PARAMETERS];
+    let mut objects = [const { None }; MAX_PARAMETERS];
+    for (((payload, held), of), index) in arguments
+        .iter_mut()
+        .zip(&mut objects)
+        .zip(parameters)
+        .zip(1..)
+    {
+        // SAFETY: `check` has seen that it leads to a type of the library, which is there forever.
+        match unsafe { of.object.as_ref() } {
+            Some(object) if is_object(of.kind) => {
+                *held = Some(Held::new(&state, index, of.kind, object));
+            }
+            _ => *payload = read(&state, index, of.kind),
+        }
+    }
+    for (payload, held) in arguments.iter_mut().zip(&mut objects) {
+        if let Some(held) = held {
+            payload.object = held.lend(&state);
+        }
+    }
+    // SAFETY: as in `call`. The objects are held until this returns, unless the function has them now.
+    unsafe { call_with(state, function, &arguments) }
+}
+
+fn function_of(state: &State<'_>) -> (&'static Function, &'static [Type]) {
+    // SAFETY: `push_functions` gave the function this data, which has passed `check` and is there forever.
+    unsafe {
+        let function = &*state.data().cast::<Function>();
+        (function, function.parameters.items())
+    }
+}
+
+/// # Safety
+/// The arguments must be what the function asks for, and stay there during the call.
+unsafe fn call_with<'call>(
+    state: State<'call>,
+    function: &'static Function,
+    arguments: &[Payload; MAX_PARAMETERS],
+) -> state::Returned<'call> {
     /// Gives back what the module has made for its result, also when Luau raises an error meanwhile.
     struct FreedLater(Returned);
 
@@ -202,21 +314,13 @@ fn call(state: State<'_>) -> state::Returned<'_> {
         }
     }
 
-    // SAFETY: `push` gave the function this data, which has passed `check` and is there forever.
-    let function = unsafe { &*state.data().cast::<Function>() };
-    let mut arguments = [Payload { unsigned: 0 }; MAX_PARAMETERS];
-    // SAFETY: as above.
-    let parameters = unsafe { function.parameters.items() };
-    for ((payload, kind), index) in arguments.iter_mut().zip(parameters).zip(1..) {
-        *payload = read(&state, index, *kind);
-    }
     let mut result = FreedLater(Returned {
         kind: kind::NOTHING,
         payload: Payload { unsigned: 0 },
         free: None,
-        owner: std::ptr::null_mut::<c_void>(),
+        owner: ptr::null_mut::<c_void>(),
     });
-    // SAFETY: the arguments are of the kinds that the function asks for. Luau keeps the texts until this call ends.
+    // SAFETY: as above.
     unsafe { (function.call)(arguments.as_ptr(), &mut result.0) };
     // SAFETY: the module says which kind the payload is, and it is there until `result` is dropped.
     unsafe { give_or_raise(state, function, &result.0) }
@@ -226,7 +330,7 @@ fn call(state: State<'_>) -> state::Returned<'_> {
 /// `returned` must be what this function has returned, and must stay there during the call.
 unsafe fn give_or_raise<'call>(
     state: State<'call>,
-    function: &Function,
+    function: &'static Function,
     returned: &Returned,
 ) -> state::Returned<'call> {
     let payload = &returned.payload;
@@ -243,7 +347,10 @@ unsafe fn give_or_raise<'call>(
                 state.function_name(),
                 utf8(&payload.text)
             )),
-            kind if kind == function.result => give(state, kind, payload),
+            kind::OBJECT if function.result.kind == kind::OBJECT => {
+                state.return_native_object(&*function.result.object, payload.object)
+            }
+            kind if kind == function.result.kind => give(state, kind, payload),
             _ => {
                 let name = state.function_name();
                 state.raise(&format!("'{name}' did not return what its module says"))

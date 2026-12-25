@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod error;
+pub mod fs;
 pub mod process;
 pub mod system;
 

@@ -7,7 +7,7 @@ Feature: Offer ordinary Rust functions
 
   What a panic says also goes to stderr, with its place in the Rust code, as Rust does for every panic. A panic during another panic still ends the program.
 
-  A text of a script is bytes. A function that takes `&str` only gets UTF-8, and one that takes `&[u8]` gets any bytes. It can give `&str` and `String`, or `&[u8]` and `Vec<u8>` for bytes that may be no UTF-8.
+  A text of a script is bytes. A function that takes `&str` only gets UTF-8, and one that takes `&[u8]` gets any bytes. Any function can give a `String`, or a `Vec<u8>` for bytes that may be no UTF-8, and a `&str` or `&[u8]` from its arguments.
 
   Whole numbers follow two more, "Give 64-bit integers types of their own" and "Calculate with 64-bit integers exactly or not at all". A function that takes or gives one of 128 bits does not compile.
 

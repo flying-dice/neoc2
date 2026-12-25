@@ -1,4 +1,5 @@
 use std::{
+    cell::RefCell,
     ffi::{CStr, c_int, c_void},
     marker::PhantomData,
     mem, process,
@@ -10,8 +11,13 @@ use std::{
 };
 
 use luau_sys::*;
+use neoc_module::interface::ObjectType;
 
-use crate::integer::{Integer, Kind};
+use crate::{
+    integer::{Integer, Kind},
+    memory, native,
+    object::{self, Content},
+};
 
 /// One call from a script to a Rust function.
 ///
@@ -128,6 +134,27 @@ impl<'call> State<'call> {
         Some(Integer::from_stored(kind, stored.addr() as u64))
     }
 
+    /// Nothing if it is something else, an object of another type too.
+    #[inline]
+    pub(crate) fn object<T: 'static>(&self, argument: c_int) -> Option<&'call RefCell<Content<T>>> {
+        check_index(argument);
+        // SAFETY: as in `number`. Nothing here removes an argument, so it is there until the call ends.
+        unsafe { object::content(self.0, argument) }
+    }
+
+    /// Nothing if it is something else.
+    pub(crate) fn native_object(&self, argument: c_int) -> Option<&'call native::Stored> {
+        check_index(argument);
+        // SAFETY: as in `object`.
+        unsafe { native::stored(self.0, argument) }
+    }
+
+    #[inline]
+    pub(crate) fn collect_if_due(&self) {
+        // SAFETY: the call is running, and Luau has room for a few values in each.
+        unsafe { memory::collect_if_due(self.0) };
+    }
+
     /// The type of an argument as `typeof` gives it, or "no value" if it is missing.
     pub(crate) fn type_name(&self, argument: c_int) -> String {
         check_index(argument);
@@ -205,9 +232,38 @@ impl<'call> State<'call> {
         Returned(1, PhantomData)
     }
 
+    pub(crate) fn return_object<T: 'static>(self, value: T) -> Returned<'call> {
+        // SAFETY: the call is running, and has room for a few values. A `Vm` prepares its state for objects.
+        unsafe { object::push(self.0, value) };
+        Returned(1, PhantomData)
+    }
+
+    /// # Safety
+    /// The object must be of this type, which is one of a module that was pushed in this VM, and nobody else may have it.
+    pub(crate) unsafe fn return_native_object(
+        self,
+        of: &'static ObjectType,
+        object: *mut c_void,
+    ) -> Returned<'call> {
+        // SAFETY: as above, and as in `return_object`.
+        unsafe { native::push_object(self.0, of, object) };
+        Returned(1, PhantomData)
+    }
+
     #[inline]
     pub(crate) fn return_nothing(self) -> Returned<'call> {
         Returned(0, PhantomData)
+    }
+
+    /// Lets `call` borrow from what is held for the time of the call.
+    #[inline]
+    pub(crate) fn call_with<Held>(
+        self,
+        mut held: Held,
+        call: impl for<'short> FnOnce(&'short mut Held, State<'short>) -> Returned<'short>,
+    ) -> Returned<'call> {
+        let count = call(&mut held, State(self.0, PhantomData)).0;
+        Returned(count, PhantomData)
     }
 
     /// Raises an error in the script, at the line of the call.

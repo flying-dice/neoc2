@@ -7,13 +7,13 @@ use std::{
     fmt, io,
     panic::panic_any,
     ptr,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
 use luau_sys::lua_newstate;
 
 use crate::{
-    Coded, Either, ErrorCode, Vm,
+    Coded, Either, ErrorCode, Object, Vm,
     state::{Returned, State},
     typed::Value,
 };
@@ -750,6 +750,8 @@ fn running_out_of_memory_is_an_error_wherever_it_happens() {
         .unwrap();
     vm.offer(c"broken", |n: u32| -> () { panic!("bug {n:2000}") })
         .unwrap();
+    vm.offer(c"hold", |n: u32| Object::new(n)).unwrap();
+    vm.offer(c"held", |n: &u32| *n).unwrap();
     // Luau asks for memory for each long text, but for many small values at once. So this keeps all
     // it makes, until the small ones have had to ask too.
     let source = br#"
@@ -769,6 +771,15 @@ fn running_out_of_memory_is_an_error_wherever_it_happens() {
             end
             assert(refused > 200, refused)
         end
+        local kept, refused = {}, 0
+        for n = 1, 10000 do
+            refuse_after(0)
+            local ok, result = pcall(hold, n)
+            refuse_no_more()
+            if ok then assert(held(result) == n) else refused += 1 end
+            kept[n] = result
+        end
+        assert(refused > 10, refused)
     "#;
     vm.run(c"=test", source).unwrap();
 }
@@ -871,6 +882,313 @@ fn a_script_gets_the_function_for_what_it_passes() {
         assert(taken() == 0 and taken(5) == 1 and taken(5, 5) == 2 and taken(5, 5, 5) == 0)
         local _, message = pcall(kind, {})
         assert(string.find(message, 'number expected, got table'), message)",
+    )
+    .unwrap();
+}
+
+/// Counts how often one of them is dropped.
+struct Counted;
+
+static DROPPED: AtomicU32 = AtomicU32::new(0);
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        DROPPED.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+#[test]
+fn every_object_is_dropped_once() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"make", || Object::new(Counted)).unwrap();
+    vm.offer(c"take", |_: Object<Counted>| {}).unwrap();
+    vm.offer(c"fail", |_: &mut Counted, _: f64| -> () { panic!("no") })
+        .unwrap();
+    let dropped = || DROPPED.swap(0, Ordering::Relaxed);
+
+    vm.run(c"=test", b"take(make())").unwrap();
+    assert_eq!(dropped(), 1);
+    // The script is over, so its objects can go, but only the collector knows when.
+    vm.run(
+        c"=test",
+        b"local one = make() pcall(fail, one, 1) pcall(fail, one, {}) take(one) make()",
+    )
+    .unwrap();
+    assert!((1..=2).contains(&DROPPED.load(Ordering::Relaxed)));
+    drop(vm);
+    assert_eq!(dropped(), 2);
+}
+
+#[test]
+fn a_collector_that_runs_during_a_call_leaves_the_arguments_alone() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"make", |text: &str| Object::new(text.to_owned()))
+        .unwrap();
+    // The first result is only on the stack while the second is made.
+    vm.offer(c"join", |a: &String, b: &String| {
+        Object::new(format!("{a}{b}"))
+    })
+    .unwrap();
+    vm.offer(c"text", |text: &String| text.clone()).unwrap();
+    vm.run(
+        c"=test",
+        b"local all = make('')
+        for i = 1, 20000 do all = join(make('a'), make('b')) end
+        assert(text(all) == 'ab')
+        assert(gcinfo() < 5000)",
+    )
+    .unwrap();
+}
+
+/// As a program should.
+#[global_allocator]
+static ALLOCATOR: crate::CountingAllocator = crate::CountingAllocator;
+
+/// One test, because the count is that of the whole process.
+#[test]
+fn large_objects_that_no_script_can_reach_do_not_pile_up() {
+    const MB: usize = 1 << 20;
+    thread_local! {
+        static ALIVE: Cell<usize> = const { Cell::new(0) };
+        static MOST: Cell<usize> = const { Cell::new(0) };
+    }
+    struct Large(Vec<u8>);
+    impl Large {
+        fn new(bytes: Vec<u8>) -> Object<Self> {
+            ALIVE.set(ALIVE.get() + 1);
+            MOST.set(MOST.get().max(ALIVE.get()));
+            Object::new(Self(bytes))
+        }
+    }
+    impl Drop for Large {
+        fn drop(&mut self) {
+            ALIVE.set(ALIVE.get() - 1);
+        }
+    }
+    fn elsewhere<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+        std::thread::spawn(work).join().unwrap()
+    }
+
+    let new_vm = || {
+        let mut vm = Vm::new().unwrap();
+        vm.offer(c"make", |size: u32| {
+            Large::new(Vec::with_capacity(size as usize * MB))
+        })
+        .unwrap();
+        // As a map does.
+        vm.offer(c"grow", |large: &mut Large, size: u32| {
+            large.0 = Vec::with_capacity(size as usize * MB);
+        })
+        .unwrap();
+        vm.offer(c"take", |_: Object<Large>| {}).unwrap();
+        vm.offer(c"received", || {
+            Large::new(elsewhere(|| Vec::with_capacity(MB)))
+        })
+        .unwrap();
+        vm.offer(c"send", || {
+            let bytes = Vec::<u8>::with_capacity(64 * MB);
+            elsewhere(move || drop(bytes));
+        })
+        .unwrap();
+        vm.offer(c"too_much", || {
+            Vec::<u8>::new().try_reserve(1 << 62).is_err()
+        })
+        .unwrap();
+        vm
+    };
+    let sources = [
+        ("nothing special", "for n = 1, 2000 do make(1) end"),
+        (
+            "values that grow later, as a map does",
+            "for n = 1, 2000 do grow(make(0), 1) end",
+        ),
+        (
+            "values that all grow after they were made",
+            "for n = 1, 40 do
+                local all = {}
+                for n = 1, 50 do all[n] = make(0) end
+                for n = 1, 50 do grow(all[n], 1) all[n] = nil end
+            end",
+        ),
+        (
+            "memory that another thread asked for",
+            "for n = 1, 2000 do received() end",
+        ),
+        (
+            "such memory, given back before",
+            "for n = 1, 2000 do take(received()) end for n = 1, 2000 do make(1) end",
+        ),
+        (
+            "memory that another thread gave back before",
+            "for n = 1, 100 do send() end for n = 1, 2000 do make(1) end",
+        ),
+        (
+            "an allocation that failed",
+            "assert(too_much()) for n = 1, 2000 do make(1) end",
+        ),
+        (
+            "a threshold from a large value that is gone",
+            "take(make(400)) for n = 1, 2000 do make(1) end",
+        ),
+    ];
+    for (what, source) in sources {
+        MOST.set(0);
+        new_vm().run(c"=test", source.as_bytes()).unwrap();
+        assert!(MOST.get() < 200, "{} at once with {what}", MOST.get());
+    }
+
+    // Another VM of the thread collects only its own, and does not keep this one from doing so.
+    let (mut one, mut other) = (new_vm(), new_vm());
+    other.offer(c"small", || Object::new(0_u8)).unwrap();
+    MOST.set(0);
+    for _ in 0..500 {
+        one.run(c"=one", b"grow(make(0), 64)").unwrap();
+        other.run(c"=other", b"small()").unwrap();
+    }
+    assert!(MOST.get() < 20, "{} at once", MOST.get());
+}
+
+#[test]
+fn a_panic_while_an_object_is_dropped_is_no_crash() {
+    struct Bomb;
+    impl Drop for Bomb {
+        fn drop(&mut self) {
+            panic!("no")
+        }
+    }
+
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"make", || Object::new(Bomb)).unwrap();
+    vm.offer(c"take", |_: Object<Bomb>| {}).unwrap();
+    vm.offer(c"take_both", |_: Object<Bomb>, _: Object<Bomb>| {})
+        .unwrap();
+    vm.run(
+        c"=test",
+        b"make() local _, message = pcall(take, make())
+        assert(string.find(message, 'take: no'), message)
+        local _, message = pcall(take_both, make(), make())
+        assert(string.find(message, 'take_both: no'), message)",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_panic_while_an_object_is_dropped_for_lack_of_memory_is_no_crash() {
+    struct Bomb;
+    impl Drop for Bomb {
+        fn drop(&mut self) {
+            panic!("no")
+        }
+    }
+
+    // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
+    let mut vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) }.unwrap();
+    vm.offer(c"make", || {
+        ALLOCATIONS_LEFT.set(Some(0));
+        Object::new(Bomb)
+    })
+    .unwrap();
+    vm.offer(c"refuse_no_more", || ALLOCATIONS_LEFT.set(None))
+        .unwrap();
+    vm.run(
+        c"=test",
+        b"local kept, refused = {}, 0
+        for n = 1, 2000 do
+            local ok, result = pcall(make)
+            refuse_no_more()
+            kept[n] = result
+            if not ok then refused += 1 end
+        end
+        assert(refused > 0)",
+    )
+    .unwrap();
+}
+
+#[test]
+fn the_name_of_a_type_is_without_its_path() {
+    trait Shop {
+        fn open() -> Object<impl Sized>;
+    }
+    struct App;
+    impl Shop for App {
+        fn open() -> Object<impl Sized> {
+            struct Basket;
+            Object::new(Basket)
+        }
+    }
+
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"list", || Object::new(vec![String::new()]))
+        .unwrap();
+    vm.offer(c"of_functions", || Object::new(Vec::<fn() -> u32>::new()))
+        .unwrap();
+    vm.offer(c"in_a_method", App::open).unwrap();
+    vm.offer(c"in_a_closure", || {
+        struct Basket;
+        Object::new(Basket)
+    })
+    .unwrap();
+    vm.run(
+        c"=test",
+        b"assert(typeof(list()) == 'Vec')
+        assert(typeof(of_functions()) == 'Vec')
+        assert(typeof(in_a_method()) == 'Basket')
+        assert(typeof(in_a_closure()) == 'Basket')",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_type_without_a_path_keeps_all_of_its_name() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"pair", || Object::new((String::new(), 1_u32)))
+        .unwrap();
+    vm.offer(c"array", || Object::new([Cell::new(1.0)]))
+        .unwrap();
+    vm.offer(c"text", || Object::new("text")).unwrap();
+    vm.run(
+        c"=test",
+        b"assert(typeof(pair()) == '(alloc::string::String, u32)')
+        assert(typeof(array()) == '[core::cell::Cell<f64>; 1]')
+        assert(typeof(text()) == '&str')",
+    )
+    .unwrap();
+}
+
+#[test]
+fn an_object_can_have_any_size_and_alignment() {
+    #[repr(align(256))]
+    struct Wide([u8; 300]);
+    struct Nothing;
+
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"wide", || Object::new(Wide([7; 300]))).unwrap();
+    vm.offer(c"last", |wide: &Wide| {
+        assert!(ptr::from_ref(wide).is_aligned());
+        wide.0[299]
+    })
+    .unwrap();
+    vm.offer(c"nothing", || Object::new(Nothing)).unwrap();
+    vm.offer(c"is_wide", Either(|_: &Wide| true, |_: &Nothing| false))
+        .unwrap();
+    vm.run(
+        c"=test",
+        b"assert(last(wide()) == 7) assert(is_wide(wide()) and not is_wide(nothing()))
+        assert(not pcall(last, nothing()))",
+    )
+    .unwrap();
+}
+
+/// What a script can do to a metatable must not reach the objects of others.
+#[test]
+fn a_script_cannot_change_what_all_objects_of_a_type_have() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"make", || Object::new(0)).unwrap();
+    vm.run(
+        c"=test",
+        b"assert(not pcall(function() getmetatable(make()).__index = {} end))
+        assert(not pcall(setmetatable, make(), {}))
+        assert(not pcall(function() make().name = 1 end))",
     )
     .unwrap();
 }

@@ -25,4 +25,4 @@ mod typed;
 pub use module::Module;
 #[doc(hidden)]
 pub use typed::message_of_panic;
-pub use typed::{Argument, ErrorCode, Function, Outcome, Value};
+pub use typed::{Argument, ErrorCode, Function, Object, Outcome, Value};

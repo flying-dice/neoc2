@@ -150,11 +150,14 @@ fn a_low_level_function(_: &mut World) {}
 
 /// The example has these too. Both sets have a `broken`, so each run picks one set.
 #[given(
-    regex = "^the Rust function `fn (?:copies|load|broken|opposite|reversed|words|largest|smallest|half|last_position)\\(.*$"
+    regex = "^the Rust function `fn (?:copies|load|broken|opposite|reversed|words|largest|smallest|half|last_position|basket|put|count|first|pour|same|sell)\\(.*$"
 )]
 fn an_ordinary_function(world: &mut World) {
     world.functions = "ordinary";
 }
+
+#[given("the Rust type `Basket`, which holds the names of fruits")]
+fn a_type(_: &mut World) {}
 
 #[given(
     "`load(\"pears\")` fails with the code \"not_found\" and the message \"there are no pears\""
@@ -245,7 +248,7 @@ fn run_lutes_tests(world: &mut World, file: String) {
     let runner = include_str!("lute-test.luau").replace("FILE", module);
     world.write("lute-test.luau", &runner);
     let runner = world.dir.path().join("lute-test.luau");
-    world.run_in(&lute, "neoc", &[runner.to_str().unwrap()]);
+    world.run_in(&lute, "neoc", &["--allow=all", runner.to_str().unwrap()]);
 }
 
 #[when("I run the script")]

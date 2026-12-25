@@ -2,7 +2,10 @@
 //!
 //! Everything that is printed comes from here, so that it cannot disagree.
 
-use std::{collections::BTreeMap, iter};
+use std::{
+    collections::{BTreeMap, btree_map::Entry},
+    iter,
+};
 
 pub use crate::systems::{System, Systems};
 
@@ -138,12 +141,12 @@ impl Plan {
                 // A crate can have several items with the same path and answer.
                 let occurrence = occurrences.entry(key.clone()).or_insert(0);
                 *occurrence += 1;
-                let systems = item.systems.clone();
-                items
-                    .entry((key, *occurrence))
-                    .or_insert(item)
-                    .systems
-                    .extend(systems);
+                match items.entry((key, *occurrence)) {
+                    Entry::Vacant(place) => {
+                        place.insert(item);
+                    }
+                    Entry::Occupied(mut before) => before.get_mut().systems.extend(item.systems),
+                }
             }
         }
         merged.items = items.into_values().collect();

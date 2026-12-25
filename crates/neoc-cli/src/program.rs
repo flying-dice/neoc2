@@ -16,6 +16,7 @@ pub const MODULE: Module = Module {
             Offer::new(c"exit", exit),
         ]
     },
+    methods_of: None,
     modules: Vec::new,
     refused: Vec::new,
 };

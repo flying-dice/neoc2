@@ -28,6 +28,9 @@ call functions of a C library, and the script says what they take, where a mista
   names, kinds of arguments, a kind of result, and C functions. [`interface.rs`](../crates/neoc-module/src/interface.rs) is all of it.
 - **`neoc` checks the arguments** by these kinds, before the call. So a script gets the same errors as for a function of `neoc` itself.
 - **Texts are borrowed for one call.** What a result needs in memory belongs to the module, which gives a function to free it.
+- **A module can name types of objects,** each with its methods and a destructor. A script holds such an object as one of `neoc`'s own: it has the type's
+  name, `neoc` refuses one that is in use, gone or of another type, and Luau's collector drops it. A script that passes it to another function lends it, or
+  gives it away if the function asks for that.
 - **An error or a panic is a result too.** Nothing unwinds from one side to the other.
 - **`neoc` may call on any thread, and on several at once,** and never unloads a library. The module has nothing for each VM.
 - **Only kinds of values are added.** `neoc` refuses a module with a kind that it does not know. Any other change gets a new symbol, and `neoc` keeps the old one.
@@ -42,8 +45,8 @@ call functions of a C library, and the script says what they take, where a mista
 - A new version of `neoc`, Rust or Luau needs no new build of a module.
 - A call takes about 150 instructions more than one of `neoc`'s own functions, and loading a library about 80,000, once.
 - `neoc` is about 25 KB larger, and a script without a native module starts with 0.1% more instructions.
-- Only plain data goes from one to the other yet. Objects with methods, as the old neoc's modules have, come next, as a new kind. Functions that wait need
-  the event loop, and callbacks a new symbol.
+- Plain data and objects go from one to the other. Functions that wait need the event loop, and callbacks a new symbol.
+- `neoc` cannot see how much memory the objects of a module have, so many small objects with much behind them are dropped later than they should be.
 - A module cannot keep something for one VM. What it keeps is there for all of them, and it must be ready for several threads.
 - Nobody checks what a module says about itself. A wrong pointer ends `neoc`, and one that was allowed can do whatever the user can.
 - `neoc-module` is not published. Until then, authors outside of this group cannot use it.

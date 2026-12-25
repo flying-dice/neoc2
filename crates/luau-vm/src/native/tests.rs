@@ -1,7 +1,7 @@
 use std::{
     any::Any,
     ffi::c_void,
-    io,
+    io, mem,
     path::{Path, PathBuf},
     ptr,
     sync::{
@@ -10,15 +10,18 @@ use std::{
     },
 };
 
-use neoc_module::interface::{self, Function, List, Module, Payload, Returned, kind};
+use neoc_module::{
+    Object,
+    interface::{self, Function, Library, List, Module, ObjectType, Payload, Returned, Type, kind},
+};
 
 use super::NativeModule;
 use crate::{Files, Permission, Permissions, Vm};
 
 /// Every file is this module, and none has a content.
-struct Library(&'static Module);
+struct Installed(&'static Library);
 
-impl Files for Library {
+impl Files for Installed {
     fn locate(&self, name: &Path) -> Option<PathBuf> {
         Some(Path::new("/shop").join(name))
     }
@@ -54,39 +57,57 @@ impl Files for Library {
     }
 }
 
-fn run(module: &'static Module, script: &str) -> Result<(), String> {
-    run_with(vec![Permission::All], module, script)
+fn run(library: &'static Library, script: &str) -> Result<(), String> {
+    run_with(vec![Permission::All], library, script)
 }
 
-fn run_with(allowed: Vec<Permission>, module: &'static Module, script: &str) -> Result<(), String> {
+fn run_with(
+    allowed: Vec<Permission>,
+    library: &'static Library,
+    script: &str,
+) -> Result<(), String> {
     let mut vm = Vm::new()?;
     let permissions = Permissions {
         allowed,
         needed_for: |_| None,
         how_to_allow: |missing| format!("ask for {missing}"),
     };
-    vm.add_require(Library(module), &[], permissions)?;
+    vm.add_require(Installed(library), &[], permissions)?;
     let script = format!("local native = require(\"./native\") {script}");
     vm.run(c"@main.luau", script.as_bytes())
 }
 
-/// A module with one function.
+/// A library with one function.
 fn module_with(
     name: &'static [u8],
     parameters: &'static [u32],
     result: u32,
     call: interface::Call,
-) -> &'static Module {
+) -> &'static Library {
+    let parameters: Vec<_> = parameters.iter().copied().map(Type::plain).collect();
+    library_with(&[], name, keep(parameters), Type::plain(result), call)
+}
+
+fn library_with(
+    types: &'static [ObjectType],
+    name: &'static [u8],
+    parameters: &'static [Type],
+    result: Type,
+    call: interface::Call,
+) -> &'static Library {
     let functions = keep([Function {
         name: List::new(name),
         parameters: List::new(parameters),
         result,
         call,
     }]);
-    keep(Module {
-        name: List::new(b""),
-        functions: List::new(functions),
-        modules: List::new(&[]),
+    keep(Library {
+        module: Module {
+            name: List::new(b""),
+            functions: List::new(functions),
+            modules: List::new(&[]),
+        },
+        types: List::new(types),
     })
 }
 
@@ -104,8 +125,8 @@ unsafe extern "C" fn no_call(_: *const Payload, _: *mut Returned) {
 
 #[test]
 fn every_kind_of_value_gets_through() {
-    static MODULE: OnceLock<&Module> = OnceLock::new();
-    let module = MODULE.get_or_init(|| {
+    static LIBRARY: OnceLock<&Library> = OnceLock::new();
+    let library = LIBRARY.get_or_init(|| {
         neoc_module::Module::new()
             .function("f64", |value: f64| value)
             .function("bool", |value: bool| value)
@@ -132,7 +153,7 @@ fn every_kind_of_value_gets_through() {
             .into_library()
     });
     run(
-        module,
+        library,
         r##"
         for name, values in {
             bool = { true, false },
@@ -244,6 +265,148 @@ fn a_module_that_this_program_does_not_understand_is_refused() {
 
     let many = refused(module_with(b"f", &[kind::F64; 9], kind::NOTHING, no_call));
     assert!(many.contains("'f' takes more than 8 arguments"), "{many}");
+}
+
+#[test]
+fn an_object_that_this_program_does_not_understand_is_refused() {
+    unsafe extern "C" fn no_drop(_: *mut c_void) {
+        unreachable!("nothing makes an object")
+    }
+
+    fn basket(methods: List<Function>) -> &'static [ObjectType; 1] {
+        keep([ObjectType {
+            name: List::new(b"Basket"),
+            methods,
+            drop: no_drop,
+        }])
+    }
+
+    let refused = |library, message: &str| {
+        let error = run(library, "").unwrap_err();
+        assert!(error.contains(message), "{error}");
+    };
+    let newer = "'f' needs a newer version of neoc";
+    let nothing = || Type::plain(kind::NOTHING);
+    let object = |kind, of: &'static ObjectType| Type { kind, object: of };
+
+    let types = basket(List::new(&[]));
+    let of_no_type = keep([Type::plain(kind::OBJECT_TO_READ)]);
+    refused(
+        library_with(types, b"f", of_no_type, nothing(), no_call),
+        newer,
+    );
+    let of_another_library = keep([object(kind::OBJECT, &basket(List::new(&[]))[0])]);
+    refused(
+        library_with(types, b"f", of_another_library, nothing(), no_call),
+        newer,
+    );
+    // A result cannot be borrowed.
+    for kind in [kind::OBJECT_TO_READ, kind::OBJECT_TO_CHANGE] {
+        refused(
+            library_with(types, b"f", &[], object(kind, &types[0]), no_call),
+            newer,
+        );
+    }
+
+    let methods = keep([Function {
+        name: List::new(b"put"),
+        parameters: List::new(keep([Type::plain(99)])),
+        result: nothing(),
+        call: no_call,
+    }]);
+    let library = library_with(basket(List::new(methods)), b"f", &[], nothing(), no_call);
+    refused(library, "'put' needs a newer version of neoc");
+}
+
+/// Counts how many there are.
+struct Basket(Vec<String>);
+
+static BASKETS: AtomicU32 = AtomicU32::new(0);
+
+impl Drop for Basket {
+    fn drop(&mut self) {
+        BASKETS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+fn baskets() -> &'static Library {
+    static LIBRARY: OnceLock<&Library> = OnceLock::new();
+    LIBRARY.get_or_init(|| {
+        let basket = || {
+            BASKETS.fetch_add(1, Ordering::Relaxed);
+            Object::new(Basket(Vec::new()))
+        };
+        let methods = neoc_module::Module::new()
+            .function("put", |basket: &mut Basket, fruit: &str| {
+                basket.0.push(fruit.to_owned());
+            })
+            .function("count", |basket: &Basket| basket.0.len())
+            .function("same_count", |one: &Basket, other: &Basket| {
+                one.0.len() == other.0.len()
+            })
+            .function("pour", |from: &mut Basket, to: &mut Basket| {
+                to.0.append(&mut from.0)
+            })
+            .function("empty", |basket: Object<Basket>| {
+                mem::take(&mut basket.into_inner().0)
+            })
+            .function("pack", |basket: Object<Basket>, _tag: u8| basket)
+            .function("break", |_: &mut Basket| -> () { panic!("a hole") });
+        neoc_module::Module::new()
+            .function("basket", basket)
+            .function("price", || Object::new(5_u8))
+            .object::<Basket>("Basket", methods)
+            .object::<u8>("Price", neoc_module::Module::new())
+            .into_library()
+    })
+}
+
+#[test]
+fn scripts_hold_objects_of_a_native_module() {
+    run(
+        baskets(),
+        r#"
+        local function fails(message, f, ...)
+            local ok, error = pcall(f, ...)
+            assert(not ok and tostring(error):find(message, 1, true), tostring(error))
+        end
+
+        local basket, other = native.basket(), native.basket()
+        assert(typeof(basket) == "Basket")
+        basket:put("pear")
+        basket:put("plum")
+        assert(basket:count() == 2 and other:count() == 0)
+        assert(basket:same_count(basket))
+
+        fails("this call uses the Basket already", basket.pour, basket, basket)
+        fails("Basket expected, got Price", basket.count, native.price())
+        fails("Basket expected, got string", basket.count, "pear")
+        fails("Basket expected, got userdata", basket.count, newproxy())
+        fails("missing argument", basket.count)
+        fails("a hole", basket["break"], basket)
+        assert(basket:count() == 2)
+        assert(getmetatable(basket) == nil or not pcall(setmetatable, basket, {}))
+        assert(not pcall(function() basket.count = nil end))
+
+        basket:pour(other)
+        assert(other:count() == 2)
+
+        -- A wrong argument after the object leaves the object where it is.
+        fails("number", basket.pack, basket, "tag")
+        local packed = basket:pack(1)
+        fails("the Basket is gone, 'pack' took it", basket.count, basket)
+        assert(packed:count() == 0)
+        assert(table.concat(other:empty(), ",") == "pear,plum")
+        fails("the Basket is gone, 'empty' took it", other.empty, other)
+
+        for _ = 1, 1000 do
+            native.basket()
+        end
+        "#,
+    )
+    .unwrap();
+    // Closing the VM drops the rest.
+    assert_eq!(BASKETS.load(Ordering::Relaxed), 0);
 }
 
 #[test]

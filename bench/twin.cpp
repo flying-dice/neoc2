@@ -77,6 +77,30 @@ static void add_u64_type(lua_State* L) {
     });
 }
 
+static const int OBJECT_TAG = 1;
+struct Counter {
+    const void* type;
+    int uses; // -1 while a function changes it
+    bool is_gone;
+    double count;
+};
+static const char COUNTER_TYPE = 0;
+static int counter(lua_State* L) {
+    *static_cast<Counter*>(lua_newuserdatatagged(L, sizeof(Counter), OBJECT_TAG)) = {&COUNTER_TYPE, 0, false, 0.0};
+    return 1;
+}
+static int count(lua_State* L) {
+    Counter* counter = static_cast<Counter*>(lua_touserdatatagged(L, 1, OBJECT_TAG));
+    if (!counter || counter->type != &COUNTER_TYPE) luaL_typeerrorL(L, 1, "Counter");
+    if (counter->uses != 0 || counter->is_gone) luaL_error(L, "in use or gone");
+    double by = luaL_checknumber(L, 2); // It can raise, so it comes before the mark.
+    counter->uses = -1;
+    counter->count += by;
+    lua_pushnumber(L, counter->count);
+    counter->uses = 0;
+    return 1;
+}
+
 static int size(lua_State* L) {
     size_t length = 0;
     luaL_checklstring(L, 1, &length);
@@ -112,6 +136,8 @@ extern "C" void twin_script(const char* source, size_t length) {
     add_function(L, "typed", add_positive);
     add_u64_type(L);
     add_function(L, "next_u64", next_u64);
+    add_function(L, "counter", counter);
+    add_function(L, "count", count);
     run(L, "=bench", source, length);
     lua_close(L);
 }

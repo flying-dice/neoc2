@@ -1,6 +1,6 @@
 Feature: Use a native module
   As a script author
-  I want to load the functions of a Rust library as I load any other module
+  I want to load the functions and types of a Rust library as I load any other module
   So that my scripts can do what Luau cannot, and I need neither Rust nor a compiler
 
   A native module is a file `native.luau` with the Luau types of its functions, and next to it the library for the system: `native.so` on Linux, `native.dylib` on a Mac, `native.dll` on Windows. `neoc install` puts them there. A Rust developer makes the library with the crate `neoc-module`.
@@ -20,6 +20,14 @@ Feature: Use a native module
       mod numbers {
           fn largest() -> u64
           fn position(position: usize) -> usize
+      }
+      struct Basket;                                    // holds the names of fruits, and is an object for scripts
+      fn basket() -> Object<Basket>
+      impl Basket {
+          fn put(basket: &mut Basket, fruit: &str)
+          fn count(basket: &Basket) -> usize
+          fn pour(from: &mut Basket, to: &mut Basket)
+          fn empty(basket: Object<Basket>) -> Vec<String>
       }
       """
 
@@ -41,6 +49,36 @@ Feature: Use a native module
       | pears.numbers.largest()           | 18446744073709551615 |
       | pears.numbers.position(7)         | 7                    |
       | select(2, pcall(pears.sell, 4)).code | sold_out          |
+
+  Scenario: A script holds an object of the module, and calls its methods
+    Given a file `main.luau` containing:
+      """
+      local pears = require("./pears/native")
+      local basket = pears.basket()
+      basket:put("pear")
+      basket:put("plum")
+      print(`{typeof(basket)} {basket:count()}: {table.concat(basket:empty(), ", ")}`)
+      """
+    When I run `neoc --allow=all main.luau`
+    Then stdout is "Basket 2: pear, plum"
+
+  Scenario Outline: A mistake with an object is an error in the script
+    Given a file `main.luau` containing:
+      """
+      local pears = require("./pears/native")
+      local basket, used = pears.basket(), pears.basket()
+      used:empty()
+      <call>
+      """
+    When I run `neoc --allow=all main.luau`
+    Then it exits with status 1
+    And stderr contains "<error>"
+
+    Examples:
+      | call                 | error                                                                              |
+      | basket.count("pear") | main.luau:4: invalid argument #1 to 'count' (Basket expected, got string)          |
+      | basket:pour(basket)  | main.luau:4: invalid argument #2 to 'pour' (this call uses the Basket already)     |
+      | used:count()         | main.luau:4: invalid argument #1 to 'count' (the Basket is gone, 'empty' took it)  |
 
   Scenario Outline: A mistake is an error in the script
     Given a file `main.luau` containing:

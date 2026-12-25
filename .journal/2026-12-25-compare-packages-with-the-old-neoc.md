@@ -10,6 +10,7 @@ signatures, aliases in `.luaurc`, nothing allowed by installing, native modules 
 **Changed to follow it**
 - The manifest was a `neoc.toml`. Lute's `loom.config.luau` lets a package such as FlipbookBatteries bring what it uses.
 - A package can start in `src`, needs no `init.luau`, and has the name that it gives itself.
+- Native modules hand over objects with methods, such as an open database.
 - Aliases go into the project's `.config.luau`, if it has one. The old neoc also changes one that computes something, by wrapping it. Ours refuses that.
 
 **Different on purpose**
@@ -24,6 +25,6 @@ signatures, aliases in `.luaurc`, nothing allowed by installing, native modules 
 | mlua, for one version of `neoc` | an interface of our own | decided there too |
 | `GH_TOKEN` for GitHub's API | the web pages, which need none | nothing to set up |
 
-**Still missing here:** it allows a native module by its name, and native modules hand over objects with methods and streams that wait.
+**Still missing here:** it allows a native module by its name, and native modules hand over streams that wait.
 
 The licences that the old neoc allows do not include the MPL, so the Luau parser `full_moon` was no choice for the manifest.

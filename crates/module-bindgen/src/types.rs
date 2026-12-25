@@ -48,7 +48,7 @@ impl Entry<'_> {
             *text += &format!("[\"{name}\"]");
         }
         *text += ": ";
-        let mut signatures = signatures_on_any_system(&signatures);
+        let mut signatures = signatures_for_all_systems(&signatures);
         // Luau takes no other type beside one without parentheses.
         if signatures.len() > 1 || self.is_table() {
             for signature in &mut signatures {
@@ -140,7 +140,7 @@ fn types_of(binding: &Binding) -> impl Iterator<Item = &LuauType> {
 
 /// Luau checks a script for all systems at once. So if they only differ in what a call gives, it gives one of
 /// several types, and if some take 64-bit integers where others take numbers, it takes what all of them do.
-fn signatures_on_any_system(signatures: &[(&Binding, Systems)]) -> Vec<String> {
+fn signatures_for_all_systems(signatures: &[(&Binding, Systems)]) -> Vec<String> {
     let kind = |parameter: &Parameter| match parameter.of.luau {
         LuauType::U64 | LuauType::I64 => LuauType::Number,
         other => other,
@@ -154,34 +154,39 @@ fn signatures_on_any_system(signatures: &[(&Binding, Systems)]) -> Vec<String> {
             None => calls.push((kinds, vec![binding])),
         }
     }
-    let calls = calls.into_iter().map(|(kinds, bindings)| {
-        let mut merged = bindings[0].clone();
-        for (place, parameter) in merged.parameters.iter_mut().enumerate() {
-            let of = parameter.of.luau;
-            if bindings
-                .iter()
-                .any(|one| one.parameters[place].of.luau != of)
-            {
-                parameter.of.luau = kinds[place];
-            }
+    let calls = calls.iter();
+    calls
+        .map(|(kinds, bindings)| merged_signature(kinds, bindings))
+        .collect()
+}
+
+/// `kinds` are those of the parameters, of which each binding has as many.
+fn merged_signature(kinds: &[LuauType], bindings: &[&Binding]) -> String {
+    let mut merged = bindings[0].clone();
+    for (place, parameter) in merged.parameters.iter_mut().enumerate() {
+        let of = parameter.of.luau;
+        if bindings
+            .iter()
+            .any(|one| one.parameters[place].of.luau != of)
+        {
+            parameter.of.luau = kinds[place];
         }
-        let mut results = Vec::new();
-        for binding in bindings {
-            let result = match binding.result.luau {
-                // The only word for nothing beside another type.
-                LuauType::Nothing => "nil",
-                other => name_of(other),
-            };
-            if !results.contains(&result) {
-                results.push(result);
-            }
+    }
+    let mut results = Vec::new();
+    for binding in bindings {
+        let result = match binding.result.luau {
+            // The only word for nothing beside another type.
+            LuauType::Nothing => "nil",
+            other => name_of(other),
+        };
+        if !results.contains(&result) {
+            results.push(result);
         }
-        match &results[..] {
-            [_] => signature(&merged),
-            _ => format!("{} -> ({})", parameters(&merged), results.join(" | ")),
-        }
-    });
-    calls.collect()
+    }
+    match &results[..] {
+        [_] => signature(&merged),
+        _ => format!("{} -> ({})", parameters(&merged), results.join(" | ")),
+    }
 }
 
 /// Luau ends a comment at a carriage return or a zero too, and what follows would be source.
