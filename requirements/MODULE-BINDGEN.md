@@ -133,7 +133,12 @@ A script can hold a value of any type without parameters, also none for lifetime
 for itself as `Basket`, or use it as `&Basket` or `&mut Basket`.
 
 - What the type has inside are its methods: `basket:count()` is `shop.Basket.count(basket)`. Only the crate that a type is from brings them, so a
-  `Duration` from `shop` has them after `require("@rust/std")`. The Luau types of `shop` do not know that: `std.time.Duration.as_secs(age)` does.
+  `Duration` from `shop` has them after `require("@rust/std")`.
+- To the checker too, a type is the same one in the files of all crates, whatever name each of them has for it. Only the file of its own crate
+  has its methods. So there are two mistakes that the checker does not find, and that are errors when the script runs:
+  - a method that does not exist, on a value from a function of another crate, as in `local age = shop.age()` and then `age:refuel()`
+  - with Luau's new solver, a variable of the wrong type between two crates, as in `local opened = shop.opened()`, which gives an `Instant`, and
+    then `std.thread.sleep(opened)`, which takes a `Duration`
 - A function that takes a value leaves the script nothing of it: to use it again is an error that names this function. If the type is `Copy`, the
   function gets a copy, as in Rust.
 - The Luau types have one for each type of such a value, for a script to name, as in `basket: shop.Basket`. It has the names of the path, as in

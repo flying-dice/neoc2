@@ -46,7 +46,7 @@ type hidden_by_a_variant_AnswerFunctions = {
 }
 export type hidden_by_a_variant_Answer = typeof(setmetatable({} :: { ["@type"]: "hostile::hidden_by_a_variant::Answer" }, {} :: { __index: hidden_by_a_variant_AnswerFunctions }))
 
-export type reasons_String = typeof(setmetatable({} :: { ["@type"]: "hostile::reasons::String" }, {}))
+export type reasons_String = typeof(setmetatable({} :: { ["@type"]: "hostile::reasons::String" }, {} :: {  }))
 
 type results_SaysAnotherThingFunctions = {
     kind: (self: results_SaysAnotherThing) -> string,

@@ -42,8 +42,11 @@ use crate::{
 /// have in a program with the [`CountingAllocator`](crate::CountingAllocator). In others, a script that makes many
 /// large ones can use up all there is, and then the process ends.
 ///
-/// A function that takes a value for itself drops it at once, and so frees what it owns, such as the buffer of a
-/// `Vec`. The place of the `T` itself stays until the collector comes, so box what is large there.
+/// A function that takes a value for itself has it alone: when it drops it, what the value owns is freed, such as
+/// the buffer of a `Vec`. The place of the `T` itself stays until the collector comes, so box what is large there.
+///
+/// Values should not panic when dropped. As everywhere in Rust, the process ends if two of them do so in the same
+/// function.
 ///
 /// It must own all that it has, because a script can keep it for as long as the VM is there:
 ///
@@ -83,7 +86,7 @@ impl<T: 'static> Slot for RefCell<Content<T>> {
         let content = self.try_borrow_mut().map_err(|_| about_used::<T>())?;
         match &*content {
             Content::Here(_) => Ok(Box::new(Exclusively(content, function))),
-            Content::TakenBy(taker) => Err(about_taken::<T>(taker)),
+            Content::TakenBy(function) => Err(about_taken::<T>(function)),
         }
     }
 }
@@ -231,8 +234,7 @@ unsafe fn push_metatable(l: *mut lua_State, of: ObjectType) {
     }
 }
 
-/// Lets scripts write `value:name()` for the functions of the table on top of the stack. The table of a later run
-/// takes the place of the one before.
+/// Lets scripts write `value:name()` for the functions of the table on top of the stack, until [`forget_methods`].
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for a few values and a table on top.
@@ -240,11 +242,53 @@ pub(crate) unsafe fn set_methods(l: *mut lua_State, of: ObjectType) {
     // SAFETY: as above.
     unsafe {
         push_metatable(l, of);
-        lua_setreadonly(l, -1, 0);
+        if lua_rawgetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), tags::METHODS_KEY) == LUA_TNIL {
+            lua_settop(l, -2);
+            lua_createtable(l, 0, 0);
+            lua_pushvalue(l, -1);
+            lua_rawsetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), tags::METHODS_KEY);
+        }
         lua_pushvalue(l, -2);
+        lua_rawseti(l, -2, lua_objlen(l, -2) + 1);
+        lua_settop(l, -2);
+
+        lua_pushvalue(l, -2);
+        set_index(l);
+        lua_settop(l, -2);
+    }
+}
+
+/// Takes the methods away from all types, since a script must not find what an earlier one asked for.
+///
+/// # Safety
+/// `l` must be running a protected call, with room for a few values.
+pub(crate) unsafe fn forget_methods(l: *mut lua_State) {
+    // SAFETY: as above. Only `set_methods` uses the key, for a list of metatables.
+    unsafe {
+        if lua_rawgetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), tags::METHODS_KEY) != LUA_TNIL {
+            for place in 1..=lua_objlen(l, -1) {
+                lua_rawgeti(l, -1, place);
+                lua_pushnil(l);
+                set_index(l);
+                lua_settop(l, -2);
+            }
+            lua_pushnil(l);
+            lua_rawsetptagged(l, LUA_REGISTRYINDEX, ptr::null_mut(), tags::METHODS_KEY);
+        }
+        lua_settop(l, -2);
+    }
+}
+
+/// Takes a value off the stack, and gives it to the metatable of a type below it.
+///
+/// # Safety
+/// `l` must be running a protected call, with room for a value.
+unsafe fn set_index(l: *mut lua_State) {
+    // SAFETY: as above.
+    unsafe {
+        lua_setreadonly(l, -2, 0);
         lua_setfield(l, -2, c"__index".as_ptr());
         lua_setreadonly(l, -1, 1);
-        lua_settop(l, -2);
     }
 }
 
@@ -288,6 +332,10 @@ fn content_or_refuse<'call, T: 'static>(
     state: &State<'call>,
     argument: c_int,
 ) -> &'call RefCell<Content<T>> {
+    // The calls before this one can have made objects larger, but not those that have nothing to drop.
+    if mem::needs_drop::<T>() {
+        state.collect_if_due();
+    }
     state
         .object(argument)
         .unwrap_or_else(|| state.refuse_type(argument, &name::<T>()))
@@ -335,16 +383,16 @@ fn about_used<T>() -> String {
     format!("this call uses the {} already", shown_name::<T>())
 }
 
-fn about_taken<T>(taker: &str) -> String {
-    format!("the {} is gone, '{taker}' took it", shown_name::<T>())
+fn about_taken<T>(function: &str) -> String {
+    format!("the {} is gone, '{function}' took it", shown_name::<T>())
 }
 
 #[cold]
 fn refuse_taken<T>(state: &State<'_>, argument: c_int, content: &Content<T>) -> ! {
-    let Content::TakenBy(taker) = content else {
+    let Content::TakenBy(function) = content else {
         unreachable!("only for a value that is gone")
     };
-    state.refuse(argument, &about_taken::<T>(taker))
+    state.refuse(argument, &about_taken::<T>(function))
 }
 
 impl<T: 'static> Argument for &T {

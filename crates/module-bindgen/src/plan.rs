@@ -89,8 +89,19 @@ pub enum LuauType {
     Texts,
     U64,
     I64,
-    /// A value of this type, which the script holds. As Rust source finds it, such as `std::time::Duration`.
-    Object(String),
+    /// A value of this type, which the script holds.
+    Held(HeldType),
+}
+
+/// The type of a value that scripts hold.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct HeldType {
+    /// Where Rust source finds it, such as `std::time::Duration`.
+    pub path: String,
+    /// The crate that defines it, such as `core`. With the path there, it is the same whichever crate offers the type.
+    pub defining_crate: String,
+    /// Where it is defined in that crate, such as `::time::Duration`.
+    pub definition_path: String,
 }
 
 /// Where the code of a function's error comes from. Every code is a name as in `not_found`.
@@ -124,6 +135,8 @@ impl Plan {
             items: Vec::new(),
         };
         let mut items = BTreeMap::new();
+        // Each system can define a type somewhere else, as `std` does in `sys`. To scripts, it is one type.
+        let mut held_types = BTreeMap::new();
         for plan in iter::once(first).chain(plans) {
             if plan.crate_name != merged.crate_name {
                 let (one, other) = (merged.crate_name, plan.crate_name);
@@ -136,7 +149,11 @@ impl Plan {
             }
             merged.systems.extend(plan.systems);
             let mut occurrences = BTreeMap::new();
-            for item in plan.items {
+            for mut item in plan.items {
+                for of in held_types_in(&mut item.answer) {
+                    let first = held_types.entry(of.path.clone());
+                    of.clone_from(first.or_insert_with(|| of.clone()));
+                }
                 let names: Vec<_> = item.names().map(str::to_owned).collect();
                 let key = (names, item.kind, item.answer.clone());
                 // A crate can have several items with the same path and answer.
@@ -156,8 +173,8 @@ impl Plan {
 }
 
 impl Plan {
-    /// The types of the values that scripts hold, as in [`LuauType::Object`].
-    pub(crate) fn object_types(&self) -> BTreeSet<&str> {
+    /// The types of the values that scripts hold.
+    pub(crate) fn held_types(&self) -> BTreeSet<&HeldType> {
         let bindings = self.items.iter().filter_map(|item| match &item.answer {
             Answer::Offered(Offer::Function(bindings)) => Some(bindings),
             _ => None,
@@ -166,12 +183,29 @@ impl Plan {
             let parameters = binding.parameters.iter().map(|parameter| &parameter.of);
             parameters.chain([&binding.result])
         });
-        let objects = parameters.filter_map(|of| match &of.luau {
-            LuauType::Object(path) => Some(&**path),
+        let held = parameters.filter_map(|of| match &of.luau {
+            LuauType::Held(of) => Some(of),
             _ => None,
         });
-        objects.collect()
+        held.collect()
     }
+}
+
+fn held_types_in(answer: &mut Answer) -> impl Iterator<Item = &mut HeldType> {
+    let bindings = match answer {
+        Answer::Offered(Offer::Function(bindings)) => &mut bindings[..],
+        _ => &mut [],
+    };
+    let types = bindings.iter_mut().flat_map(|binding| {
+        let parameters = binding.parameters.iter_mut();
+        parameters
+            .map(|parameter| &mut parameter.of)
+            .chain([&mut binding.result])
+    });
+    types.filter_map(|of| match &mut of.luau {
+        LuauType::Held(of) => Some(of),
+        _ => None,
+    })
 }
 
 /// The names in a path, as scripts have them: without the `r#` of keywords.

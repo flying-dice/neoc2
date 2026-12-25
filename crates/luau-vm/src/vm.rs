@@ -8,7 +8,7 @@ use luau_sys::*;
 
 use crate::{
     integer::add_types,
-    object,
+    object::{self, forget_methods},
     require::{Files, Module, Navigator, push_require},
     state::{Returned, State, abort_on_panic, c_function, set_function, text_at},
     typed::{Arguments, Function, call},
@@ -105,7 +105,9 @@ impl Vm {
     /// an `Object<T>`, or a `Result` of one of these with an error that implements
     /// [`ErrorCode`](crate::ErrorCode). [`Object`](crate::Object) says how scripts hold a `T`. An
     /// `Option` of one of these is `nil` for `None`, and a pair of them is two results.
-    /// [`Item`](crate::Item) stands for a type that the script chooses. A script that
+    /// [`Item`](crate::Item) stands for a type that the script chooses. Two more are only for arguments:
+    /// [`Key`](crate::Key) for an `Item` that the function compares, and [`Anything`](crate::Anything) for
+    /// a value that it only takes. A script that
     /// passes something else gets an error, as it does for an `Err`, and for a panic. When Rust
     /// itself runs out of memory, the process ends.
     ///
@@ -242,6 +244,7 @@ impl Vm {
                 // Modules are kept for the VM, and this script must not find what others did to them.
                 if !self.navigator.is_null() {
                     luarequire_clearcache(main);
+                    forget_methods(main);
                 }
                 // A script can replace the globals of the state it runs on, so none runs on `main`.
                 let script = lua_newthread(main);

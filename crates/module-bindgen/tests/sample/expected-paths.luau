@@ -41,13 +41,13 @@ export type i64 = typeof(setmetatable({} :: {
     __tostring: (i64) -> string,
 }))
 
-export type hidden_by_constructors_Shape = typeof(setmetatable({} :: { ["@type"]: "paths::hidden_by_constructors::Shape" }, {}))
+export type hidden_by_constructors_Shape = typeof(setmetatable({} :: { ["@type"]: "paths::hidden_by_constructors::Shape" }, {} :: {  }))
 
 type stability_CursorFunctions = {
     count: () -> number,
     method: (self: stability_Cursor) -> (),
 }
-export type stability_Cursor = typeof(setmetatable({} :: { ["@type"]: "paths::stability::Cursor" }, {} :: { __index: stability_CursorFunctions }))
+export type stability_Cursor = typeof(setmetatable({} :: { ["@type"]: "base::stability::Cursor" }, {} :: { __index: any }))
 
 --- Which items a script finds, and under which paths.
 return (nil :: any) :: {

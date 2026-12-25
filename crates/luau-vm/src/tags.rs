@@ -13,3 +13,5 @@ pub const I64: c_int = 2;
 pub const TYPE_KEY: c_int = 3;
 /// The key in Luau's registry with the threshold for collecting.
 pub const THRESHOLD_KEY: c_int = 4;
+/// The key in Luau's registry with the metatables that have methods now.
+pub const METHODS_KEY: c_int = 5;

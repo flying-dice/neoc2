@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    plan::{Binding, CodeSource, LuauType, Parameter, Plan, is_luau_name, names_in},
+    plan::{Binding, CodeSource, HeldType, LuauType, Parameter, Plan, is_luau_name, names_in},
     systems::{Systems, restriction},
     tree::{Entry, INDENTATION},
 };
@@ -18,39 +18,72 @@ impl Plan {
     pub fn luau_types(&self) -> String {
         let root = self.root();
         let mut text = START.to_owned();
-        let names = TypeNames::new(self);
-        for (path, name) in &names.0 {
-            // What makes this type another one than all that have the same functions.
-            let brand = format!("{{}} :: {{ [\"@type\"]: \"{path}\" }}");
-            let functions = root.find(&self.crate_name, path);
-            let metatable = if let Some(functions) = functions.filter(|entry| entry.is_table()) {
-                text += &format!("type {name}{FUNCTIONS} = ");
-                functions.write_table(&mut text, "", &names);
-                text.push('\n');
-                format!("{{}} :: {{ __index: {name}{FUNCTIONS} }}")
-            } else {
-                "{}".to_owned()
-            };
-            // Luau has a type with a metatable only as that of a value. Its checker prints the short name of it.
-            text += &format!("export type {name} = typeof(setmetatable({brand}, {metatable}))\n\n");
+        let printer = SignaturePrinter::new(self);
+        for of in printer.names.keys() {
+            self.write_held_type(&mut text, of, &root, &printer);
         }
         write_documentation(&mut text, "", root.documentation);
         text += "return (nil :: any) :: ";
-        root.write_table(&mut text, "", &names);
+        root.write_table(&mut text, "", &printer);
         text + "\n"
+    }
+
+    fn write_held_type(
+        &self,
+        text: &mut String,
+        of: &HeldType,
+        root: &Entry<'_>,
+        printer: &SignaturePrinter<'_>,
+    ) {
+        let name = &printer.names[of];
+        let functions = root.find(&self.crate_name, &of.path);
+        let functions = functions.filter(|entry| entry.is_table());
+        if let Some(functions) = functions {
+            *text += &format!("type {name}{FUNCTIONS} = ");
+            functions.write_table(text, "", printer);
+            text.push('\n');
+        }
+        let index = match functions {
+            // The module of the other crate gives it more methods, which this file does not know. With `any`, Luau
+            // also takes the type for the one in the file of that crate.
+            _ if !self.brings_methods_of(of) => "__index: any".to_owned(),
+            Some(_) => format!("__index: {name}{FUNCTIONS}"),
+            None => String::new(),
+        };
+        // What makes this type another one than all that have the same functions.
+        let brand = format!(
+            "[\"@type\"]: \"{}{}\"",
+            of.defining_crate, of.definition_path
+        );
+        // Luau has a type with a metatable only as that of a value. Its checker prints the short name of it.
+        *text += &format!(
+            "export type {name} = typeof(setmetatable({{}} :: {{ {brand} }}, {{}} :: {{ {index} }}))\n\n"
+        );
+    }
+
+    /// The module of `std` also brings the methods of the types that it passes on from `core` and `alloc`.
+    fn brings_methods_of(&self, of: &HeldType) -> bool {
+        let crates = match &*self.crate_name {
+            "std" => &["std", "core", "alloc"][..],
+            other => &[other],
+        };
+        crates.contains(&&*of.defining_crate)
     }
 }
 
-/// How the file calls the types of the values that scripts hold, by their paths.
-struct TypeNames<'a>(BTreeMap<&'a str, String>);
+/// Writes types and signatures.
+struct SignaturePrinter<'a> {
+    /// How the file calls the types of the values that scripts hold.
+    names: BTreeMap<&'a HeldType, String>,
+}
 
-impl<'a> TypeNames<'a> {
+impl<'a> SignaturePrinter<'a> {
     /// As in `time_Duration` for `std::time::Duration`, or `std_time_Duration` in the file of another crate.
     fn new(plan: &'a Plan) -> Self {
         let mut names = BTreeMap::new();
         let mut taken = BTreeSet::new();
-        for path in plan.object_types() {
-            let mut in_path: Vec<_> = names_in(path).collect();
+        for of in plan.held_types() {
+            let mut in_path: Vec<_> = names_in(&of.path).collect();
             if in_path[0] == plan.crate_name {
                 in_path.remove(0);
             }
@@ -64,9 +97,9 @@ impl<'a> TypeNames<'a> {
             while !taken.insert(name.clone()) {
                 name.push('_');
             }
-            names.insert(path, name);
+            names.insert(of, name);
         }
-        Self(names)
+        Self { names }
     }
 
     fn of<'b>(&'b self, luau: &LuauType) -> &'b str {
@@ -79,7 +112,7 @@ impl<'a> TypeNames<'a> {
             LuauType::U64 => "u64",
             LuauType::I64 => "i64",
             // It has the types of all bindings.
-            LuauType::Object(path) => &self.0[&**path],
+            LuauType::Held(of) => &self.names[of],
         }
     }
 
@@ -163,11 +196,11 @@ impl<'a> TypeNames<'a> {
 }
 
 impl Entry<'_> {
-    fn write_table(&self, text: &mut String, indentation: &str, names: &TypeNames<'_>) {
+    fn write_table(&self, text: &mut String, indentation: &str, printer: &SignaturePrinter<'_>) {
         *text += "{\n";
         let deeper = format!("{indentation}{INDENTATION}");
         for (name, entry) in self.offered() {
-            entry.write(text, &deeper, name, &self.table_on, names);
+            entry.write(text, &deeper, name, &self.table_on, printer);
         }
         *text += &format!("{indentation}}}");
     }
@@ -178,13 +211,13 @@ impl Entry<'_> {
         indentation: &str,
         name: &str,
         all: &Systems,
-        names: &TypeNames<'_>,
+        printer: &SignaturePrinter<'_>,
     ) {
         let signatures = self.signatures();
         let paragraphs = [
             self.documentation.trim_end().to_owned(),
-            self.about_errors(&signatures, all, names),
-            self.about_systems(&signatures, all, names),
+            self.about_errors(&signatures, all, printer),
+            self.about_systems(&signatures, all, printer),
         ];
         let paragraphs = paragraphs.into_iter().filter(|text| !text.is_empty());
         let documentation = paragraphs.collect::<Vec<_>>().join("\n\n");
@@ -196,7 +229,7 @@ impl Entry<'_> {
             *text += &format!("[\"{name}\"]");
         }
         *text += ": ";
-        let mut signatures = names.signatures_for_all_systems(&signatures);
+        let mut signatures = printer.signatures_for_all_systems(&signatures);
         // Luau takes no other type beside one without parentheses.
         if signatures.len() > 1 || self.is_table() {
             for signature in &mut signatures {
@@ -208,9 +241,9 @@ impl Entry<'_> {
             if !signatures.is_empty() {
                 *text += " & ";
             }
-            match self.object {
-                Some(path) => *text += &format!("{}{FUNCTIONS}", names.0[path]),
-                None => self.write_table(text, indentation, names),
+            match self.held_type {
+                Some(of) => *text += &format!("{}{FUNCTIONS}", printer.names[of]),
+                None => self.write_table(text, indentation, printer),
             }
         }
         *text += ",\n";
@@ -221,7 +254,7 @@ impl Entry<'_> {
         &self,
         signatures: &[(&Binding, Systems)],
         all: &Systems,
-        names: &TypeNames<'_>,
+        printer: &SignaturePrinter<'_>,
     ) -> String {
         let whole =
             restriction(&self.offered_on, all).map(|on| format!("Scripts only get it {on}."));
@@ -233,7 +266,7 @@ impl Entry<'_> {
                 let on = restriction(systems, all)?;
                 Some(format!(
                     "`{}` is only there {on}.",
-                    names.signature(binding)
+                    printer.signature(binding)
                 ))
             });
         let table = Some(&self.table_on).filter(|systems| differs(systems));
@@ -249,7 +282,7 @@ impl Entry<'_> {
         &self,
         signatures: &[(&Binding, Systems)],
         all: &Systems,
-        names: &TypeNames<'_>,
+        printer: &SignaturePrinter<'_>,
     ) -> String {
         let bindings =
             self.distinct(|one, other| has_same_types(one, other) && one.error == other.error);
@@ -269,7 +302,7 @@ impl Entry<'_> {
             let on = on.map_or(String::new(), |on| format!(" {on}"));
             Some(format!(
                 "If `{}` fails{on}, {about}",
-                names.signature(binding)
+                printer.signature(binding)
             ))
         });
         failing.collect::<Vec<_>>().join("\n")

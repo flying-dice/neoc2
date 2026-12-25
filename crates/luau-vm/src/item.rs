@@ -20,7 +20,7 @@ use crate::{
 ///
 /// Items have one order: booleans, numbers, texts by their bytes. Numbers and integers are ordered together by their
 /// exact value, and equal ones are one item: `5` is `5`, whatever its type, and `-0` is `0`. NaN comes after all other
-/// numbers, and equals itself. A function that compares what it takes should take a [`Key`], which is never NaN.
+/// numbers, and equals itself. A function that compares what it takes should take a [`Key`], which refuses NaN.
 ///
 /// ```
 /// use luau_vm::{Item, Key, Object, Vm};
@@ -41,11 +41,11 @@ use crate::{
 /// # Ok::<(), luau_vm::Error>(())
 /// ```
 #[derive(Clone)]
-pub struct Item(Kinds);
+pub struct Item(Scalar);
 
 /// In their order, but for the two in the middle, which have one together.
 #[derive(Clone)]
-enum Kinds {
+enum Scalar {
     Boolean(bool),
     Number(f64),
     Integer(Integer),
@@ -53,7 +53,8 @@ enum Kinds {
     Text(Rc<[u8]>),
 }
 
-/// An [`Item`] that can be compared, so any but NaN, as with the keys of a Luau table.
+/// An [`Item`] that a function compares with others. A script that passes NaN gets an error, as with a key of a Luau
+/// table.
 pub struct Key(pub Item);
 
 /// Any value of a script, for a function that does nothing with it but take it, such as Rust's `drop`. An object is
@@ -66,26 +67,28 @@ impl Item {
     /// Where the kind is in the order.
     fn rank(&self) -> u8 {
         match self.0 {
-            Kinds::Boolean(_) => 0,
-            Kinds::Number(_) | Kinds::Integer(_) => 1,
-            Kinds::Text(_) => 2,
+            Scalar::Boolean(_) => 0,
+            Scalar::Number(_) | Scalar::Integer(_) => 1,
+            Scalar::Text(_) => 2,
         }
     }
 
     fn is_nan(&self) -> bool {
-        matches!(self.0, Kinds::Number(number) if number.is_nan())
+        matches!(self.0, Scalar::Number(number) if number.is_nan())
     }
 }
 
 impl Ord for Item {
     fn cmp(&self, other: &Self) -> Ordering {
         match (&self.0, &other.0) {
-            (Kinds::Boolean(a), Kinds::Boolean(b)) => a.cmp(b),
-            (Kinds::Number(a), Kinds::Number(b)) => compare_numbers(*a, *b),
-            (Kinds::Integer(a), Kinds::Integer(b)) => a.value().cmp(&b.value()),
-            (Kinds::Number(a), Kinds::Integer(b)) => compare_with_integer(*a, b.value()),
-            (Kinds::Integer(a), Kinds::Number(b)) => compare_with_integer(*b, a.value()).reverse(),
-            (Kinds::Text(a), Kinds::Text(b)) => a.cmp(b),
+            (Scalar::Boolean(a), Scalar::Boolean(b)) => a.cmp(b),
+            (Scalar::Number(a), Scalar::Number(b)) => compare_numbers(*a, *b),
+            (Scalar::Integer(a), Scalar::Integer(b)) => a.value().cmp(&b.value()),
+            (Scalar::Number(a), Scalar::Integer(b)) => compare_with_integer(*a, b.value()),
+            (Scalar::Integer(a), Scalar::Number(b)) => {
+                compare_with_integer(*b, a.value()).reverse()
+            }
+            (Scalar::Text(a), Scalar::Text(b)) => a.cmp(b),
             _ => self.rank().cmp(&other.rank()),
         }
     }
@@ -128,16 +131,16 @@ impl Hash for Item {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.rank().hash(state);
         match &self.0 {
-            Kinds::Boolean(boolean) => boolean.hash(state),
-            Kinds::Integer(integer) => integer.value().hash(state),
-            Kinds::Number(number) => match whole(*number) {
+            Scalar::Boolean(boolean) => boolean.hash(state),
+            Scalar::Integer(integer) => integer.value().hash(state),
+            Scalar::Number(number) => match whole(*number) {
                 // An integer with this value is equal.
                 Some(whole) => whole.hash(state),
                 // There are many NaN.
                 None if number.is_nan() => f64::NAN.to_bits().hash(state),
                 None => number.to_bits().hash(state),
             },
-            Kinds::Text(text) => text.hash(state),
+            Scalar::Text(text) => text.hash(state),
         }
     }
 }
@@ -156,13 +159,13 @@ impl Argument for Item {
 
     fn hold(state: &State<'_>, argument: c_int) -> Option<Self> {
         Some(Self(if let Some(number) = state.number_only(argument) {
-            Kinds::Number(number)
+            Scalar::Number(number)
         } else if state.is_text(argument) {
-            Kinds::Text(state.text(argument).into())
+            Scalar::Text(state.text(argument).into())
         } else if state.is_boolean(argument) {
-            Kinds::Boolean(state.boolean(argument))
+            Scalar::Boolean(state.boolean(argument))
         } else if let Some(integer) = state.integer(argument) {
-            Kinds::Integer(integer)
+            Scalar::Integer(integer)
         } else {
             state.refuse_type(argument, c"boolean, number, string, u64 or i64")
         }))
@@ -218,10 +221,10 @@ impl Value for Item {
 
     fn give(value: Self, state: State<'_>) -> Returned<'_> {
         match value.0 {
-            Kinds::Boolean(boolean) => state.return_boolean(boolean),
-            Kinds::Number(number) => state.return_number(number),
-            Kinds::Integer(integer) => state.return_integer(integer),
-            Kinds::Text(text) => state.return_text(&text),
+            Scalar::Boolean(boolean) => state.return_boolean(boolean),
+            Scalar::Number(number) => state.return_number(number),
+            Scalar::Integer(integer) => state.return_integer(integer),
+            Scalar::Text(text) => state.return_text(&text),
         }
     }
 }

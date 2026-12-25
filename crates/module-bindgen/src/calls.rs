@@ -23,7 +23,7 @@ use rustc_trait_selection::{
 
 use crate::{
     names::Through,
-    plan::{LuauType, Parameter, Type},
+    plan::{HeldType, LuauType, Parameter, Type},
     rustc::{short, solve},
     source::{Alternatives, Fitting, Passed, Returns},
 };
@@ -35,8 +35,8 @@ pub struct Calls<'tcx> {
     value: DefId,
     function: DefId,
     error: DefId,
-    /// The types of the crate, by the path that Rust source finds them under.
-    types: HashMap<DefId, String>,
+    /// The types that the crate has a public name for, also those of other crates.
+    paths_of_types: HashMap<DefId, String>,
 }
 
 /// How far rustc and `luau-vm` agreed to a call before one of them refused it, in this order.
@@ -69,7 +69,7 @@ impl<'tcx> Calls<'tcx> {
     pub fn new(
         tcx: TyCtxt<'tcx>,
         luau_vm: CrateNum,
-        types: HashMap<DefId, String>,
+        paths_of_types: HashMap<DefId, String>,
     ) -> Result<Self, String> {
         let find = |name: &str| {
             let mut traits = tcx.traits(luau_vm).iter().copied();
@@ -83,7 +83,7 @@ impl<'tcx> Calls<'tcx> {
             value: find("Value")?,
             function: find("Function")?,
             error: error.ok_or("this Rust has no trait `Error`")?,
-            types,
+            paths_of_types,
         })
     }
 
@@ -190,8 +190,10 @@ fn refused<'tcx, T>(reason: String) -> Result<T, Stop<'tcx>> {
 }
 
 fn result_in_source(value: Ty<'_>, luau: &LuauType) -> Returns {
+    if let LuauType::Held(_) = luau {
+        return Returns::Object;
+    }
     match value.kind() {
-        _ if matches!(luau, LuauType::Object(_)) => Returns::Object,
         ty::Never => Returns::Never,
         ty::Ref(..) => Returns::Text,
         // The short name can be one that only the crate has for it.
@@ -452,7 +454,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
 
     /// `None` if `luau-vm` does not have this type for a function.
     fn passed(&self, input: Ty<'tcx>) -> Option<Passed> {
-        if let Some(path) = self.object_type(input) {
+        if let Some(HeldType { path, .. }) = self.held_type(input) {
             let path = format!("::{path}");
             let is_copied = self.infcx.type_is_copy_modulo_regions(self.env, input);
             return Some(if is_copied {
@@ -465,16 +467,16 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             return None;
         }
         Some(Passed::AsItIs(match *input.kind() {
-            ty::Ref(_, to, mutability) if let Some(path) = self.object_type(to) => {
+            ty::Ref(_, to, mutability) if let Some(HeldType { path, .. }) = self.held_type(to) => {
                 format!("{}::{path}", mutability.ref_prefix_str())
             }
             _ => self.tcx.erase_and_anonymize_regions(input).to_string(),
         }))
     }
 
-    /// The path of a type whose values scripts can hold: for now one of a crate without parameters of its own, also
+    /// A type whose values scripts can hold: for now one of a crate without parameters of its own, also
     /// for lifetimes, since a script can hold it for ever.
-    fn object_type(&self, of: Ty<'tcx>) -> Option<String> {
+    fn held_type(&self, of: Ty<'tcx>) -> Option<HeldType> {
         let ty::Adt(definition, _) = *of.kind() else {
             return None;
         };
@@ -482,8 +484,12 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         if self.is_owned_text(of) || self.tcx.generics_of(id).count() > 0 {
             return None;
         }
-        let path = self.calls.types.get(&id).cloned();
-        Some(path.unwrap_or_else(|| with_no_trimmed_paths!(self.tcx.def_path_str(id))))
+        let path = self.calls.paths_of_types.get(&id).cloned();
+        Some(HeldType {
+            path: path.unwrap_or_else(|| with_no_trimmed_paths!(self.tcx.def_path_str(id))),
+            defining_crate: self.tcx.crate_name(id.krate).to_string(),
+            definition_path: self.tcx.def_path(id).to_string_no_crate_verbose(),
+        })
     }
 
     /// rustc only keeps those of functions, and not of variants.
@@ -511,7 +517,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 luau: LuauType::Nothing,
             });
         }
-        if (self.object_type(value).is_some() || self.implements(self.calls.value, value))
+        if (self.held_type(value).is_some() || self.implements(self.calls.value, value))
             && let Some(of) = self.type_in_both_languages(value, written)
         {
             return Ok(of);
@@ -574,12 +580,13 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     /// A type that `luau-vm` takes or gives, as a signature has it. `None` if the bindgen has no Luau type for
     /// it.
     fn type_in_both_languages(&self, inferred: Ty<'tcx>, written: Ty<'tcx>) -> Option<Type> {
+        let luau = self.luau_type(inferred)?;
         Some(Type {
-            rust: match self.luau_type(inferred)? {
-                LuauType::Object(_) => self.short(inferred, written),
+            rust: match luau {
+                LuauType::Held(_) => self.short(inferred, written),
                 _ => self.inferred_or_written(inferred, written).to_string(),
             },
-            luau: self.luau_type(inferred)?,
+            luau,
         })
     }
 
@@ -598,8 +605,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 self.is_owned_text(of.type_at(0)).then_some(LuauType::Texts)
             }
             ty::Tuple(of) if of.is_empty() => Some(LuauType::Nothing),
-            ty::Ref(_, to, _) => self.object_type(to).map(LuauType::Object),
-            _ => self.object_type(of).map(LuauType::Object),
+            ty::Ref(_, to, _) => self.held_type(to).map(LuauType::Held),
+            _ => self.held_type(of).map(LuauType::Held),
         }
     }
 

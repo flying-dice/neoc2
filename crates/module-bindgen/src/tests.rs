@@ -1,6 +1,6 @@
 use crate::plan::{
-    Answer, Binding, CodeSource, Item, LUAU_KEYWORDS, LuauType, Offer, Parameter, Plan, System,
-    Systems, Type,
+    Answer, Binding, CodeSource, HeldType, Item, LUAU_KEYWORDS, LuauType, Offer, Parameter, Plan,
+    System, Systems, Type,
 };
 
 /// Of the crate `shop` on a system, with these modules and functions.
@@ -148,6 +148,30 @@ fn plans_of_two_crates_cannot_be_merged() {
         error.as_deref(),
         Some("the plans are for two crates, `shop` and `inventory`")
     );
+}
+
+#[test]
+fn a_type_can_be_defined_elsewhere_on_each_system() {
+    let on = |os: &str| {
+        let mut plan = plan(os, &[], &["shop::open"]);
+        let Answer::Offered(Offer::Function(bindings)) = &mut plan.items[0].answer else {
+            unreachable!()
+        };
+        bindings[0].result = Type {
+            rust: "Handle".to_owned(),
+            luau: LuauType::Held(HeldType {
+                path: "shop::Handle".to_owned(),
+                defining_crate: "shop".to_owned(),
+                definition_path: format!("::{os}::Handle"),
+            }),
+        };
+        plan
+    };
+    let plan = Plan::merge([on("linux"), on("windows")]).unwrap();
+    assert_eq!(plan.items.len(), 1);
+    let types = plan.luau_types();
+    assert!(types.contains("open: () -> Handle,"), "{types}");
+    assert_eq!(types.matches("export type Handle").count(), 1, "{types}");
 }
 
 /// As with C's `long`. A script that is right on one system only is not right.

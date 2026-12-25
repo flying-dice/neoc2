@@ -14,6 +14,7 @@ use luau_sys::*;
 
 use crate::{
     integer::{Integer, Kind},
+    memory,
     object::{self, Content, Stored},
 };
 
@@ -154,6 +155,12 @@ impl<'call> State<'call> {
         unsafe { luaL_checkany(self.0, argument) }
     }
 
+    #[inline]
+    pub(crate) fn collect_if_due(&self) {
+        // SAFETY: the call is running, and Luau has room for a few values in each.
+        unsafe { memory::collect_if_due(self.0) };
+    }
+
     /// The type of an argument as `typeof` gives it, or "no value" if it is missing.
     pub(crate) fn type_name(&self, argument: c_int) -> String {
         check_index(argument);
@@ -250,7 +257,7 @@ impl<'call> State<'call> {
         Returned(1, PhantomData)
     }
 
-    /// The results of both, one after the other. The room of a call is enough for a few.
+    /// The results of both, one after the other.
     #[inline]
     pub(crate) fn return_both(
         self,
@@ -258,6 +265,9 @@ impl<'call> State<'call> {
         other: impl FnOnce(Self) -> Returned<'call>,
     ) -> Returned<'call> {
         let count = one(Self(self.0, PhantomData)).0;
+        // Both can be pairs themselves, so there is no end to what `one` can leave on the stack.
+        // SAFETY: the call is running.
+        unsafe { luaL_checkstack(self.0, LUA_MINSTACK, c"results".as_ptr()) };
         Returned(count + other(self).0, PhantomData)
     }
 

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    plan::{Answer, Binding, Offer, Plan, names_in},
+    plan::{Answer, Binding, HeldType, Offer, Plan, names_in},
     systems::{Systems, restriction},
 };
 
@@ -18,8 +18,8 @@ pub struct Entry<'a> {
     /// Systems can have different bindings.
     pub functions: Vec<(&'a Systems, &'a [Binding])>,
     pub members: BTreeMap<&'a str, Entry<'a>>,
-    /// If scripts hold values of this type, its path.
-    pub object: Option<&'a str>,
+    /// The type that this table belongs to, if scripts can hold values of it.
+    pub held_type: Option<&'a HeldType>,
     /// Where it is a table with a function somewhere inside.
     pub table_on: Systems,
     /// Where it is any of the two.
@@ -57,32 +57,28 @@ impl Plan {
         // Without anything for scripts, the table of the crate is empty, but there.
         root.table_on = self.systems.clone();
         root.offered_on = self.systems.clone();
-        for path in self.object_types() {
-            if let Some(entry) = root.find_mut(&self.crate_name, path) {
-                entry.object = Some(path);
+        for of in self.held_types() {
+            if let Some(mut names) = names_inside(&self.crate_name, &of.path)
+                && let Some(entry) =
+                    names.try_fold(&mut root, |entry, name| entry.members.get_mut(name))
+            {
+                entry.held_type = Some(of);
             }
         }
         root
     }
 }
 
+/// Those of a path after the name of the crate, if it leads into this one.
+fn names_inside<'a>(crate_name: &str, path: &'a str) -> Option<impl Iterator<Item = &'a str>> {
+    let mut names = names_in(path);
+    (names.next() == Some(crate_name)).then_some(names)
+}
+
 impl<'a> Entry<'a> {
     /// The entry of a path. `self` must be the table of the crate.
     pub fn find(&self, crate_name: &str, path: &str) -> Option<&Self> {
-        let mut names = names_in(path);
-        if names.next() != Some(crate_name) {
-            return None;
-        }
-        names.try_fold(self, |entry, name| entry.members.get(name))
-    }
-
-    /// `self` must be the table of the crate.
-    fn find_mut(&mut self, crate_name: &str, path: &str) -> Option<&mut Self> {
-        let mut names = names_in(path);
-        if names.next() != Some(crate_name) {
-            return None;
-        }
-        names.try_fold(self, |entry, name| entry.members.get_mut(name))
+        names_inside(crate_name, path)?.try_fold(self, |entry, name| entry.members.get(name))
     }
 
     fn find_where_offered(&mut self) {

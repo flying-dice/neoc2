@@ -208,7 +208,53 @@ Feature: Check scripts against a crate
         | mine:count():upper()       |
         | mine:pour(shop.Till.new()) |
         | mine:pour({})              |
-        | shop.wait(mine)            |
+        | mine:pour(shop.age(mine))  |
+
+  Rule: A type of another crate is the same one in the types of both
+
+    Background:
+      Given a Rust crate `shop` containing:
+        """
+        pub use std::time::Duration as Age;
+        pub struct Till(());
+        impl Till { pub fn new() -> Self { Self(()) } }
+        pub fn age() -> std::time::Duration { std::time::Duration::ZERO }
+        pub fn wait(_: std::time::Duration) {}
+        pub fn opened() -> std::time::Instant { std::time::Instant::now() }
+        """
+      And the Luau types of `shop` are in my project
+      And the Luau types of `std` are in my project
+
+    Scenario: A correct script is accepted
+      Given a file `main.luau` containing:
+        """
+        --!strict
+        local shop = require("@rust/shop")
+        local std = require("@rust/std")
+        shop.wait(std.time.Duration.from_secs(1))
+        std.thread.sleep(shop.age())
+        local seconds = std.time.Duration.as_secs(shop.age())
+        print(seconds, shop.opened():elapsed(), std.time.Instant.elapsed(shop.opened()))
+        """
+      When I check `main.luau` with Luau's type checker
+      Then it finds nothing
+
+    Scenario Outline: A mistake is reported with its line
+      Given a file `main.luau` containing:
+        """
+        --!strict
+        local shop = require("@rust/shop")
+        local std = require("@rust/std")
+        <mistake>
+        """
+      When I check `main.luau` with Luau's type checker
+      Then it reports line 4, and no other
+
+      Examples:
+        | mistake                           |
+        | shop.wait(std.time.Instant.now()) |
+        | std.thread.sleep(shop.opened())   |
+        | std.thread.sleep(shop.Till.new()) |
 
   Rule: Rust's standard library goes the same way
 

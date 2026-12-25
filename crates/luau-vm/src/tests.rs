@@ -1001,6 +1001,14 @@ fn large_objects_that_no_script_can_reach_do_not_pile_up() {
             "for n = 1, 2000 do grow(make(0), 1) end",
         ),
         (
+            "values that all grow after they were made",
+            "for n = 1, 40 do
+                local all = {}
+                for n = 1, 50 do all[n] = make(0) end
+                for n = 1, 50 do grow(all[n], 1) all[n] = nil end
+            end",
+        ),
+        (
             "memory that another thread asked for",
             "for n = 1, 2000 do received() end",
         ),
@@ -1018,7 +1026,7 @@ fn large_objects_that_no_script_can_reach_do_not_pile_up() {
         ),
         (
             "a threshold from a large value that is gone",
-            "take(make(4000)) for n = 1, 2000 do make(1) end",
+            "take(make(400)) for n = 1, 2000 do make(1) end",
         ),
     ];
     for (what, source) in sources {
@@ -1217,4 +1225,29 @@ fn what_cannot_be_an_item_says_so() {
     }
     let source = b"drop(nil) drop(3) drop('a') drop({}) drop(print) drop(newproxy())";
     vm_with_maps().run(c"=test", source).unwrap();
+}
+
+/// Luau only has room for 20 values in a call, unless it is asked for more.
+#[test]
+fn a_call_can_have_more_results_than_luau_has_room_for() {
+    type Two<T> = (T, T);
+    type Eight<T> = Two<Two<Two<T>>>;
+    fn two<T: Clone>(value: T) -> Two<T> {
+        (value.clone(), value)
+    }
+
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"many", || -> Eight<Eight<f64>> {
+        two(two(two(two(two(two(1.0))))))
+    })
+    .unwrap();
+    vm.run(
+        c"=test",
+        b"local function deep(n)
+            if n > 0 then return deep(n - 1) + 0 end
+            return select('#', many())
+        end
+        for n = 0, 200 do assert(deep(n) == 64) end",
+    )
+    .unwrap();
 }
