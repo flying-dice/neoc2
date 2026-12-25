@@ -10,7 +10,9 @@ use std::{
     hash::{Hash, Hasher},
     mem::{self, ManuallyDrop},
     panic::{AssertUnwindSafe, catch_unwind},
-    ptr, thread,
+    ptr,
+    str::Chars,
+    thread,
 };
 
 use luau_sys::*;
@@ -175,13 +177,7 @@ fn without_path(whole: &str) -> String {
     let mut characters = whole.chars();
     while let Some(character) = characters.next() {
         match character {
-            // One that is a parameter, as in `Delimiter<'>'>`, which can also be `'\''` or `'\u{..}'`.
-            '\'' if groups > 0 => {
-                if characters.next() == Some('\\') {
-                    characters.next();
-                }
-                characters.find(|&end| end == '\'');
-            }
+            '\'' if groups > 0 => skip_character(&mut characters),
             '<' => groups += 1,
             '>' if before != '-' => groups -= 1,
             _ if groups == 0 => path.push(character),
@@ -196,6 +192,19 @@ fn without_path(whole: &str) -> String {
     path.rsplit_once("::")
         .map_or(path.as_str(), |(_, name)| name)
         .to_owned()
+}
+
+/// Skips what is behind the first `'` of a character among the parameters of a type, as in `Delimiter<'>'>`. It can also be
+/// `'\''` or `'\u{..}'`. The `'` of a lifetime, as in `App<'_>`, has no other to end it.
+fn skip_character(characters: &mut Chars<'_>) {
+    let mut rest = characters.clone();
+    if rest.next() == Some('\\') {
+        rest.next();
+        rest.find(|&end| end == '\'');
+    } else if rest.next() != Some('\'') {
+        return;
+    }
+    *characters = rest;
 }
 
 /// Makes objects possible in a new VM.
