@@ -235,12 +235,7 @@ mod tests {
     /// Luau's parser and compiler have memory of their own, and can make much of a short source.
     #[test]
     fn what_a_source_takes_counts_for_the_memory_of_the_vm() {
-        // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
-        let mut vm =
-            unsafe { Vm::open(lua_newstate(Some(allocate_within_limit), ptr::null_mut())) }
-                .unwrap();
-        vm.add_require(Shop, &[LUAU], Permissions::everything())
-            .unwrap();
+        let mut vm = vm_within_limit();
         vm.run(
             c"@/shop/main.luau",
             b"local luau = require('@test/luau')
@@ -267,12 +262,44 @@ mod tests {
             end",
         )
         .unwrap();
-        // Less than what is reserved at once is enough for a small one.
-        LIMIT.set(USED.get() + 500_000);
-        let small = b"local luau = require('@test/luau') luau.compile('return 1')";
-        vm.run(c"@/shop/main.luau", small).unwrap();
         drop(vm);
         assert_eq!(USED.get(), 0);
+    }
+
+    /// What is taken for the compiler in advance must not be missing for its result.
+    #[test]
+    fn compiling_needs_no_more_than_what_it_uses() {
+        let compiles_with = |left: u32| {
+            LIMIT.set(usize::MAX);
+            let mut vm = vm_within_limit();
+            vm.offer(c"leave", |left: u32| LIMIT.set(USED.get() + left as usize))
+                .unwrap();
+            let source = format!(
+                "local luau = require('@test/luau')
+                local source = `return '{{string.rep('a', 40000)}}'`
+                leave({left})
+                luau.compile(source)",
+            );
+            vm.run(c"@/shop/main.luau", source.as_bytes()).is_ok()
+        };
+        let enough = (0..300)
+            .map(|step| step * 4096)
+            .find(|&left| compiles_with(left));
+        let enough = enough.unwrap();
+        assert!(enough > 40_000);
+        for more in (0..50).map(|step| step * 4096) {
+            assert!(compiles_with(enough + more), "{enough} and {more}");
+        }
+    }
+
+    fn vm_within_limit() -> Vm {
+        // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
+        let mut vm =
+            unsafe { Vm::open(lua_newstate(Some(allocate_within_limit), ptr::null_mut())) }
+                .unwrap();
+        vm.add_require(Shop, &[LUAU], Permissions::everything())
+            .unwrap();
+        vm
     }
 
     thread_local! {

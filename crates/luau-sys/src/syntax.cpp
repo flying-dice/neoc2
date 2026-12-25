@@ -1795,7 +1795,7 @@ struct AstSerialize final : TokenSerialize
         lua_setfield(L, -2, "leading");
 
         lua_createtable(L, node->types.size, 0);
-        size_t separatorPositions = 0;
+        size_t separatorIndex = 0;
         for (size_t i = 0; i < node->types.size; i++)
         {
             lua_rawcheckstack(L, 2);
@@ -1816,10 +1816,10 @@ struct AstSerialize final : TokenSerialize
 
             // There is none before a `?`
             if (i < node->types.size - 1 && !node->types.data[i + 1]->is<Luau::AstTypeOptional>() &&
-                separatorPositions < cstNode->separatorPositions.size)
+                separatorIndex < cstNode->separatorPositions.size)
             {
-                serializeToken(cstNode->separatorPositions.data[separatorPositions], "|");
-                separatorPositions++;
+                serializeToken(cstNode->separatorPositions.data[separatorIndex], "|");
+                separatorIndex++;
             }
             else
                 lua_pushnil(L);
