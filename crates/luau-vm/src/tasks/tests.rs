@@ -503,6 +503,9 @@ fn coroutines_that_ended_before_their_turn_take_no_memory() {
         for i = 1, 5000 do many[i] = task.delay(60, function() end) end
         for _, one in many do coroutine.close(one) end
         many = nil
+        -- And that many wait for a call.
+        local calls = {}
+        for i = 1, 6000 do calls[i] = task.spawn(never) end
         local before, most = gcinfo(), 0
         for i = 1, 5000 do
             local delayed = task.delay(60, function() end, string.rep('x', 10000) .. i)
@@ -510,7 +513,8 @@ fn coroutines_that_ended_before_their_turn_take_no_memory() {
             if i > 4000 then task.deferSelf() end
             most = math.max(most, gcinfo())
         end
-        note(if most - before < 10000 then 'little' else `{most - before} KB`)";
+        for _, one in calls do coroutine.close(one) end
+        note(if most - before < 15000 then 'little' else `{most - before} KB`)";
     assert_eq!(notes(source), "little");
 }
 

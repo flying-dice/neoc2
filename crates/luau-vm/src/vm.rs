@@ -175,8 +175,8 @@ impl Vm {
     /// A script always waits for it, also if it has nothing to wait for itself. If the script ends or closes the coroutine
     /// before that, the future is dropped. If it resumes the coroutine by other means, that is an error at the call.
     ///
-    /// A metamethod, a function that Luau's library calls, such as that of `table.sort`, and a module while it loads cannot wait. A
-    /// call from there is an error.
+    /// A metamethod, the function given to `table.sort` or `string.gsub`, and a module while it loads cannot wait. A call from
+    /// there is an error. One inside `pcall` is not.
     pub fn offer_async<F, Arguments, R>(&mut self, name: &CStr, function: F) -> Result<(), Error>
     where
         F: AsyncFunction<Arguments, R> + 'static,

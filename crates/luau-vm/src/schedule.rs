@@ -215,16 +215,20 @@ impl Schedule {
         Some(entry.anchor)
     }
 
-    /// Takes out the coroutines that have ended before their turn, because something else resumed them. Call it for each one that is
-    /// added. It looks only when a third of them are new, so that the cost for each one stays the same.
+    /// Takes out the coroutines that have ended before their turn, because something else resumed them. Call it for each one that did
+    /// not add itself. Those that wait leave by themselves when they are resumed.
+    ///
+    /// It looks only when a third of those with a turn or a time can be new, so that the cost for each one stays the same.
     pub fn sweep(&mut self, has_ended: impl Fn(Coroutine) -> bool) -> Vec<Anchor> {
         const FEWEST: usize = 64;
         self.new_since_sweep += 1;
-        if self.new_since_sweep < FEWEST.max(self.entries.len() / 3) {
+        // One that waits for a call cannot have ended.
+        let count = self.turns.len() + self.timers.len();
+        if self.new_since_sweep < FEWEST.max(count / 3) {
             return Vec::new();
         }
         self.new_since_sweep = 0;
-        // One that waits for a call cannot have ended. Going through `entries` would take as long as for the most that it ever held.
+        // Going through `entries` would take as long as for the most that it ever held.
         let ended: Vec<_> = self
             .turns
             .values()
@@ -391,7 +395,9 @@ mod tests {
     #[test]
     fn times_come_in_order() {
         let mut schedule = Schedule::default();
-        let start = Instant::now();
+        let start = Instant::now()
+            .checked_sub(Duration::from_millis(3))
+            .unwrap();
         for (place, milliseconds) in [(1, 3), (2, 2), (3, 2), (4, 1)] {
             let anchor = Anchor {
                 reference: 0,
@@ -400,7 +406,6 @@ mod tests {
             let time = start + Duration::from_millis(milliseconds);
             schedule.add_at(time, ptr::without_provenance_mut(place), anchor);
         }
-        while start.elapsed() < Duration::from_millis(3) {}
         schedule.wait_for_turns().unwrap();
         let end = schedule.end_of_round();
         let order: Vec<_> = std::iter::from_fn(|| schedule.next(end))
