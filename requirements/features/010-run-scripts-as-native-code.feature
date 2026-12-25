@@ -7,7 +7,7 @@ Feature: Run scripts as native code
 
   Luau can make native code on ARM64, and on x86-64 with AVX. A scenario with `@native` is only for these machines.
 
-  The limits are first targets. They are for release builds. The interpreter misses the first one, and native code the second.
+  The limits are first targets. They are for release builds. The interpreter misses the ones for arithmetic, and native code the one for a large script.
 
   @native
   Scenario: Ten million rounds of arithmetic

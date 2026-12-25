@@ -7,10 +7,7 @@ use std::{error::Error, ffi::CString, fs, path::Path, process::ExitCode, thread}
 
 use luau_vm::{Files, Module, Vm};
 
-use crate::{
-    arguments::Arguments,
-    files::{FilesAndLibrary, path_of_script},
-};
+use crate::{arguments::Arguments, files::FilesAndLibrary};
 
 const MODULES: &[Module] = &[lute::MODULE, program::MODULE];
 
@@ -61,7 +58,7 @@ fn has_enough_stack() -> bool {
 fn run(file: &Path, wants_native_code: bool) -> Outcome {
     let source = fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let files = FilesAndLibrary::new();
-    let name = files.name(&path_of_script(file));
+    let name = files.name(&files.path_of_script(file));
     let name = [b"@", name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;
     let mut vm = if wants_native_code {

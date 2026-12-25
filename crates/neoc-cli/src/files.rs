@@ -21,13 +21,49 @@ impl FilesAndLibrary {
         }
     }
 
-    /// The path to ask the system about. In the current directory it is a short one, because the system finds
-    /// nothing by a whole path that is too long, such as over 4,095 bytes on Linux.
-    fn on_disk<'a>(&self, path: &'a Path) -> &'a Path {
-        match path.strip_prefix(&self.current_directory) {
-            Ok(rest) if rest.as_os_str().is_empty() => Path::new("."),
-            Ok(rest) => rest,
-            Err(_) => path,
+    /// Where the system finds this script, which must exist.
+    ///
+    /// Links stay in the path, as in Lute, so that a script finds the files next to the link. Only a `..`
+    /// after a link leads out of the folder behind it.
+    pub fn path_of_script(&self, file: &Path) -> PathBuf {
+        // On Windows this leaves no `..`, because that system does not look at links first.
+        let Ok(absolute) = path::absolute(file) else {
+            // The system does not say, such as when the current directory was deleted. The script can run, but not
+            // find its files.
+            return file.to_owned();
+        };
+        self.without_links_before_parents(&absolute)
+    }
+
+    fn without_links_before_parents(&self, path: &Path) -> PathBuf {
+        without_parents(path, |mut folder| {
+            // The system has just followed these links to the script, so they end somewhere.
+            while let Ok(target) = fs::read_link(self.on_disk(&folder)) {
+                folder.pop();
+                folder = self.without_links_before_parents(&folder.join(target));
+            }
+            folder
+        })
+    }
+
+    /// The path to ask the system about: the shorter one of this path and the way to it from the current directory.
+    /// The system finds nothing by a path that is too long, such as over 4,095 bytes on Linux, though a script can
+    /// run from inside of such a folder.
+    fn on_disk(&self, path: &Path) -> PathBuf {
+        let both = self.current_directory.components().zip(path.components());
+        let shared = both.take_while(|(ours, its)| ours == its).count();
+        if shared == 0 {
+            return path.to_owned();
+        }
+        let up = self.current_directory.components().skip(shared);
+        let way = up.map(|_| Component::ParentDir);
+        let way: PathBuf = way.chain(path.components().skip(shared)).collect();
+        if way.as_os_str().is_empty() {
+            ".".into()
+        } else if way.as_os_str().len() < path.as_os_str().len() {
+            way
+        } else {
+            path.to_owned()
         }
     }
 }
@@ -39,11 +75,7 @@ impl Files for FilesAndLibrary {
         }
         let name = match name.strip_prefix("~") {
             // On Windows, the part of `~/D:/shop` behind the `~` alone would lead to another drive.
-            Ok(rest)
-                if rest
-                    .components()
-                    .any(|part| matches!(part, Component::Prefix(_))) =>
-            {
+            Ok(rest) if matches!(rest.components().next(), Some(Component::Prefix(_))) => {
                 return None;
             }
             Ok(rest) => env::home_dir()?.join(rest),
@@ -79,9 +111,9 @@ impl Files for FilesAndLibrary {
         } else {
             // The system knows every way to write a path: links, upper and lower case, and drives.
             let on_disk = self.on_disk(path);
-            on_disk
-                .is_file()
-                .then(|| fs::canonicalize(on_disk).unwrap_or_else(|_| path.to_owned()))
+            // The system does not say it if it is too long. The path tells the file from others then.
+            let real_path = || fs::canonicalize(&on_disk).unwrap_or_else(|_| path.to_owned());
+            on_disk.is_file().then(real_path)
         }
     }
 
@@ -113,26 +145,6 @@ impl Files for FilesAndLibrary {
             _ => None,
         }
     }
-}
-
-/// Where the system finds this script, which must exist.
-///
-/// Links stay in the path, as in Lute, so that a script finds the files next to the link. Only a `..`
-/// after a link leads out of the folder behind it.
-pub fn path_of_script(file: &Path) -> PathBuf {
-    // On Windows this leaves no `..`, because that system does not look at links first.
-    let Ok(absolute) = path::absolute(file) else {
-        // The system does not say, such as when the current directory was deleted. The script can run, but not find
-        // its files.
-        return file.to_owned();
-    };
-    without_parents(&absolute, |folder| {
-        if folder.is_symlink() {
-            folder.canonicalize().unwrap_or(folder)
-        } else {
-            folder
-        }
-    })
 }
 
 /// The path without any `..`. Each one leads out of what `target` gives for the folder before it. Above a root it

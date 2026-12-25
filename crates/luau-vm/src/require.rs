@@ -18,7 +18,7 @@ mod tests;
 use luau_sys::*;
 
 pub(crate) use navigator::Navigator;
-use navigator::{Found, ModuleSource, path_of};
+use navigator::{ModuleSource, path_of};
 
 use crate::{
     integer::add_types,
@@ -255,11 +255,7 @@ unsafe extern "C-unwind" fn to_child(
 
 unsafe extern "C-unwind" fn is_module_present(_: *mut lua_State, context: *mut c_void) -> bool {
     // SAFETY: called by Luau's library.
-    unsafe {
-        with_navigator(context, |navigator| {
-            matches!(navigator.found, Found::File(_) | Found::Rust(_))
-        })
-    }
+    unsafe { with_navigator(context, |navigator| navigator.is_module_present()) }
 }
 
 unsafe extern "C-unwind" fn get_chunkname(

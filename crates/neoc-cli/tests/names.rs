@@ -230,15 +230,20 @@ fn a_script_in_a_folder_with_a_very_long_path_loads_its_files() {
     let dir = TempDir::new().unwrap();
     let script = r#"name=$(printf 'a%.0s' $(seq 200))
         for _ in $(seq 25); do mkdir $name; cd $name; done
-        mkdir fruit
+        mkdir -p fruit shop real/sub
+        ln -s real/sub link
+        echo '{ "aliases": { "fruit": "./fruit" } }' > .luaurc
         echo 'return 3' > fruit/pears.luau
-        echo 'print(require("./fruit/pears"))' > main.luau
-        exec "$0" main.luau"#;
+        echo 'return 4' > real/plums.luau
+        echo 'print(require("./fruit/pears"), require("@fruit/pears"))' > main.luau
+        echo 'print(require("../fruit/pears"), require("@fruit/pears"))' > shop/main.luau
+        echo 'print(require("./plums"))' > real/main.luau
+        "$0" main.luau && "$0" link/../main.luau && cd shop && exec "$0" main.luau"#;
     let mut shell = Command::new("bash");
     shell.args(["-c", script, env!("CARGO_BIN_EXE_neoc")]);
     let output = shell.current_dir(&dir).output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.stdout, b"3\n", "{stderr}");
+    assert_eq!(output.stdout, b"3\t3\n4\n3\t3\n", "{stderr}");
 }
 
 /// `sub/C:pears` is no path in `sub`, and none in the current directory of the drive either. Nor is `~/C:/shop`

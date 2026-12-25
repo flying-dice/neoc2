@@ -22,12 +22,12 @@ const LUAU_CONFIGURATION: &str = ".config.luau";
 
 /// The module that Luau's library is looking at on its way through the files.
 pub(crate) struct Navigator {
-    pub(super) files: Box<dyn Files>,
+    files: Box<dyn Files>,
     modules: &'static [Module],
     /// Its path, without the suffix of its file.
     path: PathBuf,
     place: Place,
-    pub(super) found: Found,
+    found: Found,
     /// How many aliases the running `require` has followed.
     aliases: usize,
     /// What is in the configuration that `read_configuration` found, until the library has it. `None` if it
@@ -46,15 +46,15 @@ enum Place {
 }
 
 /// A file that is there.
-pub(super) struct File {
+struct File {
     /// The one that the script uses. The way to other files starts here.
-    pub(super) path: PathBuf,
+    path: PathBuf,
     /// The same for every path that leads to it.
-    pub(super) real_path: PathBuf,
+    real_path: PathBuf,
 }
 
 /// What there is at the path of a module.
-pub(super) enum Found {
+enum Found {
     Nothing,
     Folder,
     File(File),
@@ -314,6 +314,10 @@ impl Navigator {
             Found::Nothing | Found::Folder | Found::Several => return None,
         };
         (!name.contains(&0)).then_some(name)
+    }
+
+    pub(super) fn is_module_present(&self) -> bool {
+        matches!(self.found, Found::File(_) | Found::Rust(_))
     }
 
     /// What to load for the module that was found, or why it cannot be loaded.

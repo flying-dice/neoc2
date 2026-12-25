@@ -6,7 +6,7 @@ use luau_sys::*;
 
 use crate::vm::load_source;
 
-/// The most milliseconds that a configuration can take. It is what the library has as its default.
+/// The most milliseconds that a configuration can run, before its result is read. It is what the library has as its default.
 pub(super) const TIMEOUT: c_int = 2000;
 
 /// Prepares the VM that the library has made for a configuration. Without enough memory it leaves a text to
