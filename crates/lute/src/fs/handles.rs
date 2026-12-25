@@ -22,7 +22,7 @@ thread_local! {
 pub fn open_and_keep(open: impl FnOnce() -> Result<File, Error>) -> Result<usize, Error> {
     OPEN_FILES.with_borrow_mut(|open_files| {
         let handle = open_files.last_handle.checked_add(1);
-        let handle = handle.ok_or(Error::NoHandleLeft)?;
+        let handle = handle.ok_or(Error::HandlesExhausted)?;
         open_files.files.insert(handle, Rc::new(open()?));
         open_files.last_handle = handle;
         Ok(handle)
