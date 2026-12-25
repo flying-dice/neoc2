@@ -18,6 +18,7 @@ use crate::{
     integer::{Kind, whole},
     schedule::{Call, Finish},
     state::{Returned, State},
+    tasks::KeptText,
 };
 
 /// An error with a code, so that scripts need not match its text to know what failed.
@@ -52,7 +53,7 @@ pub trait Function<'call, Arguments, R> {
 /// An `async` function that takes these `Arguments`, a tuple, and returns an `R`.
 #[diagnostic::on_unimplemented(
     message = "scripts cannot call `{Self}` as an async function",
-    note = "it can take and return what other functions can, except that what it returns cannot borrow from its arguments"
+    note = "it can take and return what other functions can, except that a text or bytes that it returns must be owned, such as a `String` or `Vec<u8>`"
 )]
 pub trait AsyncFunction<Arguments, R> {
     /// As in the [`Value`] it returns.
@@ -80,7 +81,8 @@ pub trait Argument {
     /// The same type, for as long as an async function runs.
     type Kept: 'static;
 
-    fn keep(argument: Self::During<'_>) -> Self::Kept;
+    /// Reads the argument, as [`Self::read`] does.
+    fn keep(state: &State<'_>, argument: c_int) -> Self::Kept;
 
     fn lend(kept: &Self::Kept) -> Self::During<'_>;
 
@@ -262,7 +264,7 @@ macro_rules! async_function {
             #[allow(non_snake_case)]
             fn start(&self, state: &State<'_>) -> Call {
                 let function = *self;
-                $(let $Argument = $Argument::keep($Argument::read(state, $index));)*
+                $(let $Argument = $Argument::keep(state, $index);)*
                 finish_later(async move { function($($Argument::lend(&$Argument)),*).await })
             }
         }
@@ -372,8 +374,8 @@ macro_rules! copied {
         type During<'call> = $Type;
         type Kept = $Type;
 
-        fn keep(argument: $Type) -> $Type {
-            argument
+        fn keep(state: &State<'_>, argument: c_int) -> $Type {
+            Self::read(state, argument)
         }
 
         fn lend(kept: &$Type) -> $Type {
@@ -412,14 +414,14 @@ impl Argument for bool {
 
 impl Argument for &str {
     type During<'call> = &'call str;
-    type Kept = String;
+    type Kept = KeptText<str>;
 
-    fn keep(argument: &str) -> String {
-        argument.to_owned()
+    fn keep(state: &State<'_>, argument: c_int) -> KeptText<str> {
+        state.keep_text(Self::read(state, argument), argument)
     }
 
-    fn lend(kept: &String) -> &str {
-        kept
+    fn lend(kept: &KeptText<str>) -> &str {
+        kept.get()
     }
 
     #[inline]
@@ -436,14 +438,14 @@ impl Argument for &str {
 
 impl Argument for &[u8] {
     type During<'call> = &'call [u8];
-    type Kept = Vec<u8>;
+    type Kept = KeptText<[u8]>;
 
-    fn keep(argument: &[u8]) -> Vec<u8> {
-        argument.to_owned()
+    fn keep(state: &State<'_>, argument: c_int) -> KeptText<[u8]> {
+        state.keep_text(Self::read(state, argument), argument)
     }
 
-    fn lend(kept: &Vec<u8>) -> &[u8] {
-        kept
+    fn lend(kept: &KeptText<[u8]>) -> &[u8] {
+        kept.get()
     }
 
     #[inline]

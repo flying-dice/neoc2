@@ -32,9 +32,10 @@ use crate::{
     copied::Copied,
     limits::interrupt_of,
     schedule::Finish,
-    state::{NativeFunction, abort_on_panic, bytes_at, raise, raise_copy, set_function},
+    state::{NativeFunction, abort_on_panic, bytes_at, raise, set_function, text_at},
     tasks::{
-        Tasks, cannot_wait, check_can_wait, finish_wait_for_call, spawn, wait_for_call, with_tasks,
+        Tasks, cannot_wait, check_can_wait, finish_wait_for_call, finish_with_arguments, spawn,
+        wait_for_call, with_tasks,
     },
     vm::{Error, Offer, Vm},
 };
@@ -45,14 +46,15 @@ pub(crate) type NewVm = Arc<dyn Fn() -> Result<Vm, Error> + Send + Sync>;
 ///
 /// `create(path)` loads the module at `path`, as `require` would, but in a new VM on a new thread. It holds up all tasks of the
 /// script until then. It returns a table with a function for each one that the module returns, under its name. A call of it waits for the one in
-/// the other VM, and others go on. It takes and returns up to 7,000 values. A table can hold more.
+/// the other VM, and others go on. As in Lute, it returns its arguments, which are the same values as before, and then the results. All of them
+/// together can be up to 7,000 values. A table can hold more.
 ///
 /// Arguments and results are copied: `nil`, booleans, numbers, `u64`, `i64`, texts, and tables of these, without their
 /// metatables, and not frozen. Everything else, such as a function, is an error.
 ///
 /// A worker ends with the script that started it, whatever it is doing. If Luau finds earlier, when it collects garbage, that
-/// nothing can call the worker any more, it ends once it has nothing left to do. An error that nothing in it catches ends the
-/// script too. An error in a call is one for the caller.
+/// nothing can call the worker any more, it ends once it has nothing left to do. An error in a call is one for the caller. One in
+/// another task of the worker is [reported](Vm::report_failed_tasks) by its VM, and the script has failed when it ends.
 pub fn worker_functions() -> Vec<Offer> {
     // SAFETY: any script may call it.
     vec![unsafe {
@@ -188,6 +190,11 @@ unsafe extern "C-unwind" fn raise_stopped(l: *mut lua_State, collecting: c_int) 
 }
 
 impl Workers {
+    /// Whether the script is a worker that has been stopped.
+    pub fn is_stopped(&self) -> bool {
+        self.stop.as_ref().is_some_and(|stop| stop.is_stopped())
+    }
+
     /// Also forgets those that have ended, unless they failed.
     fn add(&mut self, worker: Worker) {
         self.running
@@ -227,8 +234,7 @@ unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
         let path = bytes_at(l, 1).to_vec();
         let (caller, names) = match start_worker(l, path) {
             Ok(worker) => worker,
-            Err(Failure { value: None, text }) => raise(l, &String::from_utf8_lossy(&text)),
-            Err(Failure { value, text }) => raise_copy(l, value.as_ref(), &text),
+            Err(problem) => raise(l, &problem),
         };
         lua_settop(l, 0);
         lua_createtable(l, 0, names.len().try_into().unwrap_or(0));
@@ -244,7 +250,7 @@ unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
                 Some(call),
                 c"worker".as_ptr(),
                 3,
-                Some(finish_wait_for_call),
+                Some(finish_with_arguments),
             );
             lua_rawset(l, 1);
         }
@@ -255,20 +261,25 @@ unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
 
 /// # Safety
 /// `l` must be running a call.
-unsafe fn start_worker(l: *mut lua_State, path: Vec<u8>) -> Result<(Caller, Names), Failure> {
+unsafe fn start_worker(l: *mut lua_State, path: Vec<u8>) -> Result<(Caller, Names), String> {
     // SAFETY: as above.
     unsafe {
         let new_vm =
             with_tasks(l, |tasks| tasks.new_vm.clone()).ok_or("this program has no workers")?;
+        // Lute's words, for a call that no script makes itself, as in `pcall(vm.create, path)`.
+        let script = script_of_caller(l).ok_or(
+            "Failed to spawn, target module error: require is not supported in this context\nstacktrace:\n",
+        )?;
         let depth = with_tasks(l, |tasks| tasks.workers.depth) + 1;
         if depth > MAX_DEPTH {
             return Err("too many workers that start another one while they load".into());
         }
         let failures = with_tasks(l, failures_of).map_err(|error| cannot_wait(&error))?;
         let origin = Origin {
-            script: script_of_caller(l),
+            script,
             path,
             depth,
+            has_failed_task: with_tasks(l, |tasks| tasks.has_failed_task.clone()),
         };
         let Started {
             worker,
@@ -302,14 +313,14 @@ fn failures_of(tasks: &mut Tasks) -> io::Result<UnboundedSender<Error>> {
 struct Started {
     worker: Worker,
     caller: Caller,
-    names: mpsc::Receiver<Result<Names, Failure>>,
+    names: mpsc::Receiver<Result<Names, String>>,
 }
 
 fn spawn_worker(
     new_vm: NewVm,
     origin: Origin,
     failures: UnboundedSender<Error>,
-) -> Result<Started, Failure> {
+) -> Result<Started, String> {
     let failure = Failed::default();
     let stop = Arc::new(Stop::default());
     let (requests, received) = unbounded_channel();
@@ -352,9 +363,9 @@ fn spawn_worker(
 
 /// Holds up the script, unless that must end.
 fn wait_until_ready(
-    names: &mpsc::Receiver<Result<Names, Failure>>,
+    names: &mpsc::Receiver<Result<Names, String>>,
     must_end: impl Fn() -> bool,
-) -> Result<Names, Failure> {
+) -> Result<Names, String> {
     loop {
         // Luau cannot interrupt this, so it looks for itself now and then.
         match names.recv_timeout(Duration::from_millis(20)) {
@@ -376,6 +387,8 @@ struct Origin {
     script: CString,
     path: Vec<u8>,
     depth: usize,
+    /// That of the script.
+    has_failed_task: Arc<AtomicBool>,
 }
 
 /// The worker's side of its calls.
@@ -403,11 +416,11 @@ const LONGEST_BETWEEN_COLLECTIONS: Duration = Duration::from_secs(60);
 
 /// Of the functions of a worker, in the order of their places.
 type Names = Vec<Box<[u8]>>;
-type Ready = mpsc::Sender<Result<Names, Failure>>;
+type Ready = mpsc::Sender<Result<Names, String>>;
 
 impl Serving {
     /// Returns `false` if there was a result before, or if nobody waits for one any more.
-    fn report_start(&self, result: Result<Names, Failure>) -> bool {
+    fn report_start(&self, result: Result<Names, String>) -> bool {
         let ready = self.ready.take();
         // It fails if the script was stopped while it waited for this.
         ready.is_some_and(|ready| ready.send(result).is_ok())
@@ -416,7 +429,7 @@ impl Serving {
     /// Tells why the worker ends: whoever starts it, for whom it is an error of `create`, or else its callers. The first reason
     /// counts.
     pub fn fail(&self, error: &Error) {
-        if self.report_start(Err(error.clone().into())) {
+        if self.report_start(Err(error.clone())) {
             self.has_failed_to_start.set(true);
         }
         if !self.has_failed_to_start.get() {
@@ -501,7 +514,7 @@ fn serve(
     let mut vm = match new_vm() {
         Ok(vm) => vm,
         Err(error) => {
-            serving.report_start(Err(error.into()));
+            serving.report_start(Err(error));
             return Ok(());
         }
     };
@@ -510,6 +523,7 @@ fn serve(
     tasks.serving = Some(serving.clone());
     tasks.workers.depth = origin.depth;
     tasks.workers.stop = Some(stop.clone());
+    tasks.has_failed_task = origin.has_failed_task.clone();
     let stopped = async {
         // Nothing is ever sent, so this is the end of the script that started this.
         let _ = starter.await;
@@ -577,8 +591,8 @@ unsafe extern "C-unwind" fn ready(l: *mut lua_State) -> c_int {
 }
 
 unsafe extern "C-unwind" fn refuse(l: *mut lua_State) -> c_int {
-    // SAFETY: called by Luau, with a text and maybe an error.
-    unsafe { serving(l).report_start(Err(failure_at(l, 1))) };
+    // SAFETY: called by Luau, with a text.
+    unsafe { serving(l).report_start(Err(text_at(l, 1))) };
     0
 }
 
@@ -685,7 +699,7 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
                     Err(reason.into())
                 });
                 let finish: Finish = Box::new(move |state| match answer {
-                    Ok(results) => state.return_copy(&results),
+                    Ok(results) => state.return_after_arguments(&results, MAX_VALUES),
                     Err(Failure { value, text }) => state.raise_copy(value.as_ref(), &text),
                 });
                 finish
@@ -709,25 +723,20 @@ unsafe fn push_caller(l: *mut lua_State, caller: Caller) {
     }
 }
 
-/// The name of the script or module that made the running call, as `require` finds it.
+/// The name of the script or module that made the running call, as `require` finds it. Nothing if none did, but a function such as `pcall`.
 ///
 /// # Safety
 /// `l` must be running a call.
-unsafe fn script_of_caller(l: *mut lua_State) -> CString {
+unsafe fn script_of_caller(l: *mut lua_State) -> Option<CString> {
     let mut info = mem::MaybeUninit::<lua_Debug>::uninit();
     // SAFETY: as above. Luau fills in the two fields read here, whose texts end with a zero and are copied at once.
     unsafe {
-        let mut level = 1;
-        while lua_getinfo(l, level, c"s".as_ptr(), info.as_mut_ptr()) != 0 {
-            let info = info.as_ptr();
-            // Such as `pcall`.
-            if CStr::from_ptr((*info).what) != c"C" {
-                return CStr::from_ptr((*info).source).to_owned();
-            }
-            level += 1;
+        if lua_getinfo(l, 1, c"s".as_ptr(), info.as_mut_ptr()) == 0 {
+            return None;
         }
+        let info = info.as_ptr();
+        (CStr::from_ptr((*info).what) != c"C").then(|| CStr::from_ptr((*info).source).to_owned())
     }
-    c"=worker".to_owned()
 }
 
 #[cfg(test)]

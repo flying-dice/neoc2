@@ -7,7 +7,7 @@ use std::{
     ptr,
     rc::Rc,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicU32, Ordering},
     },
     time::{Duration, Instant},
@@ -60,7 +60,7 @@ const FILES: [(&str, &str); 9] = [
             hostile = function() setfenv(3, {}) for name in getfenv(0) do error(name) end return 'answered' end,
             fail_at_end = function() coroutine.finally(coroutine.running(), function() error('at the end') end) end,
             fail_badly = function() error(setmetatable({}, { __tostring = function() error() end })) end,
-            nest = function(depth) return if depth == 0 then 0 else 1 + vm.create('./echo').nest(depth - 1) end,
+            nest = function(depth) return if depth == 0 then 0 else 1 + select(2, vm.create('./echo').nest(depth - 1)) end,
             count_all = function(...) return select('#', ...) end,
             give = function(count) return table.unpack(table.create(count, 1)) end,
             forget = function() coroutine.yield() end,
@@ -165,7 +165,8 @@ fn notes(source: &str) -> String {
 #[test]
 fn values_arrive_as_they_were() {
     let source = "
-        local echo = vm.create('./echo').echo
+        local worker = vm.create('./echo')
+        local function echo(...) return select(select('#', ...) + 1, worker.echo(...)) end
         local list = { 1, 2, 3, nil, 5, name = 'pears', [0.5] = true, [false] = 'no' }
         list.itself, list.twice, list.again = list, { 'x' }, nil
         list.again = list.twice
@@ -199,9 +200,9 @@ fn integers_keep_every_digit() {
     vm.offer(c"smallest", || i64::MIN).unwrap();
     let source = "
         local worker = vm.create('./echo')
-        note(tostring(worker.larger(largest())))
-        note(tostring(worker.larger(smallest())))
-        assert(worker.echo(largest()) == largest())";
+        note(tostring(select(2, worker.larger(largest()))))
+        note(tostring(select(2, worker.larger(smallest()))))
+        assert(select(2, worker.echo(largest())) == largest())";
     assert_eq!(
         run_in(&mut vm, source),
         ("18446744073709551615 -9223372036854775807".into(), Ok(()))
@@ -221,6 +222,7 @@ fn a_worker_keeps_what_it_has() {
 fn every_call_gets_one_answer() {
     let source = "
         local worker = vm.create('./echo')
+        local function create(path) return vm.create(path) end
         local function why(...)
             local _, problem = pcall(...)
             note(`{if type(problem) == 'table' then problem.code or '-' else ''}{tostring(problem)};`)
@@ -233,46 +235,51 @@ fn every_call_gets_one_answer() {
         why(worker.fail_badly)
         note(worker.hostile())
         why(worker.count_all, table.unpack(table.create(7001, 1)))
-        note(worker.count_all(table.unpack(table.create(7000, 1))) .. ';')
+        note(select(7000, worker.count_all(table.unpack(table.create(6999, 1)))) .. ';')
+        why(worker.count_all, table.unpack(table.create(7000, 1)))
+        why(worker.give, 7000)
         why(worker.give, 7001)
         why(worker.give, 7990)
-        note(select('#', worker.give(7000)) .. ';')
+        note(select('#', worker.give(6999)) .. ';')
         note(worker.forge() .. ';')
-        note(worker.nest(25) .. ';')
-        why(vm.create, './fails')
-        why(vm.create, './fails_badly')
+        note(select(2, worker.nest(25)) .. ';')
+        why(create, './fails')
+        why(create, './fails_badly')
         why(worker.echo, print)
         why(worker.echo, { { print } })
-        why(vm.create, './nothing')
-        why(vm.create, './list')
-        why(vm.create, './missing')
-        why(vm.create, './starts_itself')
+        why(create, './nothing')
+        assert(next(vm.create('./list')) == nil)
+        why(create, './missing')
+        why(create, './starts_itself')
+        why(vm.create, './echo')
         why(vm.create)
-        note(worker.finish(0.01))";
+        note(select(2, worker.finish(0.01)))";
     let notes = notes(source);
     let expected = [
         "text;",
         "gonetable: ",
         "nil;",
         "the call was cancelled;",
-        "a worker shares no memory, so a function cannot go to or from it;",
+        "Failed to copy arguments between VMs;",
         "an error that cannot be shown;",
         "answered",
         "a worker has room for 7000 arguments;",
-        "7000;",
+        "6999;",
+        "a call of a worker has room for 7000 arguments and results together;",
+        "a call of a worker has room for 7000 arguments and results together;",
         "a worker has room for 7000 results;",
         "a worker has room for 7000 results;",
         "7000;",
         "mine;",
         "25;",
-        "closedtable: ",
-        "an error that cannot be shown;",
-        "a worker shares no memory, so a function cannot go to or from it;",
-        "a worker shares no memory, so a function cannot go to or from it;",
-        "./nothing: a worker must return a table with functions;",
-        "./list: a function of a worker needs a name, and the key of this one is a number;",
-        "could not resolve child component \"missing\";",
-        "too many workers that start another one while they load;",
+        "main.luau:3: Failed to spawn, target module error: unknown error while running module\nstacktrace:\n;",
+        "Failed to spawn, target module error: unknown error while running module\nstacktrace:\n;",
+        "Failed to copy arguments between VMs;",
+        "Failed to copy arguments between VMs;",
+        "Module ./nothing did not return a table;",
+        "could not resolve child component \"missing\"\nstacktrace:\n;",
+        "too many workers that start another one while they load\nstacktrace:\n",
+        "Failed to spawn, target module error: require is not supported in this context\nstacktrace:\n;",
         "missing argument #1 to 'create' (string expected);",
         "done",
     ];
@@ -313,19 +320,39 @@ fn workers_end_with_the_script() {
 }
 
 #[test]
-fn an_error_that_a_worker_does_not_catch_ends_the_script() {
-    let source = "
-        vm.create('./echo').break_later()
-        task.wait(60)";
-    assert_eq!(run(source).1.unwrap_err(), "broken");
-    let source = "vm.create('./echo').fail_at_end() task.wait(5)";
-    assert_eq!(run(source).1.unwrap_err(), "echo.luau:13: at the end");
-    // The caller has one of its own to show, which must be the same.
+fn an_error_ends_its_task_and_the_worker_goes_on() {
+    static REPORTED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    fn reporting_vm() -> Result<Vm, Error> {
+        let mut vm = worker_vm()?;
+        vm.report_failed_tasks(|error| REPORTED.lock().unwrap().push(error.into()));
+        vm.add_workers(reporting_vm);
+        Ok(vm)
+    }
+    let mut vm = with_notes(reporting_vm().unwrap());
     let source = "
         local worker = vm.create('./echo')
         worker.break_later()
-        worker.finish(60)";
-    assert_eq!(run(source).1.unwrap_err(), "broken");
+        worker.finish(0.05)
+        note(worker.count() .. '')
+        worker.fail_at_end()
+        worker.finish(0.05)";
+    assert_eq!(
+        run_in(&mut vm, source),
+        ("1".into(), Err("a task of the script failed".into()))
+    );
+    // A worker that is stopped has not failed.
+    let source = "
+        local worker = vm.create('./echo')
+        for _ = 1, 3 do task.spawn(worker.finish, 60) end
+        task.spawn(vm.create('./busy').spin)
+        task.wait(0.05)
+        error('ends', 0)";
+    assert_eq!(run_in(&mut vm, source).1, Err("ends".into()));
+    assert_eq!(
+        *REPORTED.lock().unwrap(),
+        ["broken", "echo.luau:13: at the end"]
+    );
 }
 
 #[test]
@@ -386,7 +413,7 @@ fn an_idle_worker_finds_the_call_that_it_forgot() {
     let source = "
         local worker = vm.create('./echo')
         note(select(2, pcall(worker.forget)))
-        note(worker.echo('goes on'))";
+        note((worker.echo('goes on')))";
     assert_eq!(
         notes(source),
         "nothing in the worker goes on with this call goes on"

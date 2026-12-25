@@ -109,6 +109,9 @@ fn with_functions(mut vm: Vm) -> Vm {
         NOTES.with_borrow_mut(|notes| notes.push(text.to_owned()));
     })
     .unwrap();
+    vm.report_failed_tasks(|error| {
+        NOTES.with_borrow_mut(|notes| notes.push(format!("!{error}")));
+    });
     vm.offer(c"running", || RUNNING.get()).unwrap();
     vm.offer_async(c"echo", echo).unwrap();
     vm.offer_async(c"never", never).unwrap();
@@ -119,7 +122,9 @@ fn with_functions(mut vm: Vm) -> Vm {
     vm
 }
 
-/// The notes of the script, one after the other, and how it ended.
+const A_TASK_FAILED: &str = "a task of the script failed";
+
+/// The notes of the script, with the errors of its tasks behind a `!`, one after the other, and how it ended.
 fn run_in(vm: &mut Vm, source: &str) -> (String, Result<(), Error>) {
     NOTES.take();
     let source = format!("local task = require('@neoc/task') {source}");
@@ -144,11 +149,10 @@ fn failure(source: &str) -> (String, String) {
 fn tasks_run_in_the_order_of_lute() {
     let source = "
         local function say(...) note(table.concat({ ... }, '-')) end
-        task.delay(0.5, say, 'late')
         task.spawn(function() say('spawned') task.wait() say('waited') end)
         task.defer(say, 'deferred')
         task.defer(function() say('a1') task.deferSelf() say('a2') end)
-        task.defer(function() say('b1') task.deferSelf() say('b2') end)
+        task.defer(function() say('b1') task.deferSelf() say('b2') task.wait(0.01) say('late') end)
         say('main')";
     assert_eq!(
         notes(source),
@@ -226,9 +230,6 @@ fn a_script_that_fails_leaves_nothing() {
     for (end, error) in [
         ("error('over')", "main.luau:7: over"),
         ("task.wait() error('over')", "main.luau:7: over"),
-        ("task.spawn(error, 'in a task') never()", "in a task"),
-        ("task.defer(error, 'in a task') never()", "in a task"),
-        ("task.defer(fail, 'rain') never()", "rain"),
         (
             "task.wait() error(setmetatable({}, { __tostring = function() return 'own' end }))",
             "own",
@@ -238,7 +239,7 @@ fn a_script_that_fails_leaves_nothing() {
             "main.luau:7: bad",
         ),
         (
-            "error(setmetatable({}, { __tostring = function() task.spawn(error, 'late') return 'own' end }))",
+            "error(setmetatable({}, { __tostring = function() task.defer(error, 'late') return 'own' end }))",
             "own",
         ),
     ] {
@@ -250,16 +251,30 @@ fn a_script_that_fails_leaves_nothing() {
 }
 
 #[test]
-fn who_started_a_task_that_fails_goes_on_until_it_waits() {
-    let source = "task.spawn(error, 'lost') note('went on') task.wait() note('never')";
-    assert_eq!(failure(source), ("went on".into(), "lost".into()));
-}
-
-#[test]
-fn the_first_error_is_the_one_to_show() {
-    let source =
-        "task.spawn(error, 'first') task.spawn(error, 'second') note('went on') error('third')";
-    assert_eq!(failure(source), ("went on".into(), "first".into()));
+fn an_error_ends_its_task_and_the_others_go_on() {
+    let source = "
+        task.spawn(error, 'first', 0)
+        task.defer(error, 'third', 0)
+        task.delay(0.01, fail, 'rain')
+        note('second')
+        task.wait(0.5)
+        task.resume(coroutine.create(error), setmetatable({}, { __tostring = function() return 'own' end }))
+        task.spawn(error, setmetatable({}, { __tostring = function() error({}) end }))
+        note('last')";
+    assert_eq!(
+        failure(source),
+        (
+            "!first second !third !rain !own !an error that cannot be shown last".into(),
+            A_TASK_FAILED.into()
+        )
+    );
+    // The error of the script ends all, and is the one to show.
+    let source = "task.spawn(error, 'first') task.delay(0.01, note, 'never') error('ends', 0)";
+    assert_eq!(failure(source), ("!first".into(), "ends".into()));
+    // The next script starts afresh.
+    let mut vm = vm();
+    assert!(run_in(&mut vm, "task.spawn(error, 'lost')").1.is_err());
+    assert_eq!(run_in(&mut vm, "note('on')"), ("on".into(), Ok(())));
 }
 
 #[test]
@@ -285,6 +300,24 @@ fn what_a_coroutine_leaves_for_its_end_runs() {
     assert_eq!(
         failure(source),
         ("error:main.luau:4: no".into(), "main.luau:4: no".into())
+    );
+    // A task has time for all of it, and its error is told once. One in what it leaves is another.
+    let source = "
+        task.spawn(function()
+            coroutine.finally(coroutine.running(), function() task.wait(0.01) note('cleaned up') end)
+            error('no', 0)
+        end)
+        task.spawn(function()
+            coroutine.finally(coroutine.running(), function() error('worse', 0) end)
+            error(5)
+        end)
+        note('open')";
+    assert_eq!(
+        failure(source),
+        (
+            "!no !main.luau:8: 5 !worse open cleaned up".into(),
+            A_TASK_FAILED.into()
+        )
     );
 }
 
@@ -339,14 +372,14 @@ fn what_cannot_be_scheduled_is_an_error() {
     let waits_here = "cannot wait here: a metamethod, or a function that Luau's library calls, must return at once";
     let expected = [
         "cannot resume dead coroutine",
-        "cannot resume a coroutine that is not suspended",
-        "cannot resume a coroutine that is not suspended",
+        "cannot resume thread with status dead",
+        "cannot resume thread with status running",
         "this coroutine is already waiting or deferred",
-        "missing argument #1 to 'spawn' (function or thread expected)",
-        "missing argument #2 to 'delay' (function or thread expected)",
-        "invalid argument #2 to 'delay' (function or thread expected, got string)",
-        "invalid argument #1 to 'resume' (thread expected, got function)",
-        "invalid argument #1 to 'delay' (number expected, got string)",
+        "task.spawn: Expected a thread or function as the first argument.",
+        "can only pass threads or functions to task.spawn",
+        "can only pass threads or functions to task.spawn",
+        "Expected a thread as the first argument.",
+        "invalid type string passed into task.delay",
         "task.deferSelf does not take any arguments",
         waits_here,
         waits_here,
@@ -357,7 +390,7 @@ fn what_cannot_be_scheduled_is_an_error() {
 #[test]
 fn odd_times_are_no_time_or_a_very_long_one() {
     let source = "
-        for _, time in { -1, 0/0, -math.huge } do assert(task.wait(time) < 10) end
+        for _, time in { -1, 0/0, -math.huge, 'soon', true, {} } do assert(task.wait(time) < 10) end
         local waits = task.spawn(function() task.wait(math.huge) end)
         task.wait(0.01)
         note(coroutine.status(waits))
@@ -374,7 +407,7 @@ fn a_module_that_waits_does_not_go_on() {
 #[test]
 fn tasks_inside_each_other_end_in_an_error_and_not_in_a_crash() {
     let source = "local function again() task.spawn(again) end again()";
-    assert!(failure(source).1.contains("stack overflow"));
+    assert!(failure(source).0.contains("stack overflow"));
 }
 
 /// While another waits for ever, too.
@@ -439,7 +472,7 @@ fn an_error_is_not_lost_when_what_is_left_for_the_end_never_finishes() {
         note('closed')";
     assert_eq!(
         failure(source),
-        ("closed".into(), "main.luau:5: lost".into())
+        ("!main.luau:5: lost closed".into(), A_TASK_FAILED.into())
     );
 }
 
@@ -500,7 +533,24 @@ fn the_text_of_an_error_changes_nothing_for_the_next_script() {
 }
 
 #[test]
-fn coroutines_that_ended_before_their_turn_take_no_memory() {
+fn a_text_stays_as_long_as_its_call() {
+    let source = "
+        local function text(n) return string.rep(tostring(n), 100000) end
+        task.spawn(function() note(tostring(echo(20, text(1)) == text(1))) end)
+        local before, most = gcinfo(), 0
+        for n = 10, 400 do
+            local call = task.spawn(echo, 1000, text(n))
+            if n % 2 == 0 then task.wait() end
+            coroutine.close(call)
+            most = math.max(most, gcinfo())
+        end
+        -- All of them together take 100,000.
+        note(tostring(most - before < 10000))";
+    assert_eq!(notes(source), "true true");
+}
+
+#[test]
+fn coroutines_that_ended_before_their_turn_are_not_kept() {
     let source = "
         -- That there were many once must not matter.
         local many = {}

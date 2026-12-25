@@ -6,6 +6,8 @@ Feature: Use all cores
   A worker is a module that runs on a thread of its own, in a VM of its own. The script calls its functions like any others, and waits for them
   like for anything else, so other tasks go on. The function that starts one is that of Lute's `vm`.
 
+  As in Lute, a call returns its arguments and then the results.
+
   A script and its workers share no memory. Arguments and results are copied: `nil`, booleans, numbers, `u64`, `i64`, texts, and tables of these.
 
   Scenario: A worker calculates while the script goes on
@@ -44,7 +46,7 @@ Feature: Use all cores
       for part = 1, 4 do
         task.spawn(function()
           local sum = vm.create("./sum")
-          local sum_of_part = sum.between({ first = part * 100 - 99, last = part * 100 })
+          local _, sum_of_part = sum.between({ first = part * 100 - 99, last = part * 100 })
           total += sum_of_part
           left -= 1
           if left == 0 then task.defer(main) end
@@ -91,15 +93,35 @@ Feature: Use all cores
       """
     When I run `neoc main.luau`
     Then it exits with status 1
-    And stderr contains "main.luau:2: a worker shares no memory, so a function cannot go to or from it"
+    And stderr contains "main.luau:2: Failed to copy arguments between VMs"
 
-  Scenario: An error that a worker does not catch ends the script
+  Scenario: A call returns its arguments and then the results
+    Given a file `main.luau` containing:
+      """
+      local vm = require("@lute/vm")
+      local basket = { "figs" }
+      local same, count = vm.create("./shop").add(basket)
+      print(same == basket, #basket, count)
+      """
+    And a file `shop.luau` containing:
+      """
+      local function add(basket)
+        table.insert(basket, "pears")
+        return #basket
+      end
+      return { add = add }
+      """
+    When I run `neoc main.luau`
+    Then stdout is "true	1	2"
+
+  Scenario: An error that a worker does not catch is told, and the script goes on
     Given a file `main.luau` containing:
       """
       local task = require("@std/task")
       local vm = require("@lute/vm")
       vm.create("./shop").open()
-      task.wait(60)
+      task.wait(0.2)
+      print("closed")
       """
     And a file `shop.luau` containing:
       """
@@ -108,6 +130,7 @@ Feature: Use all cores
       """
     When I run `neoc main.luau`
     Then it exits with status 1
+    And stdout is "closed"
     And stderr contains "no pears"
 
   Scenario: Workers print whole lines

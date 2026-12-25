@@ -21,8 +21,10 @@ another thread, and gives the script its functions.
 - **A call waits as any async function does**, and gets exactly one answer: the results, the error, or that the worker cancelled it.
 - **A worker ends with the script that started it**, whatever it is doing, and that waits until it is gone. Once Luau has collected everything that could
   call it, it ends when it has nothing left to do.
-- **An error that nothing in a worker catches ends the script**, as in any other task. The script hears of it when it next lets others go on, not in the
-  middle of a loop, so that nothing breaks off its code at a random place.
+- **An error that nothing in a worker catches ends only its task**, as in the script. It is reported at once, and the script has failed when it ends.
+- **A call returns its arguments, and then the results**, as in Lute and the first neoc. The arguments are the same values as before, not copies.
+- **Where Lute and we could differ otherwise, we do as the first neoc does**, also in the words of errors. We differ in two things: an error of a call that is
+  a table arrives as one, and a table can be inside itself or as deep as you like. The first neoc has a fixed text for these.
 - **The host makes the VM of a worker**, with the function that makes its own. So a worker may do what its script may do, and no more.
   [Limits](2026-12-25-stop-a-script-at-its-limits.md) that this function sets hold for each VM by itself: each worker has as much memory as the script.
 
@@ -34,11 +36,11 @@ another thread, and gives the script its functions.
 - To stop a worker that never waits, another thread sets Luau's `interrupt`, which Luau allows. It raises an error wherever the worker is, and
   again if the script catches that. A Rust function that blocks cannot be stopped, so the script only ends after it.
 - `print` writes each line in one piece, because Luau's own writes each value separately, and lines of two threads would mix.
-- A call takes and returns up to 7,000 values, because that is what fits on Luau's stack. A table takes more.
+- A call has room for 7,000 values, arguments and results together, because that is what fits on Luau's stack. A table takes more.
 - A cancelled call goes on in the worker, and its answer is dropped.
 - A call whose coroutine nobody can resume any more fails, once Luau has collected that in the worker. An idle worker with open calls looks after a
   second, and then after twice as long each time, up to a minute.
-- A module that returns a function without a name, such as one in a list, is an error of `vm.create`.
+- `vm.create` leaves out functions without a name, such as those in a list.
 - In Lute, a worker with an error in a call ends the process, and one that waits answers with nothing. Neither was worth keeping.
 - `lute/vm.test.luau` needs files, so it is still to pass.
 - Open: memory that two VMs share, for large data, and a pool that picks a free worker.

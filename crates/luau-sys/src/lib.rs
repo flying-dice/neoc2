@@ -69,7 +69,9 @@ pub const LUA_TTHREAD: c_int = 9;
 pub const LUA_YIELD: c_int = 1;
 pub const LUA_BREAK: c_int = 6;
 pub const LUA_MULTRET: c_int = -1;
+pub const LUA_CORUN: c_int = 0;
 pub const LUA_COSUS: c_int = 1;
+pub const LUA_CONOR: c_int = 2;
 pub const LUA_COFIN: c_int = 3;
 pub const LUA_COERR: c_int = 4;
 

@@ -61,7 +61,9 @@ static_assert(LUA_TTHREAD == 9);
 static_assert(LUA_YIELD == 1);
 static_assert(LUA_BREAK == 6);
 static_assert(LUA_MULTRET == -1);
+static_assert(LUA_CORUN == 0);
 static_assert(LUA_COSUS == 1);
+static_assert(LUA_CONOR == 2);
 static_assert(LUA_COFIN == 3);
 static_assert(LUA_COERR == 4);
 

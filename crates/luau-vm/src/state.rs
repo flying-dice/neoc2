@@ -15,7 +15,7 @@ use crate::{
     copied::Copied,
     integer::{Integer, Kind},
     schedule::{Call, Finish},
-    tasks::{finish_wait_for_call, wait_for_call},
+    tasks::{KeptText, finish_wait_for_call, keep_text, wait_for_call},
 };
 
 /// One call from a script to a Rust function.
@@ -84,6 +84,13 @@ impl<'call> State<'call> {
             let text = luaL_checklstring(self.0, argument, &mut size);
             slice::from_raw_parts(text.cast(), size)
         }
+    }
+
+    /// Keeps a text for longer than the call. It must have been read from this argument.
+    pub(crate) fn keep_text<T: ?Sized>(&self, text: &'call T, argument: c_int) -> KeptText<T> {
+        check_index(argument);
+        // SAFETY: the call is running, and the text is that of this argument.
+        unsafe { keep_text(self.0, NonNull::from(text), argument) }
     }
 
     /// Nothing if it is something else. Unlike `number`, it does not take a text for a number.
@@ -254,11 +261,17 @@ impl<'call> State<'call> {
         }
     }
 
-    /// Returns what came from another VM.
-    pub(crate) fn return_copy(self, values: &Copied) -> Returned<'call> {
-        // SAFETY: the call is running, and these are the values that this pushes.
+    /// Returns the arguments, and then what came from another VM. Raises an error if there are more than `limit` together.
+    pub(crate) fn return_after_arguments(self, values: &Copied, limit: c_int) -> Returned<'call> {
+        if self.argument_count() + values.count() > limit {
+            self.raise(&format!(
+                "a call of a worker has room for {limit} arguments and results together"
+            ));
+        }
+        // SAFETY: the call is running, and these are the arguments, which it left where they were, and what this pushes.
         unsafe {
-            let count = values.push(self.0);
+            values.push(self.0);
+            let count = self.argument_count();
             self.return_pushed(count)
         }
     }

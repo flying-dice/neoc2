@@ -2,7 +2,7 @@
 
 use std::{
     collections::{HashMap, hash_map::Entry},
-    ffi::{CStr, c_int, c_void},
+    ffi::{c_int, c_void},
     ops::RangeInclusive,
 };
 
@@ -36,7 +36,7 @@ enum Shared {
 }
 
 impl Copied {
-    /// Copies the values on the stack from the index `first` on, which counts from 1. That is nothing if `first` is behind the last. The error says which type cannot leave its VM, such as a function.
+    /// Copies the values on the stack from the index `first` on, which counts from 1. That is nothing if `first` is behind the last. Some types cannot leave their VM, such as a function.
     ///
     /// Like Lute, it leaves out metatables, and does not copy whether a table is frozen.
     ///
@@ -60,12 +60,16 @@ impl Copied {
         }
     }
 
+    pub fn count(&self) -> c_int {
+        to_c_int(self.values.len())
+    }
+
     /// Pushes the values, and returns how many there are.
     ///
     /// # Safety
     /// `l` must be running a call.
     pub unsafe fn push(&self, l: *mut lua_State) -> c_int {
-        let values = to_c_int(self.values.len());
+        let values = self.count();
         // SAFETY: as above. Each index is of something pushed here.
         unsafe {
             luaL_checkstack(l, values.saturating_add(LUA_MINSTACK), c"values".as_ptr());
@@ -181,10 +185,8 @@ impl Reader {
                 LUA_TTABLE => self.add_shared(lua_topointer(l, index), index),
                 _ => {
                     let Some(integer) = any_integer_at(l, index) else {
-                        let name = CStr::from_ptr(luaL_typename(l, index)).to_string_lossy();
-                        return Err(format!(
-                            "a worker shares no memory, so a {name} cannot go to or from it"
-                        ));
+                        // Lute's words.
+                        return Err("Failed to copy arguments between VMs".into());
                     };
                     Value::Integer(integer)
                 }
