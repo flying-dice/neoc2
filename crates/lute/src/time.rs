@@ -19,7 +19,8 @@ pub fn multiply(seconds: f64, nanoseconds: f64, factor: f64) -> (f64, f64) {
         halved(nanoseconds, numerator, halvings)
     };
     let inexact = inexact_seconds(seconds, nanoseconds) * factor;
-    in_parts(exact(), inexact, factor.is_finite())
+    let is_result_finite = [seconds, nanoseconds, factor].map(f64::is_finite) == [true; 3];
+    in_parts(exact(), inexact, is_result_finite)
 }
 
 /// As [`multiply`], for a duration that is divided. A part of a nanosecond is left out if the divisor is a whole number.
@@ -30,7 +31,8 @@ pub fn divide(seconds: f64, nanoseconds: f64, divisor: f64) -> (f64, f64) {
         divided(nanoseconds, numerator, halvings)
     };
     let inexact = inexact_seconds(seconds, nanoseconds) / divisor;
-    in_parts(exact(), inexact, divisor != 0.0)
+    let is_result_finite = seconds.is_finite() && nanoseconds.is_finite() && divisor != 0.0;
+    in_parts(exact(), inexact, is_result_finite)
 }
 
 fn inexact_seconds(seconds: f64, nanoseconds: f64) -> f64 {
@@ -47,8 +49,9 @@ fn whole(number: f64) -> Option<u128> {
     (halvings == 0).then_some(numerator)
 }
 
-/// The whole number, below 2^97, that this one is exactly if it is halved so often. Not halved at all if this is a whole
-/// number, and else below 2^53. Nothing if it is below 0 or larger than that.
+/// `(numerator, halvings)`, where the number is exactly `numerator / 2^halvings`. For a whole number `halvings` is 0 and
+/// `numerator` below 2^97. For any other `halvings` is from 1 to 1074 and `numerator` below 2^53. Nothing if the number is below
+/// 0, or 2^97 and more.
 fn fraction(number: f64) -> Option<(u128, u32)> {
     const TOO_LARGE: f64 = (1_u128 << 97) as f64;
     const SIGNIFICAND_BITS: u32 = f64::MANTISSA_DIGITS - 1;
@@ -190,6 +193,8 @@ mod tests {
         assert!(!divide(1.0, 0.0, -0.0).0.is_finite());
         assert!(!divide(0.0, 1.0, -0.0).0.is_finite());
         assert!(multiply(0.0, 0.0, f64::INFINITY).0.is_nan());
+        assert_eq!(multiply(f64::INFINITY, 0.0, 1.0).0, f64::INFINITY);
+        assert_eq!(divide(f64::INFINITY, 0.0, 1.0).0, f64::INFINITY);
         assert!(multiply(9e15, 0.0, 9e15).0 > 9e15);
     }
 }

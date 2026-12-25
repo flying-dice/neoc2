@@ -14,7 +14,10 @@ use std::{
 
 use name::Name;
 
-use crate::{error::Error, os_text};
+use crate::{
+    error::{Error, shown},
+    os_text,
+};
 
 mod name;
 
@@ -141,15 +144,6 @@ fn checked_value<'a>(name: &OsStr, value: &'a [u8]) -> Result<&'a OsStr, Error> 
         return Err(Error::VariableValue(shown(name.as_encoded_bytes())));
     }
     os_text::from_bytes(value)
-}
-
-/// For an error, so only the start of a long one.
-fn shown(name: &[u8]) -> String {
-    const MAX_SIZE: usize = 256;
-
-    let start = &name[..name.len().min(MAX_SIZE)];
-    let dots = if start.len() < name.len() { "..." } else { "" };
-    String::from_utf8_lossy(start).into_owned() + dots
 }
 
 #[cfg(test)]

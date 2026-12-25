@@ -33,19 +33,17 @@ return table.freeze({
 	cpus = function(): { CpuInfo }
 		local cpus = {}
 		local texts = system.processors()
-		local function number(place: number): number
-			return tonumber(texts[place]) or 0
-		end
 		for place = 1, #texts, TEXTS_PER_PROCESSOR do
+			local model, speed, user, nice, sys, idle, irq = table.unpack(texts, place, place + TEXTS_PER_PROCESSOR - 1)
 			table.insert(cpus, {
-				model = texts[place],
-				speed = number(place + 1),
+				model = model,
+				speed = tonumber(speed) or 0,
 				times = {
-					user = number(place + 2),
-					nice = number(place + 3),
-					sys = number(place + 4),
-					idle = number(place + 5),
-					irq = number(place + 6),
+					user = tonumber(user) or 0,
+					nice = tonumber(nice) or 0,
+					sys = tonumber(sys) or 0,
+					idle = tonumber(idle) or 0,
+					irq = tonumber(irq) or 0,
 				},
 			})
 		end

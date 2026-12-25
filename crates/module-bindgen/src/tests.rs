@@ -203,6 +203,15 @@ fn what_a_call_gives_can_differ_between_systems() {
         types.contains("price: (number | u64) -> string,"),
         "{types}"
     );
+    // Windows has no call without an argument, whatever its kind is.
+    let types = types_of([
+        on("linux", optional(LuauType::Text), LuauType::Text),
+        on("windows", LuauType::Number, LuauType::Text),
+    ]);
+    assert!(
+        types.contains("price: ((number) -> string) & ((string) -> string),"),
+        "{types}"
+    );
     let several = LuauType::Several(vec![LuauType::Text, optional(LuauType::Text)]);
     let types = types_of([
         on("linux", LuauType::Text, several),

@@ -9,7 +9,11 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use crate::{MAX_TEXT_SIZE, error::Error, os_text};
+use crate::{
+    MAX_TEXT_SIZE,
+    error::{Error, shown},
+    os_text,
+};
 
 /// Opens a file that is there and gives its handle, for the functions below.
 pub fn open_to_read(path: &[u8]) -> Result<usize, Error> {
@@ -23,7 +27,7 @@ pub fn open_to_read(path: &[u8]) -> Result<usize, Error> {
 /// - `w` and `a` make the file if there is none.
 pub fn open_to_write(path: &[u8], mode: &str) -> Result<usize, Error> {
     let options = write_options_for_mode(mode);
-    let options = options.ok_or_else(|| Error::UnknownMode(mode.to_owned()))?;
+    let options = options.ok_or_else(|| Error::UnknownMode(shown(mode.as_bytes())))?;
     open(path, &options)
 }
 
@@ -34,7 +38,7 @@ pub fn open_to_read_and_write(path: &[u8], mode: &str) -> Result<usize, Error> {
         return open(path, OpenOptions::new().read(true).write(true));
     }
     let options = mode.strip_suffix('+').and_then(write_options_for_mode);
-    let mut options = options.ok_or_else(|| Error::UnknownMode(mode.to_owned()))?;
+    let mut options = options.ok_or_else(|| Error::UnknownMode(shown(mode.as_bytes())))?;
     open(path, options.read(true))
 }
 

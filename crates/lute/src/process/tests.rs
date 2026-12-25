@@ -12,6 +12,20 @@ fn only_the_end_of_a_line_loses_its_carriage_return() {
 fn an_unknown_output_starts_nothing() {
     let refused = run(b"no such program", vec![], None, vec![], "pears").unwrap_err();
     assert_eq!(refused.kind(), ErrorKind::InvalidInput);
+    let long = "pears".repeat(1000);
+    let refused = run(b"no such program", vec![], None, vec![], &long).unwrap_err();
+    assert!(refused.to_string().len() < 1000);
+}
+
+fn read_from(mut command: Command, size: usize) -> std::io::Result<[Vec<u8>; 2]> {
+    let outputs = Outputs::of(&mut command).unwrap();
+    let mut program = command.spawn().unwrap();
+    drop(command);
+    let output = outputs.read(size, &mut program);
+    // If it has ended already, that is just as good.
+    let _ = program.kill();
+    program.wait().unwrap();
+    output
 }
 
 #[cfg(unix)]
@@ -22,14 +36,7 @@ fn read_within(
 ) -> std::io::Result<[Vec<u8>; 2]> {
     let mut shell = Command::new("sh");
     shell.args(["-c", command, "sh"]).args(arguments);
-    let outputs = Outputs::of(&mut shell).unwrap();
-    let mut program = shell.spawn().unwrap();
-    drop(shell);
-    let output = outputs.read(size, &mut program);
-    // If it has ended already, that is just as good.
-    let _ = program.kill();
-    program.wait().unwrap();
-    output
+    read_from(shell, size)
 }
 
 /// It would never end by itself.
@@ -72,13 +79,7 @@ fn a_program_on_windows_writes_what_fits() {
     let read = |command: &str, size| {
         let mut shell = Command::new("cmd.exe");
         shell.args(["/d", "/c", command]);
-        let outputs = Outputs::of(&mut shell).unwrap();
-        let mut program = shell.spawn().unwrap();
-        drop(shell);
-        let output = outputs.read(size, &mut program);
-        let _ = program.kill();
-        program.wait().unwrap();
-        output
+        read_from(shell, size)
     };
     let both = "echo out&echo err>&2";
     assert_eq!(read(both, 5).unwrap(), [b"out\r\n", b"err\r\n"]);

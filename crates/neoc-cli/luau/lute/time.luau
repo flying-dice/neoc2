@@ -12,6 +12,8 @@ local SECONDS_PER_MINUTE = 60
 local SECONDS_PER_HOUR = 60 * SECONDS_PER_MINUTE
 local SECONDS_PER_DAY = 24 * SECONDS_PER_HOUR
 local SECONDS_PER_WEEK = 7 * SECONDS_PER_DAY
+-- From here on, a number does not hold every whole number any more.
+local EXACT_INTEGER_LIMIT = 2 ^ 53
 
 type Span = { read seconds: number, read nanoseconds: number }
 
@@ -35,8 +37,8 @@ local function split(count: number, unit: number): (number, number)
 	if rest < 0 then
 		rest += unit
 	end
-	if count < 2 ^ 53 then
-		return count // 1 // unit, rest
+	if count < EXACT_INTEGER_LIMIT then
+		return count // unit, rest
 	end
 	local quotient = time.divide(count, 0, unit)
 	return quotient, rest
@@ -48,7 +50,7 @@ end
 local function from_parts(seconds: number, nanoseconds: number): Duration
 	local more_seconds, rest = split(nanoseconds, NANOSECONDS_PER_SECOND)
 	seconds, nanoseconds = seconds + more_seconds, rest
-	if not (seconds > -math.huge and seconds < 2 ^ 53) then
+	if not (seconds > -math.huge and seconds < EXACT_INTEGER_LIMIT) then
 		error("duration is too large", 3)
 	end
 	if seconds < 0 then

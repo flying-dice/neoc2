@@ -98,7 +98,16 @@ fn joined(words: Vec<&str>, separator: Option<&str>) -> String {
         size.is_some_and(|size| size <= MAX_SIZE),
         "the text would be too long"
     );
-    words.join(separator)
+    let mut text = String::new();
+    text.try_reserve_exact(size.unwrap_or(0))
+        .expect("there is no memory for the text");
+    for (place, word) in words.iter().enumerate() {
+        if place > 0 {
+            text += separator;
+        }
+        text += word;
+    }
+    text
 }
 
 fn first_word(text: &str) -> (&str, Option<&str>) {

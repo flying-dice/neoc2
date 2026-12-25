@@ -179,3 +179,12 @@ pub(crate) fn utf8_path(path: &Path) -> Result<String, Error> {
     let text = path.to_str().ok_or_else(|| Error::NotUtf8(path.into()))?;
     Ok(text.to_owned())
 }
+
+/// What a script has passed, for an error: only the start if it is long, so that the error takes no memory to speak of.
+pub(crate) fn shown(text: &[u8]) -> String {
+    const MAX_SIZE: usize = 256;
+
+    let start = &text[..text.len().min(MAX_SIZE)];
+    let dots = if start.len() < text.len() { "..." } else { "" };
+    String::from_utf8_lossy(start).into_owned() + dots
+}
