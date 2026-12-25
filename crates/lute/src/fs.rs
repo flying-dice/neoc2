@@ -225,7 +225,7 @@ fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
 /// Copies the content of a file and its permissions, as [`std::fs::copy`] does, and as Lute does: into the target if that
 /// is there. The source must be a regular file. The target can be another thing that takes bytes, such as a pipe.
 ///
-/// Unlike there, a file that is copied onto itself stays whole, whatever names it has.
+/// As in Lute, and unlike with `std::fs::copy`, a file that is copied onto itself stays whole, whatever names it has.
 pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
     let (source, target) = (path_of(source)?, path_of(target)?);
     copy_file(source, target).map_err(failed_between("Error copying file", source, "to", target))
