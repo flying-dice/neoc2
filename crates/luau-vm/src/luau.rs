@@ -1,7 +1,8 @@
 //! What a script can do with Luau itself: parse, compile and load a source, find the file behind a `require`, and find out
 //! the type of what a module returns.
 //!
-//! The functions are those that Lute 1.0.0 has in `@lute/luau`, with the same arguments and results. A tree has
+//! The functions are those that Lute 1.0.0 has in `@lute/luau`, with the same arguments and results. Only a
+//! zero byte in a text, a place in a span that is no whole number, and syntax that is nested too deeply are errors here. A tree has
 //! one shape for each kind of syntax, and what Lute 1.0.0 has no shape for is an error.
 
 use std::ffi::c_int;
@@ -111,7 +112,7 @@ mod tests {
             assert(require('@test/luau') == luau)");
     }
 
-    /// `/shop/pears.luau` returns nothing.
+    /// `/shop/pears.luau` is not even valid, and still gets a type.
     #[test]
     fn a_module_has_a_type_only_if_it_is_there() {
         run("assert(luau.type_of_module('/shop/plums.luau') == nil)
@@ -228,7 +229,9 @@ mod tests {
         vm.add_require(Deep, &[LUAU]).unwrap();
         let source = b"local luau = require('@test/luau')
             local path = string.rep('/folder', 100) .. '/main.luau'
-            assert(luau.type_of_module(path).head[1].tag == 'number')";
+            assert(luau.type_of_module(path).head[1].tag == 'number')
+            local ok, message = pcall(luau.type_of_module, string.rep('/folder', 5000) .. '/main.luau')
+            assert(not ok and string.find(message, 'too many folders'), message)";
         vm.run(c"@/shop/main.luau", source).unwrap();
     }
 
@@ -279,6 +282,17 @@ mod tests {
                 return if name == 'optimizationlevel' then luau.load(luau.compile('return 2'), '=text')() else nil
             end })
             assert(luau.load(luau.compile('return 1', options), '=text')() == 1)");
+    }
+
+    /// Lute 1.0.0 puts the `|` in front of the last `?`, and leaves the comment out.
+    #[test]
+    fn a_tree_has_all_of_the_source_in_order() {
+        run("local text = 'type Price = number?? | string'
+            local types = luau.parse(text).root.statements[1].type.types
+            assert(types[2].separator == nil)
+            assert(types[3].separator.location.beginColumn == string.find(text, '|', 1, true))
+            local trivia = luau.parse_expression('1 -- pears\\n -- plums').token.trailingTrivia
+            assert(#trivia == 5 and trivia[5].text == '-- plums')");
     }
 
     /// Whatever Lute has no shape for must not get lost.

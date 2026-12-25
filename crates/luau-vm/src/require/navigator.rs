@@ -38,6 +38,10 @@ pub(crate) struct Navigator {
 /// Luau's library calls itself for an alias that names another alias, and has no limit of its own.
 const MAX_ALIASES: usize = 100;
 
+/// To look for a configuration in each folder around a module takes the square of the length of its path. This is enough
+/// for each path of 4,096 bytes, the most that Linux takes, and is looked through in well under a second.
+const MAX_FOLDERS_LENGTH: usize = 16 << 20;
+
 /// Where a path belongs. The two are never mixed up, even if a file has a path like a Rust module.
 #[derive(Clone, Copy)]
 enum Place {
@@ -380,23 +384,27 @@ impl Navigator {
         matches!(self.found, Found::Rust(_))
     }
 
-    /// What is in the configurations of all folders around this module, from the outermost to the closest, and whether
-    /// each is written in Luau. As in Lute, the working folder is the outermost for a relative name, and one that cannot
-    /// be read is left out, as is a folder with two.
-    pub(super) fn configurations_around(&self, name: &Path) -> Vec<(Vec<u8>, bool)> {
+    /// The configurations of all folders around the module with this name, for [`Self::read`], from the outermost to the
+    /// closest, and whether each is written in Luau. As in Lute, the working folder is the outermost for a relative name,
+    /// and a folder with two is left out. `None` if the names of the folders are longer than [`MAX_FOLDERS_LENGTH`]
+    /// together. The module that was found last does not matter.
+    pub(super) fn configurations_around(&self, name: &Path) -> Option<Vec<(PathBuf, bool)>> {
         let module = without_detours(name);
-        let mut found: Vec<_> = module
-            .ancestors()
-            .skip(1)
-            .filter_map(|folder| {
-                let file = |name: &str| self.file_named(&folder.join(name));
-                let (status, file) = configuration_of(file);
-                let contents = self.files.read(&file?.real_path).ok()?;
-                Some((contents, status == CONFIG_PRESENT_LUAU))
-            })
-            .collect();
+        let mut length = 0;
+        let mut found = Vec::new();
+        for folder in module.ancestors().skip(1) {
+            length += folder.as_os_str().len();
+            if length > MAX_FOLDERS_LENGTH {
+                return None;
+            }
+            let find_file = |name: &str| self.file_named(&folder.join(name));
+            let (status, file) = configuration_of(find_file);
+            if let Some(file) = file {
+                found.push((file.path, status == CONFIG_PRESENT_LUAU));
+            }
+        }
         found.reverse();
-        found
+        Some(found)
     }
 
     /// Looks for the file with the aliases of this folder, and reads it if there is exactly one. The library
@@ -420,8 +428,8 @@ impl Navigator {
 }
 
 /// The one configuration that a folder has, if any, from what looks for a file in that folder.
-fn configuration_of(file: impl Fn(&str) -> Option<File>) -> (ConfigStatus, Option<File>) {
-    match (file(JSON_CONFIGURATION), file(LUAU_CONFIGURATION)) {
+fn configuration_of(find_file: impl Fn(&str) -> Option<File>) -> (ConfigStatus, Option<File>) {
+    match (find_file(JSON_CONFIGURATION), find_file(LUAU_CONFIGURATION)) {
         (Some(_), Some(_)) => (CONFIG_AMBIGUOUS, None),
         (Some(json), None) => (CONFIG_PRESENT_JSON, Some(json)),
         (None, Some(luau)) => (CONFIG_PRESENT_LUAU, Some(luau)),

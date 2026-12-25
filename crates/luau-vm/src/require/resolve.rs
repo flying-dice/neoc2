@@ -18,7 +18,8 @@ const RESOLVE: &CStr = c"luau-vm.resolve";
 /// Where the VM keeps the pointer to the navigator, for [`MODULE_FILES`]. Scripts cannot get at it.
 const NAVIGATOR: &CStr = c"luau-vm.navigator";
 
-/// Luau's library caches these with the modules, whose keys start with a `@` or a `=`.
+/// Luau's library keeps resolved paths where it keeps loaded modules. This keeps their keys apart from those of modules, which
+/// start with a `@` or a `=`.
 const CACHE_PREFIX: &[u8] = b"resolved ";
 
 /// # Safety
@@ -88,12 +89,21 @@ unsafe extern "C-unwind" fn resolve_file(l: *mut lua_State) -> c_int {
 unsafe extern "C-unwind" fn read_configurations(l: *mut lua_State) -> c_int {
     // SAFETY: called with the path of a module. There is room for the few values pushed here.
     unsafe {
-        let configurations = ask_about_path(l, |navigator, path| {
+        let around = ask_about_path(l, |navigator, path| {
             Some(navigator.configurations_around(path))
         });
+        // There are none around what cannot be a path.
+        let Some(files) = around.unwrap_or(Some(Vec::new())) else {
+            raise(l, "the path of the module has too many folders");
+        };
         lua_createtable(l, 0, 0);
         let mut place = 0;
-        for (contents, is_luau) in configurations.unwrap_or_default() {
+        for (path, is_luau) in files {
+            // One at a time, as only what the VM has counts for its memory limit.
+            let Some(contents) = with_navigator(navigator(l), |navigator| navigator.read(&path))
+            else {
+                continue;
+            };
             lua_pushlstring(l, contents.as_ptr().cast(), contents.len());
             lua_rawseti(l, -2, place + 1);
             lua_pushboolean(l, is_luau.into());
@@ -126,7 +136,7 @@ unsafe fn navigator(l: *mut lua_State) -> *mut c_void {
     unsafe {
         lua_getfield(l, LUA_REGISTRYINDEX, NAVIGATOR.as_ptr());
         let navigator = lua_touserdata(l, -1);
-        // The registry keeps it.
+        // This takes away only the pointer. The VM owns the navigator.
         lua_settop(l, -2);
         if navigator.is_null() {
             raise(l, "there is no `require` here");

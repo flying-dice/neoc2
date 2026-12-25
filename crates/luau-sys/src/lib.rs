@@ -29,15 +29,15 @@ pub struct lua_Callbacks {
     pub userthread: Option<unsafe extern "C-unwind" fn(*mut lua_State, *mut lua_State)>,
 }
 
-/// How the type checker of `types.cpp` gets at files. A script could call each of these, with the path of a module or file.
+/// How the type checker of `types.cpp` gets at files. A script could call each of these.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct lute_ModuleFiles {
-    /// Returns the text of a file, or nil.
+    /// Takes the path of a file, and returns its text, or nil.
     pub read: lua_CFunction,
-    /// Takes what a script requires and the name of the script, and returns the path, or nil for a module that is no file.
+    /// Takes what a script requires, and the name of the script with an `@` in front, and returns the path, or nil for a module that is no file.
     pub resolve: lua_CFunction,
-    /// Returns the configurations of the folders around a module as a list, from the outermost to the closest: the text
+    /// Takes the path of a module, and returns the configurations of the folders around it as a list, from the outermost to the closest: the text
     /// of each, and then whether it is written in Luau.
     pub configurations: lua_CFunction,
 }
