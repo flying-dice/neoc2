@@ -123,8 +123,6 @@ fn change_project(
         changes.put(new, place)?;
     }
     let report = remove_unneeded(project, packages, &mut changes);
-    // Fails if somebody has made the other file with aliases since: Luau does not take both.
-    Settings::read(project)?;
     changes.keep()?;
     Ok(report)
 }
@@ -132,7 +130,7 @@ fn change_project(
 fn missing_packages<'a>(project: &Project, packages: &'a Packages) -> BTreeSet<&'a Release> {
     let missing = packages
         .values()
-        .filter(|package| !project.has_matching_record(package));
+        .filter(|package| !project.is_installed(package));
     missing.map(|package| &package.release).collect()
 }
 

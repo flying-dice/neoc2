@@ -30,7 +30,8 @@ pub struct Changes {
     temporary: Option<TempDir>,
     old: PathBuf,
     undone: PathBuf,
-    /// What was in the files of the user when the changes were prepared, or `None` for a file that was not there. A path that
+    /// What must be in the files of the user, or `None` for a file that must not be there: what was there when the changes were
+    /// prepared, and once neoc has changed a file, what it has written. A path that
     /// is no key here is of neoc, and nothing is expected of it.
     expected: BTreeMap<PathBuf, Option<Vec<u8>>>,
     undo: Vec<Undo>,
@@ -201,20 +202,23 @@ impl Changes {
     /// one that stays as it is: what is installed would not fit it.
     pub fn keep(mut self) -> Result<(), Error> {
         for (path, expected) in &self.expected {
-            let is_expected = match expected {
-                Some(content) => has_content(path, content),
-                None => has_file(path).map(|found| !found),
-            };
-            let checked = is_expected.and_then(|is_expected| {
-                is_expected
-                    .then_some(())
-                    .ok_or_else(changed_in_the_meantime)
-            });
-            checked.map_err(|error| in_file(path, &error))?;
+            check_expected(path, expected.as_deref()).map_err(|error| in_file(path, &error))?;
         }
         self.undo.clear();
         Ok(())
     }
+}
+
+/// `None` for no file.
+fn check_expected(path: &Path, expected: Option<&[u8]>) -> io::Result<()> {
+    let is_expected = match expected {
+        Some(content) => has_content(path, content)?,
+        None => !has_file(path)?,
+    };
+    if is_expected {
+        return Ok(());
+    }
+    Err(changed_in_the_meantime())
 }
 
 /// `Err` if something is there, however late it came.
@@ -242,8 +246,8 @@ fn back_up(file: &Path, kept: &Path) -> io::Result<()> {
     })
 }
 
-/// With the group, which the permissions are about. `Err` if this user cannot give the file to that group: then another one could
-/// read it. The new file belongs to this user, who could read the old one.
+/// With the owner and the group, which the permissions are about. `Err` if this user cannot give the file to them, and only an
+/// administrator can give one to somebody else: then others could read or change it than before.
 ///
 /// Limit: not with access lists, which Rust's library does not know. The decision on packages tells users so.
 #[cfg(unix)]
@@ -251,8 +255,13 @@ fn copy_permissions(from: &Path, to: &Path) -> io::Result<()> {
     use std::os::unix::fs::{MetadataExt, chown};
 
     let wanted = fs::metadata(from)?;
-    if fs::metadata(to)?.gid() != wanted.gid() {
-        chown(to, None, Some(wanted.gid()))?;
+    let found = fs::metadata(to)?;
+    if (found.uid(), found.gid()) != (wanted.uid(), wanted.gid()) {
+        chown(to, Some(wanted.uid()), Some(wanted.gid())).map_err(|error| {
+            io::Error::other(format!(
+                "neoc cannot keep its owner and group: {error}. Let its owner run `neoc install`"
+            ))
+        })?;
     }
     fs::set_permissions(to, wanted.permissions())
 }
@@ -432,7 +441,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_changed_file_keeps_its_group_and_permissions() {
+    fn a_changed_file_keeps_its_owner_group_and_permissions() {
         use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
 
         let folder = TempDir::new().unwrap();
@@ -442,12 +451,12 @@ mod tests {
             fs::write(path(file), content).unwrap();
         }
         let file = path("project/file");
-        // Only an administrator can choose any group. For others, this is about the permissions.
-        let _ = chown(&file, None, Some(1));
+        // Only an administrator can choose them. For others, this is about the permissions.
+        let _ = chown(&file, Some(1), Some(1));
         fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
         let about = || {
             let found = fs::metadata(&file).unwrap();
-            (found.gid(), found.mode())
+            (found.uid(), found.gid(), found.mode())
         };
         let before = about();
         let project = Project::in_folder(path("project"));

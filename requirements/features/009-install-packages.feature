@@ -161,6 +161,14 @@ Feature: Install packages
       When I run `neoc install`
       Then `@pears` has the entry "return { count = 3 }"
 
+    Scenario: So does one that starts in its folder `src`
+      Given `example/figs` has released `v1.0.0` with the files:
+        | src/init.luau | return "figs" |
+      And I ran `neoc install example/figs`
+      And I deleted `neoc_packages/github.com/example/figs@v1.0.0/figs/src`
+      When I run `neoc install`
+      Then `@figs` has the entry "return "figs""
+
     Scenario: A project keeps the versions that it was made with
       Given `example/pears` has released `v1.3.0` with the files:
         | init.luau | return { count = 4 } |

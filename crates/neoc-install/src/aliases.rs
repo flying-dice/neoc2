@@ -297,13 +297,20 @@ mod tests {
 
     #[test]
     fn a_file_that_has_its_aliases_twice_is_refused() {
-        let text = r#"{ "aliases": { "a": "./a" }, "aliases": { "b": "./neoc_packages/b" } }"#;
-        for file in ConfigurationFile::ALL {
-            let changed = file.replace_aliases(text, "./neoc_packages/", &Aliases::new());
-            assert!(changed.is_err());
+        for (file, text) in [
+            (
+                ConfigurationFile::Json,
+                r#"{ "aliases": { "a": "./a" }, "aliases": { "b": "./b" } }"#,
+            ),
+            (
+                ConfigurationFile::Luau,
+                r#"return { luau = { aliases = { a = "./a" }, aliases = { b = "./b" } } }"#,
+            ),
+        ] {
+            let error = file.replace_aliases(text, "./neoc_packages/", &Aliases::new());
+            assert!(error.unwrap_err().contains("twice"));
+            assert!(file.alias_names(text).unwrap_err().contains("twice"));
         }
-        let error = ConfigurationFile::Json.alias_names(text).unwrap_err();
-        assert!(error.contains("twice"), "{error}");
     }
 
     #[test]

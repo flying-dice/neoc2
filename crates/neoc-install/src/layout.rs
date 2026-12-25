@@ -32,6 +32,16 @@ pub fn files_in(folder: &Path, release: &Release) -> PathBuf {
     folder.join(name_of_files(release))
 }
 
+/// The folder that `require` starts in, in the folder for the package.
+pub fn starts_in(folder: &Path, package: &Package) -> PathBuf {
+    let files = files_in(folder, &package.release);
+    if package.starts_in_src {
+        files.join("src")
+    } else {
+        files
+    }
+}
+
 fn name_of_files(release: &Release) -> &str {
     release.repository.name()
 }

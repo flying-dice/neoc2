@@ -16,7 +16,7 @@ use crate::{
         LARGEST_FILE, check_size, has_content, has_file, in_file, make_folder, read_up_to,
         subfolders,
     },
-    layout::{DEPTH, PACKAGES, RECORD, files_in, folder_from_project, library_in, record_of},
+    layout::{DEPTH, PACKAGES, RECORD, folder_from_project, library_in, record_of, starts_in},
     lock::Package,
     manifest,
 };
@@ -81,13 +81,13 @@ impl Project {
         read().map_err(|error| in_file(&path, &error))
     }
 
-    /// Whether the record of what was installed there is about exactly this package, for this system, and its folder and its native module
-    /// are there. The other files are not looked at. A folder only gets its name once everything is in it.
-    pub fn has_matching_record(&self, package: &Package) -> bool {
+    /// Whether the record of what was installed there is about exactly this package, for this system, and the folder that its alias
+    /// leads to and its native module are there. The other files are not looked at. A folder only gets its name once everything is in it.
+    pub fn is_installed(&self, package: &Package) -> bool {
         let release = &package.release;
         let around = folder_from_project(release);
-        let files = files_in(&around, release);
-        let folders: Vec<_> = files.ancestors().collect();
+        let start = starts_in(&around, package);
+        let folders: Vec<_> = start.ancestors().collect();
         let is_folder = |folder: &Path| {
             let found = self.folder.join(folder).symlink_metadata();
             found.is_ok_and(|found| found.is_dir())
