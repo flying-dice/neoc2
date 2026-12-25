@@ -1,0 +1,57 @@
+# Stop a script at its limits
+
+Date: 2026-12-25
+
+## Status
+
+Proposed
+
+## Context
+
+Nothing stops a script that never ends, or that takes all memory. A program that runs scripts of others needs that, NeoCloud first of all.
+
+[Six consultants](../.journal/2026-12-25-consult-limits.md) told us how others do it. V8, which Node.js and Deno use, and JavaScriptCore in Bun stop
+a busy script from another thread, with an error that it cannot catch. Go collects garbage harder the nearer a program is to its memory limit.
+
+Luau has a callback, `interrupt`, that another thread may set. It looks for it in loops, calls and returns anyway, in native code too. An error
+from there is safe in native code: Luau stores where the script is before it calls, "in case interrupt errors". Anything else that changes the VM is
+not: the optimiser relies on it that "interrupt handlers must never change state". Luau also calls it before and after each step of a collection.
+There the VM may change, but an error is not possible.
+
+## Decision
+
+- **The program that runs the scripts sets limits**, with `Vm::limit`. There are none by default. `neoc` has no flags for them: it runs your own
+  scripts, and the operating system can limit a program.
+- **Time** is elapsed time, for one run. Time on the processor would let a script wait for ever.
+- **Memory** is what Luau's allocator holds for one VM, never more than the limit.
+- **One thread for the whole process** watches the time. It sets `interrupt` when a deadline has passed, and never after the run has ended.
+- **Garbage hardly counts.** When half of what was free is used up, we have Luau call `interrupt` at its next step of a collection, and collect
+  everything there. At least a sixteenth of the limit must be used in between, so that a script near its limit does not only collect.
+- **Over a limit, the script ends.** Each turn of a loop, call and return raises again, so catching it does not help. The script gets no time to
+  clean up, and no warning before. The error names the limit, its value and the line.
+- **The VM goes on.** We collect all garbage after a script was stopped, so what it held is released. Then the next script can run.
+
+## Consequences
+
+- A script without limits runs the same instructions as before. Starting a VM takes 0.35% more, because we count its memory.
+- A limited script is as fast in loops. Limiting the time adds about 10 µs to a run, on a cloud machine. With a memory limit, collecting costs more
+  the fuller the VM is: a script that kept three quarters of its limit in small tables, and replaced them all the time, took three times as long.
+- Of a limit of 64 MiB, a script that keeps replacing small tables can use about 48 MiB, and with texts of 1 KB about 55. Beyond that, garbage can
+  stop it. So can a single piece that is larger than half of what is free.
+- In native code, a script stops as safely as in the interpreter: a test stops one at many places, and Valgrind finds nothing wrong. To *pause* a
+  script there is another matter, which we have not tested. It belongs to
+  [#5](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/5).
+- If memory runs out in a coroutine or a module, the line can be the one that resumed or required it.
+- Until its next loop turn, call or return, a stopped script may still reach a Rust function as an error handler or metamethod.
+- Not limited: a Rust function until it returns, what Rust holds in memory of its own, compiling, native code, and a
+  `.config.luau`, which has a VM of its own.
+- One of Luau's own functions runs to its end too. To find a text of 0.5 MB in one of 1 MB took 5 seconds, since `string.find` without patterns
+  compares again at each place and never looks at `interrupt`. To close that gap needs a change in Luau, or a `string.find` of our own.
+- Against hostile scripts, a program needs a process around them.
+
+## Left open
+
+- Files, connections, tasks and output have no limits: scripts cannot open any yet. Each can get one with the module that opens it.
+- Whether tasks that wait share the deadline of their run: with [#5](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/5).
+- A limit for an app with several VMs, and what an app gets by default: with NeoCloud.
+- A way for a Rust function to see the deadline, or to count its own memory: when one needs it.

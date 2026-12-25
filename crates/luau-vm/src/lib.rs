@@ -14,14 +14,17 @@ compile_error!(
 
 mod coded;
 mod integer;
+mod limits;
 mod require;
 mod state;
 #[cfg(test)]
 mod tests;
 mod typed;
 mod vm;
+mod watchdog;
 
 pub use coded::Coded;
+pub use limits::Limits;
 pub use require::{Files, Module};
 pub use state::{Returned, State, flush_output};
 pub use typed::ErrorCode;

@@ -1,9 +1,10 @@
-//! A program with functions for scripts: `program low-level|ordinary FILE...` runs the files, one
-//! after the other in one VM.
+//! A program with functions for scripts:
+//! `program [--time MS] [--memory MIB] low-level|ordinary FILE...` runs the files, one after the
+//! other in one VM.
 
-use std::{env, error::Error, ffi::CString, fmt, fs, process::ExitCode, thread};
+use std::{env, error::Error, ffi::CString, fmt, fs, process::ExitCode, thread, time::Duration};
 
-use luau_vm::{ErrorCode, Vm};
+use luau_vm::{ErrorCode, Limits, Vm};
 
 type Outcome = Result<ExitCode, Box<dyn Error + Send + Sync>>;
 
@@ -14,11 +15,25 @@ fn main() -> Outcome {
 
 fn run() -> Outcome {
     let mut vm = Vm::new()?;
-    let mut arguments = env::args().skip(1);
+    let mut arguments = env::args().skip(1).peekable();
+    let mut limits = Limits::default();
+    while let Some(flag) = arguments.next_if(|argument| argument.starts_with("--")) {
+        let value = arguments.next().ok_or("a limit needs a value")?;
+        match &*flag {
+            "--time" => limits.time = Some(Duration::from_millis(value.parse()?)),
+            "--memory" => limits.memory = Some(value.parse::<usize>()? << 20),
+            _ => return Err(format!("no limit {flag}").into()),
+        }
+    }
+    vm.limit(limits);
     match arguments.next().as_deref() {
         Some("low-level") => register_low_level(&mut vm)?,
         Some("ordinary") => offer_ordinary(&mut vm)?,
-        _ => return Err("usage: program low-level|ordinary FILE...".into()),
+        _ => {
+            return Err(
+                "usage: program [--time MS] [--memory MIB] low-level|ordinary FILE...".into(),
+            );
+        }
     }
 
     let mut status = ExitCode::SUCCESS;

@@ -5,6 +5,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     ptr, thread,
+    time::Duration,
 };
 
 use luau_sys::{
@@ -14,7 +15,7 @@ use luau_sys::{
 
 use super::configuration;
 use crate::{
-    Error, Files, Module, Offer, Vm,
+    Error, Files, Limits, Module, Offer, Vm,
     tests::{ALLOCATIONS_LEFT, allocate},
     vm::load_source,
 };
@@ -104,6 +105,31 @@ fn a_script_loads_a_file_that_loads_a_rust_module() {
     let source = b"assert(require('@stock/pears') == 8)";
     vm.run(c"@main.luau", source).unwrap();
     vm.run(c"@main.luau", source).unwrap();
+}
+
+#[test]
+fn a_limit_holds_in_a_module_and_names_its_line() {
+    let files = Memory::new(&[(
+        "/home/shop/endless.luau",
+        "local turns = 0\nwhile true do turns += 1 end",
+    )]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[]).unwrap();
+    vm.limit(Limits {
+        time: Some(Duration::from_millis(20)),
+        memory: None,
+    });
+    let error = vm
+        .run(
+            c"@main.luau",
+            b"while true do pcall(require, './endless') end",
+        )
+        .unwrap_err();
+    assert_eq!(
+        error,
+        "endless.luau:2: the script takes longer than its limit of 20ms"
+    );
+    vm.run(c"@main.luau", b"").unwrap();
 }
 
 /// The root has no name, so `init.luau` in it is a file like any other.
