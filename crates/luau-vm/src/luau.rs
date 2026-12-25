@@ -1,7 +1,9 @@
 //! What a script can do with Luau itself: parse, compile and load a source, find the file behind a `require`, and find out
 //! the type of what a module returns.
 //!
-//! The functions are those that Lute 1.0.0 has in `@lute/luau`, with the same arguments and results. A tree has
+//! The functions are those that Lute 1.0.0 has in `@lute/luau`, with the same arguments and results. Only a
+//! zero byte in a text, a place in a span that is no whole number, syntax that is nested too deeply, and the path of a module with too many
+//! folders are errors here. A tree has
 //! one shape for each kind of syntax, and what Lute 1.0.0 has no shape for is an error.
 
 use std::ffi::c_int;
@@ -111,7 +113,7 @@ mod tests {
             assert(require('@test/luau') == luau)");
     }
 
-    /// `/shop/pears.luau` returns nothing.
+    /// `/shop/pears.luau` is not even valid, and still gets a type.
     #[test]
     fn a_module_has_a_type_only_if_it_is_there() {
         run("assert(luau.type_of_module('/shop/plums.luau') == nil)
@@ -176,8 +178,9 @@ mod tests {
     fn configurations_count_for_what_is_in_their_folder() {
         const PEARS: Option<&str> = Some("local price = 3 return price");
         const STRICT: Option<&str> = Some("{ \"languageMode\": \"strict\" }");
-        let strict = &[("/shop/pears.luau", PEARS), ("/.luaurc", STRICT)];
-        assert_eq!(tag_of_first_result(strict, "/shop/pears.luau"), "number");
+        const AROUND: [(&str, Option<&str>); 2] =
+            [("/shop/pears.luau", PEARS), ("/.luaurc", STRICT)];
+        assert_eq!(tag_of_first_result(&AROUND, "/shop/pears.luau"), "number");
         // With two there, neither counts, even if one cannot be read.
         let two = &[
             ("/shop/pears.luau", PEARS),
@@ -185,6 +188,30 @@ mod tests {
             ("/shop/.config.luau", None),
         ];
         assert_eq!(tag_of_first_result(two, "/shop/pears.luau"), "any");
+        // One that runs too long, or takes too much memory, is left out as well.
+        const SETTINGS: &str = "/shop/.config.luau";
+        let endless: [&[_]; 3] = [
+            &[AROUND[0], AROUND[1], (SETTINGS, Some("while true do end"))],
+            &[
+                AROUND[0],
+                AROUND[1],
+                (
+                    SETTINGS,
+                    Some("local all = {} while true do table.insert(all, buffer.create(1e6)) end"),
+                ),
+            ],
+            &[
+                AROUND[0],
+                AROUND[1],
+                (
+                    SETTINGS,
+                    Some("coroutine.wrap(function() while true do end end)()"),
+                ),
+            ],
+        ];
+        for files in endless {
+            assert_eq!(tag_of_first_result(files, "/shop/pears.luau"), "number");
+        }
         let beside = &[("pears.luau", PEARS), ("shop/.luaurc", STRICT)];
         assert_eq!(tag_of_first_result(beside, "shop/../pears.luau"), "any");
         let around = &[("pears.luau", PEARS), (".luaurc", STRICT)];
@@ -228,7 +255,9 @@ mod tests {
         vm.add_require(Deep, &[LUAU]).unwrap();
         let source = b"local luau = require('@test/luau')
             local path = string.rep('/folder', 100) .. '/main.luau'
-            assert(luau.type_of_module(path).head[1].tag == 'number')";
+            assert(luau.type_of_module(path).head[1].tag == 'number')
+            local ok, message = pcall(luau.type_of_module, string.rep('/folder', 5000) .. '/main.luau')
+            assert(not ok and string.find(message, 'too many folders'), message)";
         vm.run(c"@/shop/main.luau", source).unwrap();
     }
 
@@ -279,6 +308,17 @@ mod tests {
                 return if name == 'optimizationlevel' then luau.load(luau.compile('return 2'), '=text')() else nil
             end })
             assert(luau.load(luau.compile('return 1', options), '=text')() == 1)");
+    }
+
+    /// Lute 1.0.0 puts the `|` in front of the last `?`, and leaves the comment out.
+    #[test]
+    fn a_tree_has_all_of_the_source_in_order() {
+        run("local text = 'type Price = number?? | string'
+            local types = luau.parse(text).root.statements[1].type.types
+            assert(types[2].separator == nil)
+            assert(types[3].separator.location.beginColumn == string.find(text, '|', 1, true))
+            local trivia = luau.parse_expression('1 -- pears\\n -- plums').token.trailingTrivia
+            assert(#trivia == 5 and trivia[5].text == '-- plums')");
     }
 
     /// Whatever Lute has no shape for must not get lost.

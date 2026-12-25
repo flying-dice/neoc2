@@ -1,4 +1,5 @@
-// The tokens of a source with what is between them, for `syntax.cpp`. From the same file of Lute, see there.
+// The tokens of a source with what is between them, for `syntax.cpp`. Also from `lute/luau/src/luau.cpp` of Lute 1.0.0, see
+// the top of `syntax.cpp` for the license and the differences.
 
 #pragma once
 
@@ -382,8 +383,7 @@ struct TokenSerialize : Luau::AstVisitor
             }
             lua_setfield(L, -2, "tag");
 
-            serialize(trivia[i].location);
-            lua_setfield(L, -2, "location");
+            withLocation(trivia[i].location);
 
             lua_pushlstring(L, trivia[i].text.data(), trivia[i].text.size());
             lua_setfield(L, -2, "text");
@@ -430,8 +430,7 @@ struct TokenSerialize : Luau::AstVisitor
         size_t textLength = strlen(text);
 
         Luau::Position endPosition{position.line, position.column + static_cast<uint32_t>(textLength)};
-        serialize(Luau::Location{position, endPosition});
-        lua_setfield(L, -2, "location");
+        withLocation(Luau::Location{position, endPosition});
 
         lua_pushlstring(L, text, textLength);
         lua_setfield(L, -2, "text");
@@ -444,6 +443,19 @@ struct TokenSerialize : Luau::AstVisitor
         lua_setfield(L, -2, "kind");
 
         lastTokenRef = lua_ref(L, -1);
+    }
+
+    // Gives the last token all that is left of the source.
+    void finish()
+    {
+        size_t line = lineOffsets.size() - 1;
+        const auto trivia = extractTrivia(Luau::Position(line, source.size() - lineOffsets[line]));
+
+        lua_rawcheckstack(L, 1);
+        lua_getref(L, lastTokenRef);
+        serializeTrivia(trivia.data(), trivia.size());
+        lua_setfield(L, -2, "trailingTrivia");
+        lua_pop(L, 1);
     }
 };
 

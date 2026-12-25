@@ -1,24 +1,20 @@
-//! Finds the file that a `require` in some script would load, and does not load it. The type checker also reads such files
-//! and the configurations around them here.
+//! Finds the file that a `require` in some script would load, and does not load it.
 
 use std::{
     ffi::{CStr, c_char, c_int, c_void},
-    path::Path,
     ptr,
 };
 
 use luau_sys::*;
 
-use super::{Navigator, configure, path_of, start, with_navigator, write_name};
+use super::{Navigator, configure, module_files, start, with_navigator, write_name};
 use crate::state::{bytes_at, raise};
 
 /// Where the VM keeps Luau's function for this. Scripts cannot get at it.
 const RESOLVE: &CStr = c"luau-vm.resolve";
 
-/// Where the VM keeps the pointer to the navigator, for [`MODULE_FILES`]. Scripts cannot get at it.
-const NAVIGATOR: &CStr = c"luau-vm.navigator";
-
-/// Luau's library caches these with the modules, whose keys start with a `@` or a `=`.
+/// Luau's library keeps resolved paths where it keeps loaded modules. This keeps their keys apart from those of modules, which
+/// start with a `@` or a `=`.
 const CACHE_PREFIX: &[u8] = b"resolved ";
 
 /// # Safety
@@ -28,8 +24,7 @@ pub(crate) unsafe fn add_resolve(l: *mut lua_State, navigator: *mut Navigator) {
     unsafe {
         luarequire_pushproxyrequire(l, configure_to_resolve, navigator.cast());
         lua_setfield(l, LUA_REGISTRYINDEX, RESOLVE.as_ptr());
-        lua_pushlightuserdatatagged(l, navigator.cast(), 0);
-        lua_setfield(l, LUA_REGISTRYINDEX, NAVIGATOR.as_ptr());
+        module_files::keep_navigator(l, navigator);
     }
 }
 
@@ -53,86 +48,6 @@ pub(crate) unsafe extern "C-unwind" fn resolve_module(l: *mut lua_State) -> c_in
         lua_call(l, 2, 1);
     }
     1
-}
-
-/// How the type checker gets at the files of modules.
-pub(crate) const MODULE_FILES: lute_ModuleFiles = lute_ModuleFiles {
-    read: read_file,
-    resolve: resolve_file,
-    configurations: read_configurations,
-};
-
-unsafe extern "C-unwind" fn read_file(l: *mut lua_State) -> c_int {
-    // SAFETY: called with the path of a file.
-    unsafe {
-        match ask_about_path(l, |navigator, path| navigator.read(path)) {
-            Some(contents) => lua_pushlstring(l, contents.as_ptr().cast(), contents.len()),
-            None => lua_pushnil(l),
-        }
-    }
-    1
-}
-
-/// As [`resolve_module`], but nil for a Rust module. Its name could also be the path of a file.
-unsafe extern "C-unwind" fn resolve_file(l: *mut lua_State) -> c_int {
-    // SAFETY: called as `resolve_module`, which has checked that there is a navigator, and has just used it.
-    unsafe {
-        resolve_module(l);
-        if with_navigator(navigator(l), |navigator| navigator.is_at_rust_module()) {
-            lua_pushnil(l);
-        }
-    }
-    1
-}
-
-unsafe extern "C-unwind" fn read_configurations(l: *mut lua_State) -> c_int {
-    // SAFETY: called with the path of a module. There is room for the few values pushed here.
-    unsafe {
-        let configurations = ask_about_path(l, |navigator, path| {
-            Some(navigator.configurations_around(path))
-        });
-        lua_createtable(l, 0, 0);
-        let mut place = 0;
-        for (contents, is_luau) in configurations.unwrap_or_default() {
-            lua_pushlstring(l, contents.as_ptr().cast(), contents.len());
-            lua_rawseti(l, -2, place + 1);
-            lua_pushboolean(l, is_luau.into());
-            lua_rawseti(l, -2, place + 2);
-            place += 2;
-        }
-    }
-    1
-}
-
-/// Asks the navigator about the path that is the first argument.
-///
-/// # Safety
-/// `l` must be running a call.
-unsafe fn ask_about_path<R>(
-    l: *mut lua_State,
-    ask: impl FnOnce(&Navigator, &Path) -> Option<R>,
-) -> Option<R> {
-    // SAFETY: as above.
-    unsafe {
-        let path = CStr::from_ptr(luaL_checklstring(l, 1, ptr::null_mut()));
-        with_navigator(navigator(l), |navigator| ask(navigator, &path_of(path)?))
-    }
-}
-
-/// # Safety
-/// `l` must be running a call. The navigator lives as long as the VM, and nothing may call Luau while it is in use.
-unsafe fn navigator(l: *mut lua_State) -> *mut c_void {
-    // SAFETY: as above, so there is room for one value.
-    unsafe {
-        lua_getfield(l, LUA_REGISTRYINDEX, NAVIGATOR.as_ptr());
-        let navigator = lua_touserdata(l, -1);
-        // The registry keeps it.
-        lua_settop(l, -2);
-        if navigator.is_null() {
-            raise(l, "there is no `require` here");
-        }
-        navigator
-    }
 }
 
 /// # Safety
