@@ -501,8 +501,8 @@ unsafe fn record_failure(l: *mut lua_State, is_script: bool) {
     }
 }
 
-/// How the error on top of the stack shows itself. A script can have a part in that, which then runs with globals of its own. Also returns the
-/// turn that runs what that part has left for its end.
+/// How the error on top of the stack shows itself. A script can have a part in that, which runs in a coroutine of its own. Also returns the turn that
+/// runs what that part has left for its end.
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for a few values.

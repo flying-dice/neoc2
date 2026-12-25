@@ -78,9 +78,9 @@ mod require;
 pub use require::*;
 
 unsafe extern "C-unwind" {
-    /// From `finalizers.cpp`: gives a new coroutine, `to`, a function with its arguments. When `to` is resumed with these, it runs what one that has
-    /// ended, `from`, has left for its end. Returns how many arguments there are. That is 0 if the results of `from` are too many, and then `to`
-    /// raises an error when it is resumed. Nothing is left on `from`.
+    /// From `finalizers.cpp`: moves the finalizers of the coroutine `from`, which has ended, to the new coroutine `to`. Resume `to` with as many
+    /// arguments as this returns, and it runs them. That is 0 if the results of `from` are too many. Then `to` raises an error when it is
+    /// resumed. Nothing is left on `from`.
     ///
     /// # Safety
     /// `l` must be running a call, with room for two values. `from` must have ended, with its results on its stack, or its error on top. `to` must be new. Both must be of the same VM as `l`.

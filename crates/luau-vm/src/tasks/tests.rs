@@ -67,7 +67,24 @@ const MODULES: &[Module] = &[Module {
     methods_of: None,
 }];
 
-/// Files that wait or yield. Some of them try to go on after that.
+/// Files that wait or yield, and what is in them. Some of them try to go on after that.
+const WAITING_FILES: [(&str, &str); 3] = [
+    ("/shop/waits.luau", "task.wait()"),
+    (
+        "/shop/escapes.luau",
+        "task.defer(function(me)
+            for _, resume in { task.defer, task.spawn, coroutine.resume } do
+                note((string.gsub(select(-1, pcall(resume, me)), '^.*: ', '')))
+            end
+        end, coroutine.running())
+        task.wait()",
+    ),
+    (
+        "/shop/yields.luau",
+        "task.defer(coroutine.resume, coroutine.running()) coroutine.yield()",
+    ),
+];
+
 struct WaitingFiles;
 
 impl Files for WaitingFiles {
@@ -80,14 +97,10 @@ impl Files for WaitingFiles {
     }
 
     fn real_path(&self, file: &Path) -> Option<PathBuf> {
-        [
-            "/shop/waits.luau",
-            "/shop/escapes.luau",
-            "/shop/yields.luau",
-        ]
-        .iter()
-        .any(|known| file == Path::new(known))
-        .then(|| file.to_owned())
+        WAITING_FILES
+            .iter()
+            .any(|(known, _)| file == Path::new(known))
+            .then(|| file.to_owned())
     }
 
     fn is_directory(&self, path: &Path) -> bool {
@@ -95,18 +108,10 @@ impl Files for WaitingFiles {
     }
 
     fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
-        let source = if file.ends_with("waits.luau") {
-            "task.wait()"
-        } else if file.ends_with("escapes.luau") {
-            "task.defer(function(me)
-                for _, resume in { task.defer, task.spawn, coroutine.resume } do
-                    note((string.gsub(select(-1, pcall(resume, me)), '^.*: ', '')))
-                end
-            end, coroutine.running())
-            task.wait()"
-        } else {
-            "task.defer(coroutine.resume, coroutine.running()) coroutine.yield()"
-        };
+        let (_, source) = WAITING_FILES
+            .iter()
+            .find(|(known, _)| file == Path::new(known))
+            .ok_or(io::ErrorKind::NotFound)?;
         Ok(format!("local task = require('@neoc/task') {source} note('went on') return 1").into())
     }
 
