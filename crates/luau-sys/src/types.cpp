@@ -141,10 +141,8 @@ struct ConfigurationFiles : Luau::ConfigResolver
 
     const Luau::Config& getConfig(const Luau::ModuleName& name, const Luau::TypeCheckLimits&) const override
     {
-        // Modules in one folder have the same. On Windows, both characters are between folders. Elsewhere the second one can
-        // be in a name, and then a folder is only read more than once.
-        std::string folder = name.substr(0, name.find_last_of("/\\") + 1);
-        auto [entry, isNew] = configurations.try_emplace(folder);
+        // By the whole name, because only the host knows which part of it is the folder.
+        auto [entry, isNew] = configurations.try_emplace(name);
         if (isNew)
         {
             // As in Lute: without a configuration, what a module returns has a type only as far as Luau can tell that without
