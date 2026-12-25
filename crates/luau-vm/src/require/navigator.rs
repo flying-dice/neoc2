@@ -82,23 +82,28 @@ impl Navigator {
     }
 
     pub(super) fn start_at_script(&mut self, name: &Path) -> NavigateResult {
-        let Some(file) = self.locate(name) else {
-            return NAVIGATE_NOT_FOUND;
-        };
         // Not looked for. Only `require("@self")` asks for the file of the script itself, which has no
         // result yet, so that is an error.
-        let module = self.module_path(&file).unwrap_or(file);
-        self.arrive(module, Place::Files, Found::Nothing);
-        self.followed_aliases = 0;
-        NAVIGATE_SUCCESS
+        self.start_at(name, |_, _| Found::Nothing)
     }
 
     /// Like [`Self::start_at_script`], but it does look for the file of the script itself.
     pub(super) fn start_to_resolve(&mut self, name: &Path) -> NavigateResult {
-        let result = self.start_at_script(name);
-        let file = self.locate(name).and_then(|file| self.file_at(file));
-        self.found = file.map_or(Found::Nothing, Found::File);
-        result
+        self.start_at(name, |navigator, file| {
+            let file = navigator.file_at(file.to_owned());
+            file.map_or(Found::Nothing, Found::File)
+        })
+    }
+
+    fn start_at(&mut self, name: &Path, find: fn(&Self, &Path) -> Found) -> NavigateResult {
+        let Some(file) = self.locate(name) else {
+            return NAVIGATE_NOT_FOUND;
+        };
+        let found = find(self, &file);
+        let module = self.module_path(&file).unwrap_or(file);
+        self.arrive(module, Place::Files, found);
+        self.followed_aliases = 0;
+        NAVIGATE_SUCCESS
     }
 
     fn locate(&self, name: &Path) -> Option<PathBuf> {

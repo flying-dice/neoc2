@@ -12,8 +12,12 @@
 #include "lualib.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <string_view>
+#include <tuple>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -57,11 +61,14 @@ struct Span
 
 static uint32_t checkSpanField(lua_State* L, int index, const char* name)
 {
-    if (lua_getfield(L, index, name) == LUA_TNIL)
+    int type = lua_getfield(L, index, name);
+    if (type == LUA_TNIL)
         luaL_typeerror(L, index, kSpanType);
-    uint32_t value = lua_tounsigned(L, -1);
+    double value = lua_tonumber(L, -1);
+    if (type != LUA_TNUMBER || !(value >= 0 && value <= UINT32_MAX) || value != std::floor(value))
+        luaL_argerror(L, index, "a place in a span must be a whole number");
     lua_pop(L, 1);
-    return value;
+    return static_cast<uint32_t>(value);
 }
 
 static Span checkSpan(lua_State* L, int index)
@@ -84,21 +91,11 @@ static int ltSpan(lua_State* L)
     Span lhs = checkSpan(L, 1);
     Span rhs = checkSpan(L, 2);
 
-    lua_checkstack(L, 2);
-
-    // Compare beginnings, and if they're equal, compare ends
-    if (lhs.beginLine < rhs.beginLine || (lhs.beginLine == rhs.beginLine && lhs.beginColumn < rhs.beginColumn))
-        lua_pushboolean(L, 1);
-    else if (lhs.beginLine == rhs.beginLine && lhs.beginColumn == rhs.beginColumn)
-    {
-        if (lhs.endLine < rhs.endLine || (lhs.endLine == rhs.endLine && lhs.endColumn < rhs.endColumn))
-            lua_pushboolean(L, 1);
-        else
-            lua_pushboolean(L, 0);
-    }
-    else
-        lua_pushboolean(L, 0);
-
+    lua_checkstack(L, 1);
+    lua_pushboolean(
+        L,
+        std::tie(lhs.beginLine, lhs.beginColumn, lhs.endLine, lhs.endColumn) < std::tie(rhs.beginLine, rhs.beginColumn, rhs.endLine, rhs.endColumn)
+    );
     return 1;
 }
 
@@ -125,7 +122,7 @@ struct TokenSerialize : Luau::AstVisitor
     std::vector<size_t> lineOffsets;
     std::vector<Luau::Comment> commentLocations;
     // Where there is something else than space and comments between two tokens.
-    std::vector<size_t> leftOut;
+    std::unordered_set<size_t> leftOut;
 
     // absolute index for the table where we're storing locals
     int localTableIndex;
@@ -211,7 +208,7 @@ struct TokenSerialize : Luau::AstVisitor
         std::string_view trivia = source.substr(startOffset, endOffset - startOffset);
         // Lute has semicolons between statements in the whitespace too.
         for (size_t i = trivia.find_first_not_of(kSpace); i != std::string_view::npos; i = trivia.find_first_not_of(kSpace, i + 1))
-            if (std::find(leftOut.begin(), leftOut.end(), startOffset + i) == leftOut.end())
+            if (leftOut.count(startOffset + i) == 0)
                 refuse(currentPosition);
 
         // Tokenize whitespace into smaller parts. Whitespace is separated by `\n` characters
@@ -395,7 +392,8 @@ struct TokenSerialize : Luau::AstVisitor
         serializeQuoted(position, text);
     }
 
-    // For what is inside of quotes, where the position is the one of the quote.
+    // For what is inside of quotes, where the position is the one of the quote. As in Lute 1.0.0, the location of the token
+    // ends as if the quotes and the ends of lines in it were not there. A script gets the same numbers from both.
     void serializeQuoted(Luau::Position position, const char* text)
     {
         lua_rawcheckstack(L, 3);

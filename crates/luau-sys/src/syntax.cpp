@@ -7,6 +7,10 @@
 // - What Lute 1.0.0 has no shape for, such as syntax that Luau has got since, is an error. See `refuse`.
 // - `typeofModule` and `resolveModule` are not here.
 // - The functions need no setup: each metatable is made when it is first used.
+// - Compiled bytecode is in the memory of the VM.
+//
+// Everything else is as in Lute, so that the two can be compared, and so that a script gets the same tree from both. That
+// goes for odd locations too: the one of a text in quotes ends as if the quotes were not there.
 
 #include "Luau/Ast.h"
 #include "Luau/Common.h"
@@ -72,17 +76,21 @@ struct SourceResult
     Luau::ParseResult parseResult;
 };
 
+static Luau::ParseOptions parseOptions()
+{
+    Luau::ParseOptions options;
+    options.captureComments = true;
+    options.allowDeclarationSyntax = false;
+    options.storeCstData = true;
+    return options;
+}
+
 static SourceResult parse(std::string& source)
 {
     auto allocator = std::make_shared<Luau::Allocator>();
     auto names = std::make_shared<Luau::AstNameTable>(*allocator);
 
-    Luau::ParseOptions options;
-    options.captureComments = true;
-    options.allowDeclarationSyntax = false;
-    options.storeCstData = true;
-
-    auto parseResult = Luau::Parser::parse(source.data(), source.size(), *names, *allocator, options);
+    auto parseResult = Luau::Parser::parse(source.data(), source.size(), *names, *allocator, parseOptions());
 
     return SourceResult{allocator, names, std::move(parseResult)};
 }
@@ -100,12 +108,7 @@ static ExprResult parseExpr(std::string& source)
     auto allocator = std::make_shared<Luau::Allocator>();
     auto names = std::make_shared<Luau::AstNameTable>(*allocator);
 
-    Luau::ParseOptions options;
-    options.captureComments = true;
-    options.allowDeclarationSyntax = false;
-    options.storeCstData = true;
-
-    auto parseResult = Luau::Parser::parseExpr(source.data(), source.size(), *names, *allocator, options);
+    auto parseResult = Luau::Parser::parseExpr(source.data(), source.size(), *names, *allocator, parseOptions());
 
     return ExprResult{allocator, names, std::move(parseResult)};
 }
@@ -515,9 +518,8 @@ struct AstSerialize final : TokenSerialize
         serializeNodePreamble(node, "local", "expr");
 
         serializeToken(node->location.begin, node->local->name.value);
-        lua_setfield(L, -2, "token"),
-
-            serialize(node->local);
+        lua_setfield(L, -2, "token");
+        serialize(node->local);
         lua_setfield(L, -2, "local");
 
         lua_pushboolean(L, node->upvalue);
@@ -2010,8 +2012,8 @@ struct AstSerialize final : TokenSerialize
             return node->visit(this);
 
         const auto cstNode = lookupCstNode<Luau::CstTypePackExplicit>(pack);
-        leftOut.push_back(offsetOf(cstNode->openParenthesesPosition));
-        leftOut.push_back(offsetOf(cstNode->closeParenthesesPosition));
+        leftOut.insert(offsetOf(cstNode->openParenthesesPosition));
+        leftOut.insert(offsetOf(cstNode->closeParenthesesPosition));
         serializeTypePack(pack, /* hasParentheses= */ false);
     }
 
@@ -2417,9 +2419,19 @@ static void raiseErrors(lua_State* L, const std::vector<Luau::ParseError>& error
     luaL_error(L, "parsing failed:\n%s", message.c_str());
 }
 
+// Luau's parser takes a zero byte for the end, so what is behind one would get lost.
+static std::string checkSource(lua_State* L, int index)
+{
+    size_t size = 0;
+    const char* source = luaL_checklstring(L, index, &size);
+    if (memchr(source, 0, size))
+        luaL_argerror(L, index, "a source cannot have a zero byte");
+    return std::string(source, size);
+}
+
 int luau_parse(lua_State* L)
 {
-    std::string source = luaL_checkstring(L, 1);
+    std::string source = checkSource(L, 1);
 
     SourceResult result = parse(source);
 
@@ -2457,7 +2469,7 @@ int luau_parse(lua_State* L)
 
 int luau_parseexpr(lua_State* L)
 {
-    std::string source = luaL_checkstring(L, 1);
+    std::string source = checkSource(L, 1);
 
     ExprResult result = parseExpr(source);
 
@@ -2471,18 +2483,23 @@ int luau_parseexpr(lua_State* L)
     return 1;
 }
 
+// The bytecode is in the memory of the VM, as the whole of a value of this type.
+static std::string_view checkCompileResult(lua_State* L, int index)
+{
+    const char* bytecode = static_cast<const char*>(luaL_checkudata(L, index, kCompileResultType));
+    return {bytecode, size_t(lua_objlen(L, index))};
+}
+
 static int indexCompileResult(lua_State* L)
 {
-    const std::string* bytecode_string = static_cast<std::string*>(luaL_checkudata(L, 1, kCompileResultType));
+    std::string_view bytecode = checkCompileResult(L, 1);
+    size_t size = 0;
+    const char* name = luaL_checklstring(L, 2, &size);
 
-    if (std::strcmp(luaL_checkstring(L, 2), "bytecode") == 0)
-    {
-        lua_pushlstring(L, bytecode_string->c_str(), bytecode_string->size());
-
-        return 1;
-    }
-
-    return 0;
+    if (std::string_view(name, size) != "bytecode")
+        return 0;
+    lua_pushlstring(L, bytecode.data(), bytecode.size());
+    return 1;
 }
 
 static void pushCompileResultMetatable(lua_State* L)
@@ -2531,16 +2548,7 @@ int compile_luau(lua_State* L)
 
     std::string bytecode = Luau::compile(std::string(source, source_size), opts);
 
-    std::string* userdata = static_cast<std::string*>(lua_newuserdatadtor(
-        L,
-        sizeof(std::string),
-        [](lua_State*, void* ptr)
-        {
-            std::destroy_at(static_cast<std::string*>(ptr));
-        }
-    ));
-
-    new (userdata) std::string(std::move(bytecode));
+    memcpy(lua_newuserdata(L, bytecode.size()), bytecode.data(), bytecode.size());
 
     pushCompileResultMetatable(L);
     lua_setmetatable(L, -2);
@@ -2550,13 +2558,13 @@ int compile_luau(lua_State* L)
 
 int load_luau(lua_State* L)
 {
-    const std::string* bytecodeString = static_cast<std::string*>(luaL_checkudata(L, 1, kCompileResultType));
+    std::string_view bytecode = checkCompileResult(L, 1);
     const char* chunkname = luaL_checkstring(L, 2);
     int envIndex = lua_isnoneornil(L, 3) ? 0 : 3;
     if (envIndex)
         luaL_checktype(L, envIndex, LUA_TTABLE);
 
-    if (luau_load(L, chunkname, bytecodeString->c_str(), bytecodeString->length(), envIndex) != 0)
+    if (luau_load(L, chunkname, bytecode.data(), bytecode.size(), envIndex) != 0)
         lua_error(L);
 
     return 1;
