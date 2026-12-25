@@ -19,15 +19,15 @@ const PASSWORD_MEMORY: u32 = 1 << 20;
 /// `crypto_pwhash_OPSLIMIT_SENSITIVE`.
 const PASSWORD_ROUNDS: u32 = 4;
 
-/// The hash of a message, by `md5`, `sha1`, `sha256`, `sha512` or `blake2b256`.
-pub fn digest(hash: &str, message: &[u8]) -> Result<Vec<u8>, Error> {
-    Ok(match hash {
+/// The hash of a message, by the function `md5`, `sha1`, `sha256`, `sha512` or `blake2b256`.
+pub fn digest(function: &str, message: &[u8]) -> Result<Vec<u8>, Error> {
+    Ok(match function {
         "md5" => Md5::digest(message).to_vec(),
         "sha1" => Sha1::digest(message).to_vec(),
         "sha256" => Sha256::digest(message).to_vec(),
         "sha512" => Sha512::digest(message).to_vec(),
         "blake2b256" => Blake2b::<U32>::digest(message).to_vec(),
-        _ => return Err(Error::UnknownHash(hash.to_owned())),
+        _ => return Err(Error::UnknownHash(function.to_owned())),
     })
 }
 

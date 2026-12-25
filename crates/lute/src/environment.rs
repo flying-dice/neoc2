@@ -52,10 +52,14 @@ pub fn set(name: &[u8], value: Option<&[u8]>) -> Result<(), Error> {
     Ok(())
 }
 
-/// Every variable: each name, and behind it the value.
+/// Every variable: each name, and behind it the value. Without those that Windows hides, such as `=C:`, because
+/// [`get`] and [`set`] do not take their names, and neither does a new program.
 pub fn all() -> Result<Vec<Vec<u8>>, Error> {
     CHANGES.with_borrow(|changes| {
-        let unchanged = env::vars_os().filter(|(name, _)| !changes.contains_key(&key(name)));
+        let unchanged = env::vars_os().filter(|(name, _)| {
+            let is_hidden = name.as_encoded_bytes().starts_with(b"=");
+            !is_hidden && !changes.contains_key(&key(name))
+        });
         let changed = changes
             .values()
             .filter_map(|change| Some((change.name.clone(), change.value.clone()?)));
@@ -155,6 +159,15 @@ mod tests {
             let refused = set(name.as_bytes(), Some(value.as_bytes())).unwrap_err();
             assert_eq!(refused.kind(), ErrorKind::InvalidInput, "{name:?}");
         }
+    }
+
+    /// On Windows, also in a console that has hidden ones.
+    #[test]
+    fn a_program_takes_every_variable_that_is_listed() {
+        let mut command = Command::new("no such program");
+        let variables = all().unwrap();
+        let variables: Vec<_> = variables.iter().map(Vec::as_slice).collect();
+        give_to(&mut command, &variables).unwrap();
     }
 
     #[test]

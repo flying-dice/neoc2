@@ -102,7 +102,7 @@ impl fmt::Display for Error {
             Self::EndOfInput => f.write_str("end of file"),
             Self::ExecutablePath(error) => write!(f, "failed to get executable path: {error}"),
             Self::ExpensivePasswordHash => f.write_str(
-                "the password hash asks for more memory or time than any that this makes",
+                "the password hash needs more memory or time than the allowed 1 GiB and 4 rounds",
             ),
             Self::Input(error) => write!(f, "Error reading input: {error}"),
             Self::NoHandleLeft => f.write_str("This thread has opened too many files"),
