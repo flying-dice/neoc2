@@ -54,24 +54,33 @@ impl Changes {
 
     fn try_put(&mut self, new: &Path, place: &Path) -> io::Result<()> {
         self.make_parents(place)?;
-        let kept = self.old.join(self.undo.len().to_string());
-        let move_back = Undo::MoveBack {
-            from: kept.clone(),
-            to: place.to_owned(),
-        };
         // The files of the user are here at every moment, also if this program is killed.
         if place.is_file() && new.is_file() {
+            let kept = self.old.join(self.undo.len().to_string());
             fs::copy(place, &kept)?;
             fs::rename(new, place)?;
-            self.undo.push(move_back);
+            self.undo.push(Undo::MoveBack {
+                from: kept,
+                to: place.to_owned(),
+            });
             return Ok(());
         }
         if place.symlink_metadata().is_ok() {
-            fs::rename(place, &kept)?;
-            self.undo.push(move_back);
+            self.remove(place)?;
         }
         fs::rename(new, place)?;
         self.undo.push(Undo::Remove(place.to_owned()));
+        Ok(())
+    }
+
+    /// Takes what is at this path away, all of it in one step: a part of it could be taken for a package.
+    pub fn remove(&mut self, place: &Path) -> io::Result<()> {
+        let kept = self.old.join(self.undo.len().to_string());
+        fs::rename(place, &kept)?;
+        self.undo.push(Undo::MoveBack {
+            from: kept,
+            to: place.to_owned(),
+        });
         Ok(())
     }
 
@@ -122,7 +131,7 @@ mod tests {
     fn a_failure_takes_everything_back() {
         let folder = TempDir::new().unwrap();
         let path = |name: &str| folder.path().join(name);
-        for name in ["project", "project/pears", "plums"] {
+        for name in ["project", "project/pears", "project/figs", "plums"] {
             fs::create_dir(path(name)).unwrap();
         }
         for (name, text) in [
@@ -144,10 +153,13 @@ mod tests {
             .put(&path("new"), Path::new("sub/folder/file"))
             .unwrap();
         assert_eq!(fs::read(path("project/pears/a")).unwrap(), b"new");
+        changes.remove(&path("project/figs")).unwrap();
+        assert!(!path("project/figs").exists());
         assert!(changes.put(&path("missing"), Path::new("file")).is_err());
         drop(changes);
         assert_eq!(fs::read(path("project/pears/a")).unwrap(), b"old");
         assert_eq!(fs::read(path("project/file")).unwrap(), b"old");
         assert!(!path("project/sub").exists());
+        assert!(path("project/figs").exists());
     }
 }

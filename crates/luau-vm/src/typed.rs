@@ -22,10 +22,12 @@ use crate::{
 /// `'call`. One that is a `Function` for every such lifetime cannot keep what it borrows.
 #[diagnostic::on_unimplemented(
     message = "scripts cannot call `{Self}` as it is",
-    note = "it can take up to 8 arguments: `f64`, `&str`, and whole numbers of up to 64 bits",
-    note = "it can return `()`, `f64`, `String`, a `&str` from its arguments, whole numbers of up \
-            to 64 bits, or a `Result` of one of these and an error with a `luau_vm::ErrorCode`",
-    note = "a closure must name the types of its arguments, and cannot return a `&str`: only a `fn` can"
+    note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, and whole numbers of up to 64 \
+            bits",
+    note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its \
+            arguments, whole numbers of up to 64 bits, a `Vec` of `String` or `Vec<u8>`, or a \
+            `Result` of one of these and an error with a `luau_vm::ErrorCode`",
+    note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
 )]
 pub trait Function<'call, Arguments, R> {
     /// As in the [`Value`] it returns.
@@ -145,6 +147,15 @@ impl Argument for f64 {
     }
 }
 
+impl Argument for bool {
+    type During<'call> = bool;
+
+    #[inline]
+    fn read(state: &State<'_>, argument: c_int) -> bool {
+        state.boolean(argument)
+    }
+}
+
 impl Argument for &str {
     type During<'call> = &'call str;
 
@@ -152,6 +163,15 @@ impl Argument for &str {
     fn read<'call>(state: &State<'call>, argument: c_int) -> &'call str {
         str::from_utf8(state.text(argument))
             .unwrap_or_else(|_| state.refuse(argument, "UTF-8 text expected"))
+    }
+}
+
+impl Argument for &[u8] {
+    type During<'call> = &'call [u8];
+
+    #[inline]
+    fn read<'call>(state: &State<'call>, argument: c_int) -> &'call [u8] {
+        state.text(argument)
     }
 }
 
@@ -164,23 +184,54 @@ impl Value for f64 {
     }
 }
 
-impl Value for String {
-    type During<'call> = String;
+impl Value for bool {
+    type During<'call> = bool;
 
     #[inline]
-    fn give<'call>(value: String, state: State<'call>) -> Returned<'call> {
-        state.return_text(&value)
+    fn give<'call>(value: bool, state: State<'call>) -> Returned<'call> {
+        state.return_boolean(value)
     }
 }
 
-impl Value for &str {
-    type During<'call> = &'call str;
+/// Texts, which are bytes in scripts and need not be UTF-8: one alone, and several as a table.
+macro_rules! owned_text {
+    ($($Text:ty),*) => {$(
+        impl Value for $Text {
+            type During<'call> = $Text;
 
-    #[inline]
-    fn give<'call>(value: &'call str, state: State<'call>) -> Returned<'call> {
-        state.return_text(value)
-    }
+            #[inline]
+            fn give<'call>(value: $Text, state: State<'call>) -> Returned<'call> {
+                state.return_text(value.as_ref())
+            }
+        }
+
+        impl Value for Vec<$Text> {
+            type During<'call> = Vec<$Text>;
+
+            fn give<'call>(values: Vec<$Text>, state: State<'call>) -> Returned<'call> {
+                state.return_texts(&values)
+            }
+        }
+    )*};
 }
+
+owned_text!(String, Vec<u8>);
+
+/// Texts that a function borrows from its arguments.
+macro_rules! borrowed_text {
+    ($($Text:ty),*) => {$(
+        impl Value for &$Text {
+            type During<'call> = &'call $Text;
+
+            #[inline]
+            fn give<'call>(value: &'call $Text, state: State<'call>) -> Returned<'call> {
+                state.return_text(value.as_ref())
+            }
+        }
+    )*};
+}
+
+borrowed_text!(str, [u8]);
 
 impl Value for () {
     type During<'call> = ();

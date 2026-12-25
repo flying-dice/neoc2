@@ -41,7 +41,7 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     }
     let mut lock = read_lock(&project)?;
     let lock_fits = lock.dependencies == manifest.dependencies;
-    if lock_fits && lock.dependencies.is_empty() {
+    if lock_fits && lock.dependencies.is_empty() && project.installed().is_empty() {
         return Ok(vec!["nothing to install".to_owned()]);
     }
     let mut downloads = Downloads::new(github);
@@ -71,9 +71,10 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     if read_files() != before {
         return Err("the project was changed in the meantime. Run `neoc install` again".to_owned());
     }
-    prepared.move_into(Changes::new(&project, temporary)?)?;
-
-    report.extend(remove_unneeded(&project, &lock.packages));
+    let mut changes = Changes::new(&project, temporary)?;
+    prepared.move_into(&mut changes)?;
+    report.extend(remove_unneeded(&project, &lock.packages, &mut changes));
+    changes.keep();
     if report.is_empty() {
         report.push("everything is installed".to_owned());
     }
@@ -217,11 +218,10 @@ impl Prepared {
         path
     }
 
-    fn move_into(self, mut changes: Changes) -> Result<(), Error> {
+    fn move_into(self, changes: &mut Changes) -> Result<(), Error> {
         for (new, place) in &self.moves {
             changes.put(new, place)?;
         }
-        changes.keep();
         Ok(())
     }
 }
@@ -273,7 +273,7 @@ fn package_aliases(package: &Package, packages: &Packages) -> Result<String, Err
 }
 
 /// What is left over does no harm, so an error here is not one of the installation.
-fn remove_unneeded(project: &Project, packages: &Packages) -> Vec<String> {
+fn remove_unneeded(project: &Project, packages: &Packages, changes: &mut Changes) -> Vec<String> {
     let needed: Vec<_> = packages
         .values()
         .map(|package| project.path("").join(folder_of(&package.release)))
@@ -283,7 +283,7 @@ fn remove_unneeded(project: &Project, packages: &Packages) -> Vec<String> {
         .into_iter()
         .filter(|folder| !needed.contains(folder));
     unneeded
-        .map(|folder| match fs::remove_dir_all(&folder) {
+        .map(|folder| match changes.remove(&folder) {
             Ok(()) => format!("removed {}", folder.display()),
             Err(error) => format!("warning: cannot remove {}", in_file(&folder, &error)),
         })

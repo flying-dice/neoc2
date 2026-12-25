@@ -102,7 +102,11 @@ pub fn folder_of(release: &Release) -> PathBuf {
 
 /// The folder with the files, in the folder for the package.
 pub fn files_in(folder: &Path, release: &Release) -> PathBuf {
-    folder.join(release.repository.name())
+    folder.join(name_of_files(release))
+}
+
+fn name_of_files(release: &Release) -> &str {
+    release.repository.name()
 }
 
 pub fn library_in(folder: &Path, release: &Release) -> PathBuf {
@@ -128,9 +132,19 @@ pub fn aliases_for(dependencies: &Dependencies, packages: &Packages, to_packages
         let path = format!(
             "{to_packages}{}/{}",
             path_of(release),
-            release.repository.name()
+            name_of_files(release)
         );
         (name.clone(), path)
     };
     dependencies.iter().map(alias).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aliases_lead_to_the_folder_of_all_packages() {
+        assert_eq!(FROM_PROJECT, format!("./{PACKAGES}/"));
+    }
 }

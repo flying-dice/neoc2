@@ -36,6 +36,9 @@ fn offer_ordinary(vm: &mut Vm) -> Result<(), luau_vm::Error> {
     vm.offer(c"copies", copies)?;
     vm.offer(c"load", load)?;
     vm.offer(c"broken", broken)?;
+    vm.offer(c"opposite", |answer: bool| !answer)?;
+    vm.offer(c"reversed", reversed)?;
+    vm.offer(c"words", words)?;
     vm.offer(c"largest", || u64::MAX)?;
     vm.offer(c"smallest", || i64::MIN)?;
     vm.offer(c"half", |count: u64| count / 2)?;
@@ -45,6 +48,14 @@ fn offer_ordinary(vm: &mut Vm) -> Result<(), luau_vm::Error> {
 
 fn copies(text: &str, count: u32) -> String {
     text.repeat(count as usize)
+}
+
+fn reversed(text: &[u8]) -> Vec<u8> {
+    text.iter().rev().copied().collect()
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.split_whitespace().map(str::to_owned).collect()
 }
 
 fn load(name: &str) -> Result<String, LoadError> {

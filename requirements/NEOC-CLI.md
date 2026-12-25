@@ -36,8 +36,8 @@ uses others, commit the `neoc.toml` that `neoc install` has written. In `init.lu
 To try a version before others get it, release `v1.2.0-rc.1` as a pre-release and install it by that version. To take a bad version back, mark another one as
 the latest. Never change a release: whoever has installed it gets an error. GitHub's immutable releases make sure of that.
 
-Do not count on names that only your own `.luaurc` has, except for folders inside the package, and not in its `init.luau`: Luau does not
-look for them there, so that one uses `@self`.
+In `init.luau`, load your own files with `@self` only: Luau does not look at the `.luaurc` next to it. Other files can use names from that `.luaurc`,
+if they lead to folders inside the package.
 
 ## Write a native module
 
