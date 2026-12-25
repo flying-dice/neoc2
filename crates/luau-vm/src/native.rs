@@ -14,8 +14,8 @@ use luau_sys::*;
 use neoc_module::{
     KeptData,
     interface::{
-        Function, Library, List, MAX_PARAMETERS, Module, NamedData, ObjectType, Payload, Returned,
-        Text, Type, kind,
+        DEEPEST_MODULE, Function, Library, List, MAX_PARAMETERS, Module, NamedData, ObjectType,
+        Payload, Returned, Text, Type, kind,
     },
 };
 
@@ -28,9 +28,9 @@ use crate::{
 use object::Held;
 pub(crate) use object::{Stored, prepare, push as push_object, stored};
 
-/// All kinds of values: what each is in Rust, and how a payload has it. Everything about kinds is made from this one list,
-/// but for `DATA`, which the macro handles itself, for `ERROR` and `PANIC`, which only `give_or_raise` handles, and for the
-/// kinds of objects, which need their type.
+/// All kinds of values: what each is in Rust, and how a payload has it. Everything about the kinds of arguments and results is
+/// made from this one list, but for `DATA`, which the macro handles itself, for `ERROR` and `PANIC`, which only `give_or_raise`
+/// handles, and for the kinds of objects, which need their type. What can be inside of `DATA` is in `data.rs`.
 macro_rules! kinds {
     (
         arguments { $($KIND:ident, $Type:ty, $to_payload:expr, $from_payload:expr;)* }
@@ -114,7 +114,7 @@ pub struct NativeModule(&'static Library);
 
 impl NativeModule {
     /// Returns an error if there is no library, if a name in it is not UTF-8 or has a zero byte, if a function takes too many
-    /// arguments, or if this
+    /// arguments or is in too many modules, or if this
     /// program is too old for it.
     ///
     /// # Safety
@@ -132,7 +132,7 @@ impl NativeModule {
                 }
                 check_functions(&of.methods, types)?;
             }
-            check(&library.module, types)?;
+            check(&library.module, types, 1)?;
             Ok(Self(library))
         }
     }
@@ -152,15 +152,22 @@ impl NativeModule {
     }
 }
 
+/// `depth` counts this module and those around it.
+///
 /// # Safety
 /// The module must be as [`NativeModule::new`] asks for it.
-unsafe fn check(module: &Module, types: &[ObjectType]) -> Result<(), String> {
+unsafe fn check(module: &Module, types: &[ObjectType], depth: usize) -> Result<(), String> {
+    if depth > DEEPEST_MODULE {
+        return Err(format!(
+            "it has more than {DEEPEST_MODULE} modules in each other"
+        ));
+    }
     // SAFETY: as above.
     unsafe {
         check_functions(&module.functions, types)?;
         for inner in module.modules.items() {
             name_of(&inner.name)?;
-            check(inner, types)?;
+            check(inner, types, depth + 1)?;
         }
     }
     Ok(())

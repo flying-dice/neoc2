@@ -36,7 +36,7 @@ impl Module {
     ///
     /// It takes up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, whole numbers of up to 64 bits, and [`Data`](crate::Data) for
     /// tables and what can be left out. It returns nothing, one of these, `String`, `Vec<u8>`, a `Vec` of `String` or `Vec<u8>`, an
-    /// `Option` of what `Data` can be made from, or a `Result` of one of these with an error that implements
+    /// `Option` of `f64`, `bool`, a text or `Data`, or a `Result` of one of these with an error that implements
     /// [`ErrorCode`](crate::ErrorCode). Values of [your own types](Self::object) work too. A script that passes something else gets
     /// an error, as it does for an `Err`, and for a panic.
     ///
@@ -225,11 +225,17 @@ macro_rules! export {
         pub extern "C" fn neoc_module_v1() -> *const $crate::interface::Library {
             static LIBRARY: ::std::sync::OnceLock<&$crate::interface::Library> =
                 ::std::sync::OnceLock::new();
-            // A panic must not leave this function. Rust has printed it, and `neoc` refuses a library without a module.
-            ::std::panic::catch_unwind(|| {
+            let library = ::std::panic::catch_unwind(|| {
                 *LIBRARY.get_or_init(|| $crate::Module::into_library(($module)()))
-            })
-            .map_or(::std::ptr::null(), ::std::ptr::from_ref)
+            });
+            match library {
+                Ok(library) => library,
+                // A panic must not leave this function. Rust has printed it, and `neoc` refuses a library without a module.
+                Err(panic) => {
+                    $crate::drop_panic(panic);
+                    ::std::ptr::null()
+                }
+            }
         }
     };
 }

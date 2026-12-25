@@ -1,0 +1,74 @@
+# Publish a package
+
+A package is a public repository on GitHub with files of Luau. `require` starts with its `init.luau` or `init.lua`, at the top or else in `src`. Without one, scripts
+load its files one by one. For a new version,
+push a tag such as `v1.2.0` and make a release of it. In `init.luau`, `@self/file` is a file next to it.
+
+If the package uses others, commit the `loom.config.luau` and the `neoc.lock` that `neoc install` has written. Projects that use your package read
+only the first. The second is for whoever works on the package itself. The `name` in `loom.config.luau` is the one that `require` gets in new
+projects, unless neoc has that alias itself or Luau cannot find something by it. Then, and without a `loom.config.luau`, it is the name of the repository.
+
+To try a version before others get it, release `v1.2.0-rc.1` as a pre-release and install it by that version. To keep new users from a bad
+version, mark another one as the latest. Projects that have it already keep it until they name another. Never change a release: a project that has locked it gets an error the next time it downloads it. If you
+turn on GitHub's immutable releases, nobody can change one.
+
+In `init.luau`, load your own files with `@self` only: Luau does not look at the `.luaurc` next to it. So an `init.luau` at the top finds the
+packages that it uses only where it is installed. To try it, load it as a package from another project. One in `src` finds them in the repository too.
+
+Other files can use names from the `.luaurc` next to them, if they lead to folders inside the package.
+
+Name every package that you load in your `loom.config.luau`. A project may have one that you forgot, but your package does not find it there, and
+`neoc install` warns whoever installs yours.
+
+GitHub leaves some files out of a release, and neoc does not notice: those of submodules, and what `.gitattributes` excludes. Of files in
+Git LFS it has only the pointers, unless you turn on "Include Git LFS objects in archives" for the repository. With `export-subst`
+in `.gitattributes`, files can change after the release, which every project that has locked it then refuses.
+
+A package can also bring native modules, which scripts cannot load yet. [What a release needs for that](../decisions/2026-12-25-lock-packages-and-name-them-in-luaurc.md)
+is in the decision.
+
+## Write a native module
+
+A native module is a library in Rust that uses the crate `neoc-module`. That is published nowhere yet, so this needs a copy of this
+repository. In `Cargo.toml`:
+
+```toml
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+neoc-module = { path = "../neoc2/crates/neoc-module" }
+```
+
+In `src/lib.rs`, once in the library, `export!` makes what `neoc` looks for in it:
+
+```rust
+use neoc_module::Module;
+
+fn copies(text: &str, count: u8) -> String {
+    text.repeat(count.into())
+}
+
+neoc_module::export!(|| Module::new().function("copies", copies));
+```
+
+A function that takes a table, or an argument that can be left out, takes a `neoc_module::Data`, and one that returns a table returns that. An
+`Option` of a text, a number, a boolean or `Data` is `nil` in the script if it is `None`. One that can fail returns a `Result` with an error that implements `neoc_module::ErrorCode`:
+the script gets an error with a `code` and a `message`.
+
+Next to it goes `native.luau`, which says what its functions take and return. Nothing checks yet that this is true:
+
+```luau
+return (nil :: any) :: {
+    copies: (text: string, count: number) -> string,
+}
+```
+
+To try it, put the library next to that file as `native.so`, `native.dylib` or `native.dll`, and load it with `require("./native")`
+and `neoc --allow=all`. Do not commit it: `neoc install` refuses a package that has one among its files.
+What a function prints without a line ending is lost unless it flushes it.
+
+To publish it, keep `native.luau` at the top of the package's repository, also if its `init.luau` is in `src`. Name its systems in the package's `loom.config.luau`, next to `package`, by Rust's names:
+`native = { systems = { "x86_64-unknown-linux-gnu", "aarch64-apple-darwin" } }`. Add
+to the release one library for each, such as `native-x86_64-unknown-linux-gnu.so`, and a file `SHA256SUMS` with what `sha256sum native-*` prints.
+A library for Linux works with the C library it was built with, and with newer ones, so build it on an old system.

@@ -11,7 +11,7 @@ use std::{
 
 use crate::{
     data::{Data, KeptData, text_as_data},
-    interface::{List, NamedData, Payload, Returned, Text, kind},
+    interface::{DEEPEST_DATA, List, NamedData, Payload, Returned, Text, kind},
 };
 
 /// An error with a code, so that scripts need not match its text to know what failed.
@@ -27,7 +27,7 @@ pub trait ErrorCode: Display {
     note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, `neoc_module::Data`, whole numbers of up to 64 \
             bits, and of a type of your own `&T`, `&mut T` or `neoc_module::Object<T>`",
     note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its arguments, whole numbers of \
-            up to 64 bits, a `Vec` of `String` or `Vec<u8>`, `neoc_module::Data`, an `Option` of what that can be made from, \
+            up to 64 bits, a `Vec` of `String` or `Vec<u8>`, `neoc_module::Data`, an `Option` of `f64`, `bool`, a text or that, \
             an `Object`, or a `Result` of one of these and an error with a \
             `neoc_module::ErrorCode`",
     note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
@@ -159,12 +159,13 @@ pub trait Outcome: Sealed {
     fn give(outcome: Self::During<'_>) -> Returned;
 }
 
-/// Keeps a function that captures nothing, so that [`forgotten`] finds it.
+/// Keeps a function that captures nothing, so that [`forgotten`] finds it. For `neoc` too.
+#[doc(hidden)]
 pub fn forget<F>(function: F) {
     const {
         assert!(
             size_of::<F>() == 0,
-            "a function of a module cannot capture anything"
+            "a function for scripts cannot capture anything"
         );
         assert!(
             !mem::needs_drop::<F>(),
@@ -176,7 +177,9 @@ pub fn forget<F>(function: F) {
 
 /// # Safety
 /// [`forget`] must have been called with an `F`, so it has no size.
-unsafe fn forgotten<F>() -> &'static F {
+#[doc(hidden)]
+#[inline]
+pub unsafe fn forgotten<F>() -> &'static F {
     // SAFETY: a value without a size is at every aligned address.
     unsafe { NonNull::<F>::dangling().as_ref() }
 }
@@ -198,7 +201,7 @@ where
 }
 
 macro_rules! function {
-    ($($Argument:ident $index:literal),*) => {
+    ($($Argument:ident $index:literal)*) => {
         impl<'call, F, R, $($Argument),*> Function<'call, ($($Argument,)*), R> for F
         where
             // The first tells the types from the function, the second is what is called.
@@ -222,14 +225,16 @@ macro_rules! function {
     };
 }
 
-function!(A 0);
-function!(A 0, B 1);
-function!(A 0, B 1, C 2);
-function!(A 0, B 1, C 2, D 3);
-function!(A 0, B 1, C 2, D 3, E 4);
-function!(A 0, B 1, C 2, D 3, E 4, G 5);
-function!(A 0, B 1, C 2, D 3, E 4, G 5, H 6);
-function!(A 0, B 1, C 2, D 3, E 4, G 5, H 6, I 7);
+/// Functions of one argument, of two, and so on: those in the brackets, and one more each time.
+macro_rules! functions {
+    ([$($Argument:ident $index:literal)*]) => {};
+    ([$($Argument:ident $index:literal)*] $Next:ident $next:literal $($rest:tt)*) => {
+        function!($($Argument $index)* $Next $next);
+        functions!([$($Argument $index)* $Next $next] $($rest)*);
+    };
+}
+
+functions!([] A 0 B 1 C 2 D 3 E 4 G 5 H 6 I 7);
 
 fn catch_panic(run: impl FnOnce() -> Returned) -> Returned {
     // Unwind safe: `run` owns or borrows nothing that is used again after a panic.
@@ -330,20 +335,28 @@ impl Value for Data {
 
     fn give(value: Self) -> Returned {
         let mut kept = KeptData::default();
-        let data = value.to_interface(&mut kept);
+        let Some(data) = value.to_interface(&mut kept, 0) else {
+            value.drop_flat();
+            let message =
+                format!("the native module made more than {DEEPEST_DATA} tables in each other");
+            return give_text(kind::PANIC, message);
+        };
         let data = kept.pointer_to(data);
         // Moving a text, a list or a map does not move what it has.
         owned(kind::DATA, (value, kept), |_| Payload { data })
     }
 }
 
-impl<T: Into<Data>> Sealed for Option<T> {}
+impl<T: Sealed> Sealed for Option<T> {}
 
-impl<T: Into<Data>> Value for Option<T> {
-    type During<'call> = Self;
+impl<T: Value> Value for Option<T>
+where
+    for<'call> T::During<'call>: Into<Data>,
+{
+    type During<'call> = Option<T::During<'call>>;
     const TYPE: TypeOf = TypeOf::Plain(kind::DATA);
 
-    fn give(value: Self) -> Returned {
+    fn give(value: Self::During<'_>) -> Returned {
         <Data as Value>::give(value.into())
     }
 }
@@ -500,6 +513,9 @@ impl<T: Value, E: ErrorCode> Outcome for Result<T, E> {
             Ok(value) => return T::give(value),
             Err(error) => error,
         };
-        give_error(error.code().to_owned(), error.to_string())
+        let (code, message) = (error.code().to_owned(), error.to_string());
+        // It can panic, and nothing would free what `give_error` has made.
+        drop(error);
+        give_error(code, message)
     }
 }

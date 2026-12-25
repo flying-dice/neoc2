@@ -26,7 +26,7 @@ fn sell(count: u32) -> Result<u32, SoldOut> {
     3_u32.checked_sub(count).ok_or(SoldOut)
 }
 
-/// The name and the count of each pear that is large enough.
+/// The name and the size of each pear that is large enough.
 fn list(options: Data) -> Data {
     let smallest = options.get("smallest").as_number().unwrap_or(0.0);
     let pears = [("Conference", 3.0), ("Williams", 5.0)];
@@ -41,6 +41,11 @@ fn list(options: Data) -> Data {
         )
     };
     Data::List(pears.map(row).collect())
+}
+
+/// Without a second word there is none.
+fn second_word(text: &str) -> Option<&str> {
+    text.split(' ').nth(1)
 }
 
 fn size_of(name: &str) -> Option<f64> {
@@ -86,6 +91,7 @@ neoc_module::export!(|| {
         .function("count", || 3)
         .function("copies", |text: &str, count: u8| text.repeat(count.into()))
         .function("first_word", first_word)
+        .function("second_word", second_word)
         .function("sell", sell)
         .function("list", list)
         .function("size_of", size_of)

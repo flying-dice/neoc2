@@ -86,6 +86,7 @@ CHECK(lua_tolstring, const char* (*)(lua_State*, int, size_t*));
 CHECK(lua_touserdata, void* (*)(lua_State*, int));
 CHECK(lua_touserdatatagged, void* (*)(lua_State*, int, int));
 CHECK(lua_type, int (*)(lua_State*, int));
+CHECK(lua_topointer, const void* (*)(lua_State*, int));
 CHECK(lua_xmove, void (*)(lua_State*, lua_State*, int));
 
 CHECK(luaL_checkboolean, int (*)(lua_State*, int));

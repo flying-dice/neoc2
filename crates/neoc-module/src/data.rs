@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::interface::{self, List, NamedData, Payload, kind};
+use crate::interface::{self, DEEPEST_DATA, List, NamedData, Payload, kind};
 
 /// What a script can put into a table, and the tables themselves: options that a function takes, or the rows of a database.
 /// Also what may be missing, because `Nothing` is `nil` in scripts.
@@ -17,7 +17,8 @@ use crate::interface::{self, List, NamedData, Payload, kind};
 /// ```
 ///
 /// Scripts pass it by value. Functions, objects and whole numbers of 64 bits cannot be in it, nor can a table with both items and
-/// names. More than 100 tables inside each other are an error in the script.
+/// names. More than 100 tables inside each other are an error in the script. To copy, compare or drop a value takes a stack as deep as its
+/// tables are in each other, as for any such type.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Data {
     #[default]
@@ -80,7 +81,12 @@ impl Data {
     }
 
     /// The same as the interface has it. It points into this and into `kept`, which must both stay as they are for as long.
-    pub(crate) fn to_interface(&self, kept: &mut KeptData) -> interface::Data {
+    /// `depth` is how many lists and maps are around it. `None` if there are more than `neoc` takes.
+    pub(crate) fn to_interface(
+        &self,
+        kept: &mut KeptData,
+        depth: usize,
+    ) -> Option<interface::Data> {
         let (kind, payload) = match self {
             Self::Nothing => (kind::NOTHING, Payload { unsigned: 0 }),
             Self::Boolean(boolean) => {
@@ -88,25 +94,41 @@ impl Data {
                 (kind::BOOL, Payload { unsigned })
             }
             Self::Number(number) => (kind::F64, Payload { number: *number }),
-            Self::Text(text) => return text_as_data(text),
+            Self::Text(text) => return Some(text_as_data(text)),
+            Self::List(_) | Self::Map(_) if depth == DEEPEST_DATA => return None,
             Self::Bytes(bytes) => {
                 let text = List::new(bytes);
                 (kind::BYTES, Payload { text })
             }
             Self::List(items) => {
-                let items = items.iter().map(|item| item.to_interface(kept)).collect();
-                return kept.list(items);
+                let items = items.iter().map(|item| item.to_interface(kept, depth + 1));
+                let items = items.collect::<Option<_>>()?;
+                return Some(kept.list(items));
             }
             Self::Map(map) => {
-                let named = map.iter().map(|(name, value)| NamedData {
-                    name: List::new(name.as_bytes()),
-                    value: value.to_interface(kept),
+                let named = map.iter().map(|(name, value)| {
+                    Some(NamedData {
+                        name: List::new(name.as_bytes()),
+                        value: value.to_interface(kept, depth + 1)?,
+                    })
                 });
-                let named = named.collect();
-                return kept.map(named);
+                let named = named.collect::<Option<_>>()?;
+                return Some(kept.map(named));
             }
         };
-        interface::Data { kind, payload }
+        Some(interface::Data { kind, payload })
+    }
+
+    /// Drops it with a stack of one size, however many tables are in each other.
+    pub(crate) fn drop_flat(self) {
+        let mut left = vec![self];
+        while let Some(data) = left.pop() {
+            match data {
+                Self::List(items) => left.extend(items),
+                Self::Map(map) => left.extend(map.into_values()),
+                _ => {}
+            }
+        }
     }
 
     /// # Safety

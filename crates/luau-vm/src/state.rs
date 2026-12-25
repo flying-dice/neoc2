@@ -2,16 +2,14 @@ use std::{
     cell::RefCell,
     ffi::{CStr, c_int, c_void},
     marker::PhantomData,
-    mem, process,
-    ptr::{self, NonNull},
-    slice,
+    mem, process, ptr, slice,
     sync::mpsc,
     thread,
     time::Duration,
 };
 
 use luau_sys::*;
-use neoc_module::interface::ObjectType;
+use neoc_module::{forget, forgotten, interface::ObjectType};
 
 use crate::{
     integer::{Integer, Kind},
@@ -265,7 +263,7 @@ impl<'call> State<'call> {
     }
 
     /// For [`plain data`](crate::native::data), which needs more of Luau than this type has. The call is running.
-    pub(crate) fn stack(&self) -> *mut lua_State {
+    pub(crate) fn as_raw(&self) -> *mut lua_State {
         self.0
     }
 
@@ -421,18 +419,8 @@ pub(crate) fn c_function<F>(function: F) -> lua_CFunction
 where
     F: for<'call> Fn(State<'call>) -> Returned<'call> + 'static,
 {
-    const {
-        assert!(
-            size_of::<F>() == 0,
-            "a registered function cannot capture anything"
-        );
-        assert!(
-            !mem::needs_drop::<F>(),
-            "what a registered function captures would never be dropped"
-        );
-    };
-    // `call` finds its `F` forgotten here.
-    mem::forget(function);
+    // `call` finds it.
+    forget(function);
     call::<F>
 }
 
@@ -496,13 +484,13 @@ unsafe fn set_function_with_upvalues(
 /// What Luau calls for a registered `F`.
 ///
 /// # Safety
-/// `F` must have no size, and a value of it must have been forgotten.
+/// [`forget`] must have been called with an `F`.
 unsafe extern "C-unwind" fn call<F>(l: *mut lua_State) -> c_int
 where
-    F: for<'call> Fn(State<'call>) -> Returned<'call>,
+    F: for<'call> Fn(State<'call>) -> Returned<'call> + 'static,
 {
-    // SAFETY: the forgotten value has no size, so it is at every aligned address.
-    let function = unsafe { NonNull::<F>::dangling().as_ref() };
+    // SAFETY: as above.
+    let function = unsafe { forgotten::<F>() };
     abort_on_panic(|| function(State(l, PhantomData)).0)
 }
 

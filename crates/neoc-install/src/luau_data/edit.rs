@@ -58,7 +58,10 @@ pub fn remove(file: &str, field: &Field) -> Edit {
 fn comments_before(file: &str, entry: &Entry, end: usize) -> String {
     let mut kept = String::new();
     // Read again, because few entries of a file need theirs. It cannot fail where it has not before.
-    let mut reader = Reader::new(file, entry.place.start);
+    let mut reader = Reader {
+        keeps_comments: true,
+        ..Reader::new(file, entry.place.start)
+    };
     let _ = reader.entry(0);
     let comments = reader.comments.iter();
     for comment in comments.filter(|comment| comment.end <= end) {
@@ -97,14 +100,19 @@ pub fn insert(file: &str, table: &Table, entries: &[String]) -> String {
     let before = &file[..table.end];
     let last_line = &before[before.rfind('\n').map_or(0, |at| at + 1)..];
     let indent = &last_line[..last_line.len() - last_line.trim_start().len()];
+    let new_line = if file.contains("\r\n") { "\r\n" } else { "\n" };
+    let last_entry = table.last_entry.as_ref();
+    let indent_of_last = last_entry.and_then(|last| indent_before(file, last.place.start));
+    let indent_of_entry = indent_of_last.map_or_else(|| format!("{indent}\t"), str::to_owned);
     let lines = || -> String {
         let lines = entries.iter();
-        lines.map(|entry| format!("\t{entry},\n{indent}")).collect()
+        let lines = lines.map(|entry| format!("{indent_of_entry}{entry},{new_line}"));
+        lines.chain([indent.to_owned()]).collect()
     };
     let before_space = before.trim_end().len();
     edits.push(if last_line == indent {
         Edit {
-            place: table.end..table.end,
+            place: table.end - indent.len()..table.end,
             text: lines(),
         }
     } else if table.last_entry.is_some() {
@@ -116,10 +124,17 @@ pub fn insert(file: &str, table: &Table, entries: &[String]) -> String {
         // An empty table on one line gets lines of its own.
         Edit {
             place: before_space..table.end,
-            text: format!("\n{indent}{}", lines()),
+            text: format!("{new_line}{}", lines()),
         }
     });
     apply(file, edits)
+}
+
+/// What is before this place in its line, if that is only space.
+fn indent_before(file: &str, place: usize) -> Option<&str> {
+    let before = &file[..place];
+    let line = &before[before.rfind('\n')? + 1..];
+    line.trim_start().is_empty().then_some(line)
 }
 
 /// How a table names a field.
@@ -178,6 +193,11 @@ mod tests {
                 "return {\n\tb = 2,\n\t-- end\n\ta = 1,\n}\n",
             ),
             ("return {\n}", "return {\n\ta = 1,\n}"),
+            ("return {\n  b = 2\n}", "return {\n  b = 2,\n  a = 1,\n}"),
+            (
+                "return {\r\n\tb = 2,\r\n}",
+                "return {\r\n\tb = 2,\r\n\ta = 1,\r\n}",
+            ),
         ] {
             let table = parse(before).unwrap();
             assert_eq!(insert(before, &table, &["a = 1".to_owned()]), after);

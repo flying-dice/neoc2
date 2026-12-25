@@ -1,6 +1,9 @@
 //! Plain data on its way between a script and a native module: [`interface::Data`].
 
-use std::ffi::{CStr, c_int};
+use std::{
+    collections::HashMap,
+    ffi::{CStr, c_int, c_void},
+};
 
 use luau_sys::*;
 use neoc_module::{
@@ -25,12 +28,13 @@ const STACK_FOR_TABLE: c_int = 3;
 ///
 /// The data is a copy, also of the texts. Luau would not keep those that are in a table with weak values.
 pub fn read(state: &State<'_>, argument: c_int, kept: &mut KeptData) -> Payload {
-    let l = state.stack();
+    let l = state.as_raw();
     let mut reader = Reader {
         l,
         kept,
         values: 0,
         text: 0,
+        tables: HashMap::new(),
     };
     // SAFETY: the call is running, and the argument stays where it is, or there is none.
     let data = unsafe {
@@ -84,15 +88,35 @@ struct Reader<'a> {
     values: usize,
     /// How many bytes the texts have up to now.
     text: usize,
+    /// Each table that has been read, by its address and by how many are around it. One that is there again is not read again: a large one
+    /// without values would take long, and count for nothing.
+    tables: HashMap<(*const c_void, usize), ReadTable>,
+}
+
+struct ReadTable {
+    data: interface::Data,
+    /// With all that is in it, as in [`Reader`].
+    values: usize,
+    text: usize,
 }
 
 impl Reader<'_> {
     fn copy(&mut self, text: &[u8]) -> Result<Text, String> {
-        self.text += text.len();
+        self.count(0, text.len())?;
+        Ok(self.kept.text(text))
+    }
+
+    /// The module copies a value as often as it is there, so each time counts.
+    fn count(&mut self, values: usize, text: usize) -> Result<(), String> {
+        self.values += values;
+        self.text += text;
+        if self.values > MOST_VALUES {
+            return Err(format!("more than {MOST_VALUES} values"));
+        }
         if self.text > MOST_TEXT {
             return Err(format!("more than {MOST_TEXT} bytes of text"));
         }
-        Ok(self.kept.text(text))
+        Ok(())
     }
 
     /// Returns what the script must leave out if it is no data.
@@ -101,10 +125,7 @@ impl Reader<'_> {
     /// `l` must be running a call, with room for the tables that can still come. `index` must count from the start of the
     /// stack.
     unsafe fn read(&mut self, index: c_int, depth: usize) -> Result<interface::Data, String> {
-        self.values += 1;
-        if self.values > MOST_VALUES {
-            return Err(format!("more than {MOST_VALUES} values"));
-        }
+        self.count(1, 0)?;
         let l = self.l;
         // SAFETY: as above.
         unsafe {
@@ -128,7 +149,7 @@ impl Reader<'_> {
                 LUA_TTABLE if depth == DEEPEST_DATA => {
                     return Err(format!("more than {DEEPEST_DATA} tables in each other"));
                 }
-                LUA_TTABLE => return self.read_table(index, depth + 1),
+                LUA_TTABLE => return self.read_table_once(index, depth + 1),
                 _ => {
                     let name = CStr::from_ptr(luaL_typename(l, index)).to_string_lossy();
                     return Err(format!("a value of the type {name}"));
@@ -136,6 +157,32 @@ impl Reader<'_> {
             };
             Ok(interface::Data { kind, payload })
         }
+    }
+
+    /// # Safety
+    /// As for [`Self::read`], and there must be a table.
+    unsafe fn read_table_once(
+        &mut self,
+        table: c_int,
+        depth: usize,
+    ) -> Result<interface::Data, String> {
+        // SAFETY: as above. Luau frees nothing while this reads, so no other table gets the same address.
+        let key = (unsafe { lua_topointer(self.l, table) }, depth);
+        if let Some(read) = self.tables.get(&key) {
+            let ReadTable { data, values, text } = *read;
+            self.count(values, text)?;
+            return Ok(data);
+        }
+        let (values, text) = (self.values, self.text);
+        // SAFETY: as above.
+        let data = unsafe { self.read_table(table, depth) }?;
+        let read = ReadTable {
+            data,
+            values: self.values - values,
+            text: self.text - text,
+        };
+        self.tables.insert(key, read);
+        Ok(data)
     }
 
     /// # Safety

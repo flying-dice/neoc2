@@ -128,7 +128,7 @@ fn a_native_module(world: &mut World, folder: String) {
     world.copy_library("pears", &format!("{folder}/native"));
 }
 
-#[given(regex = "^the library `(.+)` is (for another system|damaged|not made for neoc)$")]
+#[given(regex = "^the library `(.+)` is (for another system|damaged|a folder|not made for neoc)$")]
 fn an_unusable_library(world: &mut World, library: String, what: String) {
     match what.as_str() {
         "for another system" => {
@@ -136,6 +136,7 @@ fn an_unusable_library(world: &mut World, library: String, what: String) {
             world.write(&format!("{library}{other}"), "");
         }
         "damaged" => world.write(&format!("{library}{DLL_SUFFIX}"), "pears"),
+        "a folder" => world.write(&format!("{library}{DLL_SUFFIX}/pears"), ""),
         _ => world.copy_library("no_module", &library),
     }
 }

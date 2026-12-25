@@ -110,6 +110,7 @@ unsafe extern "C-unwind" {
     pub fn lua_touserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
     pub fn lua_touserdatatagged(l: *mut lua_State, index: c_int, tag: c_int) -> *mut c_void;
     pub fn lua_type(l: *mut lua_State, index: c_int) -> c_int;
+    pub fn lua_topointer(l: *mut lua_State, index: c_int) -> *const c_void;
     pub fn lua_xmove(from: *mut lua_State, to: *mut lua_State, values: c_int);
 
     pub fn luaL_checkboolean(l: *mut lua_State, index: c_int) -> c_int;

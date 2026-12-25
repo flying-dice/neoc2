@@ -8,10 +8,12 @@
 //! `neoc` starts this program, and does not have it built in: every script would start later, by the time that it takes to
 //! load the code for downloads.
 
+mod add;
 mod aliases;
 mod archive;
 mod changes;
 mod checksum;
+mod disk;
 mod downloads;
 mod github;
 mod install;
@@ -20,11 +22,12 @@ mod lock;
 mod luau_data;
 mod manifest;
 mod names;
-mod package_names;
+mod package_aliases;
 mod project;
 mod release;
 mod select;
 mod system;
+mod user_files;
 
 use std::{
     env,
