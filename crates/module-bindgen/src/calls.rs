@@ -220,11 +220,11 @@ impl<'tcx> Calls<'tcx> {
             tcx.item_name(other) == Symbol::intern("try_reserve")
                 && tcx.def_kind(other) == DefKind::AssocFn
                 && tcx.visibility(other).is_public()
-                && self.fails_without_memory(other)
+                && self.gives_try_reserve_error(other)
         })
     }
 
-    fn fails_without_memory(&self, id: DefId) -> bool {
+    fn gives_try_reserve_error(&self, id: DefId) -> bool {
         let error = self.error_of(id).and_then(Ty::ty_adt_def);
         error.is_some_and(|error| {
             self.is_in_crate_with("Vec", error.did())

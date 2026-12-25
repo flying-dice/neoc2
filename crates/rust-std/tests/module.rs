@@ -146,18 +146,7 @@ fn the_types_have_as_many_functions_as_the_report() {
         .filter(|line| line.contains("`: offered as `"));
     let paths: BTreeSet<_> = lines.filter_map(|line| line.split('`').nth(1)).collect();
     let (before, returned) = TYPES.split_once("\nreturn ").unwrap();
-    let mut lines = before.lines();
-    // The functions of a type that scripts hold are in a table before the others.
-    let mut in_types = BTreeMap::new();
-    while let Some(line) = lines.next() {
-        let name = line
-            .strip_prefix("type ")
-            .and_then(|line| line.strip_suffix(" = {"));
-        if let Some(name) = name {
-            let inside = lines.by_ref().take_while(|line| *line != "}");
-            in_types.insert(name, inside.filter(|line| is_function(line)).count());
-        }
-    }
+    let in_types = functions_by_type(before);
     let functions = returned.lines().map(|line| {
         let of_type = line
             .split_once(": ")
@@ -168,6 +157,22 @@ fn the_types_have_as_many_functions_as_the_report() {
         }
     });
     assert_eq!(functions.sum::<usize>(), paths.len());
+}
+
+/// How many functions a type that scripts hold has. They are in a table before the others, and this has the name of that.
+fn functions_by_type(types: &str) -> BTreeMap<&str, usize> {
+    let mut lines = types.lines();
+    let mut functions = BTreeMap::new();
+    while let Some(line) = lines.next() {
+        let name = line
+            .strip_prefix("type ")
+            .and_then(|line| line.strip_suffix(" = {"));
+        if let Some(name) = name {
+            let inside = lines.by_ref().take_while(|line| *line != "}");
+            functions.insert(name, inside.filter(|line| is_function(line)).count());
+        }
+    }
+    functions
 }
 
 fn is_function(line: &str) -> bool {

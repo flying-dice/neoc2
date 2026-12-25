@@ -147,6 +147,7 @@ Feature: See what scripts get of a crate
         pub fn price() -> inner::Price { inner::Price(3) }
         pub fn show(price: &inner::Price) -> u32 { price.0 }
         pub fn pay(price: inner::Price) -> u32 { price.0 }
+        /// With a parameter, so it is no public name for `Price`.
         pub type Priced<const N: usize> = inner::Price;
         """
       When I ask for the report of `shop`

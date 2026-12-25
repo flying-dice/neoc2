@@ -238,12 +238,16 @@ fn a_type_is_the_same_one_whatever_name_a_crate_has_for_it() {
 }
 
 /// The plan has two types, and each comes from another version of `dep`.
-fn define_in_two_versions(plan: &mut Plan) {
-    for (of, id) in plan.each_held_type_mut().zip([0xa1, 0xb2]) {
+fn define_in_versions(plan: &mut Plan, ids: [u64; 2]) {
+    for (of, id) in plan.each_held_type_mut().zip(ids) {
         let mut definition = of.definitions.pop_first().unwrap();
         definition.0.crate_id = Some(id);
         of.definitions.extend([definition]);
     }
+}
+
+fn hide_second_type(plan: &mut Plan) {
+    plan.each_held_type_mut().nth(1).unwrap().is_hidden = true;
 }
 
 /// As from two versions of `dep`, none of which `shop` passes on.
@@ -255,7 +259,10 @@ fn two_types_with_one_path_stay_two() {
     ];
     let on = |os| {
         let mut plan = plan_with_types(os, &functions);
-        define_in_two_versions(&mut plan);
+        define_in_versions(&mut plan, [0xa1, 0xb2]);
+        for of in plan.each_held_type_mut() {
+            of.is_hidden = true;
+        }
         plan
     };
     let types = Plan::merge([on("linux"), on("windows")])
@@ -274,17 +281,34 @@ fn a_hidden_type_does_not_get_the_methods_of_what_has_its_path() {
         ("shop::old", "shop::Token", "::Token"),
     ];
     let mut plan = plan_with_types("linux", &functions);
-    define_in_two_versions(&mut plan);
-    let [_, old] = &mut plan.each_held_type_mut().collect::<Vec<_>>()[..] else {
-        unreachable!()
-    };
-    old.is_hidden = true;
+    define_in_versions(&mut plan, [0xa1, 0xb2]);
+    hide_second_type(&mut plan);
     let types = plan.luau_types();
     let functions = "type TokenFunctions = {\n    copy: () -> Token,\n}";
     assert!(types.contains(functions), "{types}");
     assert!(types.contains("old: () -> Token_,"), "{types}");
     assert_eq!(types.matches("type Token_").count(), 1, "{types}");
     assert!(!types.contains("Token_Functions"), "{types}");
+}
+
+/// As before, from each system with its own ids.
+#[test]
+fn a_public_type_is_one_on_all_systems_beside_a_hidden_one_with_its_path() {
+    let functions = [
+        ("shop::Token::copy", "shop::Token", "::Token"),
+        ("shop::old", "shop::Token", "::Token"),
+    ];
+    let on = |os, ids| {
+        let mut plan = plan_with_types(os, &functions);
+        define_in_versions(&mut plan, ids);
+        hide_second_type(&mut plan);
+        plan
+    };
+    let plans = [on("linux", [0xa1, 0xb2]), on("windows", [0xc3, 0xd4])];
+    let types = Plan::merge(plans).unwrap().luau_types();
+    let public = r#"dep#a1::Token on linux or dep#c3::Token on windows"#;
+    let expected = BTreeSet::from([public, "dep#b2::Token", "dep#d4::Token"]);
+    assert_eq!(brands(&types), expected, "{types}");
 }
 
 #[test]

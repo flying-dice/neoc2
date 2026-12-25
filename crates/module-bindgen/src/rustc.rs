@@ -86,18 +86,18 @@ impl Rustc<'_> {
     }
 
     /// Builds the source as far as it goes without a linker, and gives what rustc refuses. The source has a public function
-    /// for each of `named`, in this order, which must name the one given there. A path can lead to another one that has
+    /// for each of `expected_functions`, in this order, which must name the one given there. A path can lead to another one that has
     /// the same types.
     pub fn build(
         &self,
         source: String,
-        named: &[Option<DefPathHash>],
+        expected_functions: &[Option<DefPathHash>],
     ) -> Result<Vec<Refusal>, Box<dyn Error>> {
         let mut is_checked = false;
         // As stable Rust builds the bindings, whatever `RUSTC_BOOTSTRAP` says.
         let refusals = self.run(source, UnstableFeatures::Disallow, |tcx| {
             is_checked = true;
-            check_names(tcx, named);
+            check_names(tcx, expected_functions);
             Compilation::Continue
         })?;
         if refusals.is_empty() && !is_checked {
