@@ -13,7 +13,10 @@ use std::{
     time::Duration,
 };
 
-use luau_sys::lua_newstate;
+use luau_sys::{
+    lua_close, lua_createtable, lua_newstate, lua_pushboolean, lua_pushstring, lua_rawseti,
+    lua_setfield, lua_setmetatable, lua_setreadonly,
+};
 
 use crate::{
     Coded, ErrorCode, Limits, Vm,
@@ -716,7 +719,7 @@ fn offering_an_integer_can_be_tried_again_when_memory_ran_out() {
     let mut refused = 0;
     // Luau asks for memory for many small values at once, so other ones must have to ask each time.
     for others in 0..256 {
-        // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
+        // SAFETY: the allocator does what Luau asks of one, nobody else has the new state, and it gets no limit.
         let mut vm = unsafe {
             Vm::open(
                 lua_newstate(Some(allocate), ptr::null_mut()),
@@ -744,7 +747,7 @@ fn offering_an_integer_can_be_tried_again_when_memory_ran_out() {
 /// Valgrind sees what leaks.
 #[test]
 fn running_out_of_memory_is_an_error_wherever_it_happens() {
-    // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
+    // SAFETY: the allocator does what Luau asks of one, nobody else has the new state, and it gets no limit.
     let mut vm = unsafe {
         Vm::open(
             lua_newstate(Some(allocate), ptr::null_mut()),
@@ -919,6 +922,45 @@ fn a_deadline_never_stops_the_next_script() {
 }
 
 #[test]
+fn a_script_without_time_does_nothing() {
+    thread_local! {
+        static CALLS: Cell<u32> = const { Cell::new(0) };
+    }
+
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"act", || CALLS.set(CALLS.get() + 1)).unwrap();
+    vm.limit(time_limit(Duration::ZERO));
+    for _ in 0..100 {
+        let error = vm.run(c"=test", b"act()").unwrap_err();
+        assert!(error.ends_with("its limit of 0ns"), "{error}");
+    }
+    assert_eq!(CALLS.get(), 0);
+}
+
+/// Without this, a host could not rely on the time of what succeeds.
+#[test]
+fn a_script_that_ends_too_late_has_not_succeeded() {
+    let limiter = Limiter::new();
+    // SAFETY: the limiter stays here until the state is closed.
+    unsafe {
+        let main = limiter.new_state();
+        limiter.attach(main);
+        limiter.set(time_limit(Duration::from_millis(1)));
+        let error = limiter.within(|| {
+            thread::sleep(Duration::from_millis(5));
+            limiter.end_script();
+            Ok(())
+        });
+        assert_eq!(
+            error.unwrap_err(),
+            "the script takes longer than its limit of 1ms"
+        );
+        limiter.detach();
+        lua_close(main);
+    }
+}
+
+#[test]
 fn a_script_stops_when_the_rust_function_it_waits_for_returns() {
     let mut vm = Vm::new().unwrap();
     // Long enough for the watchdog to get its turn under Valgrind, which runs one thread at a time.
@@ -998,6 +1040,50 @@ fn a_vm_never_holds_more_than_its_limit() {
     });
     let error = vm.run(c"=test", b"local one = 1").unwrap_err();
     assert!(error.ends_with("its limit of 1 KiB"), "{error}");
+}
+
+/// Luau moves a weak table to a smaller place in a collection, and asks for that place first.
+#[test]
+fn a_collection_keeps_to_the_limit_and_stops_nothing() {
+    const TABLE: usize = 32 << 16;
+    const SMALLER_TABLE: usize = TABLE / 2;
+
+    let limiter = Limiter::new();
+    // SAFETY: the limiter stays here until the state is closed. `main` has room for three values.
+    unsafe {
+        let main = limiter.new_state();
+        limiter.attach(main);
+        lua_createtable(main, 0, 1 << 16);
+        lua_createtable(main, 0, 1);
+        lua_pushstring(main, c"vs".as_ptr());
+        lua_setfield(main, -2, c"__mode".as_ptr());
+        lua_setmetatable(main, -2);
+        for key in 1..=20_000 {
+            lua_pushboolean(main, 1);
+            lua_rawseti(main, -2, -key);
+        }
+        let before = limiter.used.get();
+        assert!(before > TABLE);
+        let collect_with_room = |room| {
+            limiter.set(Limits {
+                time: None,
+                memory: Some(before + room),
+            });
+            // With a script there already, it collects as in the middle of one.
+            limiter.start_script(main);
+            assert!(!limiter.was_stopped());
+            limiter.used.get()
+        };
+        // The first call only makes `main` the script.
+        lua_setreadonly(main, -1, 1);
+        collect_with_room(0);
+        lua_setreadonly(main, -1, 0);
+        assert!(collect_with_room(SMALLER_TABLE / 2) > TABLE);
+        assert!(collect_with_room(SMALLER_TABLE * 2) < TABLE);
+        limiter.end_script();
+        limiter.detach();
+        lua_close(main);
+    }
 }
 
 #[test]

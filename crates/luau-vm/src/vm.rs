@@ -48,7 +48,8 @@ impl Vm {
     /// and a busy one takes longer.
     pub fn without_native_code() -> Result<Self, Error> {
         let limiter = Rc::new(Limiter::new());
-        // SAFETY: nobody else has the new state.
+        // SAFETY: nobody else has the new state. The `Rc` keeps the limiter in place, and the VM drops
+        // it after the state is closed.
         unsafe { Self::open(limiter.new_state(), limiter) }
     }
 
@@ -59,7 +60,9 @@ impl Vm {
     }
 
     /// # Safety
-    /// `l` must be null or a new main state, which this VM then owns.
+    /// `l` must be null or a new main state, which this VM then owns. It must come from
+    /// [`Limiter::new_state`] of this `limiter`, or the VM must never get a limit: only a limit has
+    /// Luau call us back to look for the limiter.
     pub(crate) unsafe fn open(l: *mut lua_State, limiter: Rc<Limiter>) -> Result<Self, Error> {
         if l.is_null() {
             return Err("not enough memory".into());
@@ -273,7 +276,8 @@ impl Vm {
                 self.limiter.start_script(script);
                 result = protect(script, |script| run_or_raise(script, name, source));
             })?;
-            if self.limiter.end_script() {
+            self.limiter.end_script();
+            if self.limiter.was_stopped() {
                 // What its modules hold is to be released with the rest.
                 protect(self.main, |main| self.forget_modules(main))?;
             }

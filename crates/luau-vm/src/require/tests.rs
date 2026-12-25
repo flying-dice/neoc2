@@ -16,6 +16,7 @@ use luau_sys::{
 use super::configuration;
 use crate::{
     Error, Files, Limits, Module, Offer, Vm,
+    limits::end_time,
     tests::{ALLOCATIONS_LEFT, allocate},
     vm::load_source,
 };
@@ -109,14 +110,17 @@ fn a_script_loads_a_file_that_loads_a_rust_module() {
 
 #[test]
 fn a_limit_holds_in_a_module_and_names_its_line() {
-    let files = Memory::new(&[(
-        "/home/shop/endless.luau",
-        "local turns = 0\nwhile true do turns += 1 end",
-    )]);
+    let files = Memory::new(&[("/home/shop/endless.luau", "end_time()\nwhile true do end")]);
     let mut vm = Vm::new().unwrap();
     vm.add_require(files, &[]).unwrap();
+    vm.register(c"end_time", |state| {
+        // SAFETY: the script that calls this has a limit for its time.
+        unsafe { end_time(state.0) };
+        state.return_nothing()
+    })
+    .unwrap();
     vm.limit(Limits {
-        time: Some(Duration::from_millis(20)),
+        time: Some(Duration::from_secs(3600)),
         memory: None,
     });
     let error = vm
@@ -127,8 +131,9 @@ fn a_limit_holds_in_a_module_and_names_its_line() {
         .unwrap_err();
     assert_eq!(
         error,
-        "endless.luau:2: the script takes longer than its limit of 20ms"
+        "endless.luau:2: the script takes longer than its limit of 3600s"
     );
+    vm.limit(Limits::default());
     vm.run(c"@main.luau", b"").unwrap();
 }
 

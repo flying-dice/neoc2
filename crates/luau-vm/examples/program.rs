@@ -21,7 +21,10 @@ fn run() -> Outcome {
         let value = arguments.next().ok_or("a limit needs a value")?;
         match &*flag {
             "--time" => limits.time = Some(Duration::from_millis(value.parse()?)),
-            "--memory" => limits.memory = Some(value.parse::<usize>()? << 20),
+            "--memory" => {
+                let bytes = value.parse::<usize>()?.checked_mul(1 << 20);
+                limits.memory = Some(bytes.ok_or("the limit is more than memory can be")?);
+            }
             _ => return Err(format!("no limit {flag}").into()),
         }
     }

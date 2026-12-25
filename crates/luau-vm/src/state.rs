@@ -39,7 +39,7 @@ use crate::integer::{Integer, Kind};
 ///     state.return_number(2.0)
 /// });
 /// ```
-pub struct State<'call>(*mut lua_State, PhantomData<&'call ()>);
+pub struct State<'call>(pub(crate) *mut lua_State, PhantomData<&'call ()>);
 
 /// What a Rust function gives back to the script. Only [`State`] makes one, and is used up by it,
 /// so a function cannot claim results that are not there, or run out of room for them.

@@ -62,7 +62,7 @@ Feature: Keep a script within limits
     Then it fails with "main.luau:1: the script needs more memory than its limit of 16 MiB"
     And stdout is empty
 
-  Scenario: What a script no longer uses does not count
+  Scenario: A script can replace texts again and again, for far more than the limit in all
     Given a memory limit of 16 MiB
     And a file `main.luau` containing:
       """

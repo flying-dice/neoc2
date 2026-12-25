@@ -22,7 +22,8 @@ There the VM may change, but an error is not possible.
 
 - **The program that runs the scripts sets limits**, with `Vm::limit`. There are none by default. `neoc` has no flags for them: it runs your own
   scripts, and the operating system can limit a program.
-- **Time** is elapsed time, for one run. Time on the processor would let a script wait for ever.
+- **Time** is elapsed time, for one run. Time on the processor would let a script wait for ever. A script that ends by itself, but too late, has
+  failed too, so a host can rely on the time of what succeeds.
 - **Memory** is what Luau's allocator holds for one VM, never more than the limit while a script runs. The program itself is
   not limited.
 - **One thread for the whole process** watches the time. It sets `interrupt` when a deadline has passed, and never after the run has ended.
