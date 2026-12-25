@@ -262,7 +262,9 @@ fn refused<'tcx, T>(reason: String) -> Result<T, Stop<'tcx>> {
     Err(Stop::Refused(Stage::Whole, reason))
 }
 
-/// What `None` gives a script is the same for `Option<Option<..>>`, and nothing else is there for `Option<()>`.
+/// What a script has for an `Option` of this type. Each of several results can be `nil` then.
+///
+/// `None` if a script could not tell the `Option`'s `None` from what it can have inside: another `None`, or `()`.
 fn or_nil(of: LuauType) -> Option<LuauType> {
     match of {
         LuauType::Nothing | LuauType::Optional(_) => None,
@@ -270,7 +272,10 @@ fn or_nil(of: LuauType) -> Option<LuauType> {
             // A script finds out from the first result whether there is any.
             let mut all = all.into_iter();
             let first = or_nil(all.next()?)?;
-            let others = all.map(|one| or_nil(one.clone()).unwrap_or(one));
+            let others = all.map(|one| match one {
+                LuauType::Optional(_) => one,
+                one => LuauType::Optional(Box::new(one)),
+            });
             Some(LuauType::Several(iter::once(first).chain(others).collect()))
         }
         of => Some(LuauType::Optional(Box::new(of))),

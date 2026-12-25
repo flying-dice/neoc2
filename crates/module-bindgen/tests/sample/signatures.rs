@@ -123,7 +123,6 @@ pub mod offered {
     }
 }
 
-/// Scripts can hold the values of a type without parameters.
 /// A script gets what is inside, or `nil`, or several results.
 pub mod parts {
     use std::time::Duration;
@@ -173,6 +172,7 @@ pub mod parts {
     }
 }
 
+/// Scripts can hold the values of a type without parameters.
 pub mod held {
     use std::time::Duration;
 

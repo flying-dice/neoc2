@@ -212,7 +212,7 @@ Feature: Check scripts against a crate
         | mine:put(5)                |
         | mine:count():upper()       |
         | mine:first():upper()       |
-        | (mine:sizes()):upper()     |
+        | mine:sizes():upper()       |
         | mine:pour(shop.Till.new()) |
         | mine:pour({})              |
         | mine:pour(shop.age(mine))  |

@@ -1,6 +1,9 @@
 //! Prints the offered functions of a plan as Luau types, for Luau's checker and editors.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    slice,
+};
 
 use crate::{
     plan::{
@@ -158,26 +161,41 @@ impl<'a> SignaturePrinter<'a> {
                 parameter.of.luau = kinds[place].clone();
             }
         }
-        let mut results = Vec::new();
-        for binding in bindings {
-            let result = match &binding.result.luau {
+        if bindings
+            .iter()
+            .all(|one| one.result.luau == merged.result.luau)
+        {
+            return self.signature(&merged);
+        }
+        let results = bindings.iter().map(|one| match &one.result.luau {
+            LuauType::Several(all) => &all[..],
+            one => slice::from_ref(one),
+        });
+        let results: Vec<_> = results.collect();
+        let count = results[0].len();
+        let result = if results.iter().all(|one| one.len() == count) {
+            let places = (0..count).map(|place| self.any_of(results.iter().map(|one| &one[place])));
+            format!("({})", places.collect::<Vec<_>>().join(", "))
+        } else {
+            // Luau has no choice between one result and several.
+            "...any".to_owned()
+        };
+        format!("{} -> {result}", self.parameters(&merged))
+    }
+
+    fn any_of<'b>(&self, all: impl Iterator<Item = &'b LuauType>) -> String {
+        let mut names = Vec::new();
+        for one in all {
+            let name = match one {
                 // The only word for nothing beside another type.
                 LuauType::Nothing => "nil".to_owned(),
                 other => self.name_of(other),
             };
-            if !results.contains(&result) {
-                results.push(result);
+            if !names.contains(&name) {
+                names.push(name);
             }
         }
-        let mut all = bindings.iter().map(|binding| &binding.result.luau);
-        match &results[..] {
-            [_] => self.signature(&merged),
-            // Luau has no choice between one result and several.
-            _ if all.any(|result| matches!(result, LuauType::Several(_))) => {
-                format!("{} -> ...any", self.parameters(&merged))
-            }
-            _ => format!("{} -> ({})", self.parameters(&merged), results.join(" | ")),
-        }
+        names.join(" | ")
     }
 
     fn signature(&self, binding: &Binding) -> String {

@@ -94,7 +94,8 @@ impl Returns {
         }
     }
 
-    /// What makes the value of an expression one for `luau-vm`.
+    /// What makes the value of an expression one for `luau-vm`. [`Self::Never`] is only a whole result, for which
+    /// `for_plain_result` does not come here.
     fn convert(&self, value: &str) -> String {
         match self {
             _ if self.as_it_is().is_some() => value.to_owned(),

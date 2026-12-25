@@ -221,6 +221,7 @@ return (nil :: any) :: {
         --- If it fails, the `code` of the error is `error`.
         some_error: () -> (),
     },
+    --- Scripts can hold the values of a type without parameters.
     held: {
         --- Both the table and the type have this name.
         Basket: held_BasketFunctions,
@@ -290,7 +291,6 @@ return (nil :: any) :: {
         text_through_an_alias: (text: string) -> string,
         yes_or_no: (answer: boolean) -> boolean,
     },
-    --- Scripts can hold the values of a type without parameters.
     --- A script gets what is inside, or `nil`, or several results.
     parts: {
         borrowed: (text: string) -> string?,
