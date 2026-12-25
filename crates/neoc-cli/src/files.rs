@@ -23,6 +23,8 @@ impl FilesAndLibrary {
 }
 
 impl Files for FilesAndLibrary {
+    /// Always from a root, as in Lute. So the system does not find what is in a folder whose whole path is longer than
+    /// it takes, such as 4,096 bytes on Linux, even if the script runs from inside of it.
     fn locate(&self, name: &Path) -> Option<PathBuf> {
         if has_library_prefix(name) {
             return Some(name.to_owned());

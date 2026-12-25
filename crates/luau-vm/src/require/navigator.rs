@@ -2,7 +2,7 @@
 
 use std::{
     borrow::Cow,
-    ffi::{CStr, OsString},
+    ffi::{CStr, OsStr, OsString},
     path::{Component, Path, PathBuf},
 };
 
@@ -102,9 +102,7 @@ impl Navigator {
         if !paths.any(|path| self.is_same_but_for_case(file, &path)) {
             return None;
         }
-        // As in `find_file`, a file in a root is not the one of its folder.
-        let folder = file.parent().filter(|folder| folder.file_name().is_some());
-        if let Some(folder) = folder.filter(|_| self.is_named(file, INIT)) {
+        if let Some(folder) = self.folder_of_init(file) {
             return Some(folder.to_owned());
         }
         // `..luau` keeps its suffix. Without it, a `.` is left, which is not a name but the folder.
@@ -116,10 +114,12 @@ impl Navigator {
         })
     }
 
-    /// Whether the file has this name in front of its suffix.
-    fn is_named(&self, file: &Path, name: &str) -> bool {
-        let suffix = file.extension().unwrap_or_default();
-        self.is_same_but_for_case(file, &file.with_file_name(name).with_extension(suffix))
+    /// The folder that is the same module as this file, because the file is its `init`. A root has no name to be
+    /// loaded by, so a file with this name in it is a module like any other.
+    fn folder_of_init<'a>(&self, file: &'a Path) -> Option<&'a Path> {
+        let folder = file.parent().filter(|folder| folder.file_name().is_some());
+        let init = with_suffix(&file.with_file_name(INIT), file.extension()?);
+        folder.filter(|_| self.is_same_but_for_case(file, &init))
     }
 
     fn is_luau_configuration(&self, file: &Path) -> bool {
@@ -259,7 +259,7 @@ impl Navigator {
             files = self.files_with_suffixes(path);
             // These two belong to their folder, and are no modules of their own.
             files.retain(|File { path, .. }| {
-                !self.is_named(path, INIT) && !self.is_luau_configuration(path)
+                self.folder_of_init(path).is_none() && !self.is_luau_configuration(path)
             });
             if is_folder {
                 if !files.is_empty() {
@@ -299,15 +299,15 @@ impl Navigator {
         self.tagged_name(|file| file.real_path.clone())
     }
 
-    /// The name of the module behind a sign: `@` for a file, and `=` for a Rust module.
+    /// The name of the module behind a sign: `@` for a file, and `=` for a Rust module. `None` for a path with a
+    /// zero byte, where Luau's library would cut it. No disk has one, but another host could.
     fn tagged_name(&self, name_of: impl FnOnce(&File) -> PathBuf) -> Option<Vec<u8>> {
-        match &self.found {
-            Found::File(file) => {
-                Some([b"@", name_of(file).as_os_str().as_encoded_bytes()].concat())
-            }
-            Found::Rust(module) => Some([b"=", module.name.to_bytes()].concat()),
-            Found::Nothing | Found::Folder | Found::Several => None,
-        }
+        let name = match &self.found {
+            Found::File(file) => [b"@", name_of(file).as_os_str().as_encoded_bytes()].concat(),
+            Found::Rust(module) => [b"=", module.name.to_bytes()].concat(),
+            Found::Nothing | Found::Folder | Found::Several => return None,
+        };
+        (!name.contains(&0)).then_some(name)
     }
 
     /// Looks for the file with the aliases of this folder, and reads it if there is exactly one. The library
@@ -332,7 +332,7 @@ fn from_its_parts(path: &Path) -> PathBuf {
 }
 
 /// Unlike `Path::with_extension`, this keeps every dot that the path has.
-fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+fn with_suffix(path: &Path, suffix: impl AsRef<OsStr>) -> PathBuf {
     let mut path = OsString::from(path);
     path.push(".");
     path.push(suffix);
@@ -343,7 +343,7 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 /// this system has these bytes.
 #[cfg(unix)]
 pub(super) fn path_of(text: &CStr) -> Option<Cow<'_, Path>> {
-    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    use std::os::unix::ffi::OsStrExt;
 
     Some(Path::new(OsStr::from_bytes(text.to_bytes())).into())
 }

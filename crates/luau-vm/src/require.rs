@@ -20,7 +20,7 @@ use navigator::{Found, path_of};
 
 use crate::{
     integer::add_types,
-    state::{abort_on_panic, raise, set_function, text_at},
+    state::{abort_on_panic, bytes_at, raise, set_function},
     vm::{Offer, load_source},
 };
 
@@ -166,9 +166,9 @@ unsafe extern "C-unwind" fn is_require_allowed(
 /// `l` must be running the `require` of Luau's library, in a protected call.
 unsafe fn refuse_zero_byte(l: *mut lua_State) {
     // SAFETY: the library has the path at index 1 now, but does not promise that. If another version has it
-    // elsewhere, what is there may be no text, and `text_at` needs one.
+    // elsewhere, what is there may be no text, and `bytes_at` needs one.
     unsafe {
-        if lua_type(l, 1) == LUA_TSTRING && text_at(l, 1).contains('\0') {
+        if lua_type(l, 1) == LUA_TSTRING && bytes_at(l, 1).contains(&0) {
             raise(l, "the path of a module cannot have a zero byte");
         }
     }

@@ -246,10 +246,16 @@ unsafe fn push_with_place(l: *mut lua_State, message: &str) {
 /// # Safety
 /// There must be a string at this index of `l`.
 pub(crate) unsafe fn text_at(l: *mut lua_State, index: c_int) -> String {
+    // SAFETY: as above, and the bytes are copied while the string is still there.
+    String::from_utf8_lossy(unsafe { bytes_at(l, index) }).into_owned()
+}
+
+/// # Safety
+/// There must be a string at this index of `l`, which must stay there while the bytes are in use.
+pub(crate) unsafe fn bytes_at<'a>(l: *mut lua_State, index: c_int) -> &'a [u8] {
     let mut size = 0;
     // SAFETY: it is a string, so this neither changes it nor returns null.
-    let bytes = unsafe { slice::from_raw_parts(lua_tolstring(l, index, &mut size).cast(), size) };
-    String::from_utf8_lossy(bytes).into_owned()
+    unsafe { slice::from_raw_parts(lua_tolstring(l, index, &mut size).cast(), size) }
 }
 
 /// Luau reads whatever is in memory for an index outside these. Costs nothing for a constant.

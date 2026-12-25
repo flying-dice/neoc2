@@ -797,6 +797,7 @@ impl Files for Memory {
         match name {
             "top" => Some("/".into()),
             "gone" => Some("/gone".into()),
+            "cut" => Some("/home/shop/fruit\0/pears".into()),
             "stand" => Some("/stand/".into()),
             _ => None,
         }
@@ -830,6 +831,26 @@ fn a_script_loads_a_file_that_loads_a_rust_module() {
     vm.add_require(files, &[SHOP]).unwrap();
     let source = b"assert(require('@stock/pears') == 8)";
     vm.run(c"@main.luau", source).unwrap();
+    vm.run(c"@main.luau", source).unwrap();
+}
+
+/// The root has no name, so `init.luau` in it is a file like any other.
+#[test]
+fn a_file_in_the_root_can_be_named_init() {
+    let files = Memory::new(&[("/init.luau", "return 3")]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[]).unwrap();
+    let source = b"assert(require('./init') == 3 and require('@top/init') == 3)";
+    vm.run(c"@/main.luau", source).unwrap();
+}
+
+/// Luau's library would take `/home/shop/fruit`, and look for other files from there.
+#[test]
+fn a_file_whose_path_has_a_zero_byte_is_an_error() {
+    let files = Memory::new(&[("/home/shop/fruit\0/pears.luau", "return 3")]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[]).unwrap();
+    let source = b"assert(not pcall(require, '@cut'))";
     vm.run(c"@main.luau", source).unwrap();
 }
 
