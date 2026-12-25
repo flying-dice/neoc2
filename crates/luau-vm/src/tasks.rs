@@ -140,18 +140,18 @@ pub fn task_functions() -> Vec<Offer> {
     // SAFETY: any script may call these.
     unsafe {
         vec![
-            Offer::native(c"spawn", function(spawn)),
-            Offer::native(c"defer", function(defer)),
-            Offer::native(c"resume", function(resume)),
-            Offer::native(
+            Offer::without_integers(c"spawn", function(spawn)),
+            Offer::without_integers(c"defer", function(defer)),
+            Offer::without_integers(c"resume", function(resume)),
+            Offer::without_integers(
                 c"deferSelf",
                 NativeFunction {
                     call: defer_self,
                     resume: Some(finish_defer_self),
                 },
             ),
-            Offer::native(c"delay", function(delay)),
-            Offer::native(
+            Offer::without_integers(c"delay", function(delay)),
+            Offer::without_integers(
                 c"wait",
                 NativeFunction {
                     call: wait,
@@ -373,17 +373,16 @@ unsafe fn resume_with_finalizers(
             let has_failed = lua_costatus(l, coroutine) == LUA_COERR;
             if lua_hasfinalizers(coroutine) != 0 && (status == LUA_OK || has_failed) {
                 // Already here, because what the coroutine left for its end may never finish.
-                let failure = if has_failed {
+                let mut known_error = ptr::null_mut();
+                if has_failed {
                     lua_xmove(coroutine, l, 1);
-                    let failure = end_with_failure(l, coroutine, is_script);
+                    end_with_failure(l, coroutine, is_script);
+                    known_error = identity_of_error(l);
                     lua_xmove(l, coroutine, 1);
-                    failure
-                } else {
-                    ptr::null_mut()
-                };
+                }
                 // They may wait, so they get a coroutine. It ends with the results or the error of this one.
                 let finalizer = lua_newthread(l);
-                lua_setthreaddata(finalizer, failure);
+                lua_setthreaddata(finalizer, known_error);
                 lua_pushfinalizerfunction(l, coroutine, 0);
                 lua_xmove(l, finalizer, 1);
                 lua_replace(l, -2);
@@ -404,29 +403,20 @@ unsafe fn resume_with_finalizers(
 }
 
 /// For the error on top of the stack, which a coroutine did not catch: that of the script ends it, and any other is reported.
-/// Returns what tells the error apart. A coroutine that has this as its data does not get the same error reported again.
+/// An error that the coroutine has as its data, by its [identity](identity_of_error), is not reported again.
 ///
 /// # Safety
-/// `l` must be running a protected call, with room for two more values. The coroutine must be alive.
-unsafe fn end_with_failure(
-    l: *mut lua_State,
-    coroutine: Coroutine,
-    is_script: bool,
-) -> *mut c_void {
-    // SAFETY: as above. What is only an address is never read.
+/// `l` must be running a protected call, with room for three more values. The coroutine must be alive.
+unsafe fn end_with_failure(l: *mut lua_State, coroutine: Coroutine, is_script: bool) {
+    // SAFETY: as above.
     unsafe {
-        let identity = match lua_topointer(l, -1) {
-            // A number, for example.
-            value if value.is_null() => NonNull::dangling().as_ptr(),
-            value => value.cast_mut(),
-        };
         // What stops a worker can come up in any of its coroutines.
         if is_script || with_tasks(l, |tasks| tasks.workers.is_stopped()) {
             if with_tasks(l, |tasks| tasks.failure.is_none()) {
                 let error = lua_ref(l, -1);
                 with_tasks(l, |tasks| tasks.failure = Some(error));
             }
-        } else if lua_getthreaddata(coroutine) != identity {
+        } else if lua_getthreaddata(coroutine) != identity_of_error(l) {
             let report = with_tasks(l, |tasks| {
                 tasks.has_failed_task.store(true, Ordering::Relaxed);
                 tasks.report.clone()
@@ -434,14 +424,26 @@ unsafe fn end_with_failure(
             let text = text_of_error(l);
             abort_on_panic(|| report(&text));
         }
-        identity
+    }
+}
+
+/// Tells the error on top of the stack apart from others. This is only an address, which nothing may read, and never null.
+///
+/// # Safety
+/// `l` must be running a protected call.
+unsafe fn identity_of_error(l: *mut lua_State) -> *mut c_void {
+    // SAFETY: as above.
+    match unsafe { lua_topointer(l, -1) } {
+        // A number, for example.
+        value if value.is_null() => NonNull::dangling().as_ptr(),
+        value => value.cast_mut(),
     }
 }
 
 /// How the error on top of the stack shows itself. A script can have a part in that, which then runs with globals of its own.
 ///
 /// # Safety
-/// `l` must be running a protected call, with room for two more values.
+/// `l` must be running a protected call, with room for three more values.
 unsafe fn text_of_error(l: *mut lua_State) -> String {
     unsafe extern "C-unwind" fn show(l: *mut lua_State) -> c_int {
         // SAFETY: called by Luau, with the error.
@@ -451,11 +453,12 @@ unsafe fn text_of_error(l: *mut lua_State) -> String {
     // SAFETY: as above. The stack keeps the new state alive, which has room for a few values.
     unsafe {
         let shows = lua_newthread(l);
-        lua_pushcclosurek(shows, Some(show), c"show".as_ptr(), 0, None);
-        lua_pushvalue(l, -2);
-        lua_xmove(l, shows, 1);
-        // If it fails, there is the error of that instead, which need not be a text.
-        lua_pcall(shows, 1, 1, 0);
+        lua_pushcclosurek(l, Some(show), c"show".as_ptr(), 0, None);
+        lua_pushvalue(l, -3);
+        lua_xmove(l, shows, 2);
+        // Unlike a protected call, this counts on from `l`: what shows an error can fail with an error that shows itself, and so on. It
+        // cannot wait, because `luaL_tolstring` calls the script. If it fails, there is the error of that instead, which need not be a text.
+        lua_resume(shows, l, 1);
         let text = if lua_type(shows, -1) == LUA_TSTRING {
             text_at(shows, -1)
         } else {
@@ -553,12 +556,13 @@ unsafe extern "C-unwind" fn resume(l: *mut lua_State) -> c_int {
 unsafe fn resume_with_arguments(l: *mut lua_State, coroutine: Coroutine) -> c_int {
     // SAFETY: as above.
     unsafe {
-        if lua_costatus(l, coroutine) != LUA_COSUS {
-            let status = match lua_costatus(l, coroutine) {
-                LUA_CORUN => "running",
-                LUA_CONOR => "normal",
-                _ => "dead",
-            };
+        let status = match lua_costatus(l, coroutine) {
+            LUA_COSUS => None,
+            LUA_CORUN => Some("running"),
+            LUA_CONOR => Some("normal"),
+            _ => Some("dead"),
+        };
+        if let Some(status) = status {
             raise(l, &format!("cannot resume thread with status {status}"));
         }
         let arguments = lua_gettop(l) - 1;
