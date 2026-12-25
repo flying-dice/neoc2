@@ -1,5 +1,7 @@
 //! Reads and changes files such as `loom.config.luau`: Luau that only returns a table of plain data. Nothing in them is
 //! run, because they come with packages that nobody has looked at.
+//!
+//! [`required_names`] looks into ordinary scripts with the same reader.
 
 use std::{collections::BTreeMap, ops::Range};
 

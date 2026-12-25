@@ -16,9 +16,18 @@ target/release/neoc main.luau
 Where Luau can, neoc compiles a script to native code before it runs. `neoc --no-native main.luau` leaves that out: a large script then starts sooner,
 but a busy one takes longer.
 
-`target/release/neoc install example/pears` adds a package from GitHub to a project. Then `require("@pears")` loads its `init.luau`, if it has one, and
-`require("@pears/seeds")` its file `seeds.luau`, if the package does not name itself otherwise: the names are in `.luaurc`, or in `.config.luau` if the project has that. Give the script that
-you start another name than `init.luau`: Luau looks for the names in an `init.luau` in the folder above, and not next to it.
+To use a package from GitHub in a project:
+
+```sh
+target/release/neoc install example/pears
+echo 'print(require("@pears"))' > main.luau
+target/release/neoc main.luau
+```
+
+- `require("@pears")` loads the package's `init.luau`, if it has one, and `require("@pears/seeds")` its file `seeds.luau`.
+- A package can give itself another name. The names are in `.luaurc`, or in `.config.luau` if the project has that.
+- The script that you start must not be called `init.luau`: Luau looks for the names of that in the folder above, and not next to it.
+- [Publish a package](docs/publish-a-package.md) of your own.
 
 A script needs a permission to reach files, the network, other programs or environment variables, as in `neoc --allow=read,network main.luau`.
 [What each one allows](requirements/features/017-decide-what-a-script-may-reach.feature), and what this cannot promise. Loading Luau files

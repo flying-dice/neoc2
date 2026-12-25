@@ -11,8 +11,9 @@ use tempfile::{TempDir, TempPath};
 
 use crate::{
     Error,
+    disk::{has_content, has_file, in_file, make_folder},
     layout::PACKAGES,
-    project::{Project, has_content, has_file, in_file, make_folder},
+    project::Project,
 };
 
 /// Changes to a project that are taken back unless all of them succeed.

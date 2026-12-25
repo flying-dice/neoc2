@@ -1,6 +1,6 @@
 use std::{
     env,
-    fs::{self, File, OpenOptions},
+    fs::{File, OpenOptions},
     io::{self, ErrorKind, Read},
     path::{Path, PathBuf},
 };
@@ -9,6 +9,7 @@ use tempfile::TempDir;
 
 use crate::{
     Error,
+    disk::{LARGEST_FILE, check_readable, has_content, has_file, in_file, make_folder, subfolders},
     layout::{DEPTH, PACKAGES, RECORD, folder_from_project, record_of},
     lock::Package,
     manifest,
@@ -17,9 +18,6 @@ use crate::{
 /// In [`PACKAGES`]. Whoever has locked it can change the project. It is never removed, because another program could be
 /// waiting for it.
 const ACCESS_LOCK: &str = ".lock";
-
-/// In bytes, for files of the user and `neoc.lock`.
-const LARGEST_FILE: usize = 1 << 24;
 
 /// A folder with a manifest, or the one to get it.
 pub struct Project {
@@ -137,74 +135,6 @@ impl Project {
             .tempdir_in(&self.folder);
         folder.map_err(|error| in_file(&self.folder, &error))
     }
-}
-
-/// For a file of the user or `neoc.lock`, when it is read or written.
-pub fn check_readable(length: usize) -> io::Result<()> {
-    if length > LARGEST_FILE {
-        return Err(io::Error::other(format!(
-            "it has more than {} MB",
-            LARGEST_FILE >> 20
-        )));
-    }
-    Ok(())
-}
-
-/// Whether there is a file. Anything else with that name is an error, so that neoc reads and changes nothing outside of
-/// the project, where a link can lead, and waits for no pipe.
-pub fn has_file(path: &Path) -> io::Result<bool> {
-    match path.symlink_metadata() {
-        Ok(found) if found.is_file() => Ok(true),
-        Ok(_) => Err(io::Error::other(
-            "neoc needs a file here, not a link or a folder",
-        )),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(error),
-    }
-}
-
-/// Whether there is a file with exactly this content. Does not read one of another size.
-pub fn has_content(path: &Path, content: &[u8]) -> io::Result<bool> {
-    Ok(has_file(path)?
-        && fs::metadata(path)?.len() == content.len() as u64
-        && fs::read(path)? == content)
-}
-
-/// Empty if there is no such folder.
-fn subfolders(folder: &Path) -> io::Result<Vec<PathBuf>> {
-    let mut subfolders = Vec::new();
-    match folder.symlink_metadata() {
-        Ok(found) if found.is_dir() => {}
-        Ok(_) => return Err(not_a_folder()),
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(subfolders),
-        Err(error) => return Err(error),
-    }
-    for entry in fs::read_dir(folder)? {
-        let entry = entry?;
-        if entry.file_type()?.is_dir() {
-            subfolders.push(entry.path());
-        }
-    }
-    Ok(subfolders)
-}
-
-fn not_a_folder() -> io::Error {
-    io::Error::other("neoc needs a folder of its own here, not a link or a file")
-}
-
-/// Makes a folder for packages, unless it is there. Returns whether it did. A link is an error, because neoc changes and
-/// removes what is in its folders.
-pub fn make_folder(folder: &Path) -> io::Result<bool> {
-    match fs::create_dir(folder) {
-        Ok(()) => Ok(true),
-        Err(error) if error.kind() != ErrorKind::AlreadyExists => Err(error),
-        Err(_) if folder.symlink_metadata()?.is_dir() => Ok(false),
-        Err(_) => Err(not_a_folder()),
-    }
-}
-
-pub fn in_file(path: &Path, reason: &dyn std::fmt::Display) -> Error {
-    format!("{}: {reason}", path.display())
 }
 
 #[cfg(test)]
