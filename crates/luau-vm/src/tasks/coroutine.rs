@@ -76,8 +76,8 @@ unsafe extern "C-unwind" fn resume(l: *mut lua_State) -> c_int {
     }
 }
 
-/// A turn that a coroutine still has when it has ended would keep its arguments in memory until then. This takes the turn away at the end of the
-/// scope, also when an error of Luau leaves that.
+/// The schedule must not hold a coroutine that has ended, whose arguments would also stay in memory. This takes the turn of one away at the end of
+/// the scope, also when an error of Luau leaves that.
 ///
 /// `l` must be running a call, and the coroutine must stay alive as long as this.
 struct UnscheduleIfEnded {

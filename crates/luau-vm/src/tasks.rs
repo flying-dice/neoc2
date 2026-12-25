@@ -362,7 +362,7 @@ unsafe fn settle(l: *mut lua_State, mut coroutine: Coroutine, mut status: c_int)
             // Not so if it could not be resumed at all, such as with too many inside each other.
             let has_ended = status == LUA_OK || lua_costatus(l, coroutine) == LUA_COERR;
             if has_ended {
-                // Else a turn that it still has would keep its arguments in memory until then.
+                // The schedule must not hold one that has ended. Its arguments would also stay in memory.
                 unschedule(l, coroutine);
             }
             let has_finalizers = has_ended && lua_hasfinalizers(coroutine) != 0;
