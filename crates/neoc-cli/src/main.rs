@@ -3,7 +3,15 @@ mod files;
 mod lute;
 mod program;
 
-use std::{error::Error, ffi::CString, fs, path::Path, process::ExitCode, thread};
+use std::{
+    error::Error,
+    ffi::CString,
+    fs,
+    io::{self, Write},
+    path::Path,
+    process::ExitCode,
+    thread,
+};
 
 use luau_vm::{Files, Module, Permissions, Vm};
 
@@ -14,23 +22,19 @@ const MODULES: &[Module] = &[lute::MODULE, program::MODULE];
 const USAGE: &str = "usage: neoc [--no-native] [--allow=PERMISSION,...] FILE [ARGUMENT...]";
 
 fn main() -> ExitCode {
-    let arguments = match Arguments::get() {
-        Ok(arguments) => arguments,
-        Err(error) => {
-            eprintln!("{error}\n{USAGE}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let Some(file) = arguments.of_script.first().map(Path::new) else {
-        eprintln!("{USAGE}");
-        return ExitCode::FAILURE;
-    };
-    if let Err(error) = run_with_enough_stack(file, arguments) {
-        eprintln!("{error}");
-        return ExitCode::FAILURE;
-    }
     // Returning, unlike `process::exit`, writes out what C still holds of the script's output.
-    ExitCode::SUCCESS
+    let Err(error) = run_command_line() else {
+        return ExitCode::SUCCESS;
+    };
+    // If nobody can read the error, the status still says it. `eprintln!` would panic.
+    let _ = writeln!(io::stderr(), "{error}");
+    ExitCode::FAILURE
+}
+
+fn run_command_line() -> Outcome {
+    let arguments = Arguments::get().map_err(|error| format!("{error}\n{USAGE}"))?;
+    let file = arguments.of_script.first().ok_or(USAGE)?;
+    run_with_enough_stack(Path::new(file), arguments)
 }
 
 type Outcome = Result<(), Box<dyn Error + Send + Sync>>;

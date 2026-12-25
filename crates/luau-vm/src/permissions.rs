@@ -120,7 +120,8 @@ unsafe extern "C-unwind" fn refuse(l: *mut lua_State) -> c_int {
         unsafe {
             let mut message = text_at(l, FIRST_UPVALUE);
             // A module between this and the script, such as one of a library, says nothing about the script. So
-            // the error names the callers too. `raise` names the first one.
+            // the error names the callers too. `raise` names the first one. A coroutine and a file that is loading run
+            // in a thread of their own, and the callers end there.
             for level in 2..2 + MOST_CALLERS {
                 luaL_where(l, level);
                 let place = text_at(l, -1);

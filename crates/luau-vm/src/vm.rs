@@ -290,7 +290,8 @@ impl Offer {
     }
 
     /// Says which permissions a script needs to call this, all of them together. `&[]` is for a function that reaches
-    /// nothing outside of the script.
+    /// nothing outside of the script, and for one that tells what the host lets every script know, such as the
+    /// current folder.
     ///
     /// Nothing checks what you say here. Think of everything that the function calls: one that only looks whether
     /// a file is there reads the disk.
