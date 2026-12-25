@@ -8,7 +8,7 @@
 #include "lobject.h"
 #include "lstate.h"
 
-static int run(lua_State* L)
+static int run_finalizers(lua_State* L)
 {
     // While it runs, a script can get it with `debug.info`. But only its first call has the arguments that it needs, and that is on this state.
     if (lua_tothread(L, lua_upvalueindex(1)) != L)
@@ -20,7 +20,7 @@ static int run(lua_State* L)
     return luaD_runfinalizers(L, /* returnstatus */ true);
 }
 
-static int go_on(lua_State* L, int status)
+static int resume_finalizers(lua_State* L, int status)
 {
     if (status != LUA_OK)
         luaD_throw(L, status);
@@ -35,7 +35,7 @@ extern "C" int move_finalizers(lua_State* L, lua_State* from, lua_State* to)
 {
     lua_pushthread(to);
     lua_xmove(to, L, 1);
-    lua_pushcclosurek(L, run, "finalize", 1, go_on);
+    lua_pushcclosurek(L, run_finalizers, "finalize", 1, resume_finalizers);
     lua_xmove(L, to, 1);
 
     bool has_failed = from->status != LUA_OK;

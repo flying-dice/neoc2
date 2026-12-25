@@ -688,6 +688,52 @@ fn a_text_stays_as_long_as_its_call() {
     assert_eq!(notes(source), "true true");
 }
 
+/// Without a chance for the loop to tidy up.
+#[test]
+fn a_call_that_never_goes_on_lets_go_of_its_texts() {
+    async fn two(_: &str, _: f64) {}
+    let mut vm = vm();
+    vm.offer_async(c"two", two).unwrap();
+    vm.limit(Limits {
+        memory: Some(8 << 20),
+        ..Limits::default()
+    });
+    let source = "
+        local function text(n) return string.rep(tostring(n), 100000) end
+        for n = 100, 400 do
+            coroutine.close(task.spawn(echo, 1000, text(n)))
+            assert(not pcall(two, text(-n), 'no number'))
+        end
+        note('done')";
+    assert_eq!(run_in(&mut vm, source), ("done".into(), Ok(())));
+}
+
+/// The future of a call can still use its texts when it is dropped.
+#[test]
+fn a_call_that_is_cancelled_is_dropped_at_once() {
+    struct Notes<'call>(&'call str);
+    impl Drop for Notes<'_> {
+        fn drop(&mut self) {
+            NOTES.with_borrow_mut(|notes| notes.push(self.0.to_owned()));
+        }
+    }
+    async fn hold(text: &str) {
+        let _notes = Notes(text);
+        pending::<()>().await;
+    }
+    let mut vm = vm();
+    vm.offer_async(c"hold", hold).unwrap();
+    let source = "
+        local call = task.spawn(hold, 'clo' .. 'sed')
+        task.wait()
+        coroutine.close(call)
+        note('then')
+        task.spawn(hold, 'at the' .. ' end')
+        task.wait()
+        error('over')";
+    assert_eq!(run_in(&mut vm, source).0, "closed then at the end");
+}
+
 #[test]
 fn coroutines_that_ended_before_their_turn_are_not_kept() {
     let source = "
@@ -776,8 +822,6 @@ fn the_limit_of_the_memory_names_the_line_of_the_task() {
     assert_eq!(run_in(&mut vm, source), ("done".into(), Ok(())));
 }
 
-/// Valgrind sees what leaks, and what is used after it was freed.
-
 #[test]
 fn a_limit_also_ends_what_shows_an_error() {
     let mut vm = vm();
@@ -799,6 +843,7 @@ fn a_limit_also_ends_what_shows_an_error() {
     assert!(start.elapsed() < Duration::from_secs(30));
 }
 
+/// Valgrind sees what leaks, and what is used after it was freed.
 #[test]
 fn running_out_of_memory_leaves_the_vm_in_order() {
     let mut vm = with_functions(Vm::without_native_code().unwrap());

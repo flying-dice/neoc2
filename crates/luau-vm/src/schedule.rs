@@ -67,6 +67,7 @@ enum ResumeWhen {
 }
 
 /// The runtime would only drop a call that is aborted when the script waits. So the schedule has a part in it, and drops it at once.
+/// The call can borrow what is on the stack of its coroutine.
 struct StartedCall {
     call: Rc<RefCell<Option<Call>>>,
     task: AbortHandle,
@@ -405,8 +406,8 @@ impl Schedule {
     /// Makes the runtime when it is first needed. That fails on a thread of tokio.
     fn background_or_start(&mut self) -> io::Result<&mut Background> {
         if self.background.is_none() {
-            // Tokio would panic if this thread is already running something of another runtime. It only tells whether one is around, which is also
-            // so in `spawn_blocking`.
+            // Tokio would panic if this thread is already running something of another runtime. `Handle::try_current` only tells whether one is
+            // around, so this also refuses the threads of `spawn_blocking`.
             if Handle::try_current().is_ok() {
                 return Err(io::Error::other(
                     "the program runs this script inside async code; give it a thread of its own",

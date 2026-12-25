@@ -470,8 +470,8 @@ macro_rules! async_by_reference {
             type Kept = KeptText<$Type>;
 
             fn keep(state: &State<'_>, argument: c_int) -> KeptText<$Type> {
-                // SAFETY: this reads the text from the argument.
-                unsafe { state.keep_text(Self::hold(state, argument), argument) }
+                // SAFETY: the text is that of the argument, and only the future of this call gets what this returns.
+                unsafe { KeptText::new(Self::hold(state, argument)) }
             }
 
             fn lend_kept(kept: &KeptText<$Type>) -> &$Type {

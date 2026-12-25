@@ -5,7 +5,6 @@
 //! happens there, and values are then moved to the coroutine, which never raises.
 
 use std::{
-    cell::RefCell,
     ffi::{CStr, c_int},
     io::{self, Write},
     mem,
@@ -28,6 +27,8 @@ use crate::{
     worker::{NewVm, Role, Serving, Workers},
 };
 
+mod coroutine;
+
 pub(crate) struct Tasks {
     pub limiter: Rc<Limiter>,
     pub schedule: Schedule,
@@ -43,8 +44,6 @@ pub(crate) struct Tasks {
     pub has_failed_task: Arc<AtomicBool>,
     /// Tells of such an error, when it happens.
     pub report: Rc<dyn Fn(&str)>,
-    /// References to texts that no call needs any more. A call can end while Luau or the schedule is in use, so it only leaves them here.
-    released_texts: Rc<RefCell<Vec<c_int>>>,
     /// Scripts have numbers for times, counted from here.
     start: Instant,
     /// Makes the VM of each worker, if there can be any.
@@ -68,7 +67,6 @@ impl Tasks {
             has_failed_task: Arc::default(),
             // If nobody can read it, the result of the script still says that there was one.
             report: Rc::new(|error| drop(writeln!(io::stderr(), "{error}"))),
-            released_texts: Rc::default(),
             start: Instant::now(),
             new_vm: None,
             workers: Workers::default(),
@@ -78,54 +76,21 @@ impl Tasks {
     }
 }
 
-/// A text of Luau that an async call borrows. Copies would be memory that Luau does not know of, which a script could fill with many
-/// calls that wait.
-pub struct KeptText<T: ?Sized> {
-    text: NonNull<T>,
-    reference: c_int,
-    released: Rc<RefCell<Vec<c_int>>>,
-}
+/// A text of Luau that an async call borrows: an argument of the call. It stays on the stack of the coroutine that waits. So nothing else keeps
+/// it, or has to let go of it. Copies would be memory that Luau does not know of, which a script could fill with many calls that wait.
+pub struct KeptText<T: ?Sized>(NonNull<T>);
 
 impl<T: ?Sized> KeptText<T> {
+    /// # Safety
+    /// The text must be an argument of the running call of Luau. What this returns must be gone when that call is, so it may only be in the
+    /// future of [`wait_for_call`].
+    pub(crate) unsafe fn new(text: &T) -> Self {
+        Self(text.into())
+    }
+
     pub fn get(&self) -> &T {
-        // SAFETY: `keep_text` made this. Luau never moves or changes a text, and keeps it while there is a reference to it.
-        unsafe { self.text.as_ref() }
-    }
-}
-
-impl<T: ?Sized> Drop for KeptText<T> {
-    fn drop(&mut self) {
-        self.released.borrow_mut().push(self.reference);
-    }
-}
-
-/// # Safety
-/// `l` must be running a call, and the text must be that of this argument. What this returns must be gone before the VM is.
-pub(crate) unsafe fn keep_text<T: ?Sized>(
-    l: *mut lua_State,
-    text: NonNull<T>,
-    argument: c_int,
-) -> KeptText<T> {
-    // SAFETY: as above.
-    unsafe {
-        release_texts(l);
-        let reference = lua_ref(l, argument);
-        KeptText {
-            text,
-            reference,
-            released: with_tasks(l, |tasks| tasks.released_texts.clone()),
-        }
-    }
-}
-
-/// # Safety
-/// `l` must belong to a VM with [`install`]ed tasks.
-unsafe fn release_texts(l: *mut lua_State) {
-    // SAFETY: as above, and nothing uses these references any more.
-    unsafe {
-        for reference in with_tasks(l, |tasks| tasks.released_texts.take()) {
-            lua_unref(l, reference);
-        }
+        // SAFETY: as for `new`. Luau never moves or changes a text, and keeps it while it is on a stack.
+        unsafe { self.0.as_ref() }
     }
 }
 
@@ -180,21 +145,7 @@ pub(crate) unsafe fn install(l: *mut lua_State, tasks: *mut Tasks) {
     // SAFETY: as above. There is room for the few values pushed here.
     unsafe {
         (*lua_callbacks(l)).userdata = tasks.cast();
-        lua_getfield(l, LUA_GLOBALSINDEX, c"coroutine".as_ptr());
-        for (name, call, resume) in [
-            (
-                c"close",
-                close as lua_CFunction,
-                Some(finish_close as lua_Continuation),
-            ),
-            (c"resume", coroutine_resume, Some(finish_coroutine_resume)),
-            (c"wrap", coroutine_wrap, None),
-        ] {
-            lua_getfield(l, -1, name.as_ptr());
-            lua_pushcclosurek(l, Some(call), name.as_ptr(), 1, resume);
-            lua_setfield(l, -2, name.as_ptr());
-        }
-        lua_settop(l, -2);
+        coroutine::replace(l);
     }
 }
 
@@ -285,7 +236,6 @@ unsafe fn release_all(main: *mut lua_State) {
         for anchor in anchors {
             release(main, anchor);
         }
-        release_texts(main);
         for reference in [error, script].into_iter().flatten() {
             lua_unref(main, reference);
         }
@@ -320,7 +270,6 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
             if let Some(failure) = with_tasks(main, |tasks| tasks.schedule.take_watch_failure()) {
                 return Err(failure);
             }
-            release_texts(main);
             let end = with_tasks(main, |tasks| tasks.schedule.end_of_round());
             while let Some(turn) = with_tasks(main, |tasks| tasks.schedule.next(end)) {
                 let mut turn = Some(turn);
@@ -554,7 +503,8 @@ unsafe fn move_arguments(l: *mut lua_State, coroutine: Coroutine, count: c_int) 
 }
 
 /// Starts to wait for an async Rust function. The C function that calls this must return the result at once, and must have
-/// [`finish_wait_for_call`] as its continuation.
+/// [`finish_wait_for_call`] as its continuation. Its arguments stay on the stack until then, which is after the end of the call: the schedule
+/// drops that before anything resumes or closes the coroutine.
 ///
 /// # Safety
 /// `l` must be running a call.
@@ -718,104 +668,6 @@ unsafe extern "C-unwind" fn finish_wait(l: *mut lua_State, _: c_int) -> c_int {
     }
     1
 }
-
-/// Luau's own `coroutine.close`, which is the first upvalue, but it also takes the coroutine out of the schedule.
-unsafe extern "C-unwind" fn close(l: *mut lua_State) -> c_int {
-    // SAFETY: called by Luau.
-    unsafe {
-        let coroutine = lua_tothread(l, 1);
-        // Luau refuses any other one.
-        let can_close = !coroutine.is_null()
-            && (lua_costatus(l, coroutine) == LUA_COSUS || has_ended(l, coroutine));
-        if can_close {
-            unschedule(l, coroutine);
-            set_waiting(coroutine, false);
-        }
-        call_in_place(l, FIRST_UPVALUE)
-    }
-}
-
-unsafe extern "C-unwind" fn finish_close(l: *mut lua_State, status: c_int) -> c_int {
-    // SAFETY: called by Luau, for the function that `close` has called.
-    unsafe { continue_in_place(l, FIRST_UPVALUE, status) }
-}
-
-/// Luau's own `coroutine.resume`, which is the first upvalue, but for coroutines that wait.
-unsafe extern "C-unwind" fn coroutine_resume(l: *mut lua_State) -> c_int {
-    // SAFETY: called by Luau.
-    unsafe {
-        let coroutine = lua_tothread(l, 1);
-        if !coroutine.is_null() && is_waiting(coroutine) {
-            lua_pushboolean(l, 0);
-            lua_pushstring(l, RESUMES_WAITING.as_ptr());
-            return 2;
-        }
-        call_in_place(l, FIRST_UPVALUE)
-    }
-}
-
-unsafe extern "C-unwind" fn finish_coroutine_resume(l: *mut lua_State, status: c_int) -> c_int {
-    // SAFETY: called by Luau, for the function that `coroutine_resume` has called.
-    unsafe { continue_in_place(l, FIRST_UPVALUE, status) }
-}
-
-/// Luau's own `coroutine.wrap`, which is the first upvalue, but for coroutines that wait.
-unsafe extern "C-unwind" fn coroutine_wrap(l: *mut lua_State) -> c_int {
-    /// Behind the coroutine, which is all that Luau's function has.
-    const LUAU_FUNCTION: c_int = FIRST_UPVALUE - 1;
-
-    unsafe extern "C-unwind" fn resume_wrapped(l: *mut lua_State) -> c_int {
-        // SAFETY: called by Luau, with these upvalues.
-        unsafe {
-            if is_waiting(lua_tothread(l, FIRST_UPVALUE)) {
-                raise(l, &RESUMES_WAITING.to_string_lossy());
-            }
-            call_in_place(l, LUAU_FUNCTION)
-        }
-    }
-    unsafe extern "C-unwind" fn finish_wrapped(l: *mut lua_State, status: c_int) -> c_int {
-        // SAFETY: as above.
-        unsafe { continue_in_place(l, LUAU_FUNCTION, status) }
-    }
-
-    // SAFETY: called by Luau, which gives each call room for a few values.
-    unsafe {
-        call_in_place(l, FIRST_UPVALUE);
-        if lua_getupvalue(l, -1, 1).is_null() || lua_tothread(l, -1).is_null() {
-            raise(l, "this version of Luau has another `coroutine.wrap`");
-        }
-        lua_insert(l, -2);
-        lua_pushcclosurek(
-            l,
-            Some(resume_wrapped),
-            ptr::null(),
-            2,
-            Some(finish_wrapped),
-        );
-    }
-    1
-}
-
-/// Runs a C function of Luau's library as if Luau had called that and not the one that is running. So its errors name the right line, it
-/// costs next to nothing, and no script can get at it with `debug.info`.
-///
-/// # Safety
-/// `l` must be running a call of a function with this upvalue, which must be a C function. It gets the same upvalues. If it can
-/// yield, the running one needs a continuation with [`continue_in_place`].
-unsafe fn call_in_place(l: *mut lua_State, upvalue: c_int) -> c_int {
-    // SAFETY: as above.
-    unsafe { lua_tocfunction(l, upvalue).map_or(0, |function| function(l)) }
-}
-
-/// # Safety
-/// Only in the continuation of a function that called [`call_in_place`] with this upvalue.
-unsafe fn continue_in_place(l: *mut lua_State, upvalue: c_int, status: c_int) -> c_int {
-    // SAFETY: as above.
-    unsafe { continuation_at(l, upvalue).map_or(0, |go_on| go_on(l, status)) }
-}
-
-/// What Luau says of a coroutine with another status.
-const RESUMES_WAITING: &CStr = c"cannot resume waiting coroutine";
 
 /// Whether only the loop may resume this coroutine. Asked at each resumption, so it is with the coroutine and not in the schedule.
 ///
