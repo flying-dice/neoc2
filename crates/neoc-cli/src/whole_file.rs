@@ -208,13 +208,13 @@ mod tests {
     }
 
     #[test]
-    fn only_a_lock_that_the_system_cannot_give_is_no_reason_to_wait() {
+    fn a_lock_fails_at_once_if_unsupported_and_else_after_a_few_tries() {
         let tries = std::cell::Cell::new(0);
-        let fail_with = |kind: io::ErrorKind, most: usize| {
+        let fail_with = |kind: io::ErrorKind, failures: usize| {
             tries.set(0);
             wait_for_lock(|| {
                 tries.set(tries.get() + 1);
-                let is_over = tries.get() > most;
+                let is_over = tries.get() > failures;
                 is_over
                     .then_some(())
                     .ok_or_else(|| TryLockError::Error(kind.into()))

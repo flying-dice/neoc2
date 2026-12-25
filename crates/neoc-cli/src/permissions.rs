@@ -259,7 +259,7 @@ impl Permissions for Grants {
                 name: module,
                 place,
                 line: line.as_deref(),
-                file: self.file.shown_path(),
+                project_file: self.file.shown_path(),
             };
             let answer = question.ask();
             if answer != Answer::No {

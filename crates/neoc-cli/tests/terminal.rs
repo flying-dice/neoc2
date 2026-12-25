@@ -32,7 +32,7 @@ fn run_in(project: &str, dir: &Path, size: (u16, u16), answers: &[&str]) -> Stri
     neoc.arg("main.luau");
     let shown = talk(neoc, project, dir, size, |shown, controller| {
         if shown.ends_with(b"> ") {
-            let answer = answers.next().map_or("\n", |answer| answer);
+            let answer = answers.next().expect("there is one question too many");
             controller.write_all(answer.as_bytes()).unwrap();
         }
     });
@@ -261,7 +261,7 @@ fn nobody_is_asked_if_the_output_could_come_later() {
 }
 
 #[test]
-fn after_what_is_no_answer_the_whole_question_comes_again() {
+fn an_invalid_answer_repeats_the_whole_question() {
     let dir = shop("require('@lute/process') print('loaded')", None);
     let shown = run(dir.path(), &["yes\n", "o\n"]);
     assert_eq!(

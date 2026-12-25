@@ -59,8 +59,8 @@ pub enum Question<'a> {
         place: &'a str,
         /// What the script has there, if that is known.
         line: Option<&'a str>,
-        /// Where the answer "always" is kept.
-        file: &'a Path,
+        /// The project's file, to which the answer "always" adds the module.
+        project_file: &'a Path,
     },
     /// Whether what a project's file lists counts.
     ProjectFile {
@@ -108,7 +108,7 @@ impl Question<'_> {
         }
     }
 
-    /// `None` if what was typed is not one of the answers.
+    /// `None` if what was typed is not one of the answers, or the names were not on the screen any more.
     fn show_and_read(&self) -> io::Result<Option<Answer>> {
         let text = self.text();
         let terminal = Terminal::silenced()?;
@@ -124,7 +124,9 @@ impl Question<'_> {
         let input = terminal.into_input()?;
         write!(io::stderr(), "{MARK}")?;
         io::stderr().flush()?;
-        read_answer(&mut BufReader::new(input))
+        let answer = read_answer(&mut BufReader::new(input))?;
+        // Somebody can also change the size while neoc waits.
+        Ok(answer.filter(|answer| *answer == Answer::No || self.fits(&text)))
     }
 
     /// Whether all names are on the screen. If there is only one, the last line has it, and a terminal that does not say
@@ -148,7 +150,7 @@ impl Question<'_> {
                 name,
                 place,
                 line,
-                file,
+                project_file,
             } => {
                 let name = visible(name);
                 let mut text = format!("A script wants to load {name}\n");
@@ -164,7 +166,7 @@ impl Question<'_> {
                     }
                     text.push('\n');
                 }
-                (text, name, file)
+                (text, name, project_file)
             }
             Self::ProjectFile { path, names, store } => {
                 let mut text = format!("{} asks for:\n", visible_path(path));
@@ -275,7 +277,7 @@ mod tests {
                 name: odd,
                 place: odd,
                 line: Some(odd),
-                file: Path::new(odd),
+                project_file: Path::new(odd),
             },
             Question::ProjectFile {
                 path: Path::new(odd),

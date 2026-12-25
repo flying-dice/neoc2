@@ -68,8 +68,8 @@ pub fn accept(store: &Path, project_file: &Path, names: &[&str]) -> Result<(), S
     })
 }
 
-/// Makes the folder for the answers if it is not there. Fails if one about this file could not be kept, or would not count
-/// later. Gives the path to write to, and the key for it.
+/// Makes the folder for the answers if it is not there. Fails if answers in it would not count later, or if there can be none
+/// about this file. Gives the path to write to, and the key for it.
 pub fn prepare_store(store: &Path, project_file: &Path) -> Result<(PathBuf, String), String> {
     let key = key(project_file)?;
     if let Some(folder) = store.parent() {
@@ -127,7 +127,7 @@ fn private_store(store: &Path) -> io::Result<PathBuf> {
     }
 }
 
-/// On Windows, the folder for configuration belongs to one person.
+/// Nothing is checked on Windows yet. `%APPDATA%` is private only as long as nobody changes who can write to it.
 #[cfg(not(unix))]
 fn private_store(store: &Path) -> io::Result<PathBuf> {
     Ok(store.to_owned())
