@@ -108,6 +108,8 @@ return (nil :: any) :: {
         --- If it fails, the `code` of the error is the name of its kind, or else `kind_with_words`.
         kind_with_words_of_its_own: () -> (),
         --- If it fails, the `code` of the error is `http_parse_error`.
+        later: (string) -> number,
+        --- If it fails, the `code` of the error is `http_parse_error`.
         name_of_the_type: (string) -> number,
         --- If it fails, the `code` of the error is `http_error`.
         name_with_a_line: () -> (),
@@ -152,12 +154,14 @@ return (nil :: any) :: {
             count: () -> number,
         },
         borrows: (text: string, string) -> string,
+        borrows_for_later: (text: string, string) -> string,
         bytes: (text: string) -> string,
         ends: () -> (),
         --- Luau ends a comment here, not_a_name: string,
         --- two spaces are a line break,  
         --- and here, not_a_name: string,
         ends_of_comments: () -> (),
+        later: () -> (),
         like_c: (number: number) -> number,
         --- Names that Rust or Luau only takes with something around them.
         names: {
@@ -168,6 +172,7 @@ return (nil :: any) :: {
                 plain: () -> (),
             },
         },
+        never_later: () -> (),
         nothing: () -> (),
         numbers: (whole: number, exact: number | u64, position: number, any: number) -> i64,
         optional: (value: number?) -> number?,
