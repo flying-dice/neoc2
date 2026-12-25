@@ -56,7 +56,11 @@ pub enum Returns {
     /// It can be a `&'static str`, but `luau-vm` only takes a text that was an argument.
     Text,
     /// A value that the script holds from now on.
-    Object,
+    Object {
+        /// Its type, if the crate has a name for it. With that, rustc refuses the binding if the path leads to another
+        /// function than the bindgen saw, such as a variant that hides it.
+        named: Option<String>,
+    },
     /// An `Option`.
     Optional(Box<Self>),
     Pair(Box<[Self; 2]>),
@@ -65,19 +69,24 @@ pub enum Returns {
 }
 
 impl Returns {
-    /// Whether `luau-vm` takes the result as the function gives it.
-    pub fn is_as_it_is(&self) -> bool {
+    /// The type, if `luau-vm` takes it as the function gives it.
+    pub fn as_it_is(&self) -> Option<String> {
         match self {
-            Self::AsItIs(_) => true,
-            Self::Never | Self::Text | Self::Object => false,
-            Self::Optional(inside) => inside.is_as_it_is(),
-            Self::Pair(both) => both.iter().all(Self::is_as_it_is),
+            Self::AsItIs(of) => Some(of.clone()),
+            Self::Never | Self::Text | Self::Object { .. } => None,
+            Self::Optional(inside) => {
+                Some(format!("::std::option::Option<{}>", inside.as_it_is()?))
+            }
+            Self::Pair(both) => {
+                let [one, other] = &**both;
+                Some(format!("({}, {})", one.as_it_is()?, other.as_it_is()?))
+            }
         }
     }
 
     fn has_object(&self) -> bool {
         match self {
-            Self::Object => true,
+            Self::Object { .. } => true,
             Self::Never | Self::Text | Self::AsItIs(_) => false,
             Self::Optional(inside) => inside.has_object(),
             Self::Pair(both) => both.iter().any(Self::has_object),
@@ -87,7 +96,7 @@ impl Returns {
     /// What makes the value of an expression one for `luau-vm`.
     fn convert(&self, value: &str) -> String {
         match self {
-            _ if self.is_as_it_is() => value.to_owned(),
+            _ if self.as_it_is().is_some() => value.to_owned(),
             Self::Optional(inside) => {
                 let conversion = inside.conversion();
                 format!("::std::option::Option::map({value}, {conversion})")
@@ -106,7 +115,8 @@ impl Returns {
         match self {
             Self::Never => "|never| -> () { never }".to_owned(),
             Self::Text => "::std::borrow::ToOwned::to_owned".to_owned(),
-            Self::Object => "::luau_vm::Object::new".to_owned(),
+            Self::Object { named: Some(of) } => format!("::luau_vm::Object::<{of}>::new"),
+            Self::Object { named: None } => "::luau_vm::Object::new".to_owned(),
             _ => format!("|result| {}", self.convert("result")),
         }
     }
@@ -131,10 +141,13 @@ impl Fitting<'_> {
     }
 
     fn for_plain_result(&self, typed: &str, call: &str) -> Alternatives {
-        let closure = match &self.result_in_source {
-            Returns::Never => format!("|{typed}| -> () {{ {call} }}"),
-            Returns::AsItIs(result) => format!("|{typed}| -> {result} {{ {call} }}"),
-            returns => format!("|{typed}| {}", returns.convert(call)),
+        let returns = &self.result_in_source;
+        let closure = if let Some(result) = returns.as_it_is() {
+            format!("|{typed}| -> {result} {{ {call} }}")
+        } else if let Returns::Never = returns {
+            format!("|{typed}| -> () {{ {call} }}")
+        } else {
+            format!("|{typed}| {}", returns.convert(call))
         };
         let mut passed = self.parameters.iter().map(|(_, passed)| passed);
         let needs_closure = self.is_generic
@@ -157,7 +170,7 @@ impl Fitting<'_> {
     /// rustc refuses it if the path leads to something else, such as a variant that hides the function.
     fn for_fallible_result(&self, typed: &str, call: &str, code: &str) -> Alternatives {
         let returns = &self.result_in_source;
-        let call = if returns.is_as_it_is() {
+        let call = if returns.as_it_is().is_some() {
             call.to_owned()
         } else {
             format!(

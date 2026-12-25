@@ -2,14 +2,14 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 141 | 105 |
+| all | 143 | 107 |
 | associated constant | 0 | 2 |
-| associated function | 8 | 5 |
+| associated function | 8 | 6 |
 | associated type | 0 | 6 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
-| enum | 4 | 0 |
-| field | 0 | 10 |
+| enum | 5 | 0 |
+| field | 0 | 11 |
 | function | 68 | 55 |
 | method | 12 | 8 |
 | module | 12 | 0 |
@@ -18,7 +18,7 @@
 | trait | 0 | 8 |
 | type alias | 1 | 3 |
 | union | 2 | 0 |
-| variant | 1 | 4 |
+| variant | 2 | 4 |
 
 ## Every public item
 
@@ -140,6 +140,10 @@
 - variant `signatures::held::Choice::Unit`: not available: scripts only get functions
 - struct `signatures::held::Coin`: a table
 - method `signatures::held::Coin::worth`: offered as `(Coin) -> u32`
+- enum `signatures::held::Hiding`: a table
+- variant `signatures::held::Hiding::Make`: offered as `(f64) -> Hiding`
+- associated function `signatures::held::Hiding::Make`: not available: rustc refuses it: mismatched types
+- field `signatures::held::Hiding::Make::0`: not available: scripts only get functions
 - struct `signatures::held::Of`: a table
 - field `signatures::held::Of::0`: not available: scripts only get functions
 - struct `signatures::held::OfOneThread`: a table

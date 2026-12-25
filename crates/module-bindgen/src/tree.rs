@@ -91,29 +91,31 @@ impl<'a> Entry<'a> {
         self.offered_on = of_functions.chain(&self.table_on).cloned().collect();
     }
 
-    /// What scripts find there on these systems.
+    /// What scripts find there on these systems. It does not know why something is not available.
     pub fn only_on(&self, on: &Systems) -> Self {
-        let functions = self.functions.iter().map(|(systems, bindings)| {
-            let systems: Systems = systems.intersection(on).cloned().collect();
-            (systems, *bindings)
-        });
+        let only = |systems: &Systems| systems.intersection(on).cloned().collect::<Systems>();
+        let functions = self.functions.iter();
+        let functions = functions.map(|(systems, bindings)| (only(systems), *bindings));
         let members = self.members.iter();
-        let mut restricted = Self {
+        let held_type = self.held_type.as_ref();
+        Self {
             documentation: self.documentation,
-            functions: functions.filter(|(on, _)| !on.is_empty()).collect(),
+            functions: functions
+                .filter(|(systems, _)| !systems.is_empty())
+                .collect(),
             members: members
                 .map(|(name, one)| (*name, one.only_on(on)))
                 .collect(),
-            held_type: self.held_type.clone(),
-            exists_on: self.exists_on.intersection(on).cloned().collect(),
-            not_available: self.not_available.clone(),
-            ..Self::default()
-        };
-        restricted.find_where_offered();
-        restricted
+            held_type: held_type.map(|(of, systems)| (*of, only(systems))),
+            table_on: only(&self.table_on),
+            offered_on: only(&self.offered_on),
+            exists_on: only(&self.exists_on),
+            not_available: Vec::new(),
+        }
     }
 
-    /// Whether it is that of a type that scripts can hold, wherever it is a table, and not also a module elsewhere.
+    /// Whether scripts can hold values of its type on every system where it is a table. On the others it can be a module, or
+    /// the table of a type that no function there takes or gives.
     pub fn is_always_of_held_type(&self) -> bool {
         let held_on = self.held_type.as_ref().map(|(_, systems)| systems);
         held_on.is_some_and(|held_on| self.table_on.is_subset(held_on))

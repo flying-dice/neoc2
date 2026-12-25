@@ -8,7 +8,6 @@
 - method `std::alloc::Layout::repeat`: offered as `(&Layout, usize) -> (Layout, usize), or the error 'layout_error'`, which a script writes as `["repeat"]`
 - method `std::alloc::Layout::repeat_packed`: offered as `(&Layout, usize) -> Layout, or the error 'layout_error'`
 - method `std::alloc::Layout::size`: offered as `(&Layout) -> usize`
-- function `std::alloc::handle_alloc_error`: offered as `(Layout) -> ()`
 - function `std::any::type_name_of_val`: offered as `(&str) -> &str`
 - function `std::ascii::escape_default`: offered as `(u8) -> std::ascii::EscapeDefault`
 - associated function `std::backtrace::Backtrace::capture`: offered as `() -> Backtrace`
@@ -1474,7 +1473,6 @@
 - associated function `std::process::Stdio::inherit`: offered as `() -> Stdio`
 - associated function `std::process::Stdio::null`: offered as `() -> Stdio`
 - associated function `std::process::Stdio::piped`: offered as `() -> Stdio`
-- function `std::process::abort`: offered as `() -> ()`
 - function `std::process::exit`: offered as `(i32) -> ()`
 - function `std::process::id`: offered as `() -> u32`
 - method `std::str::Utf8Error::error_len`: offered as `(&Utf8Error) -> Option<usize>`

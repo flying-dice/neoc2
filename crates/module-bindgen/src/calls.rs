@@ -43,6 +43,13 @@ pub struct Calls<'tcx> {
     system: System,
 }
 
+/// What Rust itself has to end the program without a chance for a script or for the program to do anything about it.
+/// No crate says in a way for us to see that it calls one of them, so this is only about a script that does so.
+const ABORTING: &[(&str, &str)] = &[
+    ("alloc", "::alloc::handle_alloc_error"),
+    ("std", "::process::abort"),
+];
+
 /// How far rustc and `luau-vm` agreed to a call before one of them refused it, in this order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Stage {
@@ -148,6 +155,10 @@ impl<'tcx> Calls<'tcx> {
         if tcx.trait_of_assoc(id).is_some() {
             return Some("it belongs to a trait".to_owned());
         }
+        let place = tcx.def_path(id).to_string_no_crate_verbose();
+        if ABORTING.contains(&(tcx.crate_name(id.krate).as_str(), &place)) {
+            return Some("it aborts the program".to_owned());
+        }
         if signature.safety().is_unsafe() && !attributes.safe_target_features {
             return Some("it is unsafe".to_owned());
         }
@@ -193,15 +204,6 @@ impl<'tcx> Calls<'tcx> {
 /// All types fit, and still nobody can make the call.
 fn refused<'tcx, T>(reason: String) -> Result<T, Stop<'tcx>> {
     Err(Stop::Refused(Stage::Whole, reason))
-}
-
-/// The short name can be one that only the crate has for it.
-fn as_it_is(value: Ty<'_>) -> Returns {
-    let start = if value.is_adt() { "::" } else { "" };
-    Returns::AsItIs(format!(
-        "{start}{}",
-        with_no_trimmed_paths!(value.to_string())
-    ))
 }
 
 /// What `None` gives a script is the same for `Option<Option<..>>`, and nothing else is there for `Option<()>`.
@@ -561,9 +563,12 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     /// What a script gets for a value, and how. `None` if it cannot have it.
     fn given(&self, value: Ty<'tcx>) -> Option<(LuauType, Returns)> {
         if let Some(of) = self.held_type(value) {
-            return Some((LuauType::Held(of), Returns::Object));
+            let definition = value.ty_adt_def();
+            let named = definition.and_then(|of| self.calls.paths_of_types.get(&of.did()));
+            let named = named.map(|path| format!("::{path}"));
+            return Some((LuauType::Held(of), Returns::Object { named }));
         }
-        let (luau, returns) = match *value.kind() {
+        Some(match *value.kind() {
             ty::Adt(option, of) if self.tcx.is_diagnostic_item(sym::Option, option.did()) => {
                 let (inside, returns) = self.given(of.type_at(0))?;
                 (or_nil(inside)?, Returns::Optional(Box::new(returns)))
@@ -585,17 +590,16 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             }
             _ if !self.implements(self.calls.value, value) => return None,
             ty::Ref(..) => (self.luau_type(value)?, Returns::Text),
-            _ => (self.luau_type(value)?, as_it_is(value)),
-        };
-        let is_as_it_is = returns.is_as_it_is();
-        Some((
-            luau,
-            if is_as_it_is {
-                as_it_is(value)
-            } else {
-                returns
-            },
-        ))
+            _ => {
+                // The short name can be one that only the crate has for it.
+                let start = if value.is_adt() { "::" } else { "" };
+                let of = with_no_trimmed_paths!(value.to_string());
+                (
+                    self.luau_type(value)?,
+                    Returns::AsItIs(format!("{start}{of}")),
+                )
+            }
+        })
     }
 
     /// The name of the error's type as a code. For every crate it is the same rule, so it makes no difference if

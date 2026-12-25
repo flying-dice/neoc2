@@ -275,7 +275,19 @@ pub mod held {
     mod private {
         pub struct Unnamed;
     }
-    /// Nobody can name its type.
+    /// The path of its function leads to the variant.
+    pub enum Hiding {
+        Make(f64),
+    }
+
+    #[expect(non_snake_case)]
+    impl Hiding {
+        pub fn Make(_: f64) -> Coin {
+            Coin
+        }
+    }
+
+    /// Rust outside of this crate has no name for its type.
     pub fn unnamed() -> private::Unnamed {
         private::Unnamed
     }

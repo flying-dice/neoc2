@@ -96,6 +96,8 @@ A line of the report says one of these:
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.
   - "a call does not meet its conditions for lifetimes": as with an argument `&'static str`. A script's text only lives for the call.
     A function can return one.
+  - "it aborts the program": that is so for `std::process::abort` and `std::alloc::handle_alloc_error`. That a function of a crate calls one of
+    them, no compiled crate says.
   - "a compiled crate does not say whether its `extern crate` is hidden": a `pub use` does say it. So what `alloc` offers is there with
     `pub extern crate alloc as inner;` and `pub use inner as alloc;`. For a crate that the package uses, `pub use other_crate;` is enough
     from edition 2018 on.
@@ -127,7 +129,7 @@ The bindings are a file of Rust source with one `luau_vm::Module` for the crate,
   are `nil`, as in any table. What is inside a refused name, or in a type without a name, a script cannot even ask for.
 - If Rust lets the caller choose a type, what the script passes decides: a number, or a text.
 - A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones,
-  and which can refuse some, such as `process::abort` and `alloc::handle_alloc_error` of std, which end the program. The types do not know of that.
+  and which can refuse some, such as `thread::park` of std. The types do not know of that.
 
 ## Values that scripts hold
 
