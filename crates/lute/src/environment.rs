@@ -4,8 +4,6 @@
 //! because another thread can read it meanwhile. The changes belong to a thread, because `neoc` gives each VM a thread of
 //! its own, which ends with it. So no script gets those of another VM.
 
-#[cfg(windows)]
-use std::cmp::Ordering;
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -13,6 +11,8 @@ use std::{
     ffi::{OsStr, OsString},
     process::Command,
 };
+#[cfg(windows)]
+use std::{cmp::Ordering, iter};
 
 use crate::{error::Error, os_text};
 
@@ -41,10 +41,20 @@ impl Ord for Name {
                 (Some(unit), Some(other)) => (unit, other),
                 (unit, other) => return unit.is_some().cmp(&other.is_some()),
             };
-            let order = compare_units(unit, other);
-            if order.is_ne() {
-                return order;
+            let [upper, other_upper] = [unit, other].map(|unit| match u8::try_from(unit) {
+                Ok(byte) => byte.to_ascii_uppercase().into(),
+                Err(_) => unit,
+            });
+            if upper == other_upper {
+                continue;
             }
+            if upper < 128 && other_upper < 128 {
+                return upper.cmp(&other_upper);
+            }
+            return compare_as_system(
+                iter::once(unit).chain(units).collect(),
+                iter::once(other).chain(others).collect(),
+            );
         }
     }
 }
@@ -52,19 +62,10 @@ impl Ord for Name {
 /// Which letters are the same differs between the versions of Windows, and only [`Command`] tells it without unsafe code:
 /// it keeps variables in the order of their names, and each only once.
 #[cfg(windows)]
-fn compare_units(unit: u16, other: u16) -> Ordering {
+fn compare_as_system(name: Vec<u16>, other: Vec<u16>) -> Ordering {
     use std::os::windows::ffi::OsStringExt;
 
-    if unit == other {
-        return Ordering::Equal;
-    }
-    if let (Ok(unit), Ok(other)) = (u8::try_from(unit), u8::try_from(other))
-        && unit.is_ascii()
-        && other.is_ascii()
-    {
-        return unit.to_ascii_uppercase().cmp(&other.to_ascii_uppercase());
-    }
-    let [name, other] = [unit, other].map(|unit| OsString::from_wide(&[unit]));
+    let [name, other] = [name, other].map(|units| OsString::from_wide(&units));
     let mut both = Command::new("");
     both.env(&name, "").env(&other, "");
     let mut names = both.get_envs().map(|(name, _)| name);
@@ -295,9 +296,15 @@ mod tests {
         let is_less = |one: &str, other: &str| Name(one.into()) < Name(other.into());
         assert!(is_less("PEARS", "PLUMS") && !is_less("PLUMS", "PEARS"));
         assert!(is_less("PEAR", "PEARS") && is_less("PEARS", "PLÄTZE"));
-        for (name, other) in [("pears", "PEARS"), ("Plätze", "PLÄTZE")] {
+        let long = ["ä".repeat(1_000_000), "Ä".repeat(1_000_000)];
+        for (name, other) in [
+            ("pears", "PEARS"),
+            ("Plätze", "PLÄTZE"),
+            (&long[0], &long[1]),
+        ] {
             assert_eq!(Name(name.into()) == Name(other.into()), cfg!(windows));
         }
+        assert!(is_less("PLÄTZE A", "PLäTZE B") && !is_less("PLäTZE B", "PLÄTZE A"));
         assert!(Name("Maße".into()) != Name("MASSE".into()));
     }
 }

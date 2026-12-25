@@ -2,7 +2,7 @@
 
 use std::io;
 
-pub(super) use system::{Outputs, on_right_thread};
+pub(super) use system::{Outputs, run_outside_tokio};
 
 const SIZE_OF_PART: usize = 64 << 10;
 
@@ -64,7 +64,7 @@ mod system {
     }
 
     /// Any thread can wait here.
-    pub(crate) fn on_right_thread<T>(run: impl FnOnce() -> T) -> io::Result<T> {
+    pub(crate) fn run_outside_tokio<T>(run: impl FnOnce() -> T) -> io::Result<T> {
         Ok(run())
     }
 
@@ -132,8 +132,8 @@ mod system {
         }
     }
 
-    /// A thread that works for a `tokio` of the caller must not wait for [`Outputs`], so that is what another one does.
-    pub(crate) fn on_right_thread<T: Send>(run: impl FnOnce() -> T + Send) -> io::Result<T> {
+    /// Waits while another thread runs this. A thread that works for a `tokio` of the caller must not wait for [`Outputs`].
+    pub(crate) fn run_outside_tokio<T: Send>(run: impl FnOnce() -> T + Send) -> io::Result<T> {
         thread::scope(|scope| {
             let thread = thread::Builder::new().spawn_scoped(scope, run)?;
             thread.join().or_else(|panic| resume_unwind(panic))
@@ -189,7 +189,7 @@ mod system {
         }
     }
 
-    pub(crate) fn on_right_thread<T>(run: impl FnOnce() -> T) -> io::Result<T> {
+    pub(crate) fn run_outside_tokio<T>(run: impl FnOnce() -> T) -> io::Result<T> {
         Ok(run())
     }
 }

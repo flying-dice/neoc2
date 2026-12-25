@@ -4,7 +4,7 @@ use std::{
     process::{Command, ExitStatus, Stdio},
 };
 
-use output::{Outputs, on_right_thread};
+use output::{Outputs, run_outside_tokio};
 
 use crate::{
     MAX_TEXT_SIZE, environment,
@@ -128,7 +128,7 @@ fn finish(
     environment::give_to(&mut command, extra_variables)?;
     let kind_of_stdio = match stdio {
         "default" => {
-            let finished = on_right_thread(|| finish_with_output(command));
+            let finished = run_outside_tokio(|| finish_with_output(command));
             return finished.map_err(Error::Spawning)?;
         }
         "inherit" => Stdio::inherit,
