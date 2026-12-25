@@ -21,8 +21,8 @@ pub const MODULE: Module = Module {
     refused: Vec::new,
 };
 
-/// What `neoc` changes in `@rust/std`. It must come behind the module itself, since the later of two functions with one name is
-/// the one that scripts get.
+/// What `neoc` changes in `@rust/std`. It must come behind the module itself, since of two modules with one
+/// name, the later one replaces and refuses functions of the earlier one.
 pub const CHANGES_IN_STD: Module = Module {
     name: c"@rust/std",
     functions: Vec::new,
