@@ -60,7 +60,7 @@ impl Grants {
             let result = names.iter().try_for_each(check);
             result.map_err(|problem| format!("{place}: {problem}"))?;
         }
-        let can_ask = arguments.can_ask && terminal::can_prompt();
+        let can_ask = arguments.can_ask && !arguments.allows_everything && terminal::can_prompt();
         Ok(Self {
             everything: arguments.allows_everything,
             sources_to_show: can_ask.then(Sources::new),
@@ -92,12 +92,10 @@ fn builtin_names(modules: &[Module]) -> Vec<String> {
     names
 }
 
-/// Native modules are not looked for, but have names like those of repositories. A longer one, or one with spaces, could
-/// push the names around it out of a question.
+/// Native modules are not looked for, but have names like those of repositories. Any other name is a mistake.
 fn check_native_name(name: &str) -> Result<(), String> {
-    const LONGEST: usize = 100;
     let is_allowed = |letter: char| letter.is_ascii_alphanumeric() || "-_.".contains(letter);
-    if name.is_empty() || name.len() > LONGEST || !name.chars().all(is_allowed) {
+    if name.is_empty() || !name.chars().all(is_allowed) {
         return Err(format!("`{}` is no name of a module", name.escape_debug()));
     }
     Ok(())
@@ -186,10 +184,10 @@ mod tests {
 
     #[test]
     fn a_native_module_is_named_like_a_repository() {
-        for name in ["pears", "Pears-2_x.luau", &"p".repeat(100)] {
+        for name in ["pears", "Pears-2_x.luau"] {
             assert!(check_native_name(name).is_ok(), "{name}");
         }
-        for name in ["", "a b", "a/b", "p\u{e9}ars", "a\n", &"p".repeat(101)] {
+        for name in ["", "a b", "a/b", "p\u{e9}ars", "a\n"] {
             assert!(check_native_name(name).is_err(), "{name}");
         }
     }

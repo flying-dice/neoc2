@@ -48,8 +48,8 @@ anything finer.
 - There is no list of functions to keep right, only the short one of modules that reach nothing. A new module of Lute or of Rust needs a permission
   from the start. For a new function in one that needs none, a test fails until somebody has looked at it.
 - This is consent, not a sandbox. `@lute/fs` cannot be allowed for reading only, and whoever can write files can change one that runs later.
-- Lute's `@std/path` needs `@lute/system` and `@lute/process`, and with that one a script will be able to start any program. So to join two paths takes
-  a permission that is as good as `-A`.
+- Lute's `@std/path` needs `@lute/system` and `@lute/process`, and with that one a script will be able to start any program, once that is built. From
+  then on, to join two paths takes a permission that is as good as `-A`.
 - Whoever runs a script often types its permissions each time, or puts them into a script of the shell or into `NEOC_ALLOW`.
 - An answer at the terminal can be tricked out of people, as [Deno](https://github.com/advisories/GHSA-mc52-jpm2-cqh6) has seen. neoc
   resets how text looks, ignores what was typed before the question, and shows characters that a terminal obeys as codes. It

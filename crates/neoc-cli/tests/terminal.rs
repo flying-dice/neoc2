@@ -101,8 +101,6 @@ fn shop(script: &str) -> TempDir {
     dir
 }
 
-const SCRIPT: &str = "require('@lute/process') require('@lute/system') print('loaded')";
-
 #[test]
 fn each_module_is_asked_for_once_per_run() {
     let script = "require('@lute/process') require('@lute/system')
@@ -164,7 +162,7 @@ fn the_question_shows_the_line_of_a_module_behind_a_link() {
 
 #[test]
 fn a_question_that_does_not_fit_is_a_no() {
-    let dir = shop(SCRIPT);
+    let dir = shop("require('@lute/process')");
     let shown = run_on((2, 20), dir.path(), &[]);
     assert!(shown.contains("the terminal is too small"), "{shown}");
     assert!(shown.contains("permission denied"), "{shown}");
@@ -225,18 +223,24 @@ fn nobody_is_asked_at_another_terminal() {
 }
 
 #[test]
-fn each_line_of_a_question_starts_on_the_left() {
-    let dir = shop("require('@lute/fs')");
+fn a_question_works_however_the_terminal_was_set() {
+    let dir = shop("require('@lute/fs') print('loaded')");
     let mut shell = Command::new("sh");
-    let command = "stty -onlcr && exec \"$0\" main.luau";
+    // A new line does not start on the left, Enter ends no line, and nothing waits for one.
+    let command = "stty -onlcr -icrnl igncr -icanon -echo && \"$0\" main.luau; stty -a";
     shell.args(["-c", command, env!("CARGO_BIN_EXE_neoc")]);
     let shown = talk(shell, dir.path(), SCREEN, |shown, controller| {
         if shown.ends_with(b"> ") {
-            controller.write_all(b"n\n").unwrap();
+            controller.write_all(b"o\r").unwrap();
         }
     });
     assert!(
         shown.contains("load @lute/fs\r\n  at main.luau:1"),
         "{shown}"
     );
+    assert!(shown.contains("loaded\n"), "{shown}");
+    // It is as before then.
+    for setting in ["-icrnl", " igncr", "-icanon", "-echo "] {
+        assert!(shown.contains(setting), "{setting}: {shown}");
+    }
 }

@@ -40,7 +40,8 @@ const LONGEST_LINE: usize = 80;
 const LONGEST_PATH: usize = 160;
 
 enum Reply {
-    Answer(bool),
+    Allow,
+    Deny,
     /// With the note for the next try.
     AskAgain(&'static str),
 }
@@ -61,7 +62,8 @@ impl Question<'_> {
         let mut note = "";
         loop {
             match self.show_and_read(note) {
-                Ok(Reply::Answer(is_yes)) => return is_yes,
+                Ok(Reply::Allow) => return true,
+                Ok(Reply::Deny) => return false,
                 // The whole question comes again, because each try moves it up on the screen.
                 Ok(Reply::AskAgain(why)) => note = why,
                 Err(error) => {
@@ -87,15 +89,14 @@ impl Question<'_> {
         if !self.fits() {
             return Err(io::Error::other("the terminal is too small"));
         }
-        let input = terminal.into_input()?;
+        let input = terminal.input()?;
         write!(output, "{MARK}")?;
         Ok(match read_answer(&mut BufReader::new(input))? {
             // Somebody can also change the size while neoc waits.
-            Some(true) if !self.fits() => {
+            Reply::Allow if !self.fits() => {
                 Reply::AskAgain("The window has changed, so this asks again.\n")
             }
-            Some(is_yes) => Reply::Answer(is_yes),
-            None => Reply::AskAgain("Please answer with one of the letters in brackets.\n"),
+            reply => reply,
         })
     }
 
@@ -155,17 +156,17 @@ fn visible_characters(text: &str) -> impl Iterator<Item = char> {
     })
 }
 
-/// Whether it is a yes, or `None` if the line is not one of the answers. The end of the input is a no, also right behind an answer without a line ending.
-fn read_answer(input: &mut impl BufRead) -> io::Result<Option<bool>> {
+/// The end of the input is a no, also right behind an answer without a line ending.
+fn read_answer(input: &mut impl BufRead) -> io::Result<Reply> {
     let mut answer = String::new();
     input.read_line(&mut answer)?;
     if !answer.ends_with('\n') {
-        return Ok(Some(false));
+        return Ok(Reply::Deny);
     }
     Ok(match answer.trim().to_ascii_lowercase().as_str() {
-        "" | "n" | "no" => Some(false),
-        "o" | "once" => Some(true),
-        _ => None,
+        "" | "n" | "no" => Reply::Deny,
+        "o" | "once" => Reply::Allow,
+        _ => Reply::AskAgain("Please answer with one of the letters in brackets.\n"),
     })
 }
 
@@ -177,10 +178,10 @@ mod tests {
     fn only_a_clear_answer_allows() {
         let answer_to = |mut input: &[u8]| read_answer(&mut input).unwrap();
         for no in ["", "\n", "n\n", "NO\n", "o", "yes"] {
-            assert_eq!(answer_to(no.as_bytes()), Some(false), "{no:?}");
+            assert!(matches!(answer_to(no.as_bytes()), Reply::Deny), "{no:?}");
         }
-        assert_eq!(answer_to(b"Once\n"), Some(true));
-        assert_eq!(answer_to(b"yes\no\n"), None);
+        assert!(matches!(answer_to(b"Once\n"), Reply::Allow));
+        assert!(matches!(answer_to(b"yes\no\n"), Reply::AskAgain(_)));
     }
 
     #[test]
