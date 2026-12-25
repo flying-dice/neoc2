@@ -144,11 +144,6 @@ impl<'tcx> Calls<'tcx> {
         if !self.supports_arity(signature.inputs().len()) {
             return Some("it takes more arguments than `luau-vm` passes".to_owned());
         }
-        if tcx.is_foreign_item(id) {
-            return Some(
-                "a compiled crate does not say whether its `extern` block is hidden".to_owned(),
-            );
-        }
         None
     }
 
@@ -292,7 +287,12 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 .generics_of(self.id)
                 .requires_monomorphization(self.tcx),
         };
+        let is_in_a_block = self.tcx.is_foreign_item(self.id);
         self.check_whole(arguments)?;
+        if is_in_a_block {
+            let reason = "a compiled crate does not say whether its `extern` block is hidden";
+            return refused(reason.to_owned());
+        }
         Ok(fitting.bindings())
     }
 

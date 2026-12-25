@@ -278,6 +278,26 @@ pub mod built {
         value.to_string()
     }
 
+    /// The same with two functions. They are so long that rustc would give each a codegen unit of its own.
+    macro_rules! long_with_a_label {
+        ($module:ident) => {
+            pub mod $module {
+                #[allow(named_asm_labels)]
+                pub fn long<T: std::fmt::Display>(value: T) -> String {
+                    unsafe { std::arch::asm!("one_label_for_two: nop") };
+                    let mut text = String::new();
+                    six_times!(six_times!(six_times!(six_times!(text.push_str(&value.to_string())))));
+                    text
+                }
+            }
+        };
+    }
+    macro_rules! six_times {
+        ($line:expr) => {{ $line; $line; $line; $line; $line; $line; }};
+    }
+    long_with_a_label!(one);
+    long_with_a_label!(other);
+
     pub fn type_without_end<T: Display>(value: T) -> usize {
         fn wrap<T: Display>(value: T, times: usize) -> usize {
             if times == 0 {

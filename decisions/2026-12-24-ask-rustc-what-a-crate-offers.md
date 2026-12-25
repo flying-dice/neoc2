@@ -4,7 +4,7 @@ Date: 2026-12-24
 
 ## Status
 
-Proposed. Once accepted, it supersedes [Generate modules from rustdoc](2026-12-23-generate-modules-from-rustdoc.md).
+Accepted. It supersedes [Generate modules from rustdoc](2026-12-23-generate-modules-from-rustdoc.md).
 
 ## Context
 

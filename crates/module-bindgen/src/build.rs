@@ -1,5 +1,6 @@
-//! Has rustc build every binding. Only that shows whether a path works in Rust source, whether a
-//! `const { assert!(..) }` holds, and whether `luau-vm` takes the binding.
+//! Has rustc build the bindings together, down to machine code. Only that shows whether a path works in Rust
+//! source, whether a `const { assert!(..) }` holds, whether `luau-vm` takes the binding, and whether all of
+//! them can be in one program.
 
 use std::{collections::BTreeMap, error::Error};
 
@@ -26,7 +27,7 @@ pub fn build(
 }
 
 /// What is left to try for a call, or what rustc says against the last binding.
-type Call = Result<Alternatives, String>;
+type Attempt = Result<Alternatives, String>;
 
 struct Builder<'a> {
     rustc: &'a Rustc<'a>,
@@ -43,10 +44,10 @@ struct BindingError {
 impl Builder<'_> {
     /// Tries the bindings until rustc accepts all that are left, in one build with those that it has accepted
     /// before. What it refuses can hide other errors.
-    fn settle(&self, accepted: &[&str], calls: &mut [Call]) -> Result<(), Box<dyn Error>> {
+    fn settle(&self, accepted: &[&str], calls: &mut [Attempt]) -> Result<(), Box<dyn Error>> {
         loop {
             let all = 0..calls.len();
-            let left: Vec<_> = all.filter(|&call| calls[call].is_ok()).collect();
+            let left: Vec<_> = all.filter(|&index| calls[index].is_ok()).collect();
             if left.is_empty() {
                 return Ok(());
             }
@@ -59,8 +60,8 @@ impl Builder<'_> {
                 let in_left = error
                     .place
                     .and_then(|place| place.checked_sub(accepted.len()));
-                if let Some(&call) = in_left.and_then(|place| left.get(place)) {
-                    refused.entry(call).or_insert(error.message);
+                if let Some(&index) = in_left.and_then(|place| left.get(place)) {
+                    refused.entry(index).or_insert(error.message);
                 }
             }
             if refused.is_empty() {
@@ -69,20 +70,21 @@ impl Builder<'_> {
                 };
                 refused.insert(only, first);
             }
-            for (call, message) in refused {
-                refuse(&mut calls[call], message);
+            for (index, message) in refused {
+                refuse(&mut calls[index], message);
             }
         }
     }
 
-    /// For an error from deep inside the crate, rustc does not say which binding leads there.
+    /// For an error from deep inside the crate, rustc does not say which binding leads there. To find one takes
+    /// several builds, so seconds among hundreds of bindings, but few crates have any.
     ///
     /// Some bindings are only in the way of each other, such as two that bring the same label of an `asm!`.
     /// The later one is refused, because the second half is built with what is accepted of the first one.
     fn settle_by_halves(
         &self,
         accepted: &[&str],
-        calls: &mut [Call],
+        calls: &mut [Attempt],
     ) -> Result<(), Box<dyn Error>> {
         let (one, other) = calls.split_at_mut(calls.len() / 2);
         self.settle(accepted, one)?;
@@ -108,12 +110,13 @@ impl Builder<'_> {
 }
 
 /// The bindings to try next, without the calls that have none left.
-fn sources(calls: &[Call]) -> Vec<&str> {
+fn sources(calls: &[Attempt]) -> Vec<&str> {
     let left = calls.iter().flatten();
     left.map(|call| &*call.best.source).collect()
 }
 
-fn refuse(call: &mut Call, message: String) {
+/// Goes on to the alternative, or keeps what rustc says if there is none.
+fn refuse(call: &mut Attempt, message: String) {
     let next = call.as_mut().ok().and_then(|call| call.otherwise.take());
     *call = next.ok_or(message).map(|binding| Alternatives {
         best: binding,

@@ -29,7 +29,8 @@ It links rustc's own libraries, as Clippy and Miri do. So names, types and docum
 1. **Names:** rustc has already resolved which public names lead to which item.
 2. **Calls:** rustc knows whether the traits of `luau-vm` take and give the types of a function. Where Rust lets the caller choose a type, the bindgen
    tries `f64` and `&str`, since a script has numbers and texts.
-3. **Build:** rustc builds each binding, `vm.offer(c"..", BINDING)`. Only what it accepts is offered.
+3. **Build:** rustc builds the bindings together, each as `vm.offer(c"..", BINDING)`, down to machine code. Only what it accepts is offered. If two
+   cannot be in one program, the first one is.
 
 A binding is the function itself, or a closure around the call where `luau-vm` needs one, such as for an error, which gets [a
 code](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md).
@@ -65,7 +66,8 @@ name of the crate is for rustc, which must find the crate, `luau_vm`, and those 
 
     rustup run VERSION module-bindgen-driver shop --extern=shop=SHOP_RLIB --extern=luau_vm=LUAU_VM_RLIB -Ldependency=FOLDER
 
-The version is the one of our `rust-toolchain.toml`. Both crates are `.rlib` files. `-Ldependency` is there once for each folder with crates that they use.
+The version is the one of our `rust-toolchain.toml`. Both crates are `.rlib` files. `-Ldependency` is there once for each folder with crates that they
+use.
 
 A line of the report says one of these:
 
