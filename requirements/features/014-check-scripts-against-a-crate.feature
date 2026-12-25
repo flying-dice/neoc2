@@ -234,6 +234,18 @@ Feature: Check scripts against a crate
             pub fn first(&self) -> Option<(&Name, &Count)> { self.0.first_key_value() }
             pub fn pour(&mut self, other: Self) { self.0.extend(other.0) }
         }
+        impl<'a, K, V> IntoIterator for &'a Stock<K, V> {
+            type Item = (&'a K, &'a V);
+            type IntoIter = std::collections::btree_map::Iter<'a, K, V>;
+            fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+        }
+        pub struct Days(Vec<u32>);
+        impl Days { pub fn new() -> Self { Self(Vec::new()) } }
+        impl<'a> IntoIterator for &'a Days {
+            type Item = &'a u32;
+            type IntoIter = std::slice::Iter<'a, u32>;
+            fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+        }
         pub fn pears<K: Ord, V>(name: K, count: V) -> Stock<K, V> { Stock(BTreeMap::from([(name, count)])) }
         pub fn close<T>(_: T) {}
         """
@@ -255,6 +267,8 @@ Feature: Check scripts against a crate
         if before and count then print(before + count) end
         local name, first = mine:first()
         if name and first then print(name:upper(), first + 1) end
+        for fruit, many in mine do print(fruit:upper(), many + 1) end
+        for day in shop.Days.new() do print(day + 1) end
         shop.close({})
         shop.close(mine)
         """
@@ -279,6 +293,9 @@ Feature: Check scripts against a crate
         | mine:count(5)                                             |
         | mine:push("pears", 3)                                     |
         | mine:pour(shop.pears(3, 3))                               |
+        | for name in mine do print(name + 1) end                   |
+        | for _, count in mine do print(count:upper()) end          |
+        | print(mine) for day in shop.Days.new() do day:upper() end |
 
   Rule: A type of another crate is the same one in the types of both
 

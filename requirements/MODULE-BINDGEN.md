@@ -89,7 +89,8 @@ that they use.
 
 A line of the report says one of these:
 
-- **a table**: a module or a type, with what is inside. If nothing there is for scripts, the name is refused in the bindings.
+- **a table**: a module or a type, with what is inside. If nothing there is for scripts, the name is refused in the bindings. For a type, the line
+  also says what [a loop over a value](#values-that-scripts-hold) gives, or why there is none although Rust has one.
 - **offered as** a signature: a script can call the function. There is one signature for each choice of types that fits. If the function can fail, its
   error must implement `Error`. A script gets a code, and what the error displays as the message. The code comes from [the same
   rule](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md) for every crate, so to implement `luau-vm`'s `ErrorCode` changes nothing.
@@ -175,6 +176,12 @@ that a script has thrown away can pile up until memory runs out:
     then `std.thread.sleep(opened)`, which takes a `Duration`. This solver finds no difference between a type with methods and one that may have any.
   - a value of one version of a crate for a function that takes another version, if the two functions are in the files of two crates that each know
     only one version. A file has no id for the only version, since the id changes with how the crate was built.
+- `for name, count in stock do` loops over a value if Rust can loop over a reference to it, as in `for (name, count) in &stock`. It is [Rust's own
+  iterator](../decisions/2026-12-25-loop-over-rust-values-with-rusts-iterators.md), so a map with an order keeps it.
+  - The script gets copies. The first or only result of a step must not be an `Option`, since Luau ends a loop at `nil`.
+  - During a loop, the script can use the value where a function takes a reference to it. A function that changes or takes it ends all loops over
+    it, and the next step is an error that names the function. What else a loop does, such as `break`, ends nothing.
+  - `neoc` has no loop over a `Receiver`, which could wait for ever.
 - A function that takes a value leaves the script nothing of it: to use it again is an error that names this function. If the type is `Copy`, the
   function gets a copy, as in Rust.
 - The file of Luau types exports a type for each Rust type whose values scripts can hold, for a script to name, as in `basket: shop.Basket`.
@@ -192,7 +199,8 @@ that a script has thrown away can pile up until memory runs out:
 - Luau's old solver reports mistakes in correct scripts that use such a type, so these scripts need the new one. `luau-analyze` takes it unless told
   otherwise. For all other types, both are fine.
 
-What borrows from a value, as `basket:first()` does with a `&Fruit`, is not available yet.
+If a function gives a reference, a script gets a copy of a number, a text or what else Rust copies. Everything else that borrows from a value is not
+available yet, such as a `&Fruit` that Rust cannot copy, or the iterator of `map.keys()`.
 
 ## Rust's standard library and Lute
 
@@ -241,10 +249,7 @@ their types](../decisions/2026-12-23-install-modules-as-packages.md).
 
 ## Next
 
-[Rust's standard library](features/005-use-rusts-standard-library.feature), in this order:
-
-1. Loops over what an object has inside, such as the entries of a `BTreeMap`
-2. What borrows from an object
+What borrows from an object, such as the iterator that `map.keys()` gives
 
 ## Later
 
