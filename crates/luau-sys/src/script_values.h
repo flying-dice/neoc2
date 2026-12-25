@@ -17,7 +17,7 @@ namespace
 constexpr size_t kTreeBytesPerSourceByte = 128;
 
 // Leaves a value on the stack, which must stay there as long as anything made of the source is in use.
-static std::string checkSource(lua_State* L, int index)
+static std::string checkSourceAndSetMemoryAside(lua_State* L, int index)
 {
     size_t size = 0;
     const char* source = luaL_checklstring(L, index, &size);

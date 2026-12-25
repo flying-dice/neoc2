@@ -2383,7 +2383,7 @@ static void raiseErrors(lua_State* L, const std::vector<Luau::ParseError>& error
 
 int luau_parse(lua_State* L)
 {
-    std::string source = checkSource(L, 1);
+    std::string source = checkSourceAndSetMemoryAside(L, 1);
 
     SourceResult result = parse(source);
 
@@ -2422,7 +2422,7 @@ int luau_parse(lua_State* L)
 
 int luau_parseexpr(lua_State* L)
 {
-    std::string source = checkSource(L, 1);
+    std::string source = checkSourceAndSetMemoryAside(L, 1);
 
     ExprResult result = parseExpr(source);
 
