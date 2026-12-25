@@ -267,16 +267,27 @@ impl Vm {
         unsafe {
             protect(self.main, |main| {
                 // Modules are kept for the VM, and this script must not find what others did to them.
-                if !self.navigator.is_null() {
-                    luarequire_clearcache(main);
-                }
+                self.forget_modules(main);
                 // A script can replace the globals of the state it runs on, so none runs on `main`.
                 let script = lua_newthread(main);
-                self.limiter.runs_on(script);
+                self.limiter.start_script(script);
                 result = protect(script, |script| run_or_raise(script, name, source));
             })?;
+            if self.limiter.end_script() {
+                // What its modules hold is to be released with the rest.
+                protect(self.main, |main| self.forget_modules(main))?;
+            }
         }
         result
+    }
+
+    /// # Safety
+    /// `main` must be the main state, running a protected call.
+    unsafe fn forget_modules(&self, main: *mut lua_State) {
+        if !self.navigator.is_null() {
+            // SAFETY: as above.
+            unsafe { luarequire_clearcache(main) };
+        }
     }
 }
 

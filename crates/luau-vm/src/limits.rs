@@ -19,8 +19,8 @@ use crate::{vm::Error, watchdog::Alarm};
 pub struct Limits {
     /// How long one [`run`](crate::Vm::run) may take, also while the script waits.
     pub time: Option<Duration>,
-    /// How many bytes the VM may hold, its own libraries included: about 0.35 MB. What Rust
-    /// functions hold themselves, compiling and native code do not count.
+    /// How many bytes the VM may hold while a script runs, its own libraries included: about 0.35 MB.
+    /// What Rust functions hold themselves, compiling and native code do not count.
     pub memory: Option<usize>,
 }
 
@@ -33,7 +33,7 @@ pub(crate) struct Limiter {
     /// With more than this, garbage is due for collection.
     collect_above: Cell<usize>,
     main: Cell<*mut lua_State>,
-    /// The state that a script runs on, or null if none does.
+    /// The state that a script runs on, or null if none does. Only then the memory is limited.
     script: Cell<*mut lua_State>,
     deadline: Cell<Option<Instant>>,
     /// How often the script went on although garbage was due.
@@ -78,18 +78,14 @@ impl Limiter {
 
     /// Closing the main state frees it before the last of its memory, so it is not used from here on.
     pub fn detach(&self) {
-        self.collect_above.set(usize::MAX);
+        // Without one, nothing asks for a collection.
+        self.set(Limits::default());
         self.main.set(ptr::null_mut());
     }
 
-    /// The VM must be idle.
     pub fn set(&self, limits: Limits) {
         self.limits.set(limits);
         self.plan_collection();
-        if self.used.get() > self.collect_above.get() / 2 {
-            // It may be garbage from the time before the limit.
-            self.collect(self.main.get());
-        }
     }
 
     /// Runs a script within the limits. The VM must be idle, and `run` must not unwind.
@@ -107,9 +103,7 @@ impl Limiter {
             .transpose()
             .map_err(|error| format!("cannot limit the time of a script: {error}"))?;
 
-        self.script.set(main);
         let result = run();
-        self.script.set(ptr::null_mut());
 
         // First, so that it cannot stop the next script.
         drop(alarm);
@@ -124,9 +118,27 @@ impl Limiter {
         Err(format!("{place}{reason}"))
     }
 
-    /// Tells where a script runs, so that an error can name the line.
-    pub fn runs_on(&self, script: *mut lua_State) {
+    /// Limits the memory from here on, and names the line of `script` if it needs more.
+    ///
+    /// `script` must be a new state that is about to run, and nothing else may run in the VM.
+    pub fn start_script(&self, script: *mut lua_State) {
+        let Some(limit) = self.limits.get().memory else {
+            return;
+        };
+        // Nearly all of it is what an earlier script has left.
+        if self.used.get() > worth_collecting(limit) {
+            self.collect(script);
+        }
         self.script.set(script);
+        if self.used.get() > limit {
+            self.stop_for_memory(limit);
+        }
+    }
+
+    /// Ends the limit of the memory, and says whether the script was stopped.
+    pub fn end_script(&self) -> bool {
+        self.script.set(ptr::null_mut());
+        self.stopped.borrow().is_some()
     }
 
     /// The first reason counts: what follows can come from stopping.
@@ -145,9 +157,6 @@ impl Limiter {
     /// catch. The one from [`interrupt`] it cannot.
     fn stop_for_memory(&self, limit: usize) {
         let script = self.script.get();
-        if script.is_null() {
-            return;
-        }
         let limit = size_text(limit);
         let reason = format!("the script needs more memory than its limit of {limit}");
         // SAFETY: a script runs, so its state and the VM are alive.
@@ -163,14 +172,18 @@ impl Limiter {
             .is_some_and(|deadline| deadline <= Instant::now())
     }
 
-    /// Leaves half of what is free for garbage, and room for one more piece as large. With less than
-    /// a sixteenth of the limit, a script near it would do nothing but collect.
+    /// Leaves half of what is free for garbage, and room for one more piece as large. It is never
+    /// above the limit, so `allocate` need only look at one of the two.
     fn plan_collection(&self) {
+        self.collect_above.set(self.room_with_garbage());
+    }
+
+    fn room_with_garbage(&self) -> usize {
         let used = self.used.get();
-        let above = self.limits.get().memory.map_or(usize::MAX, |limit| {
-            used.saturating_add((limit.saturating_sub(used) / 2).max(limit / 16))
-        });
-        self.collect_above.set(above);
+        self.limits.get().memory.map_or(usize::MAX, |limit| {
+            let garbage = (limit.saturating_sub(used) / 2).max(worth_collecting(limit));
+            used.saturating_add(garbage).min(limit)
+        })
     }
 
     /// Has [`interrupt`] called at the next place where Luau may collect, which is then the next
@@ -194,12 +207,48 @@ impl Limiter {
         self.plan_collection();
     }
 
+    /// Here the VM may change, but Luau cannot take an error.
+    fn at_collection_step(&self, l: *mut lua_State) {
+        if self.used.get() > self.collect_above.get() {
+            self.collect(l);
+            self.stop_interrupting(l);
+        }
+    }
+
+    /// Whether the script must stop, asked at a turn of a loop, a call or a return. Here an error is
+    /// possible, but native code relies on it that nothing in the VM changes.
+    ///
+    /// # Safety
+    /// `l` must be running.
+    unsafe fn must_stop(&self, l: *mut lua_State) -> bool {
+        /// Making something can take a while, and until then a loop is slower.
+        const MOST_TURNS_TO_WAIT: u32 = 1000;
+
+        if self.is_too_late() {
+            let limit = self.limits.get().time.unwrap_or_default();
+            let reason = format!("the script takes longer than its limit of {limit:?}");
+            // SAFETY: as above.
+            unsafe { self.record_stop(l, reason) };
+        }
+        if self.stopped.borrow().is_some() {
+            return true;
+        }
+        let turns = self.turns_waited.get() + 1;
+        self.turns_waited.set(turns);
+        if turns >= MOST_TURNS_TO_WAIT {
+            // The next larger piece of memory asks for a collection again.
+            self.stop_interrupting(l);
+        }
+        false
+    }
+
     /// Has loops, calls and returns pass without a call to [`interrupt`] again.
     fn stop_interrupting(&self, l: *mut lua_State) {
         // SAFETY: `l` is running.
         let interrupt = unsafe { interrupt_of(l) };
         interrupt.store(ptr::null_mut(), Ordering::Relaxed);
-        // In this order. If the watchdog has just set it, the time is over by now.
+        // Clear first, then check. The other way round, this could erase what the watchdog sets in
+        // between, and nothing would stop the script.
         if self.is_too_late() || self.stopped.borrow().is_some() {
             interrupt.store(INTERRUPT, Ordering::Relaxed);
         }
@@ -221,6 +270,7 @@ unsafe extern "C-unwind" fn allocate(
         if new_size > old_size && used > limiter.collect_above.get() {
             if let Some(limit) = limiter.limits.get().memory
                 && used > limit
+                && !limiter.script.get().is_null()
             {
                 limiter.stop_for_memory(limit);
                 return ptr::null_mut();
@@ -230,6 +280,11 @@ unsafe extern "C-unwind" fn allocate(
         if new_size == 0 {
             free(memory);
             limiter.used.set(used);
+            // Luau collects by itself too, and what that has freed is not room for garbage.
+            let above = limiter.collect_above.get();
+            limiter
+                .collect_above
+                .set(above.min(limiter.room_with_garbage()));
             return ptr::null_mut();
         }
         let memory = realloc(memory, new_size);
@@ -248,47 +303,20 @@ const INTERRUPT: *mut () = interrupt as *mut ();
 ///
 /// It stays set when a script is to stop, so a script that catches the error gets it again at once.
 unsafe extern "C-unwind" fn interrupt(l: *mut lua_State, collecting: c_int) {
-    /// Making something can take a while, and until then a loop is slower.
-    const MOST_TURNS_TO_WAIT: u32 = 1000;
-
     let mut limiter = ptr::null_mut();
     // SAFETY: `l` is running. Only a limiter sets this, and only a VM from `new_state` has one that
     // does, which gave its address with the allocator.
-    let limiter = unsafe {
-        lua_getallocf(l, &mut limiter);
-        &*limiter.cast::<Limiter>()
-    };
-    if collecting >= 0 {
-        // Luau can take a collection here, but no error.
-        if limiter.used.get() > limiter.collect_above.get() {
-            limiter.collect(l);
-            limiter.stop_interrupting(l);
-        }
-        return;
-    }
-
-    // From here on, native code relies on it that nothing in the VM changes.
-    if limiter.is_too_late() {
-        let limit = limiter.limits.get().time.unwrap_or_default();
-        let reason = format!("the script takes longer than its limit of {limit:?}");
-        // SAFETY: `l` is running.
-        unsafe { limiter.record_stop(l, reason) };
-    }
-    if limiter.stopped.borrow().is_none() {
-        let turns = limiter.turns_waited.get() + 1;
-        limiter.turns_waited.set(turns);
-        if turns >= MOST_TURNS_TO_WAIT {
-            // The next larger piece of memory asks for a collection again.
-            limiter.stop_interrupting(l);
-        }
-        return;
-    }
-    // SAFETY: `l` is running, and gets room for the value.
     unsafe {
-        lua_rawcheckstack(l, 1);
-        // The reason goes to the host. Only an error handler of the script could see this value.
-        lua_pushnil(l);
-        lua_error(l)
+        lua_getallocf(l, &mut limiter);
+        let limiter = &*limiter.cast::<Limiter>();
+        if collecting >= 0 {
+            limiter.at_collection_step(l);
+        } else if limiter.must_stop(l) {
+            lua_rawcheckstack(l, 1);
+            // The reason goes to the host. Only an error handler of the script could see this value.
+            lua_pushnil(l);
+            lua_error(l)
+        }
     }
 }
 
@@ -322,6 +350,11 @@ unsafe fn place(l: *mut lua_State) -> String {
         }
     }
     String::new()
+}
+
+/// With less garbage than this, a script near its limit would do nothing but collect.
+fn worth_collecting(limit: usize) -> usize {
+    limit / 16
 }
 
 fn size_text(size: usize) -> String {

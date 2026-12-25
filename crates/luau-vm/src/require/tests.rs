@@ -132,6 +132,31 @@ fn a_limit_holds_in_a_module_and_names_its_line() {
     vm.run(c"@main.luau", b"").unwrap();
 }
 
+#[test]
+fn what_a_stopped_script_put_in_a_module_is_gone() {
+    let files = Memory::new(&[("/home/shop/shelf.luau", "return {}")]);
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[]).unwrap();
+    vm.limit(Limits {
+        time: None,
+        memory: Some(16 << 20),
+    });
+    for ending in [
+        "while true do put(100000) end",
+        "for _ = 1, 140 do put(100000) end",
+    ] {
+        let source = format!(
+            "local shelf = require('./shelf')
+            local function put(size) table.insert(shelf, buffer.create(size)) end
+            {ending}"
+        );
+        let ended = vm.run(c"@main.luau", source.as_bytes());
+        assert_eq!(ended.is_err(), ending.starts_with("while"), "{ended:?}");
+        vm.run(c"@main.luau", b"local large = buffer.create(12e6)")
+            .unwrap();
+    }
+}
+
 /// The root has no name, so `init.luau` in it is a file like any other.
 #[test]
 fn a_file_in_the_root_can_be_named_init() {

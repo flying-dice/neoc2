@@ -23,19 +23,22 @@ There the VM may change, but an error is not possible.
 - **The program that runs the scripts sets limits**, with `Vm::limit`. There are none by default. `neoc` has no flags for them: it runs your own
   scripts, and the operating system can limit a program.
 - **Time** is elapsed time, for one run. Time on the processor would let a script wait for ever.
-- **Memory** is what Luau's allocator holds for one VM, never more than the limit.
+- **Memory** is what Luau's allocator holds for one VM, never more than the limit while a script runs. The program itself is
+  not limited.
 - **One thread for the whole process** watches the time. It sets `interrupt` when a deadline has passed, and never after the run has ended.
 - **Garbage hardly counts.** When half of what was free is used up, we have Luau call `interrupt` at its next step of a collection, and collect
-  everything there. At least a sixteenth of the limit must be used in between, so that a script near its limit does not only collect.
+  everything there. We also collect before a script, if more than a sixteenth of the limit is in use. That much must be used between two
+  collections, so that a script near its limit does not only collect.
 - **Over a limit, the script ends.** Each turn of a loop, call and return raises again, so catching it does not help. The script gets no time to
   clean up, and no warning before. The error names the limit, its value and the line.
-- **The VM goes on.** We collect all garbage after a script was stopped, so what it held is released. Then the next script can run.
+- **The VM goes on.** After a script was stopped, we forget its modules and collect all garbage, so what it held is
+  released. Then the next script can run.
 
 ## Consequences
 
 - A script without limits runs the same instructions as before. Starting a VM takes 0.35% more, because we count its memory.
 - A limited script is as fast in loops. Limiting the time adds about 10 µs to a run, on a cloud machine. With a memory limit, collecting costs more
-  the fuller the VM is: a script that kept three quarters of its limit in small tables, and replaced them all the time, took three times as long.
+  the fuller the VM is: a script that kept three quarters of its limit in small tables, and replaced them all the time, took three to five times as long.
 - Of a limit of 64 MiB, a script that keeps replacing small tables can use about 48 MiB, and with texts of 1 KB about 55. Beyond that, garbage can
   stop it. So can a single piece that is larger than half of what is free.
 - In native code, a script stops as safely as in the interpreter: a test stops one at many places, and Valgrind finds nothing wrong. To *pause* a

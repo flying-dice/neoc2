@@ -241,6 +241,37 @@ fn a_function_works_wherever_it_is_called_from() {
     vm.run(c"=test", source).unwrap();
 }
 
+#[test]
+fn bytes_and_lists_of_texts_arrive_whole() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"same", |bytes: &[u8]| bytes.to_vec()).unwrap();
+    fn after_first(bytes: &[u8]) -> &[u8] {
+        bytes.get(1..).unwrap_or_default()
+    }
+    vm.offer(c"after_first", after_first).unwrap();
+    vm.offer(c"lines", |bytes: &[u8]| -> Vec<Vec<u8>> {
+        bytes.split(|&byte| byte == b'\n').map(Vec::from).collect()
+    })
+    .unwrap();
+    vm.offer(c"numbered", |count: u32| -> Vec<String> {
+        (1..=count).map(|n| n.to_string()).collect()
+    })
+    .unwrap();
+    let source = br#"
+        for _, bytes in { "", "\0", "\xff\xfe", "pears" } do
+            assert(same(bytes) == bytes and after_first("x" .. bytes) == bytes)
+        end
+        local all = lines("a\0\n\n\xff")
+        assert(#all == 3 and all[1] == "a\0" and all[2] == "" and all[3] == "\xff")
+        assert(next(numbered(0)) == nil)
+        local many = numbered(100000)
+        assert(#many == 100000 and many[100000] == "100000")
+        many[1] = "changed"
+        assert(numbered(1)[1] == "1")
+    "#;
+    vm.run(c"=test", source).unwrap();
+}
+
 struct Refusal;
 
 impl fmt::Display for Refusal {
@@ -919,7 +950,8 @@ fn any_memory_limit_at_any_time_is_an_error_at_worst() {
             time: None,
             memory: Some(limit),
         });
-        let offered = vm.offer(c"one", || 1_u64);
+        // The limit is only for scripts.
+        vm.offer(c"one", || 1_u64).unwrap();
         match vm.run(c"=test", source) {
             Ok(()) => finished += 1,
             Err(error) => {
@@ -931,12 +963,41 @@ fn any_memory_limit_at_any_time_is_an_error_at_worst() {
             }
         }
         vm.limit(Limits::default());
-        if offered.is_err() {
-            vm.offer(c"one", || 1_u64).unwrap();
-        }
         vm.run(c"=test", b"assert(one():tonumber() == 1)").unwrap();
     }
     assert!(stopped > 10 && finished > 10, "{stopped} {finished}");
+}
+
+#[test]
+fn a_vm_never_holds_more_than_its_limit() {
+    thread_local! {
+        static MOST_KIB: Cell<f64> = const { Cell::new(0.0) };
+    }
+
+    let limit = 16 << 20;
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"holds", |kib: f64| MOST_KIB.set(kib.max(MOST_KIB.get())))
+        .unwrap();
+    // Everything is still in use, up to the end. The last pieces are smaller than a sixteenth.
+    for piece in [100, 10_000, 500_000] {
+        vm.limit(Limits {
+            time: None,
+            memory: Some(limit),
+        });
+        let source = format!(
+            "local all = {{}}
+            while true do all[#all + 1] = buffer.create({piece}) holds(gcinfo()) end"
+        );
+        vm.run(c"=test", source.as_bytes()).unwrap_err();
+        let most = MOST_KIB.replace(0.0);
+        assert!((14_000.0..=16_384.0).contains(&most), "{most} KiB");
+    }
+    vm.limit(Limits {
+        time: None,
+        memory: Some(1 << 10),
+    });
+    let error = vm.run(c"=test", b"local one = 1").unwrap_err();
+    assert!(error.ends_with("its limit of 1 KiB"), "{error}");
 }
 
 #[test]
