@@ -21,10 +21,11 @@ pub trait ErrorCode: Display {
 /// A function that takes these `Arguments`, a tuple, and returns an `R`, in a call as long as `'call`.
 #[diagnostic::on_unimplemented(
     message = "scripts cannot call `{Self}` as it is",
-    note = "it can take up to 8 arguments: `f64`, `&str`, and whole numbers of up to 64 bits",
-    note = "it can return `()`, `f64`, `String`, a `&str` from its arguments, whole numbers of up to 64 bits, or a \
-            `Result` of one of these and an error with a `neoc_module::ErrorCode`",
-    note = "a closure must name the types of its arguments, and cannot return a `&str`: only a `fn` can"
+    note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, and whole numbers of up to 64 bits",
+    note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its arguments, whole numbers of \
+            up to 64 bits, a `Vec` of `String` or `Vec<u8>`, or a `Result` of one of these and an error with a \
+            `neoc_module::ErrorCode`",
+    note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
 )]
 pub trait Function<'call, Arguments, R>: Sized {
     #[doc(hidden)]
@@ -201,15 +202,22 @@ fn owned<T>(kind: u32, owner: T, payload: impl FnOnce(&T) -> Payload) -> Returne
     }
 }
 
-fn text(text: &str) -> Text {
-    List::new(text.as_bytes())
+fn give_text(kind: u32, value: impl AsRef<[u8]> + 'static) -> Returned {
+    owned(kind, value, |value| Payload {
+        text: List::new(value.as_ref()),
+    })
 }
 
-fn give_text(kind: u32, value: String) -> Returned {
-    owned(kind, value, |value| Payload { text: text(value) })
+fn give_texts(kind: u32, values: Vec<impl AsRef<[u8]> + 'static>) -> Returned {
+    // Moving a `Vec` does not move what it has.
+    let lists: Vec<Text> = values
+        .iter()
+        .map(|value| List::new(value.as_ref()))
+        .collect();
+    owned(kind, (lists, values), |(lists, _)| Payload {
+        texts: List::new(lists),
+    })
 }
-
-impl Sealed for &str {}
 
 impl Argument for &str {
     type During<'call> = &'call str;
@@ -221,24 +229,83 @@ impl Argument for &str {
     }
 }
 
-impl Value for &str {
-    type During<'call> = &'call str;
-    const KIND: u32 = kind::TEXT;
+impl Argument for &[u8] {
+    type During<'call> = &'call [u8];
+    const KIND: u32 = kind::BYTES;
 
-    fn give(value: Self::During<'_>) -> Returned {
-        // It comes from an argument or is there forever, so it outlives the call.
-        plain(<Self as Value>::KIND, Payload { text: text(value) })
+    unsafe fn read<'call>(payload: &Payload) -> &'call [u8] {
+        // SAFETY: as above.
+        unsafe { payload.text.items() }
     }
 }
 
-impl Sealed for String {}
+macro_rules! borrowed_text {
+    ($($Text:ty, $KIND:ident);*) => {$(
+        impl Sealed for &$Text {}
 
-impl Value for String {
+        impl Value for &$Text {
+            type During<'call> = &'call $Text;
+            const KIND: u32 = kind::$KIND;
+
+            fn give(value: Self::During<'_>) -> Returned {
+                // It comes from an argument, which is there as long as the result, or is there forever.
+                let text = List::new(value.as_ref());
+                plain(<Self as Value>::KIND, Payload { text })
+            }
+        }
+    )*};
+}
+
+borrowed_text!(str, TEXT; [u8], BYTES);
+
+/// One text alone, and several as a table.
+macro_rules! owned_text {
+    ($($Text:ty, $KIND:ident, $KIND_OF_LIST:ident);*) => {$(
+        impl Sealed for $Text {}
+
+        impl Value for $Text {
+            type During<'call> = Self;
+            const KIND: u32 = kind::$KIND;
+
+            fn give(value: Self::During<'_>) -> Returned {
+                give_text(<Self as Value>::KIND, value)
+            }
+        }
+
+        impl Sealed for Vec<$Text> {}
+
+        impl Value for Vec<$Text> {
+            type During<'call> = Self;
+            const KIND: u32 = kind::$KIND_OF_LIST;
+
+            fn give(values: Self::During<'_>) -> Returned {
+                give_texts(<Self as Value>::KIND, values)
+            }
+        }
+    )*};
+}
+
+owned_text!(String, TEXT, LIST_OF_TEXT; Vec<u8>, BYTES, LIST_OF_BYTES);
+
+impl Sealed for bool {}
+
+impl Argument for bool {
     type During<'call> = Self;
-    const KIND: u32 = kind::TEXT;
+    const KIND: u32 = kind::BOOL;
+
+    unsafe fn read<'call>(payload: &Payload) -> Self::During<'call> {
+        // SAFETY: as above.
+        unsafe { payload.unsigned != 0 }
+    }
+}
+
+impl Value for bool {
+    type During<'call> = Self;
+    const KIND: u32 = kind::BOOL;
 
     fn give(value: Self::During<'_>) -> Returned {
-        give_text(<Self as Value>::KIND, value)
+        let unsigned = value.into();
+        plain(<Self as Value>::KIND, Payload { unsigned })
     }
 }
 
@@ -304,26 +371,9 @@ impl<T: Value, E: ErrorCode> Outcome for Result<T, E> {
             Ok(value) => return T::give(value),
             Err(error) => error,
         };
-        give_error(error.code(), &error.to_string())
+        give_texts(
+            kind::ERROR,
+            vec![error.code().to_owned(), error.to_string()],
+        )
     }
-}
-
-fn give_error(code: &str, message: &str) -> Returned {
-    struct Texts {
-        /// Point into `joined`.
-        lists: [Text; 2],
-        _joined: String,
-    }
-
-    let joined = format!("{code}{message}");
-    let (code, message) = joined.split_at(code.len());
-    // Moving a `String` does not move its text.
-    let lists = [text(code), text(message)];
-    let texts = Texts {
-        lists,
-        _joined: joined,
-    };
-    owned(kind::ERROR, texts, |texts| Payload {
-        texts: List::new(&texts.lists),
-    })
 }

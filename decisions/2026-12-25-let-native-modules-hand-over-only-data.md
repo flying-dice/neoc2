@@ -38,7 +38,7 @@ call functions of a C library, and the script says what they take, where a mista
 
 - A new version of `neoc`, Rust or Luau needs no new build of a module.
 - A call takes about 150 instructions more than one of `neoc`'s own functions, and loading a library about 80,000, once.
-- `neoc` is 21 KB larger, and a script without a native module starts with 0.1% more instructions.
+- `neoc` is about 25 KB larger, and a script without a native module starts with 0.1% more instructions.
 - Functions with values of their own, such as an open file, callbacks, and functions that wait are not possible yet. Each is a new kind, or a new symbol.
 - A module cannot keep something for one VM. What it keeps is there for all of them, and it must be ready for several threads.
 - Nobody checks what a module says about itself. A wrong pointer ends `neoc`, and one that was allowed can do whatever the user can. The

@@ -94,6 +94,15 @@ fn every_kind_of_value_gets_through() {
     let module = MODULE.get_or_init(|| {
         neoc_module::Module::new()
             .function("f64", |value: f64| value)
+            .function("bool", |value: bool| value)
+            .function("bytes", |value: &[u8]| value.to_vec())
+            .function("words", |text: &str| {
+                text.split(' ').map(str::to_owned).collect::<Vec<_>>()
+            })
+            .function("lines", |text: &[u8]| {
+                let lines = text.split(|byte| *byte == b'\n');
+                lines.map(<[u8]>::to_vec).collect::<Vec<_>>()
+            })
             .function("u8", |value: u8| value)
             .function("u16", |value: u16| value)
             .function("u32", |value: u32| value)
@@ -112,6 +121,8 @@ fn every_kind_of_value_gets_through() {
         module,
         r##"
         for name, values in {
+            bool = { true, false },
+            bytes = { "", "\xff\0" },
             f64 = { 0.5, -1e300, 1 / 0 },
             u8 = { 0, 255 },
             u16 = { 0, 65535 },
@@ -130,7 +141,9 @@ fn every_kind_of_value_gets_through() {
         assert(tostring(native.u64(2 ^ 63)) == "9223372036854775808")
         assert(tostring(native.i64(-2 ^ 63)) == "-9223372036854775808")
         assert(select("#", native.nothing()) == 0)
-        for name, values in { u8 = { -1, 256, 0.5 }, i8 = { -129, 128 }, u64 = { -1 }, text = { "\xff" } } do
+        assert(table.concat(native.words("pears and plums"), ",") == "pears,and,plums")
+        assert(table.concat(native.lines("\xff\n\n\0"), ",") == "\xff,,\0")
+        for name, values in { u8 = { -1, 256, 0.5 }, i8 = { -129, 128 }, u64 = { -1 }, text = { "\xff" }, bool = { 1 } } do
             for _, value in values do
                 assert(not pcall(native[name], value), name)
             end
@@ -174,18 +187,18 @@ fn what_a_result_needed_is_given_back_once() {
 
     let module = module_with(b"f", &[kind::U32], kind::TEXT, give);
     let cases = [
-        (kind::TEXT, "assert(native.f(2) == 'pears')"),
+        (kind::TEXT, "assert(native.f(5) == 'pears')"),
         (
             kind::ERROR,
-            "assert(select(2, pcall(native.f, 13)).message == 'no pears')",
+            "assert(select(2, pcall(native.f, 1)).message == 'no pears')",
         ),
         (
             kind::PANIC,
-            "assert(select(2, pcall(native.f, 14)) == 'f: pears')",
+            "assert(select(2, pcall(native.f, 2)) == 'f: pears')",
         ),
         (
             kind::F64,
-            "assert(select(2, pcall(native.f, 1)):find('did not return what its module says'))",
+            "assert(select(2, pcall(native.f, 3)):find('did not return what its module says'))",
         ),
     ];
     for (kind, script) in cases {
@@ -202,7 +215,16 @@ fn a_module_that_this_program_does_not_understand_is_refused() {
     let newer = "'f' needs a newer version of neoc";
     assert!(refused(module_with(b"f", &[99], kind::NOTHING, no_call)).contains(newer));
     assert!(refused(module_with(b"f", &[], 99, no_call)).contains(newer));
-    // Only results can be nothing, and only a call says that it failed.
+    // Only results can be nothing or a list, and only a call says that it failed.
+    assert!(
+        refused(module_with(
+            b"f",
+            &[kind::LIST_OF_TEXT],
+            kind::NOTHING,
+            no_call
+        ))
+        .contains(newer)
+    );
     assert!(refused(module_with(b"f", &[kind::NOTHING], kind::NOTHING, no_call)).contains(newer));
     assert!(refused(module_with(b"f", &[], kind::ERROR, no_call)).contains(newer));
 

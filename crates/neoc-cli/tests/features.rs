@@ -128,7 +128,7 @@ fn a_native_module(world: &mut World, folder: String) {
     world.copy_library("pears", &format!("{folder}/native"));
 }
 
-#[given(regex = "^the library `(.+)` is (for another system|no library|not made for neoc)$")]
+#[given(regex = "^the library `(.+)` is (for another system|damaged|not made for neoc)$")]
 fn an_unusable_library(world: &mut World, library: String, what: String) {
     match what.as_str() {
         "for another system" => {
@@ -136,7 +136,7 @@ fn an_unusable_library(world: &mut World, library: String, what: String) {
             let other = other.iter().find(|suffix| *suffix != DLL_SUFFIX).unwrap();
             world.write(&format!("{library}{other}"), "");
         }
-        "no library" => world.write(&format!("{library}{DLL_SUFFIX}"), "pears"),
+        "damaged" => world.write(&format!("{library}{DLL_SUFFIX}"), "pears"),
         _ => world.copy_library("no_module", &library),
     }
 }
@@ -310,6 +310,14 @@ fn prints_a_line_containing(world: &mut World, text: String) {
 #[then(regex = "^stderr contains \"(.+)\"$")]
 fn stderr_contains(world: &mut World, text: String) {
     assert!(world.stderr().contains(&text), "{world:?}");
+}
+
+#[then("stderr says what the system has against it")]
+fn stderr_has_a_reason(world: &mut World) {
+    let stderr = world.stderr();
+    let (_, reason) = stderr.split_once("native.luau': ").expect(&stderr);
+    // Without a reason, only the name of the system's function would be there, as in `dlopen failed`.
+    assert!(!reason.trim_end().ends_with("failed"), "{reason}");
 }
 
 #[then(regex = "^it finishes within ([0-9]+) ms$")]

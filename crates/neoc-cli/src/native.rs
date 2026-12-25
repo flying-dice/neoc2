@@ -1,6 +1,11 @@
 //! Loads the libraries of native modules.
 
-use std::{error::Error as _, mem::ManuallyDrop, path::Path};
+use std::{
+    error::Error as _,
+    io::{self, ErrorKind},
+    mem::ManuallyDrop,
+    path::{Path, PathBuf},
+};
 
 use libloading::Library;
 use luau_vm::NativeModule;
@@ -10,16 +15,22 @@ use neoc_module::{
 };
 
 /// The library for this file with types, if it is one. Without any library, it is a file as any other.
-pub fn load_next_to(types: &Path) -> Result<Option<NativeModule>, String> {
+///
+/// `find` gives the path by which the system finds a file.
+pub fn load_next_to(
+    types: &Path,
+    find: impl Fn(&Path) -> io::Result<PathBuf>,
+) -> Result<Option<NativeModule>, String> {
     if types.file_name().is_none_or(|name| name != files::TYPES) {
         return Ok(None);
     }
-    let library = types.with_file_name(files::library());
-    if library.is_file() {
-        return load(&library).map(Some);
+    match find(&types.with_file_name(files::library())) {
+        Ok(library) => return load(&library).map(Some),
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => return Err(error.to_string()),
     }
     let mut libraries = files::LIBRARIES.iter();
-    if libraries.any(|library| types.with_file_name(library).is_file()) {
+    if libraries.any(|library| find(&types.with_file_name(library)).is_ok()) {
         return Err("it is for another system. `neoc install` gets the one for this system".into());
     }
     Ok(None)

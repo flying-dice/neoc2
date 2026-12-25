@@ -17,8 +17,8 @@ impl Module {
 
     /// Adds an ordinary Rust function.
     ///
-    /// It takes up to 8 arguments: `f64`, `&str`, and whole numbers of up to 64 bits. It returns nothing, `f64`, `String`, a
-    /// `&str` from its arguments, such a whole number, or a `Result` of one of these with an error that implements
+    /// It takes up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, and whole numbers of up to 64 bits. It returns nothing, one of
+    /// these, `String`, `Vec<u8>`, a `Vec` of `String` or `Vec<u8>`, or a `Result` of one of these with an error that implements
     /// [`ErrorCode`](crate::ErrorCode). A script that passes something else gets an error, as it does for an `Err`, and for a
     /// panic.
     ///

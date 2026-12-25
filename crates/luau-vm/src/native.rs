@@ -16,21 +16,70 @@ use crate::{
     typed::{Argument, Value},
 };
 
-/// The kinds that this program can read and give.
-const VALUES: [u32; 12] = [
-    kind::F64,
-    kind::TEXT,
-    kind::U8,
-    kind::U16,
-    kind::U32,
-    kind::U64,
-    kind::USIZE,
-    kind::I8,
-    kind::I16,
-    kind::I32,
-    kind::I64,
-    kind::ISIZE,
-];
+/// All kinds of values: what each is in Rust, and how a payload has it. Everything about kinds is made from this one list.
+macro_rules! kinds {
+    (
+        arguments { $($KIND:ident, $Type:ty, $to_payload:expr, $from_payload:expr;)* }
+        results { $($KIND_OF_RESULT:ident, $Result:ty, $from_result:expr;)* }
+    ) => {
+        fn is_argument(kind: u32) -> bool {
+            matches!(kind, $(kind::$KIND)|*)
+        }
+
+        fn is_result(kind: u32) -> bool {
+            is_argument(kind) || matches!(kind, $(kind::$KIND_OF_RESULT)|*)
+        }
+
+        /// Raises an error in the script if it passed something else.
+        fn read(state: &State<'_>, argument: c_int, kind: u32) -> Payload {
+            match kind {
+                $(kind::$KIND => $to_payload(<$Type as Argument>::read(state, argument)),)*
+                _ => unreachable!("`check` refuses what is not in the list"),
+            }
+        }
+
+        /// # Safety
+        /// The payload must be of this kind, and what it points to must stay there during the call.
+        unsafe fn give<'call>(
+            state: State<'call>,
+            kind: u32,
+            payload: &Payload,
+        ) -> state::Returned<'call> {
+            // SAFETY: as above.
+            unsafe {
+                match kind {
+                    $(kind::$KIND => <$Type as Value>::give($from_payload(payload), state),)*
+                    $(kind::$KIND_OF_RESULT => <$Result as Value>::give($from_result(payload), state),)*
+                    _ => unreachable!("`check` refuses what is not in the list"),
+                }
+            }
+        }
+    };
+}
+
+kinds! {
+    arguments {
+        F64, f64, |number| Payload { number }, |payload: &Payload| payload.number;
+        BOOL, bool, |value: bool| Payload { unsigned: value.into() }, |payload: &Payload| payload.unsigned != 0;
+        TEXT, &str, |text: &str| Payload { text: List::new(text.as_bytes()) }, |payload: &Payload| utf8(&payload.text);
+        BYTES, &[u8], |text| Payload { text: List::new(text) }, |payload: &Payload| payload.text.items();
+        U8, u8, |value: u8| Payload { unsigned: value.into() }, |payload: &Payload| payload.unsigned as u8;
+        U16, u16, |value: u16| Payload { unsigned: value.into() }, |payload: &Payload| payload.unsigned as u16;
+        U32, u32, |value: u32| Payload { unsigned: value.into() }, |payload: &Payload| payload.unsigned as u32;
+        U64, u64, |unsigned| Payload { unsigned }, |payload: &Payload| payload.unsigned;
+        USIZE, usize, |value| Payload { unsigned: value as u64 }, |payload: &Payload| payload.unsigned as usize;
+        I8, i8, |value: i8| Payload { signed: value.into() }, |payload: &Payload| payload.signed as i8;
+        I16, i16, |value: i16| Payload { signed: value.into() }, |payload: &Payload| payload.signed as i16;
+        I32, i32, |value: i32| Payload { signed: value.into() }, |payload: &Payload| payload.signed as i32;
+        I64, i64, |signed| Payload { signed }, |payload: &Payload| payload.signed;
+        ISIZE, isize, |value| Payload { signed: value as i64 }, |payload: &Payload| payload.signed as isize;
+    }
+    results {
+        NOTHING, (), |_: &Payload| ();
+        LIST_OF_TEXT, Vec<String>, |payload: &Payload| texts(payload, |text| utf8(text).to_owned());
+        LIST_OF_BYTES, Vec<Vec<u8>>, |payload: &Payload| texts(payload, |text| text.items().to_vec());
+    }
+}
 
 /// The functions of a library that is loaded into this process.
 pub struct NativeModule(&'static Module);
@@ -73,8 +122,8 @@ unsafe fn check(module: &Module) -> Result<(), String> {
                     "'{name}' takes more than {MAX_PARAMETERS} arguments"
                 ));
             }
-            let is_known = parameters.iter().all(|kind| VALUES.contains(kind))
-                && (function.result == kind::NOTHING || VALUES.contains(&function.result));
+            let is_known =
+                parameters.iter().all(|kind| is_argument(*kind)) && is_result(function.result);
             if !is_known {
                 return Err(format!("'{name}' needs a newer version of neoc"));
             }
@@ -161,50 +210,12 @@ fn call(state: State<'_>) -> state::Returned<'_> {
     // SAFETY: the arguments are of the kinds that the function asks for. Luau keeps the texts until this call ends.
     unsafe { (function.call)(arguments.as_ptr(), &mut result.0) };
     // SAFETY: the module says which kind the payload is, and it is there until `result` is dropped.
-    unsafe { give(state, function, &result.0) }
-}
-
-/// Raises an error in the script if it passed something else.
-fn read(state: &State<'_>, argument: c_int, kind: u32) -> Payload {
-    macro_rules! signed {
-        ($Number:ty) => {
-            Payload {
-                signed: <$Number>::read(state, argument) as i64,
-            }
-        };
-    }
-    macro_rules! unsigned {
-        ($Number:ty) => {
-            Payload {
-                unsigned: <$Number>::read(state, argument) as u64,
-            }
-        };
-    }
-
-    match kind {
-        kind::F64 => Payload {
-            number: f64::read(state, argument),
-        },
-        kind::TEXT => Payload {
-            text: List::new(<&str>::read(state, argument).as_bytes()),
-        },
-        kind::U8 => unsigned!(u8),
-        kind::U16 => unsigned!(u16),
-        kind::U32 => unsigned!(u32),
-        kind::U64 => unsigned!(u64),
-        kind::USIZE => unsigned!(usize),
-        kind::I8 => signed!(i8),
-        kind::I16 => signed!(i16),
-        kind::I32 => signed!(i32),
-        kind::I64 => signed!(i64),
-        kind::ISIZE => signed!(isize),
-        _ => unreachable!("`check` knows all kinds that are read here"),
-    }
+    unsafe { give_or_raise(state, function, &result.0) }
 }
 
 /// # Safety
 /// `returned` must be what this function has returned, and must stay there during the call.
-unsafe fn give<'call>(
+unsafe fn give_or_raise<'call>(
     state: State<'call>,
     function: &Function,
     returned: &Returned,
@@ -223,27 +234,25 @@ unsafe fn give<'call>(
                 state.function_name(),
                 utf8(&payload.text)
             )),
-            other if other != function.result => {
+            kind if kind == function.result => give(state, kind, payload),
+            _ => {
                 let name = state.function_name();
                 state.raise(&format!("'{name}' did not return what its module says"))
             }
-            kind::NOTHING => <()>::give((), state),
-            kind::F64 => f64::give(payload.number, state),
-            kind::TEXT => <&str>::give(utf8(&payload.text), state),
-            kind::U8 | kind::U16 | kind::U32 => f64::give(payload.unsigned as f64, state),
-            kind::U64 => u64::give(payload.unsigned, state),
-            kind::USIZE => usize::give(payload.unsigned as usize, state),
-            kind::I8 | kind::I16 | kind::I32 => f64::give(payload.signed as f64, state),
-            kind::I64 => i64::give(payload.signed, state),
-            kind::ISIZE => isize::give(payload.signed as isize, state),
-            _ => unreachable!("`check` knows all kinds of results"),
         }
     }
 }
 
 /// # Safety
-/// The text must come from a module, and be there for `'a`.
+/// The payload must be a list of texts that are there now.
+unsafe fn texts<T>(payload: &Payload, copy: impl Fn(&Text) -> T) -> Vec<T> {
+    // SAFETY: as above.
+    unsafe { payload.texts.items() }.iter().map(copy).collect()
+}
+
+/// # Safety
+/// The text must come from a module, be of a kind that is UTF-8, and be there for `'a`.
 unsafe fn utf8<'a>(text: &Text) -> &'a str {
-    // SAFETY: as above, and the interface promises UTF-8.
+    // SAFETY: as above.
     unsafe { str::from_utf8_unchecked(text.items()) }
 }

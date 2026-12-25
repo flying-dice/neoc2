@@ -184,7 +184,9 @@ impl Files for FilesAndLibrary {
         if has_library_prefix(file) {
             return Ok(None);
         }
-        native::load_next_to(file)
+        native::load_next_to(file, |library| {
+            self.with_relative_fallback(library, |path| fs::metadata(&path).map(|_| path))
+        })
     }
 
     fn alias(&self, name: &str, from: &Path) -> Option<PathBuf> {

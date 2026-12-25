@@ -4,9 +4,11 @@
 //!
 //! - It is only data. A module calls nothing of `neoc` or Luau, and no error unwinds from one to the other.
 //! - `neoc` checks the arguments before a call, by the kinds that the function says it takes.
-//! - What an argument points to is there until the function returns. What a result points to is there until `free`.
+//! - What an argument points to is there until `neoc` has read the result and called its `free`, if it has one. What a
+//!   result points to is there as long, so it can point into an argument.
 //! - `neoc` may call a function on any thread, and on several at once. A library is never unloaded.
-//! - All texts have their length, and no zero at the end. They are UTF-8.
+//! - All texts have their length, and no zero at the end. They are UTF-8, unless their kind says
+//!   otherwise.
 
 use std::ffi::c_void;
 
@@ -74,28 +76,36 @@ pub union Payload {
 
 /// What a value is. A number that has a meaning here keeps it.
 pub mod kind {
-    /// Only a result. It has no payload.
+    /// Only what a call returns. It has no payload.
     pub const NOTHING: u32 = 0;
-    /// `number`
-    pub const F64: u32 = 1;
-    /// `text`
-    pub const TEXT: u32 = 2;
-    /// `unsigned`
-    pub const U8: u32 = 3;
-    pub const U16: u32 = 4;
-    pub const U32: u32 = 5;
-    pub const U64: u32 = 6;
-    pub const USIZE: u32 = 7;
-    /// `signed`
-    pub const I8: u32 = 8;
-    pub const I16: u32 = 9;
-    pub const I32: u32 = 10;
-    pub const I64: u32 = 11;
-    pub const ISIZE: u32 = 12;
     /// Only what a call returns, for a function that failed: `texts`, a code and a message.
-    pub const ERROR: u32 = 13;
+    pub const ERROR: u32 = 1;
     /// Only what a call returns, for a bug in the function: `text`, a message.
-    pub const PANIC: u32 = 14;
+    pub const PANIC: u32 = 2;
+    /// `number`
+    pub const F64: u32 = 3;
+    /// `unsigned`, 0 or 1
+    pub const BOOL: u32 = 4;
+    /// `text`
+    pub const TEXT: u32 = 5;
+    /// `text`, which need not be UTF-8
+    pub const BYTES: u32 = 6;
+    /// `unsigned`
+    pub const U8: u32 = 7;
+    pub const U16: u32 = 8;
+    pub const U32: u32 = 9;
+    pub const U64: u32 = 10;
+    pub const USIZE: u32 = 11;
+    /// `signed`
+    pub const I8: u32 = 12;
+    pub const I16: u32 = 13;
+    pub const I32: u32 = 14;
+    pub const I64: u32 = 15;
+    pub const ISIZE: u32 = 16;
+    /// Only a result: `texts`
+    pub const LIST_OF_TEXT: u32 = 17;
+    /// Only a result: `texts`, which need not be UTF-8
+    pub const LIST_OF_BYTES: u32 = 18;
 }
 
 impl<T> List<T> {

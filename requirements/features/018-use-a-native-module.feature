@@ -78,5 +78,18 @@ Feature: Use a native module
     Examples:
       | library              | error                    |
       | for another system   | it is for another system |
-      | no library           | plums                    |
       | not made for neoc    | made for another version of neoc, or is no module |
+
+  Scenario: A library that the system cannot open
+    Given a file `plums/native.luau` containing:
+      """
+      return nil
+      """
+    And the library `plums/native` is damaged
+    And a file `main.luau` containing:
+      """
+      require("./plums/native")
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stderr says what the system has against it
