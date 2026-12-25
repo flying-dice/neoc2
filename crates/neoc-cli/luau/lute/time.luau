@@ -14,12 +14,16 @@ local duration_methods = {}
 local duration_metatable = { __index = duration_methods }
 export type Duration = setmetatable<Span, typeof(duration_metatable)>
 
--- The nanoseconds are whole, and can be a second or more, or less than 0. No duration is less than 0.
+-- For a function that a script calls: errors are at its line. The nanoseconds are whole, and can be a second or more, or
+-- less than 0. No duration is less than 0. One that is too large, or no number, as after a division by 0, is an error.
 local function from_parts(seconds: number, nanoseconds: number): Duration
 	seconds += nanoseconds // NANOSECONDS_PER_SECOND
 	nanoseconds %= NANOSECONDS_PER_SECOND
 	if seconds < 0 then
 		seconds, nanoseconds = 0, 0
+	end
+	if not (seconds < 2 ^ 63) then
+		error("duration is too large", 3)
 	end
 	return table.freeze(setmetatable({ seconds = seconds, nanoseconds = nanoseconds }, duration_metatable)) :: any
 end
@@ -31,16 +35,12 @@ local function check(is_right: boolean, message: string)
 	end
 end
 
-local function from_seconds(seconds: number): Duration
-	return from_parts(seconds // 1, seconds % 1 * NANOSECONDS_PER_SECOND // 1)
-end
-
 -- Makes durations from a number of this unit, which is at least a second long.
 local function from_unit(length: number): (count: number) -> Duration
 	return function(count)
 		check(count >= 0, "duration cannot be negative")
-		check(count * length < 2 ^ 63, "duration is too large")
-		return from_seconds(count * length)
+		local seconds = count * length
+		return from_parts(seconds // 1, seconds % 1 * NANOSECONDS_PER_SECOND // 1)
 	end
 end
 
@@ -48,7 +48,6 @@ local function from_part_of_second(parts_per_second: number): (number) -> Durati
 	local length = NANOSECONDS_PER_SECOND / parts_per_second
 	return function(count)
 		check(count >= 0, "duration cannot be negative")
-		check(count / parts_per_second < 2 ^ 63, "duration is too large")
 		return from_parts(count // parts_per_second, count % parts_per_second * length // 1)
 	end
 end

@@ -94,7 +94,7 @@ fn with_shell(command: &OsStr, shell: Option<&OsStr>) -> Command {
 fn finish(
     mut command: Command,
     directory: Option<&[u8]>,
-    environment: &[&[u8]],
+    extra_variables: &[&[u8]],
     output: &str,
 ) -> Result<Finished, Error> {
     if let Some(directory) = directory {
@@ -106,7 +106,7 @@ fn finish(
             None => command.env_remove(&change.name),
         };
     }
-    for [name, value] in environment.as_chunks().0 {
+    for [name, value] in extra_variables.as_chunks().0 {
         command.env(os_text::from_bytes(name)?, os_text::from_bytes(value)?);
     }
     let kind_of_stdio = match output {

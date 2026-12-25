@@ -4,8 +4,9 @@ use std::{fs, str::FromStr};
 
 use crate::error::Error;
 
-/// Its model, its speed in MHz, and for how many milliseconds since the start of the system it has worked for programs,
-/// for such that give way to others, for the system itself, for nobody, and for interrupts.
+/// `(model, speed, user, nice, system, idle, irq)`. The speed is in MHz. The others are for how many milliseconds since
+/// the start of the system it has worked for programs, for such that give way to others, for the system itself, for
+/// nobody, and for interrupts.
 pub type Processor = (String, f64, f64, f64, f64, f64, f64);
 
 /// How many [`processor`] knows.
