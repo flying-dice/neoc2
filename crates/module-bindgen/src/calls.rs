@@ -232,7 +232,7 @@ impl<'tcx> Calls<'tcx> {
         })
     }
 
-    /// That of the `Result` that a function gives.
+    /// What a function fails with, if it gives a `Result`.
     fn error_of(&self, id: DefId) -> Option<Ty<'tcx>> {
         self.value_and_error(self.written(id).output()).1
     }
@@ -580,7 +580,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }))
     }
 
-    /// That of a type whose values scripts can hold: for now a struct, enum or union without type, const or lifetime
+    /// Where a type is defined whose values scripts can hold: for now a struct, enum or union without type, const or lifetime
     /// parameters. An owned text is none, since scripts get it as a string.
     fn held_definition(&self, of: Ty<'tcx>) -> Option<DefId> {
         let id = of.ty_adt_def()?.did();
@@ -601,10 +601,18 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         })
     }
 
+    fn comes_with_rustc(&self, krate: CrateNum) -> bool {
+        let folder = &self.tcx.sess.target_tlib_path.dir;
+        let source = self.tcx.used_crate_source(krate);
+        source.paths().any(|path| path.starts_with(folder))
+    }
+
     fn definition(&self, id: DefId) -> Definition {
         let crate_name = self.tcx.crate_name(id.krate);
         let others = self.tcx.crates(()).iter();
-        let mut others = others.filter(|other| **other != id.krate);
+        // What std uses for itself, such as its `hashbrown`, is no other version to anybody else.
+        let mut others =
+            others.filter(|other| **other != id.krate && !self.comes_with_rustc(**other));
         let is_only_one = others.all(|other| self.tcx.crate_name(*other) != crate_name);
         Definition {
             crate_name: crate_name.to_string(),
@@ -651,7 +659,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             ty::Tuple(both) if let [one, other] = both[..] => {
                 let (one, one_returns) = self.given(one)?;
                 let (other, other_returns) = self.given(other)?;
-                // What comes behind it would take the place of what is missing.
+                // For `None`, an `Option` of a pair gives one `nil` and not two, so what comes behind it would move forward by one.
                 if one_returns.can_be_shorter() {
                     return None;
                 }
@@ -743,7 +751,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         Type { rust, luau }
     }
 
-    /// What a script has for a type that is not made of others.
+    /// What a script has for a type that is not made of others, if bindings can have it.
     fn luau_type(&self, of: Ty<'tcx>) -> Option<LuauType> {
         match *of.kind() {
             ty::Int(IntTy::I64) => Some(LuauType::I64),

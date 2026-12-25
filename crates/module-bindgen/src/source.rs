@@ -74,6 +74,7 @@ impl Returns {
     pub fn can_be_shorter(&self) -> bool {
         match self {
             Self::Optional(inside) => matches!(**inside, Self::Pair(_)),
+            // The first part never can: `Call::given` refuses such a pair.
             Self::Pair(both) => both[1].can_be_shorter(),
             Self::Never | Self::Text | Self::Object | Self::AsItIs(_) => false,
         }

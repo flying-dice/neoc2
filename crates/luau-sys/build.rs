@@ -24,8 +24,9 @@ fn main() {
         .include(luau.join("VM/src"))
         // As upstream does.
         .flag_if_supported("-fno-math-errno")
-        // The linker puts Luau's functions somewhere else whenever anything in the program changes. At any other place in
-        // a line of the processor's cache, the same instructions can take 15% longer.
+        // Asks for a start of each function that does not depend on what else is in the program: at a multiple of 64 bytes, as
+        // much as a line of the cache in many processors. Without it, any change can move a function. The same instructions of
+        // `compute/string-join` then took up to 15% more time in CI, in job 46072.
         .flag_if_supported("-falign-functions=64");
     if build.get_compiler().is_like_msvc() {
         // Errors are C++ exceptions, and may pass through `extern "C"` functions.

@@ -74,6 +74,20 @@ fn std_offers_what_core_and_alloc_offer() {
     }
 }
 
+/// std uses a crate with this name for itself. An id for the only one that others can name would change with each build.
+#[test]
+fn a_crate_can_have_the_name_of_one_that_only_std_uses() {
+    let folder = TempDir::new().unwrap();
+    let source = folder.path().join("hashbrown.rs");
+    fs::write(&source, "pub struct Map; pub fn map() -> Map { Map }").unwrap();
+    compile(&source, folder.path(), &[]);
+    let mut arguments = LUAU_VM.clone();
+    let library = folder.path().join("libhashbrown.rlib");
+    arguments.push(format!("--extern=hashbrown={}", library.display()));
+    let types = printed(ask_for_types("hashbrown", &arguments));
+    assert!(types.contains("\"hashbrown::Map\""), "{types}");
+}
+
 /// A program has the bindings in a file of its own, and can turn warnings into errors.
 #[test]
 fn a_crate_that_denies_warnings_can_have_bindings() {

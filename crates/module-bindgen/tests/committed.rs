@@ -63,6 +63,15 @@ static LIBRARIES: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
     files.map(|file| file.as_str().unwrap().into()).collect()
 });
 
+#[test]
+fn std_is_up_to_date() {
+    let plan = plan_for_all_systems("std");
+    let folder = Path::new(REPOSITORY).join("crates/rust-std/generated");
+    check_file(&folder.join("bindings.rs"), &plan.bindings());
+    check_file(&folder.join("std.luau"), &plan.luau_types());
+    check_file(&folder.join("report.md"), &plan.to_string());
+}
+
 /// Those that the toolchain has a std for.
 fn systems() -> impl Iterator<Item = &'static str> {
     let toolchain = include_str!("../../../rust-toolchain.toml");
