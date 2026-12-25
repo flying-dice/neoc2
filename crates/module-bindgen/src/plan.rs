@@ -91,6 +91,31 @@ pub enum LuauType {
     I64,
     /// A value of this type, which the script holds.
     Held(HeldType),
+    /// Or `nil`. Only for results, and never for `Nothing`, another `Optional` or `Several`.
+    Optional(Box<Self>),
+    /// Two results or more, each of which is something, and none is `Several`.
+    Several(Vec<Self>),
+}
+
+impl LuauType {
+    /// The types of the values in it that scripts hold.
+    pub(crate) fn held(&self) -> Vec<&HeldType> {
+        match self {
+            Self::Held(of) => vec![of],
+            Self::Optional(inside) => inside.held(),
+            Self::Several(all) => all.iter().flat_map(Self::held).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn held_mut(&mut self) -> Vec<&mut HeldType> {
+        match self {
+            Self::Held(of) => vec![of],
+            Self::Optional(inside) => inside.held_mut(),
+            Self::Several(all) => all.iter_mut().flat_map(Self::held_mut).collect(),
+            _ => Vec::new(),
+        }
+    }
 }
 
 /// The type of a value that scripts hold.
@@ -209,11 +234,10 @@ impl Plan {
             let Answer::Offered(Offer::Function(bindings)) = &item.answer else {
                 continue;
             };
-            for of in bindings.iter().flat_map(Binding::types) {
-                if let LuauType::Held(of) = &of.luau {
-                    let systems = held_types.entry(of).or_default();
-                    systems.extend(item.systems.iter().cloned());
-                }
+            let types = bindings.iter().flat_map(Binding::types);
+            for of in types.flat_map(|of| of.luau.held()) {
+                let systems = held_types.entry(of).or_default();
+                systems.extend(item.systems.iter().cloned());
             }
         }
         held_types
@@ -228,10 +252,7 @@ impl Plan {
                 _ => &mut [],
             });
         let types = bindings.flat_map(Binding::types_mut);
-        types.filter_map(|of| match &mut of.luau {
-            LuauType::Held(of) => Some(of),
-            _ => None,
-        })
+        types.flat_map(|of| of.luau.held_mut())
     }
 }
 

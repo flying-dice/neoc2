@@ -89,6 +89,8 @@ A line of the report says one of these:
 - **offered as** a signature: a script can call the function. There is one signature for each choice of types that fits. If the function can fail,
   its error must implement `Error`. A script gets a code, and what the error displays as the message. The code comes from [the same
   rule](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md) for every crate, so to implement `luau-vm`'s `ErrorCode` changes nothing.
+  As a result, an `Option` is what is inside or `nil`, and a pair is two results. An `Option` of an `Option` is not available, since a script could
+  not tell its two kinds of `None` apart.
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
   - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.

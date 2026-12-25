@@ -124,6 +124,55 @@ pub mod offered {
 }
 
 /// Scripts can hold the values of a type without parameters.
+/// A script gets what is inside, or `nil`, or several results.
+pub mod parts {
+    use std::time::Duration;
+
+    pub fn number() -> Option<u64> {
+        None
+    }
+
+    pub fn borrowed(text: &str) -> Option<&str> {
+        Some(text)
+    }
+
+    pub fn fixed() -> Option<&'static str> {
+        None
+    }
+
+    pub fn held() -> Option<Duration> {
+        None
+    }
+
+    pub fn list() -> Option<Vec<String>> {
+        None
+    }
+
+    pub fn either<T>(value: T) -> Option<T> {
+        Some(value)
+    }
+
+    pub fn two() -> (u32, bool) {
+        (0, true)
+    }
+
+    pub fn two_kinds(text: &str) -> (Duration, &str) {
+        (Duration::ZERO, text)
+    }
+
+    pub fn three() -> ((u32, Duration), Option<&'static str>) {
+        ((0, Duration::ZERO), None)
+    }
+
+    pub fn two_or_none(text: &str) -> Option<(&str, Option<Duration>)> {
+        Some((text, None))
+    }
+
+    pub fn or_error() -> Result<Option<(Duration, u32)>, std::fmt::Error> {
+        Ok(None)
+    }
+}
+
 pub mod held {
     use std::time::Duration;
 
@@ -764,8 +813,17 @@ pub mod not_yet {
 
     pub fn array(_: [u8; 4]) {}
 
-    pub fn tuple() -> (u32, u32) {
-        (0, 0)
+    pub fn three() -> (u32, u32, u32) {
+        (0, 0, 0)
+    }
+
+    /// In a script, two of the values would be `nil`.
+    pub fn maybe_maybe() -> Option<Option<u32>> {
+        None
+    }
+
+    pub fn maybe_nothing() -> Option<()> {
+        None
     }
 
     pub fn optional(_: Option<u32>) {}

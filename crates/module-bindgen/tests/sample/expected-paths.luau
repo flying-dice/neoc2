@@ -119,6 +119,34 @@ return (nil :: any) :: {
         bool: {
             count: () -> number,
             count_below: () -> number,
+            --- Returns `Some(t)` if the `bool` is [`true`](../std/keyword.true.html),
+            --- or `None` otherwise.
+            ---
+            --- Arguments passed to `then_some` are eagerly evaluated; if you are
+            --- passing the result of a function call, it is recommended to use
+            --- [`then`], which is lazily evaluated.
+            ---
+            --- [`then`]: bool::then
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(false.then_some(0), None);
+            --- assert_eq!(true.then_some(0), Some(0));
+            --- ```
+            ---
+            --- ```
+            --- let mut a = 0;
+            --- let mut function_with_side_effects = || { a += 1; };
+            ---
+            --- true.then_some(function_with_side_effects());
+            --- false.then_some(function_with_side_effects());
+            ---
+            --- // `a` is incremented twice because the value passed to `then_some` is
+            --- // evaluated eagerly.
+            --- assert_eq!(a, 2);
+            --- ```
+            then_some: ((self: boolean, t: number) -> number?) & ((self: boolean, t: string) -> string?),
         },
     },
     reachable: () -> (),

@@ -57,8 +57,59 @@ pub enum Returns {
     Text,
     /// A value that the script holds from now on.
     Object,
+    /// An `Option`.
+    Optional(Box<Self>),
+    Pair(Box<[Self; 2]>),
     /// Another type, as Rust source finds it everywhere.
-    Other(String),
+    AsItIs(String),
+}
+
+impl Returns {
+    /// Whether `luau-vm` takes the result as the function gives it.
+    pub fn is_as_it_is(&self) -> bool {
+        match self {
+            Self::AsItIs(_) => true,
+            Self::Never | Self::Text | Self::Object => false,
+            Self::Optional(inside) => inside.is_as_it_is(),
+            Self::Pair(both) => both.iter().all(Self::is_as_it_is),
+        }
+    }
+
+    fn has_object(&self) -> bool {
+        match self {
+            Self::Object => true,
+            Self::Never | Self::Text | Self::AsItIs(_) => false,
+            Self::Optional(inside) => inside.has_object(),
+            Self::Pair(both) => both.iter().any(Self::has_object),
+        }
+    }
+
+    /// What makes the value of an expression one for `luau-vm`.
+    fn convert(&self, value: &str) -> String {
+        match self {
+            _ if self.is_as_it_is() => value.to_owned(),
+            Self::Optional(inside) => {
+                let conversion = inside.conversion();
+                format!("::std::option::Option::map({value}, {conversion})")
+            }
+            Self::Pair(both) => {
+                let [one, other] = &**both;
+                let (one, other) = (one.convert("one"), other.convert("other"));
+                format!("{{ let (one, other) = {value}; ({one}, {other}) }}")
+            }
+            _ => format!("{}({value})", self.conversion()),
+        }
+    }
+
+    /// The same as a function.
+    fn conversion(&self) -> String {
+        match self {
+            Self::Never => "|never| -> () { never }".to_owned(),
+            Self::Text => "::std::borrow::ToOwned::to_owned".to_owned(),
+            Self::Object => "::luau_vm::Object::new".to_owned(),
+            _ => format!("|result| {}", self.convert("result")),
+        }
+    }
 }
 
 impl Fitting<'_> {
@@ -82,13 +133,12 @@ impl Fitting<'_> {
     fn for_plain_result(&self, typed: &str, call: &str) -> Alternatives {
         let closure = match &self.result_in_source {
             Returns::Never => format!("|{typed}| -> () {{ {call} }}"),
-            Returns::Text => format!("|{typed}| ::std::borrow::ToOwned::to_owned({call})"),
-            Returns::Object => format!("|{typed}| ::luau_vm::Object::new({call})"),
-            Returns::Other(result) => format!("|{typed}| -> {result} {{ {call} }}"),
+            Returns::AsItIs(result) => format!("|{typed}| -> {result} {{ {call} }}"),
+            returns => format!("|{typed}| {}", returns.convert(call)),
         };
         let mut passed = self.parameters.iter().map(|(_, passed)| passed);
         let needs_closure = self.is_generic
-            || matches!(self.result_in_source, Returns::Object)
+            || self.result_in_source.has_object()
             || passed.any(|passed| !matches!(passed, Passed::AsItIs(_)));
         let closure = self.binding(None, closure);
         if needs_closure {
@@ -106,12 +156,14 @@ impl Fitting<'_> {
     /// Only some errors have a `kind()` that a binding can call and print. The binding names `Result`, so that
     /// rustc refuses it if the path leads to something else, such as a variant that hides the function.
     fn for_fallible_result(&self, typed: &str, call: &str, code: &str) -> Alternatives {
-        let with_value = |of_value: &str| format!("::std::result::Result::map({call}, {of_value})");
-        let call = match self.result_in_source {
-            Returns::Never => with_value("|never| -> () { never }"),
-            Returns::Text => with_value("::std::borrow::ToOwned::to_owned"),
-            Returns::Object => with_value("::luau_vm::Object::new"),
-            Returns::Other(_) => call.to_owned(),
+        let returns = &self.result_in_source;
+        let call = if returns.is_as_it_is() {
+            call.to_owned()
+        } else {
+            format!(
+                "::std::result::Result::map({call}, {})",
+                returns.conversion()
+            )
         };
         let [by_kind, by_type] = [
             format!(

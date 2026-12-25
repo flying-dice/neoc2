@@ -56,6 +56,11 @@ type errors_KindOfMoreFunctions = {
 }
 export type errors_KindOfMore = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::KindOfMore" }, {} :: { __index: errors_KindOfMoreFunctions }))
 
+type errors_KindOrNoneFunctions = {
+    kind: (self: errors_KindOrNone) -> string?,
+}
+export type errors_KindOrNone = typeof(setmetatable({} :: { ["@type"]: "signatures::errors::KindOrNone" }, {} :: { __index: errors_KindOrNoneFunctions }))
+
 type errors_KindThatChangesFunctions = {
     kind: (self: errors_KindThatChanges) -> string,
 }
@@ -148,6 +153,7 @@ return (nil :: any) :: {
         KindAsNumber: errors_KindAsNumberFunctions,
         KindAsText: errors_KindAsTextFunctions,
         KindOfMore: errors_KindOfMoreFunctions,
+        KindOrNone: errors_KindOrNoneFunctions,
         KindThatChanges: errors_KindThatChangesFunctions,
         KindWithWords: errors_KindWithWordsFunctions,
         KindWithoutDebug: errors_KindWithoutDebugFunctions,
@@ -208,7 +214,6 @@ return (nil :: any) :: {
         --- If it fails, the `code` of the error is `error`.
         some_error: () -> (),
     },
-    --- Scripts can hold the values of a type without parameters.
     held: {
         --- Both the table and the type have this name.
         Basket: held_BasketFunctions,
@@ -275,5 +280,21 @@ return (nil :: any) :: {
         text_for_ever: () -> string,
         text_through_an_alias: (text: string) -> string,
         yes_or_no: (answer: boolean) -> boolean,
+    },
+    --- Scripts can hold the values of a type without parameters.
+    --- A script gets what is inside, or `nil`, or several results.
+    parts: {
+        borrowed: (text: string) -> string?,
+        either: ((value: number) -> number?) & ((value: string) -> string?),
+        fixed: () -> string?,
+        held: () -> std_time_Duration?,
+        list: () -> {string}?,
+        number: () -> u64?,
+        --- If it fails, the `code` of the error is `error`.
+        or_error: () -> (std_time_Duration?, number?),
+        three: () -> (number, std_time_Duration, string?),
+        two: () -> (number, boolean),
+        two_kinds: (text: string) -> (std_time_Duration, string),
+        two_or_none: (text: string) -> (string?, std_time_Duration?),
     },
 }

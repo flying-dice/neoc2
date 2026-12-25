@@ -163,6 +163,8 @@ Feature: Check scripts against a crate
             pub fn new() -> Self { Self(Vec::new()) }
             pub fn put(&mut self, fruit: &str) { self.0.push(fruit.to_owned()) }
             pub fn count(&self) -> usize { self.0.len() }
+            pub fn first(&self) -> Option<String> { self.0.first().cloned() }
+            pub fn sizes(&self) -> (usize, usize) { (self.0.len(), self.0.capacity()) }
             pub fn pour(&mut self, other: Self) { self.0.extend(other.0) }
         }
         pub struct Till(());
@@ -185,7 +187,10 @@ Feature: Check scripts against a crate
         mine:pour(shop.Basket.new())
         local count: number = mine:count() + shop.Basket.count(mine)
         shop.wait(shop.age(mine))
-        print(count, mine)
+        local first = mine:first()
+        if first then print(first:upper()) end
+        local used, all = mine:sizes()
+        print(count, mine, used + all)
         """
       When I check `main.luau` with Luau's type checker
       Then it finds nothing
@@ -206,6 +211,8 @@ Feature: Check scripts against a crate
         | mine:push("pear")          |
         | mine:put(5)                |
         | mine:count():upper()       |
+        | mine:first():upper()       |
+        | (mine:sizes()):upper()     |
         | mine:pour(shop.Till.new()) |
         | mine:pour({})              |
         | mine:pour(shop.age(mine))  |

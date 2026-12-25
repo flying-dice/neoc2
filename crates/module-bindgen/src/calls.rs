@@ -192,16 +192,27 @@ fn refused<'tcx, T>(reason: String) -> Result<T, Stop<'tcx>> {
     Err(Stop::Refused(Stage::Whole, reason))
 }
 
-fn result_in_source(value: Ty<'_>, luau: &LuauType) -> Returns {
-    if let LuauType::Held(_) = luau {
-        return Returns::Object;
-    }
-    match value.kind() {
-        ty::Never => Returns::Never,
-        ty::Ref(..) => Returns::Text,
-        // The short name can be one that only the crate has for it.
-        ty::Adt(..) => Returns::Other(format!("::{}", with_no_trimmed_paths!(value.to_string()))),
-        _ => Returns::Other(value.to_string()),
+/// The short name can be one that only the crate has for it.
+fn as_it_is(value: Ty<'_>) -> Returns {
+    let start = if value.is_adt() { "::" } else { "" };
+    Returns::AsItIs(format!(
+        "{start}{}",
+        with_no_trimmed_paths!(value.to_string())
+    ))
+}
+
+/// What `None` gives a script is the same for `Option<Option<..>>`, and nothing else is there for `Option<()>`.
+fn or_nil(of: LuauType) -> Option<LuauType> {
+    match of {
+        LuauType::Nothing | LuauType::Optional(_) => None,
+        LuauType::Several(all) => {
+            // A script finds out from the first result whether there is any.
+            let mut all = all.into_iter();
+            let first = or_nil(all.next()?)?;
+            let others = all.map(|one| or_nil(one.clone()).unwrap_or(one));
+            Some(LuauType::Several(iter::once(first).chain(others).collect()))
+        }
+        of => Some(LuauType::Optional(Box::new(of))),
     }
 }
 
@@ -292,11 +303,11 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         if value.is_ty_var() || error.is_some_and(|error| error.has_non_region_infer()) {
             self.check_inferred(arguments)?;
         }
-        let result = self.result(value, written_value)?;
+        let (result, result_in_source) = self.result(value, written_value)?;
         let fitting = Fitting {
             path: self.path,
             parameters,
-            result_in_source: result_in_source(value, &result.luau),
+            result_in_source,
             result,
             code: error
                 .map(|error| self.code(error, written_error))
@@ -442,11 +453,12 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 let passed = ty::fold_regions(self.tcx, input, |_, _| self.during);
                 let passed_as = self.passed(input);
                 if let Some(passed_as) = passed_as
-                    && let Some(of) = self.type_in_both_languages(input, written)
+                    && let Some(luau) = self.luau_type(input)
                     && self.ocx.sub(&self.cause, self.env, passed, input).is_ok()
                 {
                     let name = name.filter(|name| name.name != kw::Underscore);
                     let name = name.map(|name| name.as_str().to_owned());
+                    let of = self.in_both_languages(input, written, luau);
                     return Ok((Parameter { name, of }, passed_as));
                 }
                 let reason = format!("it takes `{}`", self.short(input, written));
@@ -524,21 +536,60 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }
     }
 
-    fn result(&self, value: Ty<'tcx>, written: Ty<'tcx>) -> Result<Type, Stop<'tcx>> {
+    fn result(&self, value: Ty<'tcx>, written: Ty<'tcx>) -> Result<(Type, Returns), Stop<'tcx>> {
         // For a script, a function that never returns is one that returns nothing.
         if value.is_never() {
-            return Ok(Type {
+            let nothing = Type {
                 rust: "()".to_owned(),
                 luau: LuauType::Nothing,
-            });
+            };
+            return Ok((nothing, Returns::Never));
         }
-        if (self.held_type(value).is_some() || self.implements(self.calls.value, value))
-            && let Some(of) = self.type_in_both_languages(value, written)
-        {
-            return Ok(of);
+        let Some((luau, returns)) = self.given(value) else {
+            let reason = format!("it gives `{}`", self.short(value, written));
+            return Err(Stop::Refused(Stage::Result, reason));
+        };
+        Ok((self.in_both_languages(value, written, luau), returns))
+    }
+
+    /// What a script gets for a value, and how. `None` if it cannot have it.
+    fn given(&self, value: Ty<'tcx>) -> Option<(LuauType, Returns)> {
+        if let Some(of) = self.held_type(value) {
+            return Some((LuauType::Held(of), Returns::Object));
         }
-        let reason = format!("it gives `{}`", self.short(value, written));
-        Err(Stop::Refused(Stage::Result, reason))
+        let (luau, returns) = match *value.kind() {
+            ty::Adt(option, of) if self.tcx.is_diagnostic_item(sym::Option, option.did()) => {
+                let (inside, returns) = self.given(of.type_at(0))?;
+                (or_nil(inside)?, Returns::Optional(Box::new(returns)))
+            }
+            ty::Tuple(both) if let [one, other] = both[..] => {
+                let ((one, returns), (other, others)) = (self.given(one)?, self.given(other)?);
+                let several = [one, other].into_iter().flat_map(|of| match of {
+                    LuauType::Several(all) => all,
+                    of => vec![of],
+                });
+                let several: Vec<_> = several.collect();
+                if several.contains(&LuauType::Nothing) {
+                    return None;
+                }
+                (
+                    LuauType::Several(several),
+                    Returns::Pair(Box::new([returns, others])),
+                )
+            }
+            _ if !self.implements(self.calls.value, value) => return None,
+            ty::Ref(..) => (self.luau_type(value)?, Returns::Text),
+            _ => (self.luau_type(value)?, as_it_is(value)),
+        };
+        let is_as_it_is = returns.is_as_it_is();
+        Some((
+            luau,
+            if is_as_it_is {
+                as_it_is(value)
+            } else {
+                returns
+            },
+        ))
     }
 
     /// The name of the error's type as a code. For every crate it is the same rule, so it makes no difference if
@@ -592,20 +643,17 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .must_apply_modulo_regions()
     }
 
-    /// A type that `luau-vm` takes or gives, as a signature has it. `None` if the bindgen has no Luau type for
-    /// it.
-    fn type_in_both_languages(&self, inferred: Ty<'tcx>, written: Ty<'tcx>) -> Option<Type> {
-        let luau = self.luau_type(inferred)?;
-        Some(Type {
-            rust: match luau {
-                LuauType::Held(_) => self.short(inferred, written),
-                _ => self.inferred_or_written(inferred, written).to_string(),
-            },
-            luau,
-        })
+    /// As a signature has it.
+    fn in_both_languages(&self, inferred: Ty<'tcx>, written: Ty<'tcx>, luau: LuauType) -> Type {
+        let rust = if luau.held().is_empty() {
+            self.inferred_or_written(inferred, written).to_string()
+        } else {
+            self.short(inferred, written)
+        };
+        Type { rust, luau }
     }
 
-    /// What `luau-vm` makes of a type.
+    /// What a script has for a type that is not made of others.
     fn luau_type(&self, of: Ty<'tcx>) -> Option<LuauType> {
         match *of.kind() {
             ty::Int(IntTy::I64) => Some(LuauType::I64),
