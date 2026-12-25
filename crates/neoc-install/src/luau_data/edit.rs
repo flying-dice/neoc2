@@ -100,20 +100,11 @@ pub fn insert(file: &str, table: &Table, entries: &[String]) -> String {
     let before = &file[..table.end];
     let last_line = &before[before.rfind('\n').map_or(0, |at| at + 1)..];
     let indent = &last_line[..last_line.len() - last_line.trim_start().len()];
-    let new_line = if file.contains("\r\n") { "\r\n" } else { "\n" };
-    let last_entry = table.last_entry.as_ref();
-    let indent_of_last = last_entry.and_then(|last| indent_before(file, last.place.start));
-    let indent_of_entry = indent_of_last.map_or_else(|| format!("{indent}\t"), str::to_owned);
-    let lines = || -> String {
-        let lines = entries.iter();
-        let lines = lines.map(|entry| format!("{indent_of_entry}{entry},{new_line}"));
-        lines.chain([indent.to_owned()]).collect()
-    };
     let before_space = before.trim_end().len();
     edits.push(if last_line == indent {
         Edit {
             place: table.end - indent.len()..table.end,
-            text: lines(),
+            text: lines(file, table, indent, entries),
         }
     } else if table.last_entry.is_some() {
         Edit {
@@ -124,10 +115,25 @@ pub fn insert(file: &str, table: &Table, entries: &[String]) -> String {
         // An empty table on one line gets lines of its own.
         Edit {
             place: before_space..table.end,
-            text: format!("{new_line}{}", lines()),
+            text: line_end(file).to_owned() + &lines(file, table, indent, entries),
         }
     });
     apply(file, edits)
+}
+
+/// A line for each entry, and `indent` for the end of the table.
+fn lines(file: &str, table: &Table, indent: &str, entries: &[String]) -> String {
+    let last_entry = table.last_entry.as_ref();
+    let indent_of_last = last_entry.and_then(|last| indent_before(file, last.place.start));
+    let indent_of_entry = indent_of_last.map_or_else(|| format!("{indent}\t"), str::to_owned);
+    let line_end = line_end(file);
+    let lines = entries.iter();
+    let lines = lines.map(|entry| format!("{indent_of_entry}{entry},{line_end}"));
+    lines.chain([indent.to_owned()]).collect()
+}
+
+fn line_end(file: &str) -> &'static str {
+    if file.contains("\r\n") { "\r\n" } else { "\n" }
 }
 
 /// What is before this place in its line, if that is only space.

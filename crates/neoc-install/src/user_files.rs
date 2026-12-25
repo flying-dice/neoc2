@@ -1,4 +1,4 @@
-//! The files in a project that belong to its user.
+//! The files that an installation is prepared from, all in version control: the manifest, `neoc.lock`, and the one with the aliases.
 
 use crate::{
     Error,
