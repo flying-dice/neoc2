@@ -97,7 +97,7 @@
 - module `hostile::hidden_by_a_variant`: a table
 - enum `hostile::hidden_by_a_variant::Answer`: a table
 - variant `hostile::hidden_by_a_variant::Answer::Ready`: offered as `(u32) -> Answer`
-- associated function `hostile::hidden_by_a_variant::Answer::Ready`: not available: rustc refuses it: mismatched types
+- associated function `hostile::hidden_by_a_variant::Answer::Ready`: not available: in Rust, its path leads to the variant with the same name
 - field `hostile::hidden_by_a_variant::Answer::Ready::0`: not available: scripts only get functions
 - method `hostile::hidden_by_a_variant::Answer::map_err`: not available: none of these holds: `f64: FnOnce(std::io::Error)`, `&str: FnOnce(std::io::Error)`
 - crate `hostile::hidden_crate`: not available: a compiled crate does not say whether its `extern crate` is hidden
@@ -135,7 +135,7 @@
 - associated function `hostile::same_path::Box::size`: offered as `() -> u32`
 - enum `hostile::same_path::Shape`: a table
 - variant `hostile::same_path::Shape::Circle`: offered as `(f64) -> hostile::same_path::Shape`
-- associated function `hostile::same_path::Shape::Circle`: not available: rustc refuses it: mismatched types
+- associated function `hostile::same_path::Shape::Circle`: not available: in Rust, its path leads to the variant with the same name
 - field `hostile::same_path::Shape::Circle::0`: not available: scripts only get functions
 - variant `hostile::same_path::Shape::Square`: not available: scripts only get functions
 - associated function `hostile::same_path::Shape::Square`: offered as `() -> f64`

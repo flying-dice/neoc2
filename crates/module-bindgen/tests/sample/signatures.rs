@@ -160,7 +160,29 @@ pub mod held {
         }
     }
 
-    /// The constructor of a variant is a function.
+    /// The path of each function leads to the variant, except for `Names`: that variant is no function.
+    pub enum Hiding {
+        Make(u32),
+        Give(u32),
+        Names { field: u32 },
+    }
+
+    #[expect(non_snake_case)]
+    impl Hiding {
+        pub fn Make(_: u32) -> Self {
+            Self::Names { field: 0 }
+        }
+
+        pub fn Give(_: u32) -> private::Unnamed {
+            private::Unnamed
+        }
+
+        pub fn Names(_: u32) -> Self {
+            Self::Make(0)
+        }
+    }
+
+    /// The constructor of a tuple variant, such as `Holds`, is a function.
     pub enum Choice {
         Unit,
         Holds(u32),
@@ -226,18 +248,6 @@ pub mod held {
     mod private {
         pub struct Unnamed;
     }
-    /// The path of its function leads to the variant.
-    pub enum Hiding {
-        Make(f64),
-    }
-
-    #[expect(non_snake_case)]
-    impl Hiding {
-        pub fn Make(_: f64) -> Coin {
-            Coin
-        }
-    }
-
     /// Rust outside of this crate has no name for its type.
     pub fn unnamed() -> private::Unnamed {
         private::Unnamed

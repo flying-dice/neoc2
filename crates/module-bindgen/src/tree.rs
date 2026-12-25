@@ -33,6 +33,14 @@ pub struct Entry<'a> {
 impl Plan {
     /// The table of the crate.
     pub(crate) fn root(&self) -> Entry<'_> {
+        self.root_with(&self.held_types())
+    }
+
+    /// The same for who has the types already.
+    pub(crate) fn root_with<'a>(
+        &'a self,
+        held_types: &BTreeMap<&'a HeldType, Systems>,
+    ) -> Entry<'a> {
         let mut root = Entry::default();
         for item in &self.items {
             let mut names = item.names();
@@ -58,12 +66,12 @@ impl Plan {
         // Without anything for scripts, the table of the crate is empty, but there.
         root.table_on = self.systems.clone();
         root.offered_on = self.systems.clone();
-        for (of, systems) in self.held_types() {
+        for (of, systems) in held_types {
             if let Some(mut names) = names_inside(&self.crate_name, &of.path)
                 && let Some(entry) =
                     names.try_fold(&mut root, |entry, name| entry.members.get_mut(name))
             {
-                entry.held_type = Some((of, systems));
+                entry.held_type = Some((of, systems.clone()));
             }
         }
         root

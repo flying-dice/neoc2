@@ -2,14 +2,14 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 130 | 106 |
+| all | 132 | 110 |
 | associated constant | 0 | 2 |
-| associated function | 8 | 6 |
+| associated function | 9 | 7 |
 | associated type | 0 | 6 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 5 | 0 |
-| field | 0 | 11 |
+| field | 0 | 13 |
 | function | 57 | 53 |
 | method | 11 | 9 |
 | module | 11 | 0 |
@@ -18,7 +18,7 @@
 | trait | 0 | 8 |
 | type alias | 1 | 3 |
 | union | 2 | 0 |
-| variant | 2 | 4 |
+| variant | 3 | 5 |
 
 ## Every public item
 
@@ -141,9 +141,15 @@
 - struct `signatures::held::Coin`: a table
 - method `signatures::held::Coin::worth`: offered as `(Coin) -> u32`
 - enum `signatures::held::Hiding`: a table
-- variant `signatures::held::Hiding::Make`: offered as `(f64) -> Hiding`
-- associated function `signatures::held::Hiding::Make`: not available: rustc refuses it: mismatched types
+- variant `signatures::held::Hiding::Give`: offered as `(u32) -> Hiding`
+- associated function `signatures::held::Hiding::Give`: not available: in Rust, its path leads to the variant with the same name
+- field `signatures::held::Hiding::Give::0`: not available: scripts only get functions
+- variant `signatures::held::Hiding::Make`: offered as `(u32) -> Hiding`
+- associated function `signatures::held::Hiding::Make`: not available: in Rust, its path leads to the variant with the same name
 - field `signatures::held::Hiding::Make::0`: not available: scripts only get functions
+- variant `signatures::held::Hiding::Names`: not available: scripts only get functions
+- associated function `signatures::held::Hiding::Names`: offered as `(u32) -> Hiding`
+- field `signatures::held::Hiding::Names::field`: not available: scripts only get functions
 - struct `signatures::held::Of`: a table
 - field `signatures::held::Of::0`: not available: scripts only get functions
 - struct `signatures::held::OfOneThread`: a table
