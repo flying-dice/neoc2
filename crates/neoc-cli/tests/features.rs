@@ -49,7 +49,7 @@ impl World {
         fs::write(path, text).unwrap();
     }
 
-    fn run(&mut self, program: &str, arguments: &[&str]) {
+    fn run(&mut self, program: &str, arguments: &[impl AsRef<OsStr>]) {
         let folder = self.dir.path().to_path_buf();
         self.run_in(&folder, program, arguments);
     }
@@ -62,12 +62,10 @@ impl World {
     }
 
     fn run_scripts(&mut self, files: &[&str]) {
-        let limits = self.limits.clone();
-        let limits: Vec<&str> = limits.iter().map(String::as_str).collect();
-        self.run(
-            "examples/program",
-            &[&*limits, &[self.functions], files].concat(),
-        );
+        let mut arguments = self.limits.clone();
+        arguments.push(self.functions.into());
+        arguments.extend(files.iter().map(|file| file.to_string()));
+        self.run("examples/program", &arguments);
     }
 
     fn output(&self) -> &Output {

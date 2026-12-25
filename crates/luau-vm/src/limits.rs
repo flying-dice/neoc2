@@ -17,14 +17,16 @@ use crate::{vm::Error, watchdog::Alarm};
 /// What a script may use. `None` is no limit.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Limits {
-    /// How long one [`run`](crate::Vm::run) may take, also while the script waits. To compile it
-    /// counts too, but nothing stops the compiler: the script then fails as it starts.
+    /// How long one [`run`](crate::Vm::run) may take, also while the script waits. Compiling the
+    /// script counts too, but cannot be interrupted: if that takes too long, the script fails as it starts.
     pub time: Option<Duration>,
     /// How many bytes the VM may hold while a script runs, its own libraries included: about 0.35 MB.
     /// What Rust functions hold themselves, compiling and native code do not count.
     ///
     /// What the script no longer uses counts until it is collected, which happens as memory fills up. One
-    /// piece that is larger than half of what is free can be refused before that.
+    /// piece that is larger than half of what is free can be refused before that. With less than an eighth
+    /// of the limit free, so can a smaller piece, and with less than a sixteenth any piece. Otherwise such a
+    /// script would do nothing but collect. So choose a limit well above what a script keeps.
     pub memory: Option<usize>,
 }
 
@@ -234,8 +236,9 @@ impl Limiter {
     }
 
     /// How much the VM may hold before the next collection. That leaves half of what is free for
-    /// garbage, and room for one more piece as large. It is never above the limit, so `allocate` need
-    /// only look at one of the two.
+    /// garbage, and room for one more piece as large. With little free, garbage gets [`least_garbage`]
+    /// all the same, up to the limit itself, and then nothing is collected before a piece is refused.
+    /// It is never above the limit, so `allocate` need only look at one of the two.
     fn collection_threshold(&self) -> usize {
         let used = self.used.get();
         self.limits.get().memory.map_or(usize::MAX, |limit| {
@@ -345,18 +348,18 @@ const INTERRUPT: *mut () = interrupt as *mut ();
 const TIME_IS_UP: *mut () = time_is_up as *mut ();
 
 /// Once this is set, Luau calls it at each turn of a loop, call and return, and before and after
-/// each step of a collection. It is set while a collection is due, and from when a script is to stop
+/// each step of a collection. Only then, `phase` is not negative. It is set while a collection is due, and from when a script is to stop
 /// until it has ended. So a script that catches the error gets it again at once.
 ///
 /// At a turn, call or return an error is possible, but native code relies on it that nothing in the VM
 /// changes. So a collection waits for a step of Luau's own, however long a script goes on without
 /// making something. If we did not wait, one large piece could be refused while there is garbage.
-unsafe extern "C-unwind" fn interrupt(l: *mut lua_State, collecting: c_int) {
+unsafe extern "C-unwind" fn interrupt(l: *mut lua_State, phase: c_int) {
     // SAFETY: `l` is running, and only a limiter sets this.
     unsafe {
         let limiter = limiter_of(l);
-        if collecting >= 0 {
-            limiter.at_collection_step(l, collecting);
+        if phase >= 0 {
+            limiter.at_collection_step(l, phase);
         } else if limiter.was_stopped() {
             lua_rawcheckstack(l, 1);
             // The reason goes to the host. Only an error handler of the script could see this value.
@@ -367,13 +370,13 @@ unsafe extern "C-unwind" fn interrupt(l: *mut lua_State, collecting: c_int) {
 }
 
 /// What the watchdog sets in place of [`interrupt`]. Nothing takes its place until the script has ended.
-unsafe extern "C-unwind" fn time_is_up(l: *mut lua_State, collecting: c_int) {
+unsafe extern "C-unwind" fn time_is_up(l: *mut lua_State, phase: c_int) {
     // SAFETY: as in `interrupt`.
     unsafe {
-        if collecting < 0 {
+        if phase < 0 {
             limiter_of(l).record_time_stop(l);
         }
-        interrupt(l, collecting);
+        interrupt(l, phase);
     }
 }
 
@@ -394,13 +397,7 @@ unsafe fn limiter_of<'vm>(l: *mut lua_State) -> &'vm Limiter {
 /// `l` must be alive.
 unsafe fn start_interrupting(l: *mut lua_State) {
     // SAFETY: as above.
-    let interrupt = unsafe { interrupt_of(l) };
-    let _ = interrupt.compare_exchange(
-        ptr::null_mut(),
-        INTERRUPT,
-        Ordering::Relaxed,
-        Ordering::Relaxed,
-    );
+    unsafe { replace_interrupt(l, ptr::null_mut(), INTERRUPT) }
 }
 
 /// Has loops, calls and returns pass without a call to [`interrupt`] again, unless the time is up.
@@ -409,13 +406,17 @@ unsafe fn start_interrupting(l: *mut lua_State) {
 /// `l` must be alive.
 unsafe fn stop_interrupting(l: *mut lua_State) {
     // SAFETY: as above.
-    let interrupt = unsafe { interrupt_of(l) };
-    let _ = interrupt.compare_exchange(
-        INTERRUPT,
-        ptr::null_mut(),
-        Ordering::Relaxed,
-        Ordering::Relaxed,
-    );
+    unsafe { replace_interrupt(l, INTERRUPT, ptr::null_mut()) }
+}
+
+/// Does nothing if something else is set, so [`time_is_up`] stays.
+///
+/// # Safety
+/// `l` must be alive.
+unsafe fn replace_interrupt(l: *mut lua_State, from: *mut (), to: *mut ()) {
+    // SAFETY: as above.
+    let field = unsafe { interrupt_of(l) };
+    let _ = field.compare_exchange(from, to, Ordering::Relaxed, Ordering::Relaxed);
 }
 
 /// Luau's `interrupt`, which another thread may set at any time.

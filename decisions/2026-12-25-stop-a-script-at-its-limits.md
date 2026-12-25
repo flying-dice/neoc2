@@ -40,8 +40,8 @@ and goes on. Three things differ:
   So a script can go on for as long as the operating system takes to wake that thread. To ask the clock at every loop turn, call and return instead
   made a loop 16 times slower.
 - **We collect garbage before the limit is reached.** It counts until then. When half of what was free is used up, we have Luau call
-  `interrupt` at its next step of a collection, and collect everything there. We also collect before a script, if more than a sixteenth of the limit is in use. That much must be used between two
-  collections, so that a script near its limit does not only collect.
+  `interrupt` at its next step of a collection, and collect everything there. We also collect before a script, if more than a sixteenth of the limit is in use.
+  While a script runs, at least a sixteenth of the limit must be used between two collections, so that a script near its limit does not only collect.
 - **Over a limit, the script ends.** Each turn of a loop, call and return raises again, so catching it does not help. The script gets no time to
   clean up, and no warning before. The error names the limit, its value and the line. If no line runs, because the script has already ended or
   not begun yet, there is none to name.
@@ -56,7 +56,8 @@ and goes on. Three things differ:
 - Limiting the time adds about 10 µs to a run, on a cloud machine. With a memory limit, collecting costs more
   the fuller the VM is: a script that kept three quarters of its limit in small tables, and replaced them all the time, took three to five times as long.
 - Of a limit of 64 MiB, a script that keeps replacing small tables can use about 48 MiB, and with texts of 1 KB about 55. Beyond that, garbage can
-  stop it. So can a single piece that is larger than half of what is free.
+  stop it. So can a single piece that is larger than half of what is free. With less than an eighth of the limit free, smaller pieces can too, and with
+  less than a sixteenth any piece.
 - In native code, a script stops as safely as in the interpreter: a test stops one at many places, and Valgrind finds nothing wrong. To *pause* a
   script there is another matter, which we have not tested. It belongs to
   [#5](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/5).
