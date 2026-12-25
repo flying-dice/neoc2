@@ -27,8 +27,12 @@ pub fn processor(place: usize) -> Result<Processor, Error> {
     Ok((model, speed, user, nice, system, idle, irq))
 }
 
-fn read(file: &str) -> Result<String, Error> {
-    fs::read_to_string(file).map_err(|_| Error::UnknownProcessor)
+fn read(file: &'static str) -> Result<String, Error> {
+    fs::read_to_string(file).map_err(|error| Error::Path {
+        action: "Error reading about the processors from",
+        path: file.into(),
+        error,
+    })
 }
 
 /// Of each processor: user, nice, system, idle, iowait and irq.

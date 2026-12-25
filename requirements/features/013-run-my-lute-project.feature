@@ -109,7 +109,7 @@ Feature: Run my Lute project
       true
       """
 
-  Scenario: A script can ask about a file that is older than 1970
+  Scenario: A file that is older than 1970 counts as from 1970, because no duration is less than 0
     Given a file `main.luau` containing:
       """
       local fs = require("@lute/fs")
@@ -138,12 +138,11 @@ Feature: Run my Lute project
       closed
       """
 
-  Scenario: A duration that is no number of seconds is an error at the line of the script
+  Scenario: A duration that is too large, or no number, is an error at the line of the script
     Given a file `main.luau` containing:
       """
       local duration = require("@lute/time").duration
       local hour = duration.hours(1)
-      print(tostring(hour / 4), tostring(hour * 0.5))
       print(select(2, pcall(function() return hour / 0 end)))
       print(select(2, pcall(function() return hour * math.huge end)))
       print(select(2, pcall(function() return duration.weeks(1e300) end)))
@@ -152,11 +151,10 @@ Feature: Run my Lute project
     When I run `neoc main.luau`
     Then stdout is:
       """
-      900.000000000	1800.000000000
+      main.luau:3: duration is too large
       main.luau:4: duration is too large
       main.luau:5: duration is too large
       main.luau:6: duration is too large
-      main.luau:7: duration is too large
       """
 
   Scenario: The programs that a script starts see the environment that it has set

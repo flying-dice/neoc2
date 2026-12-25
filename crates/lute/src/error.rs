@@ -43,7 +43,7 @@ pub enum Error {
     UnknownHash(String),
     UnknownMode(String),
     UnknownOutput(String),
-    /// No processor of this number, or a system that says nothing about them.
+    /// No processor at this place.
     UnknownProcessor,
     VariableName(String),
     VariableValue(String),
@@ -71,11 +71,12 @@ impl Error {
             Self::NoHandleLeft => io::ErrorKind::QuotaExceeded,
             Self::NoHomeDirectory => io::ErrorKind::NotFound,
             Self::NotUtf8(_) => io::ErrorKind::InvalidFilename,
-            Self::SystemInformation { .. } | Self::UnknownProcessor => io::ErrorKind::Unsupported,
+            Self::SystemInformation { .. } => io::ErrorKind::Unsupported,
             Self::Closed
             | Self::UnknownHash(_)
             | Self::UnknownMode(_)
             | Self::UnknownOutput(_)
+            | Self::UnknownProcessor
             | Self::VariableName(_)
             | Self::VariableValue(_)
             | Self::WrongLength(..) => io::ErrorKind::InvalidInput,
@@ -126,7 +127,7 @@ impl fmt::Display for Error {
             Self::UnknownHash(name) => write!(f, "unknown hash function: {name}"),
             Self::UnknownMode(mode) => write!(f, "Error decoding mode: {mode}"),
             Self::UnknownOutput(kind) => write!(f, "Invalid stdio kind: {kind}"),
-            Self::UnknownProcessor => f.write_str("the system says nothing about this processor"),
+            Self::UnknownProcessor => f.write_str("there is no processor at this place"),
             Self::VariableName(name) => {
                 write!(f, "not a name of an environment variable: {name:?}")
             }

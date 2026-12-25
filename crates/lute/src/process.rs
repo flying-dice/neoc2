@@ -30,8 +30,8 @@ pub type Finished = (Option<i32>, Option<i32>, Vec<u8>, Vec<u8>);
 
 /// Runs a program and waits until it has ended.
 ///
-/// It runs in `directory`, or else where this program does. `environment` has names of variables, each with its value
-/// behind it. They come on top of those that this program has.
+/// It runs in `directory`, or else where this program does. `extra_variables` has names of variables, each with its
+/// value behind it. They come on top of those that this program has. A last name without a value does not count.
 ///
 /// `output` is what Lute calls `stdio`: with `default` this gives what the program writes, with `\r\n` as `\n`.
 /// With `inherit` the program has the stdin, stdout and stderr of this one, and with `none` it has none.
@@ -39,14 +39,14 @@ pub fn run(
     program: &[u8],
     arguments: Vec<&[u8]>,
     directory: Option<&[u8]>,
-    environment: Vec<&[u8]>,
+    extra_variables: Vec<&[u8]>,
     output: &str,
 ) -> Result<Finished, Error> {
     let mut command = Command::new(os_text::from_bytes(program)?);
     for argument in arguments {
         command.arg(os_text::from_bytes(argument)?);
     }
-    finish(command, directory, &environment, output)
+    finish(command, directory, &extra_variables, output)
 }
 
 /// As [`run`], but has a shell run the command: `shell`, or else the one that the environment names.
@@ -54,12 +54,12 @@ pub fn run_in_shell(
     command: &[u8],
     shell: Option<&[u8]>,
     directory: Option<&[u8]>,
-    environment: Vec<&[u8]>,
+    extra_variables: Vec<&[u8]>,
     output: &str,
 ) -> Result<Finished, Error> {
     let shell = shell.map(os_text::from_bytes).transpose()?;
     let command = with_shell(os_text::from_bytes(command)?, shell);
-    finish(command, directory, &environment, output)
+    finish(command, directory, &extra_variables, output)
 }
 
 #[cfg(not(windows))]

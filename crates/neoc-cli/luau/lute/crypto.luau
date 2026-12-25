@@ -5,16 +5,16 @@ local crypto = require("@rust/lute").crypto
 export type Hash<T> = { read __hash: T }
 export type SecretBox = { read ciphertext: buffer, read nonce: buffer, read key: buffer }
 
-local function hash<T>(name: T): Hash<T>
+local function hash_marker<T>(name: T): Hash<T>
 	return table.freeze({ __hash = name })
 end
 
 local hashes = table.freeze({
-	md5 = hash("md5" :: "md5"),
-	sha1 = hash("sha1" :: "sha1"),
-	sha256 = hash("sha256" :: "sha256"),
-	sha512 = hash("sha512" :: "sha512"),
-	blake2b256 = hash("blake2b256" :: "blake2b256"),
+	md5 = hash_marker("md5" :: "md5"),
+	sha1 = hash_marker("sha1" :: "sha1"),
+	sha256 = hash_marker("sha256" :: "sha256"),
+	sha512 = hash_marker("sha512" :: "sha512"),
+	blake2b256 = hash_marker("blake2b256" :: "blake2b256"),
 })
 
 local function text_of(message: string | buffer): string
@@ -52,8 +52,8 @@ return table.freeze({
 		hash = function(password: string): buffer
 			return buffer.fromstring(crypto.hash_password(password))
 		end,
-		verify = function(hash: buffer, password: string): boolean
-			return crypto.is_password(buffer.tostring(hash), password)
+		verify = function(password_hash: buffer, password: string): boolean
+			return crypto.is_password(buffer.tostring(password_hash), password)
 		end,
 	}),
 })
