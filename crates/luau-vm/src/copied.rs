@@ -3,6 +3,7 @@
 use std::{
     collections::{HashMap, hash_map::Entry},
     ffi::{c_int, c_void},
+    mem,
     ops::RangeInclusive,
 };
 
@@ -35,6 +36,24 @@ enum Shared {
     Table(Vec<(Value, Value)>),
 }
 
+impl Shared {
+    fn bytes(&self) -> usize {
+        let content = match self {
+            Self::Text(text) => text.len(),
+            Self::Table(fields) => mem::size_of_val(fields.as_slice()),
+        };
+        size_of::<Self>() + content
+    }
+}
+
+/// How many fields of a table are items of a list. Luau gives those first, in their order.
+fn count_list_items(fields: &[(Value, Value)]) -> usize {
+    (1..)
+        .zip(fields)
+        .take_while(|(i, (key, _))| matches!(key, Value::Number(n) if *n == f64::from(*i)))
+        .count()
+}
+
 impl Copied {
     /// Copies the values on the stack from the index `first` on, which counts from 1. That is nothing if `first` is behind the last. Some types cannot leave their VM, such as a function.
     ///
@@ -60,6 +79,12 @@ impl Copied {
         }
     }
 
+    /// About how much memory this has.
+    pub fn bytes(&self) -> usize {
+        let shared: usize = self.shared.iter().map(Shared::bytes).sum();
+        shared + mem::size_of_val(self.values.as_slice())
+    }
+
     pub fn count(&self) -> c_int {
         saturating_c_int(self.values.len())
     }
@@ -79,13 +104,7 @@ impl Copied {
                 match shared {
                     Shared::Text(text) => lua_pushlstring(l, text.as_ptr().cast(), text.len()),
                     Shared::Table(fields) => {
-                        // Luau gives those in the order of a list first.
-                        let items = (1..)
-                            .zip(fields)
-                            .take_while(
-                                |(i, (key, _))| matches!(key, Value::Number(n) if *n == f64::from(*i)),
-                            )
-                            .count();
+                        let items = count_list_items(fields);
                         lua_createtable(
                             l,
                             saturating_c_int(items),

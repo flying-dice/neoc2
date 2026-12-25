@@ -137,8 +137,6 @@ CHECK(lua_topointer, const void* (*)(lua_State*, int));
 CHECK(lua_tothread, lua_State* (*)(lua_State*, int));
 CHECK(lua_touserdata, void* (*)(lua_State*, int));
 CHECK(lua_touserdatatagged, void* (*)(lua_State*, int, int));
-CHECK(lua_tovector, const float* (*)(lua_State*, int));
-static_assert(LUA_VECTOR_SIZE == 3);
 CHECK(lua_type, int (*)(lua_State*, int));
 CHECK(lua_unref, int (*)(lua_State*, int));
 CHECK(lua_xmove, void (*)(lua_State*, lua_State*, int));
