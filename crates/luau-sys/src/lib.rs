@@ -108,6 +108,13 @@ unsafe extern "C-unwind" {
         destructor: Option<lua_Destructor>,
     ) -> *mut c_void;
     pub fn lua_newthread(l: *mut lua_State) -> *mut lua_State;
+    pub fn lua_rawequal(l: *mut lua_State, index: c_int, other: c_int) -> c_int;
+    pub fn lua_pcallyieldable(
+        l: *mut lua_State,
+        arguments: c_int,
+        results: c_int,
+        handler: c_int,
+    ) -> c_int;
     pub fn lua_pcall(l: *mut lua_State, arguments: c_int, results: c_int, handler: c_int) -> c_int;
     pub fn lua_pushboolean(l: *mut lua_State, boolean: c_int);
     pub fn lua_pushcclosurek(
