@@ -130,8 +130,8 @@ impl Vm {
     /// takes to wake that.
     ///
     /// The limits are no wall around hostile scripts. A Rust function runs to its end before the
-    /// script stops. So does one of Luau's own, and to find one long text in another, as
-    /// `string.find(text, long, 1, true)` does, can take many seconds.
+    /// script stops, and so does one of Luau's own, which can take many seconds. Feature 018 lists what the
+    /// limits leave out.
     pub fn limit(&mut self, limits: Limits) {
         // SAFETY: the VM is open, and `open` attached its main state.
         unsafe { self.limiter.set(limits) };
@@ -366,7 +366,7 @@ impl Vm {
     }
 
     /// # Safety
-    /// The VM must be idle.
+    /// The VM must be open and idle. Call this from within [`Limiter::within`].
     unsafe fn run_script(&self, name: &CStr, source: &[u8]) -> Result<(), Error> {
         let mut script = ptr::null_mut();
         let mut reference = 0;
@@ -380,12 +380,12 @@ impl Vm {
                 reference = lua_ref(main, -1);
             })?;
             self.limiter.start_script(script);
-            let result = load_script(self.main, script, name, source)
+            let result = load_script(self.main, script, name, source, &self.limiter)
                 .and_then(|()| tasks::run(self.main, script));
             self.limiter.end_script();
             lua_unref(self.main, reference);
             if self.limiter.was_stopped() {
-                // What its modules hold is to be released with the rest.
+                // Before `Limiter::within` collects, so that what its modules hold is released too.
                 protect(self.main, |main| self.forget_modules(main))?;
             }
             result
@@ -515,13 +515,16 @@ unsafe fn load_script(
     script: *mut lua_State,
     name: &CStr,
     source: &[u8],
+    limiter: &Limiter,
 ) -> Result<(), Error> {
     // SAFETY: as above, and each has room for the few values pushed here. The function waits on `main` because a protected call
     // leaves nothing on its own state.
     unsafe {
         protect(script, |l| {
             luaL_sandboxthread(l);
-            if !load_source(l, name, source) {
+            let is_loaded = load_source(l, name, source);
+            limiter.stop_if_too_late(l);
+            if !is_loaded {
                 lua_error(l);
             }
             lua_xmove(l, main, 1);

@@ -17,7 +17,10 @@ fn main() {
         build.flag("/EHs");
     }
     build
-        .include(std::env::var_os("DEP_LUAU_INCLUDE").unwrap())
+        .include(
+            std::env::var_os("DEP_LUAU_INCLUDE")
+                .expect("`luau-sys` gives this as `cargo::metadata=include`"),
+        )
         .include("../vendor/luau/Compiler/include")
         .include("../vendor/luau/CodeGen/include")
         .file("twin.cpp")

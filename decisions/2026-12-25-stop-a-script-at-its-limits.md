@@ -38,7 +38,7 @@ and goes on. Three things differ:
   not limited.
 - **One thread for the whole process** watches the time. It sets `interrupt` when a deadline has passed, and never after the run has ended.
   So a script can go on for as long as the operating system takes to wake that thread. A callback that is
-  always set, and only looks at a flag, would cost every loop what a collection that is due costs now: a loop that makes nothing took 2.4 times as long.
+  always set, and only looks at a flag, would make a loop take 2.4 times as long, if it makes nothing.
 - **Luau reads `interrupt` atomically.** For C++ its ordinary read would be a data race, whatever `lua.h` allows. Luau
   [does not want to change it](https://github.com/luau-lang/luau/issues/3057), so our build gives the field an atomic type in a copy of `lua.h`. The build stops if that line of
   Luau has changed.
@@ -54,7 +54,7 @@ and goes on. Three things differ:
 
 ## Consequences
 
-- A script without limits runs the same instructions as before. Starting a VM takes 0.35% more, because we count its memory.
+- Loops and calls of a script without limits run the same instructions as before. Every VM counts its memory, which makes starting one 0.35% slower.
 - A limited script is as fast in loops, with one exception. When a collection is due, `interrupt` stays set until the script makes something, and
   a loop that makes nothing took 2.4 times as long meanwhile.
 - Limiting the time adds about 10 µs to a run, on a cloud machine. With a memory limit, collecting costs more
@@ -62,13 +62,14 @@ and goes on. Three things differ:
 - Of a limit of 64 MiB, a script that keeps replacing small tables can use about 48 MiB, and with texts of 1 KB about 55. Beyond that, garbage can
   stop it. So can a single piece that is larger than half of what is free. With less than an eighth of the limit free, smaller pieces can too, and with
   less than a sixteenth any piece.
-- In native code, a script stops as safely as in the interpreter: a test stops one at many places, and Valgrind finds nothing wrong. To *pause* a
-  script there is another matter, which we have not tested. It belongs to
+- Stopping a script in native code is safe as far as we have tested, on x86-64: a test stops one at many places, and Valgrind finds nothing wrong. To
+  *pause* a script there is another matter, which we have not tested. It belongs to
   [#5](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/5).
 - Until its next loop turn, call or return, a stopped script may still reach a Rust function as an error handler or metamethod.
 - The time to compile counts, but nothing stops the compiler: a script that takes too long to compile fails as it starts. The same goes for a
   Rust function until it returns, and for a `.config.luau`, which has up to 2 seconds of its own.
-- The memory limit does not count what Rust holds in memory of its own, what it takes to compile, native code, and the VM of a `.config.luau`.
+- The memory limit counts only what Luau's allocator holds. [The feature](../requirements/features/018-keep-a-script-within-limits.feature) lists
+  what that leaves out.
 - One of Luau's own functions runs to its end too. To find a text of 0.5 MB in one of 1 MB took 5 seconds, since `string.find` without patterns
   compares again at each place and never looks at `interrupt`. To close that gap needs a change in Luau, or a `string.find` of our own.
 - Against hostile scripts, a program needs a process around them.

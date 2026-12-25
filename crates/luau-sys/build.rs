@@ -27,8 +27,9 @@ fn main() {
         .include(luau.join("VM/src"))
         // As upstream does.
         .flag_if_supported("-fno-math-errno")
-        // The linker puts Luau's functions somewhere else whenever anything in the program changes. At any other place in
-        // a line of the processor's cache, the same instructions can take 15% longer.
+        // Every function starts at a line of the processor's cache, which has 64 bytes. Otherwise the start depends on what else
+        // is in the program, so any change can move it. The same instructions of `compute/string-join` took up to 15% more time
+        // in CI, in job 46072.
         .flag_if_supported("-falign-functions=64");
     if build.get_compiler().is_like_msvc() {
         // Errors are C++ exceptions, and may pass through `extern "C"` functions.
@@ -62,6 +63,7 @@ fn main() {
 
 /// A copy of the VM's headers in which `interrupt` has the type in `src/atomic_interrupt.h`.
 fn headers_with_atomic_interrupt(headers: &Path) -> PathBuf {
+    let own = "atomic_interrupt.h";
     let copies = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("include");
     fs::create_dir_all(&copies).unwrap();
     for entry in fs::read_dir(headers).unwrap() {
@@ -71,11 +73,10 @@ fn headers_with_atomic_interrupt(headers: &Path) -> PathBuf {
             let field = "void (*interrupt)(lua_State* L, int gc);";
             assert_eq!(text.matches(field).count(), 1, "`interrupt` has changed");
             text = text.replace(field, "AtomicInterrupt interrupt;");
-            text.insert_str(0, "#include \"atomic_interrupt.h\"\n");
+            text.insert_str(0, &format!("#include \"{own}\"\n"));
         }
         fs::write(copies.join(file.file_name().unwrap()), text).unwrap();
     }
-    let own = "atomic_interrupt.h";
     fs::copy(Path::new("src").join(own), copies.join(own)).unwrap();
     copies
 }
