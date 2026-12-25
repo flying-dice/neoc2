@@ -234,16 +234,8 @@ impl Vm {
         if F::NEEDS_INTEGER_TYPES {
             self.add_integer_types()?;
         }
-        // SAFETY: `async_c_function` makes one that is sound to call from any script.
-        unsafe {
-            self.set_global_function(
-                name,
-                async_c_function(move |state: &State<'_>| {
-                    // SAFETY: the C function gives this to `wait_for_call`.
-                    function.prepare(state)
-                }),
-            )
-        }
+        // SAFETY: `native_async_function` makes one that is sound to call from any script.
+        unsafe { self.set_global_function(name, native_async_function(function)) }
     }
 
     /// Gives every script that runs from now on a global function that reads its arguments itself.
@@ -459,11 +451,8 @@ impl Offer {
     where
         F: AsyncFunction<A, R> + 'static,
     {
-        let native = async_c_function(move |state: &State<'_>| {
-            // SAFETY: the C function gives this to `wait_for_call`.
-            unsafe { function.prepare(state) }
-        });
-        // SAFETY: `async_c_function` makes one that is sound to call from any script.
+        let native = native_async_function(function);
+        // SAFETY: `native_async_function` makes one that is sound to call from any script.
         unsafe { Self::from_native_function(name, native, F::NEEDS_INTEGER_TYPES) }
     }
 
@@ -490,6 +479,17 @@ impl Offer {
             this_thread: PhantomData,
         }
     }
+}
+
+/// One that is sound to call from any script.
+fn native_async_function<F, A, R>(function: F) -> NativeFunction
+where
+    F: AsyncFunction<A, R> + 'static,
+{
+    async_c_function(move |state: &State<'_>| {
+        // SAFETY: the C function gives this to `wait_for_call`.
+        unsafe { function.prepare(state) }
+    })
 }
 
 /// Runs `body` with an empty stack, in a call where Luau catches the errors of `l`, so that none can escape.

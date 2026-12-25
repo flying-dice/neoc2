@@ -55,5 +55,7 @@ extern "C" int move_finalizers(lua_State* L, lua_State* from, lua_State* to)
     to->top++;
     luaD_preparefinalizestate(to, from, has_failed ? FinallyResult::Error : FinallyResult::Finished);
     lua_xmove(from, to, results);
+    // There can be more below an error.
+    lua_settop(from, 0);
     return lua_gettop(to) - before;
 }

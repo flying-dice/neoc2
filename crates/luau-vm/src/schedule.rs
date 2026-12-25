@@ -73,11 +73,11 @@ struct StartedCall {
 }
 
 impl StartedCall {
-    fn start(call: Call, coroutine: Coroutine, entry_id: u64, calls: &Calls) -> Self {
+    fn start(call: Call, coroutine: Coroutine, entry_id: u64, background: &Background) -> Self {
         let call = Rc::new(RefCell::new(Some(call)));
-        let sender = calls.sender.clone();
+        let sender = background.sender.clone();
         let running = call.clone();
-        let task = calls.runtime.spawn_local(async move {
+        let task = background.runtime.spawn_local(async move {
             let finish = poll_fn(|context| match &mut *running.borrow_mut() {
                 Some(call) => call.as_mut().poll(context),
                 // Only until the runtime looks whether this was aborted.
@@ -98,11 +98,11 @@ impl StartedCall {
         }
     }
 
-    /// Needs what it was started with.
-    fn cancel(self, calls: Option<&Calls>) {
+    /// `background` is there whenever a call has started, and nothing ends it earlier.
+    fn cancel(self, background: Option<&Background>) {
         self.task.abort();
         // What the call holds may need the runtime to be dropped.
-        let _entered = calls.map(|calls| calls.runtime.enter());
+        let _entered = background.map(|background| background.runtime.enter());
         drop_quietly(self.call.take());
     }
 }
@@ -127,11 +127,11 @@ pub(crate) struct Schedule {
     /// The calls that have not started.
     new_calls: BTreeMap<u64, (Coroutine, Call)>,
     /// Made when a script first needs it, and gone at its end.
-    calls: Option<Calls>,
+    background: Option<Background>,
 }
 
-/// The async Rust functions that are running.
-struct Calls {
+/// What waits beside the script: for times, and for the calls that have started. Those that have finished come out of the channel.
+struct Background {
     runtime: LocalRuntime,
     sender: UnboundedSender<Finished>,
     receiver: UnboundedReceiver<Finished>,
@@ -174,7 +174,7 @@ impl Schedule {
         self.timers.insert((time, number), coroutine);
     }
 
-    /// Resumes it once the call has finished. The call starts when the script waits. The coroutine must not be scheduled yet.
+    /// Resumes it once the call has finished. The call starts in the next [`Self::wait_for_turns`]. The coroutine must not be scheduled yet.
     pub fn add_after(&mut self, call: Call, coroutine: Coroutine, anchor: Anchor) {
         let number = self.next_number();
         self.new_calls.insert(number, (coroutine, call));
@@ -183,7 +183,8 @@ impl Schedule {
 
     fn start_new_calls(&mut self) -> io::Result<()> {
         while let Some((entry_id, (coroutine, call))) = self.new_calls.pop_first() {
-            let started = StartedCall::start(call, coroutine, entry_id, self.calls_or_start()?);
+            let started =
+                StartedCall::start(call, coroutine, entry_id, self.background_or_start()?);
             if let Some(entry) = self.entries.get_mut(&coroutine) {
                 entry.resume_when = ResumeWhen::AfterCall(Some(started));
             }
@@ -225,7 +226,7 @@ impl Schedule {
             ResumeWhen::AfterCall(None) => {
                 self.new_calls.remove(&entry.entry_id);
             }
-            ResumeWhen::AfterCall(Some(call)) => call.cancel(self.calls.as_ref()),
+            ResumeWhen::AfterCall(Some(call)) => call.cancel(self.background.as_ref()),
         }
         Some(entry.anchor)
     }
@@ -296,23 +297,23 @@ impl Schedule {
         })
     }
 
-    /// Lets calls go on, and gives those a turn whose time has come. If nothing has its turn then, this waits for the next event, but
+    /// Starts new calls, lets all go on, and gives those a turn whose time has come. If nothing has its turn then, this waits for the next event, but
     /// not after `end`.
     pub fn wait_for_turns(&mut self, end: Option<Instant>) -> io::Result<()> {
         self.start_new_calls()?;
         self.wake_due();
         if !self.turns.is_empty() {
-            if let Some(calls) = &mut self.calls
-                && calls.runtime.metrics().num_alive_tasks() > 0
+            if let Some(background) = &mut self.background
+                && background.runtime.metrics().num_alive_tasks() > 0
             {
-                calls.runtime.block_on(tokio::task::yield_now());
+                background.runtime.block_on(tokio::task::yield_now());
             }
         } else if !self.entries.is_empty() {
             let next_time = self.timers.first_key_value().map(|((time, _), _)| *time);
             let deadline = next_time.into_iter().chain(end).min().map(Into::into);
-            let Calls {
+            let Background {
                 runtime, receiver, ..
-            } = self.calls_or_start()?;
+            } = self.background_or_start()?;
             let finished = runtime.block_on(async {
                 match deadline {
                     Some(deadline) => timeout_at(deadline, receiver.recv()).await.ok()?,
@@ -324,8 +325,8 @@ impl Schedule {
                 None => self.wake_due(),
             }
         }
-        while let Some(calls) = &mut self.calls
-            && let Ok(finished) = calls.receiver.try_recv()
+        while let Some(background) = &mut self.background
+            && let Ok(finished) = background.receiver.try_recv()
         {
             self.accept(finished);
         }
@@ -362,8 +363,8 @@ impl Schedule {
     }
 
     /// Makes the runtime when it is first needed. That fails on a thread of tokio.
-    fn calls_or_start(&mut self) -> io::Result<&mut Calls> {
-        if self.calls.is_none() {
+    fn background_or_start(&mut self) -> io::Result<&mut Background> {
+        if self.background.is_none() {
             // Tokio would panic if this thread is already running something of another runtime. `Handle::try_current` only tells whether one is
             // around, so this also refuses the threads of `spawn_blocking`.
             if Handle::try_current().is_ok() {
@@ -375,13 +376,13 @@ impl Schedule {
                 .enable_all()
                 .build_local(LocalOptions::default())?;
             let (sender, receiver) = unbounded_channel();
-            self.calls = Some(Calls {
+            self.background = Some(Background {
                 runtime,
                 sender,
                 receiver,
             });
         }
-        Ok(self.calls.as_mut().expect("it was just made"))
+        Ok(self.background.as_mut().expect("it was just made"))
     }
 
     /// Drops everything, and gives what kept the coroutines alive. Work that a call has given to another thread goes on there, because
@@ -393,13 +394,13 @@ impl Schedule {
             .into_values()
             .map(|entry| {
                 if let ResumeWhen::AfterCall(Some(call)) = entry.resume_when {
-                    call.cancel(ended.calls.as_ref());
+                    call.cancel(ended.background.as_ref());
                 }
                 entry.anchor
             })
             .collect();
-        if let Some(calls) = ended.calls {
-            calls.runtime.shutdown_background();
+        if let Some(background) = ended.background {
+            background.runtime.shutdown_background();
         }
         anchors
     }

@@ -1,5 +1,5 @@
 //! What lets [`Vm::offer`](crate::Vm::offer) take an ordinary Rust function, and [`Vm::offer_async`](crate::Vm::offer_async) an `async` one.
-//! Such a one borrows its arguments from the stack of the coroutine that waits for it: see [`AsyncArgument`].
+//! Such a one borrows texts from the stack of the coroutine that waits for it, and gets copies of the rest: see [`AsyncArgument`].
 //!
 //! Nearly all of it is safe code on top of [`State`]. A Luau error must not reach `catch_unwind`, which
 //! would end the process, so only the function itself runs in there, and what it returns is made
@@ -119,7 +119,7 @@ pub trait Argument {
 /// An [`Argument`] that an async function can take too. Luau keeps it on the stack of the coroutine while that waits, so it stays valid until
 /// the function has ended or is dropped.
 pub trait AsyncArgument: Argument {
-    /// The same type, for as long as an async function runs.
+    /// What the future of the function has for as long as it runs. [`Self::lend_kept`] makes the argument from it.
     type Kept: 'static;
 
     /// Reads the argument, as [`Argument::hold`] does.

@@ -25,7 +25,7 @@ fn run() -> Outcome {
     vm.limit(limits_from(&mut arguments)?);
     match arguments.next().as_deref() {
         Some("low-level") => register_low_level(&mut vm)?,
-        Some("ordinary") => offer_ordinary(&mut vm)?,
+        Some("ordinary") => offer_examples(&mut vm)?,
         _ => {
             return Err(
                 "usage: program [--time MS] [--memory MIB] low-level|ordinary FILE...".into(),
@@ -61,7 +61,7 @@ fn limits_from(arguments: &mut Peekable<impl Iterator<Item = String>>) -> Outcom
     Ok(limits)
 }
 
-fn offer_ordinary(vm: &mut Vm) -> Result<(), luau_vm::Error> {
+fn offer_examples(vm: &mut Vm) -> Result<(), luau_vm::Error> {
     vm.offer(c"copies", copies)?;
     vm.offer(c"load", load)?;
     vm.offer(c"broken", broken)?;

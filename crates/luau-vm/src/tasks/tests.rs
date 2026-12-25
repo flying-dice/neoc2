@@ -845,7 +845,23 @@ fn a_limit_also_ends_what_shows_an_error() {
         error.ends_with("the script needs more memory than its limit of 4 MiB"),
         "{error}"
     );
+    assert!(error.starts_with("main.luau:3: "), "{error}");
     assert!(start.elapsed() < Duration::from_secs(30));
+}
+
+#[test]
+fn an_error_ends_the_script_also_if_a_task_resumed_it() {
+    let source = "
+        task.defer(function(script)
+            note(tostring(select(2, coroutine.resume(script))))
+            never()
+        end, coroutine.running())
+        coroutine.yield()
+        error('over')";
+    assert_eq!(
+        failure(source),
+        ("main.luau:7: over".into(), "main.luau:7: over".into())
+    );
 }
 
 /// Valgrind sees what leaks, and what is used after it was freed.

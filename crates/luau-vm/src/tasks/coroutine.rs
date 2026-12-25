@@ -7,7 +7,7 @@ use std::{
 
 use luau_sys::*;
 
-use super::{has_ended, is_waiting, set_waiting, unschedule};
+use super::{end_if_script_failed, has_ended, is_waiting, set_waiting, unschedule};
 use crate::state::raise;
 
 /// Puts these in the place of Luau's own.
@@ -61,7 +61,11 @@ unsafe extern "C-unwind" fn resume(l: *mut lua_State) -> c_int {
             lua_pushstring(l, CANNOT_RESUME_WAITING.as_ptr());
             return 2;
         }
-        call_in_place(l, FIRST_UPVALUE)
+        let results = call_in_place(l, FIRST_UPVALUE);
+        if !coroutine.is_null() {
+            end_if_script_failed(l, coroutine);
+        }
+        results
     }
 }
 
