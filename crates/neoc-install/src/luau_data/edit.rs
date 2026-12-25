@@ -1,0 +1,166 @@
+//! Changes to files of plain data. Each is laid out as what is around it, and keeps comments.
+
+use std::ops::Range;
+
+use super::{Entry, Field, Table, Value, is_name};
+
+/// Another text for one place in a file.
+pub struct Edit {
+    place: Range<usize>,
+    text: String,
+}
+
+/// The places must not overlap.
+pub fn apply(file: &str, mut edits: Vec<Edit>) -> String {
+    edits.sort_by_key(|edit| edit.place.start);
+    let mut changed = String::with_capacity(file.len());
+    let mut done = 0;
+    for Edit { place, text } in edits {
+        changed.push_str(&file[done..place.start]);
+        changed.push_str(&text);
+        done = place.end;
+    }
+    changed + &file[done..]
+}
+
+pub fn replace(value: &Value, text: String) -> Edit {
+    Edit {
+        place: value.place.clone(),
+        text,
+    }
+}
+
+/// Takes a field out of its table, with its line if nothing else is on that. A comment stays.
+pub fn remove(file: &str, field: &Field) -> Edit {
+    let Entry { place, separator } = &field.entry;
+    let end = separator.map_or(place.end, |separator| separator + 1);
+    // What is between the value and the separator is only space and comments.
+    let kept = file[place.end..separator.unwrap_or(end)].trim_ascii_start();
+    let (before, after) = (&file[..place.start], &file[end..]);
+    let line_start = before.trim_end_matches([' ', '\t']);
+    let next = after.trim_start_matches(' ');
+    match after.trim_start_matches([' ', '\t']).strip_prefix('\n') {
+        Some(next_line) if kept.is_empty() && line_start.ends_with('\n') => Edit {
+            place: line_start.len()..file.len() - next_line.len(),
+            text: String::new(),
+        },
+        _ if kept.is_empty() => Edit {
+            place: place.start..file.len() - next.len(),
+            text: String::new(),
+        },
+        _ => Edit {
+            place: place.start..end,
+            text: kept.to_owned(),
+        },
+    }
+}
+
+/// Puts entries such as `pears = 1` at the end of a table, laid out as the others there.
+pub fn insert(file: &str, table: &Table, entries: &[String]) -> String {
+    if entries.is_empty() {
+        return file.to_owned();
+    }
+    let mut edits = Vec::new();
+    if let Some(Entry {
+        place,
+        separator: None,
+    }) = &table.last_entry
+    {
+        edits.push(Edit {
+            place: place.end..place.end,
+            text: ",".to_owned(),
+        });
+    }
+    let before = &file[..table.end];
+    let last_line = &before[before.rfind('\n').map_or(0, |at| at + 1)..];
+    let indent = &last_line[..last_line.len() - last_line.trim_start().len()];
+    let lines = || -> String {
+        let lines = entries.iter();
+        lines.map(|entry| format!("\t{entry},\n{indent}")).collect()
+    };
+    let before_space = before.trim_end().len();
+    edits.push(if last_line == indent {
+        Edit {
+            place: table.end..table.end,
+            text: lines(),
+        }
+    } else if table.last_entry.is_some() {
+        Edit {
+            place: before_space..table.end,
+            text: format!(" {} ", entries.join(", ")),
+        }
+    } else {
+        // An empty table on one line gets lines of its own.
+        Edit {
+            place: before_space..table.end,
+            text: format!("\n{indent}{}", lines()),
+        }
+    });
+    apply(file, edits)
+}
+
+/// How a table names a field.
+pub fn key(name: &str) -> String {
+    if is_name(name) {
+        name.to_owned()
+    } else {
+        format!("[\"{name}\"]")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{super::parse, *};
+
+    #[test]
+    fn a_field_goes_with_its_line() {
+        for (before, after) in [
+            ("return { a = 1, b = 2 }", "return { b = 2 }"),
+            ("return { b = 2, a = 1 }", "return { b = 2, }"),
+            ("return {\n\ta = 1,\n\tb = 2,\n}", "return {\n\tb = 2,\n}"),
+            ("return {\n\ta = 1, -- one\n}", "return {\n\t-- one\n}"),
+            (
+                "return { a = 1 --[[one]], b = 2 }",
+                "return { --[[one]] b = 2 }",
+            ),
+            (
+                "return { a = 1 -- one\n, b = 2 }",
+                "return { -- one\n b = 2 }",
+            ),
+        ] {
+            let table = parse(before).unwrap();
+            let field = table.fields.iter().find(|field| field.name == "a");
+            let edit = remove(before, field.unwrap());
+            assert_eq!(apply(before, vec![edit]), after);
+            parse(after).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_new_entry_looks_like_the_others() {
+        for (before, after) in [
+            ("return {}", "return {\n\ta = 1,\n}"),
+            ("return { b = 2 }", "return { b = 2, a = 1 }"),
+            ("return { b = 2, }", "return { b = 2, a = 1 }"),
+            (
+                "return {\n\tb = 2 -- two\n}\n",
+                "return {\n\tb = 2, -- two\n\ta = 1,\n}\n",
+            ),
+            (
+                "return {\n\tb = 2,\n\t-- end\n}\n",
+                "return {\n\tb = 2,\n\t-- end\n\ta = 1,\n}\n",
+            ),
+            ("return {\n}", "return {\n\ta = 1,\n}"),
+        ] {
+            let table = parse(before).unwrap();
+            assert_eq!(insert(before, &table, &["a = 1".to_owned()]), after);
+            parse(after).unwrap();
+        }
+        let table = parse("return {}").unwrap();
+        let entries = ["a = 1", "b = 2"].map(str::to_owned);
+        assert_eq!(
+            insert("return {}", &table, &entries),
+            "return {\n\ta = 1,\n\tb = 2,\n}"
+        );
+    }
+}

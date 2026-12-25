@@ -46,9 +46,7 @@ impl Downloads {
 
     /// Finds out about a release that nobody has locked yet.
     pub fn describe(&mut self, release: &Release) -> Result<Package, Error> {
-        let files = self.get_files(release)?;
-        check_package(release, &files)?;
-        let manifest = manifest_of(release, &files)?;
+        let Contents { files, manifest } = self.look_into(release)?;
         let checksum = files.checksum();
         let native = if manifest.systems.is_empty() {
             BTreeMap::new()
@@ -64,26 +62,37 @@ impl Downloads {
         })
     }
 
-    /// What the package calls itself.
-    pub fn name(&mut self, release: &Release) -> Result<Option<String>, Error> {
-        let files = self.get_files(release)?;
-        Ok(manifest_of(release, &files)?.name)
+    /// What the package calls itself. `locked` is what is known about this release already.
+    pub fn name(
+        &mut self,
+        release: &Release,
+        locked: Option<&Package>,
+    ) -> Result<Option<String>, Error> {
+        let contents = self.look_into(release)?;
+        if let Some(locked) = locked {
+            contents.check_unchanged(locked)?;
+        }
+        Ok(contents.manifest.name)
     }
 
-    /// Downloads them, unless that was done before.
-    fn get_files(&mut self, release: &Release) -> Result<Files, Error> {
-        let unpack = |archive: &mut dyn Read| {
-            Files::unpack(archive).map_err(|error| format!("`{release}`: {error}"))
-        };
+    /// Keeps the archive, because it will be needed again.
+    fn look_into(&mut self, release: &Release) -> Result<Contents, Error> {
         if let Some(archive) = self.archives.get(release) {
-            let mut file = File::open(archive).map_err(|error| in_file(archive, &error))?;
-            return unpack(&mut file);
+            return Contents::in_file(release, archive);
         }
         let archive = self.github.archive(release)?;
-        let files = unpack(&mut &archive[..])?;
+        let contents = Contents::unpack(release, &archive[..])?;
         self.archives
             .insert(release.clone(), keep_for_later(&archive)?);
-        Ok(files)
+        Ok(contents)
+    }
+
+    /// Drops the archive that [`Self::look_into`] has kept. Downloads one if there is none.
+    fn take(&mut self, release: &Release) -> Result<Contents, Error> {
+        match self.archives.remove(release) {
+            Some(archive) => Contents::in_file(release, &archive),
+            None => Contents::unpack(release, &self.github.archive(release)?[..]),
+        }
     }
 
     /// For every system, so that the lock file is good for all of them.
@@ -109,10 +118,9 @@ impl Downloads {
     pub fn write(&mut self, package: &Package, folder: &Path) -> Result<(), Error> {
         let release = &package.release;
         let library = self.library(package)?;
-        let files = self.get_files(release)?;
-        self.archives.remove(release);
-        verify_checksum(&files.checksum(), &package.checksum, &release.to_string())?;
-        let manifest = manifest_of(release, &files)?;
+        let contents = self.take(release)?;
+        contents.check_unchanged(package)?;
+        let Contents { files, manifest } = contents;
         if manifest.dependencies != package.dependencies
             || starts_in_src(&files) != package.starts_in_src
             || !manifest.systems.iter().eq(package.native.keys())
@@ -159,14 +167,35 @@ impl Downloads {
     }
 }
 
-/// A repository can be of use without an `init.luau`: scripts can load its files one by one.
-fn check_package(release: &Release, files: &Files) -> Result<(), Error> {
-    if files.has_luau() {
-        return Ok(());
+/// What is in the archive of a release. Whoever has one knows that it is a package.
+struct Contents {
+    files: Files,
+    /// An empty one if the package has none.
+    manifest: Manifest,
+}
+
+impl Contents {
+    fn in_file(release: &Release, archive: &Path) -> Result<Self, Error> {
+        let file = File::open(archive).map_err(|error| in_file(archive, &error))?;
+        Self::unpack(release, file)
     }
-    Err(format!(
-        "`{release}` is not a package: it has no file of Luau"
-    ))
+
+    fn unpack(release: &Release, archive: impl Read) -> Result<Self, Error> {
+        let files = Files::unpack(archive).map_err(|error| format!("`{release}`: {error}"))?;
+        // It can be of use without an `init.luau`: scripts can load its files one by one.
+        if !files.has_luau() {
+            return Err(format!(
+                "`{release}` is not a package: it has no file of Luau"
+            ));
+        }
+        let manifest = manifest_of(release, &files)?;
+        Ok(Self { files, manifest })
+    }
+
+    fn check_unchanged(&self, locked: &Package) -> Result<(), Error> {
+        let name = locked.release.to_string();
+        verify_checksum(&self.files.checksum(), &locked.checksum, &name)
+    }
 }
 
 /// As in Lute, a package can start in its folder `src`.
@@ -180,16 +209,17 @@ fn starts_in_src(files: &Files) -> bool {
 
 /// An empty one if the package has none.
 fn manifest_of(release: &Release, files: &Files) -> Result<Manifest, Error> {
-    let text = files
-        .text(manifest::FILE)
-        .map_err(|error| format!("{release}/{error}"))?;
-    let Some(text) = text else {
+    let text = |file| {
+        let text = files.text(file);
+        text.map_err(|error| format!("{release}/{error}"))
+    };
+    let Some(manifest) = text(manifest::FILE)? else {
         return Ok(Manifest::new(release.repository.name()));
     };
     // Not `join`: this is no path of this system, and looks the same on all of them.
     let origin = format!("{release}/{}", manifest::FILE);
-    let manifest = Manifest::parse(text, Path::new(&origin))?;
-    if !manifest.systems.is_empty() && !files.has(TYPES) {
+    let manifest = Manifest::parse(manifest, Path::new(&origin))?;
+    if !manifest.systems.is_empty() && text(TYPES)?.is_none() {
         return Err(format!(
             "`{release}` has native modules, but no `{}` with their types",
             TYPES
@@ -209,21 +239,14 @@ fn keep_for_later(archive: &[u8]) -> Result<TempPath, Error> {
 }
 
 /// The author of a package installs what it uses in the same way. Those aliases lead to folders that are not here, and
-/// would hide the ones that neoc writes for the package. A broken file stays, and Luau says so when it needs it.
+/// would hide the ones that neoc writes for the package. A broken file stays, and
+/// Luau says so when it needs it. One that computes its aliases stays too, and Luau takes those before the ones of neoc.
 fn hide_aliases_of_author(files: &Files, folder: &Path) -> io::Result<()> {
-    let json = files.named(aliases::FILE);
-    let json =
-        json.map(|(path, text)| (path, aliases::replace(text, FROM_PROJECT, &Aliases::new())));
-    let luau = files.named(aliases::LUAU_FILE);
-    let luau = luau.map(|(path, text)| {
-        (
-            path,
-            aliases::replace_in_luau(text, FROM_PROJECT, &Aliases::new()),
-        )
-    });
-    for (path, changed) in json.chain(luau) {
-        if let Ok(text) = changed {
-            fs::write(folder.join(path), text)?;
+    for file in [aliases::File::Json, aliases::File::Luau] {
+        for (path, text) in files.named(file.name()) {
+            if let Ok(text) = file.replace(text, FROM_PROJECT, &Aliases::new()) {
+                fs::write(folder.join(path), text)?;
+            }
         }
     }
     Ok(())

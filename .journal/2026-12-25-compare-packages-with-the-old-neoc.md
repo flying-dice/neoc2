@@ -28,3 +28,6 @@ signatures, aliases in `.luaurc`, nothing allowed by installing, native modules 
 **Still missing here:** it allows a native module by its name, and native modules hand over streams that wait.
 
 The licences that the old neoc allows do not include the MPL, so the Luau parser `full_moon` was no choice for the manifest.
+
+Our own small reader for these files was wrong about numbers, escapes and keywords at first. Then 400,000 random tables went through it and through Luau. Whatever it
+takes, Luau takes too and reads the same. It refuses more on purpose: names of variables, calculations, and a name that is there twice.
