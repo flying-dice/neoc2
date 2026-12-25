@@ -9,7 +9,7 @@ use std::ffi::c_int;
 use luau_sys::*;
 
 use crate::{
-    require::{read_file, resolve_module},
+    require::{MODULE_FILES, resolve_module},
     vm::Offer,
 };
 
@@ -41,8 +41,8 @@ unsafe extern "C-unwind" fn load(l: *mut lua_State) -> c_int {
 }
 
 unsafe extern "C-unwind" fn type_of_module(l: *mut lua_State) -> c_int {
-    // SAFETY: called by a script. It checks the argument, and calls the two functions as a script would.
-    unsafe { lute_type_of_module(l, read_file, resolve_module) }
+    // SAFETY: called by a script. It checks the argument, and calls the functions as a script would.
+    unsafe { lute_type_of_module(l, MODULE_FILES) }
 }
 
 #[cfg(test)]
@@ -117,6 +117,75 @@ mod tests {
         run("assert(luau.type_of_module('/shop/plums.luau') == nil)
             assert(luau.type_of_module('/shop/pears.luau').tag == 'typepack')
             assert(not pcall(luau.type_of_module, '/shop/pears.luau\\0'))");
+    }
+
+    /// A host with these files, of which those without a text cannot be read.
+    struct Listed(&'static [(&'static str, Option<&'static str>)]);
+
+    impl Files for Listed {
+        fn locate(&self, name: &Path) -> Option<PathBuf> {
+            Some(name.strip_prefix("shop/..").unwrap_or(name).into())
+        }
+        fn name(&self, file: &Path) -> PathBuf {
+            file.into()
+        }
+        fn real_path(&self, file: &Path) -> Option<PathBuf> {
+            let is_there = self.0.iter().any(|(path, _)| Path::new(path) == file);
+            is_there.then(|| file.into())
+        }
+        fn is_directory(&self, path: &Path) -> bool {
+            path == Path::new("/shop") || path == Path::new("/")
+        }
+        fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
+            let mut files = self.0.iter();
+            let found = files.find(|(path, _)| Path::new(path) == file);
+            let text = found.and_then(|(_, text)| *text);
+            Ok(text.ok_or(io::ErrorKind::PermissionDenied)?.into())
+        }
+        fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> {
+            None
+        }
+    }
+
+    fn tag_of_pears(files: &'static [(&'static str, Option<&'static str>)], path: &str) -> String {
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(Listed(files), &[LUAU]).unwrap();
+        let source =
+            format!("error(require('@test/luau').type_of_module('{path}').head[1].tag, 0)");
+        let error = vm.run(c"@/shop/main.luau", source.as_bytes()).unwrap_err();
+        error.to_string()
+    }
+
+    #[test]
+    fn a_rust_module_is_not_mistaken_for_a_file() {
+        let files = &[
+            (
+                "/shop/pears.luau",
+                Some("--!strict\nreturn (require('@test/luau'))"),
+            ),
+            ("@test/luau", Some("--!strict\nreturn 3")),
+        ];
+        assert_eq!(tag_of_pears(files, "/shop/pears.luau"), "any");
+        assert_eq!(tag_of_pears(files, "@test/luau"), "number");
+    }
+
+    #[test]
+    fn configurations_count_for_what_is_in_their_folder() {
+        const PEARS: Option<&str> = Some("local price = 3 return price");
+        const STRICT: Option<&str> = Some("{ \"languageMode\": \"strict\" }");
+        let strict = &[("/shop/pears.luau", PEARS), ("/.luaurc", STRICT)];
+        assert_eq!(tag_of_pears(strict, "/shop/pears.luau"), "number");
+        // With two there, neither counts, even if one cannot be read.
+        let two = &[
+            ("/shop/pears.luau", PEARS),
+            ("/shop/.luaurc", STRICT),
+            ("/shop/.config.luau", None),
+        ];
+        assert_eq!(tag_of_pears(two, "/shop/pears.luau"), "any");
+        let beside = &[("pears.luau", PEARS), ("shop/.luaurc", STRICT)];
+        assert_eq!(tag_of_pears(beside, "shop/../pears.luau"), "any");
+        let around = &[("pears.luau", PEARS), (".luaurc", STRICT)];
+        assert_eq!(tag_of_pears(around, "shop/../pears.luau"), "number");
     }
 
     /// Luau's own formatting cuts a text off after 512 bytes.

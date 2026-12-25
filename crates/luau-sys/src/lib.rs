@@ -29,6 +29,19 @@ pub struct lua_Callbacks {
     pub userthread: Option<unsafe extern "C-unwind" fn(*mut lua_State, *mut lua_State)>,
 }
 
+/// How the type checker of `types.cpp` gets at files. A script could call each of these, with the path of a module or file.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct lute_ModuleFiles {
+    /// Returns the text of a file, or nil.
+    pub read: lua_CFunction,
+    /// Takes what a script requires and the name of the script, and returns the path, or nil for a module that is no file.
+    pub resolve: lua_CFunction,
+    /// Returns the configurations of the folders around a module as a list, from the outermost to the closest: the text
+    /// of each, and then whether it is written in Luau.
+    pub configurations: lua_CFunction,
+}
+
 pub const LUA_REGISTRYINDEX: c_int = -10000;
 pub const LUA_GLOBALSINDEX: c_int = -10002;
 /// `lua_upvalueindex(1)`.
@@ -132,13 +145,8 @@ unsafe extern "C-unwind" {
     pub fn lute_parse(l: *mut lua_State) -> c_int;
     pub fn lute_parse_expression(l: *mut lua_State) -> c_int;
 
-    /// From `types.cpp`, for a script to call with the path of a module. `read` returns the text of the file at a path,
-    /// or nil, and `resolve` the path of what a script requires.
-    pub fn lute_type_of_module(
-        l: *mut lua_State,
-        read: lua_CFunction,
-        resolve: lua_CFunction,
-    ) -> c_int;
+    /// From `types.cpp`, for a script to call with the path of a module.
+    pub fn lute_type_of_module(l: *mut lua_State, files: lute_ModuleFiles) -> c_int;
 }
 
 unsafe extern "C" {
