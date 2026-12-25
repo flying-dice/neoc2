@@ -160,7 +160,8 @@ fn signatures_by_kinds(signatures: &[(&Binding, Systems)]) -> Vec<String> {
         .collect()
 }
 
-/// `kinds` are those of the parameters, of which each binding has as many.
+/// One signature for all of these bindings. A parameter whose types differ gets its kind, and results that differ become a
+/// union. There is at least one. `kinds` are those of the parameters, of which each has as many.
 fn merged_signature(kinds: &[LuauType], bindings: &[&Binding]) -> String {
     let mut merged = bindings[0].clone();
     for (place, parameter) in merged.parameters.iter_mut().enumerate() {
