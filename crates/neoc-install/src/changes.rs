@@ -10,7 +10,7 @@ use tempfile::TempDir;
 
 use crate::{
     Error,
-    project::{PACKAGES, Project, in_file, make_folder},
+    project::{PACKAGES, Project, has_file, in_file, make_folder},
 };
 
 /// Changes to a project that are taken back unless all of them succeed.
@@ -44,35 +44,18 @@ impl Changes {
         })
     }
 
-    /// Moves a file or folder to this place in the project, which can have something there already. A file with the same
-    /// content stays.
+    /// Moves a file or folder to this place in the project. A file with the same content stays. In the folder of neoc,
+    /// whatever is there is replaced, and elsewhere only a file.
     pub fn put(&mut self, new: &Path, place: &Path) -> Result<(), Error> {
         let is_ours = place.starts_with(PACKAGES);
-        let mut place = self.project.join(place);
-        if !is_ours {
-            place = self.follow(place)?;
-        }
-        self.try_put(new, &place)
-            .map_err(|error| in_file(&place, &error))
-    }
-
-    /// If a file of the user is a link, that stays, and what it leads to changes. One that leads to nothing is replaced.
-    fn follow(&self, file: PathBuf) -> Result<PathBuf, Error> {
-        if !file.is_symlink() {
-            return Ok(file);
-        }
-        let Ok(target) = fs::canonicalize(&file) else {
-            return Ok(file);
+        let place = self.project.join(place);
+        let mut put = || {
+            if !is_ours {
+                has_file(&place)?;
+            }
+            self.try_put(new, &place)
         };
-        let project = fs::canonicalize(&self.project);
-        let project = project.map_err(|error| in_file(&self.project, &error))?;
-        if target.starts_with(project) {
-            return Ok(target);
-        }
-        Err(in_file(
-            &file,
-            &"it leads out of the project, where neoc changes nothing",
-        ))
+        put().map_err(|error| in_file(&place, &error))
     }
 
     fn try_put(&mut self, new: &Path, place: &Path) -> io::Result<()> {
@@ -94,9 +77,6 @@ impl Changes {
             return Ok(());
         }
         if place.symlink_metadata().is_ok() {
-            if !place.starts_with(self.project.join(PACKAGES)) && place.is_dir() {
-                return Err(io::Error::other("it is a folder, and should be a file"));
-            }
             self.take_away(place)?;
         }
         fs::rename(new, place)?;
@@ -121,11 +101,10 @@ impl Changes {
     }
 
     fn make_parents(&mut self, place: &Path) -> io::Result<()> {
-        // What a link of the user leads to has its folder already.
         let folders: Vec<_> = place
             .ancestors()
             .skip(1)
-            .take_while(|folder| folder.starts_with(&self.project) && *folder != self.project)
+            .take_while(|folder| *folder != self.project)
             .collect();
         for folder in folders.into_iter().rev() {
             if make_folder(folder)? {
@@ -249,11 +228,7 @@ mod tests {
         let mut put = |new: &str, place: &str| changes.put(&path(new), Path::new(place));
         // Neither through a link, nor in the place of a folder of the user.
         assert!(put("file", "neoc_packages/pears/a").is_err());
-        assert!(
-            put("file", ".luaurc")
-                .unwrap_err()
-                .contains("out of the project")
-        );
+        assert!(put("file", ".luaurc").unwrap_err().contains("not a link"));
         // A link in a folder of neoc is replaced itself.
         put("file", "neoc_packages/.gitignore").unwrap();
         put("new", "neoc_packages/pears").unwrap();

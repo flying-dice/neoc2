@@ -147,6 +147,11 @@ impl Package {
         })
     }
 
+    /// As it is in the file.
+    pub fn text(&self) -> String {
+        DocumentMut::from(self.table()).to_string()
+    }
+
     fn table(&self) -> Table {
         let mut table = Table::new();
         table["release"] = value(self.release.to_string());

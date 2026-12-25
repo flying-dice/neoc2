@@ -17,7 +17,7 @@ use crate::{
     manifest::{self, Manifest},
     project::{FROM_PROJECT, files_in, in_file, library_in, write_record},
     release::Release,
-    system, undeclared,
+    system,
 };
 
 /// The file in a release with the checksums of its native modules, as `sha256sum` prints them.
@@ -88,9 +88,8 @@ impl Downloads {
         systems.iter().map(of_system).collect()
     }
 
-    /// Writes a package into this folder, with the native module for this system. Returns the names that it does not
-    /// explain.
-    pub fn write(&mut self, package: &Package, folder: &Path) -> Result<BTreeSet<String>, Error> {
+    /// Writes a package into this folder, with the native module for this system.
+    pub fn write(&mut self, package: &Package, folder: &Path) -> Result<(), Error> {
         let release = &package.release;
         let library = self.library(package)?;
         let files = match self.archives.remove(release) {
@@ -100,7 +99,7 @@ impl Downloads {
             }
             None => unpack(release, &self.github.archive(release)?[..])?,
         };
-        check(&files.checksum(), &package.checksum, &release.to_string())?;
+        verify_checksum(&files.checksum(), &package.checksum, &release.to_string())?;
         let manifest = manifest_of(release, &files)?;
         if manifest.dependencies != package.dependencies
             || !manifest.systems.iter().eq(package.native.keys())
@@ -111,17 +110,16 @@ impl Downloads {
                 lock::REPAIR
             ));
         }
-        let undeclared = undeclared::find(&files, package);
 
         let in_folder = |error| in_file(folder, &error);
         let place = files_in(folder, release);
         files.write(&place).map_err(in_folder)?;
-        hide_aliases_of_author(&files, &place).map_err(|error| format!("`{release}`: {error}"))?;
+        hide_aliases_of_author(&files, &place).map_err(in_folder)?;
         if let Some(library) = library {
             fs::write(library_in(folder, release), library).map_err(in_folder)?;
         }
         write_record(folder, package).map_err(in_folder)?;
-        Ok(undeclared)
+        Ok(())
     }
 
     fn library(&self, package: &Package) -> Result<Option<Vec<u8>>, Error> {
@@ -139,7 +137,7 @@ impl Downloads {
         };
         let asset = system::asset(system::THIS);
         let library = self.github.asset(release, &asset)?;
-        check(
+        verify_checksum(
             &checksum::of(&library),
             checksum,
             &format!("{asset} of {release}"),
@@ -171,18 +169,17 @@ fn keep_for_later(archive: &[u8]) -> Result<TempPath, Error> {
 }
 
 /// The author of a package installs what it uses in the same way. Those aliases lead to folders that are not here, and
-/// would hide the ones that neoc writes for the package.
-fn hide_aliases_of_author(files: &Files, folder: &Path) -> Result<(), Error> {
-    let Some(text) = files.text(aliases::FILE)? else {
-        return Ok(());
-    };
-    let text = aliases::replace(text, FROM_PROJECT, &Aliases::new())
-        .map_err(|error| format!("{}: {error}", aliases::FILE))?;
-    let file = folder.join(aliases::FILE);
-    fs::write(&file, text).map_err(|error| in_file(&file, &error))
+/// would hide the ones that neoc writes for the package. A broken file stays, and Luau says so when it needs it.
+fn hide_aliases_of_author(files: &Files, folder: &Path) -> io::Result<()> {
+    for (path, text) in files.named(aliases::FILE) {
+        if let Ok(text) = aliases::replace(text, FROM_PROJECT, &Aliases::new()) {
+            fs::write(folder.join(path), text)?;
+        }
+    }
+    Ok(())
 }
 
-fn check(found: &str, expected: &str, name: &str) -> Result<(), Error> {
+fn verify_checksum(found: &str, expected: &str, name: &str) -> Result<(), Error> {
     if found == expected {
         return Ok(());
     }

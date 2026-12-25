@@ -12,8 +12,7 @@ use crate::{
     manifest::{self, Manifest},
     names::{self, Dependencies},
     project::{
-        FROM_PACKAGE, FROM_PROJECT, PACKAGES, Project, aliases_for, case_folded_parts, folder_of,
-        in_file,
+        FROM_PACKAGE, FROM_PROJECT, PACKAGES, Project, aliases_for, folder_from_project, in_file,
     },
     release::{Release, Repository, parse_version},
     select::select,
@@ -31,11 +30,11 @@ pub enum Request {
     Package(String),
 }
 
-/// Installs into the project around the current directory, completely or not at all. Returns what it did, a line for
-/// each package.
+/// Installs into the project around the current directory, completely or not at all. Returns lines that say
+/// what was installed and removed, or that nothing was.
 pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     let project = Project::find()?;
-    let github = GitHub::new();
+    let github = GitHub::new()?;
     let before = UserFiles::read(&project)?;
     let mut manifest = before.manifest(&project)?;
     if let Request::Package(wanted) = request {
@@ -48,22 +47,23 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
         return Ok(vec!["nothing to install".to_owned()]);
     }
     let mut downloads = Downloads::new(github);
-    let lock = match request {
-        _ if lock_fits => old_lock,
-        Request::Locked => {
-            return Err(format!(
-                "{} does not fit {}. Run `neoc install` and commit both",
-                lock::FILE,
-                manifest::FILE
-            ));
-        }
-        Request::All | Request::Package(_) => update(&old_lock, &manifest, &mut downloads)?,
+    let lock = if lock_fits {
+        old_lock
+    } else if matches!(request, Request::Locked) {
+        return Err(format!(
+            "{} does not fit {}. Run `neoc install` and commit both",
+            lock::FILE,
+            manifest::FILE
+        ));
+    } else {
+        update(&old_lock, &manifest, &mut downloads)?
     };
+    let missing = missing_packages(&project, &lock.packages);
 
     // Nothing in the project changes before all of it is ready.
     let temporary = project.temporary_folder()?;
     let mut prepared = Prepared::new(&temporary.path().join("new"))?;
-    let mut report = prepare_packages(&project, &lock.packages, &mut downloads, &mut prepared)?;
+    let mut report = prepare_packages(&missing, &lock.packages, &mut downloads, &mut prepared)?;
     prepare_files(&project, &before, &lock, &mut prepared)?;
     if matches!(request, Request::Package(_)) {
         prepared.add_file(Path::new(manifest::FILE), &manifest.text())?;
@@ -73,7 +73,8 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     }
     // Others change the project only before this, which the next line notices, or after all of the changes here.
     let _exclusive_access = project.wait_for_exclusive_access()?;
-    if UserFiles::read(&project)? != before {
+    if UserFiles::read(&project)? != before || missing_packages(&project, &lock.packages) != missing
+    {
         return Err("the project was changed in the meantime. Run `neoc install` again".to_owned());
     }
 
@@ -87,12 +88,19 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     Ok(report)
 }
 
-/// The texts of the files that belong to the user, all from one moment. `None` for one that is not there.
+fn missing_packages<'a>(project: &Project, packages: &'a Packages) -> Vec<&'a Package> {
+    let packages = packages.values();
+    packages.filter(|package| !project.has(package)).collect()
+}
+
+/// What everything is prepared from. It is read again and compared before the project changes, because these files are
+/// read one after the other, and somebody can change them in the meantime.
 #[derive(PartialEq)]
 struct UserFiles {
     manifest: Option<String>,
     lock: Option<String>,
     aliases: Option<String>,
+    has_luau_settings: bool,
 }
 
 impl UserFiles {
@@ -101,6 +109,7 @@ impl UserFiles {
             manifest: project.read(manifest::FILE)?,
             lock: project.read(lock::FILE)?,
             aliases: project.read(aliases::FILE)?,
+            has_luau_settings: project.path(aliases::LUAU_FILE).exists(),
         })
     }
 
@@ -187,34 +196,26 @@ fn update(old: &Lock, manifest: &Manifest, downloads: &mut Downloads) -> Result<
     })
 }
 
-/// Prepares the packages that are missing. Returns a line for each, and one for what is wrong with it.
+/// Prepares the packages that are missing. Returns a line for each.
 fn prepare_packages(
-    project: &Project,
+    missing: &[&Package],
     packages: &Packages,
     downloads: &mut Downloads,
     prepared: &mut Prepared,
 ) -> Result<Vec<String>, Error> {
     let mut report = Vec::new();
     for package in packages.values() {
-        let place = folder_of(&package.release);
+        let place = folder_from_project(&package.release);
         let aliases = package_aliases(package, packages)?;
-        if project.has(package) {
+        if !missing.contains(&package) {
             // Its dependencies can have other versions now.
             prepared.add_file(&place.join(aliases::FILE), &aliases)?;
             continue;
         }
         let folder = prepared.add_folder(&place)?;
         write_file(&folder.join(aliases::FILE), &aliases)?;
-        let undeclared = downloads.write(package, &folder)?;
+        downloads.write(package, &folder)?;
         report.push(installed_line(package));
-        if !undeclared.is_empty() {
-            let names: Vec<_> = undeclared.iter().map(|name| format!("`@{name}`")).collect();
-            report.push(format!(
-                "  warning: it loads {}, which its {} does not name",
-                names.join(", "),
-                manifest::FILE
-            ));
-        }
     }
     Ok(report)
 }
@@ -298,11 +299,10 @@ fn project_aliases(
     if text.is_none() && lock.dependencies.is_empty() {
         return Ok(None);
     }
-    let other = project.path(aliases::LUAU_FILE);
-    if other.exists() {
+    if before.has_luau_settings {
         return Err(format!(
             "{}: neoc adds the names of packages to a {} only, and Luau does not take both. Move the settings there",
-            other.display(),
+            project.path(aliases::LUAU_FILE).display(),
             aliases::FILE
         ));
     }
@@ -322,12 +322,14 @@ fn package_aliases(package: &Package, packages: &Packages) -> Result<String, Err
 
 /// What is left over does no harm, so an error here is not one of the installation.
 fn remove_unneeded(project: &Project, packages: &Packages, changes: &mut Changes) -> Vec<String> {
+    // To some systems, `v1.0.0-RC.1` and `v1.0.0-rc.1` are one folder. They give one path for both here.
+    let real_path = |path: PathBuf| fs::canonicalize(&path).unwrap_or(path);
     let needed: Vec<_> = packages
         .values()
-        .map(|package| case_folded_parts(&project.path("").join(folder_of(&package.release))))
+        .map(|package| project.path("").join(folder_from_project(&package.release)))
+        .map(real_path)
         .collect();
-    // To some systems, `v1.0.0-RC.1` and `v1.0.0-rc.1` are one folder.
-    let is_needed = |folder: &PathBuf| needed.contains(&case_folded_parts(folder));
+    let is_needed = |folder: &PathBuf| needed.contains(&real_path(folder.clone()));
     let unneeded = project
         .installed()
         .into_iter()

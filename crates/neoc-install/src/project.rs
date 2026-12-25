@@ -1,6 +1,5 @@
 use std::{
     env,
-    ffi::OsString,
     fs::{self, File, OpenOptions},
     io::{self, ErrorKind},
     path::{Path, PathBuf},
@@ -15,10 +14,10 @@ use crate::{
 
 /// Where packages are, next to `neoc.toml`. All of it belongs to neoc.
 pub const PACKAGES: &str = "neoc_packages";
-/// How the paths to them start, from the project and from the aliases that neoc writes for a package: see [`folder_of`].
+/// How the paths to them start, from the project and from the aliases that neoc writes for a package: see [`folder_from_project`].
 pub const FROM_PROJECT: &str = "./neoc_packages/";
 pub const FROM_PACKAGE: &str = "../../../";
-/// In the folder for a package, has the checksums of what was installed there: see [`Project::has`].
+/// In the folder for a package, has what `neoc.lock` said about it when it was installed: see [`Project::has`].
 const RECORD: &str = ".installed";
 /// In [`PACKAGES`]. Whoever has locked it can change the project. It is never removed, because another program could be
 /// waiting for it.
@@ -36,16 +35,11 @@ impl Project {
             env::current_dir().map_err(|error| format!("the current directory: {error}"))?;
         for folder in current.ancestors() {
             let file = folder.join(manifest::FILE);
-            match file.symlink_metadata() {
-                Err(error) if error.kind() == ErrorKind::NotFound => {}
-                Err(error) => return Err(in_file(&file, &error)),
-                Ok(_) if file.is_file() => {
-                    return Ok(Self {
-                        folder: folder.to_owned(),
-                    });
-                }
-                // Not to be passed over: the next one would be another project.
-                Ok(_) => return Err(in_file(&file, &"it is not a file")),
+            // One that cannot be used is not passed over: the next one would be another project.
+            if has_file(&file).map_err(|error| in_file(&file, &error))? {
+                return Ok(Self {
+                    folder: folder.to_owned(),
+                });
             }
         }
         Ok(Self { folder: current })
@@ -63,17 +57,25 @@ impl Project {
     /// `None` if there is no such file.
     pub fn read(&self, name: &str) -> Result<Option<String>, Error> {
         let path = self.path(name);
-        match fs::read_to_string(&path) {
-            Ok(text) => Ok(Some(text)),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(in_file(&path, &error)),
-        }
+        let read = || {
+            let is_there = has_file(&path)?;
+            is_there.then(|| fs::read_to_string(&path)).transpose()
+        };
+        read().map_err(|error| in_file(&path, &error))
     }
 
     /// Whether exactly this package is there, for this system. A folder only gets its name once everything is in it.
     pub fn has(&self, package: &Package) -> bool {
-        let folder = self.folder.join(folder_of(&package.release));
-        fs::read_to_string(folder.join(RECORD)).is_ok_and(|found| found == record_of(package))
+        let record = folder_from_project(&package.release).join(RECORD);
+        let mut folders = record.ancestors().skip(1);
+        let is_folder = |folder: &Path| {
+            let found = self.folder.join(folder).symlink_metadata();
+            found.is_ok_and(|found| found.is_dir())
+        };
+        let record = self.folder.join(&record);
+        folders.all(is_folder)
+            && has_file(&record).is_ok_and(|is_there| is_there)
+            && fs::read_to_string(record).is_ok_and(|found| found == record_of(package))
     }
 
     /// The packages that are there, whether the project needs them or not. Links are left out: what they lead to is not of
@@ -97,6 +99,7 @@ impl Project {
         make_folder(&folder).map_err(|error| in_file(&folder, &error))?;
         let path = folder.join(LOCK);
         let wait = || {
+            has_file(&path)?;
             let mut options = OpenOptions::new();
             let file = options
                 .write(true)
@@ -122,12 +125,17 @@ impl Project {
     }
 }
 
-/// In lower case, on every system. Equal for paths to one file, also where that or `/` and `\` make no difference.
-pub fn case_folded_parts(path: &Path) -> Vec<OsString> {
-    let parts = path.components();
-    parts
-        .map(|part| part.as_os_str().to_ascii_lowercase())
-        .collect()
+/// Whether there is a file. Anything else with that name is an error, so that neoc reads and changes nothing outside of
+/// the project, where a link can lead, and waits for no pipe.
+pub fn has_file(path: &Path) -> io::Result<bool> {
+    match path.symlink_metadata() {
+        Ok(found) if found.is_file() => Ok(true),
+        Ok(_) => Err(io::Error::other(
+            "neoc needs a file here, not a link or a folder",
+        )),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 /// Makes a folder for packages, unless it is there. Returns whether it did. A link is an error, because neoc changes and
@@ -148,14 +156,14 @@ pub fn in_file(path: &Path, reason: &dyn std::fmt::Display) -> Error {
 }
 
 /// The path to the folder for a package, from the folder of all packages.
-fn path_of(release: &Release) -> String {
+fn path_from_packages(release: &Release) -> String {
     format!("github.com/{release}")
 }
 
 /// The folder for a package, from the project. In it are the aliases of the package, in a `.luaurc`, and next to that the
 /// folder with its files: Luau looks for the aliases of an `init.luau` only outside of the folder that this is in.
-pub fn folder_of(release: &Release) -> PathBuf {
-    Path::new(PACKAGES).join(path_of(release))
+pub fn folder_from_project(release: &Release) -> PathBuf {
+    Path::new(PACKAGES).join(path_from_packages(release))
 }
 
 /// The folder with the files, in the folder for the package.
@@ -176,10 +184,10 @@ pub fn write_record(folder: &Path, package: &Package) -> io::Result<()> {
     fs::write(folder.join(RECORD), record_of(package))
 }
 
-/// The checksums of the files and of the native module, if there is one for this system.
+/// All that `neoc.lock` says about the package, which was compared with the package itself. So a package is installed again
+/// whenever something about it is not the same any more.
 fn record_of(package: &Package) -> String {
-    let native = package.native.get(system::THIS).map_or("", String::as_str);
-    format!("{}\n{native}\n", package.checksum)
+    format!("# For {}\n{}", system::THIS, package.text())
 }
 
 /// The aliases for what a project or a package names. `to_packages` leads from there to the folder of all packages.
@@ -189,7 +197,7 @@ pub fn aliases_for(dependencies: &Dependencies, packages: &Packages, to_packages
         let release = &packages[&wanted.release_line()].release;
         let path = format!(
             "{to_packages}{}/{}",
-            path_of(release),
+            path_from_packages(release),
             name_of_files(release)
         );
         (name.clone(), path)
@@ -206,19 +214,6 @@ mod tests {
     #[test]
     fn aliases_lead_to_the_folder_of_all_packages() {
         assert_eq!(FROM_PROJECT, format!("./{PACKAGES}/"));
-    }
-
-    #[test]
-    fn a_path_written_in_another_way_has_the_same_parts() {
-        let joined: PathBuf = ["a", "Pears@v1.0.0-RC.1"].iter().collect();
-        assert_eq!(
-            case_folded_parts(Path::new("a/pears@v1.0.0-rc.1")),
-            case_folded_parts(&joined)
-        );
-        assert_ne!(
-            case_folded_parts(Path::new("a/pears@v1.0.0")),
-            case_folded_parts(&joined)
-        );
     }
 
     #[test]

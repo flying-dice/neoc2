@@ -1,4 +1,4 @@
-use std::{env, time::Duration};
+use std::{env, ffi::OsString, time::Duration};
 
 use rustls::crypto::aws_lc_rs;
 use semver::Version;
@@ -26,7 +26,7 @@ pub struct GitHub {
 }
 
 impl GitHub {
-    pub fn new() -> Self {
+    pub fn new() -> Result<Self, Error> {
         // Fails if one is chosen already, which serves as well.
         let _ = aws_lc_rs::default_provider().install_default();
         let tls = TlsConfig::builder()
@@ -39,12 +39,14 @@ impl GitHub {
             .timeout_connect(Some(Duration::from_secs(30)))
             .timeout_recv_response(Some(Duration::from_secs(60)))
             .timeout_global(Some(Duration::from_secs(600)));
-        let mirror = env::var(MIRROR).ok().filter(|url| !url.is_empty());
+        let mirror = env::var_os(MIRROR).filter(|url| !url.is_empty());
+        let mirror = mirror.map(OsString::into_string).transpose();
+        let mirror = mirror.map_err(|_| format!("{MIRROR} is not a text in UTF-8"))?;
         let url = mirror.unwrap_or_else(|| GITHUB.to_owned());
-        Self {
+        Ok(Self {
             agent: config.build().into(),
             url: url.trim_end_matches('/').to_owned(),
-        }
+        })
     }
 
     /// The release that its author has marked as the latest. An author who takes a bad one back marks another.

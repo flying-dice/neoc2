@@ -45,7 +45,9 @@ impl Files {
             let path = path_in_package(&entry.path().map_err(broken)?)?;
             let mut content = Vec::new();
             entry.read_to_end(&mut content).map_err(broken)?;
-            files.insert(path, content);
+            if files.insert(path.clone(), content).is_some() {
+                return Err(format!("it has two files with the name `{path}`"));
+            }
         }
         refuse_names_that_collide(files.keys())?;
         Ok(Self(files))
@@ -68,17 +70,11 @@ impl Files {
             .map_err(|_| format!("{path}: it is not a text in UTF-8"))
     }
 
-    /// The paths and texts of the files with this suffix, without those that are not in UTF-8.
-    pub fn texts<'a>(&'a self, suffix: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
-        let files = self.0.iter();
-        let files = files.filter(move |(path, _)| path.ends_with(suffix));
-        files.filter_map(|(path, content)| Some((path.as_str(), str::from_utf8(content).ok()?)))
-    }
-
     /// The paths and texts of the files with this name, in any folder, without those that are not in UTF-8.
     pub fn named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
-        let files = self.texts(name);
-        files.filter(move |(path, _)| path.rsplit('/').next() == Some(name))
+        let files = self.0.iter();
+        let files = files.filter(move |(path, _)| path.rsplit('/').next() == Some(name));
+        files.filter_map(|(path, content)| Some((path.as_str(), str::from_utf8(content).ok()?)))
     }
 
     pub fn write(&self, folder: &Path) -> io::Result<()> {
@@ -223,6 +219,8 @@ mod tests {
             let error = unpack(&[("p/Pears", ""), (other, "")]).err().unwrap();
             assert!(error.contains("upper and lower case"), "{other}: {error}");
         }
+        // Without the first folder, these are one.
+        assert!(unpack(&[("p/pears", "1"), ("q/pears", "2")]).is_err());
         // There, these are two files in one folder.
         assert!(unpack(&[("p/Pears/a", ""), ("p/pears/b", "")]).is_ok());
     }

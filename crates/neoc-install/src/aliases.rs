@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use jsonc_parser::{
     ParseOptions,
-    cst::{CstInputValue, CstObject, CstObjectProp, CstRootNode},
+    cst::{CstInputValue, CstObjectProp, CstRootNode},
 };
 
 use crate::{Error, manifest};
@@ -30,18 +30,16 @@ pub fn replace(text: &str, path_prefix: &str, aliases: &Aliases) -> Result<Strin
     for property in table.properties() {
         let name = name_of(&property);
         let is_ours = has_prefix(&property, path_prefix);
-        let wanted = aliases
-            .keys()
-            .find(|wanted| wanted.eq_ignore_ascii_case(&name));
-        match wanted {
-            Some(wanted) if !is_ours => {
+        let mut wanted = aliases.iter();
+        match wanted.find(|(wanted, _)| wanted.eq_ignore_ascii_case(&name)) {
+            Some((wanted, _)) if !is_ours => {
                 return Err(format!(
                     "it already has an alias `{name}` for something else. Give the package another name than `{wanted}` in {}",
                     manifest::FILE
                 ));
             }
-            Some(wanted) if name == *wanted => {
-                property.set_value(CstInputValue::String(aliases[wanted].clone()));
+            Some((wanted, path)) if name == *wanted => {
+                property.set_value(CstInputValue::String(path.clone()));
             }
             _ if is_ours => property.remove(),
             _ => {}
@@ -57,16 +55,6 @@ pub fn replace(text: &str, path_prefix: &str, aliases: &Aliases) -> Result<Strin
         changed.push('\n');
     }
     Ok(changed)
-}
-
-/// The names of the aliases in a `.luaurc` whose paths do not start with `path_prefix`. Empty if it cannot be read.
-pub fn names_of_others(text: &str, path_prefix: &str) -> Vec<String> {
-    let aliases = parse(text)
-        .ok()
-        .and_then(|root| root.object_value()?.object_value("aliases"));
-    let properties = aliases.iter().flat_map(CstObject::properties);
-    let others = properties.filter(|property| !has_prefix(property, path_prefix));
-    others.map(|property| name_of(&property)).collect()
 }
 
 fn parse(text: &str) -> Result<CstRootNode, Error> {
@@ -133,7 +121,6 @@ mod tests {
 }
 "#;
         assert_eq!(after, expected);
-        assert_eq!(names_of_others(&after, "./p/"), ["shop"]);
     }
 
     #[test]

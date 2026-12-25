@@ -62,12 +62,10 @@ pub fn parse_dependencies(item: Option<&Item>) -> Result<Dependencies, Error> {
         .as_table_like()
         .ok_or("`dependencies` is not a table")?;
     let mut dependencies = Dependencies::new();
+    let mut lower_case_names = BTreeSet::new();
     for (name, release) in table.iter() {
         names::check(name)?;
-        if dependencies
-            .keys()
-            .any(|other: &String| other.eq_ignore_ascii_case(name))
-        {
+        if !lower_case_names.insert(name.to_ascii_lowercase()) {
             return Err(format!(
                 "`{name}` is there twice, because Luau does not tell upper from lower case"
             ));

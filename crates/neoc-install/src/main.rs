@@ -21,7 +21,6 @@ mod project;
 mod release;
 mod select;
 mod system;
-mod undeclared;
 
 use std::{
     env,
