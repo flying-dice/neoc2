@@ -207,32 +207,67 @@ fn a_folder_is_not_copied_not_even_onto_itself() {
     assert!(!exists(&within(&folder, "copy")).unwrap());
 }
 
-/// Only for the owner, because the umask can take away the others.
 #[cfg(unix)]
-#[test]
-fn only_a_new_copy_gets_the_permissions_of_the_source() {
+fn mode_of(path: &Path) -> u32 {
     use std::os::unix::fs::PermissionsExt;
 
-    let folder = TempDir::new().unwrap();
-    let (file, new) = (within(&folder, "file"), within(&folder, "new"));
-    put(&file, b"#!/bin/sh");
-    let mode = std::fs::Permissions::from_mode(0o4700);
-    std::fs::set_permissions(folder.path().join("file"), mode).unwrap();
-    copy(&file, &new).unwrap();
-    let mode_of = |name| {
-        let found = std::fs::metadata(folder.path().join(name)).unwrap();
-        found.permissions().mode() & 0o7777
-    };
-    assert_eq!(mode_of("new"), 0o700);
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o7777
+}
 
-    let old = within(&folder, "old");
-    put(&old, b"mine");
-    std::fs::set_permissions(folder.path().join("old"), PermissionsExt::from_mode(0o600)).unwrap();
-    copy(&file, &old).unwrap();
-    assert_eq!(
-        (contents(&old), mode_of("old")),
-        (b"#!/bin/sh".to_vec(), 0o600)
-    );
+#[cfg(unix)]
+fn put_with_mode(path: &Path, content: &str, mode: u32) {
+    std::fs::write(path, content).unwrap();
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(mode);
+    std::fs::set_permissions(path, mode).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_new_copy_gets_the_permissions_of_the_source() {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let folder = TempDir::new().unwrap();
+    let source = folder.path().join("source");
+    put_with_mode(&source, "#!/bin/sh", 0o4751);
+    copy(&within(&folder, "source"), &within(&folder, "new")).unwrap();
+    // The umask takes the same from both.
+    let expected = folder.path().join("expected");
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true).mode(0o751);
+    options.open(&expected).unwrap();
+    assert_eq!(mode_of(&folder.path().join("new")), mode_of(&expected));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copy_does_not_show_others_what_the_source_hides() {
+    for (source_mode, old_mode, expected) in [
+        (0o600, 0o644, 0o600),
+        (0o440, 0o666, 0o640),
+        (0o755, 0o600, 0o600),
+    ] {
+        let folder = TempDir::new().unwrap();
+        let old = folder.path().join("old");
+        put_with_mode(&folder.path().join("source"), "new", source_mode);
+        put_with_mode(&old, "mine", old_mode);
+        copy(&within(&folder, "source"), &within(&folder, "old")).unwrap();
+        assert_eq!(std::fs::read(&old).unwrap(), b"new");
+        assert_eq!(mode_of(&old), expected);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_new_copy_of_a_file_that_is_read_only_is_too() {
+    let folder = TempDir::new().unwrap();
+    let source = folder.path().join("source");
+    std::fs::write(&source, "content").unwrap();
+    let mut permissions = std::fs::metadata(&source).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&source, permissions).unwrap();
+    copy(&within(&folder, "source"), &within(&folder, "new")).unwrap();
+    let copied = std::fs::metadata(folder.path().join("new")).unwrap();
+    assert!(copied.permissions().readonly());
 }
 
 #[test]
