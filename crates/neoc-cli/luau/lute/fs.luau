@@ -1,5 +1,5 @@
 --!strict
--- `@lute/fs`. Lute's `stat` and `watch` are not built yet.
+-- `@lute/fs`. Lute's `copy`, `stat` and `watch` are not built yet.
 local fs = require("@rust/lute").fs
 
 export type FileHandle = { fd: number, err: number }
@@ -36,7 +36,6 @@ return table.freeze({
 	link = fs.link,
 	symlink = fs.symlink,
 	exists = fs.exists,
-	copy = fs.copy,
 	listdir = function(path: string): { DirectoryEntry }
 		local names_and_types = fs.list_directory(path)
 		local entries = table.create(#names_and_types // 2)
