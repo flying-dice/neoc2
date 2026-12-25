@@ -90,15 +90,16 @@ impl Search<'_> {
             parentheses += 1;
             self.reader.skip_space()?;
         }
-        // What is not UTF-8 is no name either.
-        let text = match self.reader.rest().bytes().next() {
-            Some(b'"' | b'\'') => String::from_utf8(self.reader.bytes()?).ok(),
-            // Luau takes this one only in parentheses.
-            Some(b'`') if parentheses > 0 => {
-                let text = self.reader.text_in_backticks()?;
-                text.and_then(|text| String::from_utf8(text).ok())
-            }
-            _ => self.reader.long_text()?.map(str::to_owned),
+        let next = self.reader.rest().bytes().next();
+        // Luau takes one in backticks only in parentheses.
+        let has_quotes =
+            matches!(next, Some(b'"' | b'\'')) || next == Some(b'`') && parentheses > 0;
+        let text = if has_quotes {
+            // What is not UTF-8 is no name either.
+            let text = self.reader.bytes()?;
+            text.and_then(|text| String::from_utf8(text).ok())
+        } else {
+            self.reader.long_text()?.map(str::to_owned)
         };
         for _ in 0..parentheses {
             self.reader.skip_space()?;
@@ -139,6 +140,7 @@ mod tests {
             "print(`{ { require(\"@pears\") } } \\``)",
             "print('v' .. require(\"@pears\"))",
             "require([[\n@pears]]) -- and [[\n",
+            "require(`./{\nname\n}`) require(`@pe\\u{61}rs`)",
             "local byte = '\\255' require('\\255') require('@pears')",
             "local s = `ä\\{` .. `}` require(\"@pears\")",
         ] {

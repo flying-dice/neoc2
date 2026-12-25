@@ -25,9 +25,10 @@ use crate::{
 /// Changes to a project that are taken back unless all of them succeed.
 pub struct Changes {
     project: PathBuf,
-    /// Has what is replaced, until the end.
+    /// Has what is replaced in `old`, and new packages that are taken back in `undone`, until the end.
     temporary: Option<TempDir>,
     old: PathBuf,
+    undone: PathBuf,
     /// What was in the files of the user when the changes were prepared, or `None` for a file that was not there. A path that
     /// is no key here is of neoc, and nothing is expected of it.
     expected: BTreeMap<PathBuf, Option<Vec<u8>>>,
@@ -63,8 +64,10 @@ impl Changes {
         temporary: TempDir,
         expected: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
     ) -> Result<Self, Error> {
-        let old = temporary.path().join("old");
-        fs::create_dir(&old).map_err(|error| in_file(&old, &error))?;
+        let [old, undone] = ["old", "undone"].map(|name| temporary.path().join(name));
+        for folder in [&old, &undone] {
+            fs::create_dir(folder).map_err(|error| in_file(folder, &error))?;
+        }
         let expected = expected.into_iter().map(|(place, text)| {
             let content = text.map(|text| text.as_bytes().to_owned());
             (project.path(place), content)
@@ -74,6 +77,7 @@ impl Changes {
             expected: expected.collect(),
             temporary: Some(temporary),
             old,
+            undone,
             undo: Vec::new(),
         })
     }
@@ -246,7 +250,7 @@ impl Drop for Changes {
                 }
                 // In one step too. It is deleted with the temporary folder.
                 Undo::RemoveFolder(path) => {
-                    let removed = self.old.join(format!("undone-{index}"));
+                    let removed = self.undone.join(index.to_string());
                     (path, fs::rename(path, removed))
                 }
                 Undo::RemoveEmptyFolder(path) => match fs::remove_dir(path) {
