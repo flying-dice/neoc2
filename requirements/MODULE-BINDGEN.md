@@ -90,13 +90,14 @@ that they use.
 A line of the report says one of these:
 
 - **a table**: a module or a type, with what is inside. If nothing there is for scripts, the name is refused in the bindings.
-- **offered as** a signature: a script can call the function. There is one signature for each choice of types that fits. If the function can fail,
-  its error must implement `Error`. A script gets a code, and what the error displays as the message. The code comes from [the same
+- **offered as** a signature: a script can call the function. There is one signature for each choice of types that fits. If the function can fail, its
+  error must implement `Error`. A script gets a code, and what the error displays as the message. The code comes from [the same
   rule](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md) for every crate, so to implement `luau-vm`'s `ErrorCode` changes nothing.
-  As a result, an `Option` is what is inside or `nil`, and a pair is two results. An `Option` of a pair is two results too, both `nil` for `None`.
-  A script finds out from the first one whether there is any. So an `Option` of an `Option`, of `()`, or of a pair that starts with one of them is
-  not available: a script could not tell `None` from what is inside. Nor is `(Option<(u32, bool)>, u32)`: its `None` is a single `nil`, so the
-  last number would come second.
+  As a result, an `Option` is what is inside or `nil`, and a pair is two results. An `Option` of a pair is two results or, for `None`, a single `nil`,
+  and a script that has two variables for them finds `nil` in both. A script finds out from the first one whether there is any. So an `Option` of an
+  `Option`, of `()`, or of a pair that starts with one of them is not available: a script could not tell `None` from what is inside. Nor is
+  `(Option<(u32, bool)>, u32)`: with `None`, the last number would come second. Nor is a pair with `()` in it, since `()` is no result that could have
+  a place.
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
   - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.

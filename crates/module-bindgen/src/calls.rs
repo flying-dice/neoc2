@@ -219,9 +219,12 @@ impl<'tcx> Calls<'tcx> {
     fn has_fallible_alternative(&self, id: DefId) -> bool {
         let tcx = self.tcx;
         let name = tcx.item_name(id);
-        if !["with_capacity", "reserve", "reserve_exact"].contains(&name.as_str())
-            || !self.is_in_crate_with(sym::Vec, id) && !self.is_in_crate_with(sym::HashMap, id)
-        {
+        let reserves_memory =
+            ["with_capacity", "reserve", "reserve_exact"].contains(&name.as_str());
+        let is_of_rust = [sym::Vec, sym::HashMap]
+            .iter()
+            .any(|of_crate| self.is_in_crate_with(*of_crate, id));
+        if !(reserves_memory && is_of_rust) {
             return false;
         }
         let Some(impl_id) = tcx.inherent_impl_of_assoc(id) else {
@@ -280,14 +283,18 @@ impl<'tcx> Calls<'tcx> {
                 .count()
         };
         let signature = self.written(id);
-        let is_sized = |clause: &ty::Clause<'tcx>| {
+        // Every type that a script can pass meets these. `std::mem::drop` has the second one, for calls while rustc compiles.
+        let is_met_by_all = |clause: &ty::Clause<'tcx>| {
             let bound = clause.as_trait_clause();
-            bound.is_some_and(|bound| self.tcx.is_lang_item(bound.def_id(), LangItem::Sized))
+            bound.is_some_and(|bound| {
+                let is = |item| self.tcx.is_lang_item(bound.def_id(), item);
+                is(LangItem::Sized) || is(LangItem::Destruct)
+            })
         };
         let mut others = self
             .bounds(id)
             .into_iter()
-            .filter(|clause| !is_sized(clause));
+            .filter(|clause| !is_met_by_all(clause));
         parameter.index as usize >= self.tcx.generics_of(id).parent_count
             && signature
                 .inputs_and_output

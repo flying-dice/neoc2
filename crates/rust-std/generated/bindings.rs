@@ -1307,7 +1307,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             name: c"mem",
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"align_of_val", |a0: &str| -> usize { ::std::mem::align_of_val(a0) }),
-                ::luau_vm::Offer::new(c"drop", ::luau_vm::Either(|a0: f64| -> () { ::std::mem::drop(a0) }, |a0: &str| -> () { ::std::mem::drop(a0) })),
+                ::luau_vm::Offer::new(c"drop", |a0: ::luau_vm::Anything| -> () { ::std::mem::drop(a0) }),
                 ::luau_vm::Offer::new(c"forget", |a0: ::luau_vm::Anything| -> () { ::std::mem::forget(a0) }),
                 ::luau_vm::Offer::new(c"min_align_of_val", |a0: &str| -> usize { ::std::mem::min_align_of_val(a0) }),
                 ::luau_vm::Offer::new(c"size_of_val", |a0: &str| -> usize { ::std::mem::size_of_val(a0) }),

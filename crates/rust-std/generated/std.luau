@@ -23330,7 +23330,7 @@ return (nil :: any) :: {
         --- ```
         ---
         --- [`RefCell`]: crate::cell::RefCell
-        drop: ((_x: number) -> ()) & ((_x: string) -> ()),
+        drop: (_x: any) -> (),
         --- Takes ownership and "forgets" about the value **without running its destructor**.
         ---
         --- Any resources the value manages, such as heap memory or a file handle, will linger

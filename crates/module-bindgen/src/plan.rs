@@ -205,9 +205,10 @@ impl HeldType {
         systems.difference(&self.hidden_on).cloned().collect()
     }
 
-    /// No two types in a plan have the same. A type has the same one in the plans of all crates, with these limits, which only
-    /// the checker has, and not a script that runs:
+    /// A type has the same one in the plans of all crates, and no two types with different definitions in a plan have the same. This
+    /// has limits, which only the checker has, and not a script that runs:
     ///
+    /// - What has one definition but another public path on each system is two types in a plan, both with the same identity.
     /// - A plan does not know the definition for a system where no function of its crate has the type. So a type with several
     ///   definitions is another one in the file of a crate that has it on fewer systems.
     /// - A plan only knows the versions of a crate that its own crate uses. If one crate uses two versions, their types are

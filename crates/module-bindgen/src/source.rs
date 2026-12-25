@@ -138,7 +138,9 @@ impl Returns {
                 let (one, other) = (one.convert("one"), other.convert("other"));
                 format!("{{ let (one, other) = {value}; ({one}, {other}) }}")
             }
-            _ => format!("{}({value})", self.conversion()),
+            Self::Never | Self::Text | Self::Object(_) | Self::Borrowed | Self::AsItIs(_) => {
+                format!("{}({value})", self.conversion())
+            }
         }
     }
 
@@ -150,7 +152,9 @@ impl Returns {
             Self::Object(of) if of.parameters.is_empty() => "::luau_vm::Object::new".to_owned(),
             Self::Object(of) => format!("::luau_vm::Object::<{}>::new", of.in_source()),
             Self::Borrowed => "::std::clone::Clone::clone".to_owned(),
-            _ => format!("|result| {}", self.convert("result")),
+            Self::Optional(_) | Self::Pair(_) | Self::AsItIs(_) => {
+                format!("|result| {}", self.convert("result"))
+            }
         }
     }
 }

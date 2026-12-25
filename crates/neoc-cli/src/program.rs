@@ -47,10 +47,6 @@ pub const CHANGES_IN_STD: Module = Module {
 };
 
 fn changes_in_sync() -> Vec<Module> {
-    let without_wait = |name| Module {
-        refused: || refuse("wait", NOTHING_WAKES_IT),
-        ..nothing_in(name)
-    };
     let of_mpsc = || {
         vec![
             Module {
@@ -67,12 +63,21 @@ fn changes_in_sync() -> Vec<Module> {
         modules: of_mpsc,
         ..nothing_in(c"mpsc")
     };
-    let waiting = [c"Barrier", c"Once", c"OnceLock"];
-    waiting
-        .map(without_wait)
-        .into_iter()
-        .chain([mpsc])
-        .collect()
+    vec![
+        Module {
+            refused: || refuse("wait", NOTHING_WAKES_IT),
+            ..nothing_in(c"Barrier")
+        },
+        Module {
+            refused: || refuse("wait wait_force", NOTHING_WAKES_IT),
+            ..nothing_in(c"Once")
+        },
+        Module {
+            refused: || refuse("wait", NOTHING_WAKES_IT),
+            ..nothing_in(c"OnceLock")
+        },
+        mpsc,
+    ]
 }
 
 const fn nothing_in(name: &'static CStr) -> Module {

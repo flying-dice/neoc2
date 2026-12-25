@@ -161,18 +161,18 @@ fn in_luau(rust: &str, luau: &LuauType, is_parameter: bool) -> String {
         let inside = rust.strip_prefix(start)?.strip_suffix(end)?;
         Some(inside.to_owned())
     };
-    let of = match (rust, is_parameter) {
-        _ if let LuauType::Held(HeldType { path, .. }, _) = luau => {
+    match luau {
+        LuauType::Held(HeldType { path, .. }, _) => {
             // The report has the short name.
             let name = rust.trim_start_matches(['&', ' ']);
             assert!(path.ends_with(name.trim_start_matches("mut ")));
-            return path.trim_start_matches("std::").replace("::", "_");
+            path.trim_start_matches("std::").replace("::", "_")
         }
-        _ if let LuauType::Optional(of) = luau => {
+        LuauType::Optional(of) => {
             let rust = inside(rust, "Option<", ">").unwrap();
-            return format!("{}?", in_luau(&rust, of, false));
+            format!("{}?", in_luau(&rust, of, false))
         }
-        _ if let LuauType::Several(all) = luau => {
+        LuauType::Several(all) => {
             let optional = inside(rust, "Option<", ">");
             let rust = inside(optional.as_deref().unwrap_or(rust), "(", ")").unwrap();
             let (one, other) = rust.split_once(", ").unwrap();
@@ -185,8 +185,15 @@ fn in_luau(rust: &str, luau: &LuauType, is_parameter: bool) -> String {
                     }
                     of => in_luau(rust, of, false),
                 });
-            return format!("({})", all.collect::<Vec<_>>().join(", "));
+            format!("({})", all.collect::<Vec<_>>().join(", "))
         }
+        _ => plain_in_luau(rust, is_parameter).to_owned(),
+    }
+}
+
+/// For a type that no other is in.
+fn plain_in_luau(rust: &str, is_parameter: bool) -> &'static str {
+    match (rust, is_parameter) {
         ("()", false) => "()",
         ("bool", _) => "boolean",
         ("&str" | "&[u8]" | "String" | "Vec<u8>", _) => "string",
@@ -197,8 +204,7 @@ fn in_luau(rust: &str, luau: &LuauType, is_parameter: bool) -> String {
         ("i64", false) => "i64",
         ("f64" | "u8" | "u16" | "u32" | "i8" | "i16" | "i32" | "usize" | "isize", _) => "number",
         _ => panic!("std has no such type for scripts yet: {rust}"),
-    };
-    of.to_owned()
+    }
 }
 
 /// The functions of a file of types, in its order, each with its path and its signatures.
