@@ -19,9 +19,13 @@ use std::{
     thread,
 };
 
-use luau_vm::{Files, Module, Vm};
+use luau_vm::{CountingAllocator, Files, Module, Vm};
 
 use crate::{arguments::Arguments, files::FilesAndLibrary, permissions::Grants};
+
+/// So that Luau collects large values of Rust in time.
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 const MODULES: &[Module] = &[
     lute::MODULE,

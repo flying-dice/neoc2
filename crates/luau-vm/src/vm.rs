@@ -10,10 +10,11 @@ use luau_sys::*;
 
 use crate::{
     integer::add_types,
+    object::{self, forget_methods},
     permissions::Permissions,
     require::{Files, Module, Navigator, push_require},
     state::{Returned, State, abort_on_panic, c_function, set_function, text_at},
-    typed::Function,
+    typed::{Arguments, Function, call},
 };
 
 /// One Luau VM, for one thread.
@@ -68,6 +69,7 @@ impl Vm {
         // SAFETY: the VM is open and idle, and `l` is running a protected call.
         unsafe {
             protect(l, |l| {
+                object::prepare(l);
                 luaL_openlibs(l);
                 luaL_sandbox(l);
             })?;
@@ -100,9 +102,11 @@ impl Vm {
     /// # Ok::<(), luau_vm::Error>(())
     /// ```
     ///
-    /// It takes up to 8 arguments: `f64`, `&str`, and whole numbers of up to 64 bits. It returns
-    /// nothing, `f64`, `String`, a `&str` from its arguments, such a whole number, or a `Result` of
-    /// one of these with an error that implements [`ErrorCode`](crate::ErrorCode). A script that
+    /// The function takes up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, whole numbers of up to 64 bits, and
+    /// for a type `T` of your own `&T`, `&mut T` and `Object<T>`. It returns nothing, `f64`, `bool`, `String`,
+    /// `Vec<u8>`, a `&str` or `&[u8]` from its arguments, such a whole number, a `Vec` of `String` or `Vec<u8>`,
+    /// an `Object<T>`, or a `Result` of one of these with an error that implements
+    /// [`ErrorCode`](crate::ErrorCode). [`Object`](crate::Object) says how scripts hold a `T`. A script that
     /// passes something else gets an error, as it does for an `Err`, and for a panic. When Rust
     /// itself runs out of memory, the process ends.
     ///
@@ -128,16 +132,17 @@ impl Vm {
     /// The function cannot capture anything. Do not give it the name of one of Luau's own, such as
     /// `type`: scripts may still get that one. [`register`](Self::register) has the
     /// same rules.
-    pub fn offer<F, Arguments, R>(&mut self, name: &CStr, function: F) -> Result<(), Error>
+    pub fn offer<F, A, R>(&mut self, name: &CStr, function: F) -> Result<(), Error>
     where
-        F: for<'call> Function<'call, Arguments, R> + 'static,
+        F: for<'call> Function<'call, A, R> + 'static,
+        A: Arguments,
     {
-        if <F as Function<'static, Arguments, R>>::NEEDS_INTEGER_TYPES {
+        if <F as Function<'static, A, R>>::NEEDS_INTEGER_TYPES {
             // SAFETY: the VM is open, and `&mut self` means it is idle. `l` is running a protected
             // call, on a stack with nothing else on it.
             unsafe { protect(self.main, |l| add_types(l))? };
         }
-        self.register(name, move |state| function.call(state))
+        self.register(name, move |state| call(&function, state))
     }
 
     /// Gives every script that runs from now on a global function that reads its arguments itself.
@@ -247,6 +252,7 @@ impl Vm {
                 // Modules are kept for the VM, and this script must not find what others did to them.
                 if !self.navigator.is_null() {
                     luarequire_clearcache(main);
+                    forget_methods(main);
                 }
                 // A script can replace the globals of the state it runs on, so none runs on `main`.
                 let script = lua_newthread(main);
@@ -282,14 +288,15 @@ pub struct Offer {
 
 impl Offer {
     /// Takes the functions that [`Vm::offer`] takes.
-    pub fn new<F, Arguments, R>(name: &'static CStr, function: F) -> Self
+    pub fn new<F, A, R>(name: &'static CStr, function: F) -> Self
     where
-        F: for<'call> Function<'call, Arguments, R> + 'static,
+        F: for<'call> Function<'call, A, R> + 'static,
+        A: Arguments,
     {
         Self {
             name,
-            function: c_function(move |state: State<'_>| function.call(state)),
-            needs_integer_types: <F as Function<'static, Arguments, R>>::NEEDS_INTEGER_TYPES,
+            function: c_function(move |state: State<'_>| call(&function, state)),
+            needs_integer_types: <F as Function<'static, A, R>>::NEEDS_INTEGER_TYPES,
             this_thread: PhantomData,
         }
     }
