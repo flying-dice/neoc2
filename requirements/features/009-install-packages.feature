@@ -262,7 +262,14 @@ Feature: Install packages
       Then stdout has 1 lines containing "warning:"
       And it prints a line containing "warning: src/shop.luau of `example/pears@v1.2.0` loads `@figs`"
 
-    Scenario: Only the first 20 names that a package does not explain are listed
+    Scenario: A name from a `.LUAURC` is a warning on every system, because Linux does not find that file
+      Given `example/pears` has released `v1.2.0` with the files:
+        | .LUAURC       | { "aliases": { "figs": "./figs" } } |
+        | src/shop.luau | return require("@figs")             |
+      When I run `neoc install example/pears`
+      Then it prints a line containing "warning: src/shop.luau of `example/pears@v1.2.0` loads `@figs`"
+
+    Scenario: After 20 names that a package does not explain, only their number is told
       Given `example/pears` has released `v1.2.0` with a file that loads 23 unknown names
       When I run `neoc install example/pears`
       Then stdout has 20 lines containing "but the package does not say what that is"

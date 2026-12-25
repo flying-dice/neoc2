@@ -147,6 +147,9 @@ impl Changes {
     }
 
     /// Takes the file or folder at this place in the project away.
+    ///
+    /// Limit: whoever can write to the project meanwhile is trusted, as [`disk`](crate::disk) says. Another folder in its
+    /// place is taken away too.
     pub fn remove(&mut self, place: &Path) -> io::Result<()> {
         self.take_away(&self.project.join(place))
     }
@@ -248,7 +251,8 @@ impl Drop for Changes {
                     let unchanged = check_unchanged(path, content);
                     (path, unchanged.and_then(|()| fs::remove_file(path)))
                 }
-                // In one step too. It is deleted with the temporary folder.
+                // In one step too. It is deleted with the temporary folder. By its path, as everything here: whoever can write to
+                // the project meanwhile is trusted, as `disk` says.
                 Undo::RemoveFolder(path) => {
                     let removed = self.undone.join(index.to_string());
                     (path, fs::rename(path, removed))

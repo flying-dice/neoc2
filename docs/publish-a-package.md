@@ -13,7 +13,7 @@ Other files can use names from the `.luaurc` next to them, if they lead to folde
 
 ## Use other packages
 
-Install them with `neoc install`, and commit the `loom.config.luau` and the `neoc.lock` that it has written. Projects that use your package read
+Install each with `neoc install example/plums`, and commit the `loom.config.luau` and the `neoc.lock` that this has written. Projects that use your package read
 only the first. The second is for whoever works on the package itself.
 
 Name every package that you load in your `loom.config.luau`. A project may have one that you forgot, but your package does not find it there, and

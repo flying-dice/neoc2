@@ -20,13 +20,17 @@ To use a package from GitHub in a project:
 
 ```sh
 target/release/neoc install example/pears
-echo 'print(require("@pears"))' > main.luau
-target/release/neoc main.luau
+```
+
+Then a script can load it:
+
+```luau
+local pears = require("@pears")
 ```
 
 - `require("@pears")` loads the package's `init.luau`, if it has one, and `require("@pears/seeds")` its file `seeds.luau`.
 - A package can give itself another name. The names are in `.luaurc`, or in `.config.luau` if the project has that.
-- The script that you start must not be called `init.luau`: Luau looks for the names of that in the folder above, and not next to it.
+- In an `init.luau`, `@pears` is not found if the `.luaurc` is next to it: Luau looks for the names of that file in the folder above. Start the project with a `main.luau`.
 - [Publish a package](docs/publish-a-package.md) of your own.
 
 A script needs a permission to reach files, the network, other programs or environment variables, as in `neoc --allow=read,network main.luau`.

@@ -39,7 +39,7 @@ outcome yet.
 
 - A dependency on a branch or a commit is refused, because a version is a tag such as `v1.2.0`. Loom and the old neoc take both.
 - A fix in a package reaches a project only when somebody names the new version.
-- Whoever names a version gets its tag, also if the author has made no release of it. GitHub tells the two apart only in its API, which allows few questions
+- A version that somebody names only needs a tag, not a release. As any other, it can still give way to a newer compatible one. GitHub tells the two apart only in its API, which allows few questions
   without a token.
 - A tag can be moved and a repository deleted. The lock file notices the first if that changes the files, and nothing helps against the second but a copy. GitHub's
   [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) rule out the first. Authors should turn them on.
@@ -67,7 +67,11 @@ outcome yet.
 - All of the project must be on one disk, also `neoc_packages`. neoc moves files into place, and fails otherwise.
 - Two runs in one project at once change it one after the other, by a lock on `neoc_packages/.lock`, a file that stays. The second one stops if the first has changed
   `loom.config.luau`, `neoc.lock` or the file with the aliases, or has installed what the second was about to, and must be run again. A network drive without locks does not keep them apart.
-- `.luaurc`, `.config.luau`, `loom.config.luau`, `neoc.lock`, `neoc_packages` and the folders in that cannot be links, so that no project changes files elsewhere.
+- `.luaurc`, `.config.luau`, `loom.config.luau`, `neoc.lock`, `neoc_packages` and the folders in that cannot be links, so that no project that somebody downloads changes files elsewhere.
+- Whoever can write to the project while `neoc install` runs is trusted. neoc looks for links and then acts, and does not notice one that somebody
+  puts there in between, which can lead it to read, move or delete files elsewhere with the rights of whoever runs it. So do not run it in a folder where people
+  write whom you do not trust. They could also change the scripts that you run there. On Windows, the copies that neoc makes in the project meanwhile have the
+  permissions of the project's folder, not those of the files. Only handles of folders and lists of access rights would change this, and Rust's library has them for some systems only.
 - neoc checks a package when it gets it, and not again on later runs, as Cargo does with a crate that it has unpacked. Whoever has changed or deleted files in
   `neoc_packages` deletes the folder and runs `neoc install`.
 - Everything in `neoc_packages` belongs to neoc, which can replace or delete it at any time.
