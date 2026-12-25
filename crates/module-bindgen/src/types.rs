@@ -69,7 +69,7 @@ impl Place<'_> {
         write_documentation(text, indentation, self.documentation);
         let errors = about_errors(self.bindings);
         if !self.documentation.is_empty() && !errors.is_empty() {
-            write_documentation(text, indentation, "\n");
+            *text += &format!("{indentation}---\n");
         }
         write_documentation(text, indentation, &errors);
         *text += indentation;
@@ -138,7 +138,9 @@ fn parameter(parameter: &Parameter) -> String {
     let of = match parameter.of.luau {
         // `luau-vm` takes whole numbers here too.
         LuauType::U64 | LuauType::I64 => format!("number | {of}"),
-        LuauType::Nothing | LuauType::Number | LuauType::Text => of.to_owned(),
+        LuauType::Number | LuauType::Text => of.to_owned(),
+        // `luau-vm` only gives it, and takes no argument of this type.
+        LuauType::Nothing => of.to_owned(),
     };
     match &parameter.name {
         Some(name) if is_luau_name(name) => format!("{name}: {of}"),

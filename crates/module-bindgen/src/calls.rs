@@ -419,7 +419,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         written: FnSig<'tcx>,
     ) -> Result<Vec<Parameter>, Stop<'tcx>> {
         let inputs = signature.inputs().iter().zip(written.inputs());
-        // A variant has no names for them.
+        // `zip` stops at the shorter one, so that each input needs a name or `None`.
         let names = self.parameter_names().iter().copied();
         inputs
             .zip(names.chain(iter::repeat(None)))
