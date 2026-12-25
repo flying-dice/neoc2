@@ -4,7 +4,17 @@ mod install;
 mod lute;
 mod program;
 
-use std::{env, error::Error, ffi::CString, fs, path::Path, process::ExitCode, thread};
+use std::{
+    env,
+    error::Error,
+    ffi::CString,
+    fmt::Display,
+    fs,
+    io::{self, Write},
+    path::Path,
+    process::ExitCode,
+    thread,
+};
 
 use luau_vm::{Files, Module, Vm};
 
@@ -16,24 +26,25 @@ fn main() -> ExitCode {
     // A script with this name runs as `./install`.
     let mut arguments = env::args_os().skip(1);
     if arguments.next().is_some_and(|first| first == "install") {
-        return install::run(arguments).unwrap_or_else(|error| {
-            eprintln!("{error}");
-            ExitCode::FAILURE
-        });
+        return install::run(arguments).unwrap_or_else(|error| fail(&error));
     }
     let arguments = Arguments::get();
     let Some(file) = arguments.of_script.first().map(Path::new) else {
-        eprintln!(
-            "usage: neoc [--no-native] FILE [ARGUMENT...]\n       neoc install [ARGUMENT...]"
+        return fail(
+            &"usage: neoc [--no-native] FILE [ARGUMENT...]\n       neoc install [ARGUMENT...]",
         );
-        return ExitCode::FAILURE;
     };
     if let Err(error) = run_with_enough_stack(file, arguments.wants_native_code) {
-        eprintln!("{error}");
-        return ExitCode::FAILURE;
+        return fail(&error);
     }
     // Returning, unlike `process::exit`, writes out what C still holds of the script's output.
     ExitCode::SUCCESS
+}
+
+/// Not with `eprintln`, which panics if nobody can read this.
+fn fail(reason: &dyn Display) -> ExitCode {
+    let _ = writeln!(io::stderr(), "{reason}");
+    ExitCode::FAILURE
 }
 
 type Outcome = Result<(), Box<dyn Error + Send + Sync>>;

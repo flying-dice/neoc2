@@ -13,6 +13,8 @@ use crate::{
 };
 
 pub const FILE: &str = "neoc.lock";
+/// What helps if it is damaged.
+pub const REPAIR: &str = "Take it from version control again, or delete it and run `neoc install`";
 const VERSION: i64 = 1;
 const HEADER: &str =
     "# Written by `neoc install`. Keep it in version control, and do not change it.\n";
@@ -42,10 +44,7 @@ pub struct Package {
 impl Lock {
     pub fn parse(text: &str, origin: &Path) -> Result<Self, Error> {
         let origin = origin.display();
-        let damaged = |error: Error| {
-            let repair = "Take it from version control again, or delete it and run `neoc install`";
-            format!("{origin}: {}. {repair}", error.trim_end())
-        };
+        let damaged = |error: Error| format!("{origin}: {}. {REPAIR}", error.trim_end());
         let document: DocumentMut = text.parse().map_err(|error| damaged(format!("{error}")))?;
         match document.get("version").and_then(Item::as_integer) {
             Some(VERSION) => Self::read(&document).map_err(damaged),

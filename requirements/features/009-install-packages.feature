@@ -293,6 +293,15 @@ Feature: Install packages
       When I check `main.luau` with Luau's type checker
       Then it reports line 3, because `pears` has no `weight`
 
+    Scenario: A lock file that has lost a native module is refused
+      Given the release `v1.2.0` of `example/pears` has native modules for all its systems
+      And I ran `neoc install example/pears`
+      And I deleted `neoc_packages`
+      And `neoc.lock` has lost everything from "[package.native]" on
+      When I run `neoc install --locked`
+      Then it exits with status 1
+      And stderr contains "neoc.lock does not have what `example/pears@v1.2.0` needs"
+
     Scenario: No module for my system
       Given `example/pears` has released `v1.2.1` with the files:
         | native.luau | return nil                          |

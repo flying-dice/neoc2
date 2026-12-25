@@ -50,18 +50,29 @@ impl Changes {
         let is_ours = place.starts_with(PACKAGES);
         let mut place = self.project.join(place);
         if !is_ours {
-            // If a file of the user is a link, that stays, and what it leads to changes.
-            place = fs::canonicalize(&place).unwrap_or(place);
-            if place.is_dir() {
-                return Err(in_file(&place, &"it is a folder, and should be a file"));
-            }
-        }
-        let content = fs::read(new).ok();
-        if content.is_some() && content == fs::read(&place).ok() {
-            return Ok(());
+            place = self.follow(place)?;
         }
         self.try_put(new, &place)
             .map_err(|error| in_file(&place, &error))
+    }
+
+    /// If a file of the user is a link, that stays, and what it leads to changes. One that leads to nothing is replaced.
+    fn follow(&self, file: PathBuf) -> Result<PathBuf, Error> {
+        if !file.is_symlink() {
+            return Ok(file);
+        }
+        let Ok(target) = fs::canonicalize(&file) else {
+            return Ok(file);
+        };
+        let project = fs::canonicalize(&self.project);
+        let project = project.map_err(|error| in_file(&self.project, &error))?;
+        if target.starts_with(project) {
+            return Ok(target);
+        }
+        Err(in_file(
+            &file,
+            &"it leads out of the project, where neoc changes nothing",
+        ))
     }
 
     fn try_put(&mut self, new: &Path, place: &Path) -> io::Result<()> {
@@ -69,6 +80,9 @@ impl Changes {
         // The files of the user are here at every moment, also if this program is killed.
         let is_file = |path: &Path| path.symlink_metadata().is_ok_and(|found| found.is_file());
         if is_file(place) && is_file(new) {
+            if fs::read(place)? == fs::read(new)? {
+                return Ok(());
+            }
             let kept = self.old.join(self.undo.len().to_string());
             fs::copy(place, &kept)?;
             fs::set_permissions(new, fs::metadata(place)?.permissions())?;
@@ -80,6 +94,9 @@ impl Changes {
             return Ok(());
         }
         if place.symlink_metadata().is_ok() {
+            if !place.starts_with(self.project.join(PACKAGES)) && place.is_dir() {
+                return Err(io::Error::other("it is a folder, and should be a file"));
+            }
             self.take_away(place)?;
         }
         fs::rename(new, place)?;
@@ -104,7 +121,7 @@ impl Changes {
     }
 
     fn make_parents(&mut self, place: &Path) -> io::Result<()> {
-        // What a link of the user leads to is not in the project, and has its folder already.
+        // What a link of the user leads to has its folder already.
         let folders: Vec<_> = place
             .ancestors()
             .skip(1)
@@ -232,7 +249,11 @@ mod tests {
         let mut put = |new: &str, place: &str| changes.put(&path(new), Path::new(place));
         // Neither through a link, nor in the place of a folder of the user.
         assert!(put("file", "neoc_packages/pears/a").is_err());
-        assert!(put("file", ".luaurc").is_err());
+        assert!(
+            put("file", ".luaurc")
+                .unwrap_err()
+                .contains("out of the project")
+        );
         // A link in a folder of neoc is replaced itself.
         put("file", "neoc_packages/.gitignore").unwrap();
         put("new", "neoc_packages/pears").unwrap();

@@ -18,7 +18,7 @@ pub const PACKAGES: &str = "neoc_packages";
 /// How the paths to them start, from the project and from the aliases that neoc writes for a package: see [`folder_of`].
 pub const FROM_PROJECT: &str = "./neoc_packages/";
 pub const FROM_PACKAGE: &str = "../../../";
-/// In the folder for a package, says which files are there.
+/// In the folder for a package, has the checksums of what was installed there: see [`Project::has`].
 const RECORD: &str = ".installed";
 /// In [`PACKAGES`]. Whoever has locked it can change the project. It is never removed, because another program could be
 /// waiting for it.
@@ -34,12 +34,21 @@ impl Project {
     pub fn find() -> Result<Self, Error> {
         let current =
             env::current_dir().map_err(|error| format!("the current directory: {error}"))?;
-        let around = current
-            .ancestors()
-            .find(|folder| folder.join(manifest::FILE).is_file());
-        Ok(Self {
-            folder: around.unwrap_or(&current).to_owned(),
-        })
+        for folder in current.ancestors() {
+            let file = folder.join(manifest::FILE);
+            match file.symlink_metadata() {
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
+                Err(error) => return Err(in_file(&file, &error)),
+                Ok(_) if file.is_file() => {
+                    return Ok(Self {
+                        folder: folder.to_owned(),
+                    });
+                }
+                // Not to be passed over: the next one would be another project.
+                Ok(_) => return Err(in_file(&file, &"it is not a file")),
+            }
+        }
+        Ok(Self { folder: current })
     }
 
     #[cfg(test)]

@@ -17,7 +17,7 @@ installed, and [both hurt](../.journal/2026-12-23-the-old-package-manager.md). [
 - **Two files, both TOML.** `neoc.toml` names what a project uses, as in `pears = "example/pears@v1.2.0"`. `neoc.lock` has every package with
   a checksum of its files, and one for its native module on each system. Lute's `pkg.luau` is a program, and still changes its form.
 - **No version ranges.** `v1.2.0` means this version or a newer compatible one, and neoc takes the newest that anyone in the project names, as Go
-  does. Compatible means the same first number that is not 0. Versions that are not compatible are there side by side.
+  does. Compatible means the same up to and with the first number that is not 0. Versions that are not compatible are there side by side.
 - **One command, `neoc install`.** Without a package it installs what `neoc.toml` names, with `--locked` without ever changing `neoc.lock`. With one, it adds that
   package or changes its version. Whoever deletes a line in `neoc.toml` and runs it again removes a package.
 - **Every package has its own names.** neoc writes them as aliases into a `.luaurc` around the package, and those of the project into the project's. So Luau,
@@ -39,9 +39,10 @@ installed, and [both hurt](../.journal/2026-12-23-the-old-package-manager.md). [
 - When packages change, neoc asks again about an older version that somebody names but nobody gets. If that one is gone from GitHub, it fails.
 - If `neoc install` itself is killed, a folder `.neoc-install-…` stays behind, and a project can be changed in part. Running it again repairs that. The files of the
   user are there at every moment, and a package is there completely or not at all.
-- All of the project must be on one disk, also what a linked `.luaurc` leads to. neoc moves files into place, and fails otherwise.
+- All of the project must be on one disk, also `neoc_packages`. neoc moves files into place, and fails otherwise.
 - Two runs in one project at once change it one after the other, by a lock on `neoc_packages/.lock`, a file that stays. The second one stops if the first has changed
   `neoc.toml`, `neoc.lock` or `.luaurc`, and must be run again. A network drive without locks does not keep them apart.
+- A `.luaurc`, `neoc.toml` or `neoc.lock` can be a link, but only to a file in the project, so that no project changes a file elsewhere.
 - `neoc_packages` and the folders in it cannot be links, because neoc changes and removes what is in them.
 - neoc checks a package when it gets it, and not again on later runs, as Cargo does with a crate that it has unpacked. Whoever has changed or deleted files in
   `neoc_packages` deletes the folder and runs `neoc install`.

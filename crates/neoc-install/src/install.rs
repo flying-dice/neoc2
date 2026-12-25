@@ -36,16 +36,15 @@ pub enum Request {
 pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     let project = Project::find()?;
     let github = GitHub::new();
-    let read_files = || [manifest::FILE, lock::FILE, aliases::FILE].map(|file| project.read(file));
-    let before = read_files();
-    let mut manifest = read_manifest(&project)?;
+    let before = UserFiles::read(&project)?;
+    let mut manifest = before.manifest(&project)?;
     if let Request::Package(wanted) = request {
         add(&mut manifest, wanted, &github)?;
     }
-    let old_lock = read_lock(&project)?;
+    let old_lock = before.lock(&project)?;
     let lock_fits = old_lock.dependencies == manifest.dependencies;
     let is_empty = lock_fits && manifest.dependencies.is_empty() && project.installed().is_empty();
-    if is_empty && project_aliases(&project, &old_lock)? == project.read(aliases::FILE)? {
+    if is_empty && project_aliases(&project, &before, &old_lock)? == before.aliases {
         return Ok(vec!["nothing to install".to_owned()]);
     }
     let mut downloads = Downloads::new(github);
@@ -65,7 +64,7 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     let temporary = project.temporary_folder()?;
     let mut prepared = Prepared::new(&temporary.path().join("new"))?;
     let mut report = prepare_packages(&project, &lock.packages, &mut downloads, &mut prepared)?;
-    prepare_files(&project, &lock, &mut prepared)?;
+    prepare_files(&project, &before, &lock, &mut prepared)?;
     if matches!(request, Request::Package(_)) {
         prepared.add_file(Path::new(manifest::FILE), &manifest.text())?;
     }
@@ -74,7 +73,7 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     }
     // Others change the project only before this, which the next line notices, or after all of the changes here.
     let _exclusive_access = project.wait_for_exclusive_access()?;
-    if read_files() != before {
+    if UserFiles::read(&project)? != before {
         return Err("the project was changed in the meantime. Run `neoc install` again".to_owned());
     }
 
@@ -88,15 +87,34 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     Ok(report)
 }
 
-fn read_manifest(project: &Project) -> Result<Manifest, Error> {
-    let text = project.read(manifest::FILE)?.unwrap_or_default();
-    Manifest::parse(&text, &project.path(manifest::FILE))
+/// The texts of the files that belong to the user, all from one moment. `None` for one that is not there.
+#[derive(PartialEq)]
+struct UserFiles {
+    manifest: Option<String>,
+    lock: Option<String>,
+    aliases: Option<String>,
 }
 
-fn read_lock(project: &Project) -> Result<Lock, Error> {
-    match project.read(lock::FILE)? {
-        Some(text) => Lock::parse(&text, &project.path(lock::FILE)),
-        None => Ok(Lock::default()),
+impl UserFiles {
+    fn read(project: &Project) -> Result<Self, Error> {
+        Ok(Self {
+            manifest: project.read(manifest::FILE)?,
+            lock: project.read(lock::FILE)?,
+            aliases: project.read(aliases::FILE)?,
+        })
+    }
+
+    fn manifest(&self, project: &Project) -> Result<Manifest, Error> {
+        let text = self.manifest.as_deref().unwrap_or_default();
+        Manifest::parse(text, &project.path(manifest::FILE))
+    }
+
+    fn lock(&self, project: &Project) -> Result<Lock, Error> {
+        let text = self.lock.as_deref();
+        text.map_or_else(
+            || Ok(Lock::default()),
+            |text| Lock::parse(text, &project.path(lock::FILE)),
+        )
     }
 }
 
@@ -202,9 +220,14 @@ fn prepare_packages(
 }
 
 /// Prepares what makes the packages known to Luau, and unknown to Git.
-fn prepare_files(project: &Project, lock: &Lock, prepared: &mut Prepared) -> Result<(), Error> {
+fn prepare_files(
+    project: &Project,
+    before: &UserFiles,
+    lock: &Lock,
+    prepared: &mut Prepared,
+) -> Result<(), Error> {
     prepared.add_file(&Path::new(PACKAGES).join(".gitignore"), IGNORE_ALL)?;
-    if let Some(aliases) = project_aliases(project, lock)? {
+    if let Some(aliases) = project_aliases(project, before, lock)? {
         prepared.add_file(Path::new(aliases::FILE), &aliases)?;
     }
     Ok(())
@@ -266,8 +289,12 @@ fn installed_line(package: &Package) -> String {
 }
 
 /// `None` if the project has no such file and needs none. Luau does not take an empty one.
-fn project_aliases(project: &Project, lock: &Lock) -> Result<Option<String>, Error> {
-    let text = project.read(aliases::FILE)?;
+fn project_aliases(
+    project: &Project,
+    before: &UserFiles,
+    lock: &Lock,
+) -> Result<Option<String>, Error> {
+    let text = before.aliases.as_deref();
     if text.is_none() && lock.dependencies.is_empty() {
         return Ok(None);
     }
@@ -280,7 +307,7 @@ fn project_aliases(project: &Project, lock: &Lock) -> Result<Option<String>, Err
         ));
     }
     let wanted = aliases_for(&lock.dependencies, &lock.packages, FROM_PROJECT);
-    aliases::replace(&text.unwrap_or_default(), FROM_PROJECT, &wanted)
+    aliases::replace(text.unwrap_or_default(), FROM_PROJECT, &wanted)
         .map(Some)
         .map_err(|error| in_file(&project.path(aliases::FILE), &error))
 }

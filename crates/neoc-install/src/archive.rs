@@ -24,7 +24,11 @@ impl Files {
     /// not every system has them, and no file is marked as a program.
     pub fn unpack(archive: impl Read) -> Result<Self, Error> {
         let mut unpacked = GzDecoder::new(archive).take(LARGEST_UNPACKED);
-        let files = Self::read(&mut unpacked);
+        let files = Self::read(&mut unpacked).and_then(|files| {
+            // The checksum of the archive is behind the last file.
+            io::copy(&mut unpacked, &mut io::sink()).map_err(broken)?;
+            Ok(files)
+        });
         if unpacked.limit() == 0 {
             return Err(format!("it has more than {} MB", LARGEST_UNPACKED >> 20));
         }
@@ -32,7 +36,6 @@ impl Files {
     }
 
     fn read(archive: &mut impl Read) -> Result<Self, Error> {
-        let broken = |error: io::Error| format!("the archive is broken: {error}");
         let mut files = BTreeMap::new();
         for entry in Archive::new(archive).entries().map_err(broken)? {
             let mut entry = entry.map_err(broken)?;
@@ -44,7 +47,7 @@ impl Files {
             entry.read_to_end(&mut content).map_err(broken)?;
             files.insert(path, content);
         }
-        check_names(files.keys())?;
+        refuse_names_that_collide(files.keys())?;
         Ok(Self(files))
     }
 
@@ -65,14 +68,14 @@ impl Files {
             .map_err(|_| format!("{path}: it is not a text in UTF-8"))
     }
 
-    /// The paths and texts of the files with this suffix.
+    /// The paths and texts of the files with this suffix, without those that are not in UTF-8.
     pub fn texts<'a>(&'a self, suffix: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
         let files = self.0.iter();
         let files = files.filter(move |(path, _)| path.ends_with(suffix));
         files.filter_map(|(path, content)| Some((path.as_str(), str::from_utf8(content).ok()?)))
     }
 
-    /// The paths and texts of the files with this name, in any folder.
+    /// The paths and texts of the files with this name, in any folder, without those that are not in UTF-8.
     pub fn named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
         let files = self.texts(name);
         files.filter(move |(path, _)| path.rsplit('/').next() == Some(name))
@@ -85,12 +88,16 @@ impl Files {
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent)?;
             }
-            // Some systems take names for one that `check_names` tells apart, such as a letter with an accent written in two
+            // Some systems take names for one that `refuse_names_that_collide` tells apart, such as a letter with an accent written in two
             // ways. This fails then, instead of replacing a file.
             File::create_new(&path)?.write_all(content)?;
         }
         Ok(())
     }
+}
+
+fn broken(error: io::Error) -> Error {
+    format!("the archive is broken: {error}")
 }
 
 /// Leaves out the first folder. Refuses a path that leads elsewhere, or that only some systems can have.
@@ -122,7 +129,7 @@ fn path_in_package(path: &Path) -> Result<String, Error> {
 }
 
 /// On Windows and most Macs, one of two such files would replace the other, or stand where the other needs a folder.
-fn check_names<'a>(paths: impl Iterator<Item = &'a String>) -> Result<(), Error> {
+fn refuse_names_that_collide<'a>(paths: impl Iterator<Item = &'a String>) -> Result<(), Error> {
     let paths: Vec<_> = paths.map(|path| (path, path.to_lowercase())).collect();
     let folders: BTreeSet<_> = paths
         .iter()
@@ -231,6 +238,8 @@ mod tests {
     fn what_is_no_archive_is_an_error() {
         assert!(Files::unpack(&b"<html>"[..]).is_err());
         let cut = archive(&[("p/a", "1")], Compression::fast());
-        assert!(Files::unpack(&cut[..cut.len() / 2]).is_err());
+        for length in [cut.len() / 2, cut.len() - 1] {
+            assert!(Files::unpack(&cut[..length]).is_err(), "{length}");
+        }
     }
 }

@@ -48,7 +48,7 @@ fn main() -> ExitCode {
     }
 }
 
-/// Fails also if nobody can read why.
+/// Not with `eprintln`, which panics if nobody can read this.
 fn fail(reason: &str) -> ExitCode {
     let _ = writeln!(io::stderr(), "{reason}");
     ExitCode::FAILURE

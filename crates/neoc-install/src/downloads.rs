@@ -1,9 +1,11 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
-    io::{self, Read, Seek, Write},
+    io::{self, Read, Write},
     path::Path,
 };
+
+use tempfile::{NamedTempFile, TempPath};
 
 use crate::{
     Error,
@@ -11,7 +13,7 @@ use crate::{
     archive::Files,
     checksum,
     github::GitHub,
-    lock::Package,
+    lock::{self, Package},
     manifest::{self, Manifest},
     project::{FROM_PROJECT, files_in, in_file, library_in, write_record},
     release::Release,
@@ -25,7 +27,7 @@ const CHECKSUMS: &str = "SHA256SUMS";
 pub struct Downloads {
     github: GitHub,
     /// Of what was described, until it is written. Not in memory, which many packages could fill.
-    archives: BTreeMap<Release, File>,
+    archives: BTreeMap<Release, TempPath>,
 }
 
 impl Downloads {
@@ -42,11 +44,7 @@ impl Downloads {
         let files = unpack(release, &archive[..])?;
         self.archives
             .insert(release.clone(), keep_for_later(&archive)?);
-        // Not `join`: this is no path of this system, and looks the same on all of them.
-        let origin = format!("{release}/{}", manifest::FILE);
-        let text = files.text(manifest::FILE);
-        let text = text.map_err(|error| format!("{release}/{error}"))?;
-        let manifest = Manifest::parse(text.unwrap_or_default(), Path::new(&origin))?;
+        let manifest = manifest_of(release, &files)?;
         let checksum = files.checksum();
         let types = files.text(system::TYPES);
         let has_types = types
@@ -75,7 +73,7 @@ impl Downloads {
     fn native_checksums(
         &self,
         release: &Release,
-        systems: &[String],
+        systems: &BTreeSet<String>,
     ) -> Result<BTreeMap<String, String>, Error> {
         let list = self.github.asset(release, CHECKSUMS)?;
         let list = String::from_utf8_lossy(&list);
@@ -96,10 +94,23 @@ impl Downloads {
         let release = &package.release;
         let library = self.library(package)?;
         let files = match self.archives.remove(release) {
-            Some(archive) => unpack(release, archive)?,
+            Some(archive) => {
+                let file = File::open(&archive).map_err(|error| in_file(&archive, &error))?;
+                unpack(release, file)?
+            }
             None => unpack(release, &self.github.archive(release)?[..])?,
         };
         check(&files.checksum(), &package.checksum, &release.to_string())?;
+        let manifest = manifest_of(release, &files)?;
+        if manifest.dependencies != package.dependencies
+            || !manifest.systems.iter().eq(package.native.keys())
+        {
+            return Err(format!(
+                "{} does not have what `{release}` needs. {}",
+                lock::FILE,
+                lock::REPAIR
+            ));
+        }
         let undeclared = undeclared::find(&files, package);
 
         let in_folder = |error| in_file(folder, &error);
@@ -141,13 +152,20 @@ fn unpack(release: &Release, archive: impl Read) -> Result<Files, Error> {
     Files::unpack(archive).map_err(|error| format!("`{release}`: {error}"))
 }
 
-/// A file without a name, which goes away by itself.
-fn keep_for_later(archive: &[u8]) -> Result<File, Error> {
+fn manifest_of(release: &Release, files: &Files) -> Result<Manifest, Error> {
+    let text = files.text(manifest::FILE);
+    let text = text.map_err(|error| format!("{release}/{error}"))?;
+    // Not `join`: this is no path of this system, and looks the same on all of them.
+    let origin = format!("{release}/{}", manifest::FILE);
+    Manifest::parse(text.unwrap_or_default(), Path::new(&origin))
+}
+
+/// Writes a file that goes away with the result. It is not open, because a system has a limit for those.
+fn keep_for_later(archive: &[u8]) -> Result<TempPath, Error> {
     let keep = || {
-        let mut file = tempfile::tempfile()?;
+        let mut file = NamedTempFile::new()?;
         file.write_all(archive)?;
-        file.rewind()?;
-        Ok(file)
+        Ok(file.into_temp_path())
     };
     keep().map_err(|error: io::Error| format!("a temporary file: {error}"))
 }

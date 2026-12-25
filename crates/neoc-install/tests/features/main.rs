@@ -175,6 +175,13 @@ fn i_deleted(world: &mut World, file: String) {
     }
 }
 
+#[given(regex = "^`(.+)` has lost everything from \"(.+)\" on$")]
+fn has_lost(world: &mut World, file: String, start: String) {
+    let content = world.read(&file);
+    let (rest, _) = content.split_once(&start).expect(&content);
+    fs::write(world.project.path().join(file), rest).unwrap();
+}
+
 /// So that no folder can have this name.
 #[given(regex = "^a file `(.+)` in the way$")]
 fn a_file_in_the_way(world: &mut World, file: String) {

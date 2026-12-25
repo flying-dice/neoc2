@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::{collections::BTreeSet, path::Path};
 
 use toml_edit::{DocumentMut, Item, Table, Value};
 
@@ -15,7 +15,7 @@ pub struct Manifest {
     document: DocumentMut,
     pub dependencies: Dependencies,
     /// The systems that the package has a native module for.
-    pub systems: Vec<String>,
+    pub systems: BTreeSet<String>,
 }
 
 impl Manifest {
@@ -80,9 +80,9 @@ pub fn parse_dependencies(item: Option<&Item>) -> Result<Dependencies, Error> {
     Ok(dependencies)
 }
 
-fn parse_systems(native: Option<&Item>) -> Result<Vec<String>, Error> {
+fn parse_systems(native: Option<&Item>) -> Result<BTreeSet<String>, Error> {
     let Some(native) = native else {
-        return Ok(Vec::new());
+        return Ok(BTreeSet::new());
     };
     let systems = native.get("systems").and_then(Item::as_array);
     let systems = systems.and_then(|systems| {
@@ -92,7 +92,7 @@ fn parse_systems(native: Option<&Item>) -> Result<Vec<String>, Error> {
             .collect()
     });
     systems
-        .filter(|systems: &Vec<_>| !systems.is_empty())
+        .filter(|systems: &BTreeSet<_>| !systems.is_empty())
         .ok_or_else(|| {
             "`native` needs `systems`, such as [\"x86_64-unknown-linux-gnu\"]".to_owned()
         })

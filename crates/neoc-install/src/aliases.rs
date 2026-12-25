@@ -52,11 +52,11 @@ pub fn replace(text: &str, path_prefix: &str, aliases: &Aliases) -> Result<Strin
             table.append(name, CstInputValue::String(path.clone()));
         }
     }
-    let mut text = root.to_string();
-    if !text.ends_with('\n') {
-        text.push('\n');
+    let mut changed = root.to_string();
+    if changed != text && !changed.ends_with('\n') {
+        changed.push('\n');
     }
-    Ok(text)
+    Ok(changed)
 }
 
 /// The names of the aliases in a `.luaurc` whose paths do not start with `path_prefix`. Empty if it cannot be read.
@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn nothing_changes_without_a_reason() {
-        for text in ["", "{}", "{ \"aliases\": { \"a\": \"./a\" } }\n"] {
+        for text in ["", "{}", "{ \"aliases\": { \"a\": \"./a\" } }"] {
             assert_eq!(replace(text, "./p/", &Aliases::new()).unwrap(), text);
         }
     }

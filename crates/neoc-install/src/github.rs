@@ -13,7 +13,8 @@ use crate::{
     release::{Release, Repository, parse_version},
 };
 
-/// Where packages come from instead of `https://github.com`, such as a mirror inside a company.
+const GITHUB: &str = "https://github.com";
+/// Where packages come from instead of that, such as a mirror inside a company.
 const MIRROR: &str = "NEOC_GITHUB_URL";
 /// In bytes, for one download.
 const LARGEST_DOWNLOAD: u64 = 1 << 28;
@@ -39,7 +40,7 @@ impl GitHub {
             .timeout_recv_response(Some(Duration::from_secs(60)))
             .timeout_global(Some(Duration::from_secs(600)));
         let mirror = env::var(MIRROR).ok().filter(|url| !url.is_empty());
-        let url = mirror.unwrap_or_else(|| "https://github.com".to_owned());
+        let url = mirror.unwrap_or_else(|| GITHUB.to_owned());
         Self {
             agent: config.build().into(),
             url: url.trim_end_matches('/').to_owned(),
@@ -112,6 +113,12 @@ impl GitHub {
     }
 
     fn failed(&self, path: &str, reason: &dyn std::fmt::Display) -> Error {
-        format!("cannot get {}/{path}: {reason}", self.url)
+        // The address of a mirror can have a password in it.
+        let server = if self.url == GITHUB {
+            GITHUB
+        } else {
+            &format!("the server in {MIRROR}")
+        };
+        format!("cannot get {path} from {server}: {reason}")
     }
 }
