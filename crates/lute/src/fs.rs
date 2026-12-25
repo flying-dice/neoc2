@@ -82,7 +82,7 @@ fn read_all_within(handle: usize, size: usize) -> Result<Vec<u8>, Error> {
 /// Writes all of it where the last call has stopped, or at the end of a file that was opened with the mode `a` or `a+`.
 pub fn write(handle: usize, contents: &[u8]) -> Result<(), Error> {
     let mut file = &*handles::get(handle)?;
-    // `write_all` does not ask the system about nothing, and so would accept a file that is only open to read.
+    // Without contents, `write_all` does not call the system, and so would accept a file that is only open to read.
     if contents.is_empty() {
         return file.write(contents).map(|_| ()).map_err(Error::Writing);
     }
@@ -182,23 +182,13 @@ pub fn list_directory(path: &[u8]) -> Result<Vec<Vec<u8>>, Error> {
 /// Makes `link` a second name of the file `source`.
 pub fn link(source: &[u8], link: &[u8]) -> Result<(), Error> {
     let (source, link) = (path_of(source)?, path_of(link)?);
-    fs::hard_link(source, link).map_err(failed_between(
-        "Error creating link to",
-        source,
-        "at",
-        link,
-    ))
+    fs::hard_link(source, link).map_err(failed_between("Error creating link to", source, link))
 }
 
 /// Makes a symbolic link that leads to `target`, seen from the folder of `link`.
 pub fn symlink(target: &[u8], link: &[u8]) -> Result<(), Error> {
     let (target, link) = (path_of(target)?, path_of(link)?);
-    make_symlink(target, link).map_err(failed_between(
-        "Error creating symlink to",
-        target,
-        "at",
-        link,
-    ))
+    make_symlink(target, link).map_err(failed_between("Error creating symlink to", target, link))
 }
 
 #[cfg(unix)]
@@ -215,7 +205,13 @@ fn make_symlink(_: &Path, _: &Path) -> io::Result<()> {
 #[cfg(windows)]
 fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
     let seen_from_link = link.parent().unwrap_or(link).join(target);
-    if seen_from_link.is_dir() {
+    let is_folder = match fs::metadata(seen_from_link) {
+        Ok(found) => found.is_dir(),
+        // A link can lead to what is not there yet.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(error) => return Err(error),
+    };
+    if is_folder {
         std::os::windows::fs::symlink_dir(target, link)
     } else {
         std::os::windows::fs::symlink_file(target, link)
@@ -233,13 +229,11 @@ fn failed(action: &'static str, path: &Path) -> impl FnOnce(io::Error) -> Error 
 fn failed_between(
     action: &'static str,
     path: &Path,
-    relation: &'static str,
     other: &Path,
 ) -> impl FnOnce(io::Error) -> Error {
     move |error| Error::Paths {
         action,
         path: path.to_owned(),
-        relation,
         other: other.to_owned(),
         error,
     }

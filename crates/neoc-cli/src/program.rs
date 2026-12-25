@@ -12,7 +12,7 @@ pub const MODULE: Module = Module {
     functions: || {
         vec![
             Offer::new(c"argument", argument),
-            Offer::new(c"argument_count", || Arguments::get().of_script.len()),
+            Offer::new(c"argument_count", || Arguments::of_running_script().len()),
             Offer::new(c"exit", exit),
             // What scripts print waits in C's own buffer, and what Rust or another program writes does not.
             Offer::new(c"flush_output", flush_output),
@@ -29,7 +29,7 @@ fn exit(status: i32) {
 
 /// The argument at this place, of which 0 is the script. What is not UTF-8 in it becomes the character `U+FFFD`.
 fn argument(place: u32) -> Result<String, Coded> {
-    let argument = Arguments::get().of_script.get(place as usize);
+    let argument = Arguments::of_running_script().get(place as usize);
     let argument = argument.ok_or_else(|| {
         let error = io::Error::other(format!("there is no argument {place}"));
         Coded::new(&error, "no_argument")

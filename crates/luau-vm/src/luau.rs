@@ -39,7 +39,7 @@ unsafe extern "C-unwind" fn load(l: *mut lua_State) -> c_int {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Files, Module, Vm};
+    use crate::{Files, Module, Permissions, Vm};
     use std::{
         io,
         path::{Path, PathBuf},
@@ -82,7 +82,8 @@ mod tests {
     #[track_caller]
     fn run(source: &str) {
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Shop, &[LUAU]).unwrap();
+        vm.add_require(Shop, &[LUAU], Permissions::everything())
+            .unwrap();
         let source = format!("local luau = require('@test/luau') {source}");
         vm.run(c"@/shop/main.luau", source.as_bytes()).unwrap();
     }
