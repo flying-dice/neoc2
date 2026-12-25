@@ -16,6 +16,8 @@ pub struct Item {
     pub path: String,
     /// What rustc calls it, such as `function` or `struct`.
     pub kind: &'static str,
+    /// As the crate has it, in Markdown.
+    pub documentation: String,
     pub answer: Answer,
 }
 
@@ -33,11 +35,10 @@ pub enum Offer {
     Function(Vec<Binding>),
 }
 
-/// How a script calls a function. The types are for people, with names as short as rustc can make them. Only
-/// `source` is there to be compiled.
+/// How a script calls a function. Only `source` is there to be compiled.
 pub struct Binding {
-    pub parameters: Vec<String>,
-    pub result: String,
+    pub parameters: Vec<Parameter>,
+    pub result: Type,
     pub error: Option<CodeSource>,
     /// The Rust expression that `Vm::offer` takes, as rustc has built it: the function itself, or a
     /// closure around the call. It works wherever the crate, `luau_vm` and `std` have these names.
@@ -48,7 +49,38 @@ pub struct Binding {
     pub source: String,
 }
 
+#[derive(Clone)]
+pub struct Parameter {
+    /// `None` where rustc has none: for a pattern, as in `(x, y): (f64, f64)`, for `_`, and for what makes a
+    /// variant or a struct, as in `Some(..)`.
+    pub name: Option<String>,
+    pub of: Type,
+}
+
+/// A type that `luau-vm` takes or gives.
+#[derive(Clone)]
+pub struct Type {
+    /// For people, with names as short as rustc can make them. That of a parameter is also in the source of a
+    /// closure, so it must stay valid Rust.
+    pub rust: String,
+    pub luau: LuauType,
+}
+
+/// What a value of Rust is in a script.
+#[derive(Clone, Copy)]
+pub enum LuauType {
+    Nothing,
+    Number,
+    Boolean,
+    /// Bytes too: Luau's texts need not be UTF-8.
+    Text,
+    Texts,
+    U64,
+    I64,
+}
+
 /// Where the code of a function's error comes from. Every code is a name as in `not_found`.
+#[derive(PartialEq)]
 pub enum CodeSource {
     /// From what the error's method `kind()` returns, if that has a name. Otherwise from the name of the
     /// error's type.
@@ -76,11 +108,7 @@ impl Item {
 
     /// Whether Luau takes the name after a dot. Others need `table["end"]`.
     pub fn is_luau_name(&self) -> bool {
-        let name = self.name();
-        let is_allowed = |character: char| character.is_ascii_alphanumeric() || character == '_';
-        name.chars().all(is_allowed)
-            && !name.starts_with(|first: char| first.is_ascii_digit())
-            && !LUAU_KEYWORDS.contains(&name)
+        is_luau_name(self.name())
     }
 
     pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
@@ -88,4 +116,11 @@ impl Item {
             .split("::")
             .map(|name| name.strip_prefix("r#").unwrap_or(name))
     }
+}
+
+pub(crate) fn is_luau_name(name: &str) -> bool {
+    let is_allowed = |character: char| character.is_ascii_alphanumeric() || character == '_';
+    name.chars().all(is_allowed)
+        && !name.starts_with(|first: char| first.is_ascii_digit())
+        && !LUAU_KEYWORDS.contains(&name)
 }
