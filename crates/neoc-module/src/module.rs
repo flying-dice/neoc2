@@ -1,0 +1,93 @@
+use crate::{
+    interface::{self, List, Text},
+    typed::{self, Function},
+};
+
+/// The functions that scripts get, by their names, and modules inside this one.
+#[derive(Default)]
+pub struct Module {
+    functions: Vec<interface::Function>,
+    modules: Vec<interface::Module>,
+}
+
+impl Module {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds an ordinary Rust function.
+    ///
+    /// It takes up to 8 arguments: `f64`, `&str`, and whole numbers of up to 64 bits. It returns nothing, `f64`, `String`, a
+    /// `&str` from its arguments, such a whole number, or a `Result` of one of these with an error that implements
+    /// [`ErrorCode`](crate::ErrorCode). A script that passes something else gets an error, as it does for an `Err`, and for a
+    /// panic.
+    ///
+    /// It can run on several threads at once. A closure must name the types of its arguments, and cannot capture anything:
+    ///
+    /// ```compile_fail
+    /// let captured = 1.0;
+    /// neoc_module::Module::new().function("get", move || captured);
+    /// ```
+    ///
+    /// A text is only there during the call:
+    ///
+    /// ```compile_fail
+    /// fn keep(text: &'static str) {}
+    /// neoc_module::Module::new().function("keep", keep);
+    /// ```
+    pub fn function<F, Arguments, R>(mut self, name: &'static str, function: F) -> Self
+    where
+        F: for<'call> Function<'call, Arguments, R> + Sync + 'static,
+    {
+        typed::forget(function);
+        // The function takes any lifetime, so it cannot keep an argument that is only there for a call.
+        self.functions.push(interface::Function {
+            name: text(name),
+            parameters: List::new(<F as Function<'static, Arguments, R>>::PARAMETERS),
+            result: <F as Function<'static, Arguments, R>>::RESULT,
+            call: <F as Function<'static, Arguments, R>>::call,
+        });
+        self
+    }
+
+    /// Adds a module, which scripts get as a table in this one.
+    pub fn module(mut self, name: &'static str, module: Self) -> Self {
+        self.modules.push(module.into_interface(name));
+        self
+    }
+
+    fn into_interface(self, name: &'static str) -> interface::Module {
+        interface::Module {
+            name: text(name),
+            functions: List::new(self.functions.leak()),
+            modules: List::new(self.modules.leak()),
+        }
+    }
+
+    /// For [`export`](crate::export). It stays there until the process ends.
+    #[doc(hidden)]
+    pub fn into_library(self) -> &'static interface::Module {
+        Box::leak(Box::new(self.into_interface("")))
+    }
+}
+
+fn text(text: &'static str) -> Text {
+    List::new(text.as_bytes())
+}
+
+/// Makes this library a native module: `export!(function)`, with a function that returns the [`Module`]. Once in a library.
+#[macro_export]
+macro_rules! export {
+    ($module:expr) => {
+        #[unsafe(no_mangle)]
+        pub extern "C" fn neoc_module_v1() -> *const $crate::interface::Module {
+            static MODULE: ::std::sync::OnceLock<&$crate::interface::Module> =
+                ::std::sync::OnceLock::new();
+            // A panic must not leave this function. Rust has printed it, and `neoc` refuses a library without a module.
+            ::std::panic::catch_unwind(|| {
+                *MODULE.get_or_init(|| $crate::Module::into_library(($module)()))
+            })
+            .map_or(::std::ptr::null(), ::std::ptr::from_ref)
+        }
+    };
+}

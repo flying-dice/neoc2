@@ -7,24 +7,16 @@
 use std::{
     any::Any,
     ffi::c_int,
-    fmt::Display,
-    mem,
     panic::{AssertUnwindSafe, catch_unwind},
     str,
 };
+
+use neoc_module::{ErrorCode, message_of_panic};
 
 use crate::{
     integer::{Kind, whole},
     state::{Returned, State},
 };
-
-/// An error with a code, so that scripts need not match its text to know what failed.
-///
-/// A script gets a table with `code` and `message`, and `tostring` puts the place in the script
-/// before the message. An error of another crate gets its code from a [`Coded`](crate::Coded).
-pub trait ErrorCode: Display {
-    fn code(&self) -> &str;
-}
 
 /// A function that takes these `Arguments`, a tuple, and returns an `R`, in a call as long as
 /// `'call`. One that is a `Function` for every such lifetime cannot keep what it borrows.
@@ -140,16 +132,7 @@ fn return_or_raise<'call, R: Outcome>(
 
 #[cold]
 fn raise_panic(state: &State<'_>, panic: Box<dyn Any + Send>) -> ! {
-    let said = panic
-        .downcast_ref::<&str>()
-        .copied()
-        .or(panic.downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("panicked");
-    let message = format!("{}: {said}", state.function_name());
-    // What a function panics with can panic again when dropped. Then that is not dropped.
-    if let Err(again) = catch_unwind(AssertUnwindSafe(|| drop(panic))) {
-        mem::forget(again);
-    }
+    let message = format!("{}: {}", state.function_name(), message_of_panic(panic));
     state.raise(&message)
 }
 

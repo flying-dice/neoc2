@@ -228,7 +228,6 @@ Feature: Install packages
       And `@pears` has the native module for my system next to it, and no other
       And `neoc.lock` contains "z80-sharp-mz700"
 
-    @next
     Scenario: A native module works at once
       Given the release `v1.2.0` of `example/pears` has native modules for all its systems
       And its function `count` returns 3
@@ -291,6 +290,7 @@ Feature: Install packages
         | example/pears        | neoc.toml | dependencies.figs = "example/figs@v1.0.0"   | no public `example/figs@v1.0.0`              |
         | example/pears        | neoc.toml | dependencies = 1                            | example/pears@v1.0.0/neoc.toml: `dependencies` is not a table |
         | example/pears        | ../x.luau | return 1                                    | not every system can have                    |
+        | example/pears        | a/native.dll | MZ                                       | has a native module among its files          |
         | pears                | init.luau | return 1                                    | `pears` is not a repository on GitHub        |
 
     Scenario: A folder cannot be made

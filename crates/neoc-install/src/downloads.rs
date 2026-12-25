@@ -1,5 +1,7 @@
 use std::{collections::BTreeMap, fs, path::Path};
 
+use neoc_module::files::TYPES;
+
 use crate::{
     Error,
     aliases::{self, Aliases},
@@ -39,14 +41,14 @@ impl Downloads {
         }
         let manifest = Manifest::parse(files.text(manifest::FILE).unwrap_or_default(), &origin)?;
         let checksum = files.checksum();
-        let has_types = files.text(system::TYPES).is_some();
+        let has_types = files.text(TYPES).is_some();
         let native = if manifest.systems.is_empty() {
             BTreeMap::new()
         } else {
             if !has_types {
                 return Err(format!(
                     "`{release}` has native modules, but no `{}` with their types",
-                    system::TYPES
+                    TYPES
                 ));
             }
             self.native_checksums(release, &manifest.systems)?

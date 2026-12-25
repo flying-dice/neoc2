@@ -3,7 +3,9 @@ use std::{
     path::{self, Component, Path, PathBuf},
 };
 
-use luau_vm::Files;
+use luau_vm::{Files, NativeModule};
+
+use crate::native;
 
 /// The paths and sources of Lute's library, in the order of the paths.
 const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"));
@@ -176,6 +178,13 @@ impl Files for FilesAndLibrary {
         } else {
             self.with_relative_fallback(file, fs::read)
         }
+    }
+
+    fn native_module(&self, file: &Path) -> Result<Option<NativeModule>, String> {
+        if has_library_prefix(file) {
+            return Ok(None);
+        }
+        native::load_next_to(file)
     }
 
     fn alias(&self, name: &str, from: &Path) -> Option<PathBuf> {

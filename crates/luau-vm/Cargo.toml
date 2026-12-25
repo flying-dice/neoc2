@@ -7,3 +7,4 @@ publish.workspace = true
 [dependencies]
 heck = "0.5"
 luau-sys = { path = "../luau-sys" }
+neoc-module = { path = "../neoc-module" }

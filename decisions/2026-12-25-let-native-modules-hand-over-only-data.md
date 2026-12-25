@@ -1,0 +1,44 @@
+# Let native modules hand over only data
+
+Date: 2026-12-25
+
+## Status
+
+Proposed
+
+## Context
+
+[Packages](2026-12-25-lock-packages-and-name-them-in-luaurc.md) can bring a native module, so that script authors need no compiler. It is built once
+and used by many versions of `neoc`, each with its own Rust and Luau. Neither of those promises that code built apart fits together, so a module that
+used them directly would need a build for each `neoc`.
+
+[The consultants](../.journal/2026-12-25-consult-packages.md)
+want four things written down before anyone builds a module: which version it needs, which thread calls it, how long a text lives, and what is
+kept for each VM.
+
+Two ways are common. Python and Node.js let a module call the program, through a large set of C functions that can never change. Deno and Bun
+call functions of a C library, and the script says what they take, where a mistake ends the process.
+
+## Decision
+
+- **A module only describes its functions, and never calls `neoc` or Luau.** Its library has one symbol, `neoc_module_v1`, which leads to a table of
+  names, kinds of arguments, a kind of result, and C functions. [`interface.rs`](../crates/neoc-module/src/interface.rs) is all of it.
+- **`neoc` checks the arguments** by these kinds, before the call. So a script gets the same errors as for a function of `neoc` itself.
+- **Texts are borrowed for one call.** What a result needs in memory belongs to the module, which gives a function to free it.
+- **An error or a panic is a result too.** Nothing unwinds from one side to the other.
+- **`neoc` may call on any thread, and on several at once,** and never unloads a library. The module has nothing for each VM.
+- **Only kinds of values are added.** `neoc` refuses a module with a kind that it does not know. Any other change gets a new symbol, and `neoc` keeps the old one.
+- **Rust authors use the crate `neoc-module`,** which takes ordinary functions as `Vm::offer` does. The interface is plain C, so other languages can follow it.
+- **`native.luau` stands for the library.** `require` finds it as any file, and Luau's checker reads its types. `neoc` loads the library next to it instead.
+- **A package cannot have a library among its files.** `neoc install` says that a package has native code only if its release declares it.
+
+## Consequences
+
+- A new version of `neoc`, Rust or Luau needs no new build of a module.
+- A call takes about 150 instructions more than one of `neoc`'s own functions, and loading a library about 80,000, once.
+- `neoc` is 21 KB larger, and a script without a native module starts with 0.1% more instructions.
+- Functions with values of their own, such as an open file, callbacks, and functions that wait are not possible yet. Each is a new kind, or a new symbol.
+- A module cannot keep something for one VM. What it keeps is there for all of them, and it must be ready for several threads.
+- Nobody checks what a module says about itself. A wrong pointer ends `neoc`, and loading a library already runs its code. So once
+  [permissions](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/6) are there, loading one must need `all`.
+- `neoc-module` is not published. Until then, authors outside of this group cannot use it.

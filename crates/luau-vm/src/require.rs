@@ -22,6 +22,7 @@ use navigator::{ModuleSource, path_of};
 
 use crate::{
     integer::add_types,
+    native::NativeModule,
     state::{abort_on_panic, bytes_at, raise, set_function},
     vm::{Offer, load_source},
 };
@@ -30,12 +31,12 @@ use crate::{
 ///
 /// The paths that lead from one module to another come from [`Self::locate`] or [`Self::alias`], or are made
 /// from one of those by adding names and taking them away. Such a path is empty where nothing is left to
-/// take away. Only [`Self::read`] gets another kind, the one from [`Self::real_path`].
+/// take away. Only [`Self::read`] and [`Self::native_module`] get another kind, the one from [`Self::real_path`].
 ///
 /// A path that these two return must have no `..`, and on Windows no name like `D:pears` in the middle. Nothing is
 /// found by one that has.
 ///
-/// A panic in any of these functions ends the process. `read` can return an error instead.
+/// A panic in any of these functions ends the process. `read` and `native_module` can return an error instead.
 pub trait Files {
     /// The path of a script from its name, or of an alias in a configuration, which is absolute or starts
     /// with `~` for the home folder. Without one, that script cannot load files.
@@ -53,6 +54,13 @@ pub trait Files {
     fn is_directory(&self, path: &Path) -> bool;
 
     fn read(&self, file: &Path) -> io::Result<Vec<u8>>;
+
+    /// The library that takes the place of this file, which then only has the types of its functions. The error says
+    /// why there is one that cannot be loaded.
+    fn native_module(&self, file: &Path) -> Result<Option<NativeModule>, String> {
+        let _ = file;
+        Ok(None)
+    }
 
     /// The path behind an alias, which is in lower case and without its `@`: a folder, or a module without its
     /// suffix, such as `/shop/pears` for `/shop/pears.luau`. It comes before what a configuration says, `.luaurc`
@@ -377,6 +385,7 @@ unsafe extern "C-unwind" fn load(
         // The library found this module just before, and has gone nowhere since.
         match with_navigator(context, |navigator| navigator.source()) {
             Ok(ModuleSource::Rust(module)) => push_module(l, module),
+            Ok(ModuleSource::Native(module)) => module.push(l),
             Ok(ModuleSource::File(source)) => {
                 abort_on_panic(|| run_file(l, CStr::from_ptr(chunk_name), source));
             }

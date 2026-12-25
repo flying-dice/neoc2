@@ -7,6 +7,7 @@ publish.workspace = true
 [dependencies]
 flate2 = "1"
 jsonc-parser = { version = "0.34", features = ["cst"] }
+neoc-module = { path = "../neoc-module" }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 semver = "1"
 sha2 = "0.11"

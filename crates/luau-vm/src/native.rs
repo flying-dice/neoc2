@@ -1,0 +1,249 @@
+//! Modules of libraries that were built apart from this program, as [`neoc_module::interface`] says.
+
+use std::ffi::{CString, c_int, c_void};
+
+#[cfg(test)]
+mod tests;
+
+use luau_sys::*;
+use neoc_module::interface::{
+    Function, List, MAX_PARAMETERS, Module, Payload, Returned, Text, kind,
+};
+
+use crate::{
+    integer::add_types,
+    state::{self, State, c_function, set_function_with_data},
+    typed::{Argument, Value},
+};
+
+/// The kinds that this program can read and give.
+const VALUES: [u32; 12] = [
+    kind::F64,
+    kind::TEXT,
+    kind::U8,
+    kind::U16,
+    kind::U32,
+    kind::U64,
+    kind::USIZE,
+    kind::I8,
+    kind::I16,
+    kind::I32,
+    kind::I64,
+    kind::ISIZE,
+];
+
+/// The functions of a library that is loaded into this process.
+pub struct NativeModule(&'static Module);
+
+impl NativeModule {
+    /// Returns an error if this program is too old for the module.
+    ///
+    /// # Safety
+    /// The module must come from an [`Entry`](neoc_module::interface::Entry) that keeps every promise of the
+    /// interface, in a library that is never unloaded.
+    pub unsafe fn new(module: *const Module) -> Result<Self, String> {
+        // SAFETY: as above.
+        unsafe {
+            let module = module.as_ref().ok_or("it could not make its module")?;
+            check(module)?;
+            Ok(Self(module))
+        }
+    }
+
+    /// Leaves a table with the functions on top of `l`.
+    ///
+    /// # Safety
+    /// `l` must be running a protected call.
+    pub(crate) unsafe fn push(self, l: *mut lua_State) {
+        // SAFETY: as above, and `new` has checked the module.
+        unsafe { push(l, self.0) }
+    }
+}
+
+/// # Safety
+/// The module must be as [`NativeModule::new`] asks for it.
+unsafe fn check(module: &Module) -> Result<(), String> {
+    // SAFETY: as above.
+    unsafe {
+        for function in module.functions.items() {
+            let name = name_of(&function.name)?;
+            let parameters = function.parameters.items();
+            if parameters.len() > MAX_PARAMETERS {
+                return Err(format!(
+                    "'{name}' takes more than {MAX_PARAMETERS} arguments"
+                ));
+            }
+            let is_known = parameters.iter().all(|kind| VALUES.contains(kind))
+                && (function.result == kind::NOTHING || VALUES.contains(&function.result));
+            if !is_known {
+                return Err(format!("'{name}' needs a newer version of neoc"));
+            }
+        }
+        for inner in module.modules.items() {
+            name_of(&inner.name)?;
+            check(inner)?;
+        }
+    }
+    Ok(())
+}
+
+/// # Safety
+/// The text must be there for as long as the process runs.
+unsafe fn name_of(text: &Text) -> Result<&'static str, String> {
+    // SAFETY: as above.
+    match str::from_utf8(unsafe { text.items() }) {
+        Ok(name) if !name.contains('\0') => Ok(name),
+        _ => Err("a name in it is no text".into()),
+    }
+}
+
+/// # Safety
+/// `l` must be running a protected call, and `module` must have passed [`check`].
+unsafe fn push(l: *mut lua_State, module: &'static Module) {
+    // SAFETY: as above. Luau copies the names. Each level leaves its table on the stack.
+    unsafe {
+        luaL_checkstack(l, LUA_MINSTACK, c"modules inside modules".as_ptr());
+        let functions = module.functions.items();
+        if functions
+            .iter()
+            .any(|function| [kind::U64, kind::I64].contains(&function.result))
+        {
+            add_types(l);
+        }
+        lua_createtable(l, 0, functions.len().try_into().unwrap_or(0));
+        for function in functions {
+            let data = (&raw const *function).cast();
+            set_function_with_data(l, -2, &c_text(&function.name), data, c_function(call));
+        }
+        for inner in module.modules.items() {
+            push(l, inner);
+            lua_setfield(l, -2, c_text(&inner.name).as_ptr());
+        }
+        lua_setreadonly(l, -1, 1);
+    }
+}
+
+/// # Safety
+/// The name must have passed [`check`].
+unsafe fn c_text(name: &Text) -> CString {
+    // SAFETY: as above, so there is no zero in it.
+    unsafe { CString::from_vec_unchecked(name.items().to_vec()) }
+}
+
+/// What every native function is in Luau.
+fn call(state: State<'_>) -> state::Returned<'_> {
+    /// Gives back what the module has made for its result, also when Luau raises an error meanwhile.
+    struct FreedLater(Returned);
+
+    impl Drop for FreedLater {
+        fn drop(&mut self) {
+            if let Some(free) = self.0.free {
+                // SAFETY: this is the only call, and the payload is not used after it.
+                unsafe { free(self.0.owner) };
+            }
+        }
+    }
+
+    // SAFETY: `push` gave the function this data, which has passed `check` and is there forever.
+    let function = unsafe { &*state.data().cast::<Function>() };
+    let mut arguments = [Payload { unsigned: 0 }; MAX_PARAMETERS];
+    // SAFETY: as above.
+    let parameters = unsafe { function.parameters.items() };
+    for ((payload, kind), index) in arguments.iter_mut().zip(parameters).zip(1..) {
+        *payload = read(&state, index, *kind);
+    }
+    let mut result = FreedLater(Returned {
+        kind: kind::NOTHING,
+        payload: Payload { unsigned: 0 },
+        free: None,
+        owner: std::ptr::null_mut::<c_void>(),
+    });
+    // SAFETY: the arguments are of the kinds that the function asks for. Luau keeps the texts until this call ends.
+    unsafe { (function.call)(arguments.as_ptr(), &mut result.0) };
+    // SAFETY: the module says which kind the payload is, and it is there until `result` is dropped.
+    unsafe { give(state, function, &result.0) }
+}
+
+/// Raises an error in the script if it passed something else.
+fn read(state: &State<'_>, argument: c_int, kind: u32) -> Payload {
+    macro_rules! signed {
+        ($Number:ty) => {
+            Payload {
+                signed: <$Number>::read(state, argument) as i64,
+            }
+        };
+    }
+    macro_rules! unsigned {
+        ($Number:ty) => {
+            Payload {
+                unsigned: <$Number>::read(state, argument) as u64,
+            }
+        };
+    }
+
+    match kind {
+        kind::F64 => Payload {
+            number: f64::read(state, argument),
+        },
+        kind::TEXT => Payload {
+            text: List::new(<&str>::read(state, argument).as_bytes()),
+        },
+        kind::U8 => unsigned!(u8),
+        kind::U16 => unsigned!(u16),
+        kind::U32 => unsigned!(u32),
+        kind::U64 => unsigned!(u64),
+        kind::USIZE => unsigned!(usize),
+        kind::I8 => signed!(i8),
+        kind::I16 => signed!(i16),
+        kind::I32 => signed!(i32),
+        kind::I64 => signed!(i64),
+        kind::ISIZE => signed!(isize),
+        _ => unreachable!("`check` knows all kinds that are read here"),
+    }
+}
+
+/// # Safety
+/// `returned` must be what this function has returned, and must stay there during the call.
+unsafe fn give<'call>(
+    state: State<'call>,
+    function: &Function,
+    returned: &Returned,
+) -> state::Returned<'call> {
+    let payload = &returned.payload;
+    // SAFETY: as above. The kind says which field it is.
+    unsafe {
+        match returned.kind {
+            kind::ERROR => {
+                let texts = payload.texts.items();
+                let text = |index| texts.get(index).map_or("", |text: &Text| utf8(text));
+                state.raise_with_code(text(0), text(1))
+            }
+            kind::PANIC => state.raise(&format!(
+                "{}: {}",
+                state.function_name(),
+                utf8(&payload.text)
+            )),
+            other if other != function.result => {
+                let name = state.function_name();
+                state.raise(&format!("'{name}' did not return what its module says"))
+            }
+            kind::NOTHING => <()>::give((), state),
+            kind::F64 => f64::give(payload.number, state),
+            kind::TEXT => <&str>::give(utf8(&payload.text), state),
+            kind::U8 | kind::U16 | kind::U32 => f64::give(payload.unsigned as f64, state),
+            kind::U64 => u64::give(payload.unsigned, state),
+            kind::USIZE => usize::give(payload.unsigned as usize, state),
+            kind::I8 | kind::I16 | kind::I32 => f64::give(payload.signed as f64, state),
+            kind::I64 => i64::give(payload.signed, state),
+            kind::ISIZE => isize::give(payload.signed as isize, state),
+            _ => unreachable!("`check` knows all kinds of results"),
+        }
+    }
+}
+
+/// # Safety
+/// The text must come from a module, and be there for `'a`.
+unsafe fn utf8<'a>(text: &Text) -> &'a str {
+    // SAFETY: as above, and the interface promises UTF-8.
+    unsafe { str::from_utf8_unchecked(text.items()) }
+}

@@ -14,6 +14,7 @@ Where Luau can make it, scripts run as [native code](features/010-run-scripts-as
 Scripts can be [split into files](features/012-split-a-script-into-files.feature). The first parts of [Lute's library](features/013-run-my-lute-project.feature) work, measured by Lute's own tests.
 
 [Packages](features/009-install-packages.feature) made by others come into a project with `neoc install example/pears`, and a script loads one with `require("@pears")`.
+A package can have a [native module](features/018-use-a-native-module.feature), made from Rust functions. Whoever uses it needs neither Rust nor a compiler.
 
 ## Next
 
@@ -25,7 +26,6 @@ Scripts can be [split into files](features/012-split-a-script-into-files.feature
 ## Later
 
 - Modules and Luau types for any Rust crate, your own included, from the same [bindgen](MODULE-BINDGEN.md)
-- The native modules of [packages](features/009-install-packages.feature). They can be installed already, but scripts cannot load them
 - Async and many threads
 
 ## Publish a package
@@ -37,3 +37,32 @@ To try a version before others get it, release `v1.2.0-rc.1` as a pre-release an
 the latest. Never change a release: whoever has installed it gets an error. GitHub's immutable releases make sure of that.
 
 Do not count on names that only your own `.luaurc` has, except for folders inside the package.
+
+## Write a native module
+
+A library that depends on the crate `neoc-module`, with `crate-type = ["cdylib"]`, is a native module:
+
+```rust
+use neoc_module::Module;
+
+fn copies(text: &str, count: u8) -> String {
+    text.repeat(count.into())
+}
+
+neoc_module::export!(|| Module::new().function("copies", copies));
+```
+
+Next to it goes `native.luau`, which says what its functions take and return. Nothing checks yet that this is true:
+
+```luau
+return (nil :: any) :: {
+    copies: (text: string, count: number) -> string,
+}
+```
+
+To try it, put the library next to that file as `native.so`, `native.dylib` or `native.dll`, and load it with `require("./native")`. Do not commit it.
+What a function prints without a line ending is lost unless it flushes it.
+
+To publish it, name its systems in the package's `neoc.toml`, by Rust's names: `native.systems = ["x86_64-unknown-linux-gnu", "aarch64-apple-darwin"]`. Add
+to the release one library for each, such as `native-x86_64-unknown-linux-gnu.so`, and a file `SHA256SUMS` with what `sha256sum native-*` prints.
+A library for Linux works with the C library it was built with, and with newer ones, so build it on an old system.

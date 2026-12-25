@@ -1,0 +1,131 @@
+//! What `neoc` and a native module know of each other. They are built apart, by different versions of Rust, so this must
+//! stay as it is: any change needs a new name for [`ENTRY`], next to the old one. Only new [kinds](kind) can be added, with
+//! a [`Payload`] that is no larger than now.
+//!
+//! - It is only data. A module calls nothing of `neoc` or Luau, and no error unwinds from one to the other.
+//! - `neoc` checks the arguments before a call, by the kinds that the function says it takes.
+//! - What an argument points to is there until the function returns. What a result points to is there until `free`.
+//! - `neoc` may call a function on any thread, and on several at once. A library is never unloaded.
+//! - All texts have their length, and no zero at the end. They are UTF-8.
+
+use std::ffi::c_void;
+
+/// The one symbol of a library, an [`Entry`].
+pub const ENTRY: &str = "neoc_module_v1";
+
+/// Returns the same module each time, which is there until the process ends. Null if the library has a bug.
+pub type Entry = extern "C" fn() -> *const Module;
+
+/// `neoc` refuses a function with more parameters.
+pub const MAX_PARAMETERS: usize = 8;
+
+/// `count` values, one after another. The pointer can be anything if there are none.
+#[repr(C)]
+pub struct List<T> {
+    pub first: *const T,
+    pub count: usize,
+}
+
+pub type Text = List<u8>;
+
+/// A table in scripts.
+#[repr(C)]
+pub struct Module {
+    /// Empty for the module of the library.
+    pub name: Text,
+    pub functions: List<Function>,
+    /// The tables in this one.
+    pub modules: List<Module>,
+}
+
+#[repr(C)]
+pub struct Function {
+    pub name: Text,
+    /// The [kinds](kind) of its arguments.
+    pub parameters: List<u32>,
+    /// The [kind] of what it returns, if it neither fails nor panics.
+    pub result: u32,
+    pub call: Call,
+}
+
+/// Gets as many arguments as the function has parameters, each of the kind for its place, and fills in the result.
+pub type Call = unsafe extern "C" fn(arguments: *const Payload, result: *mut Returned);
+
+#[repr(C)]
+pub struct Returned {
+    /// The kind of the function's result, or [`kind::ERROR`] or [`kind::PANIC`].
+    pub kind: u32,
+    pub payload: Payload,
+    /// Called once with `owner`, when the payload is no longer needed.
+    pub free: Option<unsafe extern "C" fn(owner: *mut c_void)>,
+    pub owner: *mut c_void,
+}
+
+/// The [kind] says which one it is.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub union Payload {
+    pub number: f64,
+    pub signed: i64,
+    pub unsigned: u64,
+    pub text: Text,
+    pub texts: List<Text>,
+}
+
+/// What a value is. A number that has a meaning here keeps it.
+pub mod kind {
+    /// Only a result. It has no payload.
+    pub const NOTHING: u32 = 0;
+    /// `number`
+    pub const F64: u32 = 1;
+    /// `text`
+    pub const TEXT: u32 = 2;
+    /// `unsigned`
+    pub const U8: u32 = 3;
+    pub const U16: u32 = 4;
+    pub const U32: u32 = 5;
+    pub const U64: u32 = 6;
+    pub const USIZE: u32 = 7;
+    /// `signed`
+    pub const I8: u32 = 8;
+    pub const I16: u32 = 9;
+    pub const I32: u32 = 10;
+    pub const I64: u32 = 11;
+    pub const ISIZE: u32 = 12;
+    /// Only what a call returns, for a function that failed: `texts`, a code and a message.
+    pub const ERROR: u32 = 13;
+    /// Only what a call returns, for a bug in the function: `text`, a message.
+    pub const PANIC: u32 = 14;
+}
+
+impl<T> List<T> {
+    pub const fn new(items: &[T]) -> Self {
+        Self {
+            first: items.as_ptr(),
+            count: items.len(),
+        }
+    }
+
+    /// # Safety
+    /// The list must come from the other side as promised above, and `'a` must end before what it points to does.
+    pub unsafe fn items<'a>(&self) -> &'a [T] {
+        if self.count == 0 {
+            return &[];
+        }
+        // SAFETY: as above.
+        unsafe { std::slice::from_raw_parts(self.first, self.count) }
+    }
+}
+
+impl<T> Clone for List<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for List<T> {}
+
+// SAFETY: a list is read only, and what it points to is there for every thread, as promised above.
+unsafe impl<T: Sync> Sync for List<T> {}
+// SAFETY: as above.
+unsafe impl<T: Sync> Send for List<T> {}

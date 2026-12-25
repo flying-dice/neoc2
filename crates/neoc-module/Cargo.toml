@@ -1,0 +1,14 @@
+[package]
+name = "neoc-module"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# What the tests load. A module of your own has `crate-type = ["cdylib"]` under `[lib]`.
+[[example]]
+name = "pears"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "no_module"
+crate-type = ["cdylib"]

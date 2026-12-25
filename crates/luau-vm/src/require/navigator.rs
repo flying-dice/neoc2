@@ -12,6 +12,7 @@ use luau_sys::{
 };
 
 use super::{Files, Module};
+use crate::native::NativeModule;
 
 const SUFFIXES: [&str; 2] = ["luau", "lua"];
 /// A folder with this file is a module itself: `/shop/init.luau` is the module `/shop`.
@@ -65,6 +66,7 @@ enum Found {
 /// What a module is made from.
 pub(super) enum ModuleSource {
     Rust(&'static Module),
+    Native(NativeModule),
     File(Vec<u8>),
 }
 
@@ -324,6 +326,16 @@ impl Navigator {
         match &self.found {
             Found::Rust(module) => Ok(ModuleSource::Rust(module)),
             Found::File(File { path, real_path }) => {
+                let native = self.files.native_module(real_path);
+                let native = native.map_err(|error| {
+                    format!(
+                        "could not load the native module of '{}': {error}",
+                        self.files.name(path).display()
+                    )
+                })?;
+                if let Some(module) = native {
+                    return Ok(ModuleSource::Native(module));
+                }
                 let source = self.files.read(real_path).map(ModuleSource::File);
                 source.map_err(|error| format!("could not read '{}': {error}", path.display()))
             }

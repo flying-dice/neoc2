@@ -41,4 +41,5 @@ installed, and [both hurt](../.journal/2026-12-23-the-old-package-manager.md). [
 - A project with a `.config.luau` must move its settings to a `.luaurc`, because Luau does not take both, and neoc does not change a program.
 - `neoc` and `neoc-install` must be shipped together.
 - A native module that needs a newer C library than the system has fails when a script loads it, not when it is installed.
-- Open: other hosts than GitHub, private repositories, and the interface between `neoc` and a native module, without which a script cannot load one yet.
+- Open: other hosts than GitHub, and private repositories. How a script calls a native module is
+  [a decision of its own](2026-12-25-let-native-modules-hand-over-only-data.md).

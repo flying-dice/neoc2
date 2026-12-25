@@ -1,0 +1,61 @@
+//! Loads the libraries of native modules.
+
+use std::{error::Error as _, mem::ManuallyDrop, path::Path};
+
+use libloading::Library;
+use luau_vm::NativeModule;
+use neoc_module::{
+    files,
+    interface::{ENTRY, Entry},
+};
+
+/// The library for this file with types, if it is one. Without any library, it is a file as any other.
+pub fn load_next_to(types: &Path) -> Result<Option<NativeModule>, String> {
+    if types.file_name().is_none_or(|name| name != files::TYPES) {
+        return Ok(None);
+    }
+    let library = types.with_file_name(files::library());
+    if library.is_file() {
+        return load(&library).map(Some);
+    }
+    let mut libraries = files::LIBRARIES.iter();
+    if libraries.any(|library| types.with_file_name(library).is_file()) {
+        return Err("it is for another system. `neoc install` gets the one for this system".into());
+    }
+    Ok(None)
+}
+
+fn load(file: &Path) -> Result<NativeModule, String> {
+    // SAFETY: running the code of a library is what its user asked for by installing it, and it can do anything a
+    // program can. The library is never unloaded.
+    unsafe {
+        let library = ManuallyDrop::new(open(file).map_err(|error| reason(&error))?);
+        let entry = library.get::<Entry>(ENTRY).map_err(|_| {
+            format!(
+                "it has no `{ENTRY}`, so it was made for another version of neoc, or is no module"
+            )
+        })?;
+        NativeModule::new(entry())
+    }
+}
+
+/// What the system says, if it says something. The error itself only says that a library was not opened.
+fn reason(error: &libloading::Error) -> String {
+    let reason = error.source();
+    reason.map_or_else(|| error.to_string(), ToString::to_string)
+}
+
+/// Finds out now if a function that the library needs is missing. Later, that would end the process.
+#[cfg(unix)]
+unsafe fn open(file: &Path) -> Result<Library, libloading::Error> {
+    use libloading::os::unix::{self, RTLD_LOCAL, RTLD_NOW};
+
+    // SAFETY: as in `load`.
+    unsafe { unix::Library::open(Some(file), RTLD_NOW | RTLD_LOCAL).map(Library::from) }
+}
+
+#[cfg(windows)]
+unsafe fn open(file: &Path) -> Result<Library, libloading::Error> {
+    // SAFETY: as in `load`.
+    unsafe { Library::new(file) }
+}

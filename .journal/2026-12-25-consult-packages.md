@@ -16,7 +16,7 @@ What we chose is in [the decision](../decisions/2026-12-25-lock-packages-and-nam
 - Refusing a "latest" that is less than a day old (Deno). GitHub's page does not say how old it is, and the API has a low limit.
 - A command to take a release back (Go, Python). GitHub's "latest" is what its author marks, so another mark does it.
 
-**For the native interface**, which is not built yet: a module says which version it needs, and which thread calls it, how long a text lives and what is
+**For the [native interface](../decisions/2026-12-25-let-native-modules-hand-over-only-data.md)**: a module says which version it needs, and which thread calls it, how long a text lives and what is
 kept for each VM must be written down first (Node.js, Bun, Deno, Python).
 
 **Learned**

@@ -8,7 +8,7 @@ use std::{
 use flate2::read::GzDecoder;
 use tar::{Archive, EntryType};
 
-use crate::{Error, checksum};
+use crate::{Error, checksum, system};
 
 /// A package that is larger once unpacked is refused, because all of it is in memory.
 const LARGEST: u64 = 1 << 29;
@@ -42,6 +42,11 @@ impl Files {
             files.insert(path, content);
         }
         check_names(files.keys())?;
+        if let Some(path) = files.keys().find(|path| system::is_library(path)) {
+            return Err(format!(
+                "it has a native module among its files, `{path}`, while those belong to the release"
+            ));
+        }
         Ok(Self(files))
     }
 

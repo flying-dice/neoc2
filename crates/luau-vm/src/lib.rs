@@ -14,6 +14,7 @@ compile_error!(
 
 mod coded;
 mod integer;
+mod native;
 mod require;
 mod state;
 #[cfg(test)]
@@ -22,7 +23,8 @@ mod typed;
 mod vm;
 
 pub use coded::Coded;
+pub use native::NativeModule;
+pub use neoc_module::ErrorCode;
 pub use require::{Files, Module};
 pub use state::{Returned, State, flush_output};
-pub use typed::ErrorCode;
 pub use vm::{Error, Offer, Vm};

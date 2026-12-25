@@ -1,0 +1,227 @@
+use std::{
+    any::Any,
+    ffi::c_void,
+    io,
+    path::{Path, PathBuf},
+    ptr,
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicU32, Ordering},
+    },
+};
+
+use neoc_module::interface::{self, Function, List, Module, Payload, Returned, kind};
+
+use super::NativeModule;
+use crate::{Files, Vm};
+
+/// Every file is this module, and none has a content.
+struct Library(&'static Module);
+
+impl Files for Library {
+    fn locate(&self, name: &Path) -> Option<PathBuf> {
+        Some(Path::new("/shop").join(name))
+    }
+
+    fn name(&self, file: &Path) -> PathBuf {
+        file.to_owned()
+    }
+
+    fn real_path(&self, file: &Path) -> Option<PathBuf> {
+        (file == Path::new("/shop/native.luau")).then(|| file.to_owned())
+    }
+
+    fn is_directory(&self, path: &Path) -> bool {
+        path == Path::new("/shop")
+    }
+
+    fn read(&self, _: &Path) -> io::Result<Vec<u8>> {
+        unreachable!("the library takes the place of the file")
+    }
+
+    fn native_module(&self, _: &Path) -> Result<Option<NativeModule>, String> {
+        // SAFETY: the tests make modules as the interface says.
+        unsafe { NativeModule::new(self.0) }.map(Some)
+    }
+
+    fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> {
+        None
+    }
+}
+
+fn run(module: &'static Module, script: &str) -> Result<(), String> {
+    let mut vm = Vm::new()?;
+    vm.add_require(Library(module), &[])?;
+    let script = format!("local native = require(\"./native\") {script}");
+    vm.run(c"@main.luau", script.as_bytes())
+}
+
+/// A module with one function.
+fn module_with(
+    name: &'static [u8],
+    parameters: &'static [u32],
+    result: u32,
+    call: interface::Call,
+) -> &'static Module {
+    let functions = keep([Function {
+        name: List::new(name),
+        parameters: List::new(parameters),
+        result,
+        call,
+    }]);
+    keep(Module {
+        name: List::new(b""),
+        functions: List::new(functions),
+        modules: List::new(&[]),
+    })
+}
+
+/// Keeps the value until the process ends. Valgrind would take one that nothing leads to for a mistake.
+fn keep<T: Sync + 'static>(value: T) -> &'static T {
+    static KEPT: Mutex<Vec<&(dyn Any + Sync)>> = Mutex::new(Vec::new());
+    let value: &T = Box::leak(Box::new(value));
+    KEPT.lock().unwrap().push(value);
+    value
+}
+
+unsafe extern "C" fn no_call(_: *const Payload, _: *mut Returned) {
+    unreachable!("nothing calls this")
+}
+
+#[test]
+fn every_kind_of_value_gets_through() {
+    static MODULE: OnceLock<&Module> = OnceLock::new();
+    let module = MODULE.get_or_init(|| {
+        neoc_module::Module::new()
+            .function("f64", |value: f64| value)
+            .function("u8", |value: u8| value)
+            .function("u16", |value: u16| value)
+            .function("u32", |value: u32| value)
+            .function("u64", |value: u64| value)
+            .function("usize", |value: usize| value)
+            .function("i8", |value: i8| value)
+            .function("i16", |value: i16| value)
+            .function("i32", |value: i32| value)
+            .function("i64", |value: i64| value)
+            .function("isize", |value: isize| value)
+            .function("text", |value: &str| value.to_owned())
+            .function("nothing", || ())
+            .into_library()
+    });
+    run(
+        module,
+        r##"
+        for name, values in {
+            f64 = { 0.5, -1e300, 1 / 0 },
+            u8 = { 0, 255 },
+            u16 = { 0, 65535 },
+            u32 = { 0, 4294967295 },
+            usize = { 0, 2 ^ 53 },
+            i8 = { -128, 127 },
+            i16 = { -32768, 32767 },
+            i32 = { -2147483648, 2147483647 },
+            isize = { -2 ^ 53, 2 ^ 53 },
+            text = { "", "pears \0 plums é" },
+        } do
+            for _, value in values do
+                assert(native[name](value) == value, name)
+            end
+        end
+        assert(tostring(native.u64(2 ^ 63)) == "9223372036854775808")
+        assert(tostring(native.i64(-2 ^ 63)) == "-9223372036854775808")
+        assert(select("#", native.nothing()) == 0)
+        for name, values in { u8 = { -1, 256, 0.5 }, i8 = { -129, 128 }, u64 = { -1 }, text = { "\xff" } } do
+            for _, value in values do
+                assert(not pcall(native[name], value), name)
+            end
+        end
+        "##,
+    )
+    .unwrap();
+}
+
+#[test]
+fn what_a_result_needed_is_given_back_once() {
+    static FREED: AtomicU32 = AtomicU32::new(0);
+
+    unsafe extern "C" fn free(owner: *mut c_void) {
+        assert_eq!(owner.addr(), 7);
+        FREED.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Takes the kind of what it returns.
+    unsafe extern "C" fn give(arguments: *const Payload, result: *mut Returned) {
+        static TEXTS: [interface::Text; 2] = [List::new(b"sold_out"), List::new(b"no pears")];
+        // SAFETY: called with one `u32` and room for a result.
+        unsafe {
+            let kind = (*arguments).unsigned as u32;
+            let payload = match kind {
+                kind::ERROR => Payload {
+                    texts: List::new(&TEXTS),
+                },
+                _ => Payload {
+                    text: List::new(b"pears"),
+                },
+            };
+            result.write(Returned {
+                kind,
+                payload,
+                free: Some(free),
+                owner: ptr::without_provenance_mut(7),
+            });
+        }
+    }
+
+    let module = module_with(b"f", &[kind::U32], kind::TEXT, give);
+    let cases = [
+        (kind::TEXT, "assert(native.f(2) == 'pears')"),
+        (
+            kind::ERROR,
+            "assert(select(2, pcall(native.f, 13)).message == 'no pears')",
+        ),
+        (
+            kind::PANIC,
+            "assert(select(2, pcall(native.f, 14)) == 'f: pears')",
+        ),
+        (
+            kind::F64,
+            "assert(select(2, pcall(native.f, 1)):find('did not return what its module says'))",
+        ),
+    ];
+    for (kind, script) in cases {
+        FREED.store(0, Ordering::Relaxed);
+        run(module, script).unwrap();
+        assert_eq!(FREED.load(Ordering::Relaxed), 1, "kind {kind}");
+    }
+}
+
+#[test]
+fn a_module_that_this_program_does_not_understand_is_refused() {
+    let refused = |module| run(module, "").unwrap_err();
+
+    let newer = "'f' needs a newer version of neoc";
+    assert!(refused(module_with(b"f", &[99], kind::NOTHING, no_call)).contains(newer));
+    assert!(refused(module_with(b"f", &[], 99, no_call)).contains(newer));
+    // Only results can be nothing, and only a call says that it failed.
+    assert!(refused(module_with(b"f", &[kind::NOTHING], kind::NOTHING, no_call)).contains(newer));
+    assert!(refused(module_with(b"f", &[], kind::ERROR, no_call)).contains(newer));
+
+    let many = refused(module_with(b"f", &[kind::F64; 9], kind::NOTHING, no_call));
+    assert!(many.contains("'f' takes more than 8 arguments"), "{many}");
+}
+
+#[test]
+fn a_name_that_is_no_text_is_refused() {
+    for name in [&b"\xff"[..], b"a\0b"] {
+        let module = module_with(name, &[], kind::NOTHING, no_call);
+        let error = run(module, "").unwrap_err();
+        assert!(error.contains("a name in it is no text"), "{error}");
+    }
+}
+
+#[test]
+fn a_library_without_a_module_is_refused() {
+    // SAFETY: null is what this must refuse.
+    let result = unsafe { NativeModule::new(ptr::null()) };
+    assert_eq!(result.err().unwrap(), "it could not make its module");
+}

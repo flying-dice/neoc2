@@ -2,6 +2,7 @@ mod arguments;
 mod files;
 mod install;
 mod lute;
+mod native;
 mod program;
 
 use std::{env, error::Error, ffi::CString, fs, path::Path, process::ExitCode, thread};

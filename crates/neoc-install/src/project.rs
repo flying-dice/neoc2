@@ -4,6 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use neoc_module::files::library;
 use tempfile::TempDir;
 
 use crate::{
@@ -100,7 +101,7 @@ pub fn files_in(folder: &Path, release: &Release) -> PathBuf {
 }
 
 pub fn library_in(folder: &Path, release: &Release) -> PathBuf {
-    files_in(folder, release).join(system::library())
+    files_in(folder, release).join(library())
 }
 
 /// Says what is in the folder for a package, once everything is.

@@ -1,5 +1,5 @@
 use std::{
-    ffi::{CStr, c_int},
+    ffi::{CStr, c_int, c_void},
     marker::PhantomData,
     mem, process,
     ptr::{self, NonNull},
@@ -216,6 +216,13 @@ impl<'call> State<'call> {
         // SAFETY: the call is running, and `set_function` gave its function this upvalue, a text.
         unsafe { text_at(self.0, FIRST_UPVALUE) }
     }
+
+    /// What [`set_function_with_data`] gave this function, or null.
+    #[inline]
+    pub(crate) fn data(&self) -> *const c_void {
+        // SAFETY: the call is running. Luau has nothing at this index for a function without data.
+        unsafe { lua_touserdata(self.0, FIRST_UPVALUE - 1) }
+    }
 }
 
 /// Raises an error at the line of the script that made the running call.
@@ -308,6 +315,26 @@ pub(crate) unsafe fn set_function(
     unsafe {
         lua_pushstring(l, name.as_ptr());
         lua_pushcclosurek(l, Some(function), name.as_ptr(), 1, None);
+        lua_setfield(l, table, name.as_ptr());
+    }
+}
+
+/// Like [`set_function`], for a function that finds the pointer with [`State::data`]. Scripts cannot reach that.
+///
+/// # Safety
+/// As for [`set_function`], with room for three values.
+pub(crate) unsafe fn set_function_with_data(
+    l: *mut lua_State,
+    table: c_int,
+    name: &CStr,
+    data: *const c_void,
+    function: lua_CFunction,
+) {
+    // SAFETY: as above.
+    unsafe {
+        lua_pushstring(l, name.as_ptr());
+        lua_pushlightuserdatatagged(l, data.cast_mut(), 0);
+        lua_pushcclosurek(l, Some(function), name.as_ptr(), 2, None);
         lua_setfield(l, table, name.as_ptr());
     }
 }
