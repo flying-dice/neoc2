@@ -116,13 +116,19 @@ impl Serving {
 
     /// For an error that a task of the worker did not catch. If the worker cannot start, only the error of `create` counts.
     pub fn task_failed(&self) {
-        let ready = self.ready.take();
-        if ready.is_some() {
-            self.has_failed_task.set(true);
-        } else {
+        if self.has_reported_start() {
             self.outcome.task_failed();
+        } else {
+            self.has_failed_task.set(true);
         }
+    }
+
+    fn has_reported_start(&self) -> bool {
+        // A `Cell` shows what is in it only to those who take it out.
+        let ready = self.ready.take();
+        let has_reported = ready.is_none();
         self.ready.set(ready);
+        has_reported
     }
 
     /// That of the script, for the calls.

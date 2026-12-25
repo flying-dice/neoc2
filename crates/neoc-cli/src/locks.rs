@@ -3,9 +3,11 @@
 use std::{
     sync::{Mutex, MutexGuard, PoisonError, TryLockError},
     thread,
+    time::Duration,
 };
 
-use crate::question::LOOK_AGAIN;
+/// How often what waits looks whether the script must end.
+pub const LOOK_AGAIN: Duration = Duration::from_millis(50);
 
 pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)

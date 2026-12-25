@@ -17,8 +17,8 @@ pub trait Permissions {
 
     /// Called when a script uses a module that was not allowed, and again if it was refused and the script tries once
     /// more. `place` is where, such as `main.luau:3`, or empty if that is not known. The error is what the script gets
-    /// to see, behind the place. If this waits for somebody, call `must_end` now and then: once it says yes, the script gets no answer any more, and
-    /// waits for this before it can end. The VM keeps what was allowed
+    /// to see, behind the place. If this waits for somebody, call `must_end` now and then. Once it says yes, return an error soon, and do not
+    /// remember it as a refusal. The script cannot end before, and nobody gets to see that error, but only why it had to end. The VM keeps what was allowed
     /// once until the next [`Vm::run`](crate::Vm::run), and then asks again.
     ///
     /// The host remembers its own answers, and forgets them itself if they are not for the next run. If several files need the permission for one module, or a module can be

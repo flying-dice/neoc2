@@ -16,7 +16,8 @@ Feature: Decide what a script may reach
   | `@rust/std/env` | read the environment variables, where many keep passwords, and see and change the folder that the program runs in |
   | `@rust/std`     | all that neoc offers to scripts of Rust's standard library, in one permission                                     |
 
-  These need none: `@lute/task`, which only waits and runs functions of the script, and `any`, `cmp`, `convert`, `hint`, `mem`, `primitive`, `str` and
+  These need none: `@lute/task`, which only waits and runs functions of the script, `@lute/vm`, whose workers can do no
+  more than their script, and `any`, `cmp`, `convert`, `hint`, `mem`, `primitive`, `str` and
   `string` of `@rust/std`, which only calculate.
 
   Lute's `@std` needs none itself, but for what it loads of `@lute`.

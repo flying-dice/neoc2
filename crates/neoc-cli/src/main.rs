@@ -131,10 +131,9 @@ fn new_vm(
     } else {
         Vm::without_native_code()?
     };
-    vm.add_require(files, MODULES, permissions.clone())?;
+    vm.add_require(files.clone(), MODULES, permissions.clone())?;
     vm.add_workers(WorkerLimits::default(), move || {
-        let files = FilesAndLibrary::new(permissions.sources_to_show());
-        new_vm(files, wants_native_code, permissions.clone())
+        new_vm(files.clone(), wants_native_code, permissions.clone())
     });
     Ok(vm)
 }

@@ -27,7 +27,7 @@ use crate::{
 };
 use message::{Reply, Request, ScriptName, Start};
 use queue::Queue;
-use scope::{LONGEST_END, Refused, Scope, Slot};
+use scope::{LONGEST_END, LOOK_AGAIN, Refused, Scope, Slot};
 use serving::serve;
 use stop::{MUST_END, STOPPED};
 
@@ -75,7 +75,8 @@ pub fn worker_functions() -> Vec<Offer> {
     }]
 }
 
-/// What the functions of a worker have in the VM of its caller, and each call. The worker can end when all of them are gone.
+/// What the functions of a worker have in the VM of its caller. While a call waits, its function is on the stack and keeps this. The worker can
+/// end when it is gone.
 struct WorkerHandle {
     queue: Arc<Queue<Request>>,
 }
@@ -158,7 +159,7 @@ unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
 
 /// # Safety
 /// `l` must be running a call with the path of the module, and nothing else.
-unsafe fn start_worker(l: *mut lua_State) -> Result<(Arc<WorkerHandle>, Copied), Failure> {
+unsafe fn start_worker(l: *mut lua_State) -> Result<(WorkerHandle, Copied), Failure> {
     // SAFETY: as above.
     unsafe {
         let (new_vm, scope) = with_tasks(l, |tasks| {
@@ -184,10 +185,7 @@ unsafe fn start_worker(l: *mut lua_State) -> Result<(Arc<WorkerHandle>, Copied),
         let names = wait_until_ready(&names, must_end).inspect_err(|_| {
             // Its module can have started tasks before it was refused.
             let stopped = scope.stop(id);
-            // Otherwise the end of the script waits for all of its workers together.
-            if !must_end() {
-                scope.wait_for(&stopped, LONGEST_END);
-            }
+            scope.wait_for(&stopped, LONGEST_END, must_end);
         })?;
         Ok((handle, names))
     }
@@ -250,7 +248,7 @@ unsafe fn watch_workers(l: *mut lua_State) -> io::Result<()> {
 }
 
 struct Started {
-    handle: Arc<WorkerHandle>,
+    handle: WorkerHandle,
     /// What comes in when the worker is ready, in a list, or why it cannot start.
     names: mpsc::Receiver<Reply>,
 }
@@ -286,7 +284,7 @@ fn spawn_worker(new_vm: NewVm, start: Start, slot: Slot) -> io::Result<Started> 
     // It waits for this, or until `thread_sender` is gone without one.
     let _ = thread_sender.send(worker_thread);
     Ok(Started {
-        handle: Arc::new(WorkerHandle { queue }),
+        handle: WorkerHandle { queue },
         names,
     })
 }
@@ -294,7 +292,7 @@ fn spawn_worker(new_vm: NewVm, start: Start, slot: Slot) -> io::Result<Started> 
 /// Holds up the script until the worker is ready or cannot start, or until the script must end.
 fn wait_until_ready(names: &mpsc::Receiver<Reply>, must_end: impl Fn() -> bool) -> Reply {
     loop {
-        match names.recv_timeout(Duration::from_millis(20)) {
+        match names.recv_timeout(LOOK_AGAIN) {
             Ok(result) => return result,
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 return Err(Failure::Fixed("the worker ended before it was ready"));
@@ -346,7 +344,7 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
         check_can_wait(l);
         let arguments =
             read(l, 1, "arguments").unwrap_or_else(|failure| raise_failure_with_place(l, &failure));
-        let handle = (*lua_touserdata(l, HANDLE_UPVALUE).cast::<Arc<WorkerHandle>>()).clone();
+        let handle = &*lua_touserdata(l, HANDLE_UPVALUE).cast::<WorkerHandle>();
         let (reply, answer) = oneshot::channel();
         let request = Request {
             function: luaL_checknumber(l, PLACE_UPVALUE) as usize,
@@ -354,12 +352,12 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
             reply,
         };
         // If the worker has ended, this drops the request, and so there is no answer.
-        let place = handle.queue.add(request);
+        let place_in_queue = handle.queue.add(request);
         wait_for_call(
             l,
             Box::pin(async move {
                 // Dropped with this call, so a cancelled one never runs unless it has begun.
-                let _place = place;
+                let _place = place_in_queue;
                 let answer = answer.await;
                 let finish: Finish = Box::new(move |state| match answer {
                     Ok(reply) => finish_with_reply(state, &reply),
@@ -394,22 +392,16 @@ fn finish_with_reply<'call>(state: State<'call>, reply: &Reply) -> Returned<'cal
 
 /// # Safety
 /// `l` must be running a call, with room for one value.
-unsafe fn push_worker_handle(l: *mut lua_State, handle: Arc<WorkerHandle>) {
+unsafe fn push_worker_handle(l: *mut lua_State, handle: WorkerHandle) {
     unsafe extern "C-unwind" fn drop_worker_handle(_: *mut lua_State, handle: *mut c_void) {
         // SAFETY: Luau calls this once, for what is written below.
-        abort_on_panic(|| unsafe { handle.cast::<Arc<WorkerHandle>>().drop_in_place() });
+        abort_on_panic(|| unsafe { handle.cast::<WorkerHandle>().drop_in_place() });
     }
-    const {
-        assert!(
-            align_of::<Arc<WorkerHandle>>() <= 8,
-            "Luau aligns to 8 bytes"
-        )
-    };
+    const { assert!(align_of::<WorkerHandle>() <= 8, "Luau aligns to 8 bytes") };
     // SAFETY: as above, and Luau gives it as much memory as this needs.
     unsafe {
-        let memory =
-            lua_newuserdatadtor(l, size_of::<Arc<WorkerHandle>>(), Some(drop_worker_handle));
-        memory.cast::<Arc<WorkerHandle>>().write(handle);
+        let memory = lua_newuserdatadtor(l, size_of::<WorkerHandle>(), Some(drop_worker_handle));
+        memory.cast::<WorkerHandle>().write(handle);
     }
 }
 

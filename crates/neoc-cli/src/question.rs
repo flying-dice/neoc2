@@ -3,11 +3,8 @@
 //! what was typed before it is no answer.
 
 use std::{
-    fs::File,
-    io::{self, BufRead, BufReader, Write},
-    sync::{atomic::AtomicBool, mpsc},
-    thread,
-    time::Duration,
+    io::{self, Write},
+    sync::atomic::AtomicBool,
 };
 
 use luau_vm::HeldOutput;
@@ -41,9 +38,6 @@ const RESET: &str = concat!(
 /// Asks for the answer, behind the question.
 const MARK: &str = "> ";
 
-/// How often what waits here looks whether the script must end.
-pub const LOOK_AGAIN: Duration = Duration::from_millis(50);
-
 /// How many characters are shown of the line of a script, and of a path. A long one could push the rest off the screen.
 const LONGEST_LINE: usize = 80;
 const LONGEST_PATH: usize = 160;
@@ -60,11 +54,9 @@ pub enum Answer {
 pub static IS_EXITING: AtomicBool = AtomicBool::new(false);
 
 enum Reply {
-    Allow,
-    Deny,
+    Final(Answer),
     /// With the note for the next try.
     AskAgain(&'static str),
-    Never,
 }
 
 /// Whether a script may load a module, for the rest of this run and however often it does.
@@ -84,9 +76,7 @@ impl Question<'_> {
         let mut note = "";
         loop {
             match self.show_and_read(note, must_end) {
-                Ok(Reply::Allow) => return Answer::Allow,
-                Ok(Reply::Deny) => return Answer::Deny,
-                Ok(Reply::Never) => return Answer::Never,
+                Ok(Reply::Final(answer)) => return answer,
                 // The whole question comes again, because each try moves it up on the screen.
                 Ok(Reply::AskAgain(why)) => note = why,
                 Err(error) => {
@@ -111,16 +101,16 @@ impl Question<'_> {
         terminal.drop_input()?;
         // Again, because somebody could have made the window smaller.
         self.ensure_fits()?;
-        let input = terminal.start_input()?;
+        terminal.start_input()?;
         write!(output, "{MARK}")?;
-        let Some(reply) = wait_for_answer(input, must_end) else {
+        let Some(line) = terminal.read_line(must_end)? else {
             // What comes next starts on a line of its own.
             writeln!(output)?;
-            return Ok(Reply::Never);
+            return Ok(Reply::Final(Answer::Never));
         };
-        Ok(match reply? {
+        Ok(match reply_of(&line) {
             // Somebody can also change the size while neoc waits.
-            Reply::Allow if !self.fits()? => {
+            Reply::Final(Answer::Allow) if !self.fits()? => {
                 Reply::AskAgain("The window has changed, so this asks again.\n")
             }
             reply => reply,
@@ -191,41 +181,16 @@ fn visible_characters(text: &str) -> impl Iterator<Item = char> {
     })
 }
 
-/// Nothing if the script must end before there is an answer.
-fn wait_for_answer(input: File, must_end: &dyn Fn() -> bool) -> Option<io::Result<Reply>> {
-    let (sender, answer) = mpsc::channel();
-    // On its own thread, because nothing on Windows ends a read that has begun. If nobody answers, it stays until the process ends, which is soon.
-    let reader = thread::Builder::new().spawn(move || {
-        // It fails if nobody waits for this any more.
-        let _ = sender.send(read_answer(BufReader::new(input)));
-    });
-    if let Err(error) = reader {
-        return Some(Err(error));
-    }
-    loop {
-        match answer.recv_timeout(LOOK_AGAIN) {
-            Ok(reply) => return Some(reply),
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                return Some(Err(io::Error::other("the answer was lost")));
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) if must_end() => return None,
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-        }
-    }
-}
-
 /// The end of the input is a no, also right behind an answer without a line ending.
-fn read_answer(mut input: impl BufRead) -> io::Result<Reply> {
-    let mut answer = String::new();
-    input.read_line(&mut answer)?;
-    if !answer.ends_with('\n') {
-        return Ok(Reply::Deny);
+fn reply_of(line: &str) -> Reply {
+    if !line.ends_with('\n') {
+        return Reply::Final(Answer::Deny);
     }
-    Ok(match answer.trim().to_ascii_lowercase().as_str() {
-        "" | "n" | "no" => Reply::Deny,
-        "o" | "once" => Reply::Allow,
+    match line.trim().to_ascii_lowercase().as_str() {
+        "" | "n" | "no" => Reply::Final(Answer::Deny),
+        "o" | "once" => Reply::Final(Answer::Allow),
         _ => Reply::AskAgain("Please answer with one of the letters in brackets.\n"),
-    })
+    }
 }
 
 #[cfg(test)]
@@ -234,12 +199,11 @@ mod tests {
 
     #[test]
     fn only_a_clear_answer_allows() {
-        let answer_to = |input: &[u8]| read_answer(input).unwrap();
         for no in ["", "\n", "n\n", "NO\n", "o", "yes"] {
-            assert!(matches!(answer_to(no.as_bytes()), Reply::Deny), "{no:?}");
+            assert!(matches!(reply_of(no), Reply::Final(Answer::Deny)), "{no:?}");
         }
-        assert!(matches!(answer_to(b"Once\n"), Reply::Allow));
-        assert!(matches!(answer_to(b"yes\no\n"), Reply::AskAgain(_)));
+        assert!(matches!(reply_of("Once\n"), Reply::Final(Answer::Allow)));
+        assert!(matches!(reply_of("yes\n"), Reply::AskAgain(_)));
     }
 
     #[test]

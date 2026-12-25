@@ -1,7 +1,8 @@
 //! What a question needs of the terminal, which is a different system on Windows.
 
 use std::{
-    io::{self, IsTerminal},
+    fs::File,
+    io::{self, BufRead, BufReader, IsTerminal},
     time::{Duration, Instant},
 };
 
@@ -38,6 +39,12 @@ fn drop_until_quiet(
     Err(io::Error::other("the terminal does not stop sending"))
 }
 
+fn read_line(input: &File) -> io::Result<String> {
+    let mut line = String::new();
+    BufReader::new(input).read_line(&mut line)?;
+    Ok(line)
+}
+
 /// Another program can have set the terminal for itself. neoc does not change that, and does not ask then.
 fn unusable_settings() -> io::Error {
     io::Error::other("the terminal has unusual settings")
@@ -67,6 +74,7 @@ mod system {
     use rustix::{
         event::{PollFd, PollFlags, poll},
         fs::fstat,
+        io::Errno,
         process::getsid,
         pty::ptsname,
         termios::{
@@ -76,6 +84,7 @@ mod system {
     };
 
     use super::{QUIET, Size, drop_until_quiet, unusable_settings};
+    use crate::locks::LOOK_AGAIN;
 
     /// The terminal behind stdin. Until [`Self::start_input`], it does not show what people type. That would come between
     /// the question and its answer, and a script can make the terminal itself type by asking it something.
@@ -125,9 +134,26 @@ mod system {
         }
 
         /// From now on people see what they type again.
-        pub fn start_input(&self) -> io::Result<File> {
-            tcsetattr(&self.input, OptionalActions::Flush, &self.before)?;
-            self.input.try_clone()
+        pub fn start_input(&self) -> io::Result<()> {
+            Ok(tcsetattr(
+                &self.input,
+                OptionalActions::Flush,
+                &self.before,
+            )?)
+        }
+
+        /// What was typed until Enter or the end of the input. `None` if `must_end` says yes before that.
+        pub fn read_line(&self, must_end: &dyn Fn() -> bool) -> io::Result<Option<String>> {
+            // A read that has begun would take the answer to the next question if this one is given up. So it only begins once there is a line.
+            loop {
+                let mut state = [PollFd::new(&self.input, PollFlags::IN)];
+                match poll(&mut state, Some(&LOOK_AGAIN.try_into().unwrap())) {
+                    Ok(0) | Err(Errno::INTR) if must_end() => return Ok(None),
+                    Ok(0) | Err(Errno::INTR) => {}
+                    Ok(_) => return super::read_line(&self.input).map(Some),
+                    Err(error) => return Err(error.into()),
+                }
+            }
         }
     }
 
@@ -201,6 +227,10 @@ mod system {
         fs::File,
         io,
         os::windows::io::{AsHandle, AsRawHandle},
+        sync::{
+            atomic::{AtomicBool, Ordering},
+            mpsc,
+        },
         thread,
     };
 
@@ -212,6 +242,7 @@ mod system {
     };
 
     use super::{QUIET, Size, drop_until_quiet, unusable_settings};
+    use crate::locks::LOOK_AGAIN;
 
     /// The console. It only shows what people type once somebody reads it. All programs in it share its modes, and those
     /// stay as they are if a key ends neoc. So neoc changes none.
@@ -257,8 +288,43 @@ mod system {
             self.output_mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING != 0
         }
 
-        pub fn start_input(&self) -> io::Result<File> {
-            self.input.try_clone()
+        /// It already shows what people type, once somebody reads it.
+        pub fn start_input(&self) -> io::Result<()> {
+            Ok(())
+        }
+
+        /// What was typed until Enter or the end of the input. `None` if `must_end` says yes before that. Nothing ends a read that has begun, so
+        /// after that this fails until somebody has pressed Enter: that read would take the answer.
+        pub fn read_line(&self, must_end: &dyn Fn() -> bool) -> io::Result<Option<String>> {
+            static IS_READING: AtomicBool = AtomicBool::new(false);
+
+            let input = self.input.try_clone()?;
+            if IS_READING.swap(true, Ordering::Relaxed) {
+                return Err(io::Error::other(
+                    "an earlier question still waits for its answer",
+                ));
+            }
+            let (sender, line) = mpsc::channel();
+            let reader = thread::Builder::new().spawn(move || {
+                let line = super::read_line(&input);
+                IS_READING.store(false, Ordering::Relaxed);
+                // It fails if nobody waits for this any more.
+                let _ = sender.send(line);
+            });
+            if let Err(error) = reader {
+                IS_READING.store(false, Ordering::Relaxed);
+                return Err(error);
+            }
+            loop {
+                match line.recv_timeout(LOOK_AGAIN) {
+                    Ok(line) => return line.map(Some),
+                    Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        return Err(io::Error::other("the answer was lost"));
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) if must_end() => return Ok(None),
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                }
+            }
         }
     }
 

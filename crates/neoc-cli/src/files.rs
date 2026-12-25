@@ -10,7 +10,9 @@ use crate::sources::Sources;
 /// The paths and sources of Lute's library, in the order of the paths.
 const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"));
 
-/// The files on the disk, and Lute's library, whose paths start with `@`.
+/// The files on the disk, and Lute's library, whose paths start with `@`. The workers of a script have clones, so that it does not matter if the
+/// script changes the current directory: names go from the one in which neoc started.
+#[derive(Clone)]
 pub struct FilesAndLibrary {
     /// Empty if the system does not say, such as when it was deleted.
     current_directory: PathBuf,

@@ -23,7 +23,7 @@ another thread, and gives the script its functions.
   - how many workers there can be. A worker counts until its thread has ended, even if the script has long been over.
   - one budget for all copies on their way: arguments, results, errors, and what a new worker gets and tells. Room is taken before the memory is allocated, and given back when the copy is gone. Nobody
     waits for room, because who would give it back can be the one who asks: without room, the call is an error.
-  - who is still there. The end of a script stops all of its workers. That needs no room and waits for nothing, and what is stopped can start no other.
+  - who is still there. So everybody can be stopped without room for a message, and what is stopped can start no other.
 - **All that crosses between two VMs goes in one type**, `Copied`, which has its room in the budget inside: also names, paths and errors. The messages in
   `worker/message.rs` hold nothing else that can be of any size. Reviews had found one text after the other that went past the budget.
 - **The host sets both limits**, with `Vm::add_workers`. They are apart from the limits for time and memory, which each VM has for itself. None of

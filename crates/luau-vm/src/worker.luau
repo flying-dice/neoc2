@@ -35,7 +35,7 @@ local function reply(call, is_ok, ...)
 	end
 end
 
-local function run(call, called, ...)
+local function run(call, module_function, ...)
 	-- For a call that closes its own coroutine.
 	local is_answered = false
 	finally(running(), function()
@@ -43,7 +43,7 @@ local function run(call, called, ...)
 			fail(call, "the call was cancelled")
 		end
 	end)
-	reply(call, pcall(called, ...))
+	reply(call, pcall(module_function, ...))
 	is_answered = true
 end
 

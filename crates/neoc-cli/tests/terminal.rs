@@ -196,7 +196,7 @@ fn a_worker_cannot_write_over_a_question() {
 #[test]
 fn a_question_without_an_answer_does_not_hold_up_the_end() {
     for (end, last) in [
-        ("error('gave up')", "main.luau:7: gave up\r\n"),
+        ("error('gave up')", "main.luau:6: gave up\r\n"),
         ("require('@lute/process').exit(0)", "[o]nce > \r\n"),
     ] {
         // Two workers, because the second waits for its turn to ask.
@@ -206,7 +206,6 @@ fn a_question_without_an_answer_does_not_hold_up_the_end() {
                 task.spawn(vm.create('./loads').load, name)
             end
             task.wait(0.5)
-            local _
             {end}"
         ));
         let worker = "return { load = function(name) require(name) end }";
@@ -219,6 +218,41 @@ fn a_question_without_an_answer_does_not_hold_up_the_end() {
         assert!(shown.ends_with(last), "{shown}");
         assert!(start.elapsed() < Duration::from_secs(4), "{shown}");
     }
+}
+
+#[test]
+fn a_question_that_was_given_up_takes_no_answer_of_the_next() {
+    let dir = shop(
+        "local vm = require('@lute/vm')
+        print(pcall(function() vm.create('./gives_up') end))
+        require('@lute/system')
+        print('loaded')",
+    );
+    let shop = dir.path().join("shop");
+    let gives_up = "local task, vm = require('@lute/task'), require('@lute/vm')
+        task.spawn(vm.create('./loads').load, '@lute/fs')
+        local start = os.clock()
+        while os.clock() - start < 0.5 do end
+        error('gave up')";
+    fs::write(shop.join("gives_up.luau"), gives_up).unwrap();
+    let worker = "return { load = function(name) require(name) end }";
+    fs::write(shop.join("loads.luau"), worker).unwrap();
+    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
+    neoc.arg("main.luau");
+    let mut is_answered = false;
+    let shown = talk(neoc, dir.path(), SCREEN, |shown, controller| {
+        // If the first takes the answer, the test must end too.
+        let is_second = String::from_utf8_lossy(shown).contains("Allow @lute/system?");
+        if is_second && shown.ends_with(b"> ") && !is_answered {
+            is_answered = true;
+            controller.write_all(b"o\n").unwrap();
+            thread::sleep(Duration::from_millis(500));
+            controller.write_all(b"n\n").unwrap();
+        }
+    });
+    assert_eq!(shown.matches("A script wants").count(), 2, "{shown}");
+    assert!(shown.contains("gave up"), "{shown}");
+    assert!(shown.contains("loaded\r\n"), "{shown}");
 }
 
 #[test]

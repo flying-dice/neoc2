@@ -40,7 +40,7 @@ const MODULES: &[Module] = &[
     Module::of_functions(c"@neoc/vm", worker_functions),
 ];
 
-const FILES: [(&str, &str); 22] = [
+const FILES: [(&str, &str); 23] = [
     (
         "gate",
         "local calls = 0
@@ -137,6 +137,10 @@ const FILES: [(&str, &str); 22] = [
     ("refused_and_failing", "task.defer(error, 'late') return 1"),
     ("fails_and_is_refused", "task.spawn(error, 'early') return 1"),
     ("fails_and_starts", "task.spawn(error, 'early') return {}"),
+    (
+        "starts_blocked_and_is_refused",
+        "task.spawn(vm.create('./gate').wait) while not has_begun() do end return 1",
+    ),
     ("starts_at_gate", "is_gate_open() return {}"),
     ("nothing", "return 1"),
     ("nothing_but_busy", "task.defer(function() while true do end end) return 1"),
@@ -680,12 +684,12 @@ struct Gate {
 }
 
 /// One for each test that needs one, because a function for scripts cannot hold anything.
-static BLOCKING_GATES: [Gate; 3] = [const {
+static BLOCKING_GATES: [Gate; 4] = [const {
     Gate {
         is_reached: AtomicBool::new(false),
         is_open: AtomicBool::new(false),
     }
-}; 3];
+}; 4];
 
 fn blocking_vm<const INDEX: usize>() -> Result<Vm, Error> {
     let mut vm = worker_vm()?;
@@ -698,17 +702,20 @@ fn blocking_vm<const INDEX: usize>() -> Result<Vm, Error> {
         }
         true
     })?;
+    vm.offer(c"has_begun", has_begun::<INDEX>)?;
+    vm.add_workers(WorkerLimits::default(), blocking_vm::<INDEX>);
     Ok(vm)
+}
+
+fn has_begun<const INDEX: usize>() -> bool {
+    BLOCKING_GATES[INDEX].is_reached.load(Ordering::Relaxed)
 }
 
 /// Its script has ended without its only worker, which is there until the gate opens.
 fn vm_with_blocked_worker<const INDEX: usize>() -> Vm {
     let mut vm = with_notes(worker_vm().unwrap());
     vm.add_workers(ONE_WORKER, blocking_vm::<INDEX>);
-    vm.offer(c"has_begun", || {
-        BLOCKING_GATES[INDEX].is_reached.load(Ordering::Relaxed)
-    })
-    .unwrap();
+    vm.offer(c"has_begun", has_begun::<INDEX>).unwrap();
     let source = "
         local blocks = task.spawn(vm.create('./gate').wait)
         for _ = 1, 10000 do
@@ -889,9 +896,18 @@ fn a_script_has_failed_if_a_task_did_before_its_worker_was_ready() {
 
 /// One is blocked in a call, and the other before it is ready.
 #[test]
-fn the_end_waits_once_for_all_workers() {
-    const INDEX: usize = 2;
+fn the_end_waits_once_if_a_worker_has_not_started() {
+    end_with_blocked_workers::<2>("vm.create('./starts_at_gate')");
+}
 
+/// The script waits for the workers of one that was refused when the time runs out.
+#[test]
+fn the_end_waits_once_if_a_worker_was_refused() {
+    end_with_blocked_workers::<3>("vm.create('./starts_blocked_and_is_refused')");
+}
+
+/// Two workers are there at the end, and the script waits 5 seconds for both together.
+fn end_with_blocked_workers<const INDEX: usize>(start_second: &str) {
     let mut vm = with_notes(worker_vm().unwrap());
     vm.add_workers(WorkerLimits::default(), blocking_vm::<INDEX>);
     vm.limit(Limits {
@@ -899,11 +915,8 @@ fn the_end_waits_once_for_all_workers() {
         ..Limits::default()
     });
     let start = Instant::now();
-    let source = "
-        task.spawn(vm.create('./gate').wait)
-        task.wait()
-        vm.create('./starts_at_gate')";
-    assert!(run_in(&mut vm, source).1.is_err());
+    let source = format!("task.spawn(vm.create('./gate').wait) task.wait() {start_second}");
+    assert!(run_in(&mut vm, &source).1.is_err());
     assert!(
         start.elapsed() < Duration::from_secs(9),
         "{:?}",

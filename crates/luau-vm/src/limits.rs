@@ -120,7 +120,7 @@ impl Limiter {
             .transpose()
             .map_err(|error| format!("cannot limit the time of a script: {error}"))?;
 
-        let result = self.explain(run());
+        let result = self.limit_error_or(run());
 
         // First, so that it cannot stop the next script.
         drop(alarm);
@@ -135,8 +135,8 @@ impl Limiter {
         result
     }
 
-    /// If a limit has stopped the script, that is what to tell of it, and not what came of the stop.
-    pub fn explain(&self, result: Result<(), Error>) -> Result<(), Error> {
+    /// If a limit has stopped the script, that is what to tell of it, and not what came of the stop, also if that is an `Ok`.
+    pub fn limit_error_or(&self, result: Result<(), Error>) -> Result<(), Error> {
         match &*self.stopped.borrow() {
             Some(Stopped { prefix, reason }) => Err(format!("{prefix}{reason}")),
             None => result,

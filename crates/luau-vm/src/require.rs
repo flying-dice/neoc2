@@ -25,8 +25,7 @@ use crate::{
     object::{ObjectType, push_prepared_metatable, set_methods},
     permissions::Permissions,
     state::{abort_on_panic, bytes_at, raise, set_function, text_at},
-    tasks::retire,
-    tasks::{Tasks, with_tasks},
+    tasks::{Tasks, retire, with_tasks},
     vm::{Offer, load_source},
 };
 

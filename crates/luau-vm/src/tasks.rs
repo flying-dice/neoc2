@@ -43,7 +43,7 @@ pub(crate) struct Tasks {
     pub workers: Option<Workers>,
     /// If the script is a worker itself.
     pub serving: Option<Rc<Serving>>,
-    /// Whether the script has got an error because it [must end](Self::is_stopped).
+    /// Whether the script has got an error because it [is stopped](Self::is_stopped), or gets it next.
     pub was_interrupted: bool,
 }
 
@@ -127,7 +127,8 @@ impl Tasks {
         )
     }
 
-    /// For what neither Luau nor the event loop can interrupt: whether to stop waiting, because the script gets an error next.
+    /// For what neither Luau nor the event loop can interrupt: whether to stop waiting. After a yes, the script must get an
+    /// error, because this notes that it is one of the stop.
     pub fn must_end(&mut self) -> bool {
         self.was_interrupted |= self.is_stopped();
         self.limiter.is_too_late() || self.was_interrupted
@@ -302,7 +303,7 @@ unsafe fn conclude(main: *mut lua_State, result: Result<(), Error>) -> Result<()
             if tasks.limiter.is_too_late() {
                 tasks.limiter.end_script();
             }
-            tasks.limiter.explain(result)
+            tasks.limiter.limit_error_or(result)
         });
         let serving = with_tasks(main, |tasks| tasks.serving.clone());
         if let (Err(error), Some(serving)) = (&result, serving) {
@@ -746,7 +747,7 @@ unsafe fn move_arguments(l: *mut lua_State, coroutine: Coroutine, count: c_int) 
 }
 
 /// Starts to wait for an async Rust function. The C function that calls this must return the result at once, and must have
-/// [`finish_wait_for_call`] as its continuation. Its arguments stay on the stack until then, which is after the end of the call: the schedule
+/// [`finish_wait_for_call`] as its continuation, or [`finish_with_arguments`] if the end of the call needs its arguments. These stay on the stack until then, which is after the end of the call: the schedule
 /// drops that before anything resumes or closes the coroutine.
 ///
 /// # Safety

@@ -38,6 +38,9 @@ impl Default for WorkerLimits {
 /// blocks, such as one that sleeps or reads. The thread of that ends when it returns, or with the program.
 pub(super) const LONGEST_END: Duration = Duration::from_secs(5);
 
+/// How often what holds up the script looks whether that must end.
+pub(super) const LOOK_AGAIN: Duration = Duration::from_millis(20);
+
 pub(crate) struct Scope {
     pub copy_budget: Arc<Budget>,
     registry: Mutex<Registry>,
@@ -183,9 +186,26 @@ impl Scope {
         self.wait_at_end(LONGEST_END);
     }
 
-    /// Waits for these to end, but not for those that somebody has waited for in vain before. If some have not in this time, nobody waits for them again.
-    pub(super) fn wait_for(&self, ids: &BTreeSet<WorkerId>, time: Duration) {
-        self.wait_for_some(time, |id| ids.contains(&id));
+    /// Waits for these to end, but not for those that somebody has waited for in vain before. If some have not in this time, nobody waits for them
+    /// again. Gives up once `must_end` says yes, and leaves them to [`Self::end`], which waits for all together.
+    pub(super) fn wait_for(
+        &self,
+        ids: &BTreeSet<WorkerId>,
+        time: Duration,
+        must_end: impl Fn() -> bool,
+    ) {
+        let last = Instant::now() + time;
+        while !must_end() {
+            let time_left = last.saturating_duration_since(Instant::now());
+            let is_last = time_left <= LOOK_AGAIN;
+            if self.have_ended(time_left.min(LOOK_AGAIN), |id| ids.contains(&id)) {
+                return;
+            }
+            if is_last {
+                self.leave_behind(|id| ids.contains(&id));
+                return;
+            }
+        }
     }
 
     /// Waits until there is room for another worker, or until this time is over.
@@ -201,20 +221,24 @@ impl Scope {
 
     /// As [`Self::wait_for`], for all.
     fn wait_at_end(&self, time: Duration) {
-        self.wait_for_some(time, |_| true);
+        if !self.have_ended(time, |_| true) {
+            self.leave_behind(|_| true);
+        }
     }
 
-    fn wait_for_some(&self, time: Duration, is_meant: impl Fn(WorkerId) -> bool) {
-        let is_over = self.wait_while(time, |registry| {
+    /// Waits for this, except for those that are left behind.
+    fn have_ended(&self, time: Duration, is_meant: impl Fn(WorkerId) -> bool) -> bool {
+        self.wait_while(time, |registry| {
             let mut workers = registry.workers.iter();
             workers.any(|(id, worker)| is_meant(*id) && !worker.is_left_behind)
-        });
-        if !is_over {
-            for (id, worker) in &mut self.lock().workers {
-                worker.is_left_behind |= is_meant(*id);
-            }
-            self.has_changed.notify_all();
+        })
+    }
+
+    fn leave_behind(&self, is_meant: impl Fn(WorkerId) -> bool) {
+        for (id, worker) in &mut self.lock().workers {
+            worker.is_left_behind |= is_meant(*id);
         }
+        self.has_changed.notify_all();
     }
 
     fn wait_while(&self, time: Duration, must_wait: impl Fn(&Registry) -> bool) -> bool {
@@ -264,6 +288,8 @@ impl Drop for Slot {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
 
     fn scope(workers: usize) -> Arc<Scope> {
@@ -319,11 +345,23 @@ mod tests {
         let stopped = scope.stop(slot.0.id);
         // Nothing connects the others any more.
         drop(between);
-        scope.wait_for(&stopped, Duration::ZERO);
-        scope.wait_for(&stopped, Duration::from_secs(1000));
+        scope.wait_for(&stopped, Duration::ZERO, || false);
+        scope.wait_for(&stopped, Duration::from_secs(1000), || false);
         // Neither for this nor for what it has started.
         scope.wait_at_end(Duration::from_secs(1000));
         assert_eq!(scope.count(), 2);
+    }
+
+    #[test]
+    fn a_wait_that_is_given_up_leaves_the_worker_to_the_end() {
+        let scope = scope(1);
+        let slot = scope.admit(None).unwrap();
+        let stopped = scope.stop(slot.0.id);
+        let looks = Cell::new(0);
+        scope.wait_for(&stopped, Duration::from_secs(1000), || {
+            looks.replace(looks.get() + 1) == 2
+        });
+        assert!(!scope.lock().workers[&slot.0.id].is_left_behind);
     }
 
     #[test]
