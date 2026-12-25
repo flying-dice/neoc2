@@ -589,8 +589,10 @@ unsafe fn prepare_to_wait(l: *mut lua_State) -> Anchor {
     }
 }
 
+/// Raises nothing.
+///
 /// # Safety
-/// `l` must be running a call.
+/// `l` must belong to a VM with [`install`]ed tasks, and be running a call or be the idle main state.
 pub(crate) unsafe fn unschedule(l: *mut lua_State, coroutine: Coroutine) {
     // SAFETY: as above.
     unsafe {
