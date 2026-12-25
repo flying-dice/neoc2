@@ -2,6 +2,7 @@
 
 use std::{
     ffi::c_int,
+    ptr,
     sync::{
         Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, AtomicPtr, Ordering},
@@ -11,15 +12,15 @@ use std::{
 use luau_sys::*;
 use tokio::sync::Notify;
 
-use crate::{limits::interrupt_of, state::raise};
+use crate::{limits::interrupt_of, state::raise, tasks::with_tasks};
 
 /// Ends the script of a VM from another thread, also if it never waits.
 #[derive(Default)]
 pub(crate) struct Stop {
     is_stopped: AtomicBool,
-    /// Luau's `interrupt`. Nothing before the VM is there and after it has gone.
+    /// Luau's `interrupt`, from [`attach`](Self::attach) to [`detach`](Self::detach).
     interrupt: Mutex<Option<&'static AtomicPtr<()>>>,
-    /// Wakes the worker if it waits.
+    /// Wakes the script if it waits.
     wake: Notify,
 }
 
@@ -59,7 +60,7 @@ impl Stop {
     /// Lets this stop the scripts of a VM.
     ///
     /// # Safety
-    /// `l` must belong to an open VM. Call [`detach`](Self::detach) before that closes.
+    /// `l` must belong to an open [`Vm`](crate::Vm). Call [`detach`](Self::detach) before that closes.
     pub unsafe fn attach(&self, l: *mut lua_State) {
         // SAFETY: as above, so nothing uses it after the VM.
         let interrupt = unsafe { interrupt_of(l) };
@@ -69,8 +70,17 @@ impl Stop {
         }
     }
 
+    /// What it runs after this goes on, even if it was stopped.
     pub fn detach(&self) {
-        *self.lock() = None;
+        if let Some(interrupt) = self.lock().take() {
+            // Not one of a limit.
+            let _ = interrupt.compare_exchange(
+                RAISE_STOPPED,
+                ptr::null_mut(),
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            );
+        }
     }
 }
 
@@ -83,6 +93,7 @@ unsafe extern "C-unwind" fn raise_stopped(l: *mut lua_State, collecting: c_int) 
     if collecting < 0 {
         // SAFETY: Luau calls this in a call of the script.
         unsafe {
+            with_tasks(l, |tasks| tasks.was_interrupted = true);
             lua_rawcheckstack(l, 2);
             raise(l, MUST_END)
         }

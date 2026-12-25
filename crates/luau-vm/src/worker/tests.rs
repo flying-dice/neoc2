@@ -13,8 +13,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+use super::scope::Scope;
 use crate::{
-    Error, Files, Module, Permissions, Vm, WorkerLimits, limits::Limits, task_functions,
+    Coded, Error, Files, Module, Permissions, Vm, WorkerLimits, limits::Limits, task_functions,
     tests::ALLOCATIONS_LEFT, worker_functions,
 };
 
@@ -30,6 +31,8 @@ thread_local! {
     static LIVE_VM_TOKEN: Arc<()> = Arc::default();
     /// Holds up the worker of the module `gate` until it is open. The test shares it with the threads of its workers: see `gated_vm`.
     static GATE: RefCell<Arc<AtomicBool>> = RefCell::default();
+    /// Of the script, for functions of Rust that wait for its workers.
+    static SCOPE: RefCell<Option<Arc<Scope>>> = const { RefCell::new(None) };
 }
 
 const MODULES: &[Module] = &[
@@ -789,7 +792,7 @@ fn a_script_has_failed_if_a_worker_of_a_worker_has() {
 
 /// In the first two, the script is held up by the one between, which never gets ready.
 #[test]
-fn a_script_that_never_waits_ends_if_a_worker_fails() {
+fn a_worker_failure_ends_a_script_that_never_yields() {
     let mut vm = with_notes(vm_with_memory_limit().unwrap());
     vm.limit(Limits {
         time: Some(Duration::from_secs(60)),
@@ -806,15 +809,39 @@ fn a_script_that_never_waits_ends_if_a_worker_fails() {
     }
 }
 
+/// The worker fails after the script has: while a function of Rust is about to return that error, or in what the script has left for its end.
 #[test]
-fn a_script_that_failed_before_a_worker_keeps_its_error() {
+fn a_script_keeps_its_own_error_if_a_worker_fails_after_it() {
+    fn wait_for_failure() {
+        // The thread of the worker ends only after it has told of its error.
+        let scope = SCOPE.with_borrow(Clone::clone).unwrap();
+        assert!(scope.wait_for_all(Duration::from_secs(60)));
+    }
     let mut vm = with_notes(vm_with_memory_limit().unwrap());
+    SCOPE.set(Some(vm.tasks().workers.as_ref().unwrap().scope.clone()));
+    vm.offer(c"fail_late", || {
+        wait_for_failure();
+        Err::<(), _>(Coded::new(&io::Error::other("own"), "own"))
+    })
+    .unwrap();
+    vm.offer(c"wait_for_failure", wait_for_failure).unwrap();
+    for source in [
+        "task.spawn(vm.create('./echo').fill)
+        fail_late()",
+        "local worker = vm.create('./echo')
+        coroutine.finally(coroutine.running(), function() task.spawn(worker.fill) wait_for_failure() end)
+        error(setmetatable({}, { __tostring = function() return string.rep('own', 1) end }))",
+    ] {
+        let error = run_in(&mut vm, source).1.unwrap_err();
+        assert!(error.ends_with("own"), "{error}");
+    }
+    // What goes wrong because of the worker does not hide why.
     let source = "
-        local worker = vm.create('./echo')
-        coroutine.finally(coroutine.running(), function() worker.fill() end)
-        error('first')";
+        task.spawn(vm.create('./echo').fill)
+        local _, result = pcall(function() wait_for_failure() while true do end end)
+        local _ = result.field.field";
     let error = run_in(&mut vm, source).1.unwrap_err();
-    assert_eq!(error, "main.luau:4: first");
+    assert!(error.contains("needs more memory"), "{error}");
 }
 
 /// Its module has started a task that would fail after that, or use up its memory.

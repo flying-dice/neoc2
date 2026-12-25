@@ -34,7 +34,7 @@ another thread, and gives the script its functions.
   `Vm::wait_for_workers` waits for it.
 - **A worker that nothing can call any more ends** when it has nothing left to do, once Luau has collected everything that could. So work that must be
   finished needs a call that the script waits for.
-- **An error that ends a worker ends the script**, such as that of a limit, also if a worker has started it. It stops the script in the same way as a script stops its workers, so catching errors or never waiting does not help. All of them share one record for this.
+- **An error that ends a worker which has started ends the script**, such as that of a limit, also if another worker has started it. It stops the script in the same way as a script stops its workers, so catching errors or never waiting does not help. All of them share one record for this. If a worker cannot start, that is only an error of `vm.create`, which the script can catch.
 - **An error that nothing in a worker catches ends only its task**, as in the script. It is reported at once, and the script has failed when it ends.
 - **A call returns its arguments, and then the results**, as in Lute and the first neoc. The arguments are the same values as before, not copies.
 - **Where Lute and we could differ otherwise, we do as the first neoc does**, also in the words of errors. We differ in two things: an error of a call that is
@@ -48,8 +48,8 @@ another thread, and gives the script its functions.
 - With four cores, four times the work took 1.5 times as long with a worker for each part. Starting a worker takes about 1.4 ms, and a call that does nothing 30 µs. So
   a worker is for work that takes longer than that. These numbers come from one run in a virtual machine, not from our benchmarks.
 - `vm.create` holds up the script until the module is loaded, as `require` does, so that modules can use it too.
-- To stop a worker that never waits, another thread sets Luau's `interrupt`, which Luau allows. It raises an error wherever the worker is, and
-  again if the script catches that.
+- To stop a worker or a script that never waits, another thread sets Luau's `interrupt`, which Luau allows. It raises an error wherever that is, also
+  in what it left for its end, and again if it catches that.
 - `print` writes each line in one piece, because Luau's own writes each value separately, and lines of two threads would mix.
 - A call has room for 7,000 values, arguments and results together, because that is what fits on Luau's stack. A table is one value, however much is in it.
 - Copies are not memory of a VM, so without the budget nothing would stop a script that fills the queue of a busy worker with large ones. Node.js, Deno and Bun

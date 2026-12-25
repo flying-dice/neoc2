@@ -60,7 +60,8 @@ pub(crate) type NewVm = Arc<dyn Fn() -> Result<Vm, Error> + Send + Sync>;
 /// 5 seconds for all of these together, and then ends without them. Each still counts until its thread has ended: see
 /// [`Vm::count_workers`](Vm::count_workers). If Luau finds earlier, when it collects garbage, that
 /// nothing can call the worker any more, it ends once it has nothing left to do. An error in a call is one for the caller. One in
-/// another task of the worker is [reported](Vm::report_failed_tasks) by its VM, and the script has failed when it ends.
+/// another task of the worker is [reported](Vm::report_failed_tasks) by its VM, and the script has failed when it ends. What ends a worker that has
+/// started, such as a limit of its VM, ends the script too, which cannot catch that. If a worker cannot start, that is only an error of `create`.
 pub fn worker_functions() -> Vec<Offer> {
     // SAFETY: any script may call it.
     vec![unsafe {
@@ -180,7 +181,12 @@ unsafe fn start_worker(l: *mut lua_State) -> Result<(Arc<WorkerHandle>, Copied),
             Failure::of_text(&format!("cannot start a thread: {error}"), budget)
         })?;
         // Neither Luau nor the event loop can interrupt this wait.
-        let must_end = || with_tasks(l, |tasks| tasks.limiter.is_too_late() || tasks.is_stopped());
+        let must_end = || {
+            with_tasks(l, |tasks| {
+                tasks.was_interrupted |= tasks.is_stopped();
+                tasks.limiter.is_too_late() || tasks.was_interrupted
+            })
+        };
         let names = wait_until_ready(&names, must_end).inspect_err(|_| {
             // Its module can have started tasks before it was refused.
             let stopped = scope.stop(id);

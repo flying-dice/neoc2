@@ -40,6 +40,7 @@ impl Outcome {
     /// Waits for the first error that ends a worker. Only the script does.
     pub async fn wait_for_worker_failure(&self) -> Error {
         self.script_stop.stopped().await;
+        // There always is one, because `worker_failed` sets it first.
         self.worker_failure()
             .map_or_else(|| MUST_END.into(), |failure| failure.to_string())
     }
@@ -53,7 +54,8 @@ impl Outcome {
         unsafe { self.script_stop.attach(l) };
     }
 
-    /// A worker that is left behind can still fail, but not end the next script.
+    /// The script has its error, or has ended. A worker can still fail after that, but has nothing to end any more: not what shows the error, and not the
+    /// next script.
     pub fn finish_run(&self) {
         self.script_stop.detach();
     }

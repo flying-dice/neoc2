@@ -43,6 +43,8 @@ pub(crate) struct Tasks {
     pub workers: Option<Workers>,
     /// If the script is a worker itself.
     pub serving: Option<Rc<Serving>>,
+    /// Whether the script has got an error because it [must end](Self::is_stopped).
+    pub was_interrupted: bool,
 }
 
 /// How far the script is. While it runs, it only goes from one to the next. Then `release_all` sets it back.
@@ -113,10 +115,11 @@ impl Tasks {
             start: Instant::now(),
             workers: None,
             serving: None,
+            was_interrupted: false,
         }
     }
 
-    /// Whether the script must end for another one: a worker for that which started it, and any other for a worker that has failed.
+    /// Whether something other than a limit ends this script. A worker must end when it was told to, and any other script when a worker of it has failed.
     pub fn is_stopped(&self) -> bool {
         self.serving.as_ref().map_or_else(
             || self.outcome.worker_failure().is_some(),
@@ -124,10 +127,12 @@ impl Tasks {
         )
     }
 
-    /// The error of a worker, if that is why this script must end.
-    fn reason_to_stop(&self) -> Option<Arc<Failure>> {
+    /// The error of a worker, if this script has been interrupted for it. Whatever went wrong in the script since then came of that.
+    fn reason_of_interrupt(&self) -> Option<Arc<Failure>> {
         let failure = self.outcome.worker_failure();
-        failure.filter(|_| self.serving.is_none()).cloned()
+        failure
+            .filter(|_| self.serving.is_none() && self.was_interrupted)
+            .cloned()
     }
 }
 
@@ -228,6 +233,7 @@ pub(crate) unsafe fn run(main: *mut lua_State, script: Coroutine) -> Result<(), 
             with_tasks(l, |tasks| {
                 tasks.schedule.add(script, anchor);
                 tasks.phase = Phase::Running(script);
+                tasks.was_interrupted = false;
                 if tasks.serving.is_none() {
                     // Not the one before, which a worker that has outlived its script can still have.
                     tasks.outcome = Arc::default();
@@ -250,7 +256,8 @@ pub(crate) unsafe fn run(main: *mut lua_State, script: Coroutine) -> Result<(), 
 }
 
 /// Ends the workers of a script that has ended with this result, and returns the result of all. Of several errors the first of these counts: that of a
-/// limit, that of the script, that of a worker, and that a task has failed.
+/// limit, that of the script, that of a worker, and that a task has failed. An error that came of a worker's is not that of the script: see
+/// [`record_failure`].
 ///
 /// # Safety
 /// As for [`run`].
@@ -368,6 +375,11 @@ unsafe fn run_turn(main: *mut lua_State, turn: Turn) -> Result<(), Error> {
 unsafe fn end_with_error(main: *mut lua_State, error: c_int) -> Error {
     // SAFETY: as for `run`.
     unsafe {
+        with_tasks(main, |tasks| {
+            if tasks.serving.is_none() {
+                tasks.outcome.finish_run();
+            }
+        });
         let mut shown = (String::new(), None);
         let result = protect(main, |l| {
             lua_rawgeti(l, LUA_REGISTRYINDEX, error);
@@ -591,12 +603,16 @@ unsafe fn keep_as_script(l: *mut lua_State, coroutine: Coroutine) {
 unsafe fn record_failure(l: *mut lua_State, is_script: bool) {
     // SAFETY: as above.
     unsafe {
+        let (is_stopped, reason) = with_tasks(l, |tasks| {
+            let reason = tasks.reason_of_interrupt();
+            let is_stopped_worker = tasks.serving.is_some() && tasks.is_stopped();
+            let is_stopped = tasks.limiter.was_stopped() || is_stopped_worker || reason.is_some();
+            (is_stopped, reason)
+        });
         // What stops all can come up in any coroutine.
-        let is_stopped = with_tasks(l, |tasks| tasks.limiter.was_stopped() || tasks.is_stopped());
         if is_script || is_stopped {
             if with_tasks(l, |tasks| tasks.phase.error().is_none()) {
-                if let Some(failure) = with_tasks(l, |tasks| tasks.reason_to_stop()) {
-                    // Not what came of the stop.
+                if let Some(failure) = reason {
                     push_failure_value(l, &failure);
                     lua_replace(l, -2);
                 }
