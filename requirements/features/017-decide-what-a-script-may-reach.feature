@@ -133,10 +133,10 @@ Feature: Decide what a script may reach
       Given a file `main.luau` containing:
         """
         local std = require("@rust/std")
-        print(std.process.id() > 0, std.fs.exists("main.luau"))
+        print(std.process.id() > 0 and std.fs.exists("main.luau"))
         """
       When I run `neoc --allow @rust/std main.luau`
-      Then it prints a line containing "true"
+      Then stdout is "true"
 
   Rule: Permissions can stay with the project, or be for all that runs inside
 
@@ -200,7 +200,7 @@ Feature: Decide what a script may reach
 
   Rule: A script cannot give itself permissions
 
-    At a terminal, neoc asks at most once per run for each module. `no` refuses it and `once` allows it for this run, and `always` also writes it into
+    At a terminal, neoc asks at most once per run for each module that a script loads, also if you said no to a list with it. `no` refuses it and `once` allows it for this run, and `always` also writes it into
     `neoc.json`, as accepted. Elsewhere nobody could answer, so a script does not wait.
 
     Scenario: Flags behind the script are for the script, and allow nothing

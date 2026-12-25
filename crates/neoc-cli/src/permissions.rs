@@ -4,7 +4,8 @@
 use std::{
     borrow::Cow,
     cell::{LazyCell, RefCell},
-    env, fs,
+    collections::BTreeSet,
+    env,
     io::{self, IsTerminal, Write},
     path::Path,
 };
@@ -64,19 +65,12 @@ impl Grants {
             (VARIABLE, &variable),
             (project_file::NAME, file.allowed()),
         ] {
-            for name in names {
-                let is_right = if name.starts_with('@') {
-                    check_name(name, &known)
-                } else {
-                    check_native_name(name)
-                };
-                is_right.map_err(|problem| format!("{place}: {problem}"))?;
-            }
+            check_names(names, &known).map_err(|problem| format!("{place}: {problem}"))?;
         }
         let can_ask = arguments.can_ask && io::stdin().is_terminal() && io::stderr().is_terminal();
         let mut grants = Self {
             everything: arguments.allows_everything,
-            sources_to_show: can_ask.then(Sources::default),
+            sources_to_show: can_ask.then(Sources::new),
             allowed: [&arguments.allowed[..], &variable].concat().into(),
             not_accepted: Vec::new(),
             refused: RefCell::default(),
@@ -99,7 +93,10 @@ impl Grants {
         }
         // Without a place for answers, none was ever given.
         if let Ok(store) = trust::store() {
-            let accepted = trust::accepted_from(&store, self.file.path())?;
+            let accepted = match self.file.full_path() {
+                Ok(path) => trust::accepted_from(&store, path)?,
+                Err(_) => BTreeSet::new(),
+            };
             let is_accepted =
                 |name: &String| accepted.iter().any(|accepted| covers(accepted, name));
             let allowed = self.allowed.get_mut();
@@ -120,19 +117,19 @@ impl Grants {
 
     /// Whether these names from the project's file count.
     fn ask_about_project_file(&self, names: &[String], store: &Path) -> bool {
-        if self.sources_to_show.is_none() {
+        if !self.can_ask() {
             return false;
         }
-        let path = fs::canonicalize(self.file.path());
+        let full_path = self.file.full_path();
         let question = Question::ProjectFile {
-            path: path.as_deref().unwrap_or(self.file.path()),
+            path: full_path.as_deref().unwrap_or(self.file.path()),
             names,
             store,
         };
         let answer = question.ask();
         if answer == Answer::Always {
             let names: Vec<_> = names.iter().map(String::as_str).collect();
-            warn_if_not_kept(trust::accept(store, self.file.path(), &names));
+            warn_if_not_kept(full_path.and_then(|path| trust::accept(store, path, &names)));
         }
         answer != Answer::No
     }
@@ -141,7 +138,7 @@ impl Grants {
     fn always_allow(&self, module: &str) -> Result<(), String> {
         let store = trust::store()?;
         self.file.add(module)?;
-        trust::accept(&store, self.file.path(), &[module])
+        trust::accept(&store, self.file.full_path()?, &[module])
     }
 
     fn refusal_for(&self, module: &str) -> String {
@@ -156,6 +153,10 @@ impl Grants {
             );
         }
         refusal
+    }
+
+    fn can_ask(&self) -> bool {
+        self.sources_to_show.is_some()
     }
 
     /// Where to add what is loaded, if a question can show it.
@@ -192,6 +193,20 @@ fn check_native_name(name: &str) -> Result<(), String> {
         return Err(format!("`{}` is no name of a module", name.escape_debug()));
     }
     Ok(())
+}
+
+/// `known` is only made for a name with an `@`.
+fn check_names(
+    names: &[String],
+    known: &LazyCell<Vec<String>, impl FnOnce() -> Vec<String>>,
+) -> Result<(), String> {
+    names.iter().try_for_each(|name| {
+        if name.starts_with('@') {
+            check_name(name, known)
+        } else {
+            check_native_name(name)
+        }
+    })
 }
 
 fn check_name(name: &str, known: &[String]) -> Result<(), String> {

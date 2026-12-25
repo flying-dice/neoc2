@@ -22,7 +22,7 @@ pub fn change(
         draft.replace(path, &text, old.map(|(_, permissions)| permissions))?;
         Ok(())
     };
-    write().map_err(|problem| at(path, problem))
+    write().map_err(|problem| error_at(path, problem))
 }
 
 /// The text and who may use it, or `None` if there is no file. Fails for a file that must stay as it is.
@@ -42,7 +42,7 @@ fn read(path: &Path) -> io::Result<Option<(String, Permissions)>> {
     Ok(Some((text, file.metadata()?.permissions())))
 }
 
-pub fn at(path: &Path, problem: impl Display) -> String {
+pub fn error_at(path: &Path, problem: impl Display) -> String {
     format!("{}: {problem}", path.display())
 }
 
@@ -74,11 +74,11 @@ impl Draft {
                     tries += 1;
                     if tries > 100 {
                         let problem = "another neoc is writing it. If none is, delete this file";
-                        return Err(at(&path, problem));
+                        return Err(error_at(&path, problem));
                     }
                     thread::sleep(Duration::from_millis(10));
                 }
-                Err(error) => return Err(at(&path, error)),
+                Err(error) => return Err(error_at(&path, error)),
             }
         }
     }

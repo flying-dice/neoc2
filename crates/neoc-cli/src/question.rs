@@ -57,7 +57,8 @@ impl Question<'_> {
     /// Asks on stderr and reads from stdin, which must both be a terminal. It is a no if that fails.
     pub fn ask(&self) -> Answer {
         flush_output();
-        let Ok(input) = terminal_without_typed_input() else {
+        let (Ok(input), Ok(_obeying)) = (terminal_without_typed_input(), ObeyingTerminal::new())
+        else {
             return Answer::No;
         };
         if write!(io::stderr(), "{}", self.text()).is_err() {
@@ -76,7 +77,7 @@ impl Question<'_> {
                 file,
             } => {
                 let name = visible(name);
-                let mut text = format!("\u{26a0} neoc wants to load {name}\n");
+                let mut text = format!("\u{26a0} A script wants to load {name}\n");
                 if !place.is_empty() {
                     text += &format!("  at {}", visible(place));
                     if let Some(line) = line {
@@ -98,6 +99,59 @@ impl Question<'_> {
         let file = visible_path(file);
         let answers = format!("[n]o / allow [o]nce / allow [a]lways (writes {file})");
         format!("{RESET}{text}Allow {what}? {answers} \u{203a} ")
+    }
+}
+
+/// While this is there, the terminal obeys what [`RESET`] has. Others than that of Windows always do.
+struct ObeyingTerminal {
+    #[cfg(windows)]
+    mode_before: u32,
+}
+
+#[cfg(unix)]
+impl ObeyingTerminal {
+    fn new() -> io::Result<Self> {
+        Ok(Self {})
+    }
+}
+
+#[cfg(windows)]
+mod console {
+    use std::{io, os::windows::io::AsRawHandle};
+
+    use windows_sys::Win32::System::Console::{
+        ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode, SetConsoleMode,
+    };
+
+    use super::ObeyingTerminal;
+
+    impl ObeyingTerminal {
+        pub(super) fn new() -> io::Result<Self> {
+            let mut mode_before = 0;
+            // SAFETY: the handle is open, and the call only writes the mode.
+            if unsafe { GetConsoleMode(io::stderr().as_raw_handle(), &mut mode_before) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let result = Self { mode_before };
+            let obeys = ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+            result.set_mode(mode_before | obeys)?;
+            Ok(result)
+        }
+
+        fn set_mode(&self, mode: u32) -> io::Result<()> {
+            // SAFETY: the handle is open.
+            let is_done = unsafe { SetConsoleMode(io::stderr().as_raw_handle(), mode) };
+            if is_done == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        }
+    }
+
+    impl Drop for ObeyingTerminal {
+        fn drop(&mut self) {
+            let _ = self.set_mode(self.mode_before);
+        }
     }
 }
 

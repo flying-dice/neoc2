@@ -25,7 +25,8 @@ anything finer.
 - **Each module of Rust's standard library is one to allow**, as `@rust/std/fs`, because `@rust/std` as a whole would be close to `-A`.
   `--allow @rust/std` does that for whoever wants it. Those that only calculate, such as `@rust/std/str`, need none. They are on a short list, and
   what is not on it is refused.
-- **A native module is allowed by its name**, which has no `@`, and which is tied to where it comes from: two sources with one name are an error.
+- **A native module is allowed by its name**, which has no `@`, and which is tied to where it comes from: two sources with one name are an error
+  (still to come).
 - **What `@lute` is made of has the same permission.** A script that loads `@rust/lute` itself needs `@lute/fs` for the `fs` in it, and
   `@lute/process` for `@neoc/program`. To hide these from scripts by who calls `require` fails: a function of `@std` calls it for a script.
 
@@ -35,7 +36,8 @@ anything finer.
   So a name that is added later asks again.
 - **At a terminal, neoc asks for any other module**: no, once, or always, which goes into `neoc.json` and is accepted with that.
 - **Without a terminal, or with `--no-prompt`, neoc refuses** what nobody has accepted. CI uses `--allow` or `NEOC_ALLOW`.
-- **What an installed package lists grants nothing**, because a permission is for the whole run. `neoc install` prints it.
+- **What an installed package lists grants nothing**, because a permission is for the whole run. `neoc install` prints it (still to
+  come).
 
 **Where it is enforced**
 - **In `luau-vm`, when a script loads a module**, or reads one that is inside `@rust/std`. Calls cost nothing more. The host decides, for each VM.

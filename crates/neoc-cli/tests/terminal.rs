@@ -156,3 +156,21 @@ fn a_long_list_is_asked_about_in_parts_that_fit_on_a_screen() {
     assert!(shown.contains("asks for:\r\n  pears9\r\n"), "{shown}");
     assert!(shown.contains("permission denied"), "{shown}");
 }
+
+#[test]
+fn a_script_in_another_folder_still_asks_for_its_own_project() {
+    let script = "require('@rust/std').env.set_current_dir('../other')\nrequire('@lute/process')";
+    let dir = shop(script, None);
+    let other = dir.path().join("other");
+    fs::create_dir(&other).unwrap();
+    fs::write(other.join("main.luau"), "require('@lute/process')").unwrap();
+    fs::write(other.join("neoc.json"), "{}").unwrap();
+    let shown = run(dir.path(), &["o\n", "a\n"]);
+    assert!(
+        shown.contains("at main.luau:2   require('@lute/process')"),
+        "{shown}"
+    );
+    assert_eq!(fs::read_to_string(other.join("neoc.json")).unwrap(), "{}");
+    let ours = fs::read_to_string(dir.path().join("neoc.json")).unwrap();
+    assert!(ours.contains("@lute/process"), "{ours}");
+}

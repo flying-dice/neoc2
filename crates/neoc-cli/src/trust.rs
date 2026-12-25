@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::whole_file::{at, change};
+use crate::whole_file::{change, error_at};
 
 /// By the real path of each `neoc.json`.
 type Accepted = BTreeMap<String, BTreeSet<String>>;
@@ -36,16 +36,16 @@ pub fn accepted_from(store: &Path, project_file: &Path) -> Result<BTreeSet<Strin
     };
     let text = match fs::read_to_string(store) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
-        other => other.map_err(|error| at(store, error))?,
+        other => other.map_err(|error| error_at(store, error))?,
     };
-    let mut accepted = parse(&text).map_err(|problem| at(store, problem))?;
+    let mut accepted = parse(&text).map_err(|problem| error_at(store, problem))?;
     Ok(accepted.remove(&key).unwrap_or_default())
 }
 
 pub fn accept(store: &Path, project_file: &Path, names: &[&str]) -> Result<(), String> {
     let key = key(project_file)?;
     if let Some(folder) = store.parent() {
-        fs::create_dir_all(folder).map_err(|error| at(folder, error))?;
+        fs::create_dir_all(folder).map_err(|error| error_at(folder, error))?;
     }
     change(store, |text| {
         let mut accepted = parse(text.unwrap_or("{}"))?;
@@ -62,9 +62,9 @@ fn parse(text: &str) -> Result<Accepted, String> {
 
 /// Fails for a path that is too long for the system, or that JSON cannot hold.
 fn key(project_file: &Path) -> Result<String, String> {
-    let path = fs::canonicalize(project_file).map_err(|error| at(project_file, error))?;
+    let path = fs::canonicalize(project_file).map_err(|error| error_at(project_file, error))?;
     let path = path.into_os_string().into_string();
-    path.map_err(|_| at(project_file, "its path is not UTF-8"))
+    path.map_err(|_| error_at(project_file, "its path is not UTF-8"))
 }
 
 #[cfg(test)]

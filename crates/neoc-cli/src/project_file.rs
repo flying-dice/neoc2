@@ -14,12 +14,16 @@ use std::{
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use crate::whole_file::{at, change};
+use crate::whole_file::{change, error_at};
 
 pub const NAME: &str = "neoc.json";
 
 pub struct ProjectFile {
+    /// From the folder in which neoc started.
     path: PathBuf,
+    /// A script can go to another folder, where `path` would be another file. `None` if the system does not say, or if
+    /// it is too long for it.
+    full_path: Option<PathBuf>,
     allowed: Vec<String>,
 }
 
@@ -39,23 +43,36 @@ impl ProjectFile {
                     let _ = writeln!(
                         io::stderr(),
                         "warning: {}. No {NAME} is used.",
-                        at(&path, error)
+                        error_at(&path, error)
                     );
                     break;
                 }
             };
             if is_here {
-                let text = fs::read_to_string(&path).map_err(|error| at(&path, error))?;
+                let text = fs::read_to_string(&path).map_err(|error| error_at(&path, error))?;
                 let allowed = Members::parse(&text).and_then(|members| members.allow());
-                let allowed = allowed.map_err(|problem| at(&path, problem))?;
-                return Ok(Self { path, allowed });
+                let allowed = allowed.map_err(|problem| error_at(&path, problem))?;
+                return Ok(Self::new(path, allowed));
             }
             path = Path::new("..").join(path);
         }
-        Ok(Self {
-            path: NAME.into(),
-            allowed: Vec::new(),
-        })
+        Ok(Self::new(NAME.into(), Vec::new()))
+    }
+
+    fn new(path: PathBuf, allowed: Vec<String>) -> Self {
+        let folder = Path::new(".").join(&path);
+        let folder = folder.parent().map(fs::canonicalize);
+        let full_path = folder.and_then(Result::ok).map(|folder| folder.join(NAME));
+        Self {
+            path,
+            full_path,
+            allowed,
+        }
+    }
+
+    pub fn full_path(&self) -> Result<&Path, String> {
+        let path = self.full_path.as_deref();
+        path.ok_or_else(|| error_at(&self.path, "the system does not say its full path"))
     }
 
     pub fn path(&self) -> &Path {
@@ -67,7 +84,7 @@ impl ProjectFile {
     }
 
     pub fn add(&self, module: &str) -> Result<(), String> {
-        change(&self.path, |text| {
+        change(self.full_path()?, |text| {
             with_allowed(text.unwrap_or("{}"), module)
         })
     }

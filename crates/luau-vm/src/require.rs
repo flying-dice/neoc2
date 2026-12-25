@@ -124,8 +124,9 @@ pub struct Module {
 }
 
 impl Module {
-    /// The names for [`Permissions`]: its own, and that of each module inside it. Its own allows nothing by itself if
-    /// it has no functions, but the host can take it for all that is inside.
+    /// The names for [`Permissions`]: its own, and that of each module inside it. A script's use of a module inside is
+    /// always asked about by the full name of that one. So if its own name is to allow those too, the host must say yes
+    /// to each of their names in [`Permissions::is_allowed`].
     pub fn names_to_allow(&self) -> Vec<String> {
         let inside = (self.modules)().into_iter();
         let mut names = vec![self.name.to_string_lossy().into_owned()];
@@ -589,10 +590,11 @@ unsafe fn push_module(
         if !table.functions.is_empty() {
             allow_or_raise(l, &*permissions, &name.to_string_lossy());
         }
-        let is_allowed = |inside| permissions.is_allowed(&name_to_allow(name, inside));
-        let inside = mem::take(&mut table.inside).into_iter();
-        let (allowed, others) =
-            abort_on_panic(|| inside.partition::<Vec<_>, _>(|(inside, _)| is_allowed(inside)));
+        let is_allowed = |inside_name| permissions.is_allowed(&name_to_allow(name, inside_name));
+        let modules = mem::take(&mut table.inside).into_iter();
+        let (allowed, others) = abort_on_panic(|| {
+            modules.partition::<Vec<_>, _>(|(inside_name, _)| is_allowed(inside_name))
+        });
         table.inside = allowed;
         let to_ask = (!others.is_empty()).then_some(ToAsk {
             context,
