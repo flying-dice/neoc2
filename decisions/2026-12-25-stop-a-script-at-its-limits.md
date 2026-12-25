@@ -54,7 +54,7 @@ and goes on. Three things differ:
 
 ## Consequences
 
-- A script without limits runs the same instructions as before. Starting a VM takes 0.35% more, because we count its memory.
+- Loops and calls of a script without limits run the same instructions as before. Every VM counts its memory, which makes starting one 0.35% slower.
 - A limited script is as fast in loops, with one exception. When a collection is due, `interrupt` stays set until the script makes something, and
   a loop that makes nothing took 2.4 times as long meanwhile.
 - Limiting the time adds about 10 µs to a run, on a cloud machine. With a memory limit, collecting costs more
@@ -68,7 +68,8 @@ and goes on. Three things differ:
 - Until its next loop turn, call or return, a stopped script may still reach a Rust function as an error handler or metamethod.
 - The time to compile counts, but nothing stops the compiler: a script that takes too long to compile fails as it starts. The same goes for a
   Rust function until it returns, and for a `.config.luau`, which has up to 2 seconds of its own.
-- The memory limit does not count what Rust holds in memory of its own, what it takes to compile, native code, and the VM of a `.config.luau`.
+- The memory limit counts only what Luau's allocator holds. [The feature](../requirements/features/018-keep-a-script-within-limits.feature) lists
+  what that leaves out.
 - One of Luau's own functions runs to its end too. To find a text of 0.5 MB in one of 1 MB took 5 seconds, since `string.find` without patterns
   compares again at each place and never looks at `interrupt`. To close that gap needs a change in Luau, or a `string.find` of our own.
 - Against hostile scripts, a program needs a process around them.

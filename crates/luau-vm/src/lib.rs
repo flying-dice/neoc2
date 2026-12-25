@@ -16,6 +16,7 @@ mod coded;
 mod integer;
 mod limits;
 mod permissions;
+mod place;
 mod require;
 mod state;
 #[cfg(test)]

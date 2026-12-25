@@ -284,10 +284,11 @@ impl Vm {
         unsafe { self.limiter.within(|| self.run_script(name, source)) }
     }
 
-    fn run_script(&self, name: &CStr, source: &[u8]) -> Result<(), Error> {
+    /// # Safety
+    /// The VM must be open and idle. Call this from within [`Limiter::within`].
+    unsafe fn run_script(&self, name: &CStr, source: &[u8]) -> Result<(), Error> {
         let mut result = Ok(());
-        // SAFETY: the VM is open, and `run` has it for itself, so it is idle. The stack of `main`
-        // keeps `script` alive, which is new, and runs `run_or_raise` in a protected call.
+        // SAFETY: as above. The stack of `main` keeps `script` alive, which is new, and runs `run_or_raise` in a protected call.
         unsafe {
             protect(self.main, |main| {
                 // Modules are kept for the VM, and this script must not find what others did to them.
@@ -295,7 +296,9 @@ impl Vm {
                 // A script can replace the globals of the state it runs on, so none runs on `main`.
                 let script = lua_newthread(main);
                 self.limiter.start_script(script);
-                result = protect(script, |script| run_or_raise(script, name, source));
+                result = protect(script, |script| {
+                    run_or_raise(script, name, source, &self.limiter)
+                });
             })?;
             self.limiter.end_script();
             if self.limiter.was_stopped() {
@@ -386,11 +389,13 @@ unsafe fn protect<F: FnMut(*mut lua_State)>(l: *mut lua_State, mut body: F) -> R
 ///
 /// # Safety
 /// `l` must be a new script state that is running a protected call.
-unsafe fn run_or_raise(l: *mut lua_State, name: &CStr, source: &[u8]) {
+unsafe fn run_or_raise(l: *mut lua_State, name: &CStr, source: &[u8], limiter: &Limiter) {
     // SAFETY: `l` is running a protected call, and has room for the few values pushed here.
     unsafe {
         luaL_sandboxthread(l);
-        if !load_source(l, name, source) || lua_pcall(l, 0, 0, 0) != LUA_OK {
+        let is_loaded = load_source(l, name, source);
+        limiter.stop_if_too_late(l);
+        if !is_loaded || lua_pcall(l, 0, 0, 0) != LUA_OK {
             luaL_tolstring(l, -1, ptr::null_mut());
             lua_error(l);
         }

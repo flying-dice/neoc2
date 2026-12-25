@@ -43,7 +43,8 @@ pub(crate) struct Alarm(Key);
 
 impl Alarm {
     /// # Safety
-    /// `pointer` must be there until the `Alarm` is dropped, which must not be left out.
+    /// Until the `Alarm` is dropped, `pointer` must be there, and any access to it atomic, because another
+    /// thread sets it. The `Alarm` must be dropped, and not forgotten.
     pub unsafe fn new(at: Instant, pointer: &AtomicPtr<()>, value: *mut ()) -> io::Result<Self> {
         let mut pending = lock();
         if !pending.has_started {

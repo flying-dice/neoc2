@@ -5,17 +5,20 @@
 // decisions/2026-12-25-stop-a-script-at-its-limits.md
 #pragma once
 
-#include <atomic>
+#ifdef _MSC_VER
+#include <intrin.h>
+#endif
 
 struct lua_State;
 
+// Not a `std::atomic`, which needs a constructor: Luau makes its state from raw memory without one. For Microsoft's
+// compiler, these are the functions that its own `std::atomic` uses.
 struct AtomicInterrupt
 {
     using Function = void (*)(lua_State*, int);
 
-    std::atomic<Function> function;
+    Function function;
 
-    // Luau makes its state from raw memory, without a constructor, so this one must do nothing.
     AtomicInterrupt() = default;
 
     AtomicInterrupt(Function function)
@@ -30,12 +33,21 @@ struct AtomicInterrupt
 
     AtomicInterrupt& operator=(const AtomicInterrupt& other)
     {
-        function.store(other, std::memory_order_relaxed);
+        Function value = other;
+#ifdef _MSC_VER
+        __iso_volatile_store64(reinterpret_cast<__int64 volatile*>(&function), reinterpret_cast<__int64>(value));
+#else
+        __atomic_store_n(&function, value, __ATOMIC_RELAXED);
+#endif
         return *this;
     }
 
     operator Function() const
     {
-        return function.load(std::memory_order_relaxed);
+#ifdef _MSC_VER
+        return reinterpret_cast<Function>(__iso_volatile_load64(reinterpret_cast<__int64 const volatile*>(&function)));
+#else
+        return __atomic_load_n(&function, __ATOMIC_RELAXED);
+#endif
     }
 };
