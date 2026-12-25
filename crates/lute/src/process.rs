@@ -205,10 +205,16 @@ fn send_parts(
     }
 }
 
-fn with_unix_lines(text: Vec<u8>) -> Vec<u8> {
-    let bytes = text.iter().copied().enumerate();
-    let kept = bytes.filter(|&(place, byte)| byte != b'\r' || text.get(place + 1) != Some(&b'\n'));
-    kept.map(|(_, byte)| byte).collect()
+/// In place, because the text can be most of the memory that there is.
+fn with_unix_lines(mut text: Vec<u8>) -> Vec<u8> {
+    text.dedup_by(|byte, before| {
+        let is_end = (*before, *byte) == (b'\r', b'\n');
+        if is_end {
+            *before = b'\n';
+        }
+        is_end
+    });
+    text
 }
 
 #[cfg(unix)]

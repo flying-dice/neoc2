@@ -45,9 +45,11 @@ fn in_nanoseconds(seconds: f64, nanoseconds: f64) -> Option<u128> {
     Some(whole(seconds)? * NANOSECONDS_PER_SECOND + whole(nanoseconds)?)
 }
 
-/// Nothing from 2^53 on, where a number no longer stands for one whole number only.
+/// Nothing if it is below 0, or so large that a `u128` has no room for as many seconds in nanoseconds.
 fn whole(number: f64) -> Option<u128> {
-    let is_whole = (0.0..9_007_199_254_740_992.0).contains(&number) && number.fract() == 0.0;
+    const TOO_LARGE: f64 = (1_u128 << 97) as f64;
+
+    let is_whole = (0.0..TOO_LARGE).contains(&number) && number.fract() == 0.0;
     is_whole.then_some(number as u128)
 }
 
@@ -107,6 +109,11 @@ mod tests {
             (
                 multiply(0.0, 999_999_999.0, 1_000_000_001.0),
                 (999_999_999.0, 999_999_999.0),
+            ),
+            (multiply(0.0, 3.0, 1e16 + 2.0), (30_000_000.0, 6.0)),
+            (
+                divide(2_f64.powi(62) + 25600.0, 0.0, 1000.0),
+                (4_611_686_018_427_413.0, 504_000_000.0),
             ),
             (divide(4.0, 2.0, 3.0), (1.0, 333_333_334.0)),
             (multiply(1.0, 500_000_000.0, 0.0), (0.0, 0.0)),
